@@ -4,7 +4,8 @@
 // soulsimulation/soulsimulation#8782). That is not "no such file", which would make this home look unpaired or empty.
 // So each step is tried again for about a second, then fails with its own error, for the caller to name.
 
-import { readFileSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 const HELD = ['EPERM', 'EACCES', 'EBUSY'], TRIES = 15;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -29,6 +30,37 @@ export const moveHeld = (from, to) => whileHeld(() => renameSync(from, to));
 /** `file` removed: true, or false when it is still held and stays. */
 export function removeHeld(file) {
   try { whileHeld(() => rmSync(file, { force: true })); return true; } catch (e) { if (isHeld(e)) return false; throw e; }
+}
+/** Whether the process `pid` runs, someone else's too. */
+export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+const LEFT_MS = 60_000;
+/** Removes the copies of `file` that a write which never ended left beside it, a token in them: `<file>.<pid>.tmp` of a
+ *  process that is gone, and the `<file>.tmp` of earlier clients, each a minute old (a write takes far less). One that will
+ *  not go is left for the next write. */
+function clearLeft(file, now = Date.now()) {
+  const name = basename(file);
+  let there = [];
+  try { there = readdirSync(dirname(file)); } catch { return; }
+  for (const f of there) {
+    if (!f.startsWith(`${name}.`)) continue;
+    const m = /^(?:\.(\d+))?\.tmp$/.exec(f.slice(name.length)), at = join(dirname(file), f);
+    if (!m || (m[1] && alive(Number(m[1])))) continue;
+    try { if (now - statSync(at).mtimeMs > LEFT_MS) rmSync(at, { force: true }); } catch { /* the next write tries again */ }
+  }
+}
+/** `value` as `file`'s JSON, mode 600: written whole beside it and renamed over it. Refused at any step, no copy stays. */
+export function putPrivate(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  clearLeft(file);
+  try {
+    writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    moveHeld(tmp, file);
+  } catch (e) {
+    try { removeHeld(tmp); } catch { /* the refusal of the write is what is told */ }
+    throw e;
+  }
 }
 /** What a refusal adds for a file that is held: why, and that the same command does. Empty for any other failure. */
 export const heldNote = (e) => (isHeld(e) ? ` just now (${e.code}: another program has it open, or it is not yours to open): run the same command again` : '');

@@ -23,7 +23,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
-import { moveHeld } from '../home/held.mjs';
+import { moveHeld, putPrivate } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
@@ -43,13 +43,6 @@ const SLOW_DOWN = 5;
 const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
 /** How long one call to the directory may take (#6345). */
 export const POST_WITHIN_MS = 15_000;
-
-function writePrivate(file, value) {
-  const tmp = `${file}.${process.pid}.tmp`; // as `mustKeep` tries it
-  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  moveHeld(tmp, file);
-}
 
 /** The gateway's entries address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v2/entries`. */
 export function entriesOf(gateway) {
@@ -310,7 +303,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const keepToken = () => {
       const creds = existsSync(credFile) ? readJson(credFile) : {};
       creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
-      writePrivate(credFile, creds);
+      putPrivate(credFile, creds);
       return true;
     };
     // souls#6581: under the home's lock, as a god's helper seat is written; the token is handed over once, so a lock

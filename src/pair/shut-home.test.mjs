@@ -5,7 +5,7 @@
 import '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
-import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -151,15 +151,16 @@ test('a god\'s helper: its token is not asked for while the home cannot keep it'
   assert.equal((await mintHelper(home, creator, 30, 'c:kyard')).seat, `c_${'ef'.repeat(16)}-2`);
 });
 
-/** soulsimulation/soulsimulation#9556: this computer's rules refuse the client every write of files by `name`, for `times`. */
-function rules(t, name, times = Infinity) {
+/** soulsimulation/soulsimulation#9556: this computer's rules refuse the client every write of files by `name`, for `times`;
+ *  `only`: of these steps alone, with `code`. */
+function rules(t, name, times = Infinity, only = ['openSync', 'writeFileSync', 'mkdirSync', 'renameSync'], code = 'EPERM') {
   const was = {};
   let left = times;
-  for (const step of ['openSync', 'writeFileSync', 'mkdirSync', 'renameSync']) {
+  for (const step of only) {
     was[step] = fs[step];
     fs[step] = (...a) => {
       const reads = step === 'openSync' && a[1] === 'r';
-      if (!reads && typeof a[0] === 'string' && basename(a[0]).startsWith(name) && left-- > 0) throw Object.assign(new Error('refused by the test'), { code: 'EPERM', syscall: step, path: a[0] });
+      if (!reads && typeof a[0] === 'string' && basename(a[0]).startsWith(name) && left-- > 0) throw Object.assign(new Error('refused by the test'), { code, syscall: step, path: a[0] });
       return was[step](...a);
     };
   }
@@ -168,7 +169,7 @@ function rules(t, name, times = Infinity) {
   t.after(end);
   return end;
 }
-for (const name of ['credentials.json', 'credentials.lock']) {
+for (const name of ['credentials.json', 'credentials.lock', 'config.json']) {
   test(`rules of this computer that refuse ${name}: pair stops before it asks, and says it is the owner's to allow`, async (t) => {
     const asked = world(t), home = homeAt(`rules-${name}`);
     mkdirSync(join(home, 'locks'));
@@ -183,6 +184,37 @@ for (const name of ['credentials.json', 'credentials.lock']) {
     assert.equal(keptToken(home), token);
   });
 }
+test('a full disk that still takes an empty file: pair stops before it asks, says to make room, and leaves nothing', async (t) => {
+  const asked = world(t), home = homeAt('full'), end = rules(t, 'credentials.json', Infinity, ['writeFileSync'], 'ENOSPC');
+  await assert.rejects(pair(args(home)), (e) => whole(e, home) && /^home-unreadable: make room on this disk, .*credentials\.json cannot be written \(ENOSPC\)/.test(e.message));
+  assert.deepEqual([asked, readdirSync(home).filter((f) => f.endsWith('.tmp'))], [[], []]);
+  end();
+  assert.equal((await pair(args(home))).soul, id);
+});
+
+/** The files of `home` that hold a token given to this test, but for credentials.json itself. */
+const tokensIn = (home) => readdirSync(home, { withFileTypes: true }).filter((f) => f.isFile() && f.name !== 'credentials.json' && readFileSync(join(home, f.name), 'utf8').includes('.cdcd')).map((f) => f.name);
+test('a login file that cannot be replaced: however often it is tried, no copy with the token stays beside it', async (t) => {
+  const home = homeAt('rename');
+  rules(t, 'credentials.json', Infinity, ['renameSync']);
+  for (let k = 0; k < 2; k++) { world(t); await assert.rejects(pair(args(home)), { code: 'EPERM' }); }
+  assert.deepEqual([tokensIn(home), readdirSync(home).filter((f) => f.startsWith('credentials'))], [[], []]);
+  const former = formerHome('rename-former');
+  world(t, { former: 's_ada' });
+  assert.equal((await upgradeHome({ home: former, sleep: async () => {} })).souls[0].refused, 'EPERM');
+  assert.deepEqual([tokensIn(former), readdirSync(former).filter((f) => f.startsWith('credentials'))], [[], ['credentials.json']]);
+});
+test('copies an earlier try left with a token in them go at the next write; one that may be another command\'s stays', async (t) => {
+  const home = homeAt('left'), old = new Date(Date.now() - 120_000), gone = 2 ** 30;
+  const put = (name, at) => { writeFileSync(join(home, name), token); if (at) utimesSync(join(home, name), at, at); };
+  put('credentials.json.tmp', old); put(`credentials.json.${gone}.tmp`, old);
+  const stay = [`credentials.json.${gone + 1}.tmp`, `credentials.json.${process.ppid}.tmp`, 'credentials.json.mine.tmp', 'credentials.json.bak'];
+  put(stay[0]); for (const f of stay.slice(1)) put(f, old);
+  world(t);
+  assert.equal((await pair(args(home))).soul, id);
+  assert.deepEqual(readdirSync(home).filter((f) => f.startsWith('credentials')).sort(), ['credentials.json', ...stay].sort());
+});
+
 test('a login file held for a moment only is no refusal', async (t) => {
   const home = homeAt('moment');
   world(t); rules(t, 'credentials.json', 2);
