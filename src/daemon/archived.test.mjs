@@ -13,10 +13,10 @@ test('the address asked is the one beside the gateway; another shape is not aske
 });
 
 test('only a 410 that says world-archived is an archive; trouble on the way tells nothing', async () => {
-  const at = (status, body) => askArchived('ws://h/v2/ws', { fetch: async (url, options) => { assert.equal(options.headers, undefined, 'no token'); return new Response(body, { status }); } });
+  const at = (status, body) => askArchived('ws://h/v2/ws', { ask: async (url, options) => { assert.equal(options.headers, undefined, 'no token'); return new Response(body, { status }); } });
   assert.equal(await at(410, '{"refused":"world-archived"}'), true);
   assert.deepEqual([await at(410, '{"refused":"other"}'), await at(410, 'gone'), await at(200, '{}'), await at(404, '{"refused":"world-not-routed"}')], [false, false, false, false]);
-  assert.deepEqual([await at(502, '{"refused":"world-archived"}'), await at(503, ''), await askArchived('ws://h/v2/ws', { fetch: async () => { throw new TypeError('fetch failed'); } }), await askArchived('ws://h/x')], [null, null, null, null]);
+  assert.deepEqual([await at(502, '{"refused":"world-archived"}'), await at(503, ''), await askArchived('ws://h/v2/ws', { ask: async () => { throw new TypeError('fetch failed'); } }), await askArchived('ws://h/x')], [null, null, null, null]);
 });
 
 test('the words: on purpose, not retired, nothing lost, whom to ask; a creator is told of the world, not of a Soul', () => {
