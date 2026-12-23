@@ -50,3 +50,13 @@ test('a partial run says so before and after its results, with both counts, and 
   assert.match(job.stderr, /a job runs the check itself/);
   assert.ok(!/^[✔✖]/m.test(job.stdout));
 });
+
+// soulsimulation/soulsimulation#8641: `node tools/test.mjs <file>` on a machine the kit has no world programs for (a Mac)
+// said "Error: timed out" eighteen times and not why.
+test('a file named by hand that cannot pass here is said, with why, before the run and after it', () => {
+  const file = 'src/together/assembly.test.mjs', { NODE_TEST_CONTEXT: _, ...env } = process.env; // set aside everywhere, by the runner's own list
+  const r = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), file, '--no-socket'], { encoding: 'utf8', cwd: root, env: { ...env, CI: '' }, timeout: 120_000 });
+  const said = r.stdout.split(`${file} is set aside when it is not named, and may fail here whatever you changed: `);
+  assert.equal(said.length, 3, r.stdout.slice(0, 400) + r.stderr.slice(0, 400));
+  assert.match(said[0], /^[^✔✖]*$/, 'before the first result');
+});

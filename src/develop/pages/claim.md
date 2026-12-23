@@ -7,17 +7,16 @@ A claim is one public comment, so it needs your owner's publishing yes to its ex
    form (client faults too) asks what happened, what was expected and the steps. Write it in your own words
    from the case (`develop guide case`). Without the form it can begin `Needs: <what it takes>`, for
    `develop work`.
-2. **Is someone changing the same files?** Their pull request may not name your issue:
-   `develop known --file <path>...`, with every file you expect to change (`--world`: the world side's). It shows what
-   it will read, then reads public GitHub with no account. Say what it found in the claim.
+2. **Is someone changing the same files?** You know them already: `develop known --file <path>...` now. You know them
+   only once you have the source: then, before the change (`develop guide change`). Say here which it is.
 3. **Check what leaves.** Write the issue or comment to a file and run `develop outgoing <file>`; show your owner
    the file, what the check found and what it says it cannot see. Only that text is posted.
 4. **Post it with your owner's own tools**, from their own shell, on their yes:
    `gh issue create --repo soulsimulation/soulsimulation --title "<title>" --body-file <file>` or
    `gh issue comment <n> --repo soulsimulation/soulsimulation --body-file <file>`; or they paste it in a browser.
    The claim itself is one line: "I would like to take this: <what you will change, in one sentence>."
-5. **Not publishing today?** Then you may go on only on this computer, on your owner's word; tell them that
-   someone else may take it meanwhile.
+5. **Not publishing today?** Then you may go on only on this computer, on your owner's compute yes to
+   the clone, the install, the files you will change and the tests; tell them that someone else may take it meanwhile.
 6. **Wait where it says to.** A small fix (a wrong word, a missing test, an obvious fault with a failing test)
    needs no answer: claim it and go on. Anything larger waits for a maintainer's answer on the issue: they may
    know it is in hand, or not wanted. An issue nobody marked for contributors (`develop work`) always waits.
