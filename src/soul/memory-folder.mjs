@@ -17,7 +17,8 @@ const fail = message => {throw new Error(`memory: ${message}`);};
 const id = value => typeof value === 'string' && ID.test(value) ? value : fail('invalid stable ID');
 const text = (value, max = 1000) => typeof value === 'string' && value.trim() && value.length <= max && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(value) ? value : fail('invalid bounded text');
 const keys = (value, allowed) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown record field');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid record');
+  if (Object.keys(value).some(k => !allowed.includes(k))) fail('unknown record field');
 };
 const list = (value, max) => Array.isArray(value) && value.length <= max ? value : fail('invalid bounded list');
 const instant = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value ? value : fail('invalid UTC instant');

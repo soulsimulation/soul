@@ -277,8 +277,16 @@ test('soulsimulation/soulsimulation#9898: doctor names a cut-off last memory lin
   put(log, `${line(1)}\n${line(3)}\n`);
   assert.equal((await ask()).healthy, true, 'as doctor said: with the line taken out, the memory reads');
 
-  put(log, `${line(1).replace('eden-memory-folder/1', 'eden-memory-folder/2')}\n`);
-  assert.match((await ask()).problems[0].say, /^Line 1 .* of a form this client does not know.*A newer client may have written it/);
+  // Another version, and an event type and a field added to this one: whole lines, never to be taken out.
+  for (const [from, to] of [['eden-memory-folder/1', 'eden-memory-folder/2'], ['"gazetteer"', '"dream"'], ['"places"', '"weather":"rain","places"']]) {
+    assert.ok(line(2).includes(from));
+    put(log, `${line(1)}\n${line(2).replace(from, to)}\n${line(3)}\n`);
+    const [newer] = (await ask()).problems;
+    assert.match(newer.say, /^Line 2 .* of a form this client does not know.*A newer client may have written it/);
+    assert.match(newer.fix, /upgrade/); assert.doesNotMatch(newer.fix, /take line/);
+  }
+  put(log, `${line(1)}\n5\n${line(3)}\n`);
+  assert.match((await ask()).problems[0].say, /^Line 2 .* is damaged/, 'no record at all is no newer form');
 });
 
 test('souls#6346: a world in use with no history is named; --fix writes what the world names and keeps the old settings', async (t) => {

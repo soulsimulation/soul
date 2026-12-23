@@ -165,6 +165,10 @@ export function damagedStates(home) {
   });
 }
 
+// What the memory log's reader says of a line of a newer client: another version, or this version with an event type or a
+// field that was added to it since (`correction` and its `closes` were).
+const NEWER = /unsupported machine log|unknown public event type|unknown record field/;
+
 /**
  * soulsimulation/soulsimulation#9898: each Soul folder's memory log as its client would find it, read only:
  * `[{soul, state, line, why, kept}]`. `state` is `whole`, `cut` or `damaged` (`line`: which, when it is one line; `why`:
@@ -181,7 +185,7 @@ export function memoryLogs(home) {
       const { state } = openMemoryFolder(dir, { logs, look: true });
       return state === 'none' ? [] : [{ soul, state, kept }];
     } catch (e) {
-      return [{ soul, state: 'damaged', line: e.line ?? null, why: /unsupported machine log/.test(e.message) ? 'newer' : e.code ?? e.message, kept }];
+      return [{ soul, state: 'damaged', line: e.line ?? null, why: NEWER.test(e.message) ? 'newer' : e.code ?? e.message, kept }];
     }
   });
 }
