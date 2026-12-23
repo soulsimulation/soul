@@ -1,0 +1,72 @@
+// soulsimulation/soulsimulation#9545: a crew's work, or the leave of one of its members, can have to wait. The world says
+// why to the crew's members, `souls:member-waiting {1: activity, 2: the reason's name (empty: it waits no more), 3: the
+// reason in words, 4: 0 what is at rest, 1 a body, 5: that body, or `souls:somebody` for one a member may not see,
+// 6: the thing, 9: [the bodies whose leaves wait]}` (worldd's `say_wait`). This turns that event into what a member is
+// told. A build's own waits are said from its node (`../daemon/build-waits.mjs`).
+import { idsOf, leaveOf } from '../together/members.mjs';
+import { readableDetail } from '../daemon/refusal.mjs';
+import { textOf } from '../daemon/stuck.mjs';
+import { shown } from './load-waits.mjs';
+
+export const MEMBER_WAITS = 'souls:member-waiting';
+const ID = /^[0-9a-f]{32}-\d+$/;
+const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
+const inCrew = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
+
+/** An event's wait, `{activity, why, words, tested, body, thing, leaving}`, `why` empty once it waits no more; null for any other event. */
+export function memberWaitOf(ev) {
+  const f = ev?.name === MEMBER_WAITS ? ev.fields ?? {} : null;
+  if (!f || !idIn(f[1])) return null;
+  return { activity: f[1], why: textOf(f[2]) ?? '', words: textOf(f[3]) ?? '', tested: f[4] === undefined || f[4] === null ? null : Number(f[4]) === 1 ? 'body' : 'at-rest',
+    body: idIn(f[5]), thing: idIn(f[6]), leaving: f[9] === undefined || f[9] === null ? [] : idsOf(f[9]) };
+}
+
+/** Whether wait `w` holds up a leave of this Soul's (`mine`). */
+export const holdsMyLeave = (w, mine) => w.leaving.some((b) => mine.includes(b));
+
+/** What wait `w` is, in words: `why`, naming only what this Soul's copy holds, and what to do (`next`; null: nothing).
+ *  Another stands in `next` by its id alone, and the world's words are in `why` only: neither is part of a command. */
+export function memberWaitWords(rows, w, mine = []) {
+  const own = w.body !== null && mine.includes(w.body), known = own ? null : rows.get(w.body), thing = rows.get(w.thing);
+  const named = (r, or) => `${shown(r.name) || or} (${r.id})`;
+  const why = own ? 'you stand in the way'
+    : known ? `${named(known, 'a body')} stands in the way`
+      : w.tested === 'body' ? 'somebody stands in the way'
+        : thing ? `${named(thing, 'a thing')} is in the way`
+          : shown(readableDetail(w.words, rows.values()), 300) || `the world refuses its next step (${shown(w.why, 60)})`;
+  const ask = own ? 'step out of the way' : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
+  const kept = holdsMyLeave(w, mine) ? `your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`${leaveOf(null, w.activity)}\`` : null;
+  return { why, next: ask && kept ? `${ask}; ${kept}` : ask ?? kept };
+}
+
+/** What a member is told of wait `w`, as a note for `next`, `stream` and `events`. */
+export function memberWaitNote(rows, w, mine = []) {
+  const { why, next } = memberWaitWords(rows, w, mine), leave = holdsMyLeave(w, mine);
+  return { kind: 'activity', what: leave ? 'leave-waits' : 'crew-waits', activity: w.activity, note: `${leave ? 'your leave waits' : 'your crew\'s work waits'}: ${why}`, ...(next ? { next } : {}) };
+}
+
+/** The lines `memberWaitNote` makes. */
+export const isMemberWait = (what) => what === 'leave-waits' || what === 'crew-waits';
+
+/** The waits of the crews near, as the world last said each (activity → wait), the newest crews. */
+export class MemberWaits {
+  now = new Map();
+  /** Hears event `ev`: the note it makes for this Soul, or null. `build(id)`: whether activity `id` is a build or a crew
+   *  a build formed, whose waits its node says; a leave of this Soul's there is said all the same. */
+  heard(ev, rows, mine, build = () => false) {
+    const w = memberWaitOf(ev);
+    if (!w) return null;
+    const was = this.now.get(w.activity);
+    this.now.delete(w.activity);
+    if (!w.why || !inCrew(rows, w.activity, mine)) return null;
+    this.now.set(w.activity, w);
+    if (this.now.size > 32) this.now.delete(this.now.keys().next().value);
+    const leave = holdsMyLeave(w, mine);
+    if (!leave && build(w.activity)) return null;
+    // said again as another asks to leave: once is enough for one it was said to
+    if (was && was.why === w.why && was.body === w.body && was.thing === w.thing && holdsMyLeave(was, mine) === leave) return null;
+    return memberWaitNote(rows, w, mine);
+  }
+  /** Whether the line of activity `id` still holds: it waits, and this Soul is in it. */
+  holds(id, rows, mine) { return this.now.has(id) && inCrew(rows, id, mine); }
+}

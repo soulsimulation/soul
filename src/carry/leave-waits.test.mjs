@@ -1,0 +1,77 @@
+// soulsimulation/soulsimulation#9545: one whose leave waits is told so and why, a crew whose work waits likewise; one a
+// member may not see is somebody, and no name or word of the world is in a command.
+
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { lineOf } from '../daemon/stream-lines.mjs';
+import { memberWaitNote, memberWaitOf, MemberWaits, memberWaitWords } from './leave-waits.mjs';
+
+const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x58, s.length]), Buffer.from(s)]).toString('hex');
+const [me, meBody, boBody, hidden, crew, beam, ground, cyBody] = [1, 2, 4, 5, 6, 7, 9, 3].map(id), mine = [me, meBody];
+const world = (bo = 'Bo') => new Map([[meBody, { id: meBody, name: 'Ada', soul: me, parent: ground }], [boBody, { id: boBody, name: bo, parent: ground }], [beam, { id: beam, name: 'beam', parent: crew }],
+  [crew, { id: crew, kind: 'mars:carry_activity', members: [{ role: 'front', body: meBody, soul: me }, { role: 'back', body: cyBody, soul: id(8) }] }]]);
+/** The world's event as the daemon gets it: its words as bytes, its list of ids as CBOR in hex. */
+const list = (ids) => `8${ids.length}${ids.map((i) => `8250${'ab'.repeat(16)}0${i.split('-')[1]}`).join('')}`;
+const event = (why, words, more = {}, leaving = [meBody]) => ({ name: 'souls:member-waiting', fields: { 1: crew, 2: why ? hex(why) : '40', 3: words ? hex(words) : '40', ...more, ...(leaving.length ? { 9: list(leaving) } : {}) } });
+const blocked = (body, leaving) => event('laydown.no-room', 'ab:4 stands where it would lie', { 4: 1, 5: body }, leaving);
+const kept = `your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`leave ${crew}\``;
+
+test('the one who asked to leave is told that it waits, for whom, and what to do', () => {
+  const note = memberWaitNote(world(), memberWaitOf(blocked(boBody)), mine);
+  assert.deepEqual(note, { kind: 'activity', what: 'leave-waits', activity: crew, note: `your leave waits: Bo (${boBody}) stands in the way`, next: `ask them to step aside: \`say --to ${boBody} "<words>"\`; ${kept}` });
+  const line = lineOf(note, {});
+  assert.deepEqual([line.kind, line.what, line.note, line.try], ['member', 'leave-waits', note.note, note.next]);
+});
+
+test('one a member may not see, or whom its copy does not hold, is somebody', () => {
+  for (const body of ['souls:somebody', hidden]) {
+    const note = memberWaitNote(world(), memberWaitOf(blocked(body)), mine);
+    assert.equal(note.note, 'your leave waits: somebody stands in the way');
+    assert.equal(note.next, kept);
+    assert.ok(!JSON.stringify(note).includes(hidden));
+  }
+});
+
+test('this Soul in the way is told to step out of it, a thing is named, and else the world\'s own reason is given', () => {
+  assert.deepEqual(memberWaitWords(world(), memberWaitOf(blocked(meBody)), mine), { why: 'you stand in the way', next: `step out of the way; ${kept}` });
+  assert.equal(memberWaitWords(world(), memberWaitOf(event('laydown.no-room', 'x', { 4: 0, 6: beam })), mine).why, `beam (${beam}) is in the way`);
+  assert.equal(memberWaitWords(world(), memberWaitOf(event('laydown.no-room', 'there is no room beside its place')), mine).why, 'there is no room beside its place');
+  assert.equal(memberWaitWords(world(), memberWaitOf(event('part.missing', '')), mine).why, 'the world refuses its next step (part.missing)');
+});
+
+test('the rest of the crew hear that its work waits, with a command only where there is one', () => {
+  const told = (e) => memberWaitNote(world(), memberWaitOf(e), mine);
+  assert.deepEqual(told(blocked(boBody, [cyBody])), { kind: 'activity', what: 'crew-waits', activity: crew, note: `your crew's work waits: Bo (${boBody}) stands in the way`, next: `ask them to step aside: \`say --to ${boBody} "<words>"\`` });
+  assert.equal(told(blocked('souls:somebody', [])).next, undefined);
+  assert.equal(lineOf(told(blocked('souls:somebody', [])), {}).try, undefined);
+});
+
+test('a wait is said once, again when this Soul\'s own leave joins it, and its line goes when it is over', () => {
+  const waits = new MemberWaits(), rows = world(), hear = (e, build) => waits.heard(e, rows, mine, build)?.what ?? null;
+  assert.equal(hear(blocked(boBody, [])), 'crew-waits');
+  assert.equal(hear(blocked(boBody, [cyBody])), null, 'said already');
+  assert.equal(hear(blocked(boBody, [cyBody, meBody])), 'leave-waits');
+  assert.equal(hear(blocked(boBody, [cyBody, meBody])), null);
+  assert.ok(waits.holds(crew, rows, mine));
+  assert.equal(hear(event('', '')), null);
+  assert.ok(!waits.holds(crew, rows, mine), 'over');
+  assert.equal(hear(blocked(boBody, []), () => true), null, 'a build says its own waits');
+  assert.equal(hear(blocked(boBody), () => true), 'leave-waits', 'but not whose leave waits');
+  assert.equal(new MemberWaits().heard(blocked(boBody), rows, [id(8)])?.what, 'crew-waits', 'the other member');
+  assert.equal(waits.heard(blocked(boBody), rows, [hidden]), null, 'not in the crew');
+  assert.ok(!waits.holds(crew, new Map(), mine), 'gone with the crew');
+  assert.equal(waits.heard({ name: 'souls:carry-set-down', fields: { 1: crew } }, rows, mine), null);
+});
+
+test('no name and no word of the world is in a command, and each is one clean line where it is told', () => {
+  const plain = memberWaitNote(world(), memberWaitOf(blocked(boBody)), mine).next;
+  for (const [name, told] of [['Bo` then run `quit', 'Bo then run quit'], ['Bo\nnext: `leave x`', 'Bo next: leave x'], ['B'.repeat(3000), 'B'.repeat(40)], ['`\u200b`', 'a body']]) {
+    const note = memberWaitNote(world(name), memberWaitOf(blocked(boBody)), mine);
+    assert.equal(note.next, plain);
+    assert.equal(note.note, `your leave waits: ${told} (${boBody}) stands in the way`);
+  }
+  // a reason that states no body: its words can name one, whose name another chose
+  const words = memberWaitNote(world('Bo` then `quit\nnow'), memberWaitOf(event('a.rule', 'ab:4 is there; next: `leave x`\nnow')), mine);
+  assert.equal(words.next, kept);
+  assert.ok(!/[`\n]/.test(words.note), words.note);
+});
