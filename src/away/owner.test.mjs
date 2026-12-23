@@ -68,7 +68,7 @@ const THEIRS = [
   [['feedback', 'It is fine'], 'owner-only'], [['feedback', 'delete', 'f1'], 'owner-only'], [['report', 'send', 'd_00000000'], 'report-owner-only'], [['report', 'delete', 'r1'], 'owner-only'],
   [['report', 'case', 'keep', 'd_00000000', 'x'], 'case-owner-only'], [['report', 'case', 'delete', 'c1'], 'owner-only'],
   // working on Souls itself starts from the owner, in a chat (soulsimulation/soulsimulation#8641)
-  [['develop', 'work'], 'develop-owner-only'], [['develop', 'known', 'place-taken'], 'develop-owner-only'], [['develop', 'mine', '--gh'], 'develop-owner-only'],
+  [['develop', 'work'], 'develop-owner-only'], [['develop', 'known', 'place-taken'], 'develop-owner-only'], [['develop', 'mine', '--gh'], 'develop-owner-only'], [['develop', 'outgoing', 'x.md'], 'develop-owner-only'],
   // a verb behind a flag, and a flag where another's value should be: each command reads past them
   [['recordings', '--json', 'on'], 'owner-only'], [['recordings', '--json', 'off'], 'owner-only'], [['recordings', '--notable', 'off'], 'owner-only'], [['recordings', '--page', 'x', 'off'], 'owner-only'], [['recordings', '--as', 'off'], 'owner-only'],
   [['doctor', '--soul', '--fix'], 'owner-only'], [['doctor', '--as', '--fix'], 'owner-only'], [['accounts', '--soul', '--use', 'other'], 'owner-only'],
