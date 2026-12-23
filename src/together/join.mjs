@@ -1462,7 +1462,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   let waited = null;
   const wayTaken = (done, as) => bare({ ...done, ok: false, joined: false, passed_over: passed, ...(waited ? { waited } : {}),
     note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
-  for (let taken = 0; ;) {
+  for (let taken = 0, last = {}; ;) {
     if (plan?.ok !== true) return bare(plan);
     // soulsimulation/soulsimulation#8853: an enter form the world holds while a body stands still in its way answers at
     // once (`waits`), so another free place is tried now, as on the refusal of before (#5795)
@@ -1515,14 +1515,20 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     // #8853: a sit that waited its 60 s on the only free place is refused as before, with no other place to try
     if (!req.leave && waited && code === WAY_TAKEN) { passed.push({ seat: place ?? plan.role, code, detail: done.detail }); return wayTaken(done, as); }
     if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
-      if (raced) taken++;
+      if (raced) { taken++; if (done.sent !== false) last = { sent: true, ...(done.sequence !== undefined ? { sequence: done.sequence } : {}) }; }
       else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
       let next = null;
       if (code === WAY_TAKEN) next = await otherThan(place, plan.role);
       else if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
       // no other place to try: the world's last refusal, how many were tried, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') return wayTaken(done, as);
-      if (next?.ok !== true && raced) return bare({ ...next, ok: false, joined: false, ...also, note: `you are not a member of ${as}; ${taken === 1 ? 'the place planned was' : `${taken} places were`} taken on the way and there is no other to try: \`wait\` until one frees, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
+      // the refusal of this Soul's own copy, with the last ask the world refused: a caller that reads neither `sent` nor
+      // `sequence` takes nothing to have been sent, and asks for every place again (`lagging`)
+      if (next?.ok !== true && raced) {
+        const full = next?.code === 'role-taken' || next?.code === 'seats-full';
+        return bare({ ...(next?.code ? next : done), ...last, ok: false, joined: false, ...also,
+          note: `you are not a member of ${as}; ${taken === 1 ? 'the place planned was' : `${taken} places were`} taken on the way${full ? ` and there is no other to try: \`wait\` until one frees, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` : `, and then no place could be planned there: ${next?.detail ?? next?.code ?? 'the client gave no answer'}`}` });
+      }
       plan = next;
       continue;
     }

@@ -20,6 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
+import { lagging } from './line.mjs';
 import { ARRIVE_M, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
@@ -708,16 +709,20 @@ test('#5673: join and leave send the one form, waited for to its end; a seat tak
 // show it: the join gave up after three such seats, with others free.
 test('soulsimulation#9725: with N free seats and N-1 of them held by Souls on their way, one join takes the last; it ends when none is left', async () => {
   const benches = [benchL, benchR, ...Array.from({ length: 4 }, (_, k) => id(120 + k))];
-  const rows = hall();
-  for (const [k, b] of benches.slice(2).entries()) rows.set(b, { id: b, name: `audience-${k}`, kind: BENCH.kind, parent: ground, pos: [(k - 1.5) * 2e6, 0, -2e6] });
+  const all = hall();
+  for (const [k, b] of benches.slice(2).entries()) all.set(b, { id: b, name: `audience-${k}`, kind: BENCH.kind, parent: ground, pos: [(k - 1.5) * 2e6, 0, -2e6] });
   const seats = benches.flatMap((b) => Object.keys(BENCH.slots).map((s) => `${b}/${s}`));
   assert.equal(seats.length, 12);
   /** Ada's join where the seats `held` are other Souls', who walk to them: refused by name, as the world does. */
-  const join = async (held, place) => {
+  const join = async (held, place, gone = 0) => {
+    const rows = new Map(all);
+    let sent = 0;
     const d = recorder((r) => {
       if (r.op === 'join') { const p = joinPlan(rows, r, roleCtx(rows, ada, [id(102), ada])); return p.code ? { ok: false, ...p } : { ok: true, ...p }; }
       const seat = r.acts.find((x) => x.startsWith('seat=')).slice(5);
-      return held.has(seat) ? { ok: false, code: 'place-taken', detail: `${seat} is taken by Pip` } : { ok: true, phase: 'done' };
+      const sequence = ++sent;
+      if (gone === sequence) rows.delete(talk);
+      return held.has(seat) ? { ok: false, code: 'place-taken', detail: `${seat} is taken by Pip`, sequence } : { ok: true, phase: 'done', sequence };
     });
     const answer = await joinSteps(d.ask, { activity: talk, ...(place ? { place } : {}) }, d.end);
     return { answer, tried: d.asked.filter((r) => r.op === 'act').map((r) => r.acts.find((x) => x.startsWith('seat=')).slice(5)) };
@@ -731,8 +736,18 @@ test('soulsimulation#9725: with N free seats and N-1 of them held by Souls on th
   for (const place of [undefined, 'listener']) {
     const { answer, tried } = await join(new Set(seats), place);
     assert.deepEqual([answer.ok, answer.joined, answer.code, tried.length], [false, false, 'role-taken', 12], 'each once, then it ends');
+    assert.deepEqual([answer.sent, answer.sequence], [true, 12], 'the last ask the world refused');
+    // the client takes a place it waited in line for with this join, and asks again only while nothing was sent
+    let asks = 0;
+    for (let n = 0; n < 3; n++) { const again = await join(new Set(seats), place); asks += again.tried.length; if (!lagging(again.answer)) break; }
+    assert.equal(asks, 12, 'the world is asked once for each place, not again');
     assert.equal(answer.note, `you are not a member of the hall lecture (${talk}); 12 places were taken on the way and there is no other to try: \`wait\` until one frees, then \`join ${talk}${place ? ' listener' : ''}\``);
   }
+  // the lecture ends meanwhile: said plainly, with no advice to wait for a place
+  const over = await join(new Set(seats), undefined, 3);
+  assert.deepEqual([over.answer.code, over.tried.length, over.answer.sent, over.answer.sequence], ['activity-missing', 3, true, 3]);
+  assert.match(over.answer.note, /; 3 places were taken on the way, and then no place could be planned there: no activity /);
+  assert.doesNotMatch(over.answer.note, /wait/);
   // a planner that names a refused seat again (an older daemon) does not keep it going
   const same = recorder((r) => (r.op === 'join' ? { ok: true, thing: talk, word: 'hall lecture', role: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right` } : { ok: false, code: 'place-taken', detail: 'taken' }));
   assert.equal((await joinSteps(same.ask, { activity: talk }, same.end)).code, 'place-taken');
