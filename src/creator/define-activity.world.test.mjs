@@ -172,3 +172,34 @@ test('souls#7319: an activity defined while two Souls are connected is listed an
   await waitFor(() => cli(SOULS, otherHome, ['together', 'kinds']).activities?.some((a) => a.word === 'clink'), 10_000);
   assert.equal(cli(SOULS, soulHome, ['together', 'withdraw', 'clink']).ok, true);
 });
+
+// soulsimulation/soulsimulation#9461: a second revision of the creator's own kind. The plain name places the newest
+// one the world pinned; `describe` says which revision each thing is, short, and `place` takes that back as it is.
+test('after a second revision the plain name places the newest, and each thing says which revision it is', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const file = (name, roles) => shortFile(name, { format: 'souls-activity/1', kind: 'eden:reading_circle', card: 'One reads aloud; the others listen.', category: 'talk', synonyms: ['reading'], geometry: { bounds_mm: [2400, 900, 2400] }, roles });
+  const reader = { need: 'required', most: 1, places: { in: 'this', slots: { at_the_front: { at_mm: [0, 0, -900] } } } };
+  const listener = { need: 'optional', most: 1, places: { in: 'this', slots: { at_the_side: { at_mm: [900, 0, 0] } } } };
+  const first = cli(GOD, godHome, ['define-activity', file('circle.1.json', { reader, listener }), '--ns', 'yard']).defines[0];
+  const one = placed(cli(GOD, godHome, ['place', 'yard:reading_circle', '--in', ground.id, '--at', '20,0,7']));
+  const second = cli(GOD, godHome, ['define-activity', file('circle.2.json', { reader, listener, scribe: { need: 'optional', most: 1, places: { in: 'this', slots: { at_the_back: { at_mm: [0, 0, 900] } } } } }), '--ns', 'yard']).defines[0];
+  assert.notEqual(first, second);
+  await waitFor(() => cli(GOD, godHome, ['describe']).kinds[second]);
+  // the plain name: the newest, whichever way the two hashes sort
+  const two = placed(cli(GOD, godHome, ['place', 'yard:reading_circle', '--in', ground.id, '--at', '26,0,7']));
+  const d1 = await waitFor(() => { const d = cli(GOD, godHome, ['describe', one]); return d.newer ? d : null; }), d2 = cli(GOD, godHome, ['describe', two]);
+  const short = (full) => `${full.split('@')[0]}@${full.split('@')[1].slice(4, 12)}`;
+  assert.deepEqual([d1.revision, d1.newer], [short(first), short(second)]);
+  assert.deepEqual([d2.revision, d2.newer], [short(second), undefined]);
+  assert.ok(d2.slots && Object.keys(d2.slots).length > Object.keys(d1.slots).length, 'each thing reads its own revision\'s slots');
+  // the older one by what describe gave, as it is; and by fewer letters while they tell it apart
+  const three = placed(cli(GOD, godHome, ['place', d1.revision, '--in', ground.id, '--at', '32,0,7']));
+  assert.equal(cli(GOD, godHome, ['describe', three]).revision, d1.revision);
+  assert.equal(cli(GOD, godHome, ['check', 'place', d1.revision.slice(0, -4), '--in', ground.id, '--at', '38,0,7']).ok, true);
+  // a piece that fits none, and the empty piece's neighbours: refused with what it could mean
+  const none = cli(GOD, godHome, ['check', 'place', 'yard:reading_circle@ffffffff', '--in', ground.id, '--at', '38,0,7']);
+  assert.equal(none.code, 'edit.kind-unknown');
+  assert.deepEqual(none.choices.slice().sort(), [first, second].sort(), 'both revisions, to choose from');
+  // the library's namespace keeps its rule: the humanoid body has one revision here, so its plain name still means it
+  assert.equal(cli(GOD, godHome, ['check', 'place', first, '--in', ground.id, '--at', '38,0,7']).ok, true, 'a full name works as before');
+});
