@@ -154,7 +154,7 @@ test('a holder of a part standing on the ground walks straight to where its entr
   }
 });
 
-test('a holder of a larger class walks straight to its own place, 0.22 m farther along: the hold then steps neither holder', { timeout: 180_000 }, async () => {
+test('a holder of a larger class walks straight to its own place, 0.22 m farther along, and stands there: the hold then steps neither holder', { timeout: 180_000 }, async () => {
   const [ada, bo] = souls, all = (await god('describe')).nodes, ground = all.find((n) => /:ground$/.test(String(n.kind).split('@')[0])).id;
   // a frame seated in its stand: the world holds it by a crew offered on it, each holder at its place
   const frame = all.find((n) => n.kind === 'mars:rack_upright' && n.parent !== ground);
@@ -177,6 +177,8 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
   for (const [k, [soul, who]] of [[ada, 'standard'], [bo, 'large']].entries()) {
     const now = await nodeAt(soul.body), far = (a, b) => Math.hypot(a[0] - b[0], a.at(-1) - b.at(-1));
     console.log(`${who}: sent to ${sent[k]}, stood at ${stood[k]}, held at ${now}: stepped ${Math.round(far(now, stood[k]) * 1000)} mm, ${Math.round(far(now, sent[k]) * 1000)} mm from where it was sent`);
-    if (k === 1) assert.ok(far(now, stood[k]) < 0.05, `the hold stepped the ${who} holder ${Math.round(far(now, stood[k]) * 1000)} mm`);
+    // sent to a standard body's place, the larger one ended 207 mm beside it
+    assert.ok(far(stood[k], sent[k]) < 0.05, `the ${who} holder stood ${Math.round(far(stood[k], sent[k]) * 1000)} mm from where it was sent`);
+    assert.ok(far(now, stood[k]) < 0.05, `the hold stepped the ${who} holder ${Math.round(far(now, stood[k]) * 1000)} mm`);
   }
 });
