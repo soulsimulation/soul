@@ -96,7 +96,9 @@ export function suggestionFor(r) {
   // refused `resource-held` naming its target: stand up first, then send it again.
   if (r.answers.at(-1)?.reason === 'resource-held') {
     const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
-    const slots = on && on.id !== target ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
+    // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
+    const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
+    const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
     if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${body.name} is in ${on.name}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):

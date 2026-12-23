@@ -190,6 +190,8 @@ export function selectedTry(r, entry, { nearest }) {
   if (select.in === 'here' && select.anchor === 'this') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
+  // soulsimulation/soulsimulation#8122: the world says none is out anywhere in it: no find, no take; its words stand
+  if (/\bis out anywhere in this world\b/.test(String(last.detail ?? ''))) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
   const words = kindWords(kinds[0]);

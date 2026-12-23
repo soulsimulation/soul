@@ -147,6 +147,8 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   assert.deepEqual(asked, [['eden:letter']], 'the selector\'s own kind');
   // a letter in the copy that offers a take: take it, then post again
   const take = { name: 'take', act: `take:${letter}` };
+  // soulsimulation/soulsimulation#8122: the world says none is out anywhere: no find, its words stand
+  assert.equal(selectedTry(none('eden:post', box, 'letter: no eden:letter is out anywhere in this world now, so walking finds none; next: choose another act'), POSTBOX, { nearest: nowhere }), null);
   const near = selectedTry(post, POSTBOX, { nearest: () => ({ id: letter, take }) });
   assert.deepEqual([near.act, near.name, near.then], [`take:${letter}`, 'take', `post:${box}`]);
   // a world before #8185, the argument's name alone, reads the same
