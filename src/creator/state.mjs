@@ -7,10 +7,12 @@
 //   stock     `place <kind> --stocked [n]`, `stock <id> [n]`: each count field the entry's `stock` section names
 //             (`stock.<x>.count`) set to n, or to that field's `max`; a kind with no stock section is `place.no-stock`.
 //   move --in `move <id> --in <parent> [--at x,y,z]`: one batch, the thing removed and placed again in the new parent
-//             with its kind, words (title, aliases, description, uses), state fields and marks; it takes a new id. A
+//             with its kind, words (title, aliases, description, uses), state fields and marks; it takes a new id.
+//             Given no turn it faces the way it did in the world, whichever way the two parents are turned. A
 //             thing with things in it is refused `move.has-contents` (remove takes the whole subtree).
 
 import { batchValue } from './genesis.mjs';
+import { conj, qmul, quatOfYaw, signed, unit } from './named.mjs';
 
 /** A node's words (`ABOUT` in souls-god.mjs: title, aliases, description, uses) and its owner and access marks. */
 const WORDS = [4, 101, 106, 109], MARKS = [143, 144];
@@ -92,11 +94,35 @@ export function stateOps(ops, entries, kindOf = () => null) {
 /** Ids as the export names them: a field naming another node keeps naming it. */
 const SAME = { get: (id) => id };
 
+/** An export's number: a number, or a big one's `{ int }` or string. */
+const num = (v) => Number(v?.int ?? v);
+/** A thing's slots: `[n, x, y, z, yaw mdeg]` each. */
+const F_SLOTS = 13, Q = 2 ** 30;
+/** Which way `id` faces in the world, a unit quaternion: its own turn and its parents', each slot's on the way too. */
+function facingOf(byId, id) {
+  let q = [1, 0, 0, 0];
+  for (let n = byId.get(id); n; n = byId.get(n.parent)) {
+    if (!n.pose) continue;
+    q = qmul(unit(n.pose.orientation.map(num)), q);
+    const slots = n.pose.slot === undefined ? null : byId.get(n.parent)?.fields?.[F_SLOTS];
+    const slot = Array.isArray(slots) ? slots.find((s) => num(s[0]) === Number(n.pose.slot)) : null;
+    if (slot) q = qmul(unit(quatOfYaw(((num(slot[4]) || 0) / 180_000) * Math.PI)), q);
+  }
+  return unit(q);
+}
+/** The turn `n` needs in `into` to face as it does now, or none for one that needs none (an unturned place). */
+function keptTurn(nodes, n, into) {
+  const byId = new Map(nodes.map((x) => [x.id, x]));
+  const q = signed(qmul(conj(facingOf(byId, into)), facingOf(byId, n.id)).map((c) => Math.round(c * Q) || 0));
+  return Math.max(...q.slice(1).map(Math.abs)) <= 4 ? {} : { orientation: q };
+}
+
 /**
  * `move <id> --in <parent> [--at x,y,z]` as one batch on the copy's export (`world`, souls-world/1): the thing removed
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
- * turned `yaw` (millidegrees). `{ ops, not_carried }`: the field numbers whose values have no batch form.
+ * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried }`: the
+ * field numbers whose values have no batch form.
  */
 export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
@@ -115,6 +141,6 @@ export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entri
     const b = batchValue(v, SAME, world.words ?? {});
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
-  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into))), ...(Object.keys(fields).length ? { fields } : {}) };
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
 }

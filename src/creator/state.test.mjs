@@ -86,6 +86,26 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
 });
 
+test('soulsimulation/soulsimulation#9791: move --in keeps the way the thing faces: out of a turned room, off a turned table\'s slot, tilted, and into a turned one', () => {
+  const Q = 2 ** 30, at = ['0', '0', '0'], yaw = (deg) => [Math.cos((deg * Math.PI) / 360), 0, Math.sin((deg * Math.PI) / 360), 0].map((c) => String(Math.round(c * Q)));
+  const node = (id, parent, pose, fields = {}) => ({ id, kind: 'eden:cup', parent, fields, pose: { at, ...pose } });
+  const file = { nodes: [
+    { id: 'g-1', kind: 'eden:ground', parent: null, fields: {} },
+    node('r-1', 'g-1', { orientation: yaw(90) }), node('r-2', 'g-1', { orientation: yaw(0) }), node('r-3', 'g-1', { orientation: yaw(30) }),
+    node('c-1', 'r-1', { orientation: yaw(20) }), node('c-2', 'r-2', { orientation: yaw(0) }),
+    node('t-1', 'r-1', { orientation: yaw(0) }, { 13: [[1, 300, 750, 0, 45000]] }), node('c-3', 't-1', { orientation: yaw(0), slot: 1 }),
+    node('c-4', 'r-2', { orientation: [Math.round(Math.SQRT1_2 * Q), Math.round(Math.SQRT1_2 * Q), 0, 0].map(String) }),
+  ] };
+  const turned = (id, into, more = {}) => reparentOps({ node: id, into, at: [0, 0, 0], ...more }, file).ops[1];
+  const near = (o, want, why) => { assert.ok(o.orientation?.every(Number.isInteger), `${why}: ${JSON.stringify(o)}`); o.orientation.forEach((c, k) => assert.ok(Math.abs(c - Number(want[k])) <= 4, `${why}: ${o.orientation} for ${want}`)); };
+  near(turned('c-1', 'r-2'), yaw(110), 'a room turned a quarter, and its own');
+  near(turned('c-1', 'r-3'), yaw(80), 'into a room turned too');
+  near(turned('c-3', 'r-2'), yaw(135), 'its slot\'s turn with it');
+  near(turned('c-4', 'g-1'), file.nodes.at(-1).pose.orientation, 'lying on its back');
+  assert.equal(turned('c-2', 'g-1').orientation, undefined, 'one that is not turned is sent as before');
+  assert.deepEqual([turned('c-1', 'r-2', { yaw: 0 }).yaw, turned('c-1', 'r-2', { yaw: 0 }).orientation], [0, undefined], 'a turn given is the turn');
+});
+
 test('A4: a thing with things in it is move.has-contents, naming them', () => {
   const e = refusal(() => reparentOps({ node: 'aa-4', into: 'aa-2' }, world, entries));
   assert.equal(e.code, 'move.has-contents');

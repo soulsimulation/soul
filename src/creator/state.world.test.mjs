@@ -18,6 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { indexOf, worldPose } from './named.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -142,13 +143,20 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const rooms = nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
   // The first room that takes a table at its middle (metres in the room)
   let table, from;
+  /** Which way a thing faces in the world, whatever its parents' turns. */
+  const facing = (id) => {
+    const file = join(dir, `facing-${id}.souls.json`);
+    assert.equal(cli(GOD, godHome, ['export', file]).ok, true);
+    return worldPose(indexOf(JSON.parse(readFileSync(file, 'utf8'))), id).q;
+  };
   for (const r of rooms) {
-    const a = cli(GOD, godHome, ['place', 'eden:table', '--in', r.id, '--at', '0,0,0', '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
+    const a = cli(GOD, godHome, ['place', 'eden:table', '--in', r.id, '--at', '0,0,0', '--facing', 'e', '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
     if (a.ok) { [table, from] = [placed(a), r]; break; }
   }
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
+  const faced = facing(table);
 
   // Into another room, at its middle: refused whole (nothing changes) or done whole
   let moved, to;
@@ -164,6 +172,8 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const now = moved.moved.now;
   const there = cli(GOD, godHome, ['describe', now]);
   assert.equal(there.in[0].id, to.id, 'in the other room');
+  const faces = facing(now);
+  assert.ok(Math.abs(faced.reduce((sum, c, k) => sum + c * faces[k], 0)) > 0.999999, `facing as it did: ${faces} for ${faced}`);
   for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');

@@ -2181,7 +2181,7 @@ if (isMain(import.meta.url)) {
           let world;
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw, on_ground = mv.on_ground;
+          let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
           if (!at && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
