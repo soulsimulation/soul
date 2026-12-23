@@ -5,15 +5,16 @@
 import '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { takeHomeLock } from '../home/lock.mjs';
 import { mintHelper } from '../creator/souls-god.mjs';
-import { upgradeHome } from '../upgrade/upgrade.mjs';
+import { main as upgradeCommand, upgradeHome } from '../upgrade/upgrade.mjs';
 import { pairAsk, startWait } from './here.mjs';
 import { pair } from './pair.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -59,11 +60,12 @@ function shut(home, how) {
   mkdirSync(locks); chmodSync(locks, 0o500);
   return () => chmodSync(locks, 0o700);
 }
+/** A refusal is printed whole (a command prints 200 characters), and names no path and no token. */
+const whole = (e, home) => { assert.ok(e.message.length <= 200, `${e.message.length}: ${e.message}`); assert.ok(!e.message.includes(home) && !e.message.includes(token), e.message); return true; };
 const named = (home) => (e) => {
   assert.equal(e.code, 'home-unreadable', e.stack);
-  assert.ok(e.message.includes(join(home, 'locks')), e.message);
-  assert.match(e.message, /could not keep the token, so it was not asked for/);
-  assert.ok(!e.message.includes(token));
+  assert.match(e.message, /^home-unreadable: make this home's folder `locks` one you can write to, then run the same command again: .*No token was asked for$/);
+  whole(e, home);
   return true;
 };
 
@@ -106,7 +108,7 @@ test('a locks folder that goes bad while the answer is on its way: the token is 
 test('a home whose own files cannot be read or written is refused the same way, and nothing of the check is left', async (t) => {
   const asked = world(t), home = homeAt('damaged');
   writeFileSync(join(home, 'credentials.json'), '{');
-  await assert.rejects(pair(args(home)), { code: 'home-unreadable' });
+  await assert.rejects(pair(args(home)), (e) => whole(e, home) && /^home-unreadable: run `doctor`, .*credentials\.json cannot be read/.test(e.message));
   rmSync(join(home, 'credentials.json'));
   writeFileSync(join(home, 'config.json'), '{');
   await assert.rejects(pair(args(home)), { code: 'home-unreadable' });
@@ -114,7 +116,7 @@ test('a home whose own files cannot be read or written is refused the same way, 
   if (SHUT.length > 1) {
     mkdirSync(join(home, 'locks'));
     chmodSync(home, 0o500);
-    try { await assert.rejects(pair(args(home)), (e) => e.code === 'home-unreadable' && e.message.includes(`${home} `) && /EACCES/.test(e.message)); } finally { chmodSync(home, 0o700); }
+    try { await assert.rejects(pair(args(home)), (e) => whole(e, home) && /^home-unreadable: make this home's folder one you can write to, .*\(EACCES\)/.test(e.message)); } finally { chmodSync(home, 0o700); }
   }
   assert.deepEqual(asked, []);
   mkdirSync(join(home, 'locks'), { recursive: true });
@@ -130,7 +132,7 @@ test('a home not there yet is not made before the approval, and a folder it cann
   assert.deepEqual([asked, readdirSync(above)], [['/v1/pair/request'], []]);
   if (SHUT.length > 1) {
     chmodSync(above, 0o500);
-    try { await assert.rejects(pair(args(home)), (e) => e.code === 'home-unreadable' && e.message.includes(`${above} cannot be written (EACCES)`)); } finally { chmodSync(above, 0o700); }
+    try { await assert.rejects(pair(args(home)), (e) => whole(e, above) && /^home-unreadable: make the folder this home goes in one you can write to, .*none cannot be written \(EACCES\)/.test(e.message)); } finally { chmodSync(above, 0o700); }
     assert.equal(asked.length, 1, 'nothing more was asked');
   }
   assert.equal((await pair(args(home))).soul, id);
@@ -149,33 +151,107 @@ test('a god\'s helper: its token is not asked for while the home cannot keep it'
   assert.equal((await mintHelper(home, creator, 30, 'c:kyard')).seat, `c_${'ef'.repeat(16)}-2`);
 });
 
-for (const when of ['before it asks', 'while the owner answers']) {
-  test(`upgrade, which pairs a former Soul again (locks shut ${when}): refused by name, no token asked for, and it crosses once the folder is mended`, async (t) => {
-    const asked = world(t, { former: 's_ada' }), home = homeAt(`former-${when.split(' ')[0]}`);
-    mkdirSync(join(home, 'souls', 's_ada'), { recursive: true });
-    writeFileSync(join(home, 'souls', 's_ada', 'memory.txt'), 'unaltered');
-    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { w: { url: `${directory}/w`, worldId: 'w' } }, souls: { s_ada: { name: 'Ada', world: 'w', state: 'active' } } }));
-    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_ada: { w: { token: 'made-up-former' } } } }), { mode: 0o600 });
-    let open = when === 'before it asks' ? shut(home, 'a file') : null;
-    const upgrade = () => upgradeHome({ home, sleep: async () => {}, onAsk: () => { open ??= shut(home, 'a file'); } });
-    const [no] = (await upgrade()).souls;
-    assert.equal(no.refused, 'home-unreadable');
-    assert.ok(no.say.includes(join(home, 'locks')), no.say);
-    assert.deepEqual(asked, when === 'before it asks' ? [] : ['/v1/pair/request'], 'no poll');
-    assert.equal(JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8')).souls.s_ada.w.token, 'made-up-former');
-    open();
-    assert.equal((await upgrade()).souls[0].soul, id);
+/** soulsimulation/soulsimulation#9556: this computer's rules refuse the client every write of files by `name`, for `times`. */
+function rules(t, name, times = Infinity) {
+  const was = {};
+  let left = times;
+  for (const step of ['openSync', 'writeFileSync', 'mkdirSync', 'renameSync']) {
+    was[step] = fs[step];
+    fs[step] = (...a) => {
+      const reads = step === 'openSync' && a[1] === 'r';
+      if (!reads && typeof a[0] === 'string' && basename(a[0]).startsWith(name) && left-- > 0) throw Object.assign(new Error('refused by the test'), { code: 'EPERM', syscall: step, path: a[0] });
+      return was[step](...a);
+    };
+  }
+  syncBuiltinESMExports();
+  const end = () => { Object.assign(fs, was); syncBuiltinESMExports(); };
+  t.after(end);
+  return end;
+}
+for (const name of ['credentials.json', 'credentials.lock']) {
+  test(`rules of this computer that refuse ${name}: pair stops before it asks, and says it is the owner's to allow`, async (t) => {
+    const asked = world(t), home = homeAt(`rules-${name}`);
+    mkdirSync(join(home, 'locks'));
+    const end = rules(t, name);
+    await assert.rejects(pair(args(home)), (e) => {
+      assert.equal(e.message, `home-unreadable: run the same command again: ${name} could not be written (EPERM). Refused again: this computer's rules likely block it; tell your owner. No token was asked for`);
+      return whole(e, home);
+    });
+    assert.deepEqual(asked, []);
+    end();
+    assert.equal((await pair(args(home))).soul, id);
     assert.equal(keptToken(home), token);
-    assert.equal(readFileSync(join(home, 'souls', id, 'memory.txt'), 'utf8'), 'unaltered');
   });
 }
+test('a login file held for a moment only is no refusal', async (t) => {
+  const home = homeAt('moment');
+  world(t); rules(t, 'credentials.json', 2);
+  assert.equal((await pair(args(home))).soul, id);
+  assert.equal(keptToken(home), token);
+});
+
+/** A home with one Soul of the earlier client, Ada, to bring across. */
+function formerHome(name) {
+  const home = homeAt(name);
+  mkdirSync(join(home, 'souls', 's_ada'), { recursive: true });
+  writeFileSync(join(home, 'souls', 's_ada', 'memory.txt'), 'unaltered');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { w: { url: `${directory}/w`, worldId: 'w' } }, souls: { s_ada: { name: 'Ada', world: 'w', state: 'active' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_ada: { w: { token: 'made-up-former' } } } }), { mode: 0o600 });
+  return home;
+}
+const crossed = (home, { souls: [s] }) => {
+  assert.equal(s.soul, id, JSON.stringify(s));
+  assert.equal(keptToken(home), token);
+  assert.equal(readFileSync(join(home, 'souls', id, 'memory.txt'), 'utf8'), 'unaltered');
+};
+
+for (const when of ['before it asks', 'while the owner answers']) {
+  test(`upgrade takes no lock, so a locks folder shut ${when} stops no crossing`, async (t) => {
+    world(t, { former: 's_ada' });
+    const home = formerHome(`former-${when.split(' ')[0]}`), first = when === 'before it asks';
+    if (first) shut(home, 'a file');
+    crossed(home, await upgradeHome({ home, sleep: async () => {}, onAsk: () => { if (!first) shut(home, 'a file'); } }));
+  });
+}
+
+test('upgrade in a home that cannot keep the token: refused before it asks, and it crosses once it can', async (t) => {
+  const asked = world(t, { former: 's_ada' }), home = formerHome('former-rules'), end = rules(t, 'credentials.json');
+  const [no] = (await upgradeHome({ home, sleep: async () => {} })).souls;
+  assert.equal(no.refused, 'home-unreadable');
+  assert.match(no.say, /^home-unreadable: run the same command again: credentials\.json could not be written \(EPERM\)/);
+  assert.deepEqual(asked, []);
+  end();
+  crossed(home, await upgradeHome({ home, sleep: async () => {} }));
+});
+
+test('upgrade whose home cannot keep the token for some polls: those are left out, it says so once, and one approval is enough', async (t) => {
+  const asked = world(t, { former: 's_ada' }), home = formerHome('former-moment'), held = [];
+  let end = null, waits = 0;
+  const out = await upgradeHome({ home, onAsk: () => { end = rules(t, 'credentials.json'); }, onHeld: (h) => held.push(h),
+    sleep: async () => { if (++waits === 3) { assert.deepEqual(asked, ['/v1/pair/request'], 'no poll meanwhile'); end(); } } });
+  crossed(home, out);
+  assert.deepEqual(asked, ['/v1/pair/request', '/v1/pair/poll'], 'asked once');
+  assert.deepEqual(held.map((h) => [h.formerly, /credentials\.json could not be written/.test(h.why)]), [['s_ada', true], ['s_ada', false]], 'as it begins and as it ends');
+});
+
+test('upgrade run again while such a crossing waits says what it waits for, and no more once that is mended', async () => {
+  const home = formerHome('former-waits'), log = (...lines) => writeFileSync(join(home, 'upgrade.log'), lines.map((l) => JSON.stringify(l) + '\n').join(''));
+  mkdirSync(join(home, 'upgrade')); writeFileSync(join(home, 'upgrade', 'finishing.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  const approve = { step: 'approve', formerly: 's_ada', name: 'Ada', link: `${directory}/pair?code=1`, code: 'BCDF-GHJK' }, held = { step: 'held', formerly: 's_ada', name: 'Ada', say: 'what to do' };
+  const again = () => upgradeCommand([], { cwd: dir, env: { SOULS_HOME: home } });
+  log(approve, held);
+  assert.deepEqual((await again()).held, [{ formerly: 's_ada', name: 'Ada', say: 'what to do' }]);
+  log(approve, held, { ...held, say: null });
+  const { held: none, asks } = await again();
+  assert.deepEqual([none, asks.length], [undefined, 1]);
+});
 
 test('every command that takes a lock of the home is refused by the same name, with the system\'s code beside it', (t) => {
   for (const how of SHUT) {
     const home = homeAt(`lock-${SHUT.indexOf(how)}`), open = shut(home, how);
     t.after(() => { if (how !== 'a file') open(); });
     for (const name of ['turns', 'start-0', 'builds']) {
-      assert.throws(() => takeHomeLock(home, name), (e) => e.code === 'home-unreadable' && e.lock === (how === 'a file' ? 'EEXIST' : 'EACCES') && e.message.includes(join(home, 'locks')));
+      assert.throws(() => takeHomeLock(home, name), (e) => e.code === 'home-unreadable' && e.lock === (how === 'a file' ? 'EEXIST' : 'EACCES') && /^home-unreadable: make this home's folder `locks` one/.test(e.message) && whole(e, home));
     }
   }
 });

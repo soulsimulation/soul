@@ -45,9 +45,10 @@ const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and r
 export const POST_WITHIN_MS = 15_000;
 
 function writePrivate(file, value) {
-  writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(`${file}.tmp`, 0o600);
-  moveHeld(`${file}.tmp`, file);
+  const tmp = `${file}.${process.pid}.tmp`; // as `mustKeep` tries it
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  moveHeld(tmp, file);
 }
 
 /** The gateway's entries address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v2/entries`. */
