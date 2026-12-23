@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, linkSync, mkdirSync, existsSync, realpathSync,statSync,utimesSync} from 'node:fs';
+import {appendFileSync, mkdtempSync, readdirSync, readFileSync, truncateSync, writeFileSync, rmSync, symlinkSync, linkSync, mkdirSync, existsSync, realpathSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openMemoryFolder} from './memory-folder.mjs';
+import {CUT_PIECE, openMemoryFolder} from './memory-folder.mjs';
 
 const TEMP_ROOT = realpathSync(tmpdir());
 const at = '2026-10-09T02:00:00.000Z';
@@ -129,6 +129,71 @@ test('symlink and torn machine-log boundaries preserve outside data and failures
   assert.throws(() => openMemoryFolder(clean), /incomplete machine log/);
   assert.equal(readFileSync(join(clean, 'log', 'memory-events.jsonl'), 'utf8'), '{"partial":');
   assert.equal(existsSync(join(clean, 'memory', 'knowledge.md')), false);
+});
+
+/** The memory log of `f`, its last line cut `bytes` before its end; gives what is left of that line. */
+const cutLog = (f, bytes) => {
+  const log = join(f.root, 'log', 'memory-events.jsonl'); truncateSync(log, statSync(log).size - bytes);
+  return {log, piece: readFileSync(log, 'utf8').split('\n').at(-1), whole: readFileSync(log, 'utf8').split('\n').slice(0, -1).join('\n') + '\n'};
+};
+const keptPieces = f => readdirSync(join(f.root, 'log')).filter(n => n !== 'memory-events.jsonl');
+
+// soulsimulation/soulsimulation#9898: a power cut or a full disk while a memory was written.
+test('a cut-off last line is set aside beside the log by whoever holds it, and the whole lines before it are used', t => {
+  const f = fixture(t); f.m.fold(outcome()); f.m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  const {log, piece, whole} = cutLog(f, 40);
+  const mended = openMemoryFolder(f.root, {mayMend: () => true});
+  assert.equal(readFileSync(log, 'utf8'), whole);
+  const [name, ...more] = keptPieces(f);
+  assert.deepEqual(more, []); assert.match(name, CUT_PIECE);
+  assert.equal(readFileSync(join(f.root, 'log', name), 'utf8'), piece);
+  assert.match(f.read('knowledge.md'), /blank pages/); assert.match(f.read('places.md'), /Pond bank.*visits 0/);
+  // The memory goes on, and an opener that knows nothing of cut lines (an earlier client) reads the log.
+  mended.fold(event('arrival', 'arrival:2', {placeId: 'shore-bank'}));
+  openMemoryFolder(f.root); assert.match(f.read('places.md'), /Pond bank.*visits 1/);
+  // Cut again at the same place, by other words: both pieces are kept.
+  cutLog(f, 25); openMemoryFolder(f.root, {mayMend: () => true});
+  assert.equal(keptPieces(f).length, 2);
+});
+
+test('a last line that lacks only its line end is a memory like any other', t => {
+  const f = fixture(t); f.m.fold(outcome());
+  const {log} = cutLog(f, 1);
+  const m = openMemoryFolder(f.root, {mayMend: () => true});
+  assert.deepEqual(keptPieces(f), []); assert.match(f.read('knowledge.md'), /blank pages/);
+  m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  assert.equal(readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).length, 3);
+});
+
+test('a cut-off line is left alone by an opener that does not hold the log, or no longer does, or that finds it changed', t => {
+  const f = fixture(t); f.m.fold(outcome());
+  const {log} = cutLog(f, 40), before = readFileSync(log, 'utf8');
+  assert.throws(() => openMemoryFolder(f.root), /incomplete machine log/);
+  assert.throws(() => openMemoryFolder(f.root, {mayMend: () => false}), /another writer changed the machine log; reopen/);
+  assert.equal(readFileSync(log, 'utf8'), before);
+  let added = '';
+  assert.throws(() => openMemoryFolder(f.root, {mayMend: () => {appendFileSync(log, added = 'x'); return false;}}), /another writer changed/);
+  assert.equal(readFileSync(log, 'utf8'), before + added);
+});
+
+test('a damaged line before the end is refused, named by its number, and nothing is changed', t => {
+  const f = fixture(t); f.m.fold(outcome()); f.m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  const log = join(f.root, 'log', 'memory-events.jsonl'), lines = readFileSync(log, 'utf8').split('\n');
+  for (const end of ['', '{"version":"eden-mem']) {
+    const text = [lines[0], lines[1].slice(0, -30), lines[2], end].join('\n'); writeFileSync(log, text);
+    assert.throws(() => openMemoryFolder(f.root, {mayMend: () => true}), e => e.line === 2 && /a machine log line does not read/.test(e.message));
+    assert.throws(() => openMemoryFolder(f.root, {look: true}), e => e.line === 2);
+    assert.equal(readFileSync(log, 'utf8'), text); assert.deepEqual(keptPieces(f), []);
+  }
+});
+
+test('look says how the log stands and writes nothing', t => {
+  const f = fixture(t), empty = join(f.root, 'none');
+  assert.deepEqual(openMemoryFolder(empty, {look: true}), {state: 'none'}); assert.equal(existsSync(empty), false);
+  f.m.fold(outcome()); assert.deepEqual(openMemoryFolder(f.root, {look: true}), {state: 'whole'});
+  const {log} = cutLog(f, 40), before = readFileSync(log, 'utf8'); rmSync(join(f.root, 'memory'), {recursive: true});
+  assert.deepEqual(openMemoryFolder(f.root, {look: true}), {state: 'cut'});
+  assert.equal(readFileSync(log, 'utf8'), before); assert.equal(existsSync(join(f.root, 'memory')), false);
 });
 
 test('broken temp symlinks and hard-linked projections refuse before a fact is appended', t => {
