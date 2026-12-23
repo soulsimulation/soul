@@ -59,6 +59,8 @@ test('soulsimulation#9749: acts of a body the Soul does not have, with their arg
   }
   assert.deepEqual(actsOf(['life:join']).map((c) => c.verb), ['life:join']);
   assert.deepEqual(actsOf([`open:${crate}`]).map((c) => [c.verb, c.this]), [['eden:open', crate]]);
+  // the body's act on a thing, as one word: never "try open:<crate>"
+  assert.throws(() => actsOf([`pick_up:${crate}`]), (e) => e.code === 'act-not-offered' && e.try === undefined && e.message.endsWith(`offers no pick_up (it offers walk, open). An act of your Soul's own body needs it in the world. ${say}`));
   assert.deepEqual(actsOf(['wave', `open:${crate}`]).map((c) => c.verb), ['eden:wave', 'eden:open'], 'a list goes on to what can be done');
   assert.throws(() => actsOf(['point', crate, `open:${crate}`]), (e) => e.code === 'act-arg-unnamed', 'as before, beside an act that can be done');
   // nobody can say yet whether the Soul has a body (no copy has come), or it is a creator's client: as before
