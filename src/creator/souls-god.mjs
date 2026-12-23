@@ -300,6 +300,8 @@ import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWit
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
+import { takeAll, takeOpt, usage } from './flags.mjs';
+import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -618,9 +620,6 @@ export const FIX = {
   'prayer.not-found': 'prayers --all lists the ids of this world\'s prayers',
 };
 
-const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
-const takeOpt = (args, name) => { const k = args.indexOf(name); if (k < 0) return undefined; const v = args[k + 1]; args.splice(k, 2); return v; };
-const takeAll = (args, name) => { const out = []; for (let v; (v = takeOpt(args, name)) !== undefined;) out.push(v); return out; };
 /** Metres as the world's whole mm. */
 const mmOf = (m) => Math.round(Number(m) * 1000);
 /** The world's mm as metres, for printing. */
@@ -1123,7 +1122,7 @@ export function aboutOps(words) {
   const how = 'about <id> [--title \'<t>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] | --set \'{"title":"..","aliases":[".."],"uses":[".."],"what":".."}\' | --clear';
   const clear = args.indexOf('--clear');
   if (clear >= 0) args.splice(clear, 1);
-  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), use = takeAll(args, '--use'), what = takeOpt(args, '--what');
+  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), use = takeAll(args, '--use'), what = takeOpt(args, '--what', { empty: true });
   if (args.length !== 1 || [clear >= 0, set !== undefined, title !== undefined || alias.length > 0 || use.length > 0 || what !== undefined].filter(Boolean).length !== 1) throw usage(how);
   const id = node(args[0]);
   const setTo = (field, value) => ({ op: 'set', node: id, field, value });
@@ -1189,6 +1188,8 @@ export function worldVerbOf(verb, words) {
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
+  const bad = verb === 'select' ? selectRefusal(out) : null;
+  if (bad) throw usage(bad);
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
     for (const f of ['--pause', '--resume']) { const k = args.indexOf(f); if (k >= 0) { args.splice(k, 1); out.pause = true; } }
@@ -1443,8 +1444,7 @@ const alongOf = (args) => { const k = args.findIndex((w, i) => w === '--along' &
 export function relationOf(words, spacing) {
   const args = [...words], r = {};
   for (const k of RELATIONS) { const v = takeOpt(args, k); if (v !== undefined) r[k.slice(2)] = v; }
-  const a = alongOf(args);
-  if (a !== undefined) r.along = args.splice(a, 2)[1];
+  if (alongOf(args) !== undefined) r.along = takeOpt(args, '--along');
   const b = args.indexOf('--between');
   if (b >= 0) r.between = args.splice(b, 3).slice(1);
   if (spacing !== undefined) r.step = spacing;
