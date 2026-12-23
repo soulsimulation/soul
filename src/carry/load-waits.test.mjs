@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { inLoadsWay, lateFor, loadWaitNote, loadWaitOf, loadWaitWords, standsOf, stillInLoadsWay, WAIT_FRESH_MS } from './load-waits.mjs';
+import { lateFor, loadWaitNote, loadWaitOf, loadWaitWords, standsOf, WAIT_FRESH_MS } from './load-waits.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x58, s.length]), Buffer.from(s)]).toString('hex');
 const [me, meBody, boBody, hidden, crew, load, ground] = [1, 2, 4, 5, 6, 7, 9].map(id), mine = [me, meBody];
@@ -55,35 +55,6 @@ test('a member is told once the world says it, as a line with its step', () => {
   assert.equal(line.what, 'load-waits');
   assert.match(line.note, /^the load stays up, and whoever holds it last cannot let go yet: Bo /);
   assert.match(line.try, /^ask them to step aside: /);
-});
-
-test('soulsimulation#10083: one who let go and stands in the way is told once, with a walk that takes it clear', () => {
-  // Ada has let go: Bo alone is in the crew, and the world names Ada's body
-  const rows = world([boBody]), w = said('carry.no-clear-ground', [meBody]), told = new Map();
-  const places = new Map([[meBody, [3_000_000, 0, 4_000_000]], [load, [3_000_000, 900_000, 2_700_000]]]), at = (x) => places.get(x) ?? null;
-  const note = inLoadsWay(rows, at, w, mine, told), line = lineOf(note, {});
-  assert.deepEqual([line.kind, line.what, line.activity], ['member', 'in-loads-way', crew]);
-  assert.equal(line.note, `you stand where beam (${load}) has to come down: whoever holds it last cannot let go until you have moved`);
-  assert.equal(line.try, 'step clear of it: `walk 3,6`', 'straight away from the load, 2 m on');
-  assert.equal(inLoadsWay(rows, at, w, mine, told), null, 'said once while it stands there');
-  assert.ok(stillInLoadsWay(rows, at, told.get(crew)));
-  places.set(meBody, [3_000_000, 0, 4_600_000]);
-  assert.ok(!stillInLoadsWay(rows, at, told.get(crew)), 'it has moved: the line is taken back');
-  assert.equal(inLoadsWay(rows, at, w, mine, told).next, 'step clear of it: `walk 3,6.6`', 'still in the way there: told anew');
-  assert.ok(!stillInLoadsWay(world([boBody], ground), at, told.get(crew)), 'the load is down');
-  // a load the copy has nowhere near, or a body with no place: no walk is made up
-  places.set(load, [90_000_000, 0, 0]);
-  assert.equal(inLoadsWay(rows, at, w, mine, new Map()).next, 'step clear of it');
-  assert.equal(inLoadsWay(rows, () => null, w, mine, new Map()).next, 'step clear of it');
-  assert.match(inLoadsWay(rows, at, said('edit.would-cut-off', [meBody]), mine, new Map()).note, /^you would be shut in where beam /);
-});
-
-test('soulsimulation#10083: a member, one not named, and one whose load is down are told nothing of the kind', () => {
-  const at = () => [0, 0, 0], none = (rows, bodies) => assert.equal(inLoadsWay(rows, at, said('edit.would-bury', bodies), mine, new Map()), null);
-  none(world([meBody]), [meBody]);
-  none(world([boBody]), [hidden]);
-  none(world([boBody]), [null]);
-  none(world([boBody], ground), [meBody]);
 });
 
 test('nothing is said of a load that goes down beside, one that is down, another crew\'s, or any other refusal', () => {

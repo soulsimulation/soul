@@ -208,7 +208,7 @@ import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../che
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
-import { IN_LOADS_WAY, inLoadsWay, lateFor, loadWaitNote, loadWaitOf, standsOf, stillInLoadsWay, stillWaits, stillWhy } from '../carry/load-waits.mjs';
+import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
@@ -672,7 +672,6 @@ const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ s
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
   queue.drop((l) => {
-    if (l.what === IN_LOADS_WAY) { const rows = rowsOf(copy); return !stillInLoadsWay(rows, (id) => placeOf(rows, id)?.pos ?? null, loadsWay.get(l.activity)); } // it has moved, or the load is down
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     // soulsimulation#9545: a leave or a crew's work that waits no more
     if (isMemberWait(l.what)) { const rows = rowsOf(copy); return !memberWaits.holds(l.activity, rows, mineIn(rows)); }
@@ -1994,8 +1993,6 @@ function remembered(rows, metres) {
 const stuckSeen = [];
 /** soulsimulation#8109: what each crew's load near waits for before it may come down, as the world last said it (crew → `loadWaitOf`'s, with what of it this Soul was told); the newest crews. */
 const loadWaits = new Map();
-/** soulsimulation#10083: the crews' loads this Soul, in none of them, was told it stands in the way of (`inLoadsWay`). */
-const loadsWay = new Map();
 /** soulsimulation#9545: why a crew's work, or the leave of one of its members, waits, as the world last said it. */
 const memberWaits = new MemberWaits();
 /** Whether an activity's waits are said from its own node (a build's, and its crews'), and not by `memberWaits`. */
@@ -2193,11 +2190,7 @@ function onEntry(e, raw = null) {
     if (!w) continue;
     const rows = rowsOf(copy), own = mineIn(rows), was = loadWaits.get(w.activity);
     loadWaits.delete(w.activity);
-    if (!stillWaits(rows, w, own)) {
-      const way = inLoadsWay(rows, (id) => placeOf(rows, id)?.pos ?? null, w, own, loadsWay);
-      if (way) note({ ...way, sequence: e.sequence });
-      continue;
-    }
+    if (!stillWaits(rows, w, own)) continue;
     const poses = posesOf(copy), now = Date.now(), told = new Set(was && stillWhy(rows, poses, was, own, now) ? was.told : []), said = w.bodies.length ? w.bodies : [w.rule];
     if (said.some((x) => !told.has(x))) note({ ...loadWaitNote(rows, w, own, [...receipts.values()].some((r) => leaveStands(r, w.activity))), sequence: e.sequence });
     loadWaits.set(w.activity, { ...w, at: now, stands: standsOf(rows, poses, w, own), told: new Set([...told, ...said]) });
@@ -2416,7 +2409,7 @@ function shownOf(rows, e) {
     const held = shownE.over ? holdsNow(shownE.activity) : undefined;
     // (in an activity the world runs, the world walks its members: no place of a hold's to go to by their own command)
     // (nor a step of its own out of a crew whose load waits to come down: the world's next word for the activity stands)
-    if (inRun && (isHoldWord(e.what) || e.what === 'load-waits' || e.what === IN_LOADS_WAY || isMemberWait(e.what))) delete shownE.next;
+    if (inRun && (isHoldWord(e.what) || e.what === 'load-waits' || isMemberWait(e.what))) delete shownE.next;
     if ((e.what === 'crew-waits' || e.what === 'hold-kept') && !shownE.next) return shownE; // nothing for this Soul to do
     const told = shownE.next ?? (shownE.over && shownE.what === 'ended' ? overNote(shownE, held) : shownE.over && held !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;

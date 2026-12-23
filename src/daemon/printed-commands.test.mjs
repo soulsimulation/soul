@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { inLoadsWay, loadWaitNote } from '../carry/load-waits.mjs';
+import { loadWaitNote } from '../carry/load-waits.mjs';
 import { holdSaid } from '../carry/hold-words.mjs';
 import { memberWaitNote } from '../carry/leave-waits.mjs';
 import { offersOf } from '../check/offers.mjs';
@@ -151,8 +151,7 @@ const SAMPLES = {
     { what: 'hold-out-of-reach', ...untold, stand_at: [1, 2], next: `stand at 1,2 with your hands free (\`carry grip ${T} <left|right>\`)` },
     ...[{ what: 'hold-kept', why: 'member-gone' }, { what: 'hold-out-of-reach', next: 'stand at 1,2' }].map((n) => ({ ...untold, ...n, ...holdSaid(new Map([[WHO, { id: WHO, name: 'Bo' }]]), { activity: T, ...n }, { 4: T, 8: WHO }, [T]) })),
     ...[{ body: WHO }, { body: T }, {}].flatMap((x) => [[T], []].map((leaving) => memberWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }]]), { activity: T, why: 'laydown.no-room', words: 'no room', tested: null, body: null, thing: null, leaving, ...x }, [T]))),
-    ...[[WHO], [T], []].map((bodies) => loadWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }], [T, { id: T, members: [{}, {}] }]]), { activity: T, load: T, rule: 'edit.would-bury', bodies })),
-    ...[[-3e6, 0, -4.2e6], null].map((p) => inLoadsWay(new Map([[T, { id: T, parent: T }]]), (id) => (id === WHO ? p : [-2e6, 0, -3e6]), { activity: T, load: T, rule: 'edit.would-bury', bodies: [WHO] }, [WHO], new Map()))],
+    ...[[WHO], [T], []].map((bodies) => loadWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }], [T, { id: T, members: [{}, {}] }]]), { activity: T, load: T, rule: 'edit.would-bury', bodies }))],
   lead: ['started', 'stopped', 'showed'].map((what) => ({ what, thing: T, role: 'speaker' })),
   turn: [{ what: 'your-turn', thing: T }, { what: 'your-turn', thing: T, yours: actsText(['play_card'], T) }, { what: 'turn-passed', thing: T, note: 'turn: Bo left; Cy\'s turn' }],
   move: [{ thing: T, moves: ['call_tune'], command: `act call_tune:${T} tune=<waltz|low_tide>` }, { thing: T, moves: ['show_slide'], command: `act show_slide:${T} slide=<text>`, help: 'help screen lecture' }],
