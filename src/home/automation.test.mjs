@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { automationCommand, automationView } from './automation.mjs';
+import { castLines, castView } from './cast.mjs';
 import { startDashboard } from './dashboard.mjs';
 import { runtimeOf } from './home.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
@@ -132,4 +133,17 @@ test('souls#6433 A3: each wake rule shows its last day: fired, turns it caused, 
   // A rule saved before souls#6433 has no counts and a 10-minute cooldown.
   const old = await automationView({ home: home(), souls: [SOUL], askSoul: running, now: NOW });
   assert.deepEqual([old.souls[0].wakeRules[0].today, old.souls[0].wakeRules[0].every], [{ fired: 0, turns: 0, held: 0 }, '10m']);
+});
+
+// soulsimulation/soulsimulation#9871
+test('settings that cannot be read are said in automation and cast, never shown as the defaults', async () => {
+  const h = home(), opts = { home: h, souls: [SOUL], askSoul: running, now: NOW, env: {} };
+  writeFileSync(join(h, 'automation.json'), '{"budget":{"hour":2');
+  const v = await automationCommand([], opts);
+  assert.equal(v.paused, true); assert.match(v.unread, /^automation\.json is damaged: your owner can put back a copy/);
+  assert.match(v.lines[0], /^Nothing runs by itself, and your pause, budget and shares are not known: automation\.json is damaged/);
+  assert.match(v.lines[1], /^Budget: not known, /);
+  const cast = await castView({ home: h, souls: [{ id: SOUL }], askSoul: running, now: NOW });
+  assert.match(castLines(cast, NOW).home, /\| automation stopped: automation\.json is damaged/);
+  await assert.rejects(automationCommand(['resume'], opts), { code: 'automation-unread' });
 });
