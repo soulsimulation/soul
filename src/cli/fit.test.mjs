@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeHome } from '../home/home.mjs';
-import { charsOf, fitAnswer, fitLines, pickLines, takeChars } from './fit.mjs';
+import { charsOf, fitAnswer, fitLines, pickLines, shownWhole, takeChars } from './fit.mjs';
 import { next } from './stream.mjs';
 import { cutToFit, NextQueue } from '../daemon/next-queue.mjs';
 import { wakeLine } from '../daemon/stream-lines.mjs';
@@ -114,6 +114,34 @@ test('A2: a long next fits 2,000 characters, the owner\'s message first; a secon
 
   assert.deepEqual([...shown1, ...got2.map(idOf)].sort(), [...all].sort(), 'every item once: none lost, none doubled');
   assert.equal((await run(d, HERMES)).code, 3, 'nothing left');
+});
+
+test('soulsimulation#9773: another\'s words, of any length, come whole: in pieces where one line is over the budget, none cut away', async () => {
+  const from = `${'2b'.repeat(16)}-5`, called = (words) => ({ kind: 'called', from, words, whisper: true, untrusted: true, try: `whisper ${from} "<reply>"` });
+  for (const chars of [500, 700, HERMES]) for (const size of [1, 60, 100, 150, 200, 260, 330, 500, 900, 4000]) {
+    const d = daemonOf(), all = [`${size}: `.padEnd(size, 'é"\u{1F98A}x'), 'and one more'], got = [];
+    for (const words of all) d.queue.add(called(words));
+    for (let k = 0; k < 60; k++) {
+      const r = await run(d, chars);
+      if (r.code === 3) break;
+      assert.ok(r.text.length <= chars, `${r.text.length} of ${chars}`);
+      const lines = parsed(r.text);
+      assert.ok(lines.every((l) => !l.cut), r.text);
+      got.push(...lines.filter((l) => l.kind === 'called'));
+      d.turn();
+    }
+    const whole = [''];
+    for (const l of got) { whole[whole.length - 1] += l.words; if (!l.rest) whole.push(''); }
+    assert.deepEqual(whole.slice(0, -1), all, `${size} characters at ${chars}`);
+  }
+});
+
+test('soulsimulation#9773: which words of an answer were shown whole: by its line, not by its words alone', () => {
+  const given = { items: [{ qid: 'called-1', words: 'yes' }, { qid: 'called-2', words: 'yes' }], events: [{ kind: 'heard', sequence: 7, words: 'a long one' }, { kind: 'mail', id: 'm1' }], inbox: { items: [{ id: 'i1', words: 'kept' }] } };
+  assert.deepEqual(shownWhole(given, given), ['called-1', 'called-2', '7', 'i1']);
+  assert.deepEqual(shownWhole(given, { items: [given.items[1]], events: [{ sequence: 7, words: 'a lon…' }] }), ['called-2']);
+  assert.deepEqual(shownWhole(given, { ok: true }), []);
+  assert.deepEqual(shownWhole({ items: [{ qid: 'called-3', words: 'half', part: 1, rest: 'more' }] }, { items: [{ qid: 'called-3', words: 'half' }] }), [], 'a piece is not the line');
 });
 
 test('A3: with no budget the daemon hands all, as before', async () => {

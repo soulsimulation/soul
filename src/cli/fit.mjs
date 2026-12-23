@@ -67,7 +67,8 @@ const printed = ({ n: _n, ...l }, soul) => JSON.stringify({ v: 1, ...l, soul, cl
  * K47: which of a `next` read's handed lines fit `chars` as printed (the daemon's choice, daemon/next-queue.mjs
  * `cutToFit`): the owner's messages first, then the rest in the order handed (the queue's oldest first), while they
  * fit with room for the `cut` line; the first is kept even alone over it (an owner's message: cut when printed, `fitLines`; another's words: in pieces, `pieceOf`).
- * Returns `{ kept, cut, left }`: `cut` the lines to hand again, `left` their counts by kind (null when none).
+ * Returns `{ kept, cut, left }`: `cut` the lines to hand again, `left` their counts by kind (null when none, or when
+ * naming them would cut the one line kept).
  */
 export function pickLines(lines, chars, soul) {
   if (!chars || lines.reduce((s, l) => s + printed(l, soul), 0) <= chars) return { kept: lines, cut: [], left: null };
@@ -81,7 +82,9 @@ export function pickLines(lines, chars, soul) {
   }
   const cut = ordered.slice(k), left = {};
   for (const l of cut) left[l.kind] = (left[l.kind] ?? 0) + 1;
-  return { kept: ordered.slice(0, k), cut, left: cut.length ? left : null };
+  // soulsimulation#9773: one line that fits by itself, but not beside the `cut` line, is printed whole: what waits comes next
+  const alone = k === 1 && used > chars && printed(ordered[0], soul) <= chars;
+  return { kept: ordered.slice(0, k), cut, left: cut.length && !alone ? left : null };
 }
 
 const REST = 'the next `next` hands the rest of these words, then what else waits';
