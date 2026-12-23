@@ -8,6 +8,8 @@
 // The listing is public (what any visitor's Explore reads), fetched anonymously beside the world's gateway. With none
 // (a 404, no network, a world with no listing), nothing changes.
 
+import { fetchFresh } from '../home/fetch.mjs';
+
 const PAGES_MOST = 10; // 100 places a page
 const AGAIN_MS = 10 * 60_000;
 const WITHIN_MS = 5_000;
@@ -22,7 +24,7 @@ export function contextOf(gateway) {
 }
 
 /** The page's names, `ref -> title`, from every page of the listing (at most ten). Throws on a refused or odd answer. */
-export async function readPageNames(gateway, get = fetch) {
+export async function readPageNames(gateway, get = fetchFresh) {
   const names = new Map(), at = contextOf(gateway);
   let cursor = null;
   for (let page = 0; page < PAGES_MOST; page++) {
@@ -40,7 +42,7 @@ export async function readPageNames(gateway, get = fetch) {
 }
 
 /** A holder of one world's page names: `now()` what is known, `load()` (re)reads it at most every ten minutes. */
-export function pageNamesOf(gateway, { get = fetch, log = () => {}, now = () => Date.now() } = {}) {
+export function pageNamesOf(gateway, { get = fetchFresh, log = () => {}, now = () => Date.now() } = {}) {
   let names = new Map(), at = -Infinity, running = null, said = false;
   return {
     now: () => names,

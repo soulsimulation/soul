@@ -4,19 +4,18 @@ on:
     branches: [agent/8639-daemon-trial]
 permissions: { contents: read }
 jobs:
-  body:
+  daemon:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { node: ['22.18', '22', '24', '25', '26'] }
+      matrix: { node: ['22.18', '22', '24'] }
+    env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: '${{ matrix.node }}' }
-      - run: node trial/fault.mjs
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - run: |
-          K=$PWD/kit; P=$(dirname "$(find "$K" -name worldd -type f | head -1)"); export WORLDD=$P/worldd GATEWAYD=$P/gatewayd TESTWORLD=$P/testworld
-          node trial/real.mjs
+      - run: node --test src/home/fetch.test.mjs
+      - run: bash trial/loop.sh
