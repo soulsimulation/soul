@@ -11,8 +11,10 @@ const [me, meBody, boBody, hidden, crew, load, ground] = [1, 2, 4, 5, 6, 7, 9].m
 const world = (members = [meBody], under = crew) => new Map([
   [meBody, { id: meBody, name: 'Ada', soul: me, parent: ground }], [boBody, { id: boBody, name: 'Bo', parent: ground }],
   [crew, { id: crew, members: members.map((body) => ({ role: 'front', body, soul: body === meBody ? me : id(3) })) }], [load, { id: load, name: 'beam', parent: under }]]);
-/** The world's word as the daemon gets it: its rule as bytes, its bodies as a list. */
-const said = (rule, bodies, more = {}) => loadWaitOf({ name: 'souls:set-down-waiting', fields: { 1: crew, 2: load, 3: hex(rule), 4: 'souls:partner-left', 5: bodies, ...more } });
+/** The world's word as the daemon gets it: its rule as bytes, its bodies as a list (null: `souls:somebody`). */
+const cborId = (i) => `8250${'ab'.repeat(16)}0${i.split('-')[1]}`, SOMEBODY = `6e${Buffer.from('souls:somebody').toString('hex')}`;
+const list = (bodies) => `8${bodies.length}${bodies.map((b) => (b ? cborId(b) : SOMEBODY)).join('')}`;
+const said = (rule, bodies, more = {}) => loadWaitOf({ name: 'souls:set-down-waiting', fields: { 1: crew, 2: load, 3: hex(rule), 4: 'souls:partner-left', 5: list(bodies), ...more } });
 const late = (w, rows = world(), last = { answer: 'refused', reason: 'act.timed-out' }) => lateFor({ target: crew, answers: [{ answer: 'accepted' }, last] }, new Map(w ? [[crew, w]] : []), rows, mine);
 const again = `\`carry leave ${crew}\``;
 
@@ -22,9 +24,12 @@ test('somebody stands under the load: named with how to ask them, and only when 
   assert.deepEqual(loadWaitWords(world(), w), { why: `Bo (${boBody}) stands where the load would come down`, next: `ask Bo to step aside: \`say --to ${boBody} "<words>"\`, then let go: ${again}` });
   assert.equal(late(w), `the load could not come down in time: Bo (${boBody}) stands where the load would come down. You are still in the crew; next: ask Bo to step aside: \`say --to ${boBody} "<words>"\`, then let go: ${again}`);
   const unseen = loadWaitWords(world(), said('edit.would-bury', [hidden]));
-  assert.deepEqual(unseen, { why: 'somebody you cannot see stands where the load would come down', next: `it comes down once they have moved on: let go again: ${again}` });
+  assert.deepEqual(unseen, { why: 'somebody stands where the load would come down', next: `it comes down once they have moved on: let go again: ${again}` });
+  // kept from a member, so the world itself says `souls:somebody`
+  assert.deepEqual(said('edit.would-bury', [null]).bodies, [null]);
+  assert.deepEqual(loadWaitWords(world(), said('edit.would-bury', [null])), unseen);
   const both = loadWaitWords(world(), said('edit.would-bury', [boBody, hidden]));
-  assert.match(both.why, /^Bo \(\S+\) and somebody you cannot see stand where/);
+  assert.match(both.why, /^Bo \(\S+\) and somebody else stand where/);
   assert.ok(!JSON.stringify([unseen, both]).includes(hidden), 'no id of a body the copy does not hold');
 });
 
