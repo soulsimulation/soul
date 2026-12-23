@@ -497,17 +497,22 @@ export function roleTurnsHeld(rows, { mine, entryOf }) {
  * act is sent and closes nothing here. An act with no need of the thing's is no move that opens (a role's own `stop`).
  * A thing several bodies use together (its roles' places hold two or more) has its moves open once another member is
  * there; a thing a calendar item is tied to (`later(id)`: it starts later) once that item has started. Roles with a
- * turn are told theirs as `your turn` (`roleTurnsHeld`) and are left out. In the entry's order of its forms.
+ * turn are told theirs as `your turn` (`roleTurnsHeld`) and are left out, but while nobody holds the role whose turn it
+ * is (its player left with the disc at its end, soulsimulation#9535): then a member may have the move that takes the
+ * game on (the disc fetched), and is told it as any other is. In the entry's order of its forms.
  * `mine`: this Soul's ids. → [{role, form}]
  */
 export function movesNow(row, entry, mine, { later = () => false } = {}) {
   if (!row || !entry?.forms || row.members) return [];
-  const roles = rolesOf(entry), held = roles.filter((r) => !r.turn && holdersOf(row, r.role).some((b) => mine.includes(b)));
-  if (!held.length || later(row.id)) return [];
+  const roles = rolesOf(entry), all = roles.filter((r) => holdersOf(row, r.role).some((b) => mine.includes(b)));
+  if (!all.length || later(row.id)) return [];
+  const st = stateOf(row, { fields: stateDefsOf(entry).fields });
+  const turn = roles.filter((r) => r.turn && st[r.turn.field] !== undefined && fieldIs(st[r.turn.field], r.turn.is));
+  const left = turn.length > 0 && turn.every((r) => !holdersOf(row, r.role).length), held = all.filter((r) => !r.turn || left);
+  if (!held.length) return [];
   const slots = entry.slots ?? {}, places = roles.reduce((n, r) => n + (r.slots ?? []).reduce((m, k) => m + (slots[k]?.admits === 'body' ? slots[k].most ?? 1 : 0), 0), 0);
   const others = roles.some((r) => holdersOf(row, r.role).some((b) => !mine.includes(b)));
   if (places >= 2 && !others) return [];
-  const st = stateOf(row, { fields: stateDefsOf(entry).fields });
   const linked = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
   const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
   const holds = (n) => (n.need === 'linked' ? linked(n) : n.need === 'unlinked' ? !linked(n)

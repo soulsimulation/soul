@@ -1982,6 +1982,45 @@ test('#8373: the see-saw\'s and the frisbee\'s moves open from the entry\'s need
   assert.deepEqual(moveNotes(r2, m1, movesHeld(r2, ctxOf(r2))).map((n) => n.command), [`act push_off_end_2:${saw}`], 'the see-saw moved: the next push');
 });
 
+// soulsimulation#9535: each place of the frisbee has the turn while the disc is at it (the world's entry says so since the
+// kit's copy). Its player gone, the disc lay there and nobody was told that it can be fetched.
+test('soulsimulation#9535: with nobody in the place whose turn it is, a member is told the move that takes the game on, once', async () => {
+  const { movesHeld, roleTurnsHeld } = await import('./join.mjs');
+  const { moveNotes } = await import('./members.mjs');
+  const { NextQueue, moveOver } = await import('../daemon/next-queue.mjs');
+  const kit = entryAt('play/frisbee.json'), disc = id(98);
+  const frisbee = { ...kit, roles: Object.fromEntries(Object.entries(kit.roles).map(([k, r]) => [k, k === 'now' ? r : { ...r, turn: { field: 'disc' } }])) };
+  const field = (where, holders) => { const { rows } = thingAt(frisbee, disc, { linked: Object.fromEntries(Object.entries(holders).map(([k, v]) => [`eden:${k}`, [v]])) }); rows.get(disc).fields = new Map([[28, `eden:${where}`]]); return rows; };
+  const entryOf = (r) => (r.kind === frisbee.kind ? frisbee : null), open = (rows, who = me) => movesHeld(rows, { mine: [who], entryOf });
+  const all = { end_a: ada, end_b: me, corner: bo }, { end_a: _, ...left } = all;
+  // Ada holds the disc: her turn, and nobody else is told anything
+  const playing = field('end_a', all);
+  assert.deepEqual([ada, me, bo].map((w) => open(playing, w).size), [0, 0, 0]);
+  assert.equal(roleTurnsHeld(playing, { mine: [ada], entryOf }).get(disc).role, 'end_a');
+  // she leaves: each of the two there is told how to fetch it, and only that
+  const gone = field('end_a', left), told = moveNotes(gone, open(playing), open(gone), entryOf);
+  assert.deepEqual(told.map((n) => n.command), [`act fetch_at_end_b_from_end_a:${disc}`]);
+  assert.deepEqual([...open(gone, bo)], [[disc, ['fetch_at_corner_from_end_a']]]);
+  assert.deepEqual(moveNotes(gone, open(gone), open(gone), entryOf), [], 'not told again while it lies there');
+  // Bo fetches it: his turn, told as one, and the unread line about the fetch goes
+  const fetched = field('corner', left), q = new NextQueue();
+  q.add({ kind: 'member', what: 'your-move', activity: disc, moves: told[0].moves, try: `your move: \`${told[0].command}\`` }, 0);
+  assert.equal(roleTurnsHeld(fetched, { mine: [bo], entryOf }).get(disc).role, 'corner');
+  assert.deepEqual([me, bo].map((w) => open(fetched, w).size), [0, 0]);
+  assert.equal(q.drop(moveOver(open(fetched))), 1);
+  // or another takes the place at once: the turn is that one's, the line goes unread, and nothing is said a second time
+  const again = field('end_a', { ...left, end_a: cy });
+  q.add({ kind: 'member', what: 'your-move', activity: disc, moves: told[0].moves, try: `your move: \`${told[0].command}\`` }, 1);
+  assert.equal(q.drop(moveOver(open(again))), 1);
+  assert.deepEqual(q.hand(2), []);
+  assert.deepEqual(moveNotes(again, open(gone), open(again), entryOf), []);
+  assert.equal(roleTurnsHeld(again, { mine: [cy], entryOf }).get(disc).role, 'end_a');
+  // left and taken again between two readings of the copy: nobody is told anything
+  assert.deepEqual(moveNotes(again, open(playing), open(again), entryOf), []);
+  // alone there: nobody to throw to, so nothing yet, as at any thing for several
+  assert.equal(open(field('end_a', { end_b: me })).size, 0);
+});
+
 test('soulsimulation#9215: every line that names a move carries the arguments it needs, as inspect prints them, at a band, a talk and a chess board', async () => {
   const { actsText, asksOf, joinedAnswer, rolesOf } = await import('./join.mjs');
   const { moveNotes } = await import('./members.mjs');
