@@ -4,7 +4,7 @@
 // `context` each answer, marked with their age (stale, with a gap, once the copy is older than FRESH_MS), and none
 // waits for the world: asked while a `--fresh` look waits for it, each answers first. `--fresh` waits for the world at
 // most REFRESH_WITHIN. Connected, a read is not stale. And a restart that loads the saved copy (K07) answers its first
-// look as `loaded`, listing no row as new. It starts world programs, so the pull-request check sets it aside
+// look as `loaded`, listing no row as new, once it has waited REFRESH_WITHIN for the world (soulsimulation#10109). It starts world programs, so the pull-request check sets it aside
 // (`tools/test.mjs --no-world`). The task's 100 ms per read is a figure for a machine that is not overloaded:
 // K08_REPORT=1 prints the reads' times; no assertion holds a shared runner to it (souls#6676: a read took 113 ms in
 // CI). Run with the kit's programs (`node tools/test.mjs`) or GATEWAYD and WORLDD set.
@@ -181,7 +181,7 @@ test('K08: reads answer from the copy at once with their age while the world is 
   assert.ok(!back.a.stale && !back.a.gap, JSON.stringify({ age: back.a.age, gap: back.a.gap }));
 
   // A clean stop saves the copy (K07). Started again with the world held up, the first look answers from the loaded
-  // copy at once: `loaded`, as old as it was at the stop, and no row listed as new (they are known, not new).
+  // copy: `loaded`, as old as it was at the stop, and no row listed as new (they are known, not new).
   await ask({ op: 'stop' });
   await waitFor(async () => { try { await ask({ op: 'status' }); return false; } catch { return true; } }, 30_000);
   proxy.hold();
@@ -192,6 +192,12 @@ test('K08: reads answer from the copy at once with their age while the world is 
   if (process.env.K08_REPORT) console.log(JSON.stringify({ firstLoadedLookMs: Math.round(first.ms) }));
   assert.equal(first.a.stale, true);
   assert.equal(first.a.gap?.why, 'loaded', JSON.stringify(first.a.gap));
+  // soulsimulation#10109: not at once any more: an agent took a half-built rack's old count for today's, so the first
+  // look waits up to REFRESH_WITHIN for the world and then says first, in words, that it is old. The next says so at once.
+  assert.ok(first.ms < FRESH_MOST_MS + 500, `the first look took ${Math.round(first.ms)} ms`);
+  assert.equal(Object.keys(first.a)[0], 'old_copy', JSON.stringify(first.a).slice(0, 300));
+  const second = await timed({ op: 'look' });
+  assert.ok(second.ms < 1000 && second.a.old_copy && second.a.gap?.why === 'loaded', `${Math.round(second.ms)} ms: ${JSON.stringify(second.a).slice(0, 300)}`);
   assert.ok(first.a.changed && !first.a.changed.more && !first.a.changed.names.some((n) => n.endsWith('(new)')),
     `the first look lists no row as new: ${JSON.stringify(first.a.changed)}`);
   proxy.release();

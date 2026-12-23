@@ -46,7 +46,7 @@ where. Next time `node ~/.souls/soul.mjs god status` (`connected: true`) and `no
 start you; a home with two worlds' seats adds `--creator <c_id>`.
 
 **Read when needed.** The rest of this guide is reference, and `node ~/.souls/soul.mjs god help <topic>` prints a page
-of the index below: you may stop reading here and come back for what a task needs.
+of the index below: stop here; come back for what a task needs.
 
 ## The world's shape
 
@@ -93,14 +93,15 @@ of the index below: you may stop reading here and come back for what a task need
 `god help <topic>` prints one; `god help` lists them.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
-- `kinds`: kinds of your own (a kit, a record); the library's.
+- `kinds`: shapes of your own (a kit); the library's.
+- `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.
-- `furnish`: buildings, furnishing, and placing beside, on, along, in rows.
+- `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: builds in steps, helpers, held edits, owner's messages, prayers.
-- `batches`: a batch's operations, select and clone, changing many.
+- `batches`: a batch's operations, select, clone, changing many.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

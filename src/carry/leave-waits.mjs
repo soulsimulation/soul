@@ -106,12 +106,18 @@ export class MemberWaits {
     return out;
   }
   #told(w, was, rows, mine, build) {
-    this.now.set(w.activity, w);
+    const leave = holdsMyLeave(w, mine), left = was !== undefined && holdsMyLeave(was, mine);
+    // the same to this Soul: the same reason and what is in the way, or another reason in the same words (soulsimulation/soulsimulation#9915:
+    // a part that stops for good under who stands there has a name of its own)
+    const same = was !== undefined && ((was.why === w.why && was.body === w.body && was.thing === w.thing)
+      || memberWaitWords(rows, was, mine).why === memberWaitWords(rows, w, mine).why);
+    // a word on others' leaves alone ends no wait of this Soul's own, which stands as it was said
+    const own = same && left && !leave;
+    this.now.set(w.activity, own ? was : w);
     if (this.now.size > 32) this.now.delete(this.now.keys().next().value);
-    const leave = holdsMyLeave(w, mine);
     if (!leave && build(w.activity)) return null;
     // said again as another asks to leave: once is enough for one it was said to
-    if (was && was.why === w.why && was.body === w.body && was.thing === w.thing && holdsMyLeave(was, mine) === leave) return null;
+    if (own || (same && left === leave)) return null;
     return memberWaitNote(rows, w, mine);
   }
   /** Whether the line of activity `id` still holds: it waits, and this Soul is in it. */

@@ -61,6 +61,8 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
+/** Whether `s`'s own copy holds thing `id` with its places, so it can join there: `look` names only the nearest it has room for. */
+const knows = async (s, id) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id }); return p.ok || p.code !== 'activity-missing'; };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -172,7 +174,7 @@ async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
 
 test('#9141: at the card table every member hears the turn pass, by a card played and by a leave', async () => {
   const table = await place('eden:card_table', 'Cards', '8,0,8');
-  for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of four) { await waitFor(() => knows(s, table), 20_000); ok(s, 'join', table); }
   for (const s of four) draw(s, table);
   const [a, b, c, d] = four, [A, B, C] = [a, b, c].map(nameOf);
   await passes({ thing: table, has: a, told: [b, c, d], act: () => ok(a, 'act', `deal:${table}`, '--wait'),
@@ -191,7 +193,7 @@ test('#9141: at the card table every member hears the turn pass, by a card playe
 
 test('#9141: nine passes at a table of four: who is woken, counted, and only the newest unread note kept', async () => {
   const table = await place('eden:card_table', 'More cards', '8,0,3'), wakes = { yours: 0, others: 0 };
-  for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of four) { await waitFor(() => knows(s, table), 20_000); ok(s, 'join', table); }
   for (const s of four) draw(s, table);
   const waits = async (act, seconds) => { for (const s of four) await drain(s); const all = four.map((s, i) => (i === turn ? null : turnWait(s, seconds))); act();
     // (the player's own read after its act: the answer, and its note when the copy has it by then)
@@ -221,7 +223,7 @@ test('#9141: nine passes at a table of four: who is woken, counted, and only the
 
 test('#9141: at the panel table every member hears the floor pass, and that the one who had it stepped down', async () => {
   const panel = await place('eden:panel_table', 'Panel', '2,0,8'), [a, b, c, d] = four;
-  for (const [s, role] of [[a, 'speaker'], [b, 'speaker'], [c, 'moderator'], [d, 'listener']]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(panel)), 20_000); ok(s, 'join', panel, role); }
+  for (const [s, role] of [[a, 'speaker'], [b, 'speaker'], [c, 'moderator'], [d, 'listener']]) { await waitFor(() => knows(s, panel), 20_000); ok(s, 'join', panel, role); }
   const [A, B] = [a, b].map(nameOf);
   await sleep(1500);
   await passes({ thing: panel, has: a, told: [b, c, d], quiet: [c, d], act: () => ok(a, 'act', `take_the_floor:${panel}`, '--wait'),
@@ -244,7 +246,7 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
 
 test('soulsimulation#9249: a player who reads for the first time after the deal is not told to deal; before it, a player is', async () => {
   const table = await place('eden:card_table', 'Dealt cards', '2,0,-6'), [a, b, c, d] = four;
-  for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of four) { await waitFor(() => knows(s, table), 20_000); ok(s, 'join', table); }
   const told = async (s) => ((await request(s.rt.socket, { op: 'next', listener: `d-${s.name}`, start: true, take: true, now: true, seconds: 0 }, 15_000)).lines ?? []).filter((l) => l.what === 'your-move' && l.activity === table).map((l) => l.try);
   await waitFor(async () => { const t = await told(b); return t.length ? assert.deepEqual(t, [`your move: \`act deal:${table}\``]) ?? true : null; }, 15_000);
   ok(a, 'act', `deal:${table}`, '--wait');
@@ -256,7 +258,7 @@ test('soulsimulation#9249: a player who reads for the first time after the deal 
 
 test('soulsimulation#9215: a card refused for want of a hand names the table\'s own draw, and the card is taken after it', async () => {
   const table = await place('eden:card_table', 'Late cards', '8,0,-6'), [a, b] = four, card = `play_card:${table}`;
-  for (const s of [a, b]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of [a, b]) { await waitFor(() => knows(s, table), 20_000); ok(s, 'join', table); }
   ok(a, 'act', `deal:${table}`, '--wait');
   const no = cli(SOULS, a.home, ['act', card, '--wait']);
   assert.equal(no.ok, false, JSON.stringify(no));
