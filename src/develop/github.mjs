@@ -115,9 +115,40 @@ export function itemOf(item) {
     title: words(item.title), labels: (item.labels ?? []).map((l) => words(l?.name ?? l, 40)).slice(0, 8), updated: String(item.updated_at ?? '').slice(0, 10), url: pageOf(repo, item.number, pull) };
 }
 
-/** What an issue says must be installed to work on it: the rest of its first line that begins `Needs:` (soulsimulation/soulsimulation#8664),
- *  or null when it has none in what is read of it. */
+/**
+ * The lines of another person's text that anyone sees on GitHub's page, as plain words: without HTML comments (one
+ * never closed hides the rest) and code fences, and only up to the first HTML tag, since a tag's attribute can hold
+ * lines the page does not show. Only TEXT_MOST is read, and a line cut there is left out. When in doubt a line is
+ * left out: the reader still has the page.
+ */
+export function plainLines(text) {
+  const all = String(text ?? ''), parts = all.slice(0, TEXT_MOST).split('<!--');
+  let kept = parts[0], open = false;
+  for (const part of parts.slice(1)) {
+    const end = part.indexOf('-->');
+    if (end < 0) { open = true; break; }
+    kept += part.slice(end + 3);
+  }
+  const lines = kept.split(/\r\n|\r|\n/), out = [];
+  if (!open && all.length > TEXT_MOST) lines.pop();
+  let fence = null;
+  for (const line of lines) {
+    const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line);
+    if (fence) { if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = null; continue; }
+    if (mark) { fence = mark[1]; continue; }
+    if (/<[a-z/!?]/i.test(line)) break;
+    out.push(line);
+  }
+  return out;
+}
+
+/** What an issue's author wrote after `Needs:` (soulsimulation/soulsimulation#8664), checked by nobody: the first such line that
+ *  begins a paragraph and holds no link (a link's address and title are not on the page), or null. */
 export function needsOf(item) {
-  const m = /^[ \t]*(?:\*\*)?needs:(?:\*\*)?[ \t]*(\S.*)$/im.exec(String(item?.body ?? '').slice(0, TEXT_MOST));
-  return m ? words(m[1], 200) || null : null;
+  const lines = plainLines(item?.body);
+  for (let k = 0; k < lines.length; k++) {
+    const m = k && lines[k - 1].trim() ? null : /^(?:\*\*)?needs:(?:\*\*)?[ \t]*([^\s\v\f\u0085\u2028\u2029][^\v\f\u0085\u2028\u2029]*)/i.exec(lines[k]);
+    if (m) return /\][([]/.test(m[1]) ? null : words(m[1], 200) || null;
+  }
+  return null;
 }
