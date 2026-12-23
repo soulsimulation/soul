@@ -86,7 +86,7 @@ export function reader({ env = process.env, gh = false, send = fetch, run = spaw
     try {
       r = await send(base + full, { method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20_000),
         headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'soul-client' } });
-    } catch { fail('develop-unreachable', 'GitHub could not be reached; nothing else was tried'); }
+    } catch { fail('develop-unreachable', 'GitHub could not be reached; nothing else was tried. Behind a proxy, set NODE_USE_ENV_PROXY=1 (Node 22.21 or newer)'); }
     // Two allowances, told apart: searches (10 a minute with no account) and every other read (60 an hour).
     const header = r.headers.get('x-ratelimit-remaining'), left = Number(header), reset = Number(r.headers.get('x-ratelimit-reset'));
     const kind = path === '/search/issues' ? 'searchesLeft' : 'readsLeft';

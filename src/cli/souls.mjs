@@ -273,7 +273,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -285,7 +285,7 @@ import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
-import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
+import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
@@ -455,7 +455,8 @@ export async function local({ local: op, soul: named, since, refs, force, source
   if (op === 'routine') return routine(home, named, asked, env);
   if (op === 'rule') return rule(home, named, asked, env);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
-  if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
+  // soulsimulation/soulsimulation#9437: not `<command> --help`, which asks for the command, whatever kind has its name.
+  if (op === 'help') return (asked.topic !== undefined && !asked.command && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic, asked.command);
   if (op === 'listening') return listening(home, named, asked.args);
   if (op === 'first') return firstHere(home, named, asked);
   const kept =existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls')).filter((s) => existsSync(join(soulDirOf(home, s), 'memory'))) : [];
@@ -574,25 +575,40 @@ function skillFor(home) {
  *  flag any command takes, behind it. `souls()`: this home's Souls, read only when the first word is no command. */
 export function commandFirst(words, souls) {
   const moved = flagsBehind(words), first = moved[0];
-  if (first === undefined || COMMAND_WORDS.has(first) || first.startsWith('-')) return moved;
-  try { return flagsBehind(leadingSoul(moved, souls())); } catch { return moved; /* no home to read: the words stay as they came */ }
+  if (first === undefined || COMMAND_WORDS.has(first) || first.startsWith('-')) return askedHow(moved);
+  try { return askedHow(flagsBehind(leadingSoul(moved, souls()))); } catch { return moved; /* no home to read: the words stay as they came */ }
+}
+/**
+ * soulsimulation/soulsimulation#9437: `<command> ... --help` (or `-h`: `asksHow`) asks how it is used, so nothing of it runs: it is
+ * read as `help <command> --help`, whichever command. `feedback --help` had sent its words to the developers as a note,
+ * and `logout --help` had logged the computer out. The same words given again stay as they are.
+ */
+function askedHow(words) {
+  const [command, ...rest] = words;
+  if (!COMMAND_WORDS.has(command) || !rest.some(asksHow)) return words;
+  if (command !== 'help') return ['help', command, '--help'];
+  return asksHow(rest[0]) ? ['help'] : [command, ...rest.map((w) => (asksHow(w) ? '--help' : w))];
 }
 
+/** The page `help <topic>` prints, or null. `skill --help` asks for the command `skill`, not the core that `help skill` prints. */
+const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pageOf(topic));
 /**
  * First day (26 Nov): `help` with no topic lists the commands, as a newcomer expects; it had answered an error. K32
  * (#6083): and the index of help pages, a line each; `help <topic>` is a page, printed as text (help/pages.mjs).
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
-export function help(home, named, topic) {
+export function help(home, named, topic, command = false) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
-  const page = pageOf(topic);
+  const page = pageAsked(topic, command);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).
   if (page) return { ok: true, topic: page, text: page === 'skill' ? skillFor(home) : inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
-  const howto = activityHelp(home, topic);
+  const howto = command ? null : activityHelp(home, topic);
   if (howto) return howto;
+  // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
+  if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 
@@ -640,8 +656,9 @@ async function startSoul(home, { soul, name }, again) {
 }
 
 /** souls#6416: the world of the request this home waits on, as a world address, for a `pair --wait` with no url. */
-function waitingWorld(home) {
-  try { const held = JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')); return held?.world && held.directory ? { world: held.world, directory: held.directory } : null; } catch { return null; }
+async function waitingWorld(home) {
+  const held = (await import('../pair/here.mjs')).waitingIn(home);
+  return held?.world && held.directory ? { world: held.world, directory: held.directory } : null;
 }
 
 /**
@@ -1001,8 +1018,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file);
   // souls#6426: `help skill` prints this home's core.
-  if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) {
-    const page = pageOf(asked.topic);
+  if (asked.local === 'help' && asked.topic !== undefined && pageAsked(asked.topic, asked.command)) {
+    const page = pageAsked(asked.topic, asked.command);
     try {
       const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
       process.stdout.write(page === 'skill' ? skillFor(home) : inShape(pageText(page)));
@@ -1110,7 +1127,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // souls#6418: with --another, only a Soul of that name answers (the same call at every stage); a name another
       // Soul of the home has is refused name-here. Both before anything is asked of the world.
       {
-        const here = await soulHere(home, req.url ?? waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
+        const here = await soulHere(home, req.url ?? await waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
         // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
         // that answer, once; a Soul that has had it is answered `here`.
         const { firstStartOwed, markStarted } = await import('../pair/here.mjs');

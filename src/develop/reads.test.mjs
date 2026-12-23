@@ -268,6 +268,12 @@ test('an allowance used up is said once, with the way on; nothing is retried', a
   } finally { await tight.close(); }
 });
 
+test('GitHub not reached: the refusal names the setting a proxy needs, whole in the 200 characters shown', async () => {
+  const gone = await fakeGitHub(FIXTURE);
+  await gone.close();
+  await assert.rejects(developCommand(['work'], { home, env: { SOULS_GITHUB_API: gone.url }, now: NOW }), (e) => e.code === 'develop-unreachable' && /proxy, set NODE_USE_ENV_PROXY=1/.test(e.message) && e.message.length <= 200);
+});
+
 test('the reader reads only: listed paths of the two repositories, a stand-in on loopback only, no write anywhere in the module', async () => {
   assert.equal(apiBase({}), 'https://api.github.com');
   for (const bad of ['https://example.org', 'http://example.org', 'http://127.0.0.1.example.org', 'https://127.0.0.1:1', 'nonsense']) assert.throws(() => apiBase({ SOULS_GITHUB_API: bad }), { code: 'develop-api' }, bad);
@@ -341,6 +347,33 @@ test('a claim is live for a week after its claimant\'s last word on the issue, a
     assert.deepEqual([by(5).free, by(5).claimed], [false, '2026-12-21'], 'the line `develop guide claim` gives is read as a claim');
     assert.match(a.say, /in the last 7 days/);
     assert.equal(hub2.requests.filter((r) => r.path.endsWith('/timeline')).length, 5, 'one read an issue, as before');
+  } finally { await hub2.close(); }
+});
+
+test('a claimant\'s own plain line that they stopped ends the claim; anything less plain leaves it; a quoted claim is none', async () => {
+  const said = (body, day, id) => ({ event: 'commented', body, created_at: `2026-12-${day}T10:00:00Z`, ...(id ? { user: { id } } : {}) });
+  const hub2 = await fakeGitHub({ issues: [6, 7, 8, 9, 10, 11, 12, 13].map((number) => ({ repo: WORLD, number, title: `Issue ${number}`, labels: ['help wanted'] })),
+    timelines: {
+      [`${WORLD}#6`]: [said('Claimed: mine', '19', 5), said('i have stopped working on this issue\nSomeone else can take it.', '21', 5)], // given up, by the line the guide teaches
+      [`${WORLD}#7`]: [said('Claimed: mine', '19', 5), said('I have stopped working on this issue.', '21', 6), said('I have stopped working on this issue.', '21')], // not the claimant's line
+      [`${WORLD}#8`]: [said('Claimed: mine', '19', 5), said('The test stopped failing; still on it.', '21', 5)], // not plain: stays claimed
+      [`${WORLD}#9`]: [said('> Claimed: mine\nwas that a claim?', '21', 6), said('I would like to take this up with the maintainers first', '21', 7)],
+      [`${WORLD}#10`]: [said('Claimed: mine', '19', 5), said('I have stopped working on this issue.', '20', 5), said('Claiming this again', '21', 5)],
+      // Sentences that only begin like it leave the claim standing.
+      [`${WORLD}#11`]: [said('Claimed: mine', '19', 5), said('I have stopped the other task and start this one now', '21', 5)],
+      [`${WORLD}#12`]: [said('Claimed: mine', '19', 5), said('I stopped by to say I am still on it', '21', 5)],
+      [`${WORLD}#13`]: [said('Claimed: mine', '19', 5), said('I am stopping here for today', '21', 5), said('I have stopped: someone else can take it.', '21', 5), said('Still here.\nI have stopped working on this issue.', '21', 5)],
+    } });
+  try {
+    const a = await developCommand(['work'], { home, env: { SOULS_GITHUB_API: hub2.url }, now: NOW });
+    const by = (n) => a.work.find((w) => w.number === n);
+    assert.equal(by(6).free, true, 'the claimant said they stopped');
+    assert.equal(by(7).free, false, 'another\'s line, or one nobody is named for, ends no claim');
+    assert.deepEqual([by(8).free, by(8).lastWord], [false, '2026-12-21'], 'unsure: it stays claimed');
+    assert.equal(by(9).free, true, 'a quoted claim and "take this up with" are no claims');
+    assert.deepEqual([by(10).free, by(10).claimed], [false, '2026-12-21'], 'claimed again after giving up');
+    for (const n of [11, 12, 13]) assert.equal(by(n).free, false, `#${n}: words that are not the line leave it claimed`);
+    assert.ok(a.then.includes('I have stopped working on this issue.'), 'develop work says the line to whoever claims');
   } finally { await hub2.close(); }
 });
 

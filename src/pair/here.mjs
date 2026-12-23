@@ -8,7 +8,8 @@
 // The request waiting is kept in `<home>/pairing.json` (mode 0600: its secret fetches the token once, and is never
 // printed), with the pid of the `start` waiting on it. Each outcome is a line in `<home>/pairing.log`, as before.
 // - A `pair` or `start` while a `start` waits on the request is refused `pairing-busy`; a `start` with no request
-//   waiting and no Soul paired, `pairing-none`.
+//   waiting and no Soul paired, `pairing-none`. A request that is there and cannot be read or written just now (Windows,
+//   while another process has the file) is refused `pairing-unread`, and kept.
 // - A world creator's agent pairs in the same two steps (`god pair`, `god start`: `creator/souls-god.mjs`), with its
 //   grant kept in the request and its own words (CREATOR_WORDS).
 // - `pair <world>` again for the same world within ten minutes gives the same request (the same code: the card the
@@ -32,7 +33,8 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
-import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { heldNote, moveHeld, readHeld, removeHeld, whileHeld } from '../home/held.mjs';
+import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { sawPaired } from '../home/first-day.mjs';
@@ -73,20 +75,34 @@ export function godWaiting(home) {
   return out;
 }
 
-/** The request this home is waiting on (`pairing.json`, or `file`), or null. */
+/**
+ * The request this home is waiting on (`pairing.json`, or `file`), or null: there is no such file, or it holds none
+ * (its bytes do not parse, which no writer here leaves). A file that is there and does not open is refused
+ * `pairing-unread`: read as none, a waiting person's agent was told to pair first, and would have asked again.
+ */
 export function waitingIn(home, file = FILE) {
-  try { return JSON.parse(readFileSync(join(home, file), 'utf8')); } catch { return null; }
+  let text;
+  try { text = readHeld(join(home, file)); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw unkept('read', e);
+  }
+  try { return JSON.parse(text); } catch { return null; }
 }
+
+/** A pairing file that could not be read or written just now. `kept`: the request, if there is one, is as it was. */
+const unkept = (what, e) => Object.assign(new Refused('pairing-unread', `the pairing request kept in this home could not be ${what}${heldNote(e) || ` (${e.code ?? 'failed'}): run the same command again`}`), { kept: true });
 
 function keep(home, held, file = FILE) {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
   const f = join(home, file);
-  writeFileSync(`${f}.tmp`, JSON.stringify(held) + '\n', { mode: 0o600 });
-  chmodSync(`${f}.tmp`, 0o600);
-  renameSync(`${f}.tmp`, f);
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    whileHeld(() => writeFileSync(`${f}.tmp`, JSON.stringify(held) + '\n', { mode: 0o600 }));
+    chmodSync(`${f}.tmp`, 0o600);
+    moveHeld(`${f}.tmp`, f);
+  } catch (e) { throw unkept('written', e); }
 }
 
-const log = (home, line) => appendFileSync(join(home, LOG), JSON.stringify(line) + '\n', { mode: 0o600 });
+const log = (home, line) => whileHeld(() => appendFileSync(join(home, LOG), JSON.stringify(line) + '\n', { mode: 0o600 }));
 
 const alive = (pid) => { if (!pid || pid === process.pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -249,15 +265,20 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
       home, directory: held.directory, world: held.world, gateway: held.gateway, device: hostname().slice(0, 64), label: held.label,
       name: held.name || undefined, ...(held.creator ? { creator: held.creator } : {}), force: !!held.force, unit, sleep, now, until,
       resume: { secret: held.secret, link: held.link, code: held.code, interval: held.interval, polled: held.polled },
-      onPoll: ({ interval, polled }) => mark({ interval, polled }),
+      // A note of the last poll that cannot be written now is written at the next: the request kept is the same one.
+      onPoll: ({ interval, polled }) => { try { mark({ interval, polled }); } catch (e) { if (!e.kept) throw e; } },
       // #6345: the token is kept: the request is done with, so a start stopped from here on never polls it again
       // souls#6416: and its approval is in the log at once, so a command stopped from here on is owed its first start
       // souls#6726: the log first; a command stopped before both are done is finished by firstStartOwed
-      onKept: ({ soul }) => { log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); rmSync(join(home, file), { force: true }); },
+      onKept: ({ soul }) => { log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); removeHeld(join(home, file)); },
     });
   } catch (e) {
     if (!(e instanceof Refused || e.code)) throw e;
-    rmSync(join(home, file), { force: true });
+    // Only the directory's answer ends a request. A file of this home that could not be read or written is no answer:
+    // the request stays kept, and the same command waits for it again.
+    if (e.syscall) throw new Refused('home-unreadable', `a file of this home could not be read or written${heldNote(e) || ` (${e.code}): run the same command again`}`);
+    if (e.kept || e.code === 'home-unreadable') throw e;
+    removeHeld(join(home, file));
     // #6345: a start stopped between keeping the token and removing the request polls it again, and the directory,
     // which hands a token over once, answers `delivered`: the token this home kept for that world since is the answer.
     const soul = e.code === 'delivered' ? keptSince(home, held) : null;
@@ -271,7 +292,8 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
     return { ok: false, code: e.code ?? 'failed', ...(e.device ? { device: e.device } : {}), step: 'refused', say: words.refused(e.code ?? 'failed'), exit: 1 };
   }
   if (out.pending) {
-    keep(home, { ...asked, interval: out.interval, polled: out.polled, pid: null }, file);
+    // Not written, the file still names this process, which has ended by the time anything reads it.
+    try { keep(home, { ...asked, interval: out.interval, polled: out.polled, pid: null }, file); } catch (e) { if (!e.kept) throw e; }
     if (gone) {
       // the request stays kept: the `pair` that asks again names it, so the directory supersedes it (#6304 A3)
       log(home, { ok: false, code: 'pairing-expired' });
@@ -281,7 +303,7 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
     return { ok: true, step: 'waiting', link: held.link, code: held.code,
       say: words.waiting(bound), exit: 2 };
   }
-  rmSync(join(home, file), { force: true });
+  removeHeld(join(home, file));
   const { soul, history, entries, kinds, named, guide, welcome } = out, name = held.name ?? undefined;
   await stopRunning(home, soul);
   return { ok: true, step: 'approved', soul, ...(name ? { name, named } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
@@ -293,8 +315,7 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
  * the world's key and the address config.json keeps for it: `[{id, name}]`. A world creator is not a Soul.
  */
 export function soulsIn(home, { world, directory }, rows) {
-  let config = {};
-  try { config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { return []; }
+  const config = readJson(join(home, 'config.json')); // refused when it does not read: a Soul here would be asked for twice
   let kept = null;
   try { kept = new URL(config.worlds?.[world]?.url).origin; } catch { return []; }
   if (kept !== new URL(directory).origin) return [];
@@ -315,7 +336,7 @@ export function firstStartOwed(home, soul) {
   const held = waitingIn(home), kept = !!held?.secret && !held.creator && keptSince(home, held) === soul;
   const approved = lines.some((l) => l.ok && l.soul === soul && l.step === undefined);
   if (kept && !approved) log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
-  if (kept) rmSync(join(home, FILE), { force: true });
+  if (kept) removeHeld(join(home, FILE));
   return approved || kept;
 }
 /** souls#6416: the first answer was given for `soul`. soulsimulation/soulsimulation#8101: pairing finished, kept. */

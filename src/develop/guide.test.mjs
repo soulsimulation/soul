@@ -102,7 +102,11 @@ test('play reads none of it: no help page but help develop names the guide', () 
   const door = helpPage('develop');
   assert.match(door, /`develop` prints them/);
   for (const c of coded(door).filter((x) => x.startsWith('develop '))) assert.ok(USAGE.includes(c.split(' ').slice(0, 2).join(' ')), c);
-  for (const core of ['skill/SKILL.md', 'served/instructions.md']) assert.ok(!/\bdevelop\b/.test(readFileSync(join(root, core), 'utf8')), core);
+  assert.ok(!/\bdevelop\b/.test(readFileSync(join(root, 'served/instructions.md'), 'utf8')));
+  // The core has one line, the front door (soulsimulation/soulsimulation#8664): on the owner's ask only, with their yes.
+  const lines = readFileSync(join(root, 'skill/SKILL.md'), 'utf8').split('\n').filter((l) => /\bdevelop\b/.test(l));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^- Only if your owner asks .*`develop`; no clone, run or post without their yes\.$/);
 });
 
 test('every `develop` command a page, the help page, the guide or an answer prints runs as printed, whole', async () => {
@@ -165,4 +169,12 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
   // What Souls is for is linked, never restated here.
   assert.match(pages.built, /blob\/main\/docs\/how-souls-is-built\.md/);
   assert.ok(!/a living world|agency within physical limits/.test(all));
+});
+
+// soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
+test('the guide says what comes first, what "fix and test" covers, who else is on the files, and whose name a commit carries', () => {
+  assert.match(journey, /"fix and test it" is\s+that yes for a clone, an install and the tests in a temporary folder, no more/);
+  assert.match(journey, /The claim comes before the work\. Look at `change` and `submit` before you start\./);
+  assert.match(pages.claim, /`gh pr list --repo soulsimulation\/soul --state open [^`]*files[^`]*<file>/);
+  assert.match(pages.change, /ask, and invent\s+nothing[^]*`nobody@example\.invalid`/);
 });

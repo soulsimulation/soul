@@ -179,15 +179,20 @@ test('A2: pairing to worldd serve writes the history it advertises, and history 
 
   // `history --at <place>`: the world's own place, which holds everything, answers from the archive with both walks'
   // ends, by the Soul, and the world's day, light and weather; the index is written as it stands every 5 s.
+  // Asked from just before the acts: an answer keeps four kinds and five lines, and a run across the world's midnight has
+  // a second new day and weather, which pushed the walks' ends out of an answer about the whole time (05:00 UTC, twice).
   const place = `${lineage}-0`;
   observed.stage = 'history-two-move-ended';
-  const ask = async () => { const a = await souls(home, ['history', '--at', place]); observed.lastHistory = summary(a); return a; };
+  const ask = async () => { const a = await souls(home, ['history', '--at', place, '--since', String(beforeActs)]); observed.lastHistory = summary(a); return a; };
   const got = await waitFor(async () => { const a = await ask(); return a.kinds?.['move-ended'] === sent.length ? a : null; });
   observed.stage = 'history-assertions';
   console.log(`served-history diagnostic: ${JSON.stringify(observed)}`);
   assert.equal(got.ok, true);
   assert.ok(got.span, 'the answer states its span');
-  assert.equal(got.lines.filter((l) => l.includes('move-ended')).length, sent.length, 'each walk on its own line');
+  // The lines from the Soul's own history, where no event of the world's stands among them.
+  const own = await souls(home, ['history', '--soul', 'me', '--since', String(beforeActs)]);
+  assert.equal(own.ok, true, JSON.stringify(own));
+  assert.equal(own.lines.filter((l) => l.includes('move-ended')).length, sent.length, `each walk on its own line: ${JSON.stringify(own.lines)}`);
   assert.ok(Buffer.byteLength(JSON.stringify(got)) <= 600);
   // Compact history keeps only four kind counts and five newest lines. Ask for the boot interval separately so
   // later action/deadline events cannot hide a world's event from the compact answer.
