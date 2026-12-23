@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shownState, STATE_WORDS_NOTE } from './shown.mjs';
-import { posesOf, rowsOf } from '../brief/copy.mjs';
+import { idText, posesOf, rowsOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
@@ -73,7 +73,8 @@ export function suggestionFor(r) {
   if (!t.ok) return null;
   // soulsimulation#8451: a refused join of one of the thing's roles: only the refusal's own next step, never another
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
-  const joined = joinTry(r, t.entry);
+  // (a thing the world says to look for first is its own next step, soulsimulation#10067)
+  const joined = r.answers.at(-1)?.step?.find ? undefined : joinTry(r, t.entry);
   if (joined !== undefined) return joined;
   // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
@@ -240,8 +241,20 @@ const ofKinds = (kinds, x) => [x?.kind, x?.entry].some((k) => kinds.includes(Str
 /** `walkedFor` act `r`, those of `kinds` alone. */
 const walkedOfKinds = (r, kinds, rows) => new Map([...walkedFor(r, receipts?.values() ?? [])].filter(([id]) => ofKinds(kinds, rows.get(id))));
 
+/** Whether thing `id` is private to another than this Soul, by the marks of the nearest marked node from it up (the world's
+ *  `who_may`: 143 the owner, 144 the access, 2 private): the world refuses every act on it (`object.private`). */
+function privateToOther(rows, id) {
+  const mark = (row, n) => row.fields?.get(n) ?? row.fields?.get(BigInt(n)), seen = new Set();
+  for (let row = rows.get(id); row && !seen.has(row.id); row = rows.get(row.parent)) {
+    seen.add(row.id);
+    const owner = mark(row, 143), access = Number(mark(row, 144) ?? 0), owned = owner !== undefined && owner !== null && Number(owner) !== 0;
+    if (owned || access) return access === 2 && !(Array.isArray(owner) && idText(owner) === ME);
+  }
+  return false;
+}
+
 /** The nearest thing in the copy of one of `kinds` other than `not` and those `passed`, and not one in a body's hand (this
- *  Soul's, or another's) nor in or on `not` itself (a take of it there only undoes the putting back that was refused),
+ *  Soul's, or another's) nor private to another, nor in or on `not` itself (a take of it there only undoes the putting back that was refused),
  *  how far it is (`metres`), with the act that puts it in the hand (`intoHand`: null for none, or no hand free); null
  *  when there is none or this Soul's body is not placed. */
 function nearestOfKinds(kinds, not, passed = new Map()) {
@@ -250,7 +263,7 @@ function nearestOfKinds(kinds, not, passed = new Map()) {
   let best = null;
   for (const x of rows.values()) {
     const up = rows.get(x.parent), held = x.parent === me.id || up?.soul != null || String(up?.kind ?? '').split('@')[0].endsWith(':body');
-    const d = x.id !== not && x.parent !== not && x.id !== me.id && !passed.has(x.id) && !held && ofKinds(kinds, x) ? from(x) : undefined;
+    const d = x.id !== not && x.parent !== not && x.id !== me.id && !passed.has(x.id) && !held && ofKinds(kinds, x) && !privateToOther(rows, x.id) ? from(x) : undefined;
     if (d !== undefined && (!best || d < best.d)) best = { id: x.id, d };
   }
   if (!best) return null;

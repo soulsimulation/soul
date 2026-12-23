@@ -259,12 +259,12 @@ test('an act refused thing-missing on a thing in a closed container names the co
 });
 
 // soulsimulation/soulsimulation#10067: two suggestions that did not work, found by a sweep of every Eden act.
-/** A room with this Soul's body (1) and `things`: `[n, entry, the number of what it is in (9 the room, 1 its hand), its children]`. */
+/** A room with this Soul's body (1) and `things`: `[n, entry, the number of what it is in (9 the room, 1 its hand), its fields]`. */
 function roomOf(things, verdict = { verdict: 'yes' }) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const body = kindAt('body/humanoid.json'), kinds = { [body.kind]: body, ...Object.fromEntries(things.map(([, e]) => [e.kind, e])) };
-  const within = (p) => things.filter(([, , at]) => at === p).map(([n, e]) => node(n, e.kind, p, within(n)));
-  const node = (n, kind, up, children, own = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(up)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, own], [10, children]]);
+  const within = (p) => things.filter(([, , at]) => at === p).map(([n, e, , f]) => node(n, e.kind, p, within(n), [], f));
+  const node = (n, kind, up, children, own = [], fields = null) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(up)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), ...(fields ? [[6, new Map(fields)]] : []), [9, own], [10, children]]);
   const me = node(1, body.kind, 9, within(1), [[1, new Map([[1, 'souls:body-of'], [2, [1, 101].map(ref)]])]]);
   const hall = node(9, 'eden:room', undefined, [me, ...within(9)]);
   const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
@@ -293,4 +293,28 @@ test('a put_back with nothing in hand names the pick_up of one, never a find of 
   assert.ok(there.why.includes(id(4)), there.why);
   assert.equal(step([[3, stand, 9], [4, guitar, 3], [5, guitar, 9]]).act, `pick_up ${id(5)}`, 'the one that is not in it');
   assert.equal(step([[3, stand, 9]]).command, 'find bass guitar');
+});
+
+test('kinds the world says to look for name the nearest one that may be taken: none that is another\'s alone, none in a hand', () => {
+  const stand = kindAt('music/bass_stand.json'), guitar = kindAt('music/bass_guitar.json'), cup = kindAt('kitchen/cup.json');
+  // a stand whose published entry says nothing of what it takes: the world's step alone says it
+  const bare = { ...stand, forms: { put_back: { ...stand.forms.put_back, takes: {} } } }, find = (set, kinds = [guitar.kind]) => ({ find: { kinds, set } });
+  const step = (things, told, reason = 'thing.none-selected') => { roomOf([[3, bare, 9], ...things]); return suggestionFor({ ...refused('eden:put_back', id(3)), answers: [{ answer: 'refused', reason, detail: 'words; next: take one first', step: told }] }); };
+  const theirs = [[143, ref(102)], [144, 2]], mine = [[143, ref(101)], [144, 2]], open = [[143, ref(102)]];
+  for (const reason of ['thing.none-selected', 'not_holding_kind']) {
+    const said = step([[4, guitar, 9], [5, guitar, 9]], find('held'), reason);
+    assert.deepEqual([said.act, said.then], [`pick_up ${id(4)}`, `put_back:${id(3)}`], reason);
+    assert.equal(step([[4, guitar, 9, theirs], [5, guitar, 9]], find('held'), reason).act, `pick_up ${id(5)}`, `${reason}: the nearer is another's alone`);
+  }
+  assert.equal(step([[4, guitar, 9, mine], [5, guitar, 9]], find('held')).act, `pick_up ${id(4)}`, 'its own');
+  assert.equal(step([[4, guitar, 9, open], [5, guitar, 9]], find('held')).act, `pick_up ${id(4)}`, 'another\'s, open to all');
+  assert.equal(step([[4, guitar, 9, theirs]], find('held')).command, 'find bass guitar', 'no other: a find that names none');
+  // the marks pass down from what it is in
+  assert.equal(step([[4, stand, 9, theirs], [2, guitar, 4], [8, guitar, 9]], find('held')).act, `pick_up ${id(8)}`);
+  assert.equal(step([[4, stand, 9, theirs], [2, guitar, 4, open], [8, guitar, 9]], find('held')).act, `pick_up ${id(2)}`, 'its own mark comes first');
+  // any one of the kinds, and near does as well as in the hand
+  assert.equal(step([[4, cup, 9], [5, guitar, 9]], find('here', [guitar.kind, cup.kind])).act, `take:${id(4)}`);
+  // to be put in it first, or no step told and nothing in the entry: the world's words stand
+  assert.equal(step([[4, guitar, 9]], find('this')), null);
+  assert.equal(step([[4, guitar, 9]], null), null);
 });

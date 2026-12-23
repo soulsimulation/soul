@@ -246,7 +246,10 @@ export function selectedTry(r, entry, { nearest, walked = () => new Map(), insid
   const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
   // the argument's name leads the detail (a world before #8185 gave it alone)
   const key = /^\s*([^\s:]+)/.exec(String(last.detail ?? ''))?.[1];
-  const select = entry?.forms?.[verb]?.takes?.[key]?.select, kind = select?.kind;
+  // soulsimulation/soulsimulation#10067: the world says which kinds would do and where it takes one from (`step.find`); a
+  // world that sends no such step is read from the kind's entry
+  const told = last.step?.find;
+  const select = told ? { in: told.set, kind: told.kinds } : entry?.forms?.[verb]?.takes?.[key]?.select, kind = select?.kind;
   // Only a thing in hand or near is found by taking one (`held`, `here`). One the selector looks for in the thing itself
   // or beside it (an ash hearth's bucket, `this`) is not, and a take would be refused again: the world's words stand.
   if (select?.in !== 'held' && select?.in !== 'here') return null;
@@ -256,7 +259,7 @@ export function selectedTry(r, entry, { nearest, walked = () => new Map(), insid
   if (!kinds.length) return null;
   // soulsimulation/soulsimulation#8122: the world says none is out anywhere in it: no find, no take; its words stand
   if (/\bis out anywhere in this world\b/.test(String(last.detail ?? ''))) return null;
-  const again = `${verb}:${target}`, words = kindWords(kinds[0]), goes = select.in === 'here' && (inHand || entry.forms[verb].steps?.[0]?.step === 'walk_to');
+  const again = `${verb}:${target}`, words = kindWords(kinds[0]), goes = select.in === 'here' && (inHand || entry?.forms?.[verb]?.steps?.[0]?.step === 'walk_to');
   const tried = goes ? walked(kinds) : new Map(), near = nearest(kinds, tried);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${words}: take this one, then send it again` };
   const any = kinds.map(kindWords).join(' or ');
@@ -405,10 +408,11 @@ export function handTry(r, entry, { offers, nearest, hands, holds: held = () => 
     return { ...take, checked: 'unknown', then: again, why: 'only whoever holds it may: take it first, then send it again' };
   }
   if (reason !== 'not_holding_kind') return undefined;
-  const holds = (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
+  // (the kinds as the world told them, #10067; else as the kind's entry has them)
+  const holds = r.answers.at(-1).step?.find?.kinds ?? (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
   const kinds = (Array.isArray(holds) ? holds : [holds]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length || hands.free < 1) return null;
-  const words = kindWords(kinds[0]), role = (o) => linkOf(entry.forms?.[o.form]);
+  const words = kindWords(kinds[0]), role = (o) => linkOf(entry?.forms?.[o.form]);
   const makes = (o) => role(o) !== null && held(role(o)) && (entry.forms[o.form].effects ?? []).some((e) => e?.change === 'create' && e.into === 'actor_hand' && kinds.includes(e.kind));
   const made = offers.find(makes);
   if (made) return { act: made.act, name: made.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: ${made.name} here gives you one, then send it again` };

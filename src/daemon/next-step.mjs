@@ -1,5 +1,6 @@
 // soulsimulation/soulsimulation#9480: a refusal's next step as a fact (the world's answer field 10, intents.md rule 8):
-// `{1: act, 2: node, 3: [[argument, value], ...]}`, or `{4: seconds}`. Written by the code that refused, so nothing a
+// `{1: act, 2: node, 3: [[argument, value], ...]}`, or `{4: seconds}`, or a thing to look for first, `{5: [kind, ...], 6: set}`
+// (soulsimulation/soulsimulation#10067). Written by the code that refused, so nothing a
 // person named can make one, as words read back could. Read from the answer's own bytes, whatever the kit's library
 // knows of it. A world older than the field sends none, and a refusal without one says only "read the words": both are
 // answered from the words, as before.
@@ -14,16 +15,25 @@ const idOf = (v) => (Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8
 const WORD = /^[\w.:/@-]{1,100}$/;
 /** What a step may hold, whoever runs the world: arguments, and a wait in seconds (a day). More is not read. */
 const ARGS_MOST = 16, WAIT_MOST_S = 86_400;
+/** The most kinds a thing to look for is told by, and where the act then takes it from: the Soul's hand, its hand or near, or
+ *  in the thing asked of. */
+const KINDS_MOST = 16, SETS = ['held', 'here', 'this'];
 
 /** The daemon's read of an answer frame's next step: a refusal's (`code` 2), from its bytes (`nextOf`); else none. */
 export const answerNext = (code, bytes) => (Number(code) === 2 ? nextOf(bytes) : null);
 
-/** The answer frame `bytes`' next step: `{act, this, args?}` or `{wait_s}`; null for none, or one not wholly read. */
+/** The answer frame `bytes`' next step: `{act, this, args?}`, `{wait_s}` or `{find: {kinds, set}}`; null for none, or one not
+ *  wholly read. */
 export function nextOf(bytes) {
   let frame;
   try { frame = decode(bytes); } catch { return null; }
   const a = frame instanceof Map ? frame.get(2) : null, s = a instanceof Map && num(a.get(3)) === 2 ? a.get(10) : null;
   if (!(s instanceof Map)) return null;
+  if (s.has(5) || s.has(6)) {
+    const kinds = s.get(5), set = s.get(6);
+    const whole = s.size === 2 && Array.isArray(kinds) && kinds.length >= 1 && kinds.length <= KINDS_MOST && kinds.every((k) => typeof k === 'string' && WORD.test(k));
+    return whole && SETS.includes(set) ? { find: { kinds, set } } : null;
+  }
   const wait = num(s.get(4));
   if (wait !== undefined) return !s.has(1) && Number.isSafeInteger(wait) && wait >= 0 && wait <= WAIT_MOST_S ? { wait_s: wait } : null;
   const act = s.get(1), on = idOf(s.get(2)), given = s.get(3) ?? [], args = {};
@@ -42,10 +52,11 @@ export function nextOf(bytes) {
  *  act, then the refused one again unless the step is it with another choice; or the wait, then it again. What was sent is
  *  given back as a command only where it can be whole (`sameAgain`); else `why` says to send the same again. `checked` is
  *  `unknown`: the world says so, and this client judged nothing. `me`: this Soul's body, whose own acts are sent on the
- *  thing (`pick_up <id>`). */
+ *  thing (`pick_up <id>`). A thing to look for (`find`) is no act yet: undefined too, and `suggestionFor` names the nearest
+ *  one this Soul's copy shows. */
 export function stepTry(r, { me = null } = {}) {
   const step = r?.answers?.at(-1)?.step;
-  if (!step) return undefined;
+  if (!step || step.find) return undefined;
   const again = sameAgain(r);
   if (step.wait_s !== undefined) {
     if (again.act) return waitTry({ changes: { met_in_s: step.wait_s } }, again.act);
