@@ -104,16 +104,16 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   // another Soul holds the turn: theirs to play, as before, and no deal is named
   const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
-  // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else.
-  // soulsimulation/soulsimulation#8925: a player plays from its own table hand. One that kept its hand sits back in
-  // (sit_back_in): three steps (sit_back_in, deal, play_card), each read on what the one before leaves. One with no
-  // hand would sit in and be dealt one, which the daemon's copy cannot see, so nothing is named: the world answers
-  // with its own way out.
+  // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, so it
+  // sits in first (soulsimulation/soulsimulation#9220: sitting in takes a Soul with or without a hand): three steps
+  // (sit_in, deal, play_card), each read on what the one before leaves.
   const nobody = { player: [], turn: [], top: [], winner: [] };
   const kept = ask(CARDS, 'take_the_pile', { fields, links: nobody, ...held });
-  assert.deepEqual(kept.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_back_in)' } });
-  assert.match(kept.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_back_in\)\)$/);
-  for (const me of [{}, { hands: { left: null, right: null } }]) assert.equal(ask(CARDS, 'take_the_pile', { fields, links: nobody, me }).fix, null);
+  assert.deepEqual(kept.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
+  assert.match(kept.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
+  // One with no hand is told to sit in first too; the hand it then draws is not in the chain, which ends at two steps
+  // before the act: play_card's own refusal (no_cards) names it.
+  for (const me of [{}, { hands: { left: null, right: null } }]) assert.deepEqual(ask(CARDS, 'take_the_pile', { fields, links: nobody, me }).fix, kept.fix);
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
   const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
   assert.deepEqual([others.fix, others.final], [null, undefined]);

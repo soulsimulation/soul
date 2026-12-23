@@ -28,8 +28,6 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOULS = join(here, '../cli/souls.mjs');
 const GOD = join(here, '../creator/souls-god.mjs');
 const KINDS = resolve(v2, 'kit/share/content/kinds');
-// Whether the world names the act on its end (soulsimulation#8122): set ACTS_NAMED=1 with programs that do; the pinned kit's do not.
-const NAMED = process.env.ACTS_NAMED === '1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
 
@@ -191,7 +189,7 @@ test('#9141: at the card table every member hears the turn pass, by a card playe
   for (const s of [a, c, d]) ok(s, 'leave', table);
 });
 
-test('#9141: eight plays at a table of four: who is woken, counted, and only the newest unread note kept', async () => {
+test('#9141: nine passes at a table of four: who is woken, counted, and only the newest unread note kept', async () => {
   const table = await place('eden:card_table', 'More cards', '8,0,3'), wakes = { yours: 0, others: 0 };
   for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
   for (const s of four) draw(s, table);
@@ -201,16 +199,17 @@ test('#9141: eight plays at a table of four: who is woken, counted, and only the
     all[turn] = own.length ? { got: own, woke: false } : turnWait(four[turn], seconds);
     return Promise.all(all); };
   let turn = 0;
-  // (each copy is compared with the world every 5 s: the dealer sees the last round over before it deals)
-  const deal = async (after) => { if (after) { ok(four[(turn + 3) % 4], 'act', `take_the_pile:${table}`, '--wait'); await sleep(6000); } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
-  for (let n = 0; n < 8; n++) {
-    if (n % 4 === 0) await deal(n > 0);
+  // Three plays pass the turn; the fourth keeps it with the one who plays it, who takes the pile, and the next deals
+  // (soulsimulation/soulsimulation#9298). Each copy is compared with the world every 5 s: each sees the one before's act.
+  const deal = async (after) => { if (after) { for (const act of ['play_fourth_card', 'take_the_pile']) { ok(four[turn], 'act', `${act}:${table}`, '--wait'); await sleep(6000); } turn = (turn + 1) % 4; } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
+  for (let n = 0; n < 9; n++) {
+    if (n % 3 === 0) await deal(n > 0);
     const told = await waits(() => ok(four[turn], 'act', `play_card:${table}`, '--wait'), 7);
     turn = (turn + 1) % 4;
     told.forEach(({ got, woke }, i) => { assert.equal(got.length, 1, `play ${n + 1}, ${four[i].name}`); if (woke) wakes[i === turn ? 'yours' : 'others'] += 1; });
   }
-  console.log(`eight plays, four players: ${wakes.yours} wakes of the one whose turn it is, ${wakes.others} of the others`);
-  assert.deepEqual(wakes, { yours: 8, others: 16 });
+  console.log(`nine passes, four players: ${wakes.yours} wakes of the one whose turn it is, ${wakes.others} of the others`);
+  assert.deepEqual(wakes, { yours: 9, others: 18 });
   // two passes unread: one note, the newest
   await deal(true);
   const reader = four[(turn + 3) % 4];
@@ -230,10 +229,9 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
     expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${B}'s turn, by take_the_floor` }; } });
   // soulsimulation#8122: two that leave the same links behind, told apart only by the world's word: the floor given up, and
-  // taken back by the moderator. A world from before that names neither, and the listener,
-  // seated too far off to hear an act end, is told neither: the note says no more than that the turn ended.
+  // taken back by the moderator. The listener, seated too far off to hear an act end, is told neither: the note says no more than that the turn ended.
   const by = (act, who) => (s) => { const had = s === b ? 'you' : B, doer = who === b ? null : s === who ? 'you' : nameOf(who), whose = doer === null ? '' : doer === 'you' ? 'your ' : `${doer}'s `;
-    return NAMED && s !== d ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
+    return s !== d ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
   const takesIt = () => passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'), expect: () => ({ what: 'turn-passed', has: B, note: `turn: ${B}'s turn` }) });
   await passes({ thing: panel, has: null, told: four, quiet: [b, c, d], act: () => ok(b, 'act', `yield_the_floor:${panel}`, '--wait'), expect: by('yield_the_floor', b) });
   await takesIt();
