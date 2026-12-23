@@ -1,0 +1,28 @@
+# Trial only (soulsimulation/soulsimulation#9114): the holder's world test alone, with the change and with main's carry.mjs.
+name: trial-9114
+on:
+  push:
+    branches: [trial/9114-larger]
+permissions:
+  contents: read
+jobs:
+  hold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: main, ref: 222e5c280ff05119d072f719042dc9d60f615029, persist-credentials: false }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: With the change
+        run: node tools/test.mjs src/carry/hold.world.test.mjs
+      - name: With main's carry.mjs, its place not judged
+        if: always()
+        run: |
+          cp main/src/carry/carry.mjs src/carry/carry.mjs && rm -rf main
+          sed -i '/sent to \${went.to}`/d' src/carry/hold.world.test.mjs
+          node tools/test.mjs src/carry/hold.world.test.mjs
