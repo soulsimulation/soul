@@ -247,12 +247,12 @@ const danceRow = ({ start = 2, place = 40, links = [], floor = [] } = {}) => {
   };
   return read;
 };
-const JOIN = `join ${text(40)}`, COMING = 'calendar interest <id>   (say you will come)';
+const JOIN = `join ${text(40)}`, COMING = '`calendar interest <id>` (say you will come; <id>: an event above)';
 
 test('souls#8136: a single event at a thing Souls can join gives its join, and that join is the next', () => {
   const { row, next } = danceRow()();
   assert.deepEqual(row, { id: text(80), title: 'A short dance at the hall.', placeId: text(40), place: 'dance_hall 40', phase: 'soon', startsInMinutes: 2, forMinutes: 4, at: hh(2), coming: 0, untrusted: true, join: JOIN });
-  assert.equal(next, `${JOIN}   (it starts in 2 minutes; you can join now)`);
+  assert.equal(next, `\`${JOIN}\` (it starts in 2 minutes; you can join now)`);
   assert.equal(danceRow({ start: -1 })().next, JOIN, 'on now: the bare command');
 });
 
@@ -262,7 +262,7 @@ test('souls#8136: an event at a place that cannot be joined keeps its row and ne
   for (const start of [2, -1]) {
     const there = danceRow({ start, floor: [['eden:dancer', 40, 10]] })();
     assert.deepEqual([there.row.join, there.row.joinAtStart, there.row.joined], [undefined, undefined, true]);
-    assert.equal(there.next, `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, 'never a join that answers already-joined');
+    assert.equal(there.next, `\`look\` (you are at dance_hall 40 already; to go: \`leave ${text(40)}\`)`, 'never a join that answers already-joined');
   }
 });
 
@@ -270,12 +270,12 @@ test('souls#8136: an event that takes no joiner yet, or is far off, says when to
   const refused = (id, form) => (id === text(40) && form === 'join_the_dance' ? false : null);
   const early = danceRow()(refused);
   assert.deepEqual([early.row.join, early.row.joinAtStart], [undefined, JOIN]);
-  assert.equal(early.next, `calendar interest ${text(80)}   (say you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`);
+  assert.equal(early.next, `\`calendar interest ${text(80)}\` (say you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`);
   const coming = danceRow({ links: [['eden:interested', 100, 80]] })(refused);
-  assert.equal(coming.next, `wait   (you said you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`, 'interest said once is refused a second time');
+  assert.equal(coming.next, `\`wait\` (you said you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`, 'interest said once is refused a second time');
   const far = danceRow({ start: 120 })();
   assert.equal(far.row.join, JOIN);
-  assert.equal(far.next, `calendar interest ${text(80)}   (say you will come; at ${hh(120)}, in 120 minutes: ${JOIN})`);
+  assert.equal(far.next, `\`calendar interest ${text(80)}\` (say you will come; at ${hh(120)}, in 120 minutes: \`${JOIN}\`)`);
   const on = danceRow({ start: -1 })(refused);
   assert.deepEqual([on.row.join, on.row.joinAtStart, on.next], [undefined, undefined, COMING], 'on now and refused: as it was');
 });
@@ -296,7 +296,7 @@ test('souls#8136: a Soul at an event that is on is told to look, never to join a
     const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours: 3, joins });
     const [a, b] = ['Dance A.', 'Dance B.'].map((t) => out.on.find((r) => r.title === t));
     assert.deepEqual([a.phase, a.joined, a.join, b.join], ['on', true, undefined, `join ${text(41)}`], `B starts in ${startB}`);
-    assert.equal(nextOf(out), `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, `B starts in ${startB}: A first`);
+    assert.equal(nextOf(out), `\`look\` (you are at dance_hall 40 already; to go: \`leave ${text(40)}\`)`, `B starts in ${startB}: A first`);
   }
 });
 
@@ -441,7 +441,7 @@ const bandRead = (c) => {
 const STAND = text(40), BY_ROLE = `or by role: \`join ${STAND} leader\` or \`join ${STAND} player\``;
 
 test('#8450: whatson names a programme part\'s join with its roles, before its start and while it is on', () => {
-  for (const [start, said] of [[2, `join ${STAND}   (it starts in 2 minutes; you can join now; ${BY_ROLE})`], [-1, `join ${STAND}   (it is on now; ${BY_ROLE})`]]) {
+  for (const [start, said] of [[2, `\`join ${STAND}\` (it starts in 2 minutes; you can join now; ${BY_ROLE})`], [-1, `\`join ${STAND}\` (it is on now; ${BY_ROLE})`]]) {
     const { rows, items, joins, roles } = bandRead(bandCopy({ start }));
     const out = whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles });
     assert.equal(nextOf(out), said, `starts in ${start}`);
@@ -450,7 +450,7 @@ test('#8450: whatson names a programme part\'s join with its roles, before its s
   }
   // one that holds its place there already is told so, never another join
   const { rows, items, joins, roles } = bandRead(bandCopy({ start: -1, stand: [['eden:listener', 40, 10]] }));
-  assert.equal(nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles })), `look   (you are at band 40 already; to go: leave ${STAND})`);
+  assert.equal(nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles })), `\`look\` (you are at band 40 already; to go: \`leave ${STAND}\`)`);
 });
 
 test('#8450: interest said on a programme wakes once at its part\'s start through the wake budget, with the part\'s own join, never by the programme\'s own item', () => {
@@ -527,12 +527,12 @@ test('soulsimulation#9215: a Soul on its way to its place is told the event bega
 
 test('soulsimulation#9249: how long the walk to an event\'s place takes is always told, by whatson, by look and by the wake at its start', () => {
   const next = (start, m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start })); return nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })); };
-  assert.equal(next(2, 210), `join ${STAND}   (it starts in 2 minutes; 210 m away, about 3 minutes on foot; you can join now; ${BY_ROLE})`);
-  assert.equal(next(-1, 210), `join ${STAND}   (it is on now; 210 m away, about 3 minutes on foot; ${BY_ROLE})`);
-  assert.equal(next(2, 100), `join ${STAND}   (it starts in 2 minutes; 100 m away, about 90 seconds on foot; you can join now; ${BY_ROLE})`, 'in time: said too');
-  assert.equal(next(3, 20), `join ${STAND}   (it starts in 3 minutes; 20 m away, about 20 seconds on foot; you can join now; ${BY_ROLE})`);
-  assert.equal(next(3, 120), `join ${STAND}   (it starts in 3 minutes; 120 m away, about 100 seconds on foot; you can join now; ${BY_ROLE})`);
-  assert.equal(next(-1, 3), `join ${STAND}   (it is on now; ${BY_ROLE})`, 'there already: no walk');
+  assert.equal(next(2, 210), `\`join ${STAND}\` (it starts in 2 minutes; 210 m away, about 3 minutes on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(-1, 210), `\`join ${STAND}\` (it is on now; 210 m away, about 3 minutes on foot; ${BY_ROLE})`);
+  assert.equal(next(2, 100), `\`join ${STAND}\` (it starts in 2 minutes; 100 m away, about 90 seconds on foot; you can join now; ${BY_ROLE})`, 'in time: said too');
+  assert.equal(next(3, 20), `\`join ${STAND}\` (it starts in 3 minutes; 20 m away, about 20 seconds on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(3, 120), `\`join ${STAND}\` (it starts in 3 minutes; 120 m away, about 100 seconds on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(-1, 3), `\`join ${STAND}\` (it is on now; ${BY_ROLE})`, 'there already: no walk');
   const look = (m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start: 3 })); return eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })[0]; };
   assert.deepEqual([20, 120, 3].map((m) => [look(m).starts_in_s, look(m).walk]), [[180, 'about 20 seconds on foot'], [180, 'about 100 seconds on foot'], [180, undefined]], 'look: beside the time left');
   const { rows, items } = bandRead(bandCopy({ start: 2, interested: [100] }));
@@ -575,10 +575,10 @@ test('#8522: look, pending and whatson say an event ended and offer nothing at i
   assert.deepEqual([out.on, out.ended], [[], [ended]]);
   assert.doesNotMatch(nextOf(out), /join/);
   // #8621: nothing on or coming, so no interest to say in the ended event; `calendar` lists what is posted
-  assert.equal(nextOf(out), 'calendar   (nothing is on or coming in the next 3 hours; it lists every event posted)');
+  assert.equal(nextOf(out), '`calendar` (nothing is on or coming in the next 3 hours; it lists every event posted)');
   // the same event still to come is offered interest (and its join)
   const coming = afterDance({ start: 30 }), outComing = whatsOn(coming.items, { ...coming.view, joins: joinsIn(coming.rows, coming.opts) });
-  assert.match(nextOf(outComing), new RegExp(`^calendar interest ${text(80)} {3}\\(say you will come; at ${hh(30)}, in 30 minutes: join ${text(40)}\\)$`));
+  assert.match(nextOf(outComing), new RegExp(`^\`calendar interest ${text(80)}\` \\(say you will come; at ${hh(30)}, in 30 minutes: \`join ${text(40)}\`\\)$`));
   // pending and look (the brief): no event soon, the end named
   assert.deepEqual(eventsSoon(items, { ...view, joins }), []);
   assert.deepEqual(brief(rows, { me: text(10), ended: eventsEnded(items, view) }).events_ended, [ended]);
