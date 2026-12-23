@@ -2,7 +2,7 @@
 // #6098): the commands (OPS, LOCAL), `requestOf` and the argument forms it reads.
 
 import { readFileSync } from 'node:fs';
-import { HOME_COMMANDS } from '../home/commands.mjs';
+import { HOME_COMMANDS, HOME_USAGES } from '../home/commands.mjs';
 import { plainName } from '../soul/home.mjs';
 import { goTime } from '../carry/carry.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
@@ -155,7 +155,13 @@ const OWN_FLAGS = {
   wake: ['--day'],
 };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
-const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
+/** The words of the commands whose question (`<command> --help`) is answered with them, beside their page. */
+export const USAGES = { ...HOME_USAGES, wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
+/**
+ * soulsimulation/soulsimulation#9437: the words that ask how a command is used: `--help`, `-h`, `--help=…`, in any case.
+ * `logout -h` had logged the computer out. As a word of its own it is a question even where it could be text (`say -h`).
+ */
+export const asksHow = (word) => /^(-h|--help(=.*)?)$/is.test(word);
 
 /** An offer's arguments as `<name>=<value>` words: given so, or as today's one JSON object (`'{"grams":50}'`). */
 export function argsOf(words) {
