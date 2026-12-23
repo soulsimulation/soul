@@ -118,6 +118,9 @@ test('an unknown command names the word it did not read and the next step, whole
   for (const word of ['search', 'serach']) assert.ok(said(word, 'bench').startsWith(`"${word}" is no command; the nearest: \`find\`. `), said(word, 'bench'));
   for (const c of COMMAND_WORDS) for (const slip of [`${c}x`, c.slice(1), `x${c}`]) if (slip && !COMMAND_WORDS.has(slip)) { said(slip); said(slip, 'look'); }
   said('"'.repeat(300)); said('x'.repeat(300), 'look');
+  // What a terminal obeys or hides is not repeated, and a very long word is compared with no command.
+  assert.ok(said('lo\u009b31mk\u202e\u200b').startsWith('"lo 31mk" is no command'), said('lo\u009b31mk\u202e\u200b'));
+  const from = process.cpuUsage().user; said('x'.repeat(1_000_000)); assert.ok(process.cpuUsage().user - from < 1_000_000, 'under a second of work');
 });
 
 test('souls#7975: `--soul <soul>` in front is the same as after the command, `next` and `stream` included', () => {

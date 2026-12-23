@@ -25,7 +25,7 @@ import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next', 'develop']);
 // Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
 // souls#7210, souls#7211: `claude plugin …` and `codex plugin …` are the app's own commands (its prompt the owner's button), not the client's.
 const NOT_COMMANDS = /^(node (~\/)?(\.?souls\/)?soul\.mjs|claude plugin |codex plugin |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;

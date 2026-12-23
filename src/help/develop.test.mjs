@@ -22,8 +22,13 @@ test('a play session reads no development help: the core, help start, the start 
   const blank = {
     'skill/SKILL.md': read('skill/SKILL.md'), 'help start': pageText('start'), 'help approve': pageText('approve'),
     'served/instructions.md': read('served/instructions.md'), 'the first message': FIRST_MESSAGE,
-    'help (no topic)': JSON.stringify(help(null, null, undefined)), 'the index': indexLines().join('\n'),
+    'the index': indexLines().join('\n'),
   };
+  // `help` with no topic lists the command's one word among the others, where an agent looks for commands first
+  // (soulsimulation/soulsimulation#8641); it says nothing else of it, and no page of the index names it.
+  const listed = help(null, null, undefined);
+  assert.ok(listed.commands.includes('develop'));
+  blank['help (no topic), the word `develop` in its list apart'] = JSON.stringify({ ...listed, commands: listed.commands.filter((c) => c !== 'develop') });
   for (const [name, text] of Object.entries(blank)) {
     assert.equal(DEVELOPMENT.exec(text)?.[0], undefined, `${name} says a word of working on Souls`);
     assert.ok(!text.includes('help develop'), `${name} names help develop`);

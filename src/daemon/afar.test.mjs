@@ -41,7 +41,7 @@ test('the place a sit by kind names is read by its title in the copy, as look na
 });
 
 test('soulsimulation#8122: an act\'s end names the act, its thing and who did it, or none of them', () => {
-  const b = (t) => ({ bytes: Buffer.from(t).toString('hex') }), body = 'cd:1', thing = 'cd:30';
+  const b = hexOf, body = 'cd:1', thing = 'cd:30';
   const end = (fields) => endedAct({ name: 'souls:act-ended', fields: { 1: body, 2: b('done'), ...fields } });
   assert.deepEqual(end({ 12: b('eden:play_card'), 13: thing }), { act: 'play_card', thing, who: body });
   assert.equal(end({}), null, 'an act that touches what is kept from some, or a world from before the fields');

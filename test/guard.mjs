@@ -31,7 +31,9 @@ const HOMES = process.env.SOULS_TEST_HOMES ? JSON.parse(process.env.SOULS_TEST_H
   : [join(PERSON, '.souls'), join(homedir(), '.souls'), process.env.SOULS_HOME].filter(Boolean).map((h) => real(resolve(h))).filter((h) => !TMP.some((dir) => within(dir, h)));
 const persons = (at) => HOMES.some((h) => within(h, at));
 if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) delete process.env.SOULS_HOME;
-const own = (path) => { const at = real(resolve(path)); return OWN.some((dir) => within(dir, at)) && !persons(at); };
+/** Where the disk has `path`, as given: folded first (`resolve`), `link/..` would be this folder, and the disk goes up from where the link leads. */
+const onDisk = (path) => real(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
+const own = (path) => { const at = onDisk(path); return OWN.some((dir) => within(dir, at)) && !persons(at); };
 const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}) };
 const withGuard = (env) => ({ ...PASSED, ...env, NODE_OPTIONS: String(env.NODE_OPTIONS ?? '').includes(HERE) ? env.NODE_OPTIONS : `${env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim() });
 Object.assign(process.env, withGuard(process.env)); // for a program started with this process's own environment
@@ -52,8 +54,8 @@ export function outside(path) {
   if (path instanceof URL) path = path.protocol === 'file:' ? fileURLToPath(path) : '';
   if (Buffer.isBuffer(path)) path = String(path);
   if (typeof path !== 'string' || !path) return false;
-  const at = resolve(path), led = real(at);
-  return persons(led) || ((named(at) || named(led)) && existsSync(dirname(led)) && !own(led));
+  const led = onDisk(path);
+  return persons(led) || ((named(resolve(path)) || named(led)) && existsSync(dirname(led)) && !own(led));
 }
 
 function refuse(name, path) {
