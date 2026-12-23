@@ -1013,6 +1013,11 @@ export const GRIP_MOVED_WORDS = 'it moved while you walked to it (a part still b
 /** `moved` on a walk-on not yet done (still going, refused, or ended by an owner's message or a newer act). */
 export const GRIP_MOVING_WORDS = 'it moved while you walked to it (a part still being set in): you are walking on to where it is now';
 
+/** The same of a walk-on for the body's own size, read only after the first walk was sent (`body_size` said so then):
+ *  the thing did not move (soulsimulation/soulsimulation#9114). */
+export const GRIP_SIZED_WORDS = 'your body\'s size was read while you walked: you walked on to its own place, farther out';
+export const GRIP_SIZING_WORDS = 'your body\'s size was read while you walked: you are walking on to its own place, farther out';
+
 /**
  * `carry grip`'s walk has ended (soulsimulation/soulsimulation#8997): the thing's place is read again (`spot`: the same
  * request, nothing sent), and when the place to stand has moved by GRIP_MOVED the grip is asked again, GRIP_AGAIN
@@ -1028,8 +1033,8 @@ export async function gripAgain(answer, req, ask, look = ask) {
     if (answer?.ok !== true || answer.phase !== 'done' || answer.stillRunning || !Array.isArray(answer.to)) return answer;
     const now = await look({ ...req, plan: true });
     if (now?.ok !== true || !Array.isArray(now.to) || Math.hypot(now.to[0] - answer.to[0], now.to[1] - answer.to[1]) < GRIP_MOVED) return answer;
-    const again = await ask(req);
-    answer = again && typeof again === 'object' ? { ...again, moved: again.phase === 'done' ? GRIP_MOVED_WORDS : GRIP_MOVING_WORDS } : again;
+    const sized = answer.body_size !== undefined && now.body_size === undefined, again = await ask(req), done = again?.phase === 'done';
+    answer = again && typeof again === 'object' ? { ...again, moved: sized ? (done ? GRIP_SIZED_WORDS : GRIP_SIZING_WORDS) : done ? GRIP_MOVED_WORDS : GRIP_MOVING_WORDS } : again;
   }
   return answer;
 }

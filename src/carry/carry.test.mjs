@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -914,6 +914,15 @@ test('soulsimulation/soulsimulation#8997: a grip on a thing that moved while its
   assert.equal(await gripAgain(refused, req, moved.ask, moved.look), refused);
   assert.equal(await gripAgain(first, { ...req, do: 'to' }, moved.ask, moved.look), first);
   assert.equal(await gripAgain(first, { ...req, kind: 'part' }, moved.ask, moved.look), first);
+});
+
+test('soulsimulation/soulsimulation#9114: a grip sent before the body\'s size was read walks on to its own place, and never says the thing moved', async () => {
+  const req = { op: 'carry', do: 'grip', thing: id(4), end: 'left' }, first = { ok: true, phase: 'done', to: [3, 0], body_size: 'not known' };
+  const look = async () => ({ ok: true, to: [2.78, 0] }), ends = (more) => async () => ({ ok: true, to: [2.78, 0], ...more });
+  assert.equal((await gripAgain(first, req, ends({ phase: 'done' }), look)).moved, GRIP_SIZED_WORDS);
+  assert.equal((await gripAgain(first, req, ends({ phase: 'sent', stillRunning: true }), look)).moved, GRIP_SIZING_WORDS);
+  // still not known: a place that changed is the thing's doing
+  assert.equal((await gripAgain(first, req, ends({ phase: 'done', body_size: 'not known' }), async () => ({ ok: true, to: [2.78, 0], body_size: 'not known' }))).moved, GRIP_MOVED_WORDS);
 });
 
 test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy to show the load its crew holds', async () => {

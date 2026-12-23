@@ -165,6 +165,7 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
   for (const [soul, end] of [[ada, 'right'], [bo, 'left']]) {
     const went = await waitFor(async () => { const g = await soul('carry', 'grip', frame.id, end); return g.ok ? g : null; });
     assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
+    assert.equal(went.body_size, undefined, 'its size is known');
     sent.push(went.to);
   }
   assert.ok(Math.abs(Math.hypot(sent[0][0] - sent[1][0], sent[0][1] - sent[1][1]) - 2.22) < 0.01, `sent 1 m and 1.22 m along: ${JSON.stringify(sent)}`);

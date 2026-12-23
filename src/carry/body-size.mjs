@@ -19,6 +19,9 @@ const RADIUS = { small: 200, standard: 280, medium: 390, large: 500, giant: 1300
 /** `Size::reach_more_mm`, in µm; undefined for a word that is no class. */
 export const reachMore = (size) => (Object.hasOwn(RADIUS, size) ? Math.max(0, RADIUS[size] - RADIUS.standard) * 1000 : undefined);
 
+/** What an answer says (`body_size`) of a grip sent with the size of a worn body not known. */
+export const SIZE_UNREAD = 'your body\'s size is not known here: this is a standard body\'s place';
+
 /** The longest a step waits for the catalogue, ms; the read goes on for the next one. */
 export const WAIT_MS = 1_000;
 const WITHIN_MS = 5_000, AGAIN_MS = 60_000;
@@ -49,6 +52,8 @@ export function bodySizes(gateway, { get = fetchFresh, now = () => Date.now(), w
     for (const b of c.bodies) { const more = reachMore(b?.size); if (more !== undefined && /^[0-9a-f]{64}$/.test(b.hash)) known.set(b.hash, more); }
   };
   return {
+    /** Whether the row's size is known now: it wears no catalogue body, or one the catalogue has said. */
+    knows: (row) => { const hash = wornBy(row); return hash === null || known.has(hash); },
     async more(row) {
       const hash = wornBy(row);
       if (hash === null) return 0;

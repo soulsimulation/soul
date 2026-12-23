@@ -45,7 +45,9 @@ test('a slow catalogue holds a step no longer than the wait, and serves the next
   let give;
   const sizes = bodySizes(at, { wait: 20, get: () => new Promise((ok) => { give = () => ok({ ok: true, json: async () => catalogue(row(1, 'large')) }); }) });
   assert.equal(await sizes.more(worn(1)), 0);
+  assert.deepEqual([sizes.knows(worn(1)), sizes.knows({}), sizes.knows(undefined)], [false, true, true], 'not known yet; one that wears none is');
   give();
   await new Promise((ok) => setTimeout(ok, 5));
   assert.equal(await sizes.more(worn(1)), 220_000);
+  assert.equal(sizes.knows(worn(1)), true);
 });
