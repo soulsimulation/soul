@@ -1,0 +1,36 @@
+# Trial only (soulsimulation/soulsimulation#9634): what the ground's heights add to an edit of 256 things on Eden.
+name: trial-9634
+on:
+  push:
+    branches: [trial/9634-eden]
+permissions:
+  contents: read
+jobs:
+  eden:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: new, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: main, ref: 222e5c280ff05119d072f719042dc9d60f615029, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: pr517, ref: 3319edf34377834fc83190f8bc41ca09896742e3, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: engine, repository: soulsimulation/soulsimulation, ref: 0053891f37493d62e01200945bb2bdcc79ffbc3a, persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { package_json_file: engine/package.json }
+      - name: Eden's facts
+        working-directory: engine
+        run: |
+          pnpm install --frozen-lockfile > "$RUNNER_TEMP/install.log" 2>&1 || { tail -30 "$RUNNER_TEMP/install.log"; exit 1; }
+          node v2/tools/import-eden/export/export.ts --out "$RUNNER_TEMP/eden.facts.json" | tail -3
+      - name: The three clients, each with its pinned kit
+        run: for d in main pr517 new; do (cd $d && npm install --no-audit --no-fund > /dev/null && node tools/kit.mjs fetch | tail -1); done
+      - name: The measurement
+        run: |
+          b=$(dirname "$(find "$PWD/main/kit" -name worldd -type f | head -1)")
+          WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" DIRECTORYD="$b/directoryd" node new/trial/bench-eden.mjs "$RUNNER_TEMP/eden.facts.json" main=main pr517=pr517 new=new
