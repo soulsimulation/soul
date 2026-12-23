@@ -326,3 +326,43 @@ test('soulsimulation#8853: a sit held by a still body answers at once with the w
   const plain = await actEnd(ask, { ok: true, sent: true, sequence: 9 }, { mail: false, line: false, ms: 1000, now: () => t, sleep: async (ms) => { t += ms; } });
   assert.equal(plain.waits, undefined, JSON.stringify(plain));
 });
+
+// soulsimulation/soulsimulation#9559: a leave the world keeps (its receipt's `leave_waits`) stands, however long the way
+// is not clear. The command says so after ten seconds, never that it is done or refused, and how its end is heard.
+test('soulsimulation#9559: a leave that waits comes back as waiting, with why; its end is heard later', async () => {
+  const wait = { why: 'Bo (ab-4) stands where the load would come down', next: 'ask them to step aside: `say --to ab-4 "<words>"`' };
+  const world = (leave_waits, doneAt = Infinity) => {
+    const w = { t: 0, asked: [] };
+    w.ask = async (r) => {
+      w.asked.push(r.op);
+      if (r.op === 'act-end-line') return { ok: true, sequence: 9 };
+      const done = w.t >= doneAt;
+      return { ok: true, receipt: { sequence: 9, answers: [{ answer: 'accepted' }, ...(done ? [{ answer: 'receipt' }] : [])], ...(leave_waits && !done ? { leave_waits } : {}) }, ...(r.quiet ? { mail: [], listener: true } : {}) };
+    };
+    w.end = (sent, more = {}) => actEnd(w.ask, sent, { mail: false, now: () => w.t, sleep: async (ms) => { w.t += ms; }, ...more });
+    return w;
+  };
+  const sent = { ok: true, sent: true, sequence: 9 };
+  const w = world(wait), held = await w.end(sent, { ms: 300_000 });
+  assert.equal(w.t, 10_000, 'not the 60 s or 300 s of an act that runs');
+  assert.deepEqual([held.ok, held.phase, held.stillRunning, held.sequence, held.end], [true, 'running', true, 9, 'comes as an act-end line']);
+  assert.equal(held.detail, `you are still in it: your leave is kept and waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
+  // the world has not said why, and no listener is marked
+  const bare = await world({}).end(sent, { line: false });
+  assert.equal(bare.detail, 'you are still in it: your leave is kept and waits. It goes through by itself, so don\'t ask again. To hear that it is done: `receipt 9 --wait`');
+  // done within the ten seconds: done, as before
+  const soon = world(wait, 4000), done = await soon.end(sent);
+  assert.deepEqual([done.phase, done.stillRunning, soon.t], ['done', undefined, 4000]);
+  // `receipt 9 --wait` waits on it, past the ten seconds
+  const on = world(wait, 40_000), ended = await on.end({ ok: true, receipt: { sequence: 9, answers: [{ answer: 'accepted' }] } });
+  assert.deepEqual([ended.phase, on.t], ['done', 40_000]);
+  // any other act that runs is waited for as before
+  const other = world(null), runs = await other.end(sent);
+  assert.deepEqual([runs.phase, other.t], ['running', 60_000]);
+  // `leave <crew>`: not left, pending
+  const { joinSteps } = await import('../together/join.mjs');
+  const plan = { ok: true, leave: 'crew', word: 'carry', send: { op: 'carry', do: 'leave', crew: 'crew' } };
+  const left = await joinSteps(async () => plan, { activity: 'crew', leave: true }, () => world(wait).end(sent, { ms: 300_000 }));
+  assert.deepEqual([left.ok, left.left, left.pending], [true, false, true]);
+  assert.match(left.next, /`receipt 9 --wait`/);
+});

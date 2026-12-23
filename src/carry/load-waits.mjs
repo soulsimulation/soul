@@ -1,6 +1,6 @@
 // soulsimulation/soulsimulation#8109: a crew's load stays up while it may not come down where it is, and with it the
-// leave of the last one who holds it: the world keeps that leave until the load rests, and refuses it `act.timed-out`
-// after 30 s. It says why on the crew, `souls:set-down-waiting {1: crew, 2: load, 3: the rule, 4: what set it down,
+// leave of the last one who holds it: the world keeps that leave until the load rests (one before
+// soulsimulation/soulsimulation#9559 has it refused `act.timed-out` after 30 s all the same). It says why on the crew, `souls:set-down-waiting {1: crew, 2: load, 3: the rule, 4: what set it down,
 // 5: [the bodies in the way, one a member may not see as `souls:somebody`], 7: where it goes down instead}` (worldd's `say_waiting`). This turns that event into
 // what a member is told: what it waits for, who stands there, and what to do.
 import { decode, idText } from '../brief/copy.mjs';
@@ -52,8 +52,9 @@ export function stillWhy(rows, poses, w, mine, now) {
 }
 
 /** What wait `w` is, in words: `why` it cannot come down, naming only bodies this Soul's copy holds ("somebody" else),
- *  and what to do (`next`), where another stands by its id alone: a name there would be read as part of a command. */
-export function loadWaitWords(rows, w, mine = []) {
+ *  and what to do (`next`), where another stands by its id alone: a name there would be read as part of a command.
+ *  `asked`: this Soul's leave stands already, so `next` is what clears the way (null: nothing), never the leave again. */
+export function loadWaitWords(rows, w, mine = [], asked = false) {
   const known = w.bodies.map((b) => rows.get(b)).filter((r) => r?.name), own = known.some((r) => mine.includes(r.id) || mine.includes(r.soul));
   const others = known.filter((r) => !mine.includes(r.id) && !mine.includes(r.soul)), named = others.slice(0, 3);
   const more = (w.rule === 'edit.would-bury' && !w.bodies.length ? 1 : w.bodies.length - known.length) + others.length - named.length;
@@ -64,17 +65,22 @@ export function loadWaitWords(rows, w, mine = []) {
       : `${them} ${stand} where the load would come down${w.rule === 'carry.no-clear-ground' ? ', and no ground beside it is clear' : ''}`;
   const again = `\`carry leave ${w.activity}\``;
   const ask = named.length ? `ask ${named.length > 1 ? 'each of them' : 'them'} to step aside: ${named.map((r) => `\`say --to ${r.id} "<words>"\``).join(', ')}` : null;
-  const next = own || ask ? `${[...(own ? ['step clear of the load yourself'] : []), ...(ask ? [ask] : [])].join('; ')}; then let go: ${again}`
+  const clear = own || ask ? [...(own ? ['step clear of the load yourself'] : []), ...(ask ? [ask] : [])].join('; ') : null;
+  if (asked) return { why, next: clear };
+  const next = clear ? `${clear}; then let go: ${again}`
     : them ? `it comes down once they have moved on: let go again: ${again}`
       : (rows.get(w.activity)?.members?.length ?? 0) > 1 ? `carry it on together to open ground: \`carry to ${w.activity} <x>,<z>\`, or let go again: ${again}` : `let go again: ${again}`;
   return { why, next };
 }
 
-/** What a member is told as the world says it, as a note for `next`, `stream` and `events`. */
-export function loadWaitNote(rows, w, mine = []) {
-  const { why, next } = loadWaitWords(rows, w, mine);
-  return { kind: 'activity', what: 'load-waits', activity: w.activity, load: w.load, note: `the load stays up, and whoever holds it last cannot let go yet: ${why}`, next };
+/** What a member is told as the world says it, as a note for `next`, `stream` and `events`. `asked`: its leave stands. */
+export function loadWaitNote(rows, w, mine = [], asked = false) {
+  const { why, next } = loadWaitWords(rows, w, mine, asked);
+  return { kind: 'activity', what: 'load-waits', activity: w.activity, load: w.load, note: `the load stays up, and whoever holds it last cannot let go yet: ${why}`, next: asked ? `${next ? `${next}; ` : ''}${LEAVE_KEPT}` : next };
 }
+
+/** What a leave that stands comes to by itself. */
+export const LEAVE_KEPT = 'your leave is kept and goes through once that clears';
 
 /** What a refused act's receipt `r` says of `waits` (activity → wait): a leave or a set-down that ran out of time while
  *  its crew's load could not come down, what it still waited for and what to do. Null for any other act or refusal, and
