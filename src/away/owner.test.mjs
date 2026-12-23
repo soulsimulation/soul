@@ -4,6 +4,7 @@
 // No test here reaches this computer's scheduler: the client runs with a PATH that holds only stand-ins for it, which write down any call.
 // Nor the network, should a refusal ever fail: the client may open this computer's own addresses alone.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';

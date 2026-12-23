@@ -22,6 +22,7 @@
 // (SOULS_FORWARD_MEASURED=1) also requires them within 60 s, as before. Each step also runs `doctor`: no old copy of
 // the client, and nothing it did not say before the first upgrade. With SOULS_FORWARD_OUT=<file> the summary is
 // written there as JSON.
+import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
