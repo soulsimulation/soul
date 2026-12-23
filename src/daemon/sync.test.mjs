@@ -6,6 +6,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // C11_REPORT=1 prints the sync's time and the daemon's memory, for the PR.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -82,6 +83,7 @@ test('C11 A2, A3: a first sync of 30,000 records completes; it emits synced, whi
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { gateway: `ws://${addr}/v2/ws` } } }));
   credentials();
+  beenHere(home, SOUL);
   rt = runtimeOf(home, SOUL);
 
   // A2: the first sync takes the whole scope on one socket, with no drop.

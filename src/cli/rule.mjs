@@ -122,14 +122,17 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   const [whenText, verb, ...does] = flags;
   if (whenText === undefined || verb === undefined) return refused('rule-usage', RULE_USAGE);
   const stray = verb !== 'accept' && [verb, ...does].find((w) => /^--[a-z][a-z0-9-]*$/.test(w));
-  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --refused, --every, and for accept --hours, --max, --yes`);
+  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --refused, --every, --until, --missed, and for accept --hours, --max, --yes`);
   const when = whenOf(whenText);
   if (when.refused) return when;
+  // soulsimulation/soulsimulation#10029: these two are the schedule's; a wake on an event and an accept were kept without them
+  const timed = until !== undefined ? '--until' : '--missed', untimed = until === undefined && missed === undefined;
   const timeOnly = (what) => refused('rule-when-do', `${what} takes a time or a calendar item as its <when>`);
   // An accept: a reflex, kept by the Soul's client; reflex.mjs asks for the owner's yes.
   if (verb === 'accept') {
     if (!when.offer) return refused('rule-when-do', 'accept <kind> takes "offer from <soul id>..." as its <when>');
     if (sub === 'try') return refused('rule-usage', 'rule try is for a wake on an event');
+    if (!untimed) return refused('unknown-flag', `${timed}: not a flag of accept; its own: --hours, --max, --yes`);
     const [kind, ...more] = does;
     if (!kind || kind.startsWith('--') || name !== undefined || every !== undefined || tellEnd || onRefused !== undefined) return refused('rule-usage', 'rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes');
     try { return { req: reflexRequest(['add', 'accept', kind, ...when.offer, ...more], env) }; } catch (e) { return { refused: e.code ?? 'rule-usage', detail: e.message, ...(e.ask ? { ask: e.ask } : {}) }; }
@@ -145,6 +148,7 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
       if (every !== undefined) return refused('rule-usage', '--every is an event\'s cooldown; a time says its own repeat (every <n>m)');
       return { local: 'rule', do: 'add', when: when.time, does: `wake ${why}`, until, missed };
     }
+    if (!untimed) return refused('unknown-flag', `${timed}: not a flag of a wake on an event; its own: --every. It stays until rule remove <id>`);
     const rule = { ...when.rule, why, ...(every !== undefined ? { every } : {}) };
     return { req: { op: 'wake', do: sub, rule } };
   }

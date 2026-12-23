@@ -62,15 +62,16 @@ export function request(socket, req, ms = 5000) {
 /** How long a stopped Soul's folder may stay held after its process has ended before `stop` says so (souls#7567). */
 export const RELEASE_WITHIN = 10_000;
 
-/** Whether `folder` can be moved now: moved aside and back. Windows refuses the move while a file in it is held. */
-export function movable(folder) {
-  const aside = `${folder}.free-${process.pid}`;
-  try { renameSync(folder, aside); } catch (e) {
+/**
+ * Whether `folder` can be moved now: Windows refuses the move while a file in it is held, one to its own name too. So it
+ * never has another name, wherever the computer stops (soulsimulation/soulsimulation#10009: files left in `<id>.free-<pid>`).
+ */
+export function movable(folder, { rename = renameSync } = {}) {
+  try { rename(folder, folder); } catch (e) {
     if (e.code === 'ENOENT') return true;
     if (['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return false;
     throw e;
   }
-  renameSync(aside, folder);
   return true;
 }
 

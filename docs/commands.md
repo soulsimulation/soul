@@ -44,12 +44,13 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 ## The Soul's commands
 
 `node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
-`--soul <id>`, `--home <path>` and `--chars <n>`.
+`--soul <id>`, `--home <path>` and `--chars <n>`. A flag the command has no use for is refused (`unknown-flag`, with the
+command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the table.
 
 | Command | Words and flags | Fields | Help | Added |
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
-| `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
+| `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
 | `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields; a walk that ends at a gathering, `next` and `step`; an act that ended this Soul's part in something, `part_ended` | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
 | `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even\|startup yes\|no]` | `paused`, `pausedAt`, `budget`, `spent`, `startup`, `souls`, `lines`, `say`, `entry`, `removed` | help awake | 0.1.0 |
@@ -208,7 +209,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
 | `secret` | `secret` | `secrets`; refused today, as secret.off | none | 0.1.0 |
-| `select` | `select [--kind <k>] [--name <w>] [--in <id or area name>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
+| `select` | `select [--kind <k>] [--name <w>] [--in <id or area name>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]\|--replace <kind> [--keep-title] [--drop-contents]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
 | `search` | `search <words...> [--in <id or name>] [--verb <v>] [--state <s>] [--near <id>] [--limit <n>]` | as the Soul's `find`, each row with `path`, and `kinds`, `bytes` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -220,7 +221,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note`, `build`, `steps`, `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

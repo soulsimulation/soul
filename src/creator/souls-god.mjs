@@ -46,7 +46,7 @@
 //                         [--remove | --by dx,dz [--yaw r]]   what matches (at most 1000), or all of it removed or
 //                                                moved in one edit (metres); --in an id: what is under it; --in a
 //                                                named area ("park"): what stands inside it (#8368)
-//                         [--replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
+//                         [--replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
 //                                                souls#8147: each match replaced by the kind at its pose, parent and
 //                                                slot, set, or tinted: one edit, one undo, refused whole if one is
 //                                                refused; any change to over 128 matches is refused select.too-many,
@@ -487,7 +487,10 @@ export const FIX = {
   'edit.arrival-cut-off': 'that place is walled in: Souls born there could not leave. Open a way in from the entry, or name another place',
   'edit.arrival-no-ground': 'there is no ground to stand on within 16 m of that place\'s middle: name another place',
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
-  'undo.not-the-build': 'undo --build undoes only while the newest edit is one of that build\'s steps: undo the others first',
+  'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps: undo takes the newer edit back too, then send this again; to keep it, remove the build\'s things by hand',
+  'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another; history lists the edits that stand',
+  'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
+  'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
   'edit.in-use': 'a Soul is using that thing: send it again with --when-clear to wait until it is done',
@@ -574,7 +577,8 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.holds': 'what a replaced thing holds is removed with it: move it out first (move <id> --in <id>), or add --drop-contents to lose it',
   'select.replace-shape': 'a path or area is drawn by its points, not replaced: narrow with --kind, or remove it and place the new one',
   'select.nothing': 'nothing matches: describe, or widen the filters',
   'select.too-many': 'select fewer (narrow with --kind, --in, --area or --near): one select changes at most 128 things, and one edit holds at most 256 operations',
@@ -1179,7 +1183,7 @@ export function worldVerbOf(verb, words) {
     arrival: [],
   }[verb];
   if (verb === 'select') {
-    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
+    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
     for (const f of ['replace', 'recolor']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
     const sets = takeAll(args, '--set');
@@ -1190,6 +1194,7 @@ export function worldVerbOf(verb, words) {
       out.part = `part:${String(part).toLowerCase()}`;
     }
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
+    if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
   const bad = verb === 'select' ? selectRefusal(out) : null;

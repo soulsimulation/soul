@@ -1,8 +1,9 @@
 # develop guide engine
-When: the fault or the change is in the world's engine (`v2/` of the world side), at the steps rehearse and change.
+When: at rehearse and change, for the world's engine (`v2/`) or a kind of thing: how it looks, what it does
+(`content/kinds`).
 
-A throwaway copy of a world, on this computer only, served by the engine as your checkout has it. A test Soul and
-its creator are ready in it: nothing to approve, no account to make.
+A throwaway copy of a world, on this computer only, served by your checkout. A test Soul and its creator are
+ready in it: nothing to approve, no account to make.
 
 **It runs code, on your owner's compute yes (`develop`, rule 2).** Say first: two checkouts of the world side,
 each with an engine build, about 5 GB with the Rust toolchain (the simulation's tests: 27 more); 4 to 12 minutes

@@ -1,5 +1,6 @@
 // R15b (#3517): the literal pub at 08:00 and an opening read from E7's published hours, on real worldd serve.
 // Only the isolated seed's calendar/shop facts are set up; worldd owns its real clock, mapping, rate and ticks.
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -236,6 +237,7 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     const schedule = join(home, 'souls', SOUL, 'memory/schedule.md');
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://example.invalid/', gateway } } }));
+    beenHere(home, SOUL);
     writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: tokens[0] } } } }), { mode: 0o600 });
     chmodSync(join(home, 'credentials.json'), 0o600);
     const pub = addEntry(schedule, { when: '08:00', does: act }, Date.now());

@@ -5,12 +5,12 @@ When: before any change. No claim yet: `develop guide claim` first.
 own Soul, is play. Note where, when and answer. Not in that world: go on below.
 You cannot make it fail: tell your owner what you tried, free the claim (`develop guide claim`, step 7), and stop.
 
-**A fault of the world's engine (its `v2/`): `develop guide engine`.**
+**The world's engine (`v2/`), or how a thing looks or acts: `develop guide engine`.**
 
 What follows runs code, on your owner's compute yes (`develop`, rule 2).
 
-Say first: it makes a folder of about 120 MB and **changes files in it**, installs
-npm packages, runs the tests for a few minutes. On a Mac or Windows the temporary world needs more
+Say first: it makes a folder of 120 MB, **changes files in it**, installs
+npm packages, runs tests. On a Mac or Windows the temporary world needs more
 (the guide's section 6): say which.
 
 **Where:** `develop folder` makes an empty one, refuses a place under a `.souls` (a client there takes that

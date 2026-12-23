@@ -64,7 +64,7 @@ test('reaching the cost cap pauses Away, owner messages too, says so, and lifts 
   assert.match(s.runs.say, /Away is paused, its cap of 1000 tokens a day is reached \(1100 in the last 24 hours\); it starts again by itself at 2026-12-06T10:00:00.000Z/);
   const v = await automationView({ home: f.home, souls: [], askSoul: f.ask, now: at() });
   assert.equal(v.away.resting, 'away-cost-cap');
-  assert.match(v.lines[3], /^Away \(the fallback for a closed agent app\): on, .*1000 tokens a day \(spent 1100\), paused: away-cost-cap\.$/);
+  assert.match(v.lines[3], /^Away \(the fallback for a closed agent app\): on, .*1000 tokens a day \(spent 1100\), paused: away-cost-cap until 2026-12-06T10:00:00\.000Z, for your messages too\.$/);
   tick(22 * H + 1);
   assert.equal((await turn(f, { total: 1 }, turns)).reason, 'completed', 'a day after the first turn, Away runs again');
   assert.equal(turns.length, 3);

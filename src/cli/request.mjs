@@ -8,6 +8,7 @@ import { goTime } from '../carry/carry.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { notAFlag, rowOf, unusedOf } from './command-flags.mjs';
 import { MOVED, ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 import { ownerOnly } from '../away/owner.mjs';
@@ -131,30 +132,7 @@ export function unknownCommand(word, rest = []) {
   return `${shown} is no command; ${near ? `the nearest: ${near}. ` : ''}\`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``;
 }
 
-/** souls#6930: the flags each daemon command reads from its own words, beyond those every command takes (`--soul`,
- *  `--now`, `--key` and the rest read before it): any other is refused `unknown-flag`, never sent. */
-const OWN_FLAGS = {
-  browse: ['--all'],
-  carry: ['--on', '--from', '--out', '--go', '--joins', '--via'],
-  context: ['--kinds'],
-  converse: ['--private', '--aloud'],
-  find: ['--kinds', '--path'],
-  follow: ['--gap'],
-  join: ['--told', '--wait-in-line'],
-  listen: ['--follow'],
-  now: ['--clear'],
-  pair: ['--name', '--within', '--another', '--move', '--look'],
-  part: ['--on', '--from', '--out', '--go', '--joins', '--via'],
-  pending: ['--check'],
-  plan: ['--ends', '--skip'],
-  reflex: ['--yes', '--hours', '--max'],
-  say: ['--shout'],
-  shout: ['--shout'],
-  start: ['--within'],
-  stream: ['--kinds', '--all', '--no-hold', '--hold', '--heartbeat', '--next', '--no-replay'],
-  wake: ['--day'],
-};
-/** Those of them that name a thing or a Soul and were left out when nothing followed them (soulsimulation/soulsimulation#9872). */
+/** The commands' own flags (./command-flags.mjs) that name a thing or a Soul and were left out when nothing followed them (soulsimulation/soulsimulation#9872). */
 const CARRY_VALUES = ['--on', '--from', '--out', '--go', '--joins', '--via'], OWN_VALUES = { carry: CARRY_VALUES, part: CARRY_VALUES, pair: ['--name'] };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
 /** The words of the commands whose question (`<command> --help`) is answered with them, beside their page. */
@@ -190,6 +168,7 @@ const FLAG_FORMS = {
   give: ['flag-value', 'give <thing id> --to <name or body id>'],
   invite: ['invite-usage', 'invite <name or body id> --to <event id>'],
   say: ['flag-value', 'say "<words>" [--to <name>] [--gesture <g>] [--for <message id>] [--shout]'],
+  wake: ['wake-usage', 'wake budget <quiet|normal|lively|n> [--day <n>]'],
   whatson: ['whatson-usage', 'whatson [--hours <n>]'],
 };
 /** Whether `v` is no value: nothing, another flag, or an empty string, which an unset variable leaves. */
@@ -205,9 +184,9 @@ function badFlag(op, name, v, number) {
   const [refused, form] = FLAG_FORMS[op] ?? ['flag-value', `\`${op ? `${op} --help` : 'help'}\` shows the form`];
   return { refused, detail: `${why}; nothing was sent. ${form}` };
 }
-/** A command's words without the flags that carry a value: `{args, opts, asking}`, with `{refused, detail}` for a flag it cannot use. */
+/** A command's words without the flags that carry a value: `{args, opts, asking}`, with `{refused, detail}` for a flag it has no use for or cannot use. */
 function takeFlags(argv) {
-  const args = [...argv], opts = {};
+  const args = [...argv], opts = {}, found = [];
   let bad = null;
   // C14: `--now "<line>"` rides on any daemon command, set after it (today's flag).
   const at = args.indexOf('--now');
@@ -215,22 +194,34 @@ function takeFlags(argv) {
     if (args[at + 1] === undefined || args[at + 1].startsWith('--')) return { refused: 'now-usage', detail: '--now "<one short first-person line, at most 140 characters>"', args };
     opts.now = args[at + 1];
     args.splice(at, 2);
+    found.push('--now');
   }
   const asking = args.includes('history');
   // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
-  const own = ['whatson', 'calendar'].includes(args[0]) ? ['--hours', '--place', '--in'] : args[0] === 'find' ? ['--in', '--verb', '--state'] : args[0] === 'browse' ? ['--kind'] : [];
+  // The command stands after any flags in front of it, each with its value (`--soul s_ada find bench --in park`).
+  let first = 0;
+  while (args[first]?.startsWith('--')) first += VALUE_FLAGS.includes(args[first]) ? 2 : 1;
+  const op = args[first];
+  const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
   // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
-  const numbers = args[0] === 'calendar' && args[1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
-  const op = args.find((w) => !w.startsWith('--'));
+  const numbers = op === 'calendar' && args[first + 1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
   for (const name of [...VALUE_FLAGS.slice(1), ...own]) {
     const k = args.indexOf(name);
     if (k < 0) continue;
     bad ??= badFlag(op, name, args[k + 1], numbers.includes(name));
+    found.push(name);
     opts[name.slice(2)] = args[k + 1]; args.splice(k, 2);
     if (name === '--missed' && opts.missed === 'late') { bad ??= badFlag(op, '--missed late', args[k]); opts.missed = `late ${args[k]}`; args.splice(k, 1); }
   }
-  return { ...(bad ?? {}), args, opts, asking };
+  // soulsimulation/soulsimulation#10029: a flag this command has no use for was left out, and the rest sent
+  const row = rowOf(args);
+  const unused = row && unusedOf(row, [...found, ...args.filter((w) => w === '--wait')]);
+  return { ...(unused ? notAFlag(row, unused, USAGES[row]) : bad ?? {}), args, opts, asking };
 }
+/** The commands that read the words behind them themselves, and refuse what they do not know. */
+const OWN_READERS = ['first', 'help', 'listening', 'rule'];
+/** A word of `rest` that is a flag the command of `row` does not use, or one given again. */
+const strayOf = (row, rest) => rest.find((w, k) => /^--[a-z][a-z0-9-]*$/.test(w) && (unusedOf(row, [w]) || VALUE_FLAGS.includes(w) || rest.indexOf(w) < k));
 /** The command and its words as `requestOf` finally reads them, whatever flags stood before or between them. */
 export function wordsRead(argv) {
   const { args } = takeFlags(argv);
@@ -361,6 +352,10 @@ export function requestOf(argv, env = process.env) {
   if (fresh) args.splice(args.indexOf('--fresh'), 1);
   const [op = 'status', ...rest] = args;
   if (fresh && !FRESH_READS.includes(op)) return { refused: 'fresh-usage', detail: `--fresh goes on a read: ${FRESH_READS.join(', ')}` };
+  // souls#6930: a flag the command does not read is refused by name here; sent on, it reached the daemon as nonsense
+  // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
+  const row = OWN_READERS.includes(op) ? null : rowOf(args), stray = row === null ? undefined : strayOf(row, rest);
+  if (stray !== undefined) return notAFlag(row, stray, USAGES[row]);
   // souls#7215: `rule`, the one verb for what happens later: the Soul's schedule here, or a wake rule or a reflex its
   // client keeps (./rule.mjs).
   if (op === 'rule') {
@@ -397,10 +392,6 @@ export function requestOf(argv, env = process.env) {
   if (op === 'digest' && rest.includes('--source') && (source === undefined || source.startsWith('--'))) return { refused: 'digest-usage', detail: 'digest [--since <time>] [--refs] | digest --source <ref>' };
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force'), ...(source !== undefined ? { source } : {}) };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: unknownCommand(op, rest) };
-  // souls#6930: a flag the command does not read is refused by name here; sent on, it reached the daemon as nonsense
-  // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
-  const takes = OWN_FLAGS[op] ?? [], stray = rest.find((w) => /^--[a-z][a-z0-9-]*$/.test(w) && !takes.includes(w));
-  if (stray !== undefined) return { refused: 'unknown-flag', detail: `${stray}: not a flag of ${op}; ${USAGES[op] ?? (takes.length ? `its own: ${takes.join(', ')}` : 'it has none of its own')}` };
   for (const name of OWN_VALUES[op] ?? []) {
     const k = rest.indexOf(name), lost = k < 0 ? null : badFlag(op, name, rest[k + 1]);
     if (lost) return lost;
@@ -577,7 +568,9 @@ export function requestOf(argv, env = process.env) {
   }
   if (op === 'give') {
     // 0.133 R4: give <thing id> --to <body id>, or give accept|decline <offer id>.
-    if (rest[0] === 'accept' || rest[0] === 'decline') Object.assign(req, { do: rest[0], offer: rest[1] });
+    const answers = rest[0] === 'accept' || rest[0] === 'decline';
+    if (rest.length > (answers ? 2 : 1)) return { refused: 'give-usage', detail: `${FLAG_FORMS.give[1]} | give accept|decline <offer id>` }; // a word too many was left out
+    if (answers) Object.assign(req, { do: rest[0], offer: rest[1] });
     else Object.assign(req, { do: 'offer', thing: rest[0], to: opts.to });
   }
   // #5375: join <activity id> [<place> | any]: walks to the place and joins there, in one call (together/join.mjs).
@@ -640,7 +633,10 @@ export function requestOf(argv, env = process.env) {
     if (rest.length > 1 || !/^\d+(\.\d+)?$/.test(rest[0])) return { refused: 'wait-usage', detail: USAGES.wait };
     req.seconds = Number(rest[0]);
   }
-  if (op === 'listen' && rest.includes('--follow')) req.follow = true;
+  if (op === 'listen') {
+    if (rest.some((w) => w !== '--follow')) return { refused: 'listen-usage', detail: 'listen [--follow]; to wait a number of seconds: wait <seconds>' };
+    if (rest.length) req.follow = true;
+  }
   if (op === 'stream') return streamRequest(rest, opts.soul);
   if (op === 'history') {
     for (const [k, v] of [['at', opts.at], ['thing', opts.thing], ['soul', opts.of], ['since', opts.since], ['until', opts.until]]) if (v !== undefined) req[k] = v;
@@ -694,7 +690,11 @@ export function wakeOf([what, arg, ...more]) {
   if (what === 'budget') {
     const req = { op: 'wake', do: 'budget' }, words = [arg, ...more].filter((w) => w !== undefined);
     for (let k = 0; k < words.length; k++) {
-      if (words[k] === '--day') { req.day = /^\d+$/.test(words[k + 1] ?? '') ? Number(words[++k]) : NaN; continue; }
+      if (words[k] === '--day') {
+        const v = words[++k];
+        if (!/^\d+$/.test(v ?? '')) return badFlag('wake', '--day', v, true) ?? usage;
+        req.day = Number(v); continue;
+      }
       if ('hour' in req) return usage;
       req.hour = /^\d+$/.test(words[k]) ? Number(words[k]) : words[k];
     }

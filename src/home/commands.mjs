@@ -17,6 +17,7 @@ import { daemons, reap, reapable } from './daemons.mjs';
 import { proxySettings } from './fetch.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
+import { holding } from './holder.mjs';
 import { skillCommand } from './stub.mjs';
 
 /** What these two take, in their own refusal and in `<command> --help`. */
@@ -125,12 +126,14 @@ function setDefault(home, named) {
   return { ok: true, default: listSouls(home).find((s) => s.id === soul) };
 }
 
+const DEAD_LOCK = 'the Soul\'s client ended and left its lock: run doctor --fix, then this command again';
 /** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. */
 async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
   // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
   // in its runtime folder, which Windows cannot move or remove.
   const held = lock().pid;
+  if (Number.isSafeInteger(held) && holding(rt.lock, held) === 'other') throw new Refused('home-busy', DEAD_LOCK);
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { await request(rt.socket, { op: 'stop' }); } catch (e) {
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
@@ -145,15 +148,25 @@ async function stopForMove(home, soul) {
   if (still) throw new Refused('home-held', `${still} is still held ${RELEASE_WITHIN / 1000} s after its process ended`);
 }
 
+const MOVE_LOCK = '.move.lock';
+/** The refusal for `folder`'s move lock: another move runs, or one was cut short; `isHome` tells a home from a transit folder. */
+function moveHeld(folder, isHome) {
+  const lock = join(folder, MOVE_LOCK);
+  let pid; try { ({ pid } = JSON.parse(readFileSync(lock, 'utf8'))); } catch { /* being written, or gone */ }
+  if (!Number.isSafeInteger(pid) || holding(lock, pid) === 'held') return new Refused('home-busy', 'another move holds this folder: try again when it ends; `doctor` says if its lock was left behind');
+  return new Refused('home-busy', isHome ? 'a move that was cut short left its lock, .souls/.move.lock: run doctor --fix, then this command again'
+    : 'a move that was cut short left .move.lock in that folder: if no other home holds this Soul, delete that file, then run this again');
+}
 // The whole move is exclusive before its first await. This lock is never reclaimed by another mover: an
-// interrupted move needs inspection rather than risking a second copy of its private token.
-function guardMove(folder) {
+// interrupted move needs inspection rather than risking a second copy of its private token. `doctor` does that: the lock
+// says which move it is (`{move, soul, folder}`), and `doctor --fix` removes it (soulsimulation/soulsimulation#9910).
+function guardMove(folder, move = {}) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const lock = join(folder, '.move.lock');
-  try { writeFileSync(lock, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 }); }
+  const lock = join(folder, MOVE_LOCK);
+  try { writeFileSync(lock, JSON.stringify({ pid: process.pid, ...move }), { flag: 'wx', mode: 0o600 }); }
   catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    throw new Refused('home-busy', 'another move holds this folder; an interrupted move needs inspection');
+    throw moveHeld(folder, !!move.move);
   }
   return () => { if (read(lock).pid === process.pid) rmSync(lock, { force: true }); };
 }
@@ -167,7 +180,7 @@ function holdMove(home, soul) {
   catch {
     // A lock whose process ended (it crashed, or the computer stopped) is no start and no move: said with its repair.
     let pid; try { ({ pid } = read(rt.lock)); } catch { /* being written: a start */ }
-    if (Number.isSafeInteger(pid) && !alive(pid)) throw new Refused('home-busy', 'the Soul\'s client ended and left its lock: run doctor --fix, then this command again');
+    if (Number.isSafeInteger(pid) && !alive(pid)) throw new Refused('home-busy', DEAD_LOCK);
     throw new Refused('home-busy', 'the Soul is already being started or moved');
   }
   return () => { if (read(rt.lock).pid === process.pid) rmSync(rt.lock, { force: true }); };
@@ -212,7 +225,7 @@ export async function exportSoul(home, named, out) {
   const soul = chooseSoul(home, named), to = resolve(out);
   separate(home, to);
   if (existsSync(to)) throw new Refused('destination-exists', 'choose a new transit folder');
-  const releaseMove = guardMove(home);
+  const releaseMove = guardMove(home, { move: 'export', soul, folder: to });
   try {
     await stopForMove(home, soul);
     const release = holdMove(home, soul);
@@ -253,6 +266,8 @@ export function importSoul(home, folder) {
   const from = resolve(folder);
   separate(home, from);
   if (!existsSync(from) || !lstatSync(from).isDirectory()) throw new Refused('not-a-soul-export', 'name an existing transit folder');
+  // A cut import leaves both locks: the home's names the folder, so it is the one to speak of.
+  if (existsSync(join(home, MOVE_LOCK))) throw moveHeld(home, true);
   const releaseSource = guardMove(from);
   try {
     const meta = read(join(from, 'soul.json')), soul = meta.id;
@@ -260,7 +275,7 @@ export function importSoul(home, folder) {
     const transit = credsOf(from), entry = transit.souls[soul];
     if (!entry || Object.keys(transit.souls).length !== 1 || typeof entry[meta.world]?.token !== 'string') throw new Refused('not-a-soul-export', 'the transit folder must hold exactly this Soul');
     verifyCredentials(from, { souls: { [soul]: entry } });
-    const releaseHome = guardMove(home);
+    const releaseHome = guardMove(home, { move: 'import', soul, folder: from });
     try {
       const creds = credsOf(home), config = configOf(home);
       if (creds.souls[soul] || existsSync(soulDir(home, soul))) throw new Refused('already-here', 'the Soul already lives here');

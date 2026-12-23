@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { projectInbox } from './inbox-review.mjs';
 import { bellView } from '../away/bell.mjs';
-import { tokenSummary } from '../away/log.mjs';
+import { costOf, readRows, tokenSummary } from '../away/log.mjs';
 import { settingsView } from '../away/settings.mjs';
 import { Refused, runtimeOf } from './home.mjs';
 const EVENTS = new Set(['queued', 'started', 'completed', 'failed', 'cancelled', 'resting']);
@@ -13,7 +13,7 @@ const date = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const evidence = (r) => ({ wakeId: text(r.wakeId), intentionId: text(r.intentionId), turnId: text(r.turnId), happenedAt: r.happenedAt ?? null, event: text(r.event), outcome: text(r.outcome),
   ...(r.action && Number.isSafeInteger(r.action.sequence) ? { action: { sequence: r.action.sequence, verbs: (Array.isArray(r.action.verbs) ? r.action.verbs : []).map(text).filter(Boolean) } } : {}),
   ...(r.receipt && Number.isSafeInteger(r.receipt.sequence) ? { receipt: { sequence: r.receipt.sequence, phase: text(r.receipt.phase), code: text(r.receipt.code) } } : {}) });
-export async function readAwayReview(home, souls) {
+export async function readAwayReview(home, souls, now = Date.now()) {
   let state, mode = 'off', invalid = 0, dropped = 0, unreadable = false, rows = [];
   let launchError = null;
   try { state = JSON.parse(readFileSync(join(home, 'away', 'state.json'), 'utf8')); mode = state.enabled === true ? 'on' : state.enabled === false ? 'off' : 'unknown'; }
@@ -49,9 +49,14 @@ export async function readAwayReview(home, souls) {
         outcomes: (Array.isArray(s.outcomes) ? s.outcomes : []).map(evidence) };
     } catch { return { soul: id, available: false }; }
   }));
+  // soulsimulation/soulsimulation#9897: the owner's cost cap holds Away, and until when, as `away status` says.
+  let held = null;
+  if (mode === 'on' && !state.restingReason) {
+    try { const cost = costOf(state, readRows(home), now); if (cost.over) held = { reason: cost.restingReason, until: cost.nextAt }; } catch { /* the log cannot be read: said by `unreadable` */ }
+  }
   // #5887: the same tokens per turn and per away hour that `away status` gives.
-  const tokens = tokenSummary(rows, { now: Date.now(), enabledAt: mode === 'on' ? state?.enabledAt ?? null : null });
-  return { version: 1, mode, job, launchError, restingReason: text(state?.restingReason), failedStarts: state?.failedStarts ?? null, settings: settingsView(state ?? {}), tokens, events: rows, dropped, invalid, unreadable, souls: snapshots };
+  const tokens = tokenSummary(rows, { now, enabledAt: mode === 'on' ? state?.enabledAt ?? null : null });
+  return { version: 1, mode, job, launchError, restingReason: text(state?.restingReason), held, failedStarts: state?.failedStarts ?? null, settings: settingsView(state ?? {}), tokens, events: rows, dropped, invalid, unreadable, souls: snapshots };
 }
 export async function cancelIntention(home, soul, intentionId, souls) {
   if (!/^s_[\w-]+$/.test(soul ?? '') || !souls.some((s) => s.id === soul)) throw new Refused('no-such-soul', 'choose a resident Soul');

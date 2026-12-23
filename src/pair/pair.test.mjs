@@ -4,6 +4,7 @@
 //   cargo build -p directoryd -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // A3, A4 and A5's server side are directoryd's unit tests (`cargo test -p directoryd pairing`).
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -122,6 +123,7 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   assert.equal(said.grant, approved.body.soul);
 
   // The gateway checks the token by the hash the directory wrote, and an act sent with it is accepted.
+  beenHere(home, said.soul); // the stand-in world holds no body for it, so its own join would be refused
   const rt = runtimeOf(home, said.soul);
   try {
     const act = await call(home, said.soul, { op: 'act', verb: 'eden:wave' }, { pkg: PKG });
