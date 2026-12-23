@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#8663: development help is read only when the owner asks for it. A play session reads
-// the core, `help start`, the start page a world serves and, at most, `help`'s index: none of them says a word of
-// working on Souls, no answer's `help` names the page, and only `help safety`'s last line does. The page itself is
+// the core, `help start`, the start page a world serves and, at most, `help`'s index: the core has one line, for an
+// owner who asks (soulsimulation/soulsimulation#8664), the others say no word of working on Souls, no answer's `help`
+// names the page, and only `help safety`'s last line does. The page itself is
 // short and sends the agent to the guide (docs/developing.md), whose commands and files this repository has.
 import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ const DEVELOPMENT = /\bdevelop|\bcontribut|pull request|git clone|\bnpm\b|\bcarg
 
 test('a play session reads no development help: the core, help start, the start page, the first message and the index', () => {
   const blank = {
-    'skill/SKILL.md': read('skill/SKILL.md'), 'help start': pageText('start'), 'help approve': pageText('approve'),
+    'skill/SKILL.md, its one line apart': read('skill/SKILL.md').replace(/^- Only if your owner asks .*`develop`; .*\n/m, ''), 'help start': pageText('start'), 'help approve': pageText('approve'),
     'served/instructions.md': read('served/instructions.md'), 'the first message': FIRST_MESSAGE,
     'the index': indexLines().join('\n'),
   };
