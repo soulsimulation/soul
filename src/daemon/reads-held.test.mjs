@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from './client.mjs';
 import { FRESH_MS } from './age.mjs';
 import { CURRENT_MS } from '../check/check.mjs';
+import { withFix } from '../creator/souls-god.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopAll } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -75,8 +76,8 @@ function holdingProxy(port, host) {
   });
 }
 
-const credentials = () => {
-  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
+const credentials = (secret = token) => {
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: secret } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
 };
 const ask = (req, ms) => request(rt.socket, req, ms);
@@ -197,4 +198,14 @@ test('K08: reads answer from the copy at once with their age while the world is 
   proxy.release();
   const again = await waitFor(async () => { const a = await ask({ op: 'look', fresh: true }); return !a.stale && !a.gap && a; }, 60_000);
   assert.equal(typeof again.age, 'number');
+
+  // soulsimulation#10112: started again with a token the world refuses, the loaded copy still answers, and says the
+  // token was refused, with the fix that pairs again, not only that it is a loaded copy.
+  await ask({ op: 'stop' });
+  await waitFor(async () => { try { await ask({ op: 'status' }); return false; } catch { return true; } }, 30_000);
+  credentials(`soul-${SCOPE}-2.${randomBytes(32).toString('hex')}`);
+  start(home, SOUL, PKG);
+  const refused = await waitFor(async () => { const s = await ask({ op: 'status' }); return s.gap?.why === 'token-refused' && s; }, 60_000);
+  assert.ok(refused.copy.nodes > 0, 'the copy loaded from disk answers');
+  assert.match(withFix(refused).fix, / god pair /);
 });
