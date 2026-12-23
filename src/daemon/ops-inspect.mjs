@@ -16,6 +16,7 @@ import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
 import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
+import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -50,6 +51,7 @@ function areaMiddle(id) {
  * gesture, nor a form of a link this Soul does not hold.
  */
 export function suggestionFor(r) {
+  if (r.answers.at(-1)?.reason === ARCHIVED) return null; // soulsimulation#9693: nothing can be done in an archived world
   const target = String(r.target ?? '').split(' ')[0];
   const same = againTry(r);
   if (same !== undefined) return same;

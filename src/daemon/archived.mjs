@@ -29,11 +29,11 @@ export function addressOf(gateway) {
 
 /** Whether the world is archived, as its address says: true; false when it answers anything else; null when nothing
  *  can be told (no answer, or the server's own trouble, 5xx). It never throws, and sends no token. */
-export async function askArchived(gateway, { fetch = fetchFresh } = {}) {
+export async function askArchived(gateway, { ask = fetchFresh } = {}) {
   const url = addressOf(gateway);
   if (!url) return null;
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10_000) }, { most: 65_536 });
+    const r = await ask(url, { signal: AbortSignal.timeout(10_000) }, { most: 65_536 });
     if (r.status >= 500) return null;
     if (r.status !== 410) return false;
     return (await r.json().catch(() => null))?.refused === ARCHIVED;
