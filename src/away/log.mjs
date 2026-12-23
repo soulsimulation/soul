@@ -1,6 +1,8 @@
 // Local review rows; never a source of ownership or cancellation state.
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { costCap } from './budget.mjs';
 import { area } from './state.mjs';
 export const LOG_LIMIT = 1000;
 const parsed = (text) => { try { const r = JSON.parse(text); return r !== null && typeof r === 'object' ? r : null; } catch { return null; } };
@@ -28,12 +30,15 @@ export function readRows(home) {
   return { rows: all.filter((r) => r.row).map((r) => r.row), unread };
 }
 export const readLog = (home) => readRows(home).rows;
-/** The unread rows that may hide what a turn spent. Not one that says it is of an event before a turn's end, nor one of a
+/** The unread rows that may hide what a turn spent, each with a `key` of its text. Not one that says it is of an event before a turn's end, nor one of a
  *  turn whose tokens another row gives. */
 export function unreadCosts({ rows, unread }) {
   const counted = new Set(rows.filter((r) => r.turnId && 'tokens' in r).map((r) => r.turnId));
-  return unread.filter(({ text }) => !/"event":"(?:queued|started|resting)"/.test(text) && !counted.has(/"turnId":"([^"]*)"/.exec(text)?.[1]));
+  return unread.filter(({ text }) => !/"event":"(?:queued|started|resting)"/.test(text) && !counted.has(/"turnId":"([^"]*)"/.exec(text)?.[1]))
+    .map((r) => ({ ...r, key: createHash('sha256').update(r.text).digest('hex').slice(0, 16) }));
 }
+/** K30: Away's cost cap from its own log (`readRows`): the turns of the last day and what each harness reported. */
+export const costOf = (state, read, now) => costCap(state, [...turnTokens(read.rows, now - 86_400_000).values()], now, unreadCosts(read));
 export function logWake(home, wake, event, { soul, turnId = null, outcome = null, action, receipt, tokens, now = Date.now() } = {}) {
   mkdirSync(area(home), { recursive: true, mode: 0o700 });
   const time = typeof wake.happenedAt === 'string' ? Date.parse(wake.happenedAt) : wake.happenedAt;

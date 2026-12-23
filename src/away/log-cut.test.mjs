@@ -10,6 +10,8 @@ import { awayStatus, dispatch, setMode } from './dispatcher.mjs';
 import { LOG_LIMIT, droppedLogRows, logWake, readLog } from './log.mjs';
 import { readState, writeState } from './state.mjs';
 import { automationView } from '../home/automation.mjs';
+import { readAwayReview } from '../home/away-review.mjs';
+import { awayModeLine } from '../home/inbox-review.mjs';
 
 const root = fileURLToPath(new URL('../../.local/9897/', import.meta.url)); mkdirSync(root, { recursive: true });
 const H = 3_600_000, T0 = Date.parse('2026-12-05T10:00:00Z');
@@ -80,7 +82,11 @@ test('under a cost cap, a row that may hide what a turn spent holds Away until i
   assert.match(s.runs.say, /^none: Away is paused: 1 row of its log cannot be read and may hide what a turn spent, so its cap of 1000 tokens a day could be passed\. It starts again by itself at 2026-12-06T10:00:00\.000Z, owner messages too, or sooner if the owner takes the cap away \(away cost off\)\.$/);
   const v = await automationView({ home: x.home, souls: [], askSoul: x.f.ask, now: x.at() });
   assert.equal(v.away.resting, 'away-cost-unread');
-  assert.ok(v.lines.some((l) => l.includes('paused: away-cost-unread (a row of its log cannot be read and may hide what a turn spent; away status says until when)')), v.lines.join('\n'));
+  assert.ok(v.lines.some((l) => l.includes('paused: away-cost-unread until 2026-12-06T10:00:00.000Z, for your messages too (a row of its log cannot be read and may hide what a turn spent)')), v.lines.join('\n'));
+  // The local page's own line.
+  const page = () => readAwayReview(x.home, [], x.at()).then((r) => awayModeLine(r));
+  assert.deepEqual(await page(), { code: 'away-cost-unread',
+    text: 'Away is switched on, but starts no turn until 2026-12-06T10:00:00.000Z, not for your messages either: a row of its log cannot be read and may hide what a turn spent, so its cap of tokens a day could be passed. It starts again by itself.' });
   assert.deepEqual(readState(x.home).costHeld, { since: wrote + H, until: wrote + 24 * H }, 'kept for each Soul\'s client to tell the owner');
   await awayCommand(['cost', 'off'], x.f);
   assert.equal(readState(x.home).costHeld, undefined);
@@ -89,6 +95,39 @@ test('under a cost cap, a row that may hide what a turn spent holds Away until i
   assert.equal((await x.turn(1)).reason, 'away-cost-unread', 'later rows do not move the row\'s time');
   x.tick(23 * H + 1);
   assert.equal((await x.turn(1)).reason, 'completed', 'a day after the row');
+  assert.equal((await page()).code, null);
+});
+
+test('a row or a file dated ahead of the clock holds Away for a day from when it is seen, and never again', async (t) => {
+  const month = 31 * 24 * H;
+  for (const dated of ['row', 'file']) {
+    const x = await fixture(t, { cap: 1000 });
+    await x.turn(900);
+    // Written while the clock stood 31 days ahead; the clock is right again.
+    x.tick(month); await x.turn(5); x.cut(dated === 'row' ? 25 : x.lines().at(-1).length - 20); x.tick(-month);
+    const from = x.at(), held = await x.turn(1);
+    assert.deepEqual([held.reason, held.nextAt], ['away-cost-unread', from + 24 * H], dated);
+    x.tick(5 * H);
+    assert.equal((await x.turn(1)).nextAt, from + 24 * H, 'it does not move on with the clock');
+    assert.equal((await awayStatus(x.f)).cost.nextAt, new Date(from + 24 * H).toISOString());
+    x.tick(19 * H);
+    assert.equal((await x.turn(1)).reason, 'completed');
+    x.tick(month - 24 * H + 1000); // the time the row gives
+    assert.equal((await x.turn(1)).reason, 'completed', 'it held Away once');
+  }
+});
+
+test('two rows dated ahead, the second seen later than the first: each keeps its own time, and Away starts again', async (t) => {
+  const month = 31 * 24 * H, x = await fixture(t, { cap: 1000 });
+  /** A turn's row written under a clock 31 days ahead and cut off; then the clock is right again. */
+  const ahead = (id) => { x.tick(month); logWake(x.home, wake(id), 'completed', { soul: 's_a', now: x.at(), outcome: 'done' }); x.cut(25); x.tick(-month); };
+  const from = x.at();
+  ahead('w_a'); assert.equal((await x.turn(1)).nextAt, from + 24 * H);
+  x.tick(5 * H); ahead('w_b');
+  for (let i = 0; i < 6; i++) { assert.deepEqual([(await x.turn(1)).nextAt, i], [from + 29 * H, i], 'no look moves it on'); x.tick(4 * H - 1); }
+  assert.equal((await x.turn(1)).reason, 'away-cost-unread');
+  x.tick(6);
+  assert.equal((await x.turn(1)).reason, 'completed');
 });
 
 test('a cut row that can hide no spending holds nothing: one written before a turn, or of a turn another row counts', async (t) => {
