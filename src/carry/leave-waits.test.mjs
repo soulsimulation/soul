@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { keptLeave, leaveStands, memberWaitNote, memberWaitOf, MemberWaits, memberWaitWords } from './leave-waits.mjs';
+import { keptLeave, leaveStands, memberWaitNote, memberWaitOf, EARLY_MS, MemberWaits, memberWaitWords } from './leave-waits.mjs';
 import { loadWaitNote, loadWaitOf, standsOf } from './load-waits.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x58, s.length]), Buffer.from(s)]).toString('hex');
@@ -62,6 +62,24 @@ test('a wait is said once, again when this Soul\'s own leave joins it, and its l
   assert.equal(waits.heard(blocked(boBody), rows, [hidden]), null, 'not in the crew');
   assert.ok(!waits.holds(crew, new Map(), mine), 'gone with the crew');
   assert.equal(waits.heard({ name: 'souls:carry-set-down', fields: { 1: crew } }, rows, mine), null);
+});
+
+test('a wait heard before the copy shows this Soul in the crew is told by the first copy that does, once', () => {
+  const rows = world(), before = new Map([...rows].filter(([id]) => id !== crew)), waits = new MemberWaits(), at = 1_000;
+  const early = (w = waits) => w.heard(blocked(boBody, []), before, mine, undefined, { sequence: 7, at });
+  assert.equal(early(), null);
+  assert.deepEqual(waits.caught(before, mine, undefined, at + 100), [], 'the copy is still before the join');
+  assert.deepEqual(waits.caught(rows, mine, undefined, at + 200).map((n) => [n.what, n.sequence]), [['crew-waits', 7]]);
+  assert.ok(waits.holds(crew, rows, mine));
+  assert.deepEqual(waits.caught(rows, mine, undefined, at + 300), [], 'once');
+  const over = new MemberWaits();
+  early(over);
+  over.heard(event('', ''), before, mine, undefined, { at });
+  assert.deepEqual(over.caught(rows, mine, undefined, at + 100), [], 'it waits no more');
+  const late = new MemberWaits();
+  early(late);
+  assert.deepEqual(late.caught(before, mine, undefined, at + EARLY_MS), []);
+  assert.deepEqual(late.caught(rows, mine, undefined, at + EARLY_MS + 1), [], 'kept no longer than that');
 });
 
 test('no name and no word of the world is in a command, and each is one clean line where it is told', () => {
