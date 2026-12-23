@@ -17,16 +17,20 @@ export function quietUntil(quiet, now) {
  * harness reported nothing counts as 0 here and is named in `unreported`: such a harness is held by the turn cap
  * alone. A turn's cost is known only once it ends, so one turn can pass the cap; the next does not start. Over it,
  * Away is paused, owner messages too, until enough of the day's spending is more than 24 hours old (`nextAt`).
+ * soulsimulation/soulsimulation#9897: `unread` are the log's rows that cannot be read and may hide what a turn spent,
+ * `{at}`. Nobody knows how much, so under a cap one holds Away as a reached cap does, until it is a day old.
  */
-export function costCap(state, turns, now) {
+export function costCap(state, turns, now, unread = []) {
   const cap = Number.isSafeInteger(state.costCap?.tokensDay) ? state.costCap.tokensDay : null;
   const day = turns.filter((t) => t.at <= now && now - t.at < 86_400_000).sort((a, b) => a.at - b.at);
   const total = (t) => (Number.isFinite(t.tokens?.total) ? t.tokens.total : 0);
   let spent = day.reduce((n, t) => n + total(t), 0), nextAt = null;
   const over = cap !== null && spent >= cap;
   if (over) for (const t of day) { spent -= total(t); if (spent < cap) { nextAt = t.at + 86_400_000; break; } }
+  const hidden = cap === null ? [] : unread.filter((r) => now - r.at < 86_400_000);
+  if (hidden.length) nextAt = Math.max(nextAt ?? 0, ...hidden.map((r) => r.at + 86_400_000));
   return { tokensDay: cap, spentLastDay: day.reduce((n, t) => n + total(t), 0), unreported: day.filter((t) => !Number.isFinite(t.tokens?.total)).length,
-    over, nextAt, restingReason: over ? 'away-cost-cap' : null };
+    over: over || hidden.length > 0, nextAt, restingReason: over ? 'away-cost-cap' : hidden.length ? 'away-cost-unread' : null, ...(hidden.length ? { unread: hidden.length } : {}) };
 }
 export function ownerBudget(state, now) {
   const delivered = (state.delivered ?? []).filter((t) => now - t < 86_400_000), recent = delivered.filter((t) => now - t < 3_600_000);
