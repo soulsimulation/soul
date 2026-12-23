@@ -18,7 +18,7 @@ import { atSocket, runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
 import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
-import { dropInstallLock, firstInstall, readConfig, revertServed, takeInstallLock, upgradeBundle } from './served.mjs';
+import { dropInstallLock, firstInstall, readConfig, revertServed, rollback, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
@@ -196,6 +196,21 @@ test('A3: a served client with a wrong hash leaves the home as it was, is told o
   serving = served.v2;
   await upgradeBundle({ home, version: '1.1.0' });
   assert.equal(existsSync(join(home, AUTO_RECORD)), false);
+});
+
+test('a move forward not told yet is not told after `upgrade --rollback`; why a version was not installed still is', async () => {
+  for (const [name, record, told] of [
+    ['moved', { at: '2026-12-23T17:16:00.000Z', from: '1.0.0', to: '1.1.0', ok: true }, null],
+    ['failed', { at: '2026-12-23T17:16:00.000Z', from: '1.0.0', to: '1.1.0', ok: false, reason: 'a wrong hash' }, /was not installed: a wrong hash/],
+  ]) {
+    const back = join(dir, `back-${name}`, '.souls'), order = [];
+    mkdirSync(join(back, 'upgrade'), { recursive: true });
+    writeFileSync(join(back, AUTO_RECORD), JSON.stringify(record));
+    const out = await rollback({ home: back, running: null, main: async (argv) => { order.push(...argv); return { ok: true, to: '1.0.0' }; } });
+    assert.deepEqual([out.ok, out.to, out.handedOver, order], [true, '1.0.0', [], ['--rollback']]);
+    const said = claimNotice(back);
+    if (told) assert.match(said.say, told); else assert.equal(said, null, JSON.stringify(said));
+  }
 });
 
 test('A5: with an act of a Soul still going no install starts; it starts at the first check after the act ends', { skip, timeout: 60_000 }, async () => {

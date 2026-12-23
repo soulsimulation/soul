@@ -739,9 +739,11 @@ export async function installFrom({ home, dir }) {
 
 /**
  * `upgrade --rollback`: R18's `main` puts back the client kept (and, for a home that came from today's client, its
- * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over.
+ * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over. A move forward made by itself and
+ * not told yet is no longer so: its record goes before a daemon of the client put back can tell it.
  */
 export async function rollback({ home, main, running }) {
   const out = await main(['--rollback'], { running, env: { ...process.env, SOULS_HOME: home } });
+  try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === true) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ }
   return { ...out, handedOver: await handOver(home) };
 }
