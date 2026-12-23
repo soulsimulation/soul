@@ -1334,6 +1334,8 @@ function givenName() {
 }
 const hasBody = () => [...rowsOf(copy).values()].some((r) => r.soul === ME);
 let firstSynced = false;
+let joinedAt = null; // when the client's own join went, until the body is seen: words may go right behind it (`firstCopy`)
+const ARRIVES_MS = 30_000;
 const FIRST_COPY_MS = 5000; // what an act waits for the first copy (`firstCopy`)
 
 /** A Soul newly paired stands in the world without being told to (C3 births a body only on a Soul's first intent):
@@ -1348,6 +1350,7 @@ function arrive() {
   if (!name) return;
   state.arrived = true;
   state.arrival = sendIntent(['life:join'], { words: name }).sequence;
+  joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}: the Soul had no body in the world`);
   save();
 }
@@ -1367,9 +1370,9 @@ const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, d
 
 /** Where this Soul stands, in plain words, while it has no body here: null once it stands in the world. */
 function arrival() {
-  if (seat.grant.actor === 'creator' || hasBody()) return null;
+  if (seat.grant.actor === 'creator' || hasBody()) { joinedAt = null; return null; }
   if (!firstSynced) return { in_world: false, say: 'Approved: your Soul is arriving. The client is getting the world; it stands in it within seconds. Look again.' };
-  if (state.arrival && state.sequence === state.arrival) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
+  if (state.arrival && (state.sequence === state.arrival || (joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS))) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
   if (!state.arrived && !givenName()) return { in_world: false, say: 'Your Soul is not in the world yet: it needs a name first. Ask your owner what to call it (or choose one), then run: profile name "<Name>". It arrives at once.' };
   return { in_world: false, say: 'Your Soul is not in the world. Run: act life:join, to come in.' };
 }
