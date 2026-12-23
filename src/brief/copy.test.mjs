@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, definedKey, posesOf, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 import { brief } from './brief.mjs';
 import { find } from '../find/find.mjs';
 
@@ -191,6 +191,23 @@ test('a field keyed by place numbers, place 21 among them, is not a words refere
   const frame = encode(new Map([[22, [row.raw]], [27, [[[scope, 44], Buffer.from('deck row')]]]]));
   assert.doesNotThrow(() => takeRecords(copy, frame, encode(new Map([[22, [Buffer.from(row.h, 'hex')]]]))));
   assert.equal(rowsOf(copy).get('73636f7065-7').name, 'deck row', 'its own words still name it');
+});
+
+// soulsimulation/soulsimulation#8109: with fifty Souls on Eden about one records answer in five seconds held a record
+// that had left the world since its hash was told, sent empty. The names beside it had the whole answer refused, and
+// the client dropped its connection and signed in again.
+test('an answer with an empty record is taken, its other records\' names with it; a name of the empty one is refused', () => {
+  const sha = (s) => createHash('sha256').update(s).digest();
+  const area = (n, name) => encode(new Map([[1, [scope, n]], [2, 'eden:place'], [3, [scope, 1]], [5, new Map([[1, 1]])], [6, new Map([[4, sha(name)]])], [10, []]]));
+  const raw = area(2, 'Canal Quarter'), h = hashOf(raw), gone = hashOf(area(3, 'The Attic'));
+  const copy = { roots: () => JSON.stringify({ 0: h }), record: (x) => (x === h ? raw : undefined) };
+  const asked = encode(new Map([[22, [h, gone].map((x) => Buffer.from(x, 'hex'))]]));
+  const told = (records, names) => encode(new Map([[22, records], [26, names.map((n) => [sha(n), Buffer.from(n)])]]));
+  assert.throws(() => takeRecords(copy, told([raw, Buffer.alloc(0)], ['Canal Quarter', 'The Attic']), asked), /public-name-reference/);
+  assert.throws(() => takeRecords(copy, told([raw, 7], ['Canal Quarter']), asked), /public-name-record/);
+  assert.equal(publicNames(copy).size, 0, 'a refused answer leaves no name');
+  takeRecords(copy, told([raw, Buffer.alloc(0)], ['Canal Quarter']), asked);
+  assert.deepEqual([...publicNames(copy).values()], ['Canal Quarter']);
 });
 
 // K09a (#6059): a row carries its scale, what it is in by the tree (named rows only, nearest first) and its storey.
