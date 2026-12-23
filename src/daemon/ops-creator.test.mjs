@@ -1,7 +1,7 @@
 // A creator's edit the world refuses, as the daemon answers it and `apply-batch` prints it (soulsimulation/soulsimulation#8001).
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -209,4 +209,58 @@ test('soulsimulation/soulsimulation#9921: select --replace asks the kinds the wo
   assert.equal(on.ok, true, JSON.stringify(on));
   assert.match(on.did, /^replaced 1 with eden:crate@1220ee: 1 selected; gone with them: .* holds 5 letters; not kept: state$/);
   assert.equal(sent.length, 1);
+});
+
+test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-edit-says-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), S = '4d'.repeat(16), records = new Map();
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Buffer.from(h, 'hex').toString('hex'); };
+  const root = put(new Map([[1, [SCOPE, 1]], [2, 'souls:place@1220dd']]));
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  const editsWaiting = new Map(), says = [], words = (n, times = '') => `eden:campfire's fuel is a whole number, 0 to 6: ${n} becomes 6${times}`;
+  let made = 0;
+  bind({
+    ageAfter: async () => 0, answer: creatorOp, closing: (a) => a, copy, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    // each edit's answer: the words of `says` beside its receipt, or a refusal
+    send: (_bytes, sequence) => queueMicrotask(() => {
+      const said = says[made++], no = said?.code, names = Object.fromEntries(Array.from({ length: 256 }, (_, k) => [k + 1, `${S}-${1000 * made + k}`]));
+      const frame = new Map([[2, new Map([[3, no ? 2 : 1], ...(typeof said === 'string' ? [[8, new TextEncoder().encode(said)], [11, ['souls:state-value']]] : [])])]]);
+      editsWaiting.get(sequence)({ kind: 'answer', sequence, ...(no ? { answer: 2, reason: no, detail: said.detail } : { answer: 1, names }) }, frame);
+    }),
+    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEdit: () => new Uint8Array(8) },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const ops = [{ op: 'set', node: `${S}-1`, field: 29, value: 99 }];
+  says.push(words(99), undefined);
+  assert.equal((await creatorOp({ op: 'edit', ops })).note, words(99));
+  assert.equal('note' in await creatorOp({ op: 'edit', ops }), false, 'a plain receipt says nothing');
+  // 520 fires in a file: three edits, each note said once, the plain one none
+  const file = join(home, 'w.json'), node = (n, parent, kind) => ({ id: `${'5e'.repeat(16)}-${n}`, kind, parent, fields: {} });
+  const top = node(1, null, 'souls:place@1220dd');
+  writeFileSync(file, JSON.stringify({ format: 'souls-world/1', nodes: [top, ...Array.from({ length: 520 }, (_, k) => node(k + 2, top.id, 'eden:campfire@1220aa'))] }));
+  says.push(words(99, ' (256 times)'), undefined, words(50));
+  const all = await creatorOp({ op: 'import', file });
+  assert.deepEqual([all.ok, all.edits, all.note], [true, 3, `${words(99, ' (256 times)')}; ${words(50)}`]);
+  // one that is refused part of the way says why, and what was changed before it
+  says.push(words(99), { code: 'state.value', detail: 'the world\'s own words' });
+  const part = await creatorOp({ op: 'import', file });
+  assert.deepEqual([part.ok, part.code, part.note], [false, 'state.value', words(99)]);
+  assert.match(part.detail, /1 edits were made: the world's own words$/);
+});
+
+// soulsimulation/soulsimulation#9775: a ferry under way read as standing at the place it was put
+test('describe gives a thing on a course the place it was put, where it is now and that it moves', async () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return h; };
+  const scope = Buffer.from('scope'), pose = [7, new Map([[2, [2_000_000, 0, 0]]])], course = [80, new Map([[1, [[[2_000_000, 0, 0], 5]]], [2, 1]])];
+  const kid = (n, ...f) => put(new Map([[1, [scope, n]], [2, 'eden:rowing_punt'], [3, [scope, 1]], [6, new Map(f)], pose, [10, []]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, [kid(2, course), kid(3)].map((h) => Buffer.from(h, 'hex'))]]));
+  const copy = { roots: () => JSON.stringify({ 0: root }), record: (h) => held.get(h) };
+  bind({ closing: (a, more) => ({ ...a, ...more(rowsOf(copy)) }), copy, home: tmpdir(), seat: { world: 'local', grant: { actor: 'creator' } }, state: {},
+    wire: { courseAt: () => [9_000_000n, 0n, -4_000_000n, 600_000n, 0n, 0n] }, daemon: {} });
+  const { nodes } = await creatorOp({ op: 'describe' });
+  const [ferry, moored] = ['73636f7065-2', '73636f7065-3'].map((id) => nodes.find((n) => n.id === id));
+  assert.deepEqual([ferry.at, ferry.moving, ferry.now], [[2000, 0, 0], true, [9000, 0, -4000]]);
+  assert.deepEqual([moored.at, moored.moving, moored.now], [[2000, 0, 0], undefined, undefined]);
 });

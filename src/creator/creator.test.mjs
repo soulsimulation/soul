@@ -218,7 +218,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['check', 'strike', '12,-4']).req, { op: 'check', world: { verb: 'strike', at: '12,-4' } });
   assert.deepEqual(requestOf(['sky', '--palette', 'dusk']).req, { op: 'edit', world: { verb: 'sky', palette: 'dusk' } });
   assert.deepEqual(requestOf(['ground', '--palette', 'desert']).req, { op: 'edit', world: { verb: 'ground', palette: 'desert' } });
-  assert.throws(() => requestOf(['weather', '--fog', '1']), /unknown words/);
+  assert.throws(() => requestOf(['weather', '--fog', '1']), /--fog: not a word/);
   // #3728: the ground grows, as today's `expand <m>` and `land extend`.
   assert.deepEqual(requestOf(['expand', '1200']).req, { op: 'edit', world: { verb: 'expand', extent: '1200' } });
   assert.deepEqual(requestOf(['land', 'extend', '--toward', 'n', '--metres', '100']).req, { op: 'edit', world: { verb: 'land', land: 'extend', toward: 'n', metres: '100' } });
@@ -716,6 +716,7 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
     assert.equal(lamps.length, 20);
     for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, 1, JSON.stringify(d)); }
     assert.equal((await god('select', '--in', hall, '--set', 'lot=true')).code, 'state.unknown');
+    assert.equal((await god('select', '--in', hall, '--kind', 'r2:lamp', '--set', 'lit=yes')).code, 'state.value');
   } finally { rmSync(lit, { force: true }); }
 });
 

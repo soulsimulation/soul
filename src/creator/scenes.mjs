@@ -60,10 +60,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
+import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, freeOf, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
-import { entryFor, fieldNumber, stockFields } from './state.mjs';
+import { entryFor, fieldTaking, stockFields } from './state.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
 /** The scenes that ship with the client. */
@@ -244,7 +245,7 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
     const [x, z] = top ? turned([o.at[0] * 1000, o.at[2] * 1000], yaw, centre) : [o.at[0] * 1000, o.at[2] * 1000];
     const fields = {};
     for (const [k, v] of Object.entries(o.fields ?? {})) fields[k] = v;
-    for (const [k, v] of Object.entries(o.state ?? {})) fields[fieldNumber(entries, o.kind, k)] = v;
+    for (const [k, v] of Object.entries(o.state ?? {})) fields[fieldTaking(entries, o.kind, k, v)] = v;
     const e = entryFor(entries, o.kind);
     if (o.stocked !== undefined || Object.keys(e?.stock ?? {}).length) {
       for (const f of stockFields(entries, o.kind)) fields[f.n] = o.stocked ?? f.max;
@@ -556,12 +557,13 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
     }
     if (a.dry) return { ok: true, local: true, ...said, placed: copies.length * ops.length, req: { op: 'check', ops: edits.at(-1).ops } };
   }
-  const placedCopies = [], sequences = [];
+  const placedCopies = [], sequences = [], made = [];
   let last = null;
   for (const [k, e] of edits.entries()) {
     const req = { op: 'edit', ops: e.ops };
     const answer = await ask(req);
     if (answer.ok === false) return { ...refusal(answer, e, k, k), ...(k ? { undo: `${k} edit${k > 1 ? 's' : ''} went in before this one: one undo takes back each` } : {}) };
+    made.push(answer);
     if (answer.sequence !== undefined) sequences.push(answer.sequence);
     for (const c of e.copies) {
       const spot = copies.find((x) => x.copy === c.copy);
@@ -572,7 +574,7 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   }
   const furnished = await furnishAfter(placedCopies.flatMap((c) => markedOf(ops, c.things, c.copy)), ask), more = furnished.filter((f) => f.ok).length, all = edits.length + more;
   return {
-    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...(furnished.length ? { furnished } : {}),
+    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...noteOf(made), ...(furnished.length ? { furnished } : {}),
     undo: all === 1 ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
     req: last.req,
   };
