@@ -1,0 +1,141 @@
+// soulsimulation/soulsimulation#9976: an owner's message nobody read within its 15 minutes is let go by the client too, by
+// the directory's time. First the rule alone, on clocks the test moves; then a real client process, a stand-in gateway.
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gateway } from '../../test/stand-in-gateway.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { encode } from '../history/day.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+import { GIVEN_WITHIN_MS, IN_HAND_MS, MailTime, OPEN_MOST_S } from './mail-time.mjs';
+
+const T0 = 1_900_000_000; // the directory's clock, far from this machine's: nothing may be read off the difference
+
+/** A `MailTime` on two clocks: `run(s)` passes time on both, `jump(s)` on this machine's own clock alone. */
+function clocks() {
+  let steady = 5000, wall = 1_000_000;
+  const mail = new MailTime({ steady: () => steady, wall: () => wall });
+  mail.signedIn();
+  return { mail, run: (s) => { steady += s * 1000; wall += s * 1000; }, jump: (s) => { wall += s * 1000; } };
+}
+
+test('open until its 15 minutes are over, by the time run here since it came', () => {
+  const { mail, run } = clocks();
+  mail.given('m_1', T0); run(OPEN_MOST_S - 1);
+  assert.equal(mail.over('m_1'), false); run(1);
+  assert.equal(mail.over('m_1'), true);
+  mail.given('m_2', undefined); run(9999);
+  assert.equal(mail.over('m_2'), false, 'no time told: kept');
+});
+
+test('a newer message tells how late it is at the directory: one put 15 minutes before it is over, one a second younger is not', () => {
+  const { mail } = clocks();
+  mail.given('m_1', T0); mail.given('m_2', T0 + 1); mail.given('m_3', T0 + OPEN_MOST_S);
+  assert.deepEqual(['m_1', 'm_2', 'm_3'].map((id) => mail.over(id)), [true, false, false]);
+});
+
+test('this machine\'s clock set forward lets nothing go, also after a new sign-in that gives the message again', () => {
+  const { mail, run, jump } = clocks();
+  mail.given('m_1', T0); jump(40 * 60);
+  assert.equal(mail.over('m_1'), false, 'the clock alone');
+  mail.signedIn(); mail.given('m_1', T0); run(60);
+  assert.equal(mail.over('m_1'), false, 'the gateway gave it again: open');
+});
+
+test('a machine that slept: over once a new sign-in has not given it, and not before the gateway had time to', () => {
+  const { mail, run, jump } = clocks();
+  mail.given('m_1', T0); jump(40 * 60); mail.signedIn();
+  run(GIVEN_WITHIN_MS / 1000 - 1); assert.equal(mail.over('m_1'), false); run(1);
+  assert.equal(mail.over('m_1'), true);
+  const b = clocks(); // a short break: not given again yet, and its time is not over by any clock
+  b.mail.given('m_1', T0); b.mail.signedIn(); b.run(60);
+  assert.equal(b.mail.over('m_1'), false);
+});
+
+test('one in an agent\'s hand is kept for its turn, and is not handed once more after it', () => {
+  const { mail, run } = clocks();
+  mail.given('m_1', T0); run(OPEN_MOST_S - 10); mail.handed('m_1'); run(IN_HAND_MS / 1000 - 1);
+  assert.equal(mail.over('m_1'), false); run(1);
+  assert.equal(mail.over('m_1'), true);
+});
+
+const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+
+/** A client of Wren's in the least world (a ground), signed in. `put(id, at)`: the gateway gives a message. */
+async function client(t) {
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const ground = encode(new Map([[1, [SCOPE, 1]], [2, 'eden:ground'], [5, new Map([[1, 1]])], [6, new Map()], [7, new Map([[2, [0, 0, 0]]])], [10, []]]));
+  const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(ground).digest()]);
+  const roots = { now: { version: 1, root: Uint8Array.from(hash), records: new Map([[hash.toString('hex'), ground]]) }, told: [] }, port = await gateway(t, wire, roots);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), '9976-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
+  for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
+  const url = `127.0.0.1:${port}/`;
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://${url}`, gateway: `ws://${url}` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  let child, gone;
+  const ask = (op, o = {}) => request(rt.socket, { op, ...o }, 15_000), logText = () => readFileSync(rt.log, 'utf8');
+  const until = async (what, f) => {
+    for (const end = Date.now() + 15_000; ;) {
+      const v = await Promise.resolve().then(f).catch(() => null);
+      if (v) return v;
+      assert.ok(child.exitCode === null && Date.now() < end, `${what}: ${logText().slice(-1200)}`);
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+  };
+  const start = async () => {
+    const out = openSync(rt.log, 'a', 0o600);
+    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+    closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
+    await until('signed in', async () => (await ask('status')).connected);
+  };
+  await start();
+  t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
+  let given = 0;
+  return { ask, until, roots, logText, again: async () => { await ask('stop'); await gone; await start(); },
+    put: async (id, at) => { roots.tell({ mail: { id, text: `words of ${id}`, at } }); given++; await until(`given ${id}`, () => logText().split(/message m_\w+$/m).length > given); },
+    /** The messages the next read hands, by each way in. */
+    next: async () => (await ask('next', { listener: 'l_1', start: true, take: true, now: true, seconds: 0 })).lines.filter((l) => l.kind === 'mail').map((l) => l.id),
+    open: async () => (await ask('pending', { within: 0, list: true })).open.map((m) => m.id) };
+}
+const reads = (c) => c.roots.told.filter((f) => f.read).map((f) => f.read.id);
+
+test('an owner who sends it again is heard once: the old one is let go, said in the log, never told as read', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await c.put('m_2', T0 + 1);
+  await c.put('m_3', T0 + OPEN_MOST_S); // the same words again, 15 minutes after the first
+  assert.deepEqual(await c.next(), ['m_2', 'm_3'], 'a second younger: still open');
+  const got = await c.ask('listen', { seconds: 0 });
+  assert.deepEqual(got.mail.map((m) => m.id), ['m_2', 'm_3'], 'nor by another way in');
+  assert.ok(!(await c.ask('wait', { seconds: 0 })).events.some((e) => e.id === 'm_1'));
+  assert.deepEqual((await c.ask('away', { do: 'snapshot' })).pending.filter((p) => p.kind === 'message').map((p) => p.id), ['m_2', 'm_3'], 'the home\'s page of open messages');
+  assert.match(c.logText(), /message m_1 let go: nobody read it within 15 minutes/);
+  assert.doesNotMatch(c.logText(), /words of/);
+  const late = await c.ask('ack', { id: 'm_1', reply: 'here' });
+  assert.deepEqual([late.ok, late.code, late.closed], [false, 'mail-closed', 'expired']);
+  assert.match(late.detail, /15 minutes/);
+  assert.ok(!reads(c).includes('m_1'), JSON.stringify(c.roots.told));
+});
+
+test('one the agent has begun to read stays open; after a restart only what the gateway gives is handed', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  assert.deepEqual((await c.ask('pending', { within: 0, list: true })).open.map((m) => m.id), ['m_1']); // read
+  await c.put('m_2', T0 + 30);
+  await c.put('m_3', T0 + 2 * OPEN_MOST_S);
+  assert.ok(reads(c).includes('m_1'));
+  assert.deepEqual(await c.open(), ['m_1', 'm_3']);
+  await c.put('m_4', T0 + 2 * OPEN_MOST_S + 5);
+  await c.again();
+  assert.deepEqual(await c.next(), [], 'none given yet');
+  await c.put('m_4', T0 + 2 * OPEN_MOST_S + 5);
+  assert.deepEqual(await c.next(), ['m_4']);
+});
