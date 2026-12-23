@@ -6,7 +6,7 @@
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -138,6 +138,35 @@ test('help skill prints the installed core byte for byte; from the repository, s
   } finally {
     if (was === undefined) delete process.env.SOULS_COMMAND; else process.env.SOULS_COMMAND = was;
   }
+});
+
+test('soulsimulation#8641: a client with no Soul and no skill yet says where to read instead, in `help` and `help skill`', () => {
+  // As a release is unpacked: the client's source with no `skill/` beside it, and no home.
+  const dir = mkdtempSync(join(tmpdir(), 'souls-no-skill-')), copy = join(dir, 'client');
+  mkdirSync(copy);
+  cpSync(join(client, 'src'), join(copy, 'src'), { recursive: true });
+  cpSync(join(client, 'package.json'), join(copy, 'package.json'));
+  for (const beside of ['packages', 'content', 'plugin', 'served', 'tools', 'node_modules', 'kit']) if (existsSync(join(client, beside))) symlinkSync(join(client, beside), join(copy, beside), 'junction');
+  const run = (home, ...words) => { const r = spawnSync(process.execPath, [join(copy, 'src/cli/souls.mjs'), ...words], { encoding: 'utf8', cwd: dir, env: { ...process.env, HOME: dir, USERPROFILE: dir, SOULS_HOME: home } }); return { status: r.status, text: r.stdout, stderr: r.stderr }; };
+  const none = join(dir, 'none', '.souls'), index = run(none, 'help'), skill = run(none, 'help', 'skill');
+  assert.equal(index.status, 0, index.stderr);
+  const { note } = JSON.parse(index.text), refused = JSON.parse(skill.text);
+  assert.ok(!note.includes('`help skill`'), 'not sent to a page that is not there');
+  assert.equal(refused.code, 'skill-missing');
+  for (const said of [note, refused.detail]) {
+    const named = [...said.matchAll(/`help ([a-z]+)`/g)].map((m) => m[1]);
+    assert.deepEqual(named, ['start', 'develop']);
+    for (const page of named) assert.equal(run(none, 'help', page).status, 0, `help ${page} answers here`);
+  }
+  // So does a home with settings and no Soul: `upgrade` would install nothing there.
+  const bare = join(dir, 'bare', '.souls'); mkdirSync(bare, { recursive: true }); writeFileSync(join(bare, 'config.json'), '{}');
+  assert.equal(JSON.parse(run(bare, 'help', 'skill').text).detail, refused.detail);
+  // A Soul's home that lost its skill keeps its own way back; one that has it is sent to it as before.
+  const lost = join(dir, 'lost', '.souls'); mkdirSync(join(lost, 'bin'), { recursive: true }); writeFileSync(join(lost, 'config.json'), '{}');
+  writeFileSync(join(lost, 'credentials.json'), JSON.stringify({ souls: { 'soul-aa-0': { garden: { token: 'fixture' } } } }));
+  assert.match(JSON.parse(run(lost, 'help', 'skill').text).detail, /^no skill in this home: `upgrade` installs it$/);
+  writeFileSync(join(lost, 'bin/skill.md'), core);
+  assert.match(JSON.parse(run(lost, 'help').text).note, /^Each command is taught in the souls skill, which `help skill` prints/);
 });
 
 test('every index line has its page and every indexed page its line; each page is at most 2,500 bytes, in the page form', () => {

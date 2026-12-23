@@ -34,6 +34,17 @@ test('a home with no client is refused in one line, before the kit and the build
   }
 });
 
+test('the folder that holds the home, given for the home, is told which folder is meant', () => {
+  const holds = join(dir, 'holds'), home = join(holds, '.souls');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ clientSite: 'https://world.example/w/test' }));
+  const r = install(holds);
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  assert.equal(r.stderr, 'upgrade.no-home: this folder is not the home, the `.souls` folder in it is: give the same path with /.souls at its end\n');
+  assert.deepEqual(readdirSync(holds), ['.souls'], 'nothing was written beside the home');
+  assert.match(install(home).stderr, /no-kit-here/, 'the path it asks for is taken');
+});
+
 test('a home whose config.json cannot be read is refused in one line too', () => {
   const home = join(dir, 'broken', '.souls');
   mkdirSync(home, { recursive: true });

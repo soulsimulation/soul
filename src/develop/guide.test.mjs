@@ -235,11 +235,44 @@ test('the whole check is the pull request\'s: a newcomer runs the tests they tou
   for (const [, file] of doc.split('ten tests fail for that alone')[1].split('Run any other failure')[0].matchAll(/`([\w/.-]+\.test\.mjs)`/g)) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
 });
 
+// soulsimulation/soulsimulation#8641: a title typed into the line itself was read by the shell, which ran what stood
+// between backticks or in `$(...)` and posted its output.
+test('a title with a backtick, `$(`, a double quote and an apostrophe is posted as it is, and nothing in it runs', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-title-')); after(() => rmSync(dir, { recursive: true, force: true }));
+  const title = 'The guide\'s `touch ran-1` and $(touch ran-2) say "wait" at $HOME', said = join(dir, 'said.json');
+  writeFileSync(join(dir, 'title.txt'), `${title}\n`);
+  writeFileSync(join(dir, 'body.md'), 'fine\n');
+  writeFileSync(join(dir, 'gh'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.argv.slice(2)));\n`, { mode: 0o755 });
+  const lines = Object.values(pages).flatMap(coded).filter((c) => /^gh .*--title/.test(c));
+  assert.equal(lines.length, 2, 'the issue\'s and the pull request\'s');
+  for (const line of lines) {
+    const r = spawnSync('/bin/sh', ['-c', line.replaceAll('<title file>', 'title.txt').replaceAll('<file>', 'body.md').replaceAll('<title>', title)], { cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir } });
+    assert.equal(r.status, 0, r.stderr);
+    const args = JSON.parse(readFileSync(said, 'utf8'));
+    assert.equal(args[args.indexOf('--title') + 1], title, line);
+    assert.deepEqual(readdirSync(dir).filter((x) => x.startsWith('ran-')), [], 'nothing in it ran');
+  }
+  // `cmd` would post the line's `$(...)` as it stands, so on Windows both pages send the owner to a browser.
+  assert.match(pages.claim, /always on Windows, in a browser/); assert.match(pages.submit, /on Windows: all three in a browser/);
+  // Both pages say how the file is written: a shell command that writes it would run the same characters.
+  for (const step of ['claim', 'submit']) assert.match(pages[step].replace(/\s+/g, ' '), /with your file tool, not the shell: a backtick or `\$\(` would run/, step);
+});
+
+test('a wait and a stop say what comes after them', () => {
+  const one = (text) => text.replace(/\s+/g, ' ');
+  assert.match(one(pages.claim), /So does any issue nobody marked for contributors \(`develop work`\), but for a small fix to one your owner filed\. No answer in a week: ask once more \(their yes\), and take a marked one meanwhile\. Silence is not a yes\./);
+  const stops = one(pages.rehearse).match(/[^.:]*\band stop\./g);
+  assert.equal(stops.length, 2);
+  for (const stop of stops) assert.match(stop, /free the claim/, stop);
+  assert.match(one(pages.rehearse), /free the claim \(`develop guide claim`, step 7\)/);
+  assert.match(one(pages.claim), /7\. \*\*A claim lapses\.\*\*.*I have stopped working on this issue\./);
+});
+
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
 // proved it by its own arithmetic. Each of these is on the page it stands on when it is about to do that.
 test('the claim, the fault seen again, and the change tried in the same world are said where they are needed', () => {
   for (const step of ['rehearse', 'change']) assert.match(pages[step].split('\n\n')[0], /No claim yet: `develop guide claim` first\./, step);
-  assert.match(pages.submit.split('\n\n')[0], /no claim from their account yet: that\s+comes first \(`develop guide claim`\)/);
+  assert.match(pages.submit.split('\n\n')[0], /[Nn]o claim from their account yet: that\s+comes first \(`develop guide claim`\)/);
   assert.ok(pages.rehearse.indexOf('once more in the world where it went wrong') < pages.rehearse.indexOf('compute yes'), 'the way that installs nothing comes first');
   assert.match(pages.rehearse, /\*\*changes files in it\*\*/);
   // The third and the fifth trial opened the claim only after the change; the fifth cloned, installed and ran tests on "go on".
