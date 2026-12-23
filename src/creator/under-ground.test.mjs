@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { groundedOps } from './things.mjs';
 import { opsOf, requestOf } from './souls-god.mjs';
-import { floorsOn, NAMED_MOST, offTop, onFloor, underGround, withUnderGround } from './under-ground.mjs';
+import { floorsOn, NAMED_MOST, onFloor, underGround, withUnderGround } from './under-ground.mjs';
 
 const M = 1_000_000, Q = 2 ** 30;
 const BENCH = { geometry: { bounds_mm: [1600, 850, 600] } };
@@ -138,27 +138,4 @@ test('move --at x,z of what stands on a table, on a shelf or in a slot keeps its
   assert.deepEqual(to('cup', ['--slot', '1']), { op: 'move', node: 'cup', at: [200, 0, 100], slot: 1 }, 'into a slot: the slot places it');
   const [cup] = groundedOps(opsOf('place', ['eden:cup', '--in', 'table', '--at', '0.2,0.1']), { ground: 'g', lift }, (n) => rows[n]).ops;
   assert.deepEqual([cup.at, cup.atUm], [[200, 0, 100], undefined]);
-});
-
-test('soulsimulation/soulsimulation#9634: a cup moved past its table\'s edge is said to have nothing under it, with the command that stands it on the ground', () => {
-  const turned = [Math.round(Math.SQRT1_2 * Q), 0, Math.round(Math.SQRT1_2 * Q), 0], one = [Q, 0, 0, 0], at = (x, y, z) => [x * M, y * M, z * M];
-  const kinds = { 'eden:table': { geometry: { solids_mm: [[0, 0, 600, 400, 0, 720, 750], [0, 0, 50, 50, 0, 0, 720]] } }, 'eden:wall': { geometry: { bounds_mm: [4000, 2500, 200] } } };
-  const rows = {
-    g: { parent: 'world', kind: 'eden:ground', pose: { at: at(0, 0, 0), orientation: one }, fields: { 25: [] } },
-    table: { parent: 'g', kind: 'eden:table', pose: { at: at(10, 3, 20), orientation: turned }, fields: {} },
-    wall: { parent: 'g', kind: 'eden:wall', pose: { at: at(0, 0, 0), orientation: one }, fields: {} },
-    cup: { parent: 'table', kind: 'eden:cup', pose: { at: at(0, 0.75, 0), orientation: one }, fields: {} },
-    coat: { parent: 'wall', kind: 'eden:coat', pose: { at: at(0, 1.6, 0.1), orientation: one }, fields: {} },
-  };
-  const off = (node, to, more = {}) => offTop([{ op: 'move', node, at: at(...to), ...more }], { entryOf: (k) => kinds[k], rowOf: (id) => rows[id] });
-  // the table is turned a quarter: its own +x is the world's -z
-  assert.deepEqual(off('cup', [2, 0.75, 0]), [{ id: 'cup', over: 0.75, at: [10, 18], ground: 'g' }]);
-  assert.deepEqual([off('cup', [0.5, 0.75, 0.3]), off('cup', [0.6, 0.75, -0.4])], [[], []], 'on the top, and at its corner');
-  assert.deepEqual(off('cup', [2, 0, 0]), [], 'at its foot');
-  assert.deepEqual(off('cup', [2, 0.75, 0], { slot: 1 }), [], 'into a slot');
-  assert.deepEqual(off('coat', [1, 1.6, 0.1]), [], 'what hung on a wall hangs on it still');
-  const { warning, off_top: [said] } = withUnderGround({ ok: true, off_top: off('cup', [2, 0.75, 0]) }, 'ada');
-  assert.match(warning, /^nothing is under it there, beside what it stood on, 0\.75 m up; `.* god move cup --in g --at 10,18 --creator ada` stands it on the ground$/);
-  const words = said.fix.split(' god ')[1].split(' --creator')[0].split(' ');
-  assert.deepEqual([words, said.ground], [['move', 'cup', '--in', 'g', '--at', '10,18'], undefined]);
 });

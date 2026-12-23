@@ -50,8 +50,8 @@
 // souls#6580: `scene save` reads the named things, and what is in or on them, from the copy and writes them as a scene
 // of the god's home (`<home>/scenes/<name>.json`): each thing on the floor at its pose from the middle of their plan
 // box (in the frame of the floor they share), each thing in one at its pose in it, with its kind (namespace:name),
-// title, aliases, description and uses. A thing on the open ground is kept by its height over the ground under it
-// (soulsimulation/soulsimulation#9634), any other by its height over the lowest. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
+// title, aliases, description and uses. A thing on the open ground is kept by its height over the ground under it,
+// less the least of them, so a set on a deck is not saved in the air (soulsimulation/soulsimulation#9634), any other by its height over the lowest. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
 // and `scene list` read the home's scenes first, then the shipped ones; a home's scene by a shipped one's name wins.
 
 import { randomBytes } from 'node:crypto';
@@ -337,6 +337,8 @@ export function saveScene(nodes, ids, { name, what, words = new Map() }) {
   if (things.length > OPS_MOST) throw refused('scene.around', `${things.length} things: a scene places at most ${OPS_MOST}`);
   const poses = things.map(({ node }) => poseIn(node, byId.get(String(node.parent))));
   const ground = Math.min(...things.map((t, k) => (t.in === null ? poses[k].at[1] : Infinity)));
+  // a set that all stands on something over the ground (a deck) is kept from its lowest thing; one sunk into the ground stays so
+  const lowest = Math.max(0, Math.min(...things.map(({ node, in: up }) => (up === null ? node.over ?? 0 : Infinity))));
   const counts = new Map(), opName = [];
   const ops = things.map(({ node, in: up }, k) => {
     const kind = plainKind(node.kind), short = kind.split(':').pop(), n = (counts.get(short) ?? 0) + 1;
@@ -348,7 +350,7 @@ export function saveScene(nodes, ids, { name, what, words = new Map() }) {
     const said = String(w[WORDS.what] ?? '').trim();
     return {
       op: 'place', name: opName[k], kind, in: up === null ? 'spot' : opName[up],
-      at: up === null ? [mm3(at[0] - mid[0]), mm3(node.over !== undefined ? node.over / 1e6 : at[1] - ground) + 0, mm3(at[2] - mid[1])] : at.map(mm3),
+      at: up === null ? [mm3(at[0] - mid[0]), mm3(node.over !== undefined ? (node.over - lowest) / 1e6 : at[1] - ground) + 0, mm3(at[2] - mid[1])] : at.map(mm3),
       ...(plainYaw(yaw) ? { yaw: plainYaw(yaw) } : {}),
       ...(line(w[WORDS.title]) ? { title: w[WORDS.title].trim() } : {}),
       ...(aliases.length ? { aliases } : {}),

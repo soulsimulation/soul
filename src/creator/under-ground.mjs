@@ -122,54 +122,13 @@ export function underGround(ops, { ground, lift, entryOf, rowOf, nodes }) {
   return out;
 }
 
-/** Whether something standing at `at` (µm in the frame `boxes` are in) has the top of one of them under it. */
-const rests = (boxes, at, scale) => boxes.some(([cx, cz, hx, hz, yaw, , top]) => {
-  const um = 1000 * scale, [w, x, y, z] = yawQ(yaw), [a, , b] = turn([w, -x, -y, -z], [at[0] - cx * um, 0, at[2] - cz * um]);
-  return Math.abs(at[1] - top * um) <= ON_UM && Math.abs(a) <= hx * um + ON_UM && Math.abs(b) <= hz * um + ON_UM;
-});
-
-/**
- * soulsimulation/soulsimulation#9634: the things the moves of `ops` take off the top of what they stand on and leave in
- * the air beside it, still at its height (a cup moved past its table's edge): `[{ id, over, at, ground }]`, `over` how
- * high over that thing's own origin, `at` the spot in plan on the open ground `ground` (metres). Only one that had a
- * top under it before: what hung on a wall hangs on it still. `rowOf(id)` is a thing on the copy as it is before the
- * edit, `{ parent, kind, slot, pose, fields }`. At most NAMED_MOST.
- */
-export function offTop(ops, { entryOf, rowOf }) {
-  const out = [];
-  for (const o of ops) {
-    if (out.length >= NAMED_MOST) break;
-    if (o?.op !== 'move' || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
-    const row = rowOf(String(o.node)), host = row && rowOf(String(row.parent));
-    if (!host || host.fields[F.TILES] !== undefined) continue;
-    const boxes = boxesOf(entryOf(host.kind), host.fields[F.SOLIDS]), scale = Number(host.fields[F.SCALE] ?? 1e6) / 1e6, at = o.at.map(Number);
-    if (at[1] <= ON_UM || rests(boxes, at, scale) || (row.slot == null && !rests(boxes, row.pose.at.map(Number), scale)) || !boxes.length) continue;
-    let ground = String(row.parent);
-    for (let r = host; r && r.fields[F.TILES] === undefined; r = rowOf(ground)) ground = String(r.parent);
-    if (!rowOf(ground)) continue; // in nothing that stands on the open ground
-    const f = worldPose({ byId: { get: (id) => (String(id) === ground ? undefined : rowOf(String(id))) } }, String(row.parent)), p = plus(f.at, turn(f.q, at));
-    out.push({ id: String(o.node), over: Math.round(at[1] / 10_000) / 100, at: [p[0], p[2]].map((v) => Math.round(v / 1000) / 1000), ground });
-  }
-  return out;
-}
-
-/** An answer whose edit left things in the air beside what they stood on (`off_top`, `offTop`'s), with the words. */
-function withOffTop(answer, creator) {
-  const all = answer?.off_top;
-  if (!Array.isArray(all) || !all.length) return answer;
-  const said = all.map(({ ground, ...r }) => ({ ...r, fix: `${commandPrefix()} god move ${r.id} --in ${ground} --at ${r.at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
-  const words = `${all.length === 1 ? 'nothing is under it' : `nothing is under ${all.length} things`} there, beside what ${all.length === 1 ? 'it' : 'each'} stood on, ${all[0].over.toFixed(2)} m up; \`${said[0].fix}\` stands it on the ground${all.length > 1 ? ', and each has its own fix' : ''}`;
-  return { ...answer, off_top: said, warning: [answer.warning, words].filter(Boolean).join('. ') };
-}
-
 /**
  * An answer whose edit put things under the ground (`under_ground`, `underGround`'s things, each placed one by its new
  * id now; `under_ground_more`, how many more were not read), with the words: each row's `fix`, the command that stands
  * it on the ground, and one `warning`. A check placed nothing, so its placed things have no id and the words give the
  * `--at` to place them with. `creator` is the seat the command was given with, when it was.
  */
-export const withUnderGround = (answer, creator) => withOffTop(withBuried(answer, creator), creator);
-function withBuried(answer, creator) {
+export function withUnderGround(answer, creator) {
   const all = answer?.under_ground;
   if (!Array.isArray(all) || !all.length) return answer;
   const m = (r) => `${r.metres.toFixed(r.metres < 1 ? 2 : 1)} m under the ground at ${r.at.join(',')}`, more = answer.under_ground_more ?? 0;
