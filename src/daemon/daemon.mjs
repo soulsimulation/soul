@@ -261,6 +261,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
+import { limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
@@ -277,6 +278,7 @@ const REPLACED_RETRY_MS = Number(process.env.SOULS_REPLACED_RETRY_MS) || 5 * 60_
 const SIGN_IN_WITHIN = 5000;
 const EVENTS_KEPT = 1000;
 
+limitHeapGrowth(); // before the copy is read
 const arg = (name) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
 const home = arg('--home'), soul = arg('--soul'), pkg = arg('--pkg');
 if (!home || !soul || !pkg) {
