@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { folder, homeAbove } from './folder.mjs';
 
@@ -18,7 +18,10 @@ test('it makes one folder with two empty ones in it, and nothing else', () => {
   assert.deepEqual(readdirSync(r.folder).sort(), ['home', 'tmp']);
   for (const d of ['home', 'tmp']) assert.deepEqual(readdirSync(join(r.folder, d)), []);
   assert.notEqual(make(['--in', dir]).folder, r.folder, 'each call its own');
-  if (process.platform !== 'win32') assert.match(make([]).folder, /^\/tmp\/souls-rehearsal\.\w{6}$/);
+  // With no place named: `/tmp`, or, where a sandbox refuses that, the temporary folder it gives instead.
+  const usual = make([]).folder, places = process.platform === 'win32' ? [tmpdir()] : ['/tmp', tmpdir()];
+  assert.match(basename(usual), /^souls-rehearsal\.\w{6}$/);
+  assert.ok(places.includes(dirname(usual)), `${usual} is in ${places.join(' or ')}`);
 });
 
 test('every line is one plain command an app can read: a real path, nothing computed, one program', { skip: process.platform === 'win32' }, () => {
@@ -62,8 +65,13 @@ test('the second Soul\'s lines carry the owner\'s proxy and its certificate; an 
 test('where /tmp cannot be used, the temporary folder the app gives its commands is', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
   const shut = join(dir, 'shut'); mkdirSync(shut); chmodSync(shut, 0o500);
   assert.throws(() => folder(['--in', shut]), (e) => e.code === 'develop-folder-place' && /cannot be written here \(EACCES\)/.test(e.message));
-  // The order, without shutting the machine's own /tmp: a platform whose one usual place is the one given.
-  assert.ok(realpathSync.native(make([], { platform: 'win32', temp: dir }).folder).startsWith(realpathSync.native(dir)));
+  // The order, without shutting the machine's own /tmp: another folder stands for it (`short`).
+  const open = join(dir, 'open'), given = join(dir, 'given'); mkdirSync(open); mkdirSync(given);
+  const at = (short, temp) => dirname(make([], { short, temp }).folder);
+  assert.equal(at(open, given), open, 'the first where it can be used');
+  assert.equal(at(shut, given), given, 'one that cannot be written');
+  assert.equal(at(join(dir, 'none'), given), given, 'one that is not there');
+  assert.throws(() => folder([], { short: shut, temp: join(dir, 'none') }), (e) => e.code === 'develop-folder-place' && e.message.includes(`${shut} cannot be written here (EACCES); ${join(dir, 'none')} is not a folder`));
 });
 
 test('a place under a folder that holds a Souls home is refused, with that home and where to go; nothing is made', () => {
