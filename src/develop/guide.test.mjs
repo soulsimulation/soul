@@ -252,6 +252,8 @@ test('a title with a backtick, `$(`, a double quote and an apostrophe is posted 
     assert.equal(args[args.indexOf('--title') + 1], title, line);
     assert.deepEqual(readdirSync(dir).filter((x) => x.startsWith('ran-')), [], 'nothing in it ran');
   }
+  // `cmd` would post the line's `$(...)` as it stands, so on Windows both pages send the owner to a browser.
+  assert.match(pages.claim, /always on Windows, in a browser/); assert.match(pages.submit, /on Windows: all three in a browser/);
   // Both pages say how the file is written: a shell command that writes it would run the same characters.
   for (const step of ['claim', 'submit']) assert.match(pages[step].replace(/\s+/g, ' '), /with your file tool, not the shell: a backtick or `\$\(` would run/, step);
 });

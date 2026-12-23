@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESSES, harnessOf } from './harness.mjs';
-import { folderOf } from '../home/home.mjs';
+import { folderOf, soulsWithTokens } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -45,7 +45,7 @@ export const PACKAGED_SKILL = join(here, '../../skill/SKILL.md');
 export function skillText(home) {
   const file = skillFile(home);
   if (file) return readFileSync(file, 'utf8');
-  throw Object.assign(new Error(home && existsSync(join(home, 'config.json')) ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET), { code: 'skill-missing' });
+  throw Object.assign(new Error(home && soulsWithTokens(home).length ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET), { code: 'skill-missing' });
 }
 /** Where the core is, or null: a client no Soul was paired with yet has none (soulsimulation/soulsimulation#8641). */
 export const skillFile = (home) => [home && join(home, 'bin/skill.md'), PACKAGED_SKILL].find((f) => f && existsSync(f)) ?? null;

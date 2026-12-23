@@ -15,10 +15,10 @@ alone, before the compute yes (`develop`, rule 2).
 4. **Post it, before any edit,** from your owner's own shell, on their yes:
    `gh issue create --repo soulsimulation/soulsimulation --title "$(cat <title file>)" --body-file <file>` or
    `gh issue comment <n> --repo soulsimulation/soulsimulation --body-file <file>`;
-   or they paste it in a browser. Look for it on the issue after a minute (GitHub can lag).
+   or, always on Windows, in a browser. Look for it on the issue after a minute (GitHub can lag).
    Not there: ask your owner to look, and never post it twice.
    The claim is one line: "I would like to take this: <what you will change, in one sentence>."
-5. **A clear no to posting it?** Then you may go on, on this computer only, on their compute yes. Tell them that
+5. **A clear no to posting it?** Then you may go on, on this computer only, on their compute yes. Tell them
    someone else may take it meanwhile. No answer is not that no: ask.
 6. **Wait where it says to.** A small fix (a wrong word, a missing test, an obvious fault with a failing test)
    needs no answer: claim it and go on. Anything larger waits for a maintainer's answer on the issue: it may

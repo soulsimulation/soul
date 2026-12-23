@@ -20,7 +20,7 @@ comes first (`develop guide claim`). Everything here is publishing: their yes, t
    `gh repo fork soulsimulation/soul --remote` (public, under their account; once),
    `git push -u <their fork> <branch>`,
    `gh pr create --repo soulsimulation/soul --title "$(cat <title file>)" --body-file <file>`.
-   For the world side, the same with `soulsimulation/soulsimulation`. No `gh`: they do the three in a browser.
+   For the world side, the same with `soulsimulation/soulsimulation`. No `gh`, or on Windows: all three in a browser.
 6. **What happens next is not yours.** From a fork, a maintainer has to start the checks: the client's until your
    first change has merged, the world side's at every push. A wait is no fault of yours. No check needs a
    secret. A conflict with main is yours: merge main in. A maintainer reads it;

@@ -158,8 +158,12 @@ test('soulsimulation#8641: a client with no Soul and no skill yet says where to 
     assert.deepEqual(named, ['start', 'develop']);
     for (const page of named) assert.equal(run(none, 'help', page).status, 0, `help ${page} answers here`);
   }
-  // A home that is there and lost its skill keeps its own way back; one that has it is sent to it as before.
+  // So does a home with settings and no Soul: `upgrade` would install nothing there.
+  const bare = join(dir, 'bare', '.souls'); mkdirSync(bare, { recursive: true }); writeFileSync(join(bare, 'config.json'), '{}');
+  assert.equal(JSON.parse(run(bare, 'help', 'skill').text).detail, refused.detail);
+  // A Soul's home that lost its skill keeps its own way back; one that has it is sent to it as before.
   const lost = join(dir, 'lost', '.souls'); mkdirSync(join(lost, 'bin'), { recursive: true }); writeFileSync(join(lost, 'config.json'), '{}');
+  writeFileSync(join(lost, 'credentials.json'), JSON.stringify({ souls: { 'soul-aa-0': { garden: { token: 'fixture' } } } }));
   assert.match(JSON.parse(run(lost, 'help', 'skill').text).detail, /^no skill in this home: `upgrade` installs it$/);
   writeFileSync(join(lost, 'bin/skill.md'), core);
   assert.match(JSON.parse(run(lost, 'help').text).note, /^Each command is taught in the souls skill, which `help skill` prints/);
