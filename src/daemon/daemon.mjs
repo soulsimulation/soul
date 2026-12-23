@@ -1454,12 +1454,35 @@ const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, d
 /** The answer that stops an intent a Soul may be born by, null when it may go. The world bears a Soul on its first
  *  intent, whatever it is, so this client sends its own join first, with the name (`arrive`); a Soul with no name yet is
  *  asked for one here, as `look` asks, and what it would have said comes back (`unsaid`) to be said again. A `life:join`
- *  sent as an act is the Soul's own choice and goes, and so does all of a hosted session (mcp/sessions.mjs), whose host
- *  has no command to name a Soul by and whose fresh home does not know whether it was in the world before. */
+ *  sent as an act is asked too. All of a hosted session (mcp/sessions.mjs) goes, whose host has no command to name a
+ *  Soul by and whose fresh home does not know whether it was in the world before. */
 async function notBorn(acts, unsaid) {
   if (!await firstCopy(acts)) return noCopyYet();
+  return unborn() === 'name-first' ? nameFirst(unsaid) : null;
+}
+/** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. */
+function unborn() {
+  if (archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  if (!firstSynced) return 'no-copy-yet';
   arrive(); // a name given since: its join goes before this
-  if (!firstSynced || archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  return state.arrived ? null : 'name-first';
+}
+/** The same question at the one place every intent goes by (`sendIntent`): a command that did not ask, a plan's step, a
+ *  scheduled act or a reflex is stopped there by name, and `answer` is what its command answers. */
+function namedFirst() {
+  const why = unborn();
+  if (!why) return;
+  const answer = why === 'name-first' ? nameFirst() : noCopyYet();
+  throw Object.assign(new Error(answer.detail), { code: answer.code, answer });
+}
+/** The commands beside `act`, words and looks that send for a Soul, asked before they look for its body, which it has
+ *  not got: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
+const SENDS = {
+  converse: (r) => r.do !== 'list', give: (r) => r.do !== 'kinds', carry: (r) => r.do !== 'list' && !r.plan, follow: () => true,
+  join: (r) => ['take', 'start', 'line'].includes(r.step) || ((r.step ?? 'plan') === 'plan' && !r.member && !r.leave),
+  calendar: (r) => (r.do ?? 'list') !== 'list', plan: (r) => r.do === 'set',
+};
+function nameFirst(unsaid) {
   return closing({ ok: false, code: 'name-first', sent: false, ...(unsaid === undefined ? {} : { unsaid }),
     detail: `not ${unsaid === undefined ? 'sent' : 'said'}: ${arrival().say} Then ${unsaid === undefined ? 'send this' : 'say it'} again.` }, null, { now: true });
 }
@@ -1875,6 +1898,7 @@ function fire(event) {
   // R5: the owner's wake rules match the same events; a wake that fires is handed to the reader waiting (`listen`, `wait`).
   if (wakes.onEvent(event, Date.now())) { saveWakes(); for (const w of wakers.splice(0)) w(); }
   try { awayControl.authorize(null, true); } catch { return; }
+  if (unborn()) return; // a reflex is no Soul's first act
   for (const { intent } of reflexes.onEvent(event, Date.now())) {
     // Marked as a reflex (#3764): sent on the Soul's standing consent, it is not its agent acting.
     sendIntent([intent.verb], { target: ID.test(String(intent.target ?? '')) ? intent.target : undefined, basis: shownVersion ?? state.cursor, reflex: true, automatic: true });
@@ -2996,6 +3020,10 @@ async function answer(req, conn = null) {
     }
   }
   if (!PASSIVE.has(req.op)) takeBack();
+  if (Object.hasOwn(SENDS, req.op) && SENDS[req.op](req)) {
+    const unnamedYet = await notBorn([], req.op === 'converse' ? req.words : undefined);
+    if (unnamedYet) return unnamedYet;
+  }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand(); if (p) req.planPaused = p; }
   switch (req.op) {
@@ -3441,8 +3469,8 @@ async function answer(req, conn = null) {
       if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
       // The basis is what the model was shown (R8), taken before this act's own check brings the copy current.
       const basis = shownVersion ?? state.cursor;
-      const unborn = Array.isArray(req.acts) && candidates.some((c) => c.verb !== 'life:join') ? await notBorn(req.acts) : null;
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn(Array.isArray(req.acts) ? req.acts : []);
+      if (unnamedYet) return unnamedYet;
       // Seated or lying, an act waited for (`rise`: the CLI's `--wait`) that the world would refuse for it is not sent:
       // the CLI rises first and then sends it (riseFirst), so the world never refuses its first send.
       if (req.rise === true) {
@@ -3521,8 +3549,8 @@ async function answer(req, conn = null) {
       if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
         return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
       }
-      const unborn = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
+      if (unnamedYet) return unnamedYet;
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3535,8 +3563,8 @@ async function answer(req, conn = null) {
     case 'say': case 'whisper': case 'lie': {
       const f = formOf(req);
       if (f.code) return { ok: false, code: f.code, detail: f.detail };
-      const unborn = await notBorn([], req.op === 'lie' ? undefined : f.words);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([], req.op === 'lie' ? undefined : f.words);
+      if (unnamedYet) return unnamedYet;
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
@@ -3620,8 +3648,8 @@ async function answer(req, conn = null) {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
@@ -3629,8 +3657,8 @@ async function answer(req, conn = null) {
     case 'wear': {
       const body = String(req.body ?? '');
       if (!/^[A-Za-z0-9_.:@-]{1,80}$/.test(body)) return { ok: false, code: 'wear-names-a-body', detail: 'wear <preset>' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:wear'], { words: body, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:wear', basis: sequenceOf(basis) }, null, { now: true });
@@ -3896,7 +3924,7 @@ const server = createServer((c) => {
         return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -4401,7 +4429,7 @@ const daemon = {
   get copyVersion() { return copyVersion; },
   get at() { return atNow(); },
   get shownVersion() { return shownVersion; },
-  get signedIn() { return signedIn; },
+  get signedIn() { return signedIn; }, namedFirst,
   refuseHeld,
   get ws() { return ws; },
   partsTold: () => partsTold(),

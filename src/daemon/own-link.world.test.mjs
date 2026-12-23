@@ -5,7 +5,7 @@
 // this: a notice this Soul has posted is not offered to it again while an act of its own goes on (a follow).
 // soulsimulation#9749: an act sent before the first copy has come waits for it: a new Soul is born by the client's own
 // join, with its name, and a Soul in the world has its act done. With no name yet nothing of its is sent: it is asked
-// for one, and its words come back.
+// for one, and its words come back; so it is by every command that sends, `act life:join` and `join` among them.
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
@@ -18,7 +18,9 @@ import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { requestOf } from '../cli/request.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
+import { KEYED } from './intents.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -32,7 +34,12 @@ const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
 const procs = [], daemons = [];
-let a, b, fresh, unnamed, proxy, table, party, notice;
+let a, b, fresh, unnamed, proxy, table, party, notice, nameless;
+/** Every command that sends an intent for a Soul, as it is typed: the first of any of them would bear it. */
+const WAYS = () => [['act', 'life:join'], ['act', `walk:${table}`], ['object', table, 'play_dark'], ['say', 'hello'], ['say', '--shout', 'hello'], ['whisper', b.body, 'hello'],
+  ['lie', table], ['set-down', table], ['wear', 'red'], ['look', 'set', 'punk'], ['converse', 'start', b.body, 'hello'], ['give', table, '--to', b.body],
+  ['together', 'offer', 'party', b.body], ['carry', 'offer', b.body], ['join', party], ['join', table], ['follow', b.body], ['calendar', 'interest', notice], ['plan', `walk:${table}`]];
+const WAYS_MOST = 24;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -74,10 +81,10 @@ async function holding(gateway) {
     close() { server.close(); for (const s of all) s.destroy(); } };
 }
 
-function homeFor(name, id, token, gateway) {
+function homeFor(name, id, token, gateway, called) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } }, ...(called ? { souls: { [id]: { name: called, world: 'local' } } } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   for (const [to, from] of ENTRIES) writeFileSync(join(home, 'kinds', to), readFileSync(join(KINDS, from)));
@@ -103,7 +110,7 @@ before(async () => {
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(join(KINDS, from)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '4', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', String(4 + WAYS_MOST), '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
@@ -112,16 +119,17 @@ before(async () => {
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
   proxy = await holding(m[1]);
   const idOf = (t) => `s_${t.split('.')[0].slice('soul-'.length)}`;
-  a = homeFor('a', idOf(tokens[0]), tokens[0], `127.0.0.1:${proxy.port}`);
-  b = homeFor('b', idOf(tokens[1]), tokens[1], m[1]);
+  a = homeFor('a', idOf(tokens[0]), tokens[0], `127.0.0.1:${proxy.port}`, 'Ash');
+  b = homeFor('b', idOf(tokens[1]), tokens[1], m[1], 'Birch');
   const god = homeFor('god', `c_${creator}`, godToken, m[1]);
   fresh = homeFor('fresh', idOf(tokens[2]), tokens[2], `127.0.0.1:${proxy.port}`);
   unnamed = homeFor('unnamed', idOf(tokens[3]), tokens[3], m[1]);
+  nameless = (k) => homeFor(`nameless-${k}`, idOf(tokens[4 + k]), tokens[4 + k], m[1]);
   for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
   for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
   for (const s of [a, b]) {
     assert.equal((await cli(SOULS, s.home, ['act', 'life:join'])).ok, true);
-    await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
+    s.body = await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
   }
   const ground = (await cli(GOD, god.home, ['describe'])).nodes.find((n) => /:ground$/.test(n.kind));
   const place = async (kind, at) => { const r = await cli(GOD, god.home, ['place', kind, '--in', ground.id, '--at', at]); assert.equal(r.ok, true, JSON.stringify(r)); return Object.values(r.names)[0]; };
@@ -180,6 +188,27 @@ test('a Soul with no name yet is not born by its first words or act: a name is a
   assert.ok(!(await ended(unnamed, 2)).some((x) => x.answer === 'refused'));
   const rooks = await until('its name in the world', async () => { const f = (await ask(b, { op: 'find', words: 'Rook', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Rook'); return f?.length && f; }, 20_000);
   assert.equal(rooks.length, 1);
+});
+
+test('whatever command comes first, a Soul with no name is asked for one, and is not born by it', { timeout: 300_000 }, async () => {
+  const ways = WAYS(), ops = new Set(ways.map((w) => requestOf(w).req.op));
+  assert.deepEqual([...KEYED, 'look-set', 'join', 'follow', 'calendar', 'plan'].filter((op) => !ops.has(op)), [], 'every command that writes is among them');
+  assert.ok(ways.length < WAYS_MOST);
+  const got = [], end = async (s) => { await ask(s, { op: 'stop' }).catch(() => {}); };
+  for (const [k, words] of ways.entries()) {
+    const s = nameless(k), r = await cli(SOULS, s.home, words), now = await ask(s, { op: 'status' });
+    got.push([words.slice(0, 2).join(' '), r.ok, r.code, now.sent, now.body ?? null]);
+    await end(s);
+  }
+  // and what its client sends by itself, with no command: an act it was given for a moment
+  const s = nameless(ways.length), added = await cli(SOULS, s.home, ['schedule', 'add', 'in 5s', `walk:${table}`]);
+  assert.equal(added.ok, true, JSON.stringify(added));
+  await cli(SOULS, s.home, ['status']);
+  const line = await until('its moment', () => /schedule: \S+ (?:sent as|not sent|stopped|missed).*/.exec(readFileSync(s.rt.log, 'utf8'))?.[0], 30_000);
+  const after = await ask(s, { op: 'status' });
+  got.push(['an act at its moment', false, /not sent \((\S+)\)/.exec(line)?.[1] ?? line, after.sent, after.body ?? null]);
+  assert.deepEqual(got, [...ways.map((w) => w.slice(0, 2).join(' ')), 'an act at its moment'].map((what) => [what, false, 'name-first', 0, null]));
+  await end(s);
 });
 
 test('#9749: a Soul in the world whose client starts with no copy has its first act done', { timeout: 120_000 }, async () => {

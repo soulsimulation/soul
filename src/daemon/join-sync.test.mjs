@@ -244,6 +244,9 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       clients.push(client);
       writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { gateway: `ws://127.0.0.1:${proxy.port}/v2/ws` } } }));
       writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: tokens[index] } } } }), { mode: 0o600 });
+      // it has been in the world before and left: its join is its own act, not the client's first with its name
+      mkdirSync(dirname(rt.state), { recursive: true });
+      writeFileSync(rt.state, JSON.stringify({ arrived: true }), { mode: 0o600 });
       await call(home, soul, { op: 'status' }, { pkg });
       const status = async () => (client.lastStatus = await request(rt.socket, { op: 'status' }));
       const before = await until(async () => { const s = await status(); return s.connected && !s.syncing && s.viewGrants === 1 && s; });
