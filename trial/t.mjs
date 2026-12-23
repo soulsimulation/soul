@@ -1,0 +1,13 @@
+import { createServer } from 'node:http';
+import { createServer as tcp } from 'node:net';
+const [mode, size, read, idle] = process.argv.slice(2);
+const srv = createServer((q, r) => { r.statusCode = 404; r.setHeader('content-length', size); r.end('x'.repeat(+size)); });
+srv.keepAliveTimeout = +idle;
+await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+process.on('uncaughtException', (e) => { console.log(process.version, process.argv.slice(2).join(' '), 'DIED', e.message.split('\n').at(-1).trim() || e.message.split('\n')[2]); process.exit(1); });
+const r = await fetch(`http://127.0.0.1:${srv.address().port}/`, mode === 'close' ? { headers: { connection: 'close' } } : {});
+if (read === 'cancel') await r.body?.cancel(); else if (read === 'text') await r.text();
+const keep = r;
+await new Promise((ok) => setTimeout(ok, 3000));
+console.log(process.version, process.argv.slice(2).join(' '), 'alive', keep.status);
+process.exit(0);

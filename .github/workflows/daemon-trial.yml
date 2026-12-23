@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { arm: [new, old], n: [1, 2, 3, 4] }
+      matrix: { arm: [new, old], n: [1, 2] }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,3 +21,17 @@ jobs:
       - if: matrix.arm == 'old'
         run: cp trial/fetch-old.mjs src/home/fetch.mjs
       - run: bash trial/loop.sh
+  body:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { node: ['22.18', '22', '24', '25', '26'] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: '${{ matrix.node }}' }
+      - run: |
+          node -p 'process.version+" undici "+process.versions.undici'
+          for m in keep close; do for r in unread cancel text; do for sz in 0 40; do node trial/t.mjs $m $sz $r 1000 2>&1 | tail -1 || true; done; done; done
