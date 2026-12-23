@@ -27,7 +27,9 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, KINDS = join(root, 'ki
 const SOULS = join(here, '../cli/souls.mjs'), GOD = join(here, '../creator/souls-god.mjs');
 // Each part's entry with places for its holders off its plane, as a world's entry may say them.
 const HOLD = { 'construction/rack_upright.json': [[-1000, 0, 300], [1000, 0, 300]], 'carpentry/timber_bent.json': [[-1300, 0, -300], [1300, 0, -300]] };
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['construction-carry.json', 'construction/carry.json'], ['construction-rack_upright.json', 'construction/rack_upright.json'], ['carpentry-timber_bent.json', 'carpentry/timber_bent.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['construction-carry.json', 'construction/carry.json'], ['construction-rack_upright.json', 'construction/rack_upright.json'], ['carpentry-timber_bent.json', 'carpentry/timber_bent.json'],
+  // what a frame is seated in: with it the world joins parts, and a crew can take one
+  ...['rack_bay', 'frame_stand', 'rack_beam'].map((k) => [`construction-${k}.json`, `construction/${k}.json`])];
 const entryText = (from) => { const e = JSON.parse(readFileSync(join(KINDS, from), 'utf8')); if (HOLD[from]) e.crew = { hold_mm: HOLD[from] }; return JSON.stringify(e); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
