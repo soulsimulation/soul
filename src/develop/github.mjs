@@ -143,11 +143,11 @@ export function plainLines(text) {
 }
 
 /** What an issue's author wrote after `Needs:` (soulsimulation/soulsimulation#8664), checked by nobody: the first such line that
- *  begins a paragraph and holds no link (a link's address and title are not on the page), or null. */
+ *  begins a paragraph (after a line markdown calls blank: spaces and tabs alone) and holds no link (a link's address and title are not on the page), or null. */
 export function needsOf(item) {
   const lines = plainLines(item?.body);
   for (let k = 0; k < lines.length; k++) {
-    const m = k && lines[k - 1].trim() ? null : /^(?:\*\*)?needs:(?:\*\*)?[ \t]*([^\s\v\f\u0085\u2028\u2029][^\v\f\u0085\u2028\u2029]*)/i.exec(lines[k]);
+    const m = k && !/^[ \t]*$/.test(lines[k - 1]) ? null : /^(?:\*\*)?needs:(?:\*\*)?[ \t]*([^\s\v\f\u0085\u2028\u2029][^\v\f\u0085\u2028\u2029]*)/i.exec(lines[k]);
     if (m) return /\][([]/.test(m[1]) ? null : words(m[1], 200) || null;
   }
   return null;
