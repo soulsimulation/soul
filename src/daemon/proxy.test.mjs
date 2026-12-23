@@ -1,6 +1,7 @@
 // A client behind the owner's proxy (NODE_USE_ENV_PROXY=1 and HTTPS_PROXY), one that signs for every site with its own
 // certificate (NODE_EXTRA_CA_CERTS): each process the client starts reaches the world as the command does. A stand-in
 // proxy that answers for the world itself; no world, and no name looked up.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
