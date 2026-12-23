@@ -32,8 +32,10 @@ export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
 /** Labels that say an issue is not to be started now, whoever asks. */
 export const HELD = /^(?:status:(?:blocked|parked|in-progress|duplicate)|agent:claimed|needs:.+|type:(?:tranche|epic)|wontfix|invalid|duplicate)$/;
 /** A comment that takes an issue, by its first line. */
-export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b|working on (?:this|it)\b)/i;
+export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b(?! up\b)|working on (?:this|it)\b)/i;
 export const CLAIM_DAYS = 7;
+/** A claimant's own line that gives the work up, by its first words. Anything less plain leaves the claim standing. */
+export const GAVE_UP = /^\W*(?:unclaim(?:ed|ing)?\b|i(?: have|'ve| am|'m)? ?(?:stopped|stopping|giving (?:this|it) up|no longer (?:working on|on|taking) (?:this|it))\b|no longer working on (?:this|it)\b|(?:this|it) is free again\b)/i;
 export const KNOWN_MOST = 120;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
@@ -153,8 +155,12 @@ async function takenOf(get, it, now) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
     if (e.event !== 'commented') continue;
     const who = Number.isInteger(e.user?.id) ? e.user.id : Number.isInteger(e.actor?.id) ? e.actor.id : null;
-    const at = Date.parse(e.created_at), claim = CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]);
+    // A quoted line is someone else's words: neither a claim nor its end.
+    const first = String(e.body ?? '').slice(0, 200).split('\n')[0], own = !/^\s*>/.test(first);
+    const at = Date.parse(e.created_at), claim = own && CLAIM.test(first);
     if (!Number.isFinite(at)) continue;
+    // The claimant's own plain line that they stopped ends their claim; a claim nobody is named for cannot be ended so.
+    if (own && who !== null && claims.has(who) && GAVE_UP.test(first)) { claims.delete(who); continue; }
     if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at });
     else if (who !== null && claims.has(who)) claims.get(who).last = at;
   }

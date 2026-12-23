@@ -314,6 +314,27 @@ test('a claim is live for a week after its claimant\'s last word on the issue, a
   } finally { await hub2.close(); }
 });
 
+test('a claimant\'s own plain line that they stopped ends the claim; anything less plain leaves it; a quoted claim is none', async () => {
+  const said = (body, day, id) => ({ event: 'commented', body, created_at: `2026-12-${day}T10:00:00Z`, ...(id ? { user: { id } } : {}) });
+  const hub2 = await fakeGitHub({ issues: [6, 7, 8, 9, 10].map((number) => ({ repo: WORLD, number, title: `Issue ${number}`, labels: ['help wanted'] })),
+    timelines: {
+      [`${WORLD}#6`]: [said('Claimed: mine', '19', 5), said('I have stopped: someone else can take it.', '21', 5)], // given up
+      [`${WORLD}#7`]: [said('Claimed: mine', '19', 5), said('I have stopped, it seems to me', '21', 6), said('No longer working on this', '21')], // not the claimant's line
+      [`${WORLD}#8`]: [said('Claimed: mine', '19', 5), said('The test stopped failing; still on it.', '21', 5)], // not plain: stays claimed
+      [`${WORLD}#9`]: [said('> Claimed: mine\nwas that a claim?', '21', 6), said('I would like to take this up with the maintainers first', '21', 7)],
+      [`${WORLD}#10`]: [said('Claimed: mine', '19', 5), said('I am no longer working on this.', '20', 5), said('Claiming this again', '21', 5)],
+    } });
+  try {
+    const a = await developCommand(['work'], { home, env: { SOULS_GITHUB_API: hub2.url }, now: NOW });
+    const by = (n) => a.work.find((w) => w.number === n);
+    assert.equal(by(6).free, true, 'the claimant said they stopped');
+    assert.equal(by(7).free, false, 'another\'s line, or one nobody is named for, ends no claim');
+    assert.deepEqual([by(8).free, by(8).lastWord], [false, '2026-12-21'], 'unsure: it stays claimed');
+    assert.equal(by(9).free, true, 'a quoted claim and "take this up with" are no claims');
+    assert.deepEqual([by(10).free, by(10).claimed], [false, '2026-12-21'], 'claimed again after giving up');
+  } finally { await hub2.close(); }
+});
+
 test('an issue is not called free when its record was not read to the end', async () => {
   const comments = (n) => Array.from({ length: n }, () => ({ event: 'commented', body: 'a thought', created_at: '2026-12-01T10:00:00Z' }));
   const long = await fakeGitHub({ issues: [{ repo: WORLD, number: 1, title: 'A long thread', labels: ['help wanted'] }, { repo: WORLD, number: 2, title: 'A shorter one', labels: ['help wanted'] }, { repo: WORLD, number: 3, title: 'Long, claimed early', labels: ['help wanted'] }],

@@ -16,7 +16,7 @@ A claim is one public comment, so it needs your owner's publishing yes to its ex
    can go straight to a pull request. Anything larger waits for a maintainer's answer on the issue: they may
    know it is in hand, or not wanted. An issue nobody marked for contributors (`develop work`) always waits.
 5. **A claim lapses.** With no word from you on the issue for a week it is free again, and `develop work` shows
-   it so. If your owner stops sooner, one line on the issue says so: a public comment like any other, posted
+   it so. If your owner stops sooner, one line on the issue says so, beginning "I have stopped", which frees it at once: a public comment like any other, posted
    on their yes to its words.
 
 Nothing is assigned to you by claiming. A maintainer's answer is information for your owner, who decides whether
