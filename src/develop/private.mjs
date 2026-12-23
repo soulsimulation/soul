@@ -166,6 +166,14 @@ export function lineFindings(raw, { secrets = [], names = [], cases = [], strict
 }
 
 /**
+ * The head of a commit's entry in `git log`, which `develop guide submit` asks for: `commit <hash>`, then a line git
+ * writes next. The hash is git's name for what is about to be public, not a key (soulsimulation/soulsimulation#8664).
+ * Only that hash on only that line is let through, never a value this home keeps, and the rest of the line is read.
+ */
+const COMMIT = /^commit ([0-9a-f]{40})(?= \(|$)/, AFTER_COMMIT = /^(?:Merge: [0-9a-f]{7,40} |Author: )/;
+const withoutCommit = (line, next, secrets) => line.replace(COMMIT, (all, hash) => (AFTER_COMMIT.test(next ?? '') && !secrets.some((s) => typeof s === 'string' && s && (hash.includes(s) || s.includes(hash))) ? 'commit' : all));
+
+/**
  * The findings of one text, every line read whole: `{line, what}`, never the value found. In a text that holds a
  * diff, a finding also says `in` what kind of line it is (an added, removed or context line, or a header): that
  * changes how it is described, never whether the line is read. A removed line leaves this computer too.
@@ -178,7 +186,7 @@ export function findingsOf(text, { cases = [], ...rule } = {}) {
     const sign = diff ? raw[0] : null, hunk = sign === '+' || sign === '-';
     const where = !diff ? null : /^(?:\+\+\+ |--- |diff --git |index |@@ )/.test(raw) || !(hunk || sign === ' ') ? 'a header or other line' : sign === '+' ? 'an added line' : sign === '-' ? 'a removed line' : 'a context line';
     // The sign of a diff's line is not part of its words (`-name` is `name` removed).
-    for (const what of lineFindings(hunk ? ` ${raw.slice(1)}` : raw, rule)) found.push({ line: k + 1, what, ...(where ? { in: where } : {}) });
+    for (const what of lineFindings(hunk ? ` ${raw.slice(1)}` : withoutCommit(raw, lines[k + 1], rule.secrets ?? []), rule)) found.push({ line: k + 1, what, ...(where ? { in: where } : {}) });
   });
   const stripped = diff ? lines.map((l) => (/^[+-](?![+-]{2} )/.test(l) ? l.slice(1) : l)).join('\n') : text;
   for (const f of ownerRuns(stripped, cases)) found.push(f);
