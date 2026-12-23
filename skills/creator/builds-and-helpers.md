@@ -5,8 +5,8 @@ When: builds in steps, helpers, held edits, owner's messages, prayers.
   edit carries its name and step. One at a time. `build step <step>`: the next; `build show [<name>]`: each step done,
   open or waiting, edits sent and refused; `build done [<name>]` closes it.
 - Without a session: `<edit verb> ... --build <name> --step <name>`. `undo --build <name>` undoes the whole build, step
-  by step, while its steps are your newest edits; `build rewind <build> --to <step> [--dry]` undoes its edits after
-  that step, newest first (`--dry`: list).
+  by step, while its steps are your newest edits, the page's counted (a newer one is named, `on_top`); `build rewind
+  <build> --to <step> [--dry]` undoes its edits after that step, newest first (`--dry`: list).
 - `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]`: a claim, and a helper seat in your
   home named `--creator c_<id>`: edits inside only until it lapses (120 min); guards mistakes only.
 - How parts rest: a part that stands only seated or held (a rack frame), placed loose, lies flat, front up, its top

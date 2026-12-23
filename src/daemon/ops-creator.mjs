@@ -210,11 +210,16 @@ const KEPT_WITHIN = 3_000, KEPT_PAGES = 16;
  *  the newest is asked as `{8: []}`, those before an edit as `{8: [first]}`); null when nobody can say: a Soul's home, a
  *  kit or a world that cannot ask or answer it, or no connection now. A question: nothing is written, and no edit is
  *  counted. A library built before #8936 (its `before` a plain integer, no kit shipped one) cannot ask it this way. */
-async function keptPage(before) {
-  if (seat?.grant?.actor !== 'creator' || typeof wire?.wireEditsKept !== 'function' || !daemon.copyVersion || !daemon.signedIn) return null;
+const keptPage = async (before) => (await askKept(before)).kept ?? null;
+/** The same as `{ kept }`; `{ never: true }` when this kit or this world has no such question, `{ why }` when it was
+ *  refused, `{}` when nobody answered it now. */
+async function askKept(before) {
+  if (seat?.grant?.actor !== 'creator') return {};
+  if (typeof wire?.wireEditsKept !== 'function') return { never: true };
+  if (!daemon.copyVersion || !daemon.signedIn) return {};
   const sequence = Math.max(state.sequence + 1, Date.now() * 1000);
   let bytes;
-  try { bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), before === undefined ? undefined : BigInt(before)); } catch { return null; }
+  try { bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), before === undefined ? undefined : BigInt(before)); } catch { return {}; }
   state.sequence = sequence;
   save();
   const got = new Promise((ok) => {
@@ -223,7 +228,22 @@ async function keptPage(before) {
     editsWaiting.set(sequence, Object.assign(end, { kept: true })); // a world before the question refuses it unread
   });
   send(bytes, sequence, 1);
-  return (await got)?.kept ?? null;
+  const a = await got;
+  return a?.kept ? { kept: a.kept } : a?.kept === null ? { never: true } : a?.reason ? { why: a.reason } : {}; // null: refused unread by a world before the question
+}
+/** The edits that stand, newest first, read until `enough` of them says so: `{ edits }`, else as `askKept` when it has
+ *  none. The world tells the undone ones first. */
+async function standing(enough) {
+  const edits = [];
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
+    const a = await askKept(before);
+    if (!a.kept) return a;
+    edits.push(...a.kept.edits.filter((e) => e.state !== 'undone'));
+    const last = a.kept.edits.at(-1);
+    if (enough(edits) || !a.kept.older || !last) return { edits };
+    before = last.first;
+  }
+  return edits.length ? { edits } : {};
 }
 /** This creator's edits the world keeps for undo, newest first, back to world time `from` (µs), or null (`keptPage`). */
 export async function keptEdits(from = 0) {
@@ -242,11 +262,12 @@ export async function keptEdits(from = 0) {
 /** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
  *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
  *  ended since). */
+const TURNED = Symbol('the edit an undo or a redo turned'); // null when not known; for this file, no part of the answer
 async function turnedWhat(op, frame) {
   const left = frame?.get(2)?.get(8), note = left instanceof Uint8Array ? { note: new TextDecoder().decode(left) } : {};
   const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
-  return { ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...note };
+  return { [TURNED]: e, ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...note };
 }
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
@@ -317,7 +338,8 @@ async function editOnce(req) {
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
-    // This daemon's edits, newest last, for undoing a whole build (G4's history is the world's; this is a mirror).
+    // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
+    // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
     const e = (state.edits ??= { done: [], undone: [] });
     if (req.op === 'edit') { e.done.push(step ? { build: step.build, step: step.step } : {}); e.undone = []; }
     else if (req.op === 'undo') { const x = e.done.pop(); if (x) e.undone.push(x); }
@@ -334,6 +356,81 @@ async function editOnce(req) {
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
   return closing(undo ? out : withChoices(out, w.ops));
+}
+
+/** A whole build undone, step by step (#3694); with `to`, a rewind (#3727): only its edits after the last of that step.
+ *  soulsimulation/soulsimulation#9881: the world has one list of a creator's edits, the page's among them, and an undo
+ *  takes the newest that stands. So the world is asked before each step, and the next is sent only while that is the
+ *  build's. An undo cannot name the edit it means: what went is looked at after each. */
+async function undoBuild(build, to, dry) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  const its = (e) => e.build === build && !(to !== null && e.step === to), isTo = (e) => e.build === build && e.step === to;
+  const what = [];
+  let steps = 0, last = null, meant = null;
+  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}) });
+  const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
+  const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
+  const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
+  const onTop = (e) => stop('undo.not-the-build', `newer than what is left of build ${build} is another edit: ${words(e)}; ${sofar()}`, { on_top: words(e) });
+  const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`);
+  const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not a step of build ${build}`, e ? { took: words(e) } : {});
+  if (to !== null) {
+    const a = await standing((edits) => edits.some(isTo));
+    if (a.never) return undoBuildOwn(build, to, dry);
+    if (!a.edits) return unread(a);
+    const at = a.edits.findIndex(isTo), after = a.edits.slice(0, Math.max(at, 0)), other = after.find((e) => !its(e));
+    if (at < 0) return stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand`);
+    if (other) return onTop(other);
+    if (dry) return closing({ ok: true, dry: true, build, to, steps: after.length, would: after.map((e) => e.step).reverse() }, null, { now: true });
+  }
+  for (;;) {
+    const a = await standing((edits) => edits.length > 0), top = a.edits?.[0];
+    if (a.never && !last) return undoBuildOwn(build, to, dry);
+    if (!a.edits) return unread(a);
+    // the last undo did not say what it took, and the edit it meant still stands
+    if (meant !== null && top?.first === meant) { steps--; return another(null); }
+    if (!top || !its(top)) {
+      if (to !== null ? top && isTo(top) : steps && !top) break;
+      const left = await standing((edits) => edits.some(its));
+      if (left.edits?.some(its)) return onTop(top);
+      if (steps) break;
+      return stop('undo.not-the-build', `no step of build ${build} is among the edits that stand`);
+    }
+    last = await editOnce({ op: 'undo' });
+    if (!last.ok) return { ...last, ...sum() };
+    const went = last[TURNED];
+    if (went && !its(went)) return another(went);
+    meant = went ? null : top.first;
+    if (last.what) what.push(last.what);
+    steps++;
+  }
+  return last ? { ...last, ...sum() } : closing({ ok: true, ...sum() }, null, { now: true });
+}
+/** `undoBuild` in a world that cannot say which edits stand: by the edits this daemon sent. The answer says so. */
+async function undoBuildOwn(build, to, dry) {
+  const own = (a) => ({ ...a, note: [a.note, 'this world does not say which edits stand, so only those sent from here were counted: one made on the page may have gone instead'].filter(Boolean).join('; ') });
+  const newest = () => (state.edits ??= { done: [], undone: [] }).done.at(-1);
+  const done = state.edits?.done ?? [];
+  if (to !== null) {
+    const at = done.findLastIndex((e) => e.build === build && e.step === to);
+    if (at < 0) return closing(own({ ok: false, code: 'rewind.no-step', sent: false, detail: `build ${build} has no step ${to} among this daemon's edits` }), null, { now: true });
+    const after = done.slice(at + 1);
+    if (after.some((e) => e.build !== build)) return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `an edit that is not build ${build}'s came after step ${to}: undo it first` }), null, { now: true });
+    if (dry) return closing(own({ ok: true, dry: true, build, to, steps: after.length, would: after.map((e) => e.step) }), null, { now: true });
+  }
+  if (newest()?.build !== build) {
+    return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
+  }
+  let steps = 0, last = null;
+  const what = [];
+  while (newest()?.build === build && !(to !== null && newest().step === to)) {
+    last = await editOnce({ op: 'undo' });
+    if (!last.ok) break;
+    if (last.what) what.push(last.what);
+    steps++;
+  }
+  if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
+  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...(to !== null ? { to } : {}) });
 }
 
 function batchOf(ops, claim, meant) {
@@ -698,32 +795,7 @@ export async function creatorOp(req) {
     case 'redo': return editOnce(req);
     case 'undo': {
       if (req.build === undefined) return editOnce(req);
-      // A whole build, undone step by step (#3694): while the newest of this daemon's edits is that build's. With
-      // `to`, a rewind (#3727, today's build rewind): only its edits after the last of that step.
-      const newest = () => (state.edits ??= { done: [], undone: [] }).done.at(-1);
-      const build = String(req.build), to = req.to === undefined ? null : String(req.to);
-      const done = state.edits?.done ?? [];
-      if (to !== null) {
-        const last = done.findLastIndex((e) => e.build === build && e.step === to);
-        if (last < 0) return closing({ ok: false, code: 'rewind.no-step', sent: false, detail: `build ${build} has no step ${to} among this daemon's edits` }, null, { now: true });
-        const after = done.slice(last + 1);
-        const foreign = after.findIndex((e) => e.build !== build);
-        if (foreign >= 0) return closing({ ok: false, code: 'undo.not-the-build', sent: false, detail: `an edit that is not build ${build}'s came after step ${to}: undo it first` }, null, { now: true });
-        if (req.dry) return closing({ ok: true, dry: true, build, to, steps: after.length, would: after.map((e) => e.step) }, null, { now: true });
-      }
-      if (newest()?.build !== build) {
-        return closing({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }, null, { now: true });
-      }
-      let steps = 0, last = null;
-      const what = [];
-      while (newest()?.build === build && !(to !== null && newest().step === to)) {
-        last = await editOnce({ op: 'undo' });
-        if (!last.ok) break;
-        if (last.what) what.push(last.what);
-        steps++;
-      }
-      if (!last) return closing({ ok: true, build, to, steps: 0 }, null, { now: true });
-      return { ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...(to !== null ? { to } : {}) };
+      return undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);
     }
   }
 }

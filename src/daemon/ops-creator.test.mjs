@@ -108,6 +108,137 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
   assert.deepEqual([(await creatorOp({ op: 'undo' })).undone, asked.length], [true, n]);
 });
 
+/** A world with one list of its creator's edits, as the engine keeps it: an undo takes the newest that stands, whoever
+ *  made it, and the question tells the undone ones first. `page()` edits it as the creator's page does. */
+function oneList(t, { tells = true } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'souls-one-list-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const w = { done: [], undone: [], n: 0, undos: 0, answers: true, mute: false, beforeUndo: null };
+  const make = (thing, build, step) => { w.undone = []; w.done.push({ first: ++w.n, at: w.n, state: 'made', ...(build ? { build, step } : {}), things: [{ did: 'placed', id: `${'1a'.repeat(16)}-${w.n}`, kind: `eden:${thing}` }] }); };
+  const undo = () => { const e = w.done.pop(); if (e) w.undone.push({ ...e, first: ++w.n, state: 'undone', turned: w.n }); return e ? [w.n] : null; };
+  const state = { sequence: 0 }, editsWaiting = new Map();
+  let next = null;
+  bind({
+    ageAfter: async () => 0, closing: (x) => x, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => {
+      const said = next();
+      queueMicrotask(() => { if (said) editsWaiting.get(sequence)?.(...said); });
+    },
+    wire: {
+      editCheck: () => '{"ok":true}',
+      wireEditAsked: (...x) => {
+        const [op, , build, step] = x.slice(4);
+        next = () => {
+          if (op === 'step') { make(w.thing, build, step); return [{ kind: 'answer', answer: 1 }, null]; }
+          w.beforeUndo?.();
+          w.undos++;
+          const entries = undo();
+          return entries ? [{ kind: 'answer', answer: 1 }, new Map([[2, new Map([[5, w.mute ? [] : entries]])]])] : [{ kind: 'answer', answer: 2, reason: 'undo.nothing' }];
+        };
+        return new Uint8Array(8);
+      },
+      wireEditsKept: (...x) => {
+        next = () => {
+          if (!tells) return [{ kept: null }];
+          if (!w.answers) return [{ kind: 'answer', answer: 2, reason: 'agent.replaced' }];
+          const all = [...w.undone].reverse().concat([...w.done].reverse()), rest = x.at(-1) === undefined ? all : all.slice(all.findIndex((e) => e.first === Number(x.at(-1))) + 1);
+          return [{ kept: { edits: rest.slice(0, 64), older: Math.max(0, rest.length - 64) } }];
+        };
+        return new Uint8Array(9);
+      },
+    },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  return Object.assign(w, {
+    page: { place: (thing) => make(thing), undo },
+    late: (thing, build, step) => make(thing, build, step), // the world has it, its answer never came here
+    step: async (thing, build, step) => { w.thing = thing; assert.equal((await creatorOp({ op: 'edit', ops: [{ op: 'set', node: 'a-1', field: 4, value: 1 }], build, step })).ok, true); },
+    stands: () => w.done.map((e) => e.things[0].kind.slice(5)),
+  });
+}
+
+test('soulsimulation/soulsimulation#9881: undoing a build takes nothing but its own steps back, whatever the creator did on the page', async (t) => {
+  const undo = (more) => creatorOp({ op: 'undo', build: 'hut', ...more });
+  // a thing placed on the page after the build: it lies on top, and nothing goes
+  let w = oneList(t);
+  await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof'); w.page.place('bench');
+  let a = await undo();
+  assert.deepEqual([a.ok, a.code, a.steps, a.sent, a.on_top, w.undos], [false, 'undo.not-the-build', 0, false, 'placed bench', 0], JSON.stringify(a));
+  assert.match(a.detail, /another edit: placed bench; nothing was undone/);
+  assert.deepEqual(w.stands(), ['wall', 'roof', 'bench']);
+  w.page.undo();
+  a = await undo();
+  assert.deepEqual([a.ok, a.steps, a.what, w.stands()], [true, 2, 'placed roof; placed wall', []], 'and with the bench gone, the whole build');
+  // Undo pressed once on the page: the step it took is not counted again on an edit from before the build
+  w = oneList(t);
+  w.page.place('well'); await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof'); w.page.undo();
+  a = await undo();
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 1, ['well']], JSON.stringify(a));
+  a = await undo();
+  assert.deepEqual([a.ok, a.code, a.steps, w.undos, w.stands()], [false, 'undo.not-the-build', 0, 1, ['well']], 'none of it is left');
+  // a step whose answer never came here is the build's all the same
+  w = oneList(t);
+  w.page.place('well'); await w.step('wall', 'hut', 'walls'); w.late('roof', 'hut', 'roof');
+  a = await undo();
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 2, ['well']], JSON.stringify(a));
+  // a thing placed on the page between two steps: the newer step goes, and the answer says what is in the way
+  w = oneList(t);
+  await w.step('wall', 'hut', 'walls'); w.page.place('bench'); await w.step('roof', 'hut', 'roof');
+  a = await undo();
+  assert.deepEqual([a.ok, a.code, a.steps, a.on_top, w.stands()], [false, 'undo.not-the-build', 1, 'placed bench', ['wall', 'bench']]);
+  // more undone edits than one page of the world's answer holds
+  w = oneList(t);
+  await w.step('wall', 'hut', 'walls');
+  for (let k = 0; k < 70; k++) await w.step(`lamp${k}`, 'hut', 'lamps');
+  a = await undo();
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 71, []]);
+});
+
+test('soulsimulation/soulsimulation#9881: a rewind counts on what the world says stands', async (t) => {
+  const rewind = (more) => creatorOp({ op: 'undo', build: 'hut', to: 'walls', ...more });
+  const w = oneList(t);
+  await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof'); await w.step('door', 'hut', 'door'); w.page.place('bench');
+  let a = await rewind({ dry: true });
+  assert.deepEqual([a.ok, a.code, a.on_top], [false, 'undo.not-the-build', 'placed bench']);
+  a = await rewind();
+  assert.deepEqual([a.ok, a.code, w.undos], [false, 'undo.not-the-build', 0]);
+  w.page.undo(); w.page.undo(); // the bench, and the door
+  assert.deepEqual((await rewind({ dry: true })).would, ['roof']);
+  a = await rewind();
+  assert.deepEqual([a.ok, a.steps, a.to, w.stands()], [true, 1, 'walls', ['wall']], JSON.stringify(a));
+  a = await rewind();
+  assert.deepEqual([a.ok, a.steps], [true, 0], 'it is there already');
+  assert.equal((await rewind({ to: 'porch' })).code, 'rewind.no-step');
+});
+
+test('soulsimulation/soulsimulation#9881: an edit made on the page between the question and the undo is noticed, and an unanswered question sends nothing', async (t) => {
+  for (const mute of [false, true]) {
+    const w = oneList(t);
+    await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof');
+    w.mute = mute; // an undo that names no entry says nothing of what it took
+    w.beforeUndo = () => { w.beforeUndo = null; w.page.place('bench'); };
+    const a = await creatorOp({ op: 'undo', build: 'hut' });
+    assert.deepEqual([a.ok, a.code, a.steps, a.took, w.undos, w.stands()], [false, 'undo.took-another', 0, mute ? undefined : 'placed bench', 1, ['wall', 'roof']], JSON.stringify(a));
+  }
+  const w = oneList(t);
+  await w.step('wall', 'hut', 'walls');
+  w.answers = false;
+  const a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.code, a.sent, w.undos, w.stands()], [false, 'undo.unread', false, 0, ['wall']], JSON.stringify(a));
+  assert.match(a.detail, /\(agent\.replaced\)/, 'and says why, when the world does');
+});
+
+test('soulsimulation/soulsimulation#9881: a world that cannot say which edits stand keeps the way from before, and the answer says so', async (t) => {
+  const w = oneList(t, { tells: false });
+  await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof');
+  const a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 2, []]);
+  assert.match(a.note, /only those sent from here were counted/);
+  const none = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([none.ok, none.code, /only those sent from here/.test(none.note)], [false, 'undo.not-the-build', true]);
+});
+
 test('soulsimulation/soulsimulation#8881: with more edits left undone than one page holds, those redone since are read too', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-kept-pages-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
