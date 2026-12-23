@@ -1,6 +1,6 @@
 // R15b (#3517): resolve a client's occurrence from the calendar published on its copy's root (E6/E7), then invert
 // E7b's clock mapping for one real deadline. This reads no clock and keeps no world clock of its own.
-import { allFields, childrenOf, decode, publicWordsOf } from '../brief/copy.mjs';
+import { allFields, byRoots, decode, publicWordsOf, recordsOf } from '../brief/copy.mjs';
 import { worldNow } from '../clock/clock.mjs';
 import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
@@ -12,7 +12,7 @@ const ceil = (p, q) => -floor(-p, q);
 const integer = (n) => typeof n === 'bigint' || Number.isSafeInteger(n);
 
 /** E6's calendar settings (fields 60–62), from the same root records as E7b's mapping. Missing settings stay inert. */
-export function calendarOf(copy) {
+export const calendarOf = byRoots((copy) => {
   for (const hash of Object.values(JSON.parse(copy.roots()))) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
@@ -27,7 +27,7 @@ export function calendarOf(copy) {
     return { day: BigInt(day), origin: BigInt(origin), offsets: offsets.map((p) => p.map(BigInt)) };
   }
   return null;
-}
+});
 
 const localAt = (cal, world) => {
   let offset = cal.offsets[0][1];
@@ -164,12 +164,8 @@ function wordsOf(v, words) {
  */
 export function calendarItems(copy, kinds) {
   const out = [], words = publicWordsOf(copy);
-  const todo = Object.values(JSON.parse(copy.roots()));
-  while (todo.length) {
-    const bytes = copy.record(todo.pop());
-    if (!bytes) continue;
-    const m = decode(bytes), id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
-    todo.push(...childrenOf(copy, m));
+  for (const m of recordsOf(copy)) {
+    const id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
     if (!id || !isCalendarEntry(entry)) continue;
     const fields = allFields(copy, m);
     const field = (name) => fields.get(entry.state[name].n) ?? fields.get(BigInt(entry.state[name].n));

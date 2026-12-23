@@ -92,6 +92,21 @@ export function decodeKeys(bytes, keys) {
 }
 
 const hex = (b) => Buffer.from(b).toString('hex');
+
+/** What `read` makes of a copy, made again only when the copy's roots changed (equal roots are an equal copy) and shared:
+ *  a caller never changes it. For what is read of the records alone, not of names or words told beside them. An idle
+ *  Soul on Eden read each thing's place and the world's clock from the records again at every beat and compare, 200 MB
+ *  of garbage a minute (soulsimulation/soulsimulation#8107). */
+export function byRoots(read) {
+  const kept = new WeakMap();
+  return (copy) => {
+    const roots = copy.roots(), was = kept.get(copy);
+    if (was?.roots === roots) return was.value;
+    const value = read(copy);
+    if (value != null) kept.set(copy, { roots, value }); // nothing found: a record may still come
+    return value;
+  };
+}
 const NAMES = new WeakMap();
 const namesOf = (copy) => { if (!NAMES.has(copy)) NAMES.set(copy, new Map()); return NAMES.get(copy); };
 /** The public names the copy was told, `sha256 hex` -> words (#3728: a world's export carries them). */
@@ -229,6 +244,12 @@ function wordsAt(copy, fields, n) {
   const v = fields.get(n) ?? fields.get(BigInt(n));
   const ref = wordsRef(v);
   return (ref && publicWordsOf(copy).get(ref)?.trim()) || null;
+}
+
+/** The copy's nodes' records decoded, as its rows were read from them (`rowsOf`), in the walk's order; never changed. */
+export function* recordsOf(copy) {
+  rowsOf(copy);
+  for (const { d } of ROWS.get(copy).nodes.values()) yield d.m;
 }
 
 /** Current reachable public records, never a dictionary or records retained outside the Copy's roots: the nodes the
@@ -682,7 +703,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
  * by id, from each record's pose (field 7, its position in µm) and slot (field 4). Rows never carry this; only the
  * creator's describe does.
  */
-export function posesOf(copy) {
+export const posesOf = byRoots((copy) => {
   const out = new Map();
   const walk = walkOf(copy);
   const todo = Object.values(JSON.parse(copy.roots()));
@@ -698,7 +719,7 @@ export function posesOf(copy) {
   }
   walk.done();
   return out;
-}
+});
 
 /**
  * The shape facts a creator's `where`, `clear`, `free` and words-`look` read (#5006 finding 5; the fields replica

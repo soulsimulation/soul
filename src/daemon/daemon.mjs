@@ -2171,7 +2171,7 @@ function holdingOf(rows, quote = () => true) {
 /** #8452: the copy's calendar items, read once per copy version (a brief, the coming wakes and item entries share it). */
 let calendarRead = { version: null, items: null };
 function calendarNow() {
-  if (calendarRead.version !== copyAt() || !calendarRead.items) calendarRead = { version: copyAt(), items: calendarItems(copy, kindsHeld(join(home, 'kinds'), copy)) };
+  if (calendarRead.version !== copyAt() || !calendarRead.items) calendarRead = { version: copyAt(), items: calendarItems(copy, { ...definedIn(copy), ...folderKinds(join(home, 'kinds')) }) };
   return calendarRead.items;
 }
 

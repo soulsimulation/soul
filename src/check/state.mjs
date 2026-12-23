@@ -29,9 +29,12 @@ export function kindsIn(dir, body) {
       if (e?.format === 'souls-entry/1' && typeof e.kind === 'string') kinds[e.kind] = e;
     } catch { /* not an entry */ }
   }
-  const families = Object.values(kinds).filter((e) => e.owner === 'family');
-  if (body && !kinds[body] && families.length === 1) kinds[body] = { ...families[0], kind: body };
-  return kinds;
+  return withBody(kinds, body);
+}
+/** `kinds` with the family entry for `body` where it has none of its own (`kindsIn`); `kinds` itself is not changed. */
+export function withBody(kinds, body) {
+  const families = body && !kinds[body] ? Object.values(kinds).filter((e) => e.owner === 'family') : [];
+  return families.length === 1 ? { ...kinds, [body]: { ...families[0], kind: body } } : kinds;
 }
 
 /**
