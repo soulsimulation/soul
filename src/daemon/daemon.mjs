@@ -2042,11 +2042,13 @@ function turnsSeen() {
     const due = floorsHeld.get(id) ?? Date.now() + FLOOR_HELD_MS;
     if (Date.now() >= due) return false;
     held.set(id, was); until.set(id, due);
+    if (!floorsHeld.has(id)) log(`TT held at ${sequenceOf(copyVersion)}: ends ${actsTold.ends.map((x) => `${x.act}@${x.seq}`).join(',')}`);
     return true;
   };
   for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)), (id) => actsTold.at(id, Infinity), hold)) {
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
+    if (floorsHeld.has(n.thing)) log(`TT told at ${sequenceOf(copyVersion)}, ${FLOOR_HELD_MS - (floorsHeld.get(n.thing) - Date.now())} ms held: ${n.note}`);
     note(n);
   }
   myFloors = new Map([...floors, ...held]);
