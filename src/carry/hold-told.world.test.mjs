@@ -57,21 +57,16 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
-/** The test world with a rack bay at (34, -14) m on its open ground, the yard's first two frames standing in it, braced
- *  by its first two beams at the low level: each frame stands by itself, so a crew may hold one. */
+/** The test world with an empty rack bay at (34, -20) m on its open ground, and the yard's first frame standing loose at
+ *  (34, -14) m, as crew-far.world.test.mjs stands it. */
 function seated(facts) {
-  const bay = 'testworld-rack-bay@1', yard = (kind) => facts.things.filter((t) => new RegExp(`^yard-${kind}-\\d+$`).test(t.id));
+  const frame = facts.things.find((t) => t.id === 'yard-frame-1'), bay = 'testworld-rack-bay@1';
   const slots = Object.entries(JSON.parse(entryText('construction/rack_bay.json')).slots)
     .map(([id, s], k) => ({ n: k + 1, id, kind: 'bay', at: s.at_mm ?? [0, 0, 0], yaw: 0, capacity: 1 }));
-  const [frames, beams] = [yard('frame'), yard('beam')], parts = [[frames[0], 'upright_a'], [frames[1], 'upright_b'], [beams[0], 'beam_low_l'], [beams[1], 'beam_low_r']];
   facts.kinds.push({ ref: bay, hash: createHash('sha256').update(`souls/testworld/${bay}`).digest('hex'), name: 'mars:rack_bay', form: 'point' });
-  facts.things.push({ id: 'site-bay', def: bay, ref: bay, parent: null, pose: [34_000, 0, -14_000, 0], scale_ppm: 1_000_000, name: 'site-bay', slots });
-  for (const [part, id] of parts) {
-    const slot = slots.find((s) => s.id === id);
-    Object.assign(part, { parent: 'site-bay', slot: { n: slot.n, id }, pose: [...slot.at, 0] });
-  }
-  const seatedNow = new Set(parts.map(([part]) => part));
-  facts.things = [...facts.things.filter((t) => !seatedNow.has(t)), ...seatedNow];
+  facts.things.push({ id: 'site-bay', def: bay, ref: bay, parent: null, pose: [34_000, 0, -20_000, 0], scale_ppm: 1_000_000, name: 'site-bay', slots });
+  delete frame.slot;
+  Object.assign(frame, { parent: null, pose: [34_000, 0, -14_000, 0] });
   return facts;
 }
 
@@ -112,14 +107,31 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
   for (const s of [ada, bo]) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
   ada('act', 'life:join'); bo('act', 'life:join');
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
-  const found = ada('find', 'rack upright').found.filter((f) => f.kind === 'mars:rack_upright');
-  console.log(JSON.stringify(found));
-  const frame = found.find((f) => f.name === 'rack frame 1' && /bay/.test(f.in))?.id;
-  assert.ok(frame, 'the frame in the bay');
-  assert.equal(ada('act', 'walk:35.06,-15.448', '--wait').phase, 'done');
-  const crew = ada('carry', 'offer', bodies[1], '--on', frame);
-  assert.equal(crew.ok, true, JSON.stringify(crew));
+  const frame = ada('find', 'rack upright').found.find((f) => f.name === 'rack frame 1')?.id;
+  const bay = ada('find', 'site-bay').found.find((f) => f.kind === 'mars:rack_bay')?.id;
+  assert.ok(frame && bay, 'the frame and the bay');
+  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) assert.equal(soul('carry', 'grip', frame, end).ok, true);
+  const crew = /carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bodies[1]).next)?.[1];
   assert.equal(bo('carry', 'accept').ok, true);
+  await sleep(1000);
+  // each step of the crew, a refusal's own next step followed as in crew-far.world.test.mjs
+  const step = (...args) => {
+    let got = ada(...args);
+    for (let k = 0; !got.ok && k < 4; k++) {
+      const mine = got.try?.act, other = /"Please (walk) ([-\d.,]+):/.exec(got.try?.command ?? '');
+      assert.ok(mine || other, `a refused step gives its next: ${JSON.stringify(got)}`);
+      assert.equal((mine ? ada('act', mine, '--wait') : bo('act', `${other[1]}:${other[2]}`, '--wait')).phase, 'done');
+      got = ada(...args);
+    }
+    assert.equal(got.ok, true, JSON.stringify(got));
+  };
+  step('carry', 'lift', crew, frame);
+  await sleep(1500);
+  step('carry', 'to', crew, bay, 'upright_b');
+  step('part', 'put', crew, bay, 'upright_b');
+  await sleep(1000);
+  // both hold it in its bay: one walks far off, then its client goes
+  bo('act', 'walk:34,-8', '--wait');
   const told = (s, what, ms) => waitFor(async () => (await s.lines()).find((l) => l.what === what), ms).catch(() => null);
   const knows = readFileSync(join(PKG, 'replica_bg.wasm')).includes('souls:hold-out-of-reach');
   const apart = await told(bo, 'hold-out-of-reach', knows ? 20_000 : 5_000);
