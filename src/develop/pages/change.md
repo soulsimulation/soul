@@ -6,7 +6,7 @@ When: you have seen the fault fail once more. No claim yet: `develop guide claim
    to publish (GitHub gives every account a no-reply address). They have not said: ask, and invent
    nothing. Till then: `nobody` and `nobody@example.invalid`. Then set it and run
    `git rebase origin/main --exec "git commit --amend --no-edit --reset-author"`.
-2. **The smallest change that mends it,** for every case of its kind, not only the one you met. No new
+2. **The smallest change that mends it,** for every case of its kind. No new
    dependency, no changed workflow, no reformatting. Never make a check pass by weakening it: a changed
    expectation, a raised timeout or a skipped test is the maintainers' decision.
 3. **Test it.** One test that fails without the change and passes with it; say both in the pull request.
