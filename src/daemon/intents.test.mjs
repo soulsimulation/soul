@@ -44,26 +44,33 @@ test('soulsimulation#8277: a bare word several things offer stays in a list besi
   assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });
 
-// soulsimulation/soulsimulation#9748: `look` names Souls up to 25 m away, and `say --to` then turned to each; a turn reaches
-// 20 m, and beyond that only what is in sight, so its Soul was told `out-of-reach` for a turn it had not asked for.
-test('soulsimulation#9748: say --to makes no turn past its reach unless both are in the open; a gesture asked for is made', () => {
+// soulsimulation/soulsimulation#9748: `look` names Souls up to 25 m away, and `say --to` then turned to each. A turn reaches
+// 20 m; beyond that the world makes it on the same floor, at most 60 m away, and refused the rest, which nobody had asked for.
+test('soulsimulation#9748: say --to makes the turn wherever the world does, and none it refuses; a gesture asked for is always made', () => {
   const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const node = (n, kind, parent, x, children = [], links = []) => put([[1, ref(n)], [2, kind], ...(parent ? [[3, ref(parent)], [7, new Map([[2, [x * 1e6, 0, 0]]])]] : []), [9, links], [10, children]]);
   const body = (n, parent, x) => node(n, 'eden:humanoid', parent, x, [], [[1, new Map([[1, 'souls:body-of'], [2, [ref(n), ref(n + 100)]]])]]);
-  // this Soul at 0 m on the ground, another on the ground and one in a room, each `far` metres off
-  const say = (far, to, more = {}) => {
-    const ground = node(9, 'eden:ground', null, 0, [body(1, 9, 0), body(2, 9, far), node(8, 'eden:room', 9, far, [body(3, 8, 0)])]);
-    bind({ NS: 'eden', ME: id(101), groundIn: () => id(9), heldKinds: () => ({ 'eden:humanoid': { forms: { look_at: { takes: { target: { type: 'thing' } } }, wave: { gesture: true, steps: [{ step: 'move', move: 'wave' }], takes: {} } } } }),
+  const [ME_, THEM] = [1, 2], open = (far) => [body(ME_, 9, 0), body(THEM, 9, far)];
+  const say = (nodes, more = {}) => {
+    const ground = node(9, 'eden:ground', null, 0, nodes);
+    bind({ NS: 'eden', ME: id(101), heldKinds: () => ({ 'eden:humanoid': { forms: { look_at: { takes: { target: { type: 'thing' } } }, wave: { steps: [{ step: 'move', move: 'wave' }], takes: {} } } } }),
       copy: { roots: () => JSON.stringify({ 0: ground.toString('hex') }), record: (h) => held.get(h) } });
-    return towardOf({ op: 'say', to: id(to), ...more });
+    return towardOf({ op: 'say', to: id(THEM), ...more });
   };
-  for (const [far, to] of [[10, 2], [10, 3], [22, 2]]) assert.deepEqual([say(far, to).verb, say(far, to).args], ['eden:look_at', `target=${id(to)}`], `${far} m, ${to}`);
-  const kept = say(22, 3);
-  assert.equal(kept.verb, undefined);
-  assert.equal(kept.to.id, id(3));
-  assert.equal(kept.unmade, 'they are 22 m away and not both in the open: a turn reaches 20 m');
-  assert.equal(say(22, 3, { gesture: 'wave' }).verb, 'eden:wave');
+  const hall = (far) => [node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [node(22, 'eden:room', 21, 0, [body(ME_, 22, 0)]), node(23, 'eden:room', 21, 0, [body(THEM, 23, far)])])])];
+  const park = (far) => [body(ME_, 9, 0), node(30, 'eden:place', 9, 0, [node(31, 'eden:bench', 30, far, [body(THEM, 31, 0)])])];
+  const inOut = (far) => [body(ME_, 9, 0), node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [body(THEM, 21, far)])])];
+  const storeys = (far) => [node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [body(ME_, 21, 0)]), node(24, 'eden:floor', 20, 0, [body(THEM, 24, far)])])];
+  for (const [where, nodes] of [['open, 10 m', open(10)], ['open, 22 m', open(22)], ['open, 59 m', open(59)], ['one floor of a hall', hall(22)], ['a bench in a park', park(22)], ['in and out, 10 m', inOut(10)]]) {
+    const t = say(nodes);
+    assert.deepEqual([t.verb, t.args, t.unmade], ['eden:look_at', `target=${id(THEM)}`, undefined], where);
+  }
+  for (const [where, nodes, why] of [['in and out', inOut(22), '22 m away and not on the same floor'], ['two storeys', storeys(22), '22 m away and not on the same floor'], ['open, 61 m', open(61), '61 m away and out of sight'], ['open, 300 m', open(300), '300 m away and out of sight']]) {
+    const t = say(nodes);
+    assert.deepEqual([t.verb, t.to.id, t.unmade], [undefined, id(THEM), `they are ${why}: a turn does not reach them`], where);
+    assert.equal(say(nodes, { gesture: 'wave' }).verb, 'eden:wave', where);
+  }
 });
 
 // soulsimulation/soulsimulation#8359: a command of this client sent as one act with its words (`act "say hello"`,

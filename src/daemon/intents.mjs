@@ -1,9 +1,9 @@
 // What an act becomes (part of the resident daemon, daemon.mjs, moved here by #6098): an act's words as forms and
 // targets, the ranked list sent as one intent, and `--key` (#3706): a command sent again with the same key is one write.
 
-import { whereOf } from '../brief/brief.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
+import { sightRange } from '../view/sight.mjs';
 import { moveForm } from './moves.mjs';
 import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
@@ -60,16 +60,21 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   return { code, detail: want ? `no Soul called ${want} in the copy: find "${want}" or look; ${usage}` : usage };
 }
 
-/** How far a turn towards a Soul reaches, metres (the world's look move); beyond it the world makes it only at what is in
- *  sight, which the copy does not tell. */
+/** How far a turn towards a Soul reaches, metres (`reach_mm` of the world's look move, which it does not serve); beyond it
+ *  the world makes it at a body in sight only: on the same floor, at most `SIGHT_M` away. No walls are traced. */
 export const TURN_REACH_M = 20;
-/** soulsimulation/soulsimulation#9748: why the turn the client adds by itself would not come about, or null: the two are
- *  farther apart than it reaches and one of them is not on the open ground, so walls are likely between them. */
+const SIGHT_M = sightRange({ label: 'day' }, false);
+/** The building's floor body `id` is on: the nearest above it, or null on the open ground. */
+function floorAbove(byId, id) {
+  for (let r = byId.get(id), n = 0; r && n < 64; r = byId.get(r.parent), n++) if (/(^|:)floor$/.test(String(r.kind).split('@')[0])) return r.id;
+  return null;
+}
+/** soulsimulation/soulsimulation#9748: why the world would refuse the turn the client adds by itself, or null. */
 function outOfTurn(byId, me, them) {
   const m = metresFrom(byId, me.id, { placed: true })?.(them);
   if (!(m > TURN_REACH_M)) return null;
-  const ground = groundIn?.(byId) ?? null, outside = (id) => ground !== null && whereOf(byId, id)?.room?.id === ground;
-  return outside(me.id) && outside(them.id) ? null : `they are ${Math.round(m)} m away and not both in the open: a turn reaches ${TURN_REACH_M} m`;
+  const why = floorAbove(byId, me.id) !== floorAbove(byId, them.id) ? 'not on the same floor' : m > SIGHT_M ? 'out of sight' : null;
+  return why && `they are ${Math.round(m)} m away and ${why}: a turn does not reach them`;
 }
 
 /**
