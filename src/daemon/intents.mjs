@@ -2,6 +2,8 @@
 // targets, the ranked list sent as one intent, and `--key` (#3706): a command sent again with the same key is one write.
 
 import { rowsOf } from '../brief/copy.mjs';
+import { metresFrom } from './reads.mjs';
+import { sightRange } from '../view/sight.mjs';
 import { moveForm } from './moves.mjs';
 import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
@@ -58,6 +60,23 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   return { code, detail: want ? `no Soul called ${want} in the copy: find "${want}" or look; ${usage}` : usage };
 }
 
+/** How far a turn towards a Soul reaches, metres (`reach_mm` of the world's look move, which it does not serve); beyond it
+ *  the world makes it at a body in sight only: on the same floor, at most `SIGHT_M` away. No walls are traced. */
+export const TURN_REACH_M = 20;
+const SIGHT_M = sightRange({ label: 'day' }, false);
+/** The building's floor body `id` is on: the nearest above it, or null on the open ground. */
+function floorAbove(byId, id) {
+  for (let r = byId.get(id), n = 0; r && n < 64; r = byId.get(r.parent), n++) if (/(^|:)floor$/.test(String(r.kind).split('@')[0])) return r.id;
+  return null;
+}
+/** soulsimulation/soulsimulation#9748: why the world would refuse the turn the client adds by itself, or null. */
+function outOfTurn(byId, me, them) {
+  const m = metresFrom(byId, me.id, { placed: true })?.(them);
+  if (!(m > TURN_REACH_M)) return null;
+  const why = floorAbove(byId, me.id) !== floorAbove(byId, them.id) ? 'not on the same floor' : m > SIGHT_M ? 'out of sight' : null;
+  return why && `they are ${Math.round(m)} m away and ${why}: a turn does not reach them`;
+}
+
 /**
  * C26 (#3689): what `say --to <name|id> [--gesture <g>]` does toward that Soul after the words: the Soul named in the
  * copy (its body's id, its Soul's id, or its name, any case, but not the speaker), then the speaker's own body's form
@@ -65,9 +84,10 @@ export function soulNamed(w, code, usage, ambiguous = code) {
  * gaze's `look_at`. A refusal by name when the name or the gesture is not known: then nothing is sent.
  * souls#8059: `say --gesture <g>` with no `--to` is made to whoever is near: the body's own form `<g>`, toward no one
  * (`{verb, target}`, no `to`); a gesture only made toward someone (`point`) still asks for `--to`.
+ * soulsimulation#9748: a gaze that would not reach is not made (`{to, unmade}`, why); a gesture asked for always is.
  */
 export function towardOf(req) {
-  const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+  const byId = rowsOf(copy), rows = [...byId.values()], me = rows.find((r) => r.id === ME || r.soul === ME);
   if (req.to === undefined) return gestureOf(me, req.gesture);
   const named = soulNamed(req.to, 'say-to-unknown', 'say --to <name or body id> "<words>"', 'say-to-ambiguous');
   if (named.code) return named;
@@ -84,6 +104,8 @@ export function towardOf(req) {
   }
   const to = { id: them.id, name: them.name };
   if (!form || !me) return { to };
+  const unmade = g === null && them.kind ? outOfTurn(byId, me, them) : null;
+  if (unmade) return { to, unmade };
   return { to, verb: `${NS}:${form}`, target: me.id, ...(takes(form).includes(arg) ? { args: `${arg}=${them.id}` } : {}) };
 }
 
@@ -170,7 +192,7 @@ export function actsOf(words, { resolve = false } = {}) {
       list.splice(i, 1, `${quoted[1]}:${quoted[2]}`, ...params);
       i--; continue;
     }
-    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=(.*)$/.exec(w);
+    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }
     if (out.length && (ID.test(w) || arg)) {
@@ -285,8 +307,12 @@ export function actsOf(words, { resolve = false } = {}) {
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
-        throw resolvable(needsAnId('walk', w.trim(), wrongCtx()));
-      } else out.push({ verb: w });
+        throw resolvable(unreadArg(w, out.length) ?? needsAnId('walk', w.trim(), wrongCtx()));
+      } else {
+        const e = unreadArg(w, out.length);
+        if (e) throw e;
+        out.push({ verb: w });
+      }
     }
   }
   attach();
@@ -309,6 +335,21 @@ export function actsOf(words, { resolve = false } = {}) {
     for (const [n, v] of Object.entries(d)) if (!(n in (c.args ?? {}))) (c.args ??= {})[n] = v;
   }
   return out;
+}
+
+/**
+ * soulsimulation#9724: a word that is written as an argument (`<name>=<value>`) and is read as none, refused with the
+ * reason, never as a walk to its words: its name is no argument's name, or no act comes before it (`acts`: how many do).
+ * Null for any other word.
+ */
+function unreadArg(w, acts) {
+  const m = /^([^=:]{1,60})=/.exec(w), name = m?.[1].trim();
+  if (!name) return null;
+  const plain = /^[A-Za-z0-9_]+$/.test(m[1]);
+  if (plain && acts) return null;
+  const why = !plain ? `an argument is <name>=<value> in one word, its name of letters, digits and _ with no space beside it, and "${m[1].replace(/\s+/g, ' ')}" is no such name`
+    : `${name}= is an argument, and no act comes before it: send the act first, \`act <act>:<id> ${name}=<value>\``;
+  return Object.assign(new Error(`${why}. Nothing was sent`), { code: 'act-arg-unread' });
 }
 
 /**

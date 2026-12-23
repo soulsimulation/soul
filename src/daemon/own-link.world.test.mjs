@@ -217,3 +217,20 @@ test('#8259, souls#8005: a notice this Soul has posted is not offered to it agai
   assert.equal(going.going, true, JSON.stringify(going));
   assert.doesNotMatch(String(await offered()), /^act post:/, 'posted once, not offered again');
 });
+
+test('a crew offer made just before the accept is found: the client asks for a newer copy before it says there is none', { timeout: 120_000 }, async () => {
+  const { body } = await ask(a, { op: 'status' });
+  await ask(a, { op: 'look', fresh: true }); // its copy is confirmed now, so a command would answer from it for 1 s
+  proxy.hold();
+  const offer = await ask(b, { op: 'carry', do: 'offer', to: [body] });
+  assert.equal(offer.ok, true, JSON.stringify(offer));
+  assert.ok(!(await ended(b, offer.sequence)).some((x) => x.answer === 'refused'));
+  const accept = ask(a, { op: 'carry', do: 'accept' });
+  await sleep(200);
+  proxy.release();
+  const said = await accept;
+  assert.equal(said.ok, true, JSON.stringify(said));
+  // with no such offer it still says so
+  const none = await ask(a, { op: 'carry', do: 'accept', crew: 'Nobody' });
+  assert.equal(none.code, 'carry-no-offer', JSON.stringify(none));
+});

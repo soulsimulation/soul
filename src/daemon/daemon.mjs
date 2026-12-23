@@ -263,6 +263,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
+import { limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
@@ -279,6 +280,7 @@ const REPLACED_RETRY_MS = Number(process.env.SOULS_REPLACED_RETRY_MS) || 5 * 60_
 const SIGN_IN_WITHIN = 5000;
 const EVENTS_KEPT = 1000;
 
+limitHeapGrowth(); // before the copy is read
 const arg = (name) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
 const home = arg('--home'), soul = arg('--soul'), pkg = arg('--pkg');
 if (!home || !soul || !pkg) {
@@ -2243,8 +2245,11 @@ function shownOf(rows, e) {
 }
 
 // --- Commands on the Unix socket --------------------------------------------------------------------------------
-/** The copy brought current through the gateway (a sync under way is waited for); false if it could not be. */
-function refresh() {
+/** The copy brought current through the gateway (a sync under way is waited for); false if it could not be. `newer`: by a
+ *  sync that starts after this call, however lately the copy was confirmed. */
+function refresh(newer = false) {
+  const ended = () => new Promise((ok) => syncing.waiters.push(Object.assign((v) => ok(v), { need: 0 })));
+  if (newer && syncing) return ended().then((done) => done && (syncing ? ended() : refresh(true))); // the one under way asked before this call
   // A copy confirmed within RECENT_MS, holding this Soul's own writes and every change an entry named (or being brought
   // to them by a follow under way), answers now. In a busy world a follow is nearly always under way, and waiting on
   // it held each command up to a second, past the command's 5 s under machine load (#4700's audit: a world whose
@@ -2254,7 +2259,7 @@ function refresh() {
   // soulsimulation/soulsimulation#7611, APPLY: the stream's word is on the bodies near alone, so what a command is answered
   // from was compared within RECENT_MS, as without it; an entry applied since is in it too.
   const sure = APPLY ? keeper.comparedAt : confirmedAt;
-  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && ownHeld() && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
+  if (!newer && seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && ownHeld() && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
@@ -2568,14 +2573,14 @@ function groupWork(rows, metres) {
 }
 
 /** The copy brought current unless `now`, and its age fields (R10). */
-async function ageAfter({ now = false } = {}) {
+async function ageAfter({ now = false, newer = false } = {}) {
   // A gateway that does not answer leaves the copy as it is, and the answer says it is stale, since when and why.
   const asking = performance.now();
   // A sync still waiting for its hashes has not touched the copy: it is the copy confirmed at `confirmedAt`, and the
   // age says how old (past FRESH_MS, `unconfirmed`). Before, the beat's own confirm of a still copy, under way, made
   // an act answered meanwhile stale, `syncing` (#4700's daemon test, in CI).
   const untouched = !syncing || (syncing.step === 'hashes' && confirmedAt !== null);
-  const current = now ? signedIn && untouched : await Promise.race([refresh(), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
+  const current = now ? signedIn && untouched : await Promise.race([refresh(newer), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
   if (!now && !current && cutAt === null) { cutAt = cutSince(asking); cutWhy = signedIn ? 'no-answer' : 'not-connected'; }
   const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now }));
   return !current && !age.gap ? { ...age, stale: true, gap: { ms: 0, why: signedIn ? 'syncing' : 'not-connected' } } : age;
@@ -3417,7 +3422,7 @@ async function answer(req, conn = null) {
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
       const toward = t?.to ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
-        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
+        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : t.unmade ? { why: t.unmade } : {}) }) } : null;
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was

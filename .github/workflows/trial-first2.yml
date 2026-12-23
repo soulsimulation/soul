@@ -22,4 +22,10 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - run: node tools/test.mjs src/daemon/own-link.world.test.mjs src/daemon/daemon.test.mjs src/daemon/behind.world.test.mjs src/cli/act-name.world.test.mjs src/cli/set-down.world.test.mjs src/daemon/key.test.mjs src/daemon/join-sync.test.mjs src/cli/rule.test.mjs src/creator/session.test.mjs
+      - run: node tools/test.mjs src/daemon/own-link.world.test.mjs src/daemon/daemon.test.mjs src/carry/carry-blocked.world.test.mjs src/carry/hold-told.world.test.mjs src/daemon/behind.world.test.mjs
+      - name: the offer without the newer copy
+        if: always()
+        run: |
+          sed -i "s/if (o.code \&\& !newer) return carry(req, true);//" src/daemon/ops-carry.mjs
+          git diff --stat
+          node tools/test.mjs src/daemon/own-link.world.test.mjs || true
