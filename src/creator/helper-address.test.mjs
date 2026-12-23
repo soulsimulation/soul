@@ -2,11 +2,12 @@
 // public address sits under `/w/<slug>`; a home paired against a local world has no prefix. Both keep what they have.
 
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { dropHelpers, godSeats, helperClaim, helpersOf, mintHelper, runBuild } from './souls-god.mjs';
 
 const SCOPE = 'ab'.repeat(16), CREATOR = `c_${SCOPE}`, TOKEN = `creator-${SCOPE}-1.${'cd'.repeat(32)}`;
@@ -166,4 +167,48 @@ test('a helper seat the gateway names is refused by name when malformed or alrea
     assert.deepEqual(before(), was);
     assert.equal(helperClaim(at, HELPER), 'c:kyard');
   } finally { named = null; rmSync(at, { recursive: true, force: true }); }
+});
+
+// soulsimulation/soulsimulation#9871: read as "no helpers", a list that could not be read let a helper build outside its
+// claim, and the next helper made was written over the others.
+for (const [how, damage] of [['held by another program', null], ['cut short', '{"c_'], ['empty', ''], ['a helper with no claim', JSON.stringify({ [HELPER]: {} })]]) {
+  test(`helpers.json ${how}: no claim is guessed, no helper is asked for, and nothing is written over it`, async (t) => {
+    const at = home(`ws://127.0.0.1:${port}/v2/ws`), file = join(at, 'helpers.json');
+    t.after(() => { named = null; mock.restoreAll(); syncBuiltinESMExports(); rmSync(at, { recursive: true, force: true }); });
+    await mintHelper(at, CREATOR, 30, 'c:kyard');
+    if (damage !== null) writeFileSync(file, damage);
+    const kept = readFileSync(file, 'utf8'), logins = readFileSync(join(at, 'credentials.json'), 'utf8');
+    const real = fs.readFileSync;
+    mock.method(Atomics, 'wait', () => 'timed-out'); // the tries again, without their second
+    if (damage === null) mock.method(fs, 'readFileSync', (f, ...more) => { if (f === file) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(f, ...more); });
+    syncBuiltinESMExports();
+    const refused = (e) => e.code === 'home-unreadable' && /^home-unreadable: helpers\.json (cannot be read \(EPERM\)|is damaged).*nothing was sent: /.test(e.message) && e.message.length <= 200;
+    asked = []; named = `${'ef'.repeat(16)}-3`;
+    assert.throws(() => helperClaim(at, HELPER), refused, 'the claim an edit goes under');
+    assert.throws(() => godSeats(at), refused, 'a helper\'s seat is never taken for the god\'s');
+    await assert.rejects(mintHelper(at, CREATOR, 30, 'c:kbarn'), refused);
+    assert.deepEqual(asked, [], 'no token was asked for');
+    await assert.rejects(dropHelpers(at, { world: 'eden', live: [] }), refused);
+    mock.restoreAll(); syncBuiltinESMExports();
+    assert.deepEqual([readFileSync(file, 'utf8'), readFileSync(join(at, 'credentials.json'), 'utf8')], [kept, logins]);
+  });
+}
+
+test('an older helper\'s helper.json that cannot be read is refused, never no claim; a home with neither file has no helpers', () => {
+  const at = home(`ws://127.0.0.1:${port}/v2/ws`);
+  try {
+    assert.equal(helperClaim(at, CREATOR), undefined); assert.deepEqual(helpersOf(at), {});
+    writeFileSync(join(at, 'helper.json'), '{"claim":');
+    assert.throws(() => helperClaim(at, CREATOR), (e) => e.code === 'home-unreadable' && /helper\.json is damaged/.test(e.message));
+  } finally { rmSync(at, { recursive: true, force: true }); }
+});
+
+test('a helper whose token could not be kept leaves no seat that builds outside its claim', async (t) => {
+  const at = home(`ws://127.0.0.1:${port}/v2/ws`), file = join(at, 'helpers.json');
+  t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); rmSync(at, { recursive: true, force: true }); });
+  const real = fs.renameSync;
+  mock.method(fs, 'renameSync', (from, to) => { if (to === file) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return real(from, to); });
+  syncBuiltinESMExports();
+  await assert.rejects(mintHelper(at, CREATOR, 30, 'c:kyard'), { code: 'ENOSPC' });
+  assert.deepEqual(Object.keys(credentials(at)), [CREATOR]);
 });

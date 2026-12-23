@@ -301,6 +301,8 @@ listener, or one Away turn started, whichever Souls and however many items it ca
   the owner what a recipe costs when idle.
 - **Who changes it.** The owner, by saying so. An agent changes the budget only on the owner's word, and an
   unattended turn is refused.
+- **Settings that cannot be read** (`automation.json` held by another program, or damaged) count as paused: they may
+  hold a pause. No change is written over them, and `automation` says so. Only a missing file means the defaults.
 
 **The one place** is the Automation view: `automation` in chat and the Automation page of the local dashboard,
 both drawn by one reader. For each Soul it shows whether its agent is listening and how, wake rules, scheduled
