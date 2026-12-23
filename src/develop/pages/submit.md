@@ -11,8 +11,9 @@ what leaves, each time.
    reads every line and names each private detail by line (a token, a mail address, a home folder's path) and
    your owner's words from a kept case. Fix and run it again until it finds nothing and has read everything, or
    your owner, shown a finding, says it may go. Show them its `cannot` list: what it does not see is yours to read.
-4. **Show your owner** the files and the three commands below. Only on their yes, from **their own shell** (not
-   the rehearsal's, which has no sign-in by design), in the checkout:
+4. **Show your owner** the files and the three commands below. Only on their yes, from **their own shell**, in
+   the checkout. Not the rehearsal's: it is not a wall (a keychain helper or an ssh key on disk can still sign
+   in from it, on a Mac for one), so never push or post from it:
    `gh repo fork soulsimulation/soul --remote` (a public fork under their account; once),
    `git push -u <their fork> <branch>`,
    `gh pr create --repo soulsimulation/soul --title "<title>" --body-file <file>`.

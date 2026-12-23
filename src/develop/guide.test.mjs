@@ -145,6 +145,8 @@ test('the rehearsal shell holds only what the run needs: no token, no ssh agent'
   assert.match(r.stdout, /^HOME=\/tmp\/rehearsal\/home$/m);
   // And the page says what the throwaway home is not.
   assert.match(pages.rehearse, /It confines nothing/);
+  assert.match(pages.submit, /it is not a wall \(a keychain helper or an ssh key on disk can still sign\s+in from it/);
+  assert.match(pages.change, /`node tools\/test\.mjs --no-socket`\s+runs the tests that open none: a partial run/);
   assert.ok(!/is the protection|cannot post, push or reach/.test(all + helpPage('develop')));
 });
 

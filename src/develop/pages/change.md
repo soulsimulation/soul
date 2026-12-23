@@ -12,8 +12,8 @@ When: the fault fails in a test of yours on main. Still inside the rehearsal fol
    Then the repository's own check:
    - the client: the tests of what you touched, by name (`node tools/test.mjs <files>`). Its whole check
      (`npm run check`) runs in the pull request's own jobs: do not run it on a computer where your owner's Souls
-     run, since some of its tests list the Soul clients running there. If a test cannot open a local socket
-     where you are, leave it to those jobs; leaving a sandbox is your owner's decision. Say what you ran;
+     run, since some of its tests list the Soul clients running there. Where local sockets are refused, `node tools/test.mjs --no-socket`
+     runs the tests that open none: a partial run, said as such. Leaving a sandbox is your owner's decision;
    - the world side: the checks CONTRIBUTING.md lists for what you touched; before pushing a `v2/` change,
      `v2/tools/ci.sh quick`. Its first build needs Rust and about 1.2 GB: your owner's compute yes names that.
 5. **Update what describes it.** A changed command or field: `docs/commands.md`. Changed help: its page, within
