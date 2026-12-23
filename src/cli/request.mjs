@@ -190,6 +190,7 @@ const FLAG_FORMS = {
   give: ['flag-value', 'give <thing id> --to <name or body id>'],
   invite: ['invite-usage', 'invite <name or body id> --to <event id>'],
   say: ['flag-value', 'say "<words>" [--to <name>] [--gesture <g>] [--for <message id>] [--shout]'],
+  wake: ['wake-usage', 'wake budget <quiet|normal|lively|n> [--day <n>]'],
   whatson: ['whatson-usage', 'whatson [--hours <n>]'],
 };
 /** Whether `v` is no value: nothing, another flag, or an empty string, which an unset variable leaves. */
@@ -218,10 +219,13 @@ function takeFlags(argv) {
   }
   const asking = args.includes('history');
   // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
-  const own = ['whatson', 'calendar'].includes(args[0]) ? ['--hours', '--place', '--in'] : args[0] === 'find' ? ['--in', '--verb', '--state'] : args[0] === 'browse' ? ['--kind'] : [];
+  // The command stands after any flags in front of it, each with its value (`--soul s_ada find bench --in park`).
+  let first = 0;
+  while (args[first]?.startsWith('--')) first += VALUE_FLAGS.includes(args[first]) ? 2 : 1;
+  const op = args[first];
+  const own = ['whatson', 'calendar'].includes(op) ? ['--hours', '--place', '--in'] : op === 'find' ? ['--in', '--verb', '--state'] : op === 'browse' ? ['--kind'] : [];
   // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
-  const numbers = args[0] === 'calendar' && args[1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
-  const op = args.find((w) => !w.startsWith('--'));
+  const numbers = op === 'calendar' && args[first + 1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
   for (const name of [...VALUE_FLAGS.slice(1), ...own]) {
     const k = args.indexOf(name);
     if (k < 0) continue;
@@ -694,7 +698,11 @@ export function wakeOf([what, arg, ...more]) {
   if (what === 'budget') {
     const req = { op: 'wake', do: 'budget' }, words = [arg, ...more].filter((w) => w !== undefined);
     for (let k = 0; k < words.length; k++) {
-      if (words[k] === '--day') { req.day = /^\d+$/.test(words[k + 1] ?? '') ? Number(words[++k]) : NaN; continue; }
+      if (words[k] === '--day') {
+        const v = words[++k];
+        if (!/^\d+$/.test(v ?? '')) return badFlag('wake', '--day', v, true) ?? usage;
+        req.day = Number(v); continue;
+      }
       if ('hour' in req) return usage;
       req.hour = /^\d+$/.test(words[k]) ? Number(words[k]) : words[k];
     }

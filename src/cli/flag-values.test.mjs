@@ -38,6 +38,16 @@ test('a flag with nothing after it, an empty value or another flag is refused wi
   assert.match(requestOf(['look', '--at']).detail, /`look --help` shows the form/);
   assert.ok(requestOf(['schedule', 'add', 'x', '--missed', 'late']).refused, 'late, with no length');
   assert.ok(requestOf(['--soul']).refused, 'a flag alone is no `status`');
+  for (const v of [[], [''], ['x'], ['5.5']]) assert.ok(requestOf(['wake', 'budget', '3', '--day', ...v]).refused, `wake budget 3 --day ${v}`);
+  assert.match(requestOf(['wake', 'budget', '3', '--day']).detail, /^--day has no value after it; nothing was sent\. wake budget </);
+  assert.deepEqual(requestOf(['wake', 'budget', '3', '--day', '5']).req, { op: 'wake', do: 'budget', hour: 3, day: 5 });
+});
+
+test('with flags in front of it, a command keeps its own flags, and a refusal names the command', () => {
+  assert.match(requestOf(['--soul', 's_ada', 'look', '--at']).detail, /`look --help` shows the form/);
+  assert.match(requestOf(['--key', 'k1', '--soul', 's_ada', 'say', 'hi', '--to']).detail, /say "<words>" \[--to <name>\]/);
+  for (const words of [['find', 'bench', '--in', 'park'], ['browse', 'a:1', '--kind', 'eden:bench'], ['calendar', 'add', 'Dance', '--place', 'p:1', '--in', '20', '--for', '30']]) assert.deepEqual(requestOf(['--soul', 's_ada', ...words]), requestOf([...words, '--soul', 's_ada']), words[0]);
+  assert.ok(requestOf(['--soul', 's_ada', 'calendar', 'add', 'Dance', '--place', 'p:1', '--in', '20m', '--for', '30']).refused);
 });
 
 test('a flag that takes a number refuses anything else by name', () => {
