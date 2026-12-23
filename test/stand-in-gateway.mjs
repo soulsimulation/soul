@@ -12,6 +12,9 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b));
  * (`{ version, root, records }`). `roots.away` refuses it, `roots.cut()` drops it. A frame of the client's that is no
  * sync (its intents, its subscription) is kept in `roots.sent`, when that is a list; `roots.push(bytes)` sends it one.
  * `roots.signedIn`, when set, is called once it is signed in, before any of its syncs is answered.
+ * `roots.resumes`, when true, resumes its stream (`stream.resumed`) and grants its subscriptions at once; `roots.refuses`
+ * is how many of its next syncs are refused (`Infinity`: every one). `roots.dialled` holds when each of its
+ * sockets came (ms), `roots.refused` when each sync was refused, and `roots.synced` the last socket (1, 2, ...) with a sync answered.
  * `roots.tell(object)` sends it a text frame, and its own text frames are kept in `roots.told`, when that is a list.
  */
 export async function gateway(t, wire, roots) {
@@ -19,6 +22,7 @@ export async function gateway(t, wire, roots) {
   const server = createServer((_req, res) => { res.statusCode = 404; res.end(); });
   server.on('upgrade', (req, socket) => {
     if (roots.away) return socket.destroy();
+    const dial = (roots.dialled ??= []).push(performance.now());
     roots.cut = () => { for (const s of held) s.destroy(); };
     held.add(socket);
     socket.on('close', () => held.delete(socket)); socket.on('error', () => {});
@@ -34,9 +38,15 @@ export async function gateway(t, wire, roots) {
     let step = 0, data = Buffer.alloc(0);
     const frame = (bytes) => {
       if (step++ === 0) return send(Buffer.from(wire.wireHello()));
-      if (step === 2) { send(encode(new Map([[4, 'stream.snapshot']]))); return roots.signedIn?.(); }
+      if (step === 2) { send(encode(new Map([[4, roots.resumes ? 'stream.resumed' : 'stream.snapshot']]))); return roots.signedIn?.(); }
       const m = decode(bytes), n = m.get(20);
-      if (n === undefined) { roots.sent?.push(bytes); return; }
+      if (n === undefined) {
+        roots.sent?.push(bytes);
+        if (roots.resumes && m.has(30)) send(encode(new Map([[31, encode(new Map([[1, 5], [2, new Map([[1, 2]])]]))]])));
+        return;
+      }
+      if (roots.refuses > 0) { roots.refuses--; (roots.refused ??= []).push(performance.now()); return send(encode(new Map([[20, n], [24, 'agent.slow-down']]))); }
+      roots.synced = dial;
       const w = roots.now;
       if (m.has(22)) return send(encode(new Map([[20, n], [22, m.get(22).map((h) => w.records.get(Buffer.from(h).toString('hex')) ?? new Uint8Array())]])));
       send(encode(new Map([[1, [new Uint8Array(16), [SCOPE, 1], 1, w.version]], [20, n], [21, [w.root]], [25, [[SCOPE, 1]]]])));

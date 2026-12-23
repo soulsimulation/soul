@@ -68,7 +68,7 @@ import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
-import { alongLine, blocking, copySpace, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
+import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
@@ -533,7 +533,7 @@ export function lineOf(space, along) {
   const n = space.find(along);
   if (!n) throw refused('scene.where', `--along ${along}: nothing here is called that`);
   const o = space.planOf(n.id);
-  if (o.line) return { line: o.line, width: o.outline ? Math.hypot(o.outline[0][0] - o.line[0][0], o.outline[0][1] - o.line[0][1]) : 0, of: o.id };
+  if (o.line) return { line: o.line, width: edgeOf(o), of: o.id };
   const long = o.half[0] >= o.half[1], t = long ? [Math.cos(o.yaw), -Math.sin(o.yaw)] : [Math.sin(o.yaw), Math.cos(o.yaw)], len = long ? o.half[0] : o.half[1];
   return { line: [[o.centre[0] - t[0] * len, o.centre[1] - t[1] * len], [o.centre[0] + t[0] * len, o.centre[1] + t[1] * len]], width: long ? o.half[1] : o.half[0], of: o.id };
 }

@@ -233,8 +233,9 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, buildAt, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
+import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
@@ -259,7 +260,7 @@ import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
-import { followNotes } from '../together/follow.mjs';
+import { followNotes, followSaid } from '../together/follow.mjs';
 import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, linesOf, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
@@ -653,7 +654,12 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns, nameOf: namesNow });
+/** #10059: those ids name (one, or a list) by the copy's names, `you` for this Soul; null when one is not known here. */
+function namesNow(ids) {
+  const rows = rowsOf(copy), mine = mineIn(rows), names = [ids].flat().map((id) => nameIn(rows, id, mine));
+  return names.length && !names.includes(UNKNOWN_HERE) ? names.join(', ') : null;
+}
 /** Whether the world runs activity `id` for this Soul: the build it is in, a crew of that build, or one the copy does not
  *  hold yet while it is in a build. */
 const worldRuns = (id) => { const rows = rowsOf(copy), run = worldRunIn(rows, mineIn(rows), runCtx()); return Boolean(run) && (run.row.id === id || activityParents.get(id) === run.row.id || !rows.has(id)); };
@@ -678,10 +684,11 @@ function heldNow(queue) {
 function waitCalls() {
   if (!signedIn || confirmedAt === null) return [];
   const rows = rowsOf(copy);
-  return buildWaits.calls(rows, mineIn(rows), Date.now());
+  const mine = mineIn(rows), now = Date.now(), run = buildUnderWay(rows, mine);
+  return [...buildWaits.calls(rows, mine, now), ...(run ? buildParts.calls(rows, run, mine, runCard(rows, run.assembly, heldKinds())?.filled, now) : [])];
 }
-/** #8743: a listener was given `lines`: the waits among them have called. */
-function waitsHanded(lines) { const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
+/** #8743: a listener was given `lines`: the waits, and the parts of a build (#10059), among them have called. */
+function waitsHanded(lines) { buildParts.handed(lines, Date.now()); const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -1143,7 +1150,7 @@ function current() {
       : `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
     wasArchived = false;
   }
-  attempt = refusals = 0;
+  refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
@@ -1410,6 +1417,7 @@ function syncAnswer(sock, n, refused, bytes) {
   laggingAt = null;
   const { waiters } = syncing;
   syncing = null;
+  attempt = 0; // the copy is whole: a refused sync before that counts as a failed try, so its retries slow down as a drop's do
   hearing();
   turnsSeen();
   // APPLY: the entries at or after the version the hashes are at were applied again (`keeper.compared`), so a follow is
@@ -2105,7 +2113,7 @@ function onEntry(e, raw = null) {
   // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
-    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...followSaid(n, namesNow), sequence: e.sequence });
   }
   // soulsimulation/soulsimulation#9143: this Soul's place in a line for a full role, the role offered to it, its lost turn
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended' || ev.name === LINE_PLACE || ev.name === LINE_TAKE)) {
@@ -2307,6 +2315,7 @@ function turnsSeen() {
   partsSeen(rows, mine, entryOf);
   for (const n of memberWaits.caught(rows, mine, saysItself(rows))) note(n);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
+  buildParts.seen(rows, buildUnderWay(rows, mine), mine);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
@@ -2316,6 +2325,13 @@ const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds(
 function buildFull(rows, row) {
   const run = worldRunOf(rows, row, runCtx()), kinds = heldKinds();
   return Boolean(run?.assembly) && allFilled(row, { kinds, card: runCard(rows, run.assembly, kinds) }) && !runLeaving(row);
+}
+/** #10059: the parts this Soul carries for the build it is in. */
+const buildParts = new BuildParts();
+/** The build the world runs that this Soul is in, `{row, assembly}`; null for a take-down, for one with every place filled, whose end is said by itself (#10034), and for one it asked to leave. */
+function buildUnderWay(rows, mine) {
+  const run = worldRunIn(rows, mine, runCtx());
+  return run?.assembly && workWord(run.row, heldKinds()) === 'build' && !buildFull(rows, run.row) && !runLeaving(run.row) ? run : null;
 }
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
@@ -2580,10 +2596,10 @@ function runCtx() {
   const kinds = heldKinds();
   return { kinds, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null) };
 }
-/** souls#6498: the assemblies under an activity the world runs, by id. */
+/** souls#6498: the assemblies under an activity the world runs, or whose `join` opens one (#10042), by id. */
 function runAssemblies(rows) {
   const ctx = runCtx();
-  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id).filter(Boolean));
+  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id ?? (opensBuild(rows, r, ctx) ? r.id : null)).filter(Boolean));
 }
 // A receipt can arrive before the copy drops this membership (events --since and pending read it as held).
 function runLeaving(row) {
@@ -2744,7 +2760,8 @@ function groupWork(rows, metres) {
     const best = from ? loads.map((r) => ({ r, d: from(r) })).filter((x) => x.d <= 6).sort((a, b) => a.d - b.d)[0] : null;
     return best?.r.name ?? null;
   };
-  return workLines({ crews: crewsIn(rows), rows, mine, offers: openCrewOffers(logged, rows, mine), nameOf: (id) => nameIn(rows, id, mine),
+  // #10059: a build the world runs is joined by its line in `to_join`, or is done: nobody is told to ask a member for a place
+  return workLines({ crews: crewsIn(rows).filter((c) => !worldRunOf(rows, rows.get(c.id), runCtx())?.assembly), rows, mine, offers: openCrewOffers(logged, rows, mine), nameOf: (id) => nameIn(rows, id, mine),
     metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), needs: (id) => crewNeeds(entryOf(id)), nearest });
 }
 
@@ -3219,11 +3236,12 @@ async function answer(req, conn = null) {
       const card = row && assemblyLook(rows, row, kinds[row.entry ?? row.kind], { slotOf: (id) => poses.get(id)?.slot ?? null, kinds });
       const fill = card ? fillableLines(rows, row, meNow(rows).metres) : [];
       // souls#6498: an activity the world runs on it: its members and its one join
-      const run = card && [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly?.id === row.id);
-      const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
+      const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
+        // #10042: nobody is building it: the join that opens its build
+        : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;

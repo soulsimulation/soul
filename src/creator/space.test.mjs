@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
-import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, PROBE_MM, runLook, runSpace, whereOf } from './space.mjs';
+import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
 // a lamp with no solids at 4,0; a Soul at 1,1.
@@ -339,4 +339,67 @@ test('#8271: free gives no spot under a picnic table\'s top: it asks the world, 
   // A world that answers something else than a taken spot: the plan's spot, said to be unasked, with why.
   const busy = await runSpace('free', ['0.4x0.4', '--near', '30,30'], { home: tmpdir(), ask: async (r) => (r.op === 'space' ? { ok: true, nodes, at: 7 } : { ok: false, code: 'edit.unanswered' }), pw: null });
   assert.deepEqual([busy.at, busy.world, busy.why], [[30, 30], 'unasked', 'edit.unanswered']);
+});
+
+// A tennis court or a pitch is drawn over an outline, its node at the world's middle: its fences, net posts and goals
+// fill the ground they stand on, and the rest of it is free. Eden's first court and its football pitch, as they are.
+test('a court\'s fences and net posts and a pitch\'s goals fill ground; the ground inside the outline is free', () => {
+  const fence = (cx, cz, hx, yaw) => [cx, cz, hx, 40, yaw, 0, 3000, 5, 0], post = (cx, cz, high, yaw) => [cx, cz, 60, 60, yaw, 0, high, 5, 0];
+  const at0 = { parent: 'g-0', pos: [0, 0, 0] }, box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const court = { ...at0, id: 'e-1', name: 'sports-tennis-1', kind: 'eden:tennis_court@2', outline: box(93500, 94500, 105500, 112500),
+    solids: [post(93200, 103500, 1070, 90000), post(105800, 103500, 1070, 90000), fence(93500, 103500, 9000, 90000), fence(96200, 94500, 2700, 0),
+      fence(102800, 94500, 2700, 0), fence(105500, 103500, 9000, 270000), fence(102800, 112500, 2700, 180000), fence(96200, 112500, 2700, 180000)] };
+  const pitch = { ...at0, id: 'e-2', name: 'sports-football', kind: 'eden:football_pitch@1', outline: box(36000, 97000, 86000, 127000),
+    solids: [[36300, 109000], [36300, 115000], [85700, 109000], [85700, 115000]].map(([x, z]) => post(x, z, 2440, 0)) };
+  const lawn = { ...at0, id: 'e-3', name: 'lawn', kind: 'eden:lawn@1', outline: box(-9000, -9000, 9000, 9000) };
+  const s = copySpace([{ id: 'w-0', kind: 'eden:world@1', parent: null }, { ...at0, id: 'g-0', kind: 'eden:ground@1', parent: 'w-0' }, court, pitch, lawn]);
+  const by = (at, sz) => clearOf(s.gather(at, 80), sz).blocked_by.map((b) => b.name);
+  for (const at of ['93.5,100', '105.5,110', '96,94.5', '102,112.5', '93.2,103.5']) assert.deepEqual(by(at, [0.5, 0.5]), ['sports-tennis-1'], at);
+  assert.deepEqual(by('85.7,115', [0.5, 0.5]), ['sports-football'], 'a goal post');
+  for (const at of ['99.5,103.5', '97.8,109.75', '99.5,94.5', '61,112', '0,0']) assert.deepEqual(by(at, [1, 1]), [], `${at}: inside, in the gate, or at the world's middle`);
+  assert.deepEqual(by('99.5,103.5', [11.5, 17.5]), [], 'all the ground between the fences');
+  // asked by its name, it is the ground on it that is asked about: its own fences count there too
+  assert.deepEqual([by('sports-tennis-1', [10, 10]), by('sports-tennis-1', [14, 10])], [[], ['sports-tennis-1']]);
+  // the nearest free ground to a spot on the fence is beside it, and none of them is listed as a thing at the middle
+  const f = freeOf(s.gather('93.5,100', 80), [1, 1]);
+  assert.ok(f.at && f.distance <= 1.5 && Math.abs(f.at[0] - 93.5) > 0.5, JSON.stringify(f));
+  assert.deepEqual(whereOf(s.gather('0,0', 80)).nearest, []);
+});
+
+// A hedge, a fence and a bridge's rails are drawn along a line, their node at the world's middle: their solids fill the
+// ground they stand on, and a road fills none. Eden's first two rows of vines, its south canal bridge, the playground's
+// fence and an avenue, as they are.
+test('soulsimulation#10084: a hedge, a fence and a bridge\'s rails fill the ground they stand on; its deck and a road are free', () => {
+  const at0 = { parent: 'g-0', pos: [0, 0, 0] };
+  const row = (n, z) => ({ ...at0, id: `h-${n}`, name: `land-vine-row-${n}`, kind: 'eden:hedge@1', line: [[25000, z], [65000, z]], solids: [[45000, z, 20000, 225, 0, 0, 900, 5, 0]] });
+  const rails = [[129480, 480], [130620, 660], [132075, 795], [133755, 885], [135570, 930], [137430, 930], [139245, 885], [140925, 795], [142380, 660], [143520, 480]];
+  const bridge = { ...at0, id: 'b-1', name: 'land-canal-bridge-south', kind: 'eden:bridge@1', line: [[129000, 2000], [144000, 2000]], solids: rails.flatMap(([x, h]) => [3600, 400].map((z) => [x, z, h, 60, 0, 188, 1188, 3, 1])) };
+  const road = { ...at0, id: 'p-1', name: 'land-north-avenue', kind: 'eden:footpath@1', line: [[-100000, -69500], [109000, -69500], [109000, -40000]] };
+  const fence = { ...at0, id: 'f-1', name: 'park-playground-fence', kind: 'eden:fence@1', line: [[9000, 95500], [27000, 95500], [27000, 110000], [9000, 110000], [9000, 95500]],
+    solids: [[12950, 95500, 3950, 40, 0, 0, 900, 5, 0], [23050, 95500, 3950, 40, 0, 0, 900, 5, 0], [27000, 102750, 7250, 40, 270000, 0, 900, 5, 0], [18000, 110000, 9000, 40, 180000, 0, 900, 5, 0], [9000, 106925, 3075, 40, 90000, 0, 900, 5, 0], [9000, 98575, 3075, 40, 90000, 0, 900, 5, 0]] };
+  const s = copySpace([{ id: 'w-0', kind: 'eden:world@1', parent: null }, { ...at0, id: 'g-0', kind: 'eden:ground@1', parent: 'w-0' }, row(1, -78000), row(2, -82400), bridge, road, fence]);
+  const by = (at, sz) => clearOf(s.gather(at, 80), sz).blocked_by.map((b) => b.name);
+  for (const at of ['30,-78', '45,-78.5', '64.9,-77.6']) assert.deepEqual(by(at, [1, 1]), ['land-vine-row-1'], at);
+  for (const at of ['129.5,3.6', '136,0.4', '143.5,3.4']) assert.deepEqual(by(at, [0.5, 0.5]), ['land-canal-bridge-south'], at);
+  assert.deepEqual(by('9,100', [0.5, 0.5]), ['park-playground-fence']);
+  for (const at of ['45,-80.2', '136,2', '130,2', '0,-69.5', '109,-50', '18,102', '0,0']) assert.deepEqual(by(at, [1, 1]), [], `${at}: between two rows, on the deck, on the road, in the playground, or at the world's middle`);
+  assert.deepEqual(whereOf(s.gather('0,0', 80)).nearest, [], 'nothing new is listed at the world\'s middle');
+
+  // asked by its name: the point halfway along it, its own solids set aside, another's not
+  const c = clearOf(s.gather('land-vine-row-1', 80), [4, 1]);
+  assert.deepEqual([c.at, c.clear], [[45, -78], true]);
+  assert.deepEqual(by('land-vine-row-1', [4, 9]), ['land-vine-row-2']);
+  assert.deepEqual([by('park-playground-fence', [2, 2]), by('land-canal-bridge-south', [3, 4])], [[], []]);
+
+  // --along a fence or a hedge: beside it, clear of its own thickness, each spot free on the plan
+  for (const [of, width] of [['park-playground-fence', 0.04], ['land-vine-row-1', 0.225], ['land-canal-bridge-south', 1.66]]) {
+    const line = s.planOf(s.find(of).id).line, spots = relationSpots({ along: of, count: 5 }, { kind: 'eden:lamp_post' }, { space: s, ground: 'g-0' });
+    assert.equal(spots.length, 5, of);
+    for (const { at } of spots) {
+      assert.deepEqual(by(at.join(','), [0.5, 0.5]), [], `${of}: ${at}`);
+      const out = (v, a, b) => Math.max(Math.min(a, b) - v, 0, v - Math.max(a, b)); // past the ends of a piece of the line
+      const from = Math.min(...line.slice(1).map((b, i) => Math.hypot(out(at[0], line[i][0], b[0]), out(at[1], line[i][1], b[1]))));
+      assert.ok(Math.abs(from - (width + 0.25 + 0.05)) < 1e-6, `${of}: 5 cm off it, ${from} m from its line`);
+    }
+  }
 });

@@ -62,3 +62,15 @@ export function followNotes(node, events, mine, follows) {
   }
   return out;
 }
+
+/** soulsimulation/soulsimulation#10059: why the world ended a follow, in words. A `stop`, or an act of the follower's own, is no fault. */
+const ENDS = {
+  'souls:order-cancelled': 'it was stopped', 'souls:order-replaced': 'another act took its place', 'souls:order-displaced': 'something else took the body it moved',
+  'souls:order-expired': 'its time was over (an hour at most)', 'souls:order-target-gone': 'the one followed is gone', 'souls:no-way': 'there is no way to walk there',
+  'souls:follow-arrival-restart': 'the world started again',
+};
+/** Such a note with the other Soul's `name` and what happened as a `note`; its ids and the world's code (`why`) stay. `nameOf(id)`: null for one unknown. */
+export function followSaid(n, nameOf) {
+  const name = nameOf(n.who ?? n.whom), other = name ?? 'somebody', why = ENDS[n.why] ?? (n.why ? `the world ended it (${n.why})` : 'the world does not say why');
+  return { ...n, ...(name ? { name } : {}), note: n.what === 'follows' ? `${other} follows you` : `${n.what === 'stopped' ? `${other} follows you` : `you follow ${other}`} no more: ${why}` };
+}
