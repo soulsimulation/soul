@@ -348,6 +348,7 @@ export function caseCommand(home, soul, args = [], made = {}) {
   if (verb === 'remove') return removeItems(home, soul, rest, made);
   if (verb === 'keep') return keepCase(home, soul, rest, made);
   if (verb === 'list' && !rest.length) {
+    if (!existsSync(join(home, 'cases'))) return { ok: true, soul, cases: [] }; // looking makes no folder
     const dir = casesDir(home);
     sweep(dir, made.now ?? Date.now());
     const cases = readdirSync(dir).filter((f) => /^c_[0-9a-f]{8}\.json$/.test(f)).flatMap((f) => {
