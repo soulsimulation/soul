@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { worldOf } from '../pair/address.mjs';
 import { CREATOR_WORDS, PAIR_WAIT_S, firstStartOwed, godFile, markStarted, startWait } from '../pair/here.mjs';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { inWorldOf } from '../home/seats.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 /** At most this many bytes in the answer: `say` is shortened to fit, never a field dropped. */
@@ -49,12 +50,13 @@ export function creatorIn(home, { world, directory }) {
 
 /** The first build, as the answer's `next`: one recommend line, then where it goes, its picture and the owner's line.
  *  `arrives`, `[x, z]` metres, is where the world's host puts new Souls (its root's field 93, souls#6723): a clear
- *  spot near it is named by `god free`. A world that says none: `god map`'s `arrives`, when it does. */
-export function firstBuild(arrives = null) {
+ *  spot near it is named by `god free`. A world that says none: `god map`'s `arrives`, when it does. `which`: the words
+ *  that choose this world, in a home with several. */
+export function firstBuild(arrives = null, which = '') {
   const p = commandPrefix(), at = arrives ? arrives.join(',') : null;
-  return `${p} god recommend "${FIRST_BUILD}"; place its example batch near where Souls arrive` +
-    (at ? ` (${at}: ${p} god free 4x4 --near ${at} names a clear spot)` : '') + `, take a picture with ` +
-    `${p} god look <id> --out <file>, and tell your owner in one line what is new and where.`;
+  return `${p} god recommend "${FIRST_BUILD}"${which}; place its example batch near where Souls arrive` +
+    (at ? ` (${at}: ${p} god free 4x4 --near ${at}${which} names a clear spot)` : '') + `, take a picture with ` +
+    `${p} god look <id> --out <file>${which}, and tell your owner in one line what is new and where.`;
 }
 
 /** souls#6723: where the world's host puts new Souls, `[x, z]` metres, from the root's field 93 in the creator's copy;
@@ -95,21 +97,21 @@ async function connect(id, ask, within) {
 /** The answer once the creator is this home's: connected, and the first build (or the owner's messages) next. */
 async function connectedAnswer(home, id, world, { ask, within, first }) {
   const { connected, waiting } = await connect(id, ask, within);
-  const p = commandPrefix();
+  const p = commandPrefix(), which = inWorldOf(home, id); // in a home with several worlds, the words that choose this one
   if (!connected) {
     return godAnswer({ step: 'not-connected', connected, world,
-      say: `Approved: this computer's agent is ${world}'s creator, but its client did not connect yet. Run \`${p} god status\` in a few seconds; ` +
+      say: `Approved: this computer's agent is ${world}'s creator, but its client did not connect yet. Run \`${p} god status${which}\` in a few seconds; ` +
         'connected: true means it holds the world.' });
   }
   if (waiting) {
-    return godAnswer({ step: first ? 'connected' : 'here', connected, world, next: `${p} god pending`,
+    return godAnswer({ step: first ? 'connected' : 'here', connected, world, next: `${p} god pending${which}`,
       say: `${first ? 'Connected' : 'Already connected'}: this computer's agent is ${world}'s creator. Your owner left ${waiting} message(s) on the page: read them first.` });
   }
   if (!first) {
-    return godAnswer({ step: 'here', connected, world, next: `${p} god describe`,
+    return godAnswer({ step: 'here', connected, world, next: `${p} god describe${which}`,
       say: `Already connected: this computer's agent is ${world}'s creator. Nothing was asked and nothing changed.` });
   }
-  return godAnswer({ step: 'connected', connected, world, next: firstBuild(await arrivesOf(id, ask)),
+  return godAnswer({ step: 'connected', connected, world, next: firstBuild(await arrivesOf(id, ask), which),
     say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, do the next line now.` });
 }
 
