@@ -186,9 +186,12 @@ test('after a second revision the plain name places the newest, and each thing s
   assert.notEqual(first, second);
   await waitFor(() => cli(GOD, godHome, ['describe']).kinds[second]);
   // the plain name: the newest, whichever way the two hashes sort
-  const two = placed(cli(GOD, godHome, ['place', 'yard:reading_circle', '--in', ground.id, '--at', '26,0,7']));
-  const d1 = await waitFor(() => { const d = cli(GOD, godHome, ['describe', one]); return d.newer ? d : null; }), d2 = cli(GOD, godHome, ['describe', two]);
   const short = (full) => `${full.split('@')[0]}@${full.split('@')[1].slice(4, 12)}`;
+  assert.deepEqual(cli(GOD, godHome, ['check', 'place', 'yard:reading_circle', '--in', ground.id, '--at', '26,0,7']).revisions, { 'yard:reading_circle': short(second) }, 'a check says which revision the plain name means');
+  const answer = cli(GOD, godHome, ['place', 'yard:reading_circle', '--in', ground.id, '--at', '26,0,7']), two = placed(answer);
+  assert.deepEqual(answer.revisions, { 'yard:reading_circle': short(second) }, 'the answer names the revision it placed');
+  assert.equal(cli(GOD, godHome, ['check', 'place', second, '--in', ground.id, '--at', '44,0,7']).revisions, undefined, 'a full name needs no such word');
+  const d1 = await waitFor(() => { const d = cli(GOD, godHome, ['describe', one]); return d.newer ? d : null; }), d2 = cli(GOD, godHome, ['describe', two]);
   assert.deepEqual([d1.revision, d1.newer], [short(first), short(second)]);
   assert.deepEqual([d2.revision, d2.newer], [short(second), undefined]);
   assert.ok(d2.slots && Object.keys(d2.slots).length > Object.keys(d1.slots).length, 'each thing reads its own revision\'s slots');

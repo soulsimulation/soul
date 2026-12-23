@@ -129,7 +129,7 @@ function definedKind(o) {
   return d.kind;
 }
 /** A kind's full name from what a creator writes: the full name, `namespace:name`, or the bare name. */
-function fullKind(kinds, k) {
+function fullKind(kinds, k, meant) {
   const s = String(k ?? '');
   if (s.includes('@') && !isPiece(s)) return s; // a full name is the world's to judge
   const names = Object.keys(kinds);
@@ -144,7 +144,8 @@ function fullKind(kinds, k) {
   const hit = matching(names, s);
   if (hit.length === 1) return hit[0];
   // soulsimulation/soulsimulation#9461: the plain name of a creator's own kind means the newest revision this world pinned
-  if (hit.length > 1) { const newest = newestOf(hit, revisionFacts()); if (newest) return newest; }
+  // `meant` takes which one that was (`name` → the revision, short), for the answer to say
+  if (hit.length > 1) { const newest = newestOf(hit, revisionFacts()); if (newest) { meant?.set(newest.split('@')[0], shortOf(newest, names)); return newest; } }
   // #8367: the refusal names the kinds to choose from itself (each pinned revision, else the nearest by name)
   const c = kindChoices(Object.keys(kinds), s);
   throw Object.assign(new Error(`${s}: ${c.ambiguous ? `ambiguous, ${hit.length} pinned revisions` : 'not pinned'}`), { code: 'edit.kind-unknown', choices: c.choices });
@@ -158,7 +159,7 @@ function withChoices(v, ops) {
   return { ...v, choices: kindChoices(names, asked).choices };
 }
 /** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. */
-const checkOn = (ops, claim) => withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())), ops);
+const checkOn = (ops, claim) => { const meant = new Map(), v = withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim, meant), kindsText())), ops); return v.ok && meant.size ? { ...v, revisions: Object.fromEntries(meant) } : v; };
 /** #3700: a node's owner and access marks (replica `who_may::F_OWNER` 143, `F_ACCESS` 144), when it carries either. */
 function marksOf(row) {
   const pairs = JSON.parse(row.own).find(([k]) => Number(k) === 6)?.[1] ?? [];
@@ -263,7 +264,9 @@ async function editOnce(req) {
     if (m.code) return closing({ ok: false, ...m, sent: false, local: true }, null, { age });
     for (const h of m.hashes) { const no = await modelAllowed(h); if (no) return closing({ ok: false, ...no, sent: false, local: true }, null, { age }); }
   }
-  const batch = undo ? null : batchOf(w.ops, req.claim);
+  // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
+  const meant = new Map();
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -317,7 +320,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -326,7 +329,7 @@ async function editOnce(req) {
   return closing(undo ? out : withChoices(out, w.ops));
 }
 
-function batchOf(ops, claim) {
+function batchOf(ops, claim, meant) {
   if (!Array.isArray(ops) || ops.length === 0) throw Object.assign(new Error('ops: a list of operations'), { code: 'edit.batch' });
   // #8466: the pinned kinds are read only for a kind not named in full (reading them takes 25 to 30 ms on Eden): a
   // full name is the world's to judge either way (`fullKind`)
@@ -337,7 +340,7 @@ function batchOf(ops, claim) {
   // A place may name the kind a define of the same batch makes, by that define's name: `kind: { defined: n }`.
   const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [o.name ?? 1, definedKind(o)]));
   const kindOf = (k) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined)
-    : typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k) : k);
+    : typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k, meant) : k);
   const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
   return JSON.stringify(claim === undefined ? list : { claim: String(claim), ops: list });
 }
