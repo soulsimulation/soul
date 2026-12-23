@@ -102,12 +102,12 @@ test('A2: the first word names one Soul by its id or its name in any case; --sou
 
 test('an unknown command names the word it did not read and the next step, whole within the 200 characters shown', () => {
   const said = (...words) => { const r = requestOf(words); assert.equal(r.refused, 'unknown-command', words.join(' ')); assert.ok(r.detail.length <= 200, `${r.detail.length}: ${r.detail}`); return r.detail; };
-  for (const [slip, meant] of [['lok', 'look'], ['pendign', 'pending'], ['calender', 'calendar'], ['Sya', 'say'], ['--help', 'help']]) {
+  for (const [slip, meant] of [['lok', 'look'], ['pendign', 'pending'], ['calender', 'calendar'], ['devlop', 'develop'], ['Sya', 'say'], ['--help', 'help']]) {
     assert.ok(said(slip).startsWith(`${JSON.stringify(slip)} is no command; the nearest: \`${meant}\``), said(slip));
   }
   // No command is near: none is guessed. A verb alone is told the form of an act.
   for (const word of ['config', 'sit', 'dance']) assert.equal(said(word), `"${word}" is no command; \`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``);
-  assert.doesNotMatch(said('reaq'), /`reap`/, 'a command `help` does not list is not offered');
+  for (const [slip, hidden] of [['reaq', /`reap`/], ['hok', /`hook`/]]) assert.doesNotMatch(said(slip), hidden, 'a command `help` does not list is not offered');
   // A command after it: the word stood where a Soul's name goes.
   assert.equal(said('bob', 'look'), '"bob" is no command, nor the name of one Soul here: `list` names them');
   // soulsimulation/soulsimulation#9433: it may be a slip of a command too, so both are said.
