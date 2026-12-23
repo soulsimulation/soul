@@ -179,9 +179,9 @@ const nextRun = async (souls, opts = {}) => {
   return { code, printed };
 };
 const scripted = (soul, reads) => {
-  const asked = [];
+  const asked = [], told = [];
   let k = 0;
-  return { soul, asked, ask: async (r) => { asked.push(r); const a = reads[k++] ?? new Promise(() => {}); if (a instanceof Error) throw a; return a; } };
+  return { soul, asked, told, ask: async (r) => { if (r.op === 'told') { told.push(r.whole); return { ok: true }; } asked.push(r); const a = reads[k++] ?? new Promise(() => {}); if (a instanceof Error) throw a; return a; } };
 };
 
 test('next: blocks through empty reads and a restarted daemon, prints the items once with its Soul, exits 0', async () => {
@@ -224,6 +224,17 @@ test('next: with several Souls the first to answer wins and the other reads are 
   const { code, printed } = await nextRun([a, b]);
   assert.equal(code, NEXT_EXIT.items);
   assert.deepEqual(printed.map((l) => [l.soul, l.kind]), [['s_b', 'called']]);
+});
+
+test('soulsimulation#9773: next: of several Souls with words at once one\'s are printed, and each client is told whose were', async () => {
+  const words = (id) => [{ ok: true, lines: [{ kind: 'called', from: 'Otto', words: `Wren, ${id}`, untrusted: true, qid: id }] }];
+  const a = scripted('s_a', words('called-1')), b = scripted('s_b', words('called-7')), one = scripted('s_a', words('called-1'));
+  const { printed } = await nextRun([a, b], { now: true });
+  assert.deepEqual(printed.map((l) => l.soul), ['s_a']);
+  assert.ok([...a.asked, ...b.asked].every((r) => r.tell === true));
+  assert.deepEqual([a.told, b.told], [[['called-1']], [[]]], 'the words of the other wait on');
+  await nextRun([one], { now: true });
+  assert.deepEqual([one.asked[0].tell, one.told], [undefined, []], 'one Soul: handed as it is printed');
 });
 
 test('next\'s words: Souls by --soul each or one bare word, --within, --now; anything else, or --now with --within, refused', () => {

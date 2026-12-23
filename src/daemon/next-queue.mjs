@@ -19,7 +19,7 @@
 //
 // Wakes are not here: the wake budget (../wake/wake.mjs) keeps its own handed and taken, and `next` asks it beside.
 
-import { pickLines } from '../cli/fit.mjs';
+import { pickLines, pieceOf } from '../cli/fit.mjs';
 
 export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 /** souls#8006: how long a line said in a gathering this Soul is in waits for more before it wakes a listener: at most
@@ -56,8 +56,9 @@ export class NextQueue {
 
   /** Queues a line (a `stream` line: mail, act-end, invite, called; a member line only with its `try`, an activity this
    *  Soul is in ended, souls#7209). A message already here (any state) is not added again: the world gives open
-   *  messages again at each sign-in. Returns whether it was added. */
-  add(line, now = Date.now()) {
+   *  messages again at each sign-in. `said`: for words said to this Soul, which line they are ({key, at, sequence},
+   *  soulsimulation#9773); kept beside the line, not in it. Returns whether it was added. */
+  add(line, now = Date.now(), said = null) {
     if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard' || line.kind === 'creator') && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
@@ -67,7 +68,7 @@ export class NextQueue {
     // takes the place of one that waits.
     if (outOfReach(line) || (line.kind === 'member' && line.what === 'ended')) this.drop((l) => outOfReach(l) && l.activity === line.activity);
     const { n: _n, replay: _r, ...rest } = line;
-    this.items.push({ id, kind: line.kind, line: rest, state: 'waiting', at: now, hands: 0 });
+    this.items.push({ id, kind: line.kind, line: rest, state: 'waiting', at: now, hands: 0, ...(said ? { said } : {}) });
     while (this.items.length > MOST) {
       const k = this.items.findIndex((i) => i.kind !== 'mail');
       if (k < 0) break;
@@ -81,6 +82,18 @@ export class NextQueue {
     const before = this.items.length;
     this.items = this.items.filter((i) => i.kind === 'mail' || i.state !== 'waiting' || !gone(i.line));
     return before - this.items.length;
+  }
+
+  /** soulsimulation#9773: which lines said to this Soul the items `qids` are, just handed: `[qid, said]`. */
+  saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => [i.id, i.said]); }
+
+  /** soulsimulation#9773: of the line `id` a reader was handed only the start: the `rest` waits, as its part `part`. */
+  keepRest(id, rest, part) { this.unhand([id]); const i = this.items.find((x) => x.id === id); if (i) i.line = { ...i.line, words: rest, part }; }
+
+  /** soulsimulation#9773: the waiting line `said.sequence`, or the first of `key`, was handed another way: it goes. Returns it. */
+  dropSaid({ sequence = null, key = null }) {
+    const k = this.items.findIndex((i) => i.state === 'waiting' && i.said && (sequence !== null ? i.said.sequence === sequence : i.said.key === key));
+    return k < 0 ? null : this.items.splice(k, 1)[0].said;
   }
 
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */
@@ -192,7 +205,13 @@ export class NextQueue {
  */
 export function cutToFit(lines, chars, soul, { queue, wakes }) {
   const picked = pickLines(lines, chars, soul);
-  if (!picked.cut.length) return { lines, left: null, wakesBack: 0 };
+  // soulsimulation#9773: words too long for the budget alone come in pieces, each read the next one; none is cut away.
+  const piece = picked.kept.length === 1 && picked.kept[0].qid ? pieceOf(picked.kept[0], chars, soul) : null;
+  if (piece) {
+    queue.keepRest(piece.line.qid, piece.left, piece.line.part + 1);
+    Object.assign(picked, { kept: [piece.line], left: null });
+  }
+  if (!picked.cut.length) return { lines: picked.kept, left: null, wakesBack: 0 };
   queue.unhand(picked.cut.map((l) => l.qid).filter(Boolean));
   const wakesBack = wakes?.unhand(picked.cut.map((l) => l.wakeId).filter(Boolean)) ?? 0;
   return { lines: picked.kept, left: picked.left, wakesBack };

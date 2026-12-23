@@ -116,10 +116,9 @@ export class Away {
   // Every command of the owner's turn confirms; with nothing held it changes nothing, so it writes nothing. A write is
   // flushed to disk on the daemon's one loop, and a read waiting on it is not answered at once (K08, souls#6642).
   ownerConfirm() {
-    // souls#7405: a wake `next` handed is no longer held, but the kept-inbox words it carried wait for this command.
+    // soulsimulation#9773: the kept words its agent was shown are done with. Those whose wake alone it was handed stay in `pending`.
     if (!this.ownerCanRead() || (this.wakes.held.length === 0 && !this.wakes.inboxTaken?.length)) return;
-    const held = this.wakes.held.flatMap(g => g.wakes);
-    this.inbox?.handled([...held.flatMap(w => w.inboxIds ?? []), ...(this.wakes.inboxTaken ?? [])], false);
+    this.inbox?.handled(this.wakes.inboxTaken ?? [], false);
     this.wakes.confirm(); this.commit();
   }
   shown(waiting, eligible = true) {
@@ -204,8 +203,11 @@ export class Away {
       for (const w of [...c.wakes, ...this.messages().filter(m => c.messages.includes(m.wakeId))]) {
         if (ids.has(w.wakeId)) this.record(w, req.turnId, 'completed', req.outcome ?? 'Intention reviewed; action outcome unknown without a linked receipt', evidence ? structuredClone(evidence) : {});
       }
-      this.inbox?.handled(c.wakes.filter(w => ids.has(w.wakeId)).flatMap(w => w.inboxIds ?? []), false);
+      // soulsimulation#9773: kept words the turn was not shown whole stay, and wake once more
+      const unread = this.inbox?.handled(c.wakes.filter(w => ids.has(w.wakeId)).flatMap(w => w.inboxIds ?? []), false) ?? [];
+      const again = unread.length ? this.inbox.owed(unread) : [];
       c.wakes = c.wakes.filter(w => !ids.has(w.wakeId));
+      if (again.length) this.inbox.wake(again);
       c.messages = c.messages.filter(x => !ids.has(x));
       this.commit(); return { ok: true, confirmed: req.wakeIds };
     }
