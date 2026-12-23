@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
+import { plainName } from '../soul/home.mjs';
 import { goTime } from '../carry/carry.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
@@ -117,8 +118,10 @@ const OTHER_WORDS = { search: 'find' };
  * `say` or `stop` seemed not to exist.
  */
 export function unknownCommand(word, rest = []) {
-  const shown = JSON.stringify(word.length > 40 ? `${word.slice(0, 40)}…` : word), said = word.toLowerCase().replace(/^-+/, '');
+  // Shown without what a terminal obeys or a reader cannot see, and not whole when it is long.
+  const text = plainName(word.slice(0, 200), 41), shown = JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text), said = word.toLowerCase().replace(/^-+/, '');
   const near = [...[...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [c, c]), ...Object.entries(OTHER_WORDS)]
+    .filter(([w]) => Math.abs(w.length - said.length) <= 2) // so a very long word is compared with none
     .map(([w, c]) => [slips(said, w), c]).filter(([n]) => n <= (said.length < 6 ? 1 : 2)).sort(([a], [b]) => a - b)
     .slice(0, 3).map(([, c]) => `\`${c}\``).join(', ');
   if (!word.startsWith('-') && COMMAND_WORDS.has(rest[0])) {

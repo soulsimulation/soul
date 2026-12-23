@@ -73,11 +73,15 @@ test('the home SOULS_HOME named is refused whatever its name: read, replaced by 
   assert.deepEqual(readdirSync(other), ['config.json']); assert.equal(readFileSync(join(other, 'config.json'), 'utf8'), '{}');
 });
 
-test('a link in the temporary folder is judged by where it leads', () => {
+test('a link in the temporary folder is judged by where it leads, and `..` after it goes up from there', () => {
   const kind = process.platform === 'win32' ? 'junction' : 'dir'; // a junction needs no right of its own on Windows
   symlinkSync(join(theirs, '.souls'), join(mine, 'out'), kind); symlinkSync(join(mine, '.souls'), join(mine, 'in'), kind);
   assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(join(mine, 'out', 'credentials.json'))})); of(() => fs.readdirSync(${JSON.stringify(join(mine, 'out'))}));
     of(() => fs.readFileSync(${JSON.stringify(join(mine, 'in', 'credentials.json'))})); console.log(JSON.stringify(got));`), [REFUSED, REFUSED, 'done']);
+  // Not joined: `join` would fold `out/..` away. Windows folds it itself, so there the file is this folder's own.
+  const up = `${mine}/out/../.souls/credentials.json`, then = process.platform === 'win32' ? 'done' : REFUSED;
+  assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(up)})); process.chdir(${JSON.stringify(mine)}); of(() => fs.readFileSync('out/../.souls/credentials.json'));
+    console.log(JSON.stringify(got));`), [then, then]);
 });
 
 const RUNNER = fileURLToPath(new URL('../tools/test.mjs', import.meta.url));
