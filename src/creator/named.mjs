@@ -59,6 +59,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batchValue, depthOf, OPS_MOST, PLACE_DEPTH } from './genesis.mjs';
+import { noteOf } from './receipt-note.mjs';
 import { ALIASES_MOST, USES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
 
@@ -506,8 +507,9 @@ const parentsKnown = (entries, placed) => entries.every((e) => e.after === undef
  * Sends the plan's edits through `ask` (the daemon), in file order; an edit refused is sent again one entry at a time.
  * `verb` `check` (a dry run) checks each on the copy instead: nothing is sent, and what would be sent is each entry's
  * `sends`. A place whose parent an earlier op places is sent once that op's edit placed it (the answer's names).
+ * `made` takes the answer of each edit taken, for what the world says beside its receipt (`receipt-note.mjs`).
  */
-export async function sendPlan(plan, ask, verb = 'edit') {
+export async function sendPlan(plan, ask, verb = 'edit', made = []) {
   let edits = 0;
   const placed = new Map(), dry = verb === 'check';
   const unplaced = (e) => Object.assign(e, dry ? { sends: e.ops, detail: `checked when sent: op ${e.after}, its parent, is placed by an earlier edit` } : { status: 'parent-unplaced', detail: `op ${e.after}, its parent, was not placed` });
@@ -521,7 +523,7 @@ export async function sendPlan(plan, ask, verb = 'edit') {
     if (dry) for (const e of entries) e.sends = opsOfEdit([e], placed).ops;
     const a = await ask({ op: verb, ops });
     edits++;
-    if (a.ok) { took(a, names, entries); for (const e of entries) Object.assign(e, outcome(a)); continue; }
+    if (a.ok) { made.push(a); took(a, names, entries); for (const e of entries) Object.assign(e, outcome(a)); continue; }
     // Not answered in the daemon's time, it may still land: never sent again; a dry run says which ops did.
     if (a.code === 'edit.unanswered') { for (const e of entries) Object.assign(e, outcome(a)); continue; }
     if (entries.length === 1) { Object.assign(entries[0], outcome(a)); continue; }
@@ -530,7 +532,7 @@ export async function sendPlan(plan, ask, verb = 'edit') {
       const one = opsOfEdit([e], placed);
       const b = await ask({ op: verb, ops: one.ops });
       edits++;
-      if (b.ok) took(b, one.names, [e]);
+      if (b.ok) { made.push(b); took(b, one.names, [e]); }
       Object.assign(e, outcome(b));
     }
   }
@@ -620,10 +622,10 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
   }
   const plan = planOf(batch, world, lift, kinds, held, heldIds);
   // A dry run sends nothing: each edit is checked on the copy, as the world would check it
-  const edits = await sendPlan(plan, ask, dry ? 'check' : 'edit');
+  const made = [], edits = await sendPlan(plan, ask, dry ? 'check' : 'edit', made);
   for (const e of plan) print(lineOf(e));
   const counts = {};
   for (const e of plan) counts[e.status] = (counts[e.status] ?? 0) + 1;
   const left = plan.filter((e) => !['applied', 'already', 'ready'].includes(e.status)).length;
-  return { ok: left === 0, dryRun: !!dry, schema: SCHEMA, world: batch.world ?? null, ops: plan.length, counts, ...(dry ? { checks: edits } : { edits }) };
+  return { ok: left === 0, dryRun: !!dry, schema: SCHEMA, world: batch.world ?? null, ops: plan.length, counts, ...(dry ? { checks: edits } : { edits }), ...noteOf(made) };
 }

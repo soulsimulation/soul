@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { noteOf } from './receipt-note.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
 const STOP = new Set('a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over'.split(' '));
@@ -200,15 +201,16 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   return { intent, ...(scene ? { scene } : {}), needs, example: ops, unmatched, left_out: left.size };
 }
 
-/** What a place of a kind the page does not draw carries: a note. A kind with no entry in `kindsOf()` has none. */
-export function undrawnNote(req, kindsOf) {
+/** What a place of a kind the page does not draw carries: a note, after the one its `answer` has already, if any. A kind
+ *  with no entry in `kindsOf()` has none. */
+export function undrawnNote(req, kindsOf, answer = {}) {
   const placed = [...(req?.ops ?? []).filter((o) => o?.op === 'place').map((o) => o.kind), ...(req?.world?.verb === 'place' ? [req.world.kind] : [])];
   if (!placed.length) return {};
   const kinds = kindsOf();
   const entryOf = (k) => kinds[k] ?? [Object.values(kinds).filter((e) => e.kind.split(':').pop() === k)].find((m) => m.length === 1)?.[0];
   const bare = [...new Set(placed.filter((k) => typeof k === 'string' && entryOf(k) && !drawn(entryOf(k))))];
   if (!bare.length) return {};
-  return { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` };
+  return noteOf([answer, { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` }]);
 }
 
 /** The library's shape: categories with counts and a few kinds each, and what kinds offer (`--has` names) with counts. */
