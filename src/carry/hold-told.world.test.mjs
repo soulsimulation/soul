@@ -125,7 +125,7 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
     }
     assert.equal(got.ok, true, JSON.stringify(got));
   };
-  step('carry', 'lift', crew, frame);
+  step('part', 'take', crew, frame);
   await sleep(1500);
   step('carry', 'to', crew, bay, 'upright_b');
   step('part', 'put', crew, bay, 'upright_b');
