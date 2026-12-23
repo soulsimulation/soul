@@ -12,6 +12,7 @@
 // many small files read at once, where one each would cost more than the read.
 // No request is sent twice. The daemon's own socket needs none of this: it is opened again by itself (`daemon/reconnect.mjs`).
 
+import { delimiter, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]), HOPS_MOST = 20, NO_BODY = new Set([204, 205, 304]);
@@ -19,9 +20,11 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]), HOPS_MOST = 20, NO_BODY = 
 const WITHIN_MS = 300_000;
 const kept = new Map();
 
-const PROXY = ['NODE_USE_ENV_PROXY', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'];
-/** The owner's proxy settings, for a process this client starts with an environment of its own: without them it asks past the proxy and reaches nothing. */
-export const proxySettings = (env = process.env) => Object.fromEntries(PROXY.filter((k) => env[k]).map((k) => [k, env[k]]));
+const PROXY = ['NODE_USE_ENV_PROXY', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'NODE_USE_SYSTEM_CA'];
+// Where a proxy that signs for the sites itself has its certificate. Some builds of Node read SSL_CERT_FILE and SSL_CERT_DIR unasked, the others with NODE_USE_SYSTEM_CA.
+const CERTIFICATES = { NODE_EXTRA_CA_CERTS: resolve, SSL_CERT_FILE: resolve, SSL_CERT_DIR: (v) => v.split(delimiter).map((p) => p && resolve(p)).join(delimiter) };
+/** The owner's proxy settings, for a process this client starts with an environment of its own: without them it asks past the proxy, or does not trust it, and reaches nothing. Paths are made whole: it may work in another folder. */
+export const proxySettings = (env = process.env) => Object.fromEntries([...PROXY.map((k) => [k, (v) => v]), ...Object.entries(CERTIFICATES)].filter(([k]) => env[k]).map(([k, whole]) => [k, whole(env[k])]));
 
 /** The connections a request uses: its own, or the kept ones. Through the owner's proxy when Node's own requests go so (NODE_USE_ENV_PROXY). */
 function agentOf(lib, keep) {
