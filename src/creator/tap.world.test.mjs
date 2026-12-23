@@ -112,22 +112,21 @@ test('which tap a watering can is filled from: one in a building, for a Soul out
   assert.ok(tap, 'a tap in a room');
   const t = at(tap), b = building.at;
   console.log(`FACT building ${JSON.stringify(b)} tap inside ${JSON.stringify(t)}`);
-  // outside, a few metres past the building's edge, on the side the tap is nearest
+  // outside, on the open ground near the building
   let can, c;
-  for (const [dx, dz] of [[0, 12], [0, -12], [12, 0], [-12, 0], [0, 15], [15, 0], [0, -15], [-15, 0], [18, 0], [0, 18]]) {
-    const a = god('place', 'eden:watering_can', '--at', `${(t[0] + dx).toFixed(2)},${(t[2] + dz).toFixed(2)}`);
+  for (const r of [8, 10, 12, 14, 16]) for (let k = 0; k < 8 && !can; k++) {
+    const a = god('place', 'eden:watering_can', '--at', `${(b[0] + r * Math.cos(k * Math.PI / 4)).toFixed(2)},${(b[2] + r * Math.sin(k * Math.PI / 4)).toFixed(2)}`);
     if (!a.ok) continue;
-    const id = placed(a); c = at(id);
-    const row = nodes().find((n) => n.id === id);
-    console.log(`FACT can ${JSON.stringify(c)} in ${row.parent} ${nodes().find((n) => n.id === row.parent)?.kind}`);
-    if (/:ground/.test(nodes().find((n) => n.id === row.parent)?.kind ?? '')) { can = id; break; }
+    const id = placed(a), now = nodes(), row = now.find((n) => n.id === id), under = now.find((n) => n.id === row.parent)?.kind;
+    console.log(`FACT can ${JSON.stringify(row.at)} in ${row.parent} ${under}`);
+    if (/:ground/.test(under ?? '')) { can = id; c = row.at; }
   }
   assert.ok(can, 'a can on the open ground');
   await waitFor(async () => soul('object', can).ok === true);
   console.log(`FACT walk ${JSON.stringify(soul('act', `walk:${can}`, '--wait'))}`);
   const took = soul('act', `take:${can}`, '--wait');
   console.log(`FACT take ${JSON.stringify(took)}`);
-  const far = (id) => { const me = nodes().find((n) => n.kind.includes('body') || n.kind.includes('humanoid'))?.at, x = at(id); return me && x ? Math.hypot(me[0] - x[0], me[2] - x[2]).toFixed(2) : 'unknown'; };
+  const far = () => JSON.stringify(soul('find', 'tap')).slice(0, 700);
   console.log(`FACT the Soul stands ${far(tap)} m from the tap in the building`);
   const fill = () => { const a = soul('act', `fill:${can}`, '--wait'); return JSON.stringify(a).slice(0, 900); };
   console.log(`FACT 1 outside, the only tap in the building: ${fill()}`);
@@ -135,7 +134,7 @@ test('which tap a watering can is filled from: one in a building, for a Soul out
   console.log(`FACT the Soul stands ${far(tap)} m from the tap; fill: ${fill()}`);
   console.log(`FACT walk back out: ${JSON.stringify(soul('act', `walk:${c[0]},${c[2]}`, '--wait')).slice(0, 400)}`);
   console.log(`FACT again outside, after what it did: ${far(tap)} m; fill: ${fill()}`);
-  const out = god('place', 'eden:tap', '--at', `${(c[0] + (c[0] - t[0]) * 0.4).toFixed(2)},${(c[2] + (c[2] - t[2]) * 0.4).toFixed(2)}`);
+  const out = god('place', 'eden:tap', '--at', `${(c[0] + (c[0] - b[0]) * 1.2).toFixed(2)},${(c[2] + (c[2] - b[2]) * 1.2).toFixed(2)}`);
   console.log(`FACT a tap outside too: ${JSON.stringify(out).slice(0, 300)}`);
   if (out.ok) console.log(`FACT the outside tap ${far(placed(out))} m off; fill: ${fill()}`);
 });
