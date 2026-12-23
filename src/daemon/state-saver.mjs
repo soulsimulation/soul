@@ -67,11 +67,13 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
     stuckTimer.unref?.();
     worker.postMessage(job.json);
   }
+  const tried = (json, tmp) => {
+    try { return { ms: 0, tries: writeFlushed(file, json, tmp).tries, error: null }; } catch (e) { return { ms: 0, tries: 0, error: { code: e.code ?? null, message: String(e.message ?? e).slice(0, 200), tries: e.tries ?? null } }; }
+  };
   /** On the loop, at once: what the thread can no longer write. */
   function hereNow(job) {
     if (!job) return;
-    let result;
-    try { result = { ms: 0, tries: writeFlushed(file, job.json).tries, error: null }; } catch (e) { result = { ms: 0, tries: 0, error: { code: e.code ?? null, message: String(e.message ?? e).slice(0, 200), tries: e.tries ?? null } }; }
+    const result = tried(job.json);
     done(result); settle(job, result);
   }
   worker.on('message', (m) => {
@@ -107,7 +109,8 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
         } else post({ json, settle: [ok] });
       });
     },
-    /** At a stop: waits for a write under way (at most `within` ms), then writes `json` here, at once, last. */
+    /** At a stop: waits for a write under way (at most `within` ms), then writes `json` here, at once, last. → what `done`
+     *  is given; whoever waits is told the same, a failed write too (soulsimulation/soulsimulation#10027). */
     stopSync(json, within = 10_000) {
       stopped = true; clearTimeout(stuckTimer);
       const left = [under, waiting]; under = null; waiting = null;
@@ -119,11 +122,11 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
         if (was === WRITING && Date.now() >= until && Atomics.compareExchange(writing, 0, WRITING, CLOSED) === WRITING) break;
         Atomics.wait(writing, 0, was, 100);
       }
-      const { tries } = writeFlushed(file, json, `${file}.stop.tmp`);
-      const result = { ms: 0, tries, error: null };
+      const result = tried(json, `${file}.stop.tmp`);
       for (const job of left) settle(job, result);
+      if (result.error) try { rmSync(`${file}.stop.tmp`, { force: true }); } catch { /* the next start removes it */ }
       worker.terminate().catch(() => {});
-      return tries;
+      return result;
     },
     snapshot() {
       roll();

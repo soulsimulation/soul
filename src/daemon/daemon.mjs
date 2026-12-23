@@ -412,6 +412,11 @@ const save = () => {
   try { saveDone({ tries: writeFlushed(rt.state, json).tries, error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
   return Promise.resolve();
 };
+/** Waits for the write an answer is about. One that failed as the daemon stops has no later save to make up for it. */
+const kept = async (written) => {
+  const error = (await written)?.error;
+  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost`), { code: 'not-saved' });
+};
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
@@ -3702,8 +3707,8 @@ async function answer(req, conn = null) {
     case 'read': return { ok: true, events: events.splice(0) };
     case 'stats': await appender.flushed(); return stats(trace.read(), { transcript: transcriptOf(home) });
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
-    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
-    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
+    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
+    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
@@ -4426,22 +4431,30 @@ const plans = planRunner(planFile(home, soul), soul, {
 });
 plans.resume();
 
+const unsaved = []; // what a stop could not write, each { file, code, detail }
 /**
  * Ends the daemon. Its last writes (the log line, the lock and socket released) come first; then nothing writes into
  * the home again, and only then does a `stop` command (`c`) get its answer `said`; the process ends once it is sent.
  * The owner's `quit` (`quit` true) leaves a marker, so Away does not start it again; TERM, a crash or a handover don't.
+ * What it could not write is named in the answer (`unsaved`), and the daemon ends all the same (soulsimulation/soulsimulation#10027).
  */
 function stop(c, said, quit = false) {
   if (!ended) {
     stopping = true;
-    if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
+    if (quit) {
+      try { writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 }); } catch (e) {
+        unsaved.push({ file: 'quit.json', code: e.code ?? null, detail: 'that you ended it is not noted: Away, if set up, may start it again' });
+      }
+    }
     clearInterval(beating);
     clearTimeout(definedTimer);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
-    try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+    const last = saver.stopSync(stateJson());
+    saveDone(last);
+    if (last.error) unsaved.push({ file: 'daemon.json', code: last.error.code, detail: 'what changed since its last save may be lost: rules, times handed over, what waited to be told' });
     // #8723: what the log and trace still hold, written in order while the lock is still held, so a daemon started
     // next never writes or trims the same files beside this one's last lines.
     appender.stopSync();
@@ -4451,6 +4464,7 @@ function stop(c, said, quit = false) {
   // #8723: answers made before the stop and waiting for their lines (`sending`) go out first; a caller gone before its
   // answer is not waited for.
   setTimeout(() => process.exit(0), 1000).unref();
+  if (said && unsaved.length) said = JSON.stringify({ ...JSON.parse(said), unsaved }) + '\n';
   const sent = Promise.allSettled([...sending]);
   if (!c || c.destroyed) sent.then(() => process.exit(0));
   else sent.then(() => c.end(said, () => process.exit(0)));
