@@ -42,7 +42,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { withHomeLock } from '../home/lock.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 
@@ -191,7 +191,11 @@ const writeAtomic = (file, text) => {
  *  was lost, and both had the same id (soulsimulation/soulsimulation#9707). `home` keeps the lock. */
 function alone(home, change) {
   if (!home) return change();
-  const done = withHomeLock(home, 'schedule', () => ({ value: change() }));
+  let done;
+  try { done = withHomeLock(home, 'schedule', () => ({ value: change() })); } catch (e) {
+    if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.code}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    throw e;
+  }
   if (!done) throw new Refused('schedule-in-use', 'other commands are writing the schedule: nothing was changed, run the same command again');
   return done.value;
 }
