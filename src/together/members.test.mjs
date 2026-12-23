@@ -370,3 +370,43 @@ test('soulsimulation#8122: an end heard before the copy holds it, or long after 
     assert.equal(note(before, after, 20), "turn: Cy's turn ended; Bo's turn", `${act} by ${who}`);
   }
 });
+
+test('soulsimulation#8122: a copy past an act\'s change and not past its end holds the note, and names the act once it is past', () => {
+  const off = { change: 'unlink', link: 'go', from: 'actor' };
+  const E = { kind: 'my:any_game', roles: { seat: {}, now: { floor: 'go' } }, forms: {
+    drop: { who: { link: 'go' }, effects: [off] }, open: { who: { link: 'host' }, effects: [{ ...off, from: 'all' }] }, take: { effects: [{ ...off, from: 'all' }, { change: 'link', link: 'go', from: 'actor' }] },
+  } };
+  const cy = id(12), thing = id(30), other = id(31), at = (go) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }], [thing, { id: thing, kind: E.kind, linked: { 'my:seat': [me, bo, cy], 'my:go': go } }]]);
+  const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? E : null) });
+  /** The daemon's reading (`turnsSeen`): what was read before, the pass held or told, the ends a copy at `version` is past dropped. */
+  const reader = (acts, first) => { let before = read(at(first)), own = 0; return (go, version, { late = false } = {}) => {
+    const r = at(go), now = read(r), held = new Map(), hold = (id, was) => !late && !!held.set(id, was);
+    const notes = floorNotes(r, before, now, mine, () => { own += 1; return true; }, (t) => acts.at(t, version), (t) => acts.at(t, Infinity), hold).map((n) => n.note.note);
+    before = new Map([...now, ...held]); acts.read(version, held);
+    return { notes, own };
+  }; };
+  const said = "turn: your turn ended by drop; nobody's turn now";
+  // as seen: this Soul's drop ended at entry 539, heard, and the copy at 538 holds its change
+  let acts = new ActsTold(), turns = reader(acts, [me]);
+  acts.heard({ act: 'drop', who: me, thing }, 539);
+  assert.deepEqual(turns([], 538), { notes: [], own: 0 }, 'held, and its own act not counted yet');
+  assert.deepEqual(turns([], 540), { notes: [said], own: 1 }, 'told once the copy is past it');
+  assert.deepEqual(turns([], 541), { notes: [], own: 1 }, 'and once');
+  // no such copy in time: told without the act, as before
+  acts = new ActsTold(); turns = reader(acts, [me]);
+  acts.heard({ act: 'drop', who: me, thing }, 539);
+  turns([], 538);
+  assert.deepEqual(turns([], 538, { late: true }).notes, ["turn: your turn ended; nobody's turn now"]);
+  // not held: an end that does not fit the pass, one at another thing, or none
+  for (const end of [{ act: 'take', who: cy, thing }, { act: 'drop', who: cy, thing }, { act: 'drop', who: me, thing: other }, null]) {
+    acts = new ActsTold(); turns = reader(acts, [me]);
+    if (end) acts.heard(end, 539);
+    assert.deepEqual(turns([], 538).notes, ["turn: your turn ended; nobody's turn now"], JSON.stringify(end));
+  }
+  // held, and by the copy that is past it another act could have passed it too: neither is named
+  acts = new ActsTold(); turns = reader(acts, [me]);
+  acts.heard({ act: 'open', who: cy, thing }, 539);
+  assert.deepEqual(turns([], 538).notes, []);
+  acts.heard({ act: 'drop', who: me, thing }, 540);
+  assert.deepEqual(turns([], 541).notes, ["turn: your turn ended; nobody's turn now"]);
+});

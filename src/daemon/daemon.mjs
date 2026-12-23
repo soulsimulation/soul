@@ -1979,6 +1979,10 @@ let myLeads = new Map();
 let myGatherings = new Map();
 /** soulsimulation#8122: the ends of acts heard that may pass a turn (`ActsTold`). */
 const actsTold = new ActsTold();
+/** soulsimulation#8122: the things whose pass is held for a copy past the end of the act that passed it, by id → when it is
+ *  told without the act after all (`floorNotes`); the next copy is read at once, and a timer reads it if none comes. */
+let floorsHeld = new Map(), heldDue = null;
+const FLOOR_HELD_MS = 2000;
 /** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
  *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
 const passedBy = new Map();
@@ -2033,14 +2037,23 @@ function turnsSeen() {
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...((y) => (y ? { yours: y } : {}))(actsText(t.acts, id, t.asks)) }]));
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
-  const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)))) {
+  const floors = floorsOf(rows, { mine, entryOf }), held = new Map(), until = new Map();
+  const hold = (id, was) => {
+    const due = floorsHeld.get(id) ?? Date.now() + FLOOR_HELD_MS;
+    if (Date.now() >= due) return false;
+    held.set(id, was); until.set(id, due);
+    return true;
+  };
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)), (id) => actsTold.at(id, Infinity), hold)) {
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
     note(n);
   }
-  myFloors = floors;
-  actsTold.read(sequenceOf(copyVersion));
+  myFloors = new Map([...floors, ...held]);
+  floorsHeld = until;
+  clearTimeout(heldDue);
+  if (until.size) { heldDue = setTimeout(() => { if (!syncing) turnsSeen(); }, Math.max(0, Math.min(...until.values()) - Date.now())); heldDue.unref?.(); }
+  actsTold.read(sequenceOf(copyVersion), held);
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,

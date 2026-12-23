@@ -153,6 +153,8 @@ export function actThatPassed(e, before, after) {
  * soulsimulation#8122: the ends of acts heard (`endedAct`), for the turns they passed. An end is an entry of its own, written
  * after what its act changed, in the same tick for all but a form that writes before it is over (worldd's `write_forms`);
  * a copy's version is cut at a tick's end. So an end bears on a pass only once the copy is past it, and is then dropped.
+ * A copy can still come between the two, past the change and not past its end (seen in a world under load: the floor's
+ * yield ended at entry 539, heard, and the copy was at 538). Such a pass is held for the copy that is past the end (`floorNotes`).
  */
 export class ActsTold {
   names = false; // whether this world names acts: one from before the fields never does
@@ -161,8 +163,9 @@ export class ActsTold {
   /** The ends that can bear on `thing`'s pass in a copy at `version` (after entry n a copy is at n + 1): those at it and
    *  the unnamed, no later than the copy; none in a world that names no act. */
   at(thing, version) { return this.names ? this.ends.filter((a) => a.seq < version && (a.act === null || a.thing === thing)) : []; }
-  /** The turns were read from a copy at `version`: the ends it is past have borne on them. */
-  read(version) { this.ends = this.ends.filter((a) => a.seq >= version); }
+  /** The turns were read from a copy at `version`: the ends it is past have borne on them, but those of the things in
+   *  `held`, whose pass is still to be told. */
+  read(version, held = new Map()) { this.ends = this.ends.filter((a) => a.seq >= version || (held.size && (a.act === null || held.has(a.thing)))); }
 }
 
 /** Whether the links fit `h`'s act as what passed the turn: one only the turn's holder does was done by the one who had it;
@@ -225,20 +228,24 @@ export function floorsOf(rows, { mine, entryOf }) {
  * when another did it) or `ended` (its turn is over, and nothing says how). The act is the world's word where this
  * Soul heard it (`told(id)`, asked once for each pass: `actOfPass`), else what the links prove. Another's turn may
  * have come and gone between; a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
+ * A pass that would be told with no act, while the end of one act that fits it is already heard and only the copy is
+ * not past it (`all(id)`: the ends heard, the copy past them or not), is kept back when `hold(id, was)` says so: the caller
+ * keeps `was` as what was read before, and reads again.
  * `wakes`: whether it ends a `wait` (a wake costs an owner tokens): for a member who can hold this turn, unless its own
  * act passed it (`own(id)`, asked once for each pass, this Soul's new turn included). It wakes no listener: no `try`.
  * → [{note, wakes}]
  */
-export function floorNotes(rows, before, now, mine, own = () => false, told = () => []) {
+export function floorNotes(rows, before, now, mine, own = () => false, told = () => [], all = () => [], hold = () => false) {
   const is = (a, b) => a === b || rows.get(a)?.soul === b || rows.get(b)?.soul === a, out = [];
   for (const [id, at] of now) {
     const { holder, members, can } = at, was = before.get(id);
     if (!was || was.holder === holder) continue;
-    const mineDidIt = own(id);
-    if (mine.includes(holder)) continue;
     const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine);
     const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : 'ended';
-    const heard = told(id), act = why === 'ended' ? actOfPass(at.entry, was, at, heard, is) : null;
+    const act = why === 'ended' ? actOfPass(at.entry, was, at, told(id), is) : null;
+    if (why === 'ended' && !act && !mine.includes(holder) && actOfPass(at.entry, was, at, all(id), is) && hold(id, was)) continue;
+    const mineDidIt = own(id);
+    if (mine.includes(holder)) continue;
     const by = act?.by ? nameIn(rows, act.by, mine) : null, tookIt = by !== null && holder !== null && is(act.by, holder);
     const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${!act || tookIt ? '' : ` by ${by === null ? '' : `${by === 'you' ? 'your' : `${by}'s`} `}${act.act}`}; ` : '';
     out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
