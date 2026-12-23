@@ -320,7 +320,7 @@ test('credentials refused by this computer: doctor names the file and the owner\
   assert.ok(p, out);
   assert.equal(p.repair, 'owner');
   assert.match(p.subject, /^credentials\.(json|lock)$/);
-  assert.match(p.say, /credentials\.(json|lock) cannot be (read or )?written \(EPERM\)/);
+  assert.match(p.say, /credentials\.(json|lock) cannot be (read|written) \(EPERM\)/);
   assert.match(p.fix, /rules/);
   assert.ok(!out.includes(dir), 'no path of this computer is printed');
   assert.equal(listed(), files, 'doctor leaves no file behind');
@@ -356,4 +356,12 @@ syncBuiltinESMExports();
   await new Promise((ok) => child.on('close', ok));
   assert.ok(!JSON.parse(out.trim().split('\n').at(-1)).problems.some((p) => p.case === 'credentials-refused'), out);
   assert.deepEqual(listed(), files, 'nothing doctor made is left');
+});
+
+test('a login file its owner made read-only is no fault: the client renames a new one over it', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+  const { home } = fixture(t), file = join(home, 'credentials.json');
+  chmodSync(file, 0o400);
+  const told = (await cli(home, ['doctor'])).value;
+  assert.ok(!told.problems.some((p) => p.case === 'credentials-refused'), JSON.stringify(told));
+  chmodSync(file, 0o600);
 });

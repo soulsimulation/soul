@@ -1324,11 +1324,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
 
 /**
  * The Soul a `report` is for. soulsimulation/soulsimulation#9564: a case asked for in a home where no Soul lives has no
- * trace to be built from, and none is made up; the refusal says how the guide goes on without one.
+ * trace to be built from, and none is made up; the refusal says how the guide goes on without one. Kept cases lie in the
+ * home and not with a Soul, so `list`, `show` and `exports` answer without one ("soul": null).
  */
 function reportSoul(home, asked) {
   try { return chooseSoul(home, asked.named, soulsWithTokens(home)); } catch (e) {
     if (e.code === 'which-soul' && !e.souls?.length && asked.report[0] === 'case') {
+      if (['list', 'show', 'exports'].includes(asked.report[1])) return null;
       throw Object.assign(new Refused('which-soul', 'none lives here, so no case can be built: write the command, its code and what you expected, then `develop known "<code>"` (develop guide case)'), { souls: [] });
     }
     throw e;
