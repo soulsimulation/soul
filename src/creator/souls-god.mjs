@@ -496,6 +496,7 @@ export const FIX = {
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
   'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
   'relation-unknown': 'describe, and name an id it lists with an `at`',
+  'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
   'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
@@ -1521,6 +1522,8 @@ export function resolve(req, relation, world) {
     turned = ops;
   }
   if (relation.facing !== undefined) {
+    // it would be put back to where it last was (soulsimulation/soulsimulation#9775)
+    if (self?.moving && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
     for (const o of turned) {
       const here = o.at ?? self?.at;
@@ -1539,7 +1542,7 @@ export function resolve(req, relation, world) {
   }
   if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
   // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
-  const by = [relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))).filter((n) => n?.moving && n.at);
+  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => n?.moving && n.at);
   const moving = by.length ? { moving: by.map((n) => `${n.id} is moving: this is by where it last was, ${n.at.map(metres).join(',')} in ${n.parent}`) } : null;
   if (!solved) return { ...req, ops, ...(moving ? { chose: moving } : {}) };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open

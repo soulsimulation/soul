@@ -336,4 +336,11 @@ test('beside what moves is beside where it last was, and the answer says so; bes
   assert.deepEqual(walks.chose, { moving: ['t-2 is moving: this is by where it last was, 5,0,5 in g-1'] });
   const near = placed(true, 'place', 'eden:lamp_post', '--near', 't-2').chose;
   assert.deepEqual([near.in, near.moving], ['g-1', walks.chose.moving], 'with the spot chosen');
+  assert.deepEqual(placed(true, ...words, '--facing', 't-2').chose, walks.chose, 'named once');
+  // the moving thing itself is not turned where it is: that would put it back to where it last was
+  for (const way of ['n', 'a-3']) {
+    assert.ok(placed(false, 'move', 't-2', '--facing', way).ops[0].at, 'one that stands is turned');
+    assert.throws(() => placed(true, 'move', 't-2', '--facing', way), (e) => e.code === 'relation-moving' && /under way/.test(e.message));
+  }
+  assert.ok(placed(true, 'move', 't-2', '--at', '1,0,1', '--facing', 'n').ops[0].at, 'to a place of its own it goes');
 });
