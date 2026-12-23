@@ -5,8 +5,9 @@
 // It waits for the request it asked, in this world's own file (`godFile`), never for another world's.
 //
 // The one answer, at most GOD_ANSWER_MOST bytes: `{ok, step, connected, world, say, next, help}`. Once connected with
-// nothing waiting from the page, `next` is the first build: `god recommend` for FIRST_BUILD, its example batch placed
-// near where Souls arrive, a picture, and one line to the owner. With the owner's messages waiting, `next` is those.
+// nothing waiting from the page, `next` is the first build: one command that places it near where Souls arrive, sent as it
+// is printed (`first-build.mjs`, soulsimulation/soulsimulation#10091); `say` adds a picture and one line to the owner. With
+// the owner's messages waiting, `next` is those.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,11 +15,10 @@ import { worldOf } from '../pair/address.mjs';
 import { CREATOR_WORDS, PAIR_WAIT_S, firstStartOwed, godFile, markStarted, startWait } from '../pair/here.mjs';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { arrivesOf, FIRST_BUILD, firstBuildOf } from './first-build.mjs';
 
 /** At most this many bytes in the answer: `say` is shortened to fit, never a field dropped. */
 export const GOD_ANSWER_MOST = 1024;
-/** What the first build asks the library for. */
-export const FIRST_BUILD = 'a place to sit by a fire';
 /** How long the creator's client, just started, is given to connect, all its asks together. */
 export const CONNECT_WITHIN_MS = 20_000;
 
@@ -47,23 +47,15 @@ export function creatorIn(home, { world, directory }) {
   return soulsWithTokens(home).find((id) => id.startsWith('c_') && worldsOf(home, id).includes(world)) ?? null;
 }
 
-/** The first build, as the answer's `next`: one recommend line, then where it goes, its picture and the owner's line.
- *  `arrives`, `[x, z]` metres, is where the world's host puts new Souls (its root's field 93, souls#6723): a clear
- *  spot near it is named by `god free`. A world that says none: `god map`'s `arrives`, when it does. */
-export function firstBuild(arrives = null) {
-  const p = commandPrefix(), at = arrives ? arrives.join(',') : null;
-  return `${p} god recommend "${FIRST_BUILD}"; place its example batch near where Souls arrive` +
-    (at ? ` (${at}: ${p} god free 4x4 --near ${at} names a clear spot)` : '') + `, take a picture with ` +
-    `${p} god look <id> --out <file>, and tell your owner in one line what is new and where.`;
-}
+/** What the agent does after the first build's command, in the answer's `say`. */
+const afterBuild = () => `Then take a picture with \`${commandPrefix()} god look <id> --out <file>\` (an id from its answer), and tell your owner in one line what is new and where.`;
 
-/** souls#6723: where the world's host puts new Souls, `[x, z]` metres, from the root's field 93 in the creator's copy;
- *  null when the world says none or the copy cannot be read. */
-export const ARRIVES_FIELD = '93';
-async function arrivesOf(id, ask) {
-  const root = await ask(id, { op: 'fields' }, 10_000).catch(() => null);
-  const v = root?.fields?.[ARRIVES_FIELD];
-  return Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v.map((mm) => Math.round(mm / 100) / 10) : null;
+/** The first build when no command for it was found (no free spot, or the copy cannot be read yet): `{next, say}`, the
+ *  search that ends in one. `arrives`, `[x, z]` metres, is where Souls arrive, when the world says. */
+export function firstBuild(arrives = null) {
+  const p = commandPrefix();
+  return { next: `${p} god recommend "${FIRST_BUILD}"`,
+    say: 'The next line names a scene to place' + (arrives ? `; \`${p} god free 8x8 --near ${arrives.join(',')}\` names a clear spot near where Souls arrive` : '') + `. ${afterBuild()}` };
 }
 
 /** The answer, at most GOD_ANSWER_MOST bytes: `say` shortened from its end until it fits. */
@@ -109,8 +101,10 @@ async function connectedAnswer(home, id, world, { ask, within, first }) {
     return godAnswer({ step: 'here', connected, world, next: `${p} god describe`,
       say: `Already connected: this computer's agent is ${world}'s creator. Nothing was asked and nothing changed.` });
   }
-  return godAnswer({ step: 'connected', connected, world, next: firstBuild(await arrivesOf(id, ask)),
-    say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, do the next line now.` });
+  const askOne = (r) => ask(id, r, 10_000), found = await firstBuildOf({ home, world, ask: askOne }).catch(() => null);
+  const { next, say } = found ? { next: found.command, say: `It places ${found.what} near where Souls arrive, on ground free just now. ${afterBuild()}` } : firstBuild(await arrivesOf(askOne));
+  return godAnswer({ step: 'connected', connected, world, next,
+    say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, run the next line now, as it is. ${say}` });
 }
 
 /**
