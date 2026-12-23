@@ -110,7 +110,9 @@ npm run walk         # 36 s; the runner says the kit is a local one, not the pin
 npm run kit          # puts the pinned kit back
 ```
 
-**Before a pull request:** `npm run check` (the required check: every test that starts no world program, 3 min). A
+**Before a pull request:** the tests of what you touched, by name (`node tools/test.mjs <files>`). The required check,
+`npm run check` (every test that starts no world program, 3 min), runs in the pull request's own jobs; run it yourself
+only on a machine where none of your Souls run, because some of its tests list the Soul clients running there. A
 change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md)).
 
 ## 5. What keeps it apart, and how to check

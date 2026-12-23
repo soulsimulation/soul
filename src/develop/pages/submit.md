@@ -16,9 +16,11 @@ what leaves, each time.
    `git push -u <their fork> <branch>`,
    `gh pr create --repo soulsimulation/soul --title "<title>" --body-file <file>`.
    For the world side, the same with `soulsimulation/soulsimulation`. No `gh`: they do the three in a browser.
-5. **What happens next is not yours.** Checks run; a first pull request from a fork may wait for a maintainer to
-   allow them. A maintainer reads it; an engine change gets a second, independent read. Nothing you can do
-   hurries it, and no one may be asked to skip a step for you.
+5. **What happens next is not yours.** From a fork, a maintainer lets the checks run: in the client's repository
+   until your first change has merged, on the world side at every push. No check needs a secret of yours. A
+   draft stays red on the world side until marked ready. A conflict with main is yours to resolve, by merging
+   main into your branch. A maintainer reads it; an engine change gets a second, independent read. Nothing you
+   can do hurries it, and no one may be asked to skip a step for you.
 6. **After each push,** check what left again: a new commit is a new text.
 
 Next: `develop mine --user <their GitHub name>` shows where it stands; `develop guide review` when someone answers.

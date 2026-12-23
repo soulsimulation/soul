@@ -16,8 +16,10 @@ this one adds only what differs here.
   [Discussions](https://github.com/soulsimulation/soulsimulation/discussions).
 - **Set up and rehearse:** [docs/developing.md](docs/developing.md): the matching sources, a throwaway home, a
   temporary world with fake minds, a scripted playtest, and what a Mac or Windows can run.
-- **The check:** `npm run check` is the required one; `npm run walk` and `npm test` need the world programs (Linux
-  x64, or the pull request's own jobs). A fault gets a test that fails before the fix.
+- **The check:** `npm run check` is the required one, and the pull request's own jobs run it, with the walk and the
+  world tests. On your own computer run the tests of what you touched (`node tools/test.mjs <files>`); run the whole
+  check only where none of your Souls run, since some of its tests list the Soul clients running there. A fault gets
+  a test that fails before the fix.
 - **A pull request** names its task as `soulsimulation/soulsimulation#<n>`, says what changed in one line and how it
   was checked. Small, one change each. A maintainer reads it and decides; green merges.
 - **Every command and field** is listed in [docs/commands.md](docs/commands.md); help's shape and size limits are in

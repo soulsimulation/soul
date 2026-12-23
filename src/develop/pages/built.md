@@ -17,7 +17,8 @@ https://github.com/soulsimulation/soulsimulation/blob/main/CONTRIBUTING.md
 
 **Two repositories, one rule page each. Read the one you will change, whole, first.**
 - The client (this program, its skill and help): https://github.com/soulsimulation/soul , rules in `AGENTS.md`,
-  commands in `docs/commands.md`, help's shape in `src/help/README.md`. Plain JavaScript; check: `npm run check`.
+  commands in `docs/commands.md`, help's shape in `src/help/README.md`. Plain JavaScript; its check is `npm run check`
+  (`develop guide change` says where to run it).
 - The world side (worlds, the engine in Rust under `v2/`, the page): https://github.com/soulsimulation/soulsimulation ,
   rules in `AGENTS.md` (the engine's invariants are binding: no teleport, no bypassed support, no mechanism for
   one kind), the map in `docs/README.md`, terms in `docs/glossary.md`, which check when in `docs/testing.md`.
