@@ -2,7 +2,7 @@
 // act word on a thing's name. Before, `life` was no namespace here, so `act life:wave` beside a Soul that `find` matched
 // to "wave" was refused as "Wren offers no life", and the kit's check 9 saw none of its firings.
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
@@ -78,6 +78,31 @@ test('soulsimulation/soulsimulation#8523: an act and its params in one quoted wo
   assert.equal(e?.code, 'act-params-quoted', String(e?.message));
   assert.deepEqual(e.try, { command: `act post_question:${id(2)} "words=is e=mc2 true?"` });
   assert.match(e.message, /separate words/);
+});
+
+// soulsimulation/soulsimulation#9724: a text with a line break in it was no argument, and went on as a walk to a thing by its words.
+test('soulsimulation#9724: a text keeps its line breaks, at every form that takes one; a word written as an argument that is none says why', () => {
+  const scope = Buffer.from('stand'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  // every kind of the kit that has a form taking a text, each as one thing in a hall
+  const files = readdirSync(new URL('../../kit/share/content/kinds/', import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith('.json'));
+  const all = files.map((f) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${f.replaceAll('\\', '/')}`, import.meta.url), 'utf8')));
+  const texts = (e) => Object.entries(e.forms ?? {}).flatMap(([f, v]) => Object.entries(v.takes ?? {}).filter(([, t]) => t?.type === 'text').map(([a]) => [f, a]));
+  const kinds = Object.fromEntries(all.filter((e) => e?.kind && texts(e).length).map((e) => [e.kind, e])), names = Object.keys(kinds);
+  assert.ok(names.length > 10 && names.includes('eden:screen_lecture'), names.join(' '));
+  const things = names.map((kind, k) => put([[1, ref(k + 2)], [2, kind], [3, ref(1)], [7, new Map([[2, [k * 1e6, 0, 0]]])], [9, []], [10, []]]));
+  const hall = put([[1, ref(1)], [2, 'eden:room'], [9, []], [10, things]]);
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, slidesNow: () => null, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null, readyChoices: () => [] });
+  for (const [k, kind] of names.entries()) for (const [form, arg] of texts(kinds[kind])) for (const words of ['one\ntwo', 'A | a1\r\n---\r\nB: b1\n', '\n']) {
+    const [c, ...more] = actsOf([`${form}:${id(k + 2)}`, `${arg}=${words}`]);
+    assert.deepEqual([c.this, c.form, c.args?.[arg], more], [id(k + 2), form, { 23: words }, []], `${kind} ${form} ${arg}`);
+  }
+  const sign = names.indexOf('eden:trail_sign') + 2, refused = (...words) => { try { return actsOf(words); } catch (e) { return `${e.code}: ${e.message}`; } };
+  assert.match(refused(`write:${id(sign)}`, 'my-words=North\nto the pond'), /^act-arg-unread: .*letters, digits and _.*"my-words" is no such name.*Nothing was sent/);
+  assert.match(refused(`write:${id(sign)}`, 'words =North to the pond'), /^act-arg-unread: .*no space beside it, and "words " is no such name/);
+  assert.match(refused('words=North\nto the pond', `write:${id(sign)}`), /^act-arg-unread: words= is an argument, and no act comes before it: .*`act <act>:<id> words=<value>`/);
+  assert.match(refused('words=North'), /^act-arg-unread: words= is an argument/);
+  assert.match(refused('the old pond'), /^act-needs-an-id: walk:the old pond is not an act/, 'other words as before');
 });
 
 test('soulsimulation#9218: a deck sent with no count is counted before the count\'s default would stand for it; a wrong deck is refused; a world with no rule gets the act as before', () => {
