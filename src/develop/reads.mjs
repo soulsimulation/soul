@@ -46,7 +46,7 @@ export const STOPPED_LINE = 'I have stopped working on this issue.';
 const gaveUp = (first) => first.trim().replace(/\.$/, '').toLowerCase() === STOPPED_LINE.slice(0, -1).toLowerCase();
 export const KNOWN_MOST = 120;
 /** Open pull requests whose files `known --file` reads: without an account (60 reads an hour), and through `--gh`. */
-export const FILES_MOST = 30, FILES_MOST_GH = 100;
+export const FILES_MOST = 20, FILES_MOST_GH = 100;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
@@ -129,7 +129,7 @@ async function onFile(paths, flags, again, io) {
   if (paths.some((p) => p.length > 200 || !/^[\w.@-]+(?:\/[\w.@-]+)*$/.test(p) || p.split('/').includes('..'))) fail('develop-usage', '--file takes files\' paths inside the repository, as `src/check/aboard.mjs`');
   const most = flags.gh ? FILES_MOST_GH : FILES_MOST, queries = [inRepos('is:pr is:open', [repo])], code = codeOf([...queries, String(most)]);
   const to = flags.gh ? 'GitHub (api.github.com), through your owner\'s own gh' : 'public GitHub (api.github.com), with no account';
-  const asks = { to, queries, thenReads: `the list of changed files of each one found, at most ${most}` };
+  const asks = { to, queries, thenReads: `the list of changed files of each one found, at most ${most} reads${flags.gh ? '' : ' of the 60 an hour GitHub gives an address without an account'}` };
   if (flags.send === undefined) return { ok: true, sent: false, wouldSend: asks, send: again(code), then: `Nothing was sent. The paths are compared on this computer and are in no request. To read them: ${again(code)}` };
   if (flags.send !== code) fail('develop-send-code', 'that code is not this read\'s: run the command without --send and use the code it prints');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });

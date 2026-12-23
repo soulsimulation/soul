@@ -186,10 +186,13 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.match(pages.submit.split('\n\n')[0], /no claim from their account yet: that\s+comes first \(`develop guide claim`\)/);
   assert.ok(pages.rehearse.indexOf('once more in the world where it went wrong') < pages.rehearse.indexOf('compute yes'), 'the way that installs nothing comes first');
   assert.match(pages.rehearse, /\*\*changes files in it\*\*/);
-  // The command that puts a branch client in a home, and the one that takes it out: the builder's own flags, on both pages.
-  const install = 'node served/build.mjs --version 99.0.1 --install <', usage = readFileSync(join(root, 'served/build.mjs'), 'utf8');
-  assert.match(usage, /--install <rehearsal home>\) --version <x\.y\.z>/);
-  for (const text of [pages.change, readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8')]) { assert.ok(text.includes(install)); assert.ok(text.indexOf(install) < text.indexOf('upgrade --rollback')); }
-  assert.match(pages.change, /on your owner's yes to this command/);
-  assert.ok(pages.change.indexOf(install) < pages.change.indexOf('Then the tests'), 'seen in the world before it is called tested');
+  // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
+  const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
+  assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
+  assert.match(pages.change, /never your owner's own home or Soul/);
+  assert.match(pages.change, /`node src\/cli\/souls\.mjs --home "\$R\/home\/\.souls" pair <world> --name <Name>`/);
+  assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
+  assert.match(pages.change, /write "not tried in a world"/);
+  assert.ok(!/--install/.test(all), 'no page installs a change into a home');
+  assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });
