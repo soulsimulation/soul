@@ -87,7 +87,7 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-test('a carry the world stops at a thing in its way gives the take as its next step, by the ids of the crew and the part', { timeout: 300_000 }, async () => {
+test('a carry the world stops at a thing in its way gives as its next step exactly the take the world names, and none where it names none', { timeout: 300_000 }, async () => {
   await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   const facts = join(dir, 'testworld-s1-t0.facts.json');
   writeFileSync(facts, JSON.stringify(standing(JSON.parse(readFileSync(facts, 'utf8')))));
@@ -129,11 +129,20 @@ test('a carry the world stops at a thing in its way gives the take as its next s
   const went = ada('carry', 'to', crew, '30,-14');
   assert.equal(went.ok, false, JSON.stringify(went));
   assert.equal(went.code, 'souls:carry-blocked', JSON.stringify(went));
-  assert.match(String(went.detail), /next: part take /, 'the world names its next step');
+  // The client says exactly the step the world's answer carries, and none when the world names none. A world whose
+  // kinds join no parts (this test world) refuses every `part take` (`seating-off`): a world that says so names no take
+  // after a blocked carry (soulsimulation/soulsimulation#9505), an earlier one named it all the same.
+  const named = String(went.detail).split('next: part take ')[1]?.split(', then ')[0].match(/[0-9a-f]{32}-\d+/g) ?? null;
   const take = /`part take ([0-9a-f]{32}-\d+) ([0-9a-f]{32}-\d+)`/.exec(went.next ?? '');
-  assert.ok(take, `the command's next is the take, by ids: ${JSON.stringify(went)}`);
-  assert.deepEqual(take.slice(1), [crew, part], 'the crew and the part as the world named them');
-
-  // The take itself is not sent: this test world's kinds join no parts, and it refuses every `part take` by that
-  // (`seating-off`), blocked carry or not.
+  if (named) {
+    assert.deepEqual(named, [crew, part], `the world's step is for this crew and this part: ${went.detail}`);
+    assert.ok(take, `the command's next is the take, by ids: ${JSON.stringify(went)}`);
+    assert.deepEqual(take.slice(1), named, 'the crew and the part as the world named them');
+  } else {
+    // the world's words did arrive (an answer that lost them is not a world that names no step)
+    assert.match(String(went.detail), /set down at/, `the world's words are there: ${JSON.stringify(went)}`);
+    assert.doesNotMatch(String(went.detail), /next:/, `the world names no step: ${went.detail}`);
+    assert.equal(went.next, undefined, `the world names no step, so the command names none: ${JSON.stringify(went)}`);
+  }
+  console.log(`the world ${named ? 'names the take' : 'names no step'}; the command's next: ${went.next ?? 'none'}`);
 });

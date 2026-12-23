@@ -752,6 +752,10 @@ test('#5501: held up, the next is the same walk from a step clear of it; broken 
   assert.deepEqual(blockedNext(`the load met fixed geometry; set down at 1,2 m; next: part take carry_activity 14 (${crew}) rack-beam-1 (${id(4)}) (no point a metre or two aside is clear of it: take it, then carry it another way); ${said}`), { crew, part: id(4), via: [] }, 'no clear point: none kept');
   assert.deepEqual(blockedNext(`the load met fixed geometry; set down at 1,2 m; next: part take ${crew} ${id(4)} (no point a metre or two aside is clear of it: take it, then carry it another way); ${said}`).via, [], 'no clear point, bare ids');
   assert.equal(blockedNext('the load met x; set down at 1,2 m'), null, 'no next: nothing');
+  // soulsimulation/soulsimulation#9505: a world that would refuse the take names none, and the command names none
+  const plain = { ok: false, code: 'souls:carry-blocked', detail: `the load met rack-bay (${bay}); set down at 5.219,20.088 m; clear aside: 5.223,22.871 or 4.413,21.712` };
+  assert.equal(await clearNext(req, plain, () => assert.fail('no plan')), null, 'no step in the world\'s words: none in the command');
+  assert.equal(await clearNext(req, { ...apart, detail: 'x is 900 mm off its place; set down at 1,2 m' }, () => assert.fail('no plan')), null, 'carriers apart, no step named: none');
   // the take's next walks by the kept point first
   assert.equal(commandIn(nextStep({ kind: 'part', do: 'take', crew }, { goal: { bay, slot: 'beam_high_r' }, via: [5.223, 22.871] })), `carry to ${crew} ${bay} beam_high_r --via 5.223,22.871`);
   // the command line takes --via on carry to
