@@ -83,6 +83,20 @@ export function onCourse(on, { courseAt, now }) {
   return { id: on.id, name: on.name, atStop: false, backInS: back === null ? null : secs(back) };
 }
 
+/**
+ * Where a thing on a course is at `now` (world µs), for a creator's `describe` (soulsimulation/soulsimulation#9775):
+ * its record's `at` (mm) stays the place it was put, however far off it is. `{ moving: true, now }` under way, `{ now }`
+ * when it stands somewhere else than `at`, `{}` where it was put; `{ moving: true }` when its course does not read.
+ */
+export function courseSpot(row, at, { courseAt, now }) {
+  if (!row?.course) return {};
+  try {
+    const v = courseAt(encodeCourse(row.course), BigInt(Math.floor(now))), here = [0, 1, 2].map((k) => Math.round(Number(v[k]) / 1000));
+    if ([3, 4, 5].some((k) => Number(v[k]) !== 0)) return { moving: true, now: here };
+    return Array.isArray(at) && Math.hypot(...here.map((n, k) => n - at[k])) <= AT_STOP_UM / 1000 ? {} : { now: here };
+  } catch { return { moving: true }; }
+}
+
 /** What an answer says of it: on boarding (`done`) when it takes off; on a refusal, when the Soul can get off. */
 export function aboardWords(a, { refused = false } = {}) {
   if (!a) return null;
