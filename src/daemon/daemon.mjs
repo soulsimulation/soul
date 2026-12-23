@@ -3216,7 +3216,7 @@ async function answer(req, conn = null) {
       const card = row && assemblyLook(rows, row, kinds[row.entry ?? row.kind], { slotOf: (id) => poses.get(id)?.slot ?? null, kinds });
       const fill = card ? fillableLines(rows, row, meNow(rows).metres) : [];
       // souls#6498: an activity the world runs on it: its members and its one join
-      const mine = mineIn(rows), run = card && buildAt(rows, row, mine, runCtx()), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
+      const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
         ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }

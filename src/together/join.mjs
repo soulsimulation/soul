@@ -160,11 +160,10 @@ function buildsOpen(rows, ctx) {
   }
   return out;
 }
-/** The activity the world runs on the assembly `row` that this Soul is shown and sent to: the one it is in, else the one
- *  `buildsOpen` sends every Soul to, else any other. Null when there is none. */
+/** The build of the assembly `row` for this Soul: the activity the world runs there that it is in, else the build open
+ *  there that `buildsOpen` sends every Soul to. Null when there is none. */
 export function buildAt(rows, row, mine, ctx) {
-  const on = [...rows.values()].filter((r) => worldRunOf(rows, r, ctx)?.assembly === row);
-  return on.find((r) => holdsMe(r, mine)) ?? buildsOpen(rows, ctx).get(row.id) ?? on[0] ?? null;
+  return [...rows.values()].find((r) => holdsMe(r, mine) && worldRunOf(rows, r, ctx)?.assembly === row) ?? buildsOpen(rows, ctx).get(row.id) ?? null;
 }
 /** Whether every place of an assembly is filled, by the rows' own slots. */
 const isFull = (rows, row, { kinds, entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) => assemblyLook(rows, row, entryOf(row), { slotOf, kinds })?.status === 'built';

@@ -1626,6 +1626,12 @@ test('#10042: two builds opened on one plan at the same moment are one to every 
   assert.equal(shown([me]), id(31));
   w.build(30, [{ role: 'mars:front', body: me, soul: id(99) }]); w.build(31, [{ role: 'mars:front', body: ada, soul: id(102) }, { role: 'mars:back', body: id(103), soul: id(104) }]);
   assert.deepEqual([shown([me]), shown([ada]), shown([id(105)])], [id(30), id(31), id(31)]);
+  // an activity whose moves the world gives, on the plan: no build, so the plan's id still opens one
+  const other = planOf('mars:deck_single'), ctx = other.ctx();
+  ctx.kinds = { ...ctx.kinds, 'mars:sweep': { state: { member_steps: { default: 'moves' } } } };
+  other.rows.set(id(32), { id: id(32), kind: 'mars:sweep_activity', parent: other.site, started: true, members: [] });
+  assert.equal(buildAt(other.rows, other.rows.get(other.site), mine, ctx), null);
+  assert.equal(joinPlan(other.rows, { activity: other.site }, ctx).opens, other.site);
   const full = planOf('mars:shade_site'); full.fill();
   assert.deepEqual(full.open(), []);
   assert.equal(joinPlan(full.rows, { activity: full.site }, full.ctx()).code, 'assembly-built');
