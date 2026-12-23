@@ -95,8 +95,7 @@ export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next'
  * that are `act`, and the commands of the machinery an agent never needs.
  */
 export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
-  'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats',
-  'develop']); // soulsimulation/soulsimulation#8641: taught by `help develop` alone, a page nothing in play names
+  'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats']);
 
 /** The least single-letter slips (a letter more, less or other, or two swapped) that turn `a` into `b`. */
 function slips(a, b) {
