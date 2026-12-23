@@ -340,3 +340,28 @@ test('#8271: free gives no spot under a picnic table\'s top: it asks the world, 
   const busy = await runSpace('free', ['0.4x0.4', '--near', '30,30'], { home: tmpdir(), ask: async (r) => (r.op === 'space' ? { ok: true, nodes, at: 7 } : { ok: false, code: 'edit.unanswered' }), pw: null });
   assert.deepEqual([busy.at, busy.world, busy.why], [[30, 30], 'unasked', 'edit.unanswered']);
 });
+
+// A tennis court or a pitch is drawn over an outline, its node at the world's middle: its fences, net posts and goals
+// fill the ground they stand on, and the rest of it is free. Eden's first court and its football pitch, as they are.
+test('a court\'s fences and net posts and a pitch\'s goals fill ground; the ground inside the outline is free', () => {
+  const fence = (cx, cz, hx, yaw) => [cx, cz, hx, 40, yaw, 0, 3000, 5, 0], post = (cx, cz, high, yaw) => [cx, cz, 60, 60, yaw, 0, high, 5, 0];
+  const at0 = { parent: 'g-0', pos: [0, 0, 0] }, box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const court = { ...at0, id: 'e-1', name: 'sports-tennis-1', kind: 'eden:tennis_court@2', outline: box(93500, 94500, 105500, 112500),
+    solids: [post(93200, 103500, 1070, 90000), post(105800, 103500, 1070, 90000), fence(93500, 103500, 9000, 90000), fence(96200, 94500, 2700, 0),
+      fence(102800, 94500, 2700, 0), fence(105500, 103500, 9000, 270000), fence(102800, 112500, 2700, 180000), fence(96200, 112500, 2700, 180000)] };
+  const pitch = { ...at0, id: 'e-2', name: 'sports-football', kind: 'eden:football_pitch@1', outline: box(36000, 97000, 86000, 127000),
+    solids: [[36300, 109000], [36300, 115000], [85700, 109000], [85700, 115000]].map(([x, z]) => post(x, z, 2440, 0)) };
+  const lawn = { ...at0, id: 'e-3', name: 'lawn', kind: 'eden:lawn@1', outline: box(-9000, -9000, 9000, 9000) };
+  const s = copySpace([{ id: 'w-0', kind: 'eden:world@1', parent: null }, { ...at0, id: 'g-0', kind: 'eden:ground@1', parent: 'w-0' }, court, pitch, lawn]);
+  const by = (at, sz) => clearOf(s.gather(at, 80), sz).blocked_by.map((b) => b.name);
+  for (const at of ['93.5,100', '105.5,110', '96,94.5', '102,112.5', '93.2,103.5']) assert.deepEqual(by(at, [0.5, 0.5]), ['sports-tennis-1'], at);
+  assert.deepEqual(by('85.7,115', [0.5, 0.5]), ['sports-football'], 'a goal post');
+  for (const at of ['99.5,103.5', '97.8,109.75', '99.5,94.5', '61,112', '0,0']) assert.deepEqual(by(at, [1, 1]), [], `${at}: inside, in the gate, or at the world's middle`);
+  assert.deepEqual(by('99.5,103.5', [11.5, 17.5]), [], 'all the ground between the fences');
+  // asked by its name, it is the ground on it that is asked about: its own fences count there too
+  assert.deepEqual([by('sports-tennis-1', [10, 10]), by('sports-tennis-1', [14, 10])], [[], ['sports-tennis-1']]);
+  // the nearest free ground to a spot on the fence is beside it, and none of them is listed as a thing at the middle
+  const f = freeOf(s.gather('93.5,100', 80), [1, 1]);
+  assert.ok(f.at && f.distance <= 1.5 && Math.abs(f.at[0] - 93.5) > 0.5, JSON.stringify(f));
+  assert.deepEqual(whereOf(s.gather('0,0', 80)).nearest, []);
+});
