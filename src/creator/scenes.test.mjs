@@ -11,6 +11,8 @@ import { OPS_MOST } from './genesis.mjs';
 import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
 import { copySpace, overlap, runSpace } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
+import { groundedOps } from './things.mjs';
+import { underGround } from './under-ground.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const KINDS = resolve(here, '../../kit/share/content/kinds');
@@ -407,4 +409,55 @@ test('a building marked furnish is furnished once it stands, the next edit of th
   const bad = (patch) => assert.throws(() => checkScene({ ...one, ops: [{ ...one.ops[0], ...patch }, ...one.ops.slice(1)] }), (e) => e.code === 'scene.format' && /furnish/.test(e.message));
   bad({ furnish: 'No Style!' });
   bad({ furnish: true, repeat: { count: 2, row_m: 9 } });
+});
+
+const M = 1_000_000;
+/** What the daemon stands `ops` at on the ground `s-0` whose height is `lift`, and the things of them wholly under it. */
+function stoodOn(ops, lift, entries) {
+  const out = groundedOps(ops, { ground: 's-0', lift });
+  assert.notEqual(out.ok, false, JSON.stringify(out));
+  const list = out.ops.map(({ atUm, ...o }) => ({ ...o, at: atUm ?? o.at.map((v) => v * 1000) }));
+  return { list, under: underGround(list, { ground: 's-0', lift, entryOf: (k) => entries[k], rowOf: () => undefined, nodes: () => [] }) };
+}
+
+test('soulsimulation/soulsimulation#9634: every shipped scene on a hillside, a level hill and a hollow stands on the ground, nothing under it; stood level at its middle some would be', () => {
+  const entries = library(), slope = (x) => 40 * M + Math.round(x * 0.3), hill = () => 40 * M, hollow = (x, z) => (Math.hypot(x, z) < 4 * M ? -2 * M : 0);
+  let level = 0;
+  for (const name of SHIPPED) {
+    const scene = loadScene(name), ops = sceneOps(scene, expandScene(scene), { parent: 's-0', centre: [0, 0], yaw: 0.4, suffix: 'aa', entries });
+    for (const lift of [slope, hill, hollow]) {
+      const { list, under } = stoodOn(ops, lift, entries);
+      assert.deepEqual(under.things, [], name);
+      for (const [i, o] of list.entries()) if (o.in === 's-0') assert.equal(o.at[1], lift(o.at[0], o.at[2]), `${name}: thing ${i + 1} on the ground under it`);
+        else assert.deepEqual(o.at, ops[i].at.map((v) => v * 1000), `${name}: thing ${i + 1} where it is in its thing`);
+    }
+    level += underGround(ops.map((o) => ({ ...o, at: [o.at[0] * 1000, o.at[1] * 1000 + (o.in === 's-0' ? slope(0) : 0), o.at[2] * 1000] })), { ground: 's-0', lift: slope, entryOf: (k) => entries[k], rowOf: () => undefined, nodes: () => [] }).things.length;
+  }
+  assert.ok(level > 0, 'the whole scene at its middle\'s height buries its uphill side');
+});
+
+test('soulsimulation/soulsimulation#9634: scene save keeps heights over the ground under each thing, so what was saved on one slope stands on another; in a room, on its floor', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'scenes-home-')), 'scenes'), entries = library(), slope = (x) => Math.round(x / 5), asked = [];
+  // the table and the chair on a slope, and a lamp 1.8 m over it
+  const nodes = [...mine().filter((n) => !n.id.startsWith('b-')), { id: 't-9', name: 'lantern', kind: 'eden:desk_lamp@x', parent: 's-0', pos: um(29, 0, -20) }]
+    .map((n) => (n.parent === 's-0' && /^t-/.test(n.id) ? { ...n, pos: [n.pos[0], slope(n.pos[0]) + (n.id === 't-9' ? 1.8 * M : 0), n.pos[2]] } : n));
+  const daemon = askOf(nodes.map((n) => (/^t-/.test(n.id) && n.parent === 's-0' ? { ...n, over: n.pos[1] - slope(n.pos[0]) } : n)), asked);
+  const saved = await runScene({ act: 'save', name: 'hillside', around: ['t-1', 't-4', 't-9'], what: 'Tea on a hill.' }, daemon, { mine: dir });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.deepEqual(asked[0], { op: 'space', over: true });
+  const tops = loadScene('hillside', [dir]).ops.filter((o) => o.in === 'spot');
+  assert.deepEqual(tops.map((o) => [o.kind, o.at[1]]), [['eden:table', 0], ['eden:chair', 0], ['eden:desk_lamp', 1.8]]);
+
+  const placed = async (where) => { const sent = []; const a = await runScene({ act: 'place', scene: 'hillside', ...where }, askOf(copied(), sent), { entries, mine: dir, suffix: 'ee' }); assert.equal(a.ok, true, JSON.stringify(a)); return stoodOn(sent.at(-1).ops, (x, z) => Math.round(z / 4), entries).list; };
+  const hill = (await placed({ at: [-20, 12] })).filter((o) => o.in === 's-0');
+  assert.deepEqual(hill.map((o) => o.at[1] - Math.round(o.at[2] / 4)), [0, 0, 1.8 * M]);
+  const indoors = (await placed({ in: 'hall room' })).filter((o) => o.in === 's-2');
+  assert.deepEqual(indoors.map((o) => o.at[1]), [0, 0, 1.8 * M], 'over the room\'s floor');
+});
+
+test('soulsimulation/soulsimulation#9634: a street whose copy runs off the ground is refused by its copy, nothing sent', async () => {
+  const entries = library(), sent = [];
+  const daemon = askOf(copied(), sent), ask = async (r) => { if (r.op !== 'edit') return daemon(r); sent.push(r); const g = groundedOps(r.ops, { ground: 's-0', lift: (x) => (x > 20 * M ? null : 0) }); return g.ok === false ? g : { ok: true, names: {} }; };
+  const a = await runScene({ act: 'place', scene: 'market-stall', along: [[-60, 60], [40, 60]], count: 4 }, ask, { entries });
+  assert.deepEqual([a.ok, a.code, a.copy], [false, 'place.off-the-ground', 4], JSON.stringify(a).slice(0, 300));
 });

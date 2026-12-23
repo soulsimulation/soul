@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sendPlan } from '../creator/named.mjs';
+import { rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { bind, creatorOp, keptEdits } from './ops-creator.mjs';
 
@@ -132,16 +133,16 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   // a copy with a root, the open ground (one tile of 32 m, 2 m up all over), a bench on it and a room beside it
   const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
-  const pose = (x, y, z) => new Map([[2, [x, y, z]], [3, [2 ** 30, 0, 0, 0]]]);
+  const east = [759250125, 0, 759250125, 0], pose = (x, y, z) => new Map([[2, [x, y, z]], [3, east]]);
   const bench = put(new Map([[1, id(3)], [2, 'eden:bench@1220aa'], [3, id(2)], [7, pose(4_000_000, 2_000_000, 4_000_000)]]));
   const tiles = [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]];
   const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000], [25, tiles]])], [10, [bench]]]));
   const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
-  const editsWaiting = new Map();
+  const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
   let said = { answer: 1, names: { 1: text(9) } }, sent = null;
   bind({
-    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({ 'eden:bench': { geometry: { bounds_mm: [1600, 871, 549] } } }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
@@ -160,7 +161,14 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   assert.deepEqual((await creatorOp({ op: 'edit', world: { verb: 'move', refs: [text(3)], by: '2,0' } })).under_ground, undefined, 'moved over the ground it keeps its height');
   // x,z stands it on the ground there
   assert.equal(await edit({ ...move, at: [5_000, 0, 6_000], on_ground: true }), undefined);
-  assert.deepEqual(sent, [{ op: 'move', node: text(3), orientation: [2 ** 30, 0, 0, 0], support: { which: 1, node: text(2), height: 0 }, at: [5_000_000, 2_000_000, 6_000_000] }]);
+  assert.deepEqual(sent, [{ op: 'move', node: text(3), orientation: east, support: { which: 1, node: text(2), height: 0 }, at: [5_000_000, 2_000_000, 6_000_000] }]);
+  // soulsimulation/soulsimulation#9634: with a height and no turn it keeps the way it faces; `space` says each height over the ground
+  await edit({ ...move, at: [5_000, 9_000, 6_000] });
+  assert.deepEqual(sent, [{ op: 'move', node: text(3), at: [5_000_000, 9_000_000, 6_000_000], orientation: east }]);
+  await edit({ ...move, at: [6_000, 0, 6_000], on_ground: 'kept' });
+  assert.deepEqual(sent[0].at, [6_000_000, 2_000_000, 6_000_000], 'on the ground before, on it after');
+  const over = async (req) => (await creatorOp({ op: 'space', ...req })).nodes.filter((n) => n.over !== undefined).map((n) => [n.id, n.over]);
+  assert.deepEqual([await over({}), await over({ over: true })], [[], [[text(3), 0]]]);
   said = { answer: 2, reason: 'edit.overlaps-thing', op: 0 };
   assert.equal(await edit(place(2, [14_000, 0, 14_000])), undefined, 'refused: nothing stands there');
 });

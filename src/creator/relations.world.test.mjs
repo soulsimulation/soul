@@ -122,7 +122,7 @@ test('A2: a chair placed --against a table faces it, and the seeded Soul sits on
   // It stands by the table, in its parent, and faces it: its +z toward the table's centre.
   const at = (id) => cli(GOD, godHome, ['describe', id]).at;
   const c = at(chairId), t = at(tableId);
-  assert.deepEqual(c, chair.chose.at);
+  assert.deepEqual([c[0], c[2]], chair.chose.at);
   const gap = Math.hypot(t[0] - c[0], t[2] - c[2]);
   assert.ok(gap < 1, `the chair is against the table: ${gap} m apart`);
   const facing = ((Math.atan2(t[0] - c[0], t[2] - c[2]) * 180) / Math.PI + 360) % 360;

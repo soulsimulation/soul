@@ -2,8 +2,12 @@
 // creator's copy and send it as one ordinary edit. A small fixture: describe's answer (each node's parent and `at`, mm
 // in it) and the daemon's `space` answer (pose µm, solids, outlines and lines, mm in each node's own frame).
 import { strict as assert } from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { requestOf, resolve } from './souls-god.mjs';
+import { placeAdopted, requestOf, resolve, withAnnounce } from './souls-god.mjs';
+import { reparentOps } from './state.mjs';
 import { blocking, copySpace, inside } from './space.mjs';
 
 const Q = 2 ** 30;
@@ -57,7 +61,7 @@ test('A1: the five relations were unknown flags; each is now one ordinary place,
   const p = plan(n.ops[0]);
   assert.ok(freeAt(p, [0.3, 0.3]), `free at ${p}`);
   assert.ok(Math.hypot(p[0] - 5, p[1] - 5) <= 0.585 + 0.15 + 1.5 + 0.01, `within reach of the table: ${p}`);
-  assert.deepEqual(n.chose, { in: 'g-1', at: n.ops[0].at.map((v) => v / 1000), yaw: 0 });
+  assert.deepEqual(n.chose, { in: 'g-1', at: p, yaw: 0 }, 'x,z, as --at takes it: its height is the ground\'s there');
 
   // --against: touching the table's long side, a chair facing it
   const c = of('place', 'eden:chair', '--against', 't-2');
@@ -101,10 +105,10 @@ test('A1: a seat placed near a thing with a top faces it; move takes the relatio
   // A move: the thing itself is no obstacle, keeps its parent and its turn when it has no seat
   const m = of('move', 'a-3', '--between', 't-2', 'b-4');
   assert.equal(m.ops.length, 1);
-  assert.deepEqual(Object.keys(m.ops[0]).sort(), ['at', 'node', 'op', 'yaw']);
+  assert.deepEqual(Object.keys(m.ops[0]).sort(), ['at', 'node', 'on_ground', 'op', 'yaw']);
   assert.equal(m.ops[0].node, 'a-3');
   const k = of('move', 'a-3', '--near', 'b-4');
-  assert.equal(k.ops[0].yaw, undefined, 'a thing moved keeps its own turn');
+  assert.deepEqual([k.ops[0].yaw, k.chose.yaw], [undefined, undefined], 'a thing moved keeps its own turn: the daemon fills it in');
   assert.ok(Math.hypot(k.ops[0].at[0] - 3000, k.ops[0].at[2] + 10000) <= 100 + 100 + 50 + 1, `beside post b, 5 cm off: ${k.ops[0].at}`);
 });
 
@@ -281,4 +285,44 @@ test('#8306: an event for a place ringed by other things still stands beside it,
   const p = plan(sent.ops[0]), here = copySpace(spaced);
   assert.ok(!blocking({ ...here.gather(`${p[0]},${p[1]}`, 80), named: null }, p, [0.7, 0.64]).length, `clear of every footprint: ${p}`);
   assert.ok(Math.max(Math.abs(p[0] - 60), Math.abs(p[1])) < 3 + 2 + 1.5, `just past the walls, the nearest free ground: ${p}`);
+});
+
+test('soulsimulation/soulsimulation#9634: a relation gives no height: on the open ground a thing stands on the ground at its spot, one moved keeps its height over it; in a room, as before', () => {
+  // the table and the crate stand on a hill 40 m up, a lantern hangs 2 m over the ground beside them
+  const up = { 't-2': 40, 'b-4': 38 }, high = (n) => (up[n.id] ? { ...n, pos: [n.pos[0], up[n.id] * 1e6, n.pos[2]] } : n);
+  const space = SPACE.map(high), world = { ...WORLD, space, nodes: WORLD.nodes.map((n) => (up[n.id] ? { ...n, at: [n.at[0], up[n.id] * 1000, n.at[2]] } : n)) };
+  const on = (...words) => { const r = requestOf(words); return resolve(r.req, r.relation, world); };
+  for (const words of [['--near', 't-2'], ['--against', 't-2'], ['--beside', 't-2'], ['--between', 'a-3', 'b-4'], ['--inside', 'Rose garden'], ['--along', 'p-5', '--count', '3']]) {
+    const r = on('place', 'eden:lamp_post', ...words);
+    assert.ok(r.ops.every((o) => o.on_ground === true && o.at[1] === 0), `place ${words.join(' ')}: ${JSON.stringify(r.ops)}`);
+    if (r.chose) assert.equal([r.chose.at].flat(2).length, 2 * r.ops.length, 'x,z each');
+    if (words[0] !== '--along') assert.equal(on('move', 'c-10', ...words).ops[0].on_ground, 'kept', `move ${words.join(' ')}`);
+  }
+  for (const words of [['--inside', 'r-8'], ['--near', 's-14', '--dist', '3']]) {
+    const r = requestOf(['place', 'eden:chair', ...words]);
+    let ops;
+    try { ops = resolve(r.req, r.relation, world).ops; } catch (e) { assert.equal(e.code, 'place.no-room'); continue; }
+    assert.equal(ops[0].on_ground, undefined, 'its parent is a room');
+  }
+  // a notice at a thing that stands on the ground stands on the ground too
+  const said = withAnnounce(on('place', 'eden:lamp_post', '--near', 't-2').ops, { words: 'soon', minutes: 5, start: 0 });
+  assert.equal(said[1].on_ground, true);
+  // moved into another parent: the open ground's height when it is that and none was given
+  const [into] = requestOf(['move', 'c-10', '--in', 'g-1', '--at', '4,5']).req.ops;
+  assert.deepEqual([into.at, into.on_ground], [[4000, 0, 5000], true]);
+  const file = { nodes: [{ id: 'g-1', parent: 'w-0', kind: 'eden:ground@1' }, { id: 'r-8', parent: 'g-1', kind: 'eden:room@1' }, { id: 'x-1', parent: 'r-8', kind: 'eden:crate@1' }] };
+  const { ops } = reparentOps({ node: 'x-1', into: 'g-1', at: into.at, on_ground: into.on_ground }, file);
+  assert.deepEqual([ops[1].at, ops[1].on_ground], [[4000, 0, 5000], true]);
+});
+
+test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on the ground, at x,z or near a thing', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-adopt-place-')), record = { kind: 'mine:post', geometry: { bounds_mm: [300, 3000, 300] } };
+  for (const where of [{ at: [3, 4] }, { near: 't-2' }]) {
+    const sent = [], ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: WORLD.nodes, kinds: WORLD.kinds } : r.op === 'space' ? { ok: true, nodes: SPACE } : { ok: true, names: { 1: 'n-1' } }; };
+    const a = await placeAdopted('mine:post', record, where, ask, home);
+    assert.equal(a.ok, true, JSON.stringify(a));
+    const [op] = sent.at(-1).ops;
+    assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', 'g-1', 0, true], JSON.stringify(where));
+  }
+  rmSync(home, { recursive: true, force: true });
 });

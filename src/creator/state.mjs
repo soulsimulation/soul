@@ -94,10 +94,11 @@ const SAME = { get: (id) => id };
 
 /**
  * `move <id> --in <parent> [--at x,y,z]` as one batch on the copy's export (`world`, souls-world/1): the thing removed
- * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent),
+ * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
+ * `on_ground`: no height given, so on the ground there when that is the open ground),
  * turned `yaw` (millidegrees). `{ ops, not_carried }`: the field numbers whose values have no batch form.
  */
-export function reparentOps({ node: id, into, at, yaw }, world, entries = {}) {
+export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
@@ -114,6 +115,6 @@ export function reparentOps({ node: id, into, at, yaw }, world, entries = {}) {
     const b = batchValue(v, SAME, world.words ?? {});
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
-  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(Object.keys(fields).length ? { fields } : {}) };
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
 }

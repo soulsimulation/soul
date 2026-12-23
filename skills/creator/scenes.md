@@ -3,8 +3,8 @@ When: working places in one verb, saving your own, staged hours, events.
 
 - `node ~/.souls/soul.mjs god scene list`: working places (a cafe, a market stall, a town square) with footprints.
 - `node ~/.souls/soul.mjs god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down,
-  stocked, as one edit: one `undo` takes it back. Refused, nothing sent: `scene.no-room` (`nearest` is a free `--at`),
-  `scene.kind-missing`.
+  stocked, as one edit: one `undo` takes it back. On a slope each thing stands on the ground under it. Refused, nothing
+  sent: `scene.no-room` (`nearest` is a free `--at`), `scene.kind-missing`.
 - `node ~/.souls/soul.mjs god scene place <name> --along <path id or '[[x,z],...]'> --count n [--side left|right|both]`:
   a street. n copies spread along the path, each facing it (`both`: n a side), in one call. Over 256 operations it
   goes as several edits, all checked first; the answer says how many (one `undo` each). A refusal names the `copy`.

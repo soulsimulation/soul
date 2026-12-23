@@ -34,6 +34,11 @@
 // Every thing a placing makes is named `scene-<scene>-<suffix>-<n>` (its first alias), the suffix new per placing, so
 // a scene can be placed twice in one world. Positions in a scene are never world coordinates.
 //
+// soulsimulation/soulsimulation#9634: on the open ground each op in `spot` stands on the ground under its own `at`, its
+// y the height over it (0 in every shipped scene), as `place --at x,z` stands one thing. A scene stood level on the
+// ground at its middle would bury its uphill side; this way none of it is buried on a slope, and what stands in or on
+// another thing keeps its place in it. In a room, y is over the room's floor.
+//
 // soulsimulation/soulsimulation#8149: `--along` lays a street. `n` copies of the scene stand on each side asked (`left`
 // of the line's direction by default, its right when the left is not free; `both`: n each side), evenly along the line
 // (a path's or road's own line by its id, a thing's long side, or points in world metres), each its footprint's depth
@@ -45,7 +50,8 @@
 // souls#6580: `scene save` reads the named things, and what is in or on them, from the copy and writes them as a scene
 // of the god's home (`<home>/scenes/<name>.json`): each thing on the floor at its pose from the middle of their plan
 // box (in the frame of the floor they share), each thing in one at its pose in it, with its kind (namespace:name),
-// title, aliases, description and uses. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
+// title, aliases, description and uses. A thing on the open ground is kept by its height over the ground under it
+// (soulsimulation/soulsimulation#9634), any other by its height over the lowest. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
 // and `scene list` read the home's scenes first, then the shipped ones; a home's scene by a shipped one's name wins.
 
 import { randomBytes } from 'node:crypto';
@@ -227,7 +233,8 @@ const mdeg = (r) => ((Math.round((r * 180_000) / Math.PI) % 360_000) + 360_000) 
 /**
  * The edit's operations: each thing a `place` (`name` its number in the edit), the scene's middle at `centre` ([x, z]
  * mm in `parent`), turned `yaw` (radians in the parent's frame). Names `scene-<scene>-<suffix>-<n>`, the scene's words,
- * state by name and stock from the home's `entries`.
+ * state by name and stock from the home's `entries`. Each on the floor is `on_ground`: the daemon stands it on the open
+ * ground under it when `parent` is that (`things.mjs` groundedOps).
  */
 export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries }) {
   const number = new Map(ops.map((o, i) => [o.name, i + 1]));
@@ -248,7 +255,7 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
     if (o.uses !== undefined) fields[WORDS.uses] = { words: usesWords(o.uses) };
     return {
       op: 'place', name: i + 1, kind: o.kind, in: top ? parent : number.get(o.in),
-      at: [Math.round(x), Math.round(o.at[1] * 1000), Math.round(z)], yaw: mdeg((o.yaw ?? 0) + (top ? yaw : 0)), fields,
+      at: [Math.round(x), Math.round(o.at[1] * 1000), Math.round(z)], ...(top ? { on_ground: true } : {}), yaw: mdeg((o.yaw ?? 0) + (top ? yaw : 0)), fields,
     };
   });
 }
@@ -341,7 +348,7 @@ export function saveScene(nodes, ids, { name, what, words = new Map() }) {
     const said = String(w[WORDS.what] ?? '').trim();
     return {
       op: 'place', name: opName[k], kind, in: up === null ? 'spot' : opName[up],
-      at: up === null ? [mm3(at[0] - mid[0]), mm3(at[1] - ground), mm3(at[2] - mid[1])] : at.map(mm3),
+      at: up === null ? [mm3(at[0] - mid[0]), mm3(node.over !== undefined ? node.over / 1e6 : at[1] - ground) + 0, mm3(at[2] - mid[1])] : at.map(mm3),
       ...(plainYaw(yaw) ? { yaw: plainYaw(yaw) } : {}),
       ...(line(w[WORDS.title]) ? { title: w[WORDS.title].trim() } : {}),
       ...(aliases.length ? { aliases } : {}),
@@ -623,7 +630,7 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
 /** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */
 async function saveOnce(a, ask, { mine, dir }) {
   if (!mine) throw refused('no-home', 'no home to save the scene in');
-  const s = await ask({ op: 'space' });
+  const s = await ask({ op: 'space', over: true });
   if (s.ok === false) return s;
   const nodes = s.nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around), words = new Map();
   for (const { node } of things) {

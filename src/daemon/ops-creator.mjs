@@ -397,11 +397,13 @@ async function liftOf() {
   }
 }
 
-/** souls#8059, soulsimulation/soulsimulation#9581: a place or a move `--at x,z` stands at the ground's height there
- *  (`creator/things.mjs` groundedOps). */
+/** souls#8059, soulsimulation/soulsimulation#9634: a thing given no height stands at the ground's height there, and a
+ *  move given no turn keeps the thing's (`creator/things.mjs` groundedOps). */
 async function grounded(ops) {
-  if (!Array.isArray(ops) || !ops.some((o) => o?.on_ground)) return { ops };
-  const lifted = await liftOf();
+  const flat = Array.isArray(ops) && ops.some((o) => o?.on_ground);
+  if (!flat && !(Array.isArray(ops) && ops.some((o) => o?.op === 'move'))) return { ops };
+  // the ground's heights are read only for an edit that asks for them
+  const lifted = flat ? await liftOf() : {};
   return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
 }
 
@@ -585,11 +587,16 @@ export async function creatorOp(req) {
       const within = req.within === undefined ? undefined : Number(req.within);
       return { souls: whoRows(rows, { kinds: kindsIn(join(home, 'kinds')), metres: from, within }) };
     }, { now: true }); // a read: the copy as it is, its age said, never a wait on the world
-    case 'space': return closing({ ok: true }, (rows) => {
-      // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
-      const shapes = shapesOf(copy);
-      return { nodes: [...rows.values()].map((r) => ({ id: r.id, name: r.name, kind: r.kind, parent: r.parent, ...(r.pos ? { pos: r.pos } : {}), ...(r.rot ? { rot: r.rot } : {}), ...(r.soul ? { soul: r.soul } : {}), ...(r.aliases ? { aliases: r.aliases } : {}), ...shapes.get(r.id) })) };
-    }, { now: req.now === true });
+    case 'space': {
+      // soulsimulation/soulsimulation#9634: `over: true` adds how high each thing on the open ground stands over it, µm
+      const { ground, lift } = req.over === true ? await liftOf() : {};
+      const overOf = (r) => { const h = lift && r.pos && r.slot === undefined && r.parent === ground ? lift(Number(r.pos[0]), Number(r.pos[2])) : null; return h === null ? {} : { over: Number(r.pos[1]) - h }; };
+      return closing({ ok: true }, (rows) => {
+        // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
+        const shapes = shapesOf(copy);
+        return { nodes: [...rows.values()].map((r) => ({ id: r.id, name: r.name, kind: r.kind, parent: r.parent, ...(r.pos ? { pos: r.pos } : {}), ...(r.rot ? { rot: r.rot } : {}), ...(r.soul ? { soul: r.soul } : {}), ...(r.aliases ? { aliases: r.aliases } : {}), ...shapes.get(r.id), ...overOf(r) })) };
+      }, { now: req.now === true });
+    }
     case 'export': {
       // #3728: every node of the copy, brought current first, to the file the creator named (absolute).
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
