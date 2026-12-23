@@ -29,7 +29,7 @@ const [name, file, code, first, most] = process.env.HELD.split(' '), real = fs[n
 let calls = 0;
 fs[name] = function (...args) {
   const on = name === 'renameSync' ? args[1] : args[0];
-  if (basename(String(on)) === file && ++calls > Number(first) && calls <= Number(first) + Number(most)) throw Object.assign(new Error(code + ': held by the test'), { code, syscall: name, path: String(on) });
+  if (basename(String(on)) === file && ++calls > Number(first) && calls <= Number(first) + Number(most)) throw Object.assign(new Error(code + ': held by the test'), { code, syscall: name, ...(name === 'renameSync' ? { path: String(args[0]), dest: String(args[1]) } : { path: String(on) }) });
   return real.apply(this, args);
 };
 syncBuiltinESMExports();
