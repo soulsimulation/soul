@@ -421,6 +421,7 @@ export const standsFromSeat = (candidates) => risesFromSeat(candidates, { rows: 
 export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic = false }) {
   const authority = automatic ? null : requestAuthority.getStore();
   awayControl.authorize(authority, automatic);
+  daemon.namedFirst?.(); // every intent goes by here, and the first one bears the Soul: thrown, nothing is sent
   // Encoded first: an intent that does not encode throws by name and takes no sequence. Held, it may go under a later
   // sequence than its agent is told (`numberAfter`).
   const build = (sequence) => wire.wireIntent(scope, seat.grant.counter, ranked.join(' '), BigInt(sequence),
