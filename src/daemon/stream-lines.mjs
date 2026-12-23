@@ -93,7 +93,7 @@ export function lineOf(e, ctx = {}) {
         ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
     }
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
-    case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}) };
+    case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}), ...(e.why === 'world-archived' ? { detail: e.say } : {}) };
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
     case 'token-refused': return { kind: 'error', code: 'token-refused', detail: 'the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more', fatal: true };
     case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
