@@ -182,18 +182,51 @@ export function amountTry(r, offers) {
   return { next };
 }
 
+/** A walk that ended with no way to its goal, by its reason; any other end is its own Soul's (a stop, a newer move). */
+const NO_WAY = /^walk\.(blocked|stopped-short|no-ground-there|top-too-high)$|no-way$|unreachable$/;
+/** How long a walk that did not mend a refusal keeps its thing from being named again. */
+const TRIED_MS = 600_000;
+
+/**
+ * soulsimulation/soulsimulation#8122: the things this Soul walked to after act `r` (its receipt) was first refused as it is now, each
+ * with what came of it (`there`, `no way`): Map id → that. Going to one of them again changes nothing. `receipts`: this
+ * Soul's, oldest first. Read back from `r` to the act's last success, `TRIED_MS` at most; a walk from before the first
+ * refusal says nothing of it.
+ */
+export function walkedFor(r, receipts) {
+  const same = (x) => x.verbs?.[0] === r.verbs?.[0] && x.target === r.target, end = (x) => x.answers?.at(-1);
+  const since = Date.parse(r.sentAt) - TRIED_MS, tried = new Map();
+  let after = [];
+  for (const x of [...receipts].filter((x) => x.sequence < r.sequence).reverse()) {
+    if (Date.parse(x.sentAt) < since) break;
+    if (same(x)) {
+      if (end(x)?.reason !== end(r)?.reason) break;
+      for (const [id, how] of after) if (!tried.has(id)) tried.set(id, how);
+      after = [];
+    } else if (/(^|:)walk$/.test(String(x.verbs?.[0] ?? '')) && ID.test(x.target ?? '')) {
+      const how = end(x)?.answer === 'receipt' ? 'there' : NO_WAY.test(end(x)?.reason ?? '') ? 'no way' : null;
+      if (how) after.push([x.target, how]);
+    }
+  }
+  return tried;
+}
+
 /**
  * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
  * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of
  * the nearest thing of the selector's kind, when the copy has one that offers it, else `find <the kind's words>`, then
- * the act again, for a selector over what is in hand or near (`in: held`, `here`); for one over the thing's own
+ * the act again, for a selector over what is in hand or near (`in: held`, `here`). For one near (`here`), a nearest that
+ * offers no take now (a tap) is walked to by its id (#8122): a `find` would name what the copy already holds. One this
+ * Soul has walked to for this act already (`walked`) gives way to the next, and with none left the `find` says which
+ * were tried. For one over the thing's own
  * children or its parent's (`this`, `parent`) null, as for a selector with no kind: the world's words say what to do.
  * Never a sibling act of the same thing: the thing missing is another. `entry`: the refused thing's kind
- * entry; `nearest(kinds)`: the nearest thing in the copy of one of `kinds` and its take (`{ id, take }`, `take` an
- * offer or null), or null. `undefined` when `r` is no such refusal; null when the selector names no kind (the world's
+ * entry; `nearest(kinds, passed)`: the nearest thing in the copy of one of `kinds`, none of the ids `passed`, how far it
+ * is and its take (`{ id, metres, take }`, `take` an offer or null), or null; `walked(kinds)`: those of them it walked to
+ * (`walkedFor`). `undefined` when `r` is no such refusal; null when the selector names no kind (the world's
  * words say what to do).
  */
-export function selectedTry(r, entry, { nearest }) {
+export function selectedTry(r, entry, { nearest, walked = () => new Map() }) {
   const last = r?.answers?.at(-1);
   if (last?.reason !== 'thing.none-selected') return undefined;
   const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
@@ -209,9 +242,11 @@ export function selectedTry(r, entry, { nearest }) {
   if (!kinds.length) return null;
   // soulsimulation/soulsimulation#8122: the world says none is out anywhere in it: no find, no take; its words stand
   if (/\bis out anywhere in this world\b/.test(String(last.detail ?? ''))) return null;
-  const again = `${verb}:${target}`, near = nearest(kinds);
-  if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
-  const words = kindWords(kinds[0]);
+  const again = `${verb}:${target}`, words = kindWords(kinds[0]), tried = select.in === 'here' ? walked(kinds) : new Map(), near = nearest(kinds, tried);
+  if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${words}: take this one, then send it again` };
+  const any = kinds.map(kindWords).join(' or ');
+  if (near && select.in === 'here') return { act: `walk:${near.id}`, name: 'walk', checked: 'unknown', then: again, why: `it needs a ${any} near you: walk to ${near.id}, the ${tried.size ? 'next ' : ''}nearest (${Math.round(near.metres)} m), then send it again` };
+  if (tried.size) return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${any} near you, and none you know of is left to try: ${[...tried].map(([id, how]) => `${id} (${how === 'there' ? 'you went there' : 'no way there'})`).join(', ')}. Go near another one, then send it again` };
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
 }
 
