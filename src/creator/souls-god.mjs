@@ -313,7 +313,7 @@ import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
-import { inSession, recordEdit, sessionAct } from './session.mjs';
+import { askInSession, sessionAct } from './session.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -1827,8 +1827,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  const kept = recordEdit(home, req, answer);
-  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}), ...kept };
+  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2156,7 +2155,8 @@ if (isMain(import.meta.url)) {
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
-    const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
+    // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
+    const { ask, missed, went } = askInSession(home, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2227,7 +2227,7 @@ if (isMain(import.meta.url)) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
         place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
-      out(withFix(said));
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2235,7 +2235,7 @@ if (isMain(import.meta.url)) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
       const said = await runNamed(asked.named, ask, out);
-      out(withFix(said));
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2243,9 +2243,8 @@ if (isMain(import.meta.url)) {
       // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
-      const kept = sent ? recordEdit(home, sent, said) : {};
-      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...kept }));
+      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
+      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2291,10 +2290,8 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    req = inSession(home, req);
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
-    asked.say = { ...asked.say, ...recordEdit(home, req, answer) };
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req, undefined, { main: true });
+    asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
@@ -2307,7 +2304,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(answer.build === undefined ? went() : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

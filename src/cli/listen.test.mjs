@@ -73,7 +73,7 @@ before(async () => {
   const [, gateway] = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens,
     '--build', `1220${'ab'.repeat(32)}`, '--mailbox', directory, '--mailbox-key', key], /listening (\S+)\n/);
   mkdirSync(home);
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } }, souls: { [SOUL]: { name: 'Wren', world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, SOUL);
@@ -286,7 +286,7 @@ test('I3: another Soul walking up and stopping wakes listen --follow\'s soul-arr
   const homes = ['a', 'b'].map((label, k) => {
     const h = join(d, label, '.souls');
     mkdirSync(h, { recursive: true });
-    writeFileSync(join(h, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gw}/v2/ws` } } }));
+    writeFileSync(join(h, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gw}/v2/ws` } }, souls: { [`s_i3${label}`]: { name: label === 'a' ? 'Ada' : 'Bo', world: 'local' } } }));
     writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: { [`s_i3${label}`]: { local: { token: tokens[k] } } } }), { mode: 0o600 });
     chmodSync(join(h, 'credentials.json'), 0o600);
     return { h, soul: `s_i3${label}`, cwd: join(d, label) };
@@ -298,7 +298,7 @@ test('I3: another Soul walking up and stopping wakes listen --follow\'s soul-arr
       await call(who.h, who.soul, { op: 'status' }, { pkg: PKG });
       await waitFor(() => as(who, 'status').connected, 30_000);
     }
-    // Each is born where the world was seeded, by the yard, by its first intent (a word).
+    // Each is born where the world was seeded, by the yard, by its client's own join.
     for (const who of homes) assert.equal(as(who, 'say', 'hello').ok, true);
     const bodyOf = (who) => waitFor(() => as(who, 'status').body ?? null, 30_000);
     const [bodyA, bodyB] = [await bodyOf(a), await bodyOf(b)];

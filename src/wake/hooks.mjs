@@ -17,6 +17,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
+import { shownWhole } from '../cli/fit.mjs';
 import { LISTENING_OFFER } from '../cli/help-text.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { findHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
@@ -70,27 +71,39 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
   // One deadline for the whole hook: a read is sent only while time is left, and a taking one only with TAKE_MS left.
   const end = now() + budgetMs, left = () => end - now();
   const ask = (soul, req, takes = false) => (left() < (takes ? TAKE_MS : 200) ? null : asked(soul, req, takes ? left() : Math.min(ASK_MS, left())));
+  // soulsimulation#9773: the lines are cut to the app's limit here, so each client is told which it showed whole; the others wait
+  // on. `rows`: `[soul, the client's answer, what of it a line of the text is, that line]`.
+  const tellShown = async (rows, text) => {
+    const lines = new Set(text.split('\n'));
+    for (const id of new Set(rows.map(([soul]) => soul))) {
+      const whole = rows.filter(([soul, , , row]) => soul === id && lines.has(row)).flatMap(([, given, part]) => shownWhole(given, part));
+      await ask(id, { op: 'told', whole });
+    }
+    return { context: text };
+  };
   if (event === 'start') {
-    const rows = [];
+    const rows = [], from = [];
     for (const s of souls) {
       const check = await ask(s.id, { op: 'pending', within: 1000 }); // a check: it takes nothing
       if (!check?.connected || (!check.due && !(check.mail > 0))) continue;
-      const a = await ask(s.id, { op: 'pending', list: true, within: 1000 }, true);
+      const a = await ask(s.id, { op: 'pending', list: true, within: 1000, tell: true }, true);
       if (!a || a.ok === false) continue;
       // soulsimulation/soulsimulation#8101: `offered` gives the offer only once the owner has spoken, once per home
       rows.push({ soul: s.name ?? s.id, ...a, ...(s.listening === null ? offered({ listening: null, offer: LISTENING_OFFER }) : {}) });
+      from.push([s.id, a]);
     }
     if (!rows.length && !notice) return null;
     const head = `Souls, as this chat starts (the Souls plugin ran \`${client} pending\` for you): what waits for your owner's Souls. Serve an open message before anything else.`;
     const all = [...(notice ? [line(notice)] : []), ...rows.map(line)];
     const text = [head, ...all].join('\n');
-    if (text.length <= START_MOST) return { context: text };
+    const told = (text, rowOf) => tellShown(from.map(([id, a], k) => [id, a, a, rowOf(rows[k])]), text);
+    if (text.length <= START_MOST) return told(text, line);
     // A large read gives up its brief first (`look` shows it), then whole Souls' reads (their open messages stay open).
-    const shorter = [...(notice ? [line(notice)] : []), ...rows.map(({ brief, ...r }) => line({ ...r, brief: 'cut: `look` shows it' }))];
-    return { context: fit(head, shorter, START_MOST, 'Souls\' reads cut; their open messages are in `pending`') };
+    const short = ({ brief: _b, ...r }) => line({ ...r, brief: 'cut: `look` shows it' });
+    return told(fit(head, [...(notice ? [line(notice)] : []), ...rows.map(short)], START_MOST, 'Souls\' reads cut; their open messages are in `pending`'), short);
   }
   if (event === 'prompt') {
-    const rows = [];
+    const rows = [], from = [];
     for (const s of souls) {
       const st = await ask(s.id, { op: 'status', cast: true }); // `cast`: a read, no arrival
       if (!st || st.ok === false) continue;
@@ -98,11 +111,13 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       let words = unserved(st), lines = [], t = null;
       // the lines kept for a listener and the wakes let through, handed and taken (as any command of the turn takes);
       // only from a client signed in, so `turn` answers at once and never takes what the chat does not get
-      if (waits && st.connected === true) t = await ask(s.id, { op: 'turn' }, true);
+      if (waits && st.connected === true) t = await ask(s.id, { op: 'turn', tell: true }, true);
       if (t && t.ok !== false) {
         words = unserved(t).length ? unserved(t) : words;
         lines = [...(t.items ?? []), ...(t.wakes ?? [])];
+        from.push(...(t.items ?? []).map((l) => [s.id, t, { items: [l] }, line({ soul: s.name ?? s.id, ...l })]));
         if (Array.isArray(t.brief?.heard) && t.brief.heard.length) lines.push({ heard: t.brief.heard });
+        if (t.inbox?.kept) lines.push({ inbox: t.inbox }); // how many kept words wait, and the read that has them
       }
       const name = s.name ?? s.id;
       rows.push(...words.map((m) => line({ soul: name, kind: 'mail', id: m.id, text: m.text, at: m.at })));
@@ -111,7 +126,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       for (const a of [st, t]) for (const k of ['missed', 'changed', 'recovered']) if (says(a?.[k])) rows.push(line({ soul: name, [k]: a[k] }));
     }
     if (!rows.length) return null;
-    return { context: fit(`Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`, rows, PROMPT_MOST) };
+    return tellShown(from, fit(`Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`, rows, PROMPT_MOST));
   }
   if (event === 'stop') {
     if (paused) return null;

@@ -141,6 +141,15 @@ The rules that follow from it:
 - **Anything else is handed once** (souls#7405). A line with no message to close (a wake, a plan's end, an act's
   end, an invitation, a name called) is taken as it is handed. The trade: a harness killed between a hand and its
   turn loses that line; a chat that reads a notice and leaves it is never woken by it again.
+- **Words said to the Soul are told once, though they come twice** (soulsimulation/soulsimulation#9773). A whisper, or a
+  line with its name, comes live and in the inbox its gateway keeps. Whichever way hands it to the agent first counts
+  (`next`, a default `stream`, `wait`, `pending`, `turn`, or the inbox shown with a wake). The other copy is let go, and no
+  wake is charged for it. Words nobody was handed keep their kept copy: it is what wakes an unattended turn. A `look` is no
+  hand-over. Only words shown whole count: what `turn`, a chat's hook or a character budget cuts away is still there for
+  the next `pending`, and wakes again. A line longer than the budget of `next` comes in pieces: each says its `part`, and
+  `rest` while more follows. Kept words `pending` showed whole are done with at the agent's next command. A wake for
+  kept words is not the words: they stay in `pending` until it has shown them, for a day at most, and an unattended
+  turn that confirms their wake unread is woken for them once more.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
   item. This is what stops a harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most

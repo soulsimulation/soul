@@ -426,7 +426,7 @@ test('A1, A2: can answers from the local check; a walk to a named thing and a si
   gateway = `ws://${m[1]}/v2/ws`;
   const home = join(dir, 'acts', '.souls'), soul = `s_${named.soul}`;
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, souls: { [soul]: { name: 'Wren', world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   const rt = runtimeOf(home, soul);
@@ -590,7 +590,7 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   const { m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const gwAt = listening[1];
   const home = join(dir, 'paired', '.souls');
-  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`]);
+  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`, '--name', 'Wren']);
   assert.equal(asked.ok, true, JSON.stringify(asked));
   assert.equal(asked.step, 'approve');
   assert.match(asked.code, /^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);

@@ -243,7 +243,7 @@ export class Wakes {
     this.next = 1;
     this.queue = []; // one entry per rule: { rule, why, count, at, untrusted? }
     this.held = []; // { at, wakes }
-    this.inboxTaken = []; // souls#7405: kept-inbox ids of wakes `next` handed, handled at the turn's next command
+    this.inboxTaken = []; // souls#7405: kept words the owner's agent was shown, done with at the turn's next command
     this.delivered = []; // when each delivery was made, the last 24 hours
     this.budget = { hour: 'quiet', day: 24 };
     this.nextWake = 1; this.discarded = 0;
@@ -333,7 +333,7 @@ export class Wakes {
   merge(wakes) {
     for (const w of wakes) {
       const e = this.queue.find((x) => w.wakeId ? x.wakeId === w.wakeId : x.rule === w.rule);
-      if (e) Object.assign(e, { why: w.why, at: w.at, count: e.count + w.count, ...(w.untrusted ? { untrusted: true } : {}),
+      if (e) Object.assign(e, { why: w.why, at: w.at, count: e.count + w.count, ...(w.untrusted ? { untrusted: true } : {}), ...(w.lost ? { lost: true } : {}),
         ...(w.inboxIds ? { inboxIds: [...new Set([...(e.inboxIds ?? []), ...w.inboxIds])].slice(-64) } : {}) });
       else this.queue.push({ ...w, wakeId: w.wakeId ?? `wake-${this.nextWake++}` });
     }
@@ -344,6 +344,28 @@ export class Wakes {
       for (const w of this.queue) if (!kept.has(w)) { this.discarded++; this.dropped[whose(w)]++; }
       this.queue = this.queue.filter((w) => kept.has(w)).sort((a, b) => rankOf(a) - rankOf(b));
     }
+  }
+
+  /** soulsimulation#9773: kept words (`ids`) were handed another way: a waiting wake for them alone goes, uncharged; one
+   *  that also says words were lost stays. One handed and not confirmed forgets them too, so it never comes back for them. */
+  inboxGone(ids) {
+    if (!ids.length) return;
+    this.queue = this.#without(this.queue, ids);
+    for (const g of this.held) g.wakes = this.#without(g.wakes, ids);
+    this.held = this.held.filter((g) => g.wakes.length);
+    this.inboxTaken = (this.inboxTaken ?? []).filter((id) => !ids.includes(id));
+  }
+  #without(wakes, ids) {
+    return wakes.filter((w) => {
+      if (!w.inboxIds?.some((id) => ids.includes(id))) return true;
+      w.inboxIds = w.inboxIds.filter((id) => !ids.includes(id));
+      return w.inboxIds.length > 0 || w.lost === true;
+    });
+  }
+  /** soulsimulation#9773: kept words (`ids`) were shown to the owner's agent: done with at its next command, and no wake waits for them. */
+  inboxShown(ids) {
+    this.queue = this.#without(this.queue, ids);
+    this.inboxTaken = [...new Set([...(this.inboxTaken ?? []), ...ids])];
   }
 
   /** Held wakes older than HELD_MS go back to the queue; what queued since is newer, so its why stands. */
@@ -470,12 +492,10 @@ export class Wakes {
   }
 
   /** souls#7405: wakes `next` handed (by `wakeId`) are taken as they are handed: a wake has no message to close, so
-   *  a turn that reads one and leaves it is not handed it again. Returns how many. */
+   *  a turn that reads one and leaves it is not handed it again. The words of a kept-inbox wake stay in `pending` until
+   *  they are shown (`inboxShown`). Returns how many. */
   taken(ids) {
     const before = this.held.reduce((n, g) => n + g.wakes.length, 0);
-    // A kept-inbox wake's words are still read by the turn (`pending`): they are marked handled at its next command.
-    const inbox = this.held.flatMap((g) => g.wakes).filter((w) => ids.includes(w.wakeId)).flatMap((w) => w.inboxIds ?? []);
-    if (inbox.length) this.inboxTaken = [...(this.inboxTaken ?? []), ...inbox];
     for (const g of this.held) g.wakes = g.wakes.filter((w) => !ids.includes(w.wakeId));
     this.held = this.held.filter((g) => g.wakes.length);
     return before - this.held.reduce((n, g) => n + g.wakes.length, 0);
