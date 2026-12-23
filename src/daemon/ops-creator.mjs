@@ -444,7 +444,7 @@ async function offTopOf(batch) {
     const rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
     const rowAt = (id) => {
       const r = rows.get(id);
-      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) });
+      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) });
       return seen.get(id);
     };
     const { things, more } = await offTop(list, {
