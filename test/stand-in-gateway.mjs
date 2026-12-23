@@ -11,6 +11,7 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b));
  * A gateway for one client, on a free port (returned): it signs the client in and answers its syncs from `roots.now`
  * (`{ version, root, records }`). `roots.away` refuses it, `roots.cut()` drops it. A frame of the client's that is no
  * sync (its intents, its subscription) is kept in `roots.sent`, when that is a list; `roots.push(bytes)` sends it one.
+ * `roots.tell(object)` sends it a text frame, and its own text frames are kept in `roots.told`, when that is a list.
  */
 export async function gateway(t, wire, roots) {
   const held = new Set();
@@ -28,6 +29,7 @@ export async function gateway(t, wire, roots) {
       socket.write(Buffer.concat([head, bytes]));
     };
     roots.push = send;
+    roots.tell = (o) => { const text = Buffer.from(JSON.stringify(o)), n = text.length; socket.write(Buffer.concat([n < 126 ? Buffer.from([0x81, n]) : Buffer.from([0x81, 126, n >> 8, n & 255]), text])); };
     let step = 0, data = Buffer.alloc(0);
     const frame = (bytes) => {
       if (step++ === 0) return send(Buffer.from(wire.wireHello()));
@@ -47,7 +49,7 @@ export async function gateway(t, wire, roots) {
         if (data.length < at + 4 + n) return;
         const op = data[0] & 15, mask = data.subarray(at, at + 4), bytes = Buffer.from(data.subarray(at + 4, at + 4 + n).map((b, k) => b ^ mask[k & 3]));
         data = data.subarray(at + 4 + n);
-        if (op === 2) frame(bytes); else if (op === 8) socket.end(); else if (op === 9) socket.write(Buffer.from([0x8a, 0]));
+        if (op === 2) frame(bytes); else if (op === 1) roots.told?.push(JSON.parse(bytes.toString('utf8'))); else if (op === 8) socket.end(); else if (op === 9) socket.write(Buffer.from([0x8a, 0]));
       }
     });
   });

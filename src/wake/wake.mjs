@@ -333,7 +333,7 @@ export class Wakes {
   merge(wakes) {
     for (const w of wakes) {
       const e = this.queue.find((x) => w.wakeId ? x.wakeId === w.wakeId : x.rule === w.rule);
-      if (e) Object.assign(e, { why: w.why, at: w.at, count: e.count + w.count, ...(w.untrusted ? { untrusted: true } : {}),
+      if (e) Object.assign(e, { why: w.why, at: w.at, count: e.count + w.count, ...(w.untrusted ? { untrusted: true } : {}), ...(w.lost ? { lost: true } : {}),
         ...(w.inboxIds ? { inboxIds: [...new Set([...(e.inboxIds ?? []), ...w.inboxIds])].slice(-64) } : {}) });
       else this.queue.push({ ...w, wakeId: w.wakeId ?? `wake-${this.nextWake++}` });
     }
@@ -344,6 +344,17 @@ export class Wakes {
       for (const w of this.queue) if (!kept.has(w)) { this.discarded++; this.dropped[whose(w)]++; }
       this.queue = this.queue.filter((w) => kept.has(w)).sort((a, b) => rankOf(a) - rankOf(b));
     }
+  }
+
+  /** soulsimulation#9773: kept words (`ids`) were handed another way: a waiting wake for them alone goes, uncharged; one
+   *  that also says words were lost stays. */
+  inboxGone(ids) {
+    if (!ids.length) return;
+    this.queue = this.queue.filter((w) => {
+      if (!w.inboxIds?.some((id) => ids.includes(id))) return true;
+      w.inboxIds = w.inboxIds.filter((id) => !ids.includes(id));
+      return w.inboxIds.length > 0 || w.lost === true;
+    });
   }
 
   /** Held wakes older than HELD_MS go back to the queue; what queued since is newer, so its why stands. */
