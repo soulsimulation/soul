@@ -69,14 +69,18 @@ test('souls-god answers the four verbs from the home with no daemon, and only th
   assert.equal(found.ok, true);
   assert.equal(found.matches[0].kind, 'eden:camp_chair');
   assert.equal(JSON.parse((await run('catalog')).stdout).count, 5, 'without a pairing mark, every entry');
-  assert.match((await run('taxonomy', '--lines')).stdout, /^5 kinds\. Categories/);
+  const tax = (await run('taxonomy', '--lines')).stdout;
+  assert.match(tax, /^5 kinds\. Categories/);
+  // soulsimulation#9215: the command it prints for a category is the creator's, and answers as printed
+  const [, own] = /find one with `node soul\.mjs god ([^`]+)`/.exec(tax);
+  assert.match((await run(...own.replace('<category>', 'camp').split(' '), '--lines')).stdout, /eden:camp_chair \[camp\]/);
   assert.match((await run('recommend', 'a', 'campfire', '--lines')).stdout, /- campfire: eden:campfire \[camp\]/);
   // A world's pairing mark lists its own entries: the other world's piano is not this world's.
   writeFileSync(join(kinds, `.entries-${encodeURIComponent('w1')}.json`), JSON.stringify({ files: ENTRIES.map((e) => `${e.kind.replace(':', '.')}.json`) }));
   assert.equal(libraryOf(join(dir, '.souls'), 'w1').length, 4);
   assert.equal(libraryOf(join(dir, '.souls'), undefined).length, 5);
   const none = await run('find', 'zzz', '--lines');
-  assert.match(none.stdout, /nothing matches "zzz"/);
+  assert.match(none.stdout, /nothing matches "zzz".* `node soul\.mjs god recommend <what you want>` or `node soul\.mjs god taxonomy`/);
   // souls#6580 A2: recommend answers the scene that fits first, with the command that places it; a home's saved scene
   // by a shipped one's name is the one it answers
   const dance = JSON.parse((await run('recommend', 'a place to dance')).stdout);

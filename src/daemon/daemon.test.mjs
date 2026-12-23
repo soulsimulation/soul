@@ -390,6 +390,13 @@ test('R8 A3, A4: checked on the copy and at send time; only a current copy refus
 test('#3604: the thin set-down command reaches the world and is answered once, refused by name when nothing is held', async () => {
   const bad = await request(rt.socket, { op: 'set-down', this: 'no-id' });
   assert.equal(bad.code, 'set-down-names-a-thing', JSON.stringify(bad));
+  // soulsimulation/soulsimulation#8122: a word the world has no placement for is answered here with the words it has,
+  // never sent to be refused with none; an id where the word goes is the thing to put it by
+  const word = await request(rt.socket, { op: 'set-down', this: LAMP, word: 'onto' });
+  assert.deepEqual([word.ok, word.code, word.sent], [false, 'setdown.unknown-word', false], JSON.stringify(word));
+  assert.match(word.detail, /set-down has no "onto": its words are here, on, in, next_to, /);
+  const by = await request(rt.socket, { op: 'set-down', this: LAMP, word: LAMP });
+  assert.deepEqual([by.ok, by.verb], [true, 'hands:set-down'], JSON.stringify(by));
   const a = await request(rt.socket, { op: 'set-down', this: LAMP, word: 'here' });
   outputs.push(JSON.stringify(a));
   assert.equal(a.ok, true, JSON.stringify(a));

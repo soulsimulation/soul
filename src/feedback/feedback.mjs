@@ -86,5 +86,5 @@ export async function feedbackCommand(home, soul, args = [], { send = fetch, ...
   const note = noteOf(home, soul, args, made);
   const b = await post(seat.address.directory, '/v1/agent/feedback', { token: seat.token, ...note }, send);
   return { ok: true, soul, id: b.id ?? null, sent: { kind: note.kind, ...(note.about ? { about: note.about } : {}), chars: [...note.text].length, client: note.client, recent: note.recent.length },
-    then: 'feedback list shows what this account sent; feedback delete <id> removes one' };
+    then: '`feedback list` shows what this account sent; `feedback delete <id>` removes one' };
 }

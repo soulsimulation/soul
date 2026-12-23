@@ -126,7 +126,9 @@ test('every `develop` command a page, the help page, the guide or an answer prin
     for (const c of printed) {
       if (c.includes('${')) continue; // put together by the code: its own tests run it
       if (c === 'develop known' || c === 'develop outgoing') continue; // a command by its name, in a sentence
-      if (/[();&|]|\.\.\./.test(c.replace(/"[^"]*"|<[^<>]*>(?:\.\.\.)?/g, ''))) { wrong.push(`${c}: has a remark in it`); continue; }
+      // Read in pieces: a quoted word, a `<word>` left to the agent (with its `...`), or a run of anything else. A remark is in the last kind only.
+      const pieces = c.match(/"[^"]*"|<[^<>]*>(?:\.\.\.)?|[^"<]+|["<]/g) ?? [];
+      if (pieces.some((t) => (t.length === 1 || !/^["<]/.test(t)) && /[();&|]|\.\.\./.test(t))) { wrong.push(`${c}: has a remark in it`); continue; }
       try { await developCommand(shell(fill(c)).slice(1), io); } catch (e) { if (e.code === 'develop-usage' || !e.code) wrong.push(`${c}: ${e.message}`); }
     }
     assert.deepEqual(wrong, []);
