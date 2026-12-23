@@ -249,7 +249,7 @@ import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -1334,6 +1334,9 @@ function givenName() {
 }
 const hasBody = () => [...rowsOf(copy).values()].some((r) => r.soul === ME);
 let firstSynced = false;
+let joinedAt = null; // when the client's own join went, until the body is seen: words may go right behind it (`firstCopy`)
+const ARRIVES_MS = 30_000;
+const FIRST_COPY_MS = 5000; // what an act waits for the first copy (`firstCopy`)
 
 /** A Soul newly paired stands in the world without being told to (C3 births a body only on a Soul's first intent):
  *  once the copy is synced, a Soul seat with no body linked to it in the copy that has never sent an intent sends
@@ -1347,15 +1350,29 @@ function arrive() {
   if (!name) return;
   state.arrived = true;
   state.arrival = sendIntent(['life:join'], { words: name }).sequence;
+  joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}: the Soul had no body in the world`);
   save();
 }
 
+/** soulsimulation/soulsimulation#9749: whether an act must wait for the first copy. Until it is here nobody knows whether
+ *  the Soul has a body: a new Soul would be born by that act, with no name, as the client's own join (`arrive`) goes
+ *  only first; and a bare word (`wave`) cannot be read as the act of the body it is. A Soul that has been in the world
+ *  before still has an act that names its thing held, and a world known to be archived answers as it does. */
+const actNeedsCopy = (acts) => !firstSynced && !archived && seat.grant.actor !== 'creator' && !hasBody()
+  && (!state.arrived || acts.some((w) => !/[:=]/.test(String(w))));
+async function firstCopy(acts) {
+  const until = performance.now() + FIRST_COPY_MS;
+  while (actNeedsCopy(acts) && !stopping && performance.now() < until) await new Promise((ok) => setTimeout(ok, 25));
+  return !actNeedsCopy(acts);
+}
+const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
+
 /** Where this Soul stands, in plain words, while it has no body here: null once it stands in the world. */
 function arrival() {
-  if (seat.grant.actor === 'creator' || hasBody()) return null;
+  if (seat.grant.actor === 'creator' || hasBody()) { joinedAt = null; return null; }
   if (!firstSynced) return { in_world: false, say: 'Approved: your Soul is arriving. The client is getting the world; it stands in it within seconds. Look again.' };
-  if (state.arrival && state.sequence === state.arrival) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
+  if (state.arrival && (state.sequence === state.arrival || (joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS))) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
   if (!state.arrived && !givenName()) return { in_world: false, say: 'Your Soul is not in the world yet: it needs a name first. Ask your owner what to call it (or choose one), then run: profile name "<Name>". It arrives at once.' };
   return { in_world: false, say: 'Your Soul is not in the world. Run: act life:join, to come in.' };
 }
@@ -2239,8 +2256,11 @@ function shownOf(rows, e) {
 }
 
 // --- Commands on the Unix socket --------------------------------------------------------------------------------
-/** The copy brought current through the gateway (a sync under way is waited for); false if it could not be. */
-function refresh() {
+/** The copy brought current through the gateway (a sync under way is waited for); false if it could not be. `newer`: by a
+ *  sync that starts after this call, however lately the copy was confirmed. */
+function refresh(newer = false) {
+  const ended = () => new Promise((ok) => syncing.waiters.push(Object.assign((v) => ok(v), { need: 0 })));
+  if (newer && syncing) return ended().then((done) => done && (syncing ? ended() : refresh(true))); // the one under way asked before this call
   // A copy confirmed within RECENT_MS, holding this Soul's own writes and every change an entry named (or being brought
   // to them by a follow under way), answers now. In a busy world a follow is nearly always under way, and waiting on
   // it held each command up to a second, past the command's 5 s under machine load (#4700's audit: a world whose
@@ -2250,7 +2270,7 @@ function refresh() {
   // soulsimulation/soulsimulation#7611, APPLY: the stream's word is on the bodies near alone, so what a command is answered
   // from was compared within RECENT_MS, as without it; an entry applied since is in it too.
   const sure = APPLY ? keeper.comparedAt : confirmedAt;
-  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && ownHeld() && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
+  if (!newer && seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && ownHeld() && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
@@ -2564,14 +2584,14 @@ function groupWork(rows, metres) {
 }
 
 /** The copy brought current unless `now`, and its age fields (R10). */
-async function ageAfter({ now = false } = {}) {
+async function ageAfter({ now = false, newer = false } = {}) {
   // A gateway that does not answer leaves the copy as it is, and the answer says it is stale, since when and why.
   const asking = performance.now();
   // A sync still waiting for its hashes has not touched the copy: it is the copy confirmed at `confirmedAt`, and the
   // age says how old (past FRESH_MS, `unconfirmed`). Before, the beat's own confirm of a still copy, under way, made
   // an act answered meanwhile stale, `syncing` (#4700's daemon test, in CI).
   const untouched = !syncing || (syncing.step === 'hashes' && confirmedAt !== null);
-  const current = now ? signedIn && untouched : await Promise.race([refresh(), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
+  const current = now ? signedIn && untouched : await Promise.race([refresh(newer), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
   if (!now && !current && cutAt === null) { cutAt = cutSince(asking); cutWhy = signedIn ? 'no-answer' : 'not-connected'; }
   const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now }));
   return !current && !age.gap ? { ...age, stale: true, gap: { ms: 0, why: signedIn ? 'syncing' : 'not-connected' } } : age;
@@ -3287,6 +3307,11 @@ async function answer(req, conn = null) {
       let unlinked = null;
       if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
+      if (Array.isArray(req.acts) && actNeedsCopy(req.acts)) {
+        for (const w of req.acts) notACommand(w);
+        if (req.acts.length > ACT_MOST) return { ok: false, code: 'act-ranked-list', detail: `one to ${ACT_MOST} verbs, best first` };
+        if (!await firstCopy(req.acts)) return noCopyYet();
+      }
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
       const { candidates: acts, named } = Array.isArray(req.acts) ? await namedActs(req.acts) : { candidates: null, named: null };
@@ -3370,8 +3395,6 @@ async function answer(req, conn = null) {
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
       const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
-      // soulsimulation#9749: before the first copy nobody here knows whether the Soul has a body: held or sent as it is
-      if (!firstSynced && keep.some((c) => c.bodiless)) out.note = 'The client is still getting the world, so it cannot say yet whether your Soul\'s body does this. The world answers it: `receipt` reads the answer.';
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
     case 'set-down': {
@@ -3384,6 +3407,7 @@ async function answer(req, conn = null) {
       if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
         return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
       }
+      if (!await firstCopy([])) return noCopyYet(); // any first intent makes the body: the client's own join, with its name, goes before
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3396,6 +3420,7 @@ async function answer(req, conn = null) {
     case 'say': case 'whisper': case 'lie': {
       const f = formOf(req);
       if (f.code) return { ok: false, code: f.code, detail: f.detail };
+      if (!await firstCopy([])) return noCopyYet();
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
@@ -3479,6 +3504,7 @@ async function answer(req, conn = null) {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
+      if (!await firstCopy([])) return noCopyYet();
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
@@ -3486,6 +3512,7 @@ async function answer(req, conn = null) {
     case 'wear': {
       const body = String(req.body ?? '');
       if (!/^[A-Za-z0-9_.:@-]{1,80}$/.test(body)) return { ok: false, code: 'wear-names-a-body', detail: 'wear <preset>' };
+      if (!await firstCopy([])) return noCopyYet();
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:wear'], { words: body, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:wear', basis: sequenceOf(basis) }, null, { now: true });

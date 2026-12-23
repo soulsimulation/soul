@@ -2,7 +2,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,4 +149,21 @@ test('sessions in use by other commands: a change is refused by name, an answere
   assert.equal(sessionAct(home, { act: 'show' }).step, 'walls', 'reading needs no turn');
   release();
   assert.equal(sessionAct(home, { act: 'step', step: 'roof' }).step, 'roof');
+});
+
+test('a home whose locks folder cannot be written: a change is refused by name, and an answered edit is not told to be sent again', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-shut-')), locks = join(home, 'locks');
+  t.after(() => { chmodSync(locks, 0o700); rmSync(home, { recursive: true, force: true }); });
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] });
+  const refused = (code) => {
+    assert.throws(() => sessionAct(home, { act: 'step', step: 'roof' }), (e) => e.code === 'home-unreadable' && e.message.includes(`folder \`locks\` cannot be (${code}); nothing was changed: make ${locks} a folder you can write to`));
+    const said = recordEdit(home, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: 1 }).not_recorded;
+    assert.match(said, /^the edit is done: do not send it again\./);
+    assert.doesNotMatch(said, /run the same command again/);
+    assert.equal(sessionAct(home, { act: 'show' }).step, 'walls');
+  };
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) { chmodSync(locks, 0o500); refused('EACCES'); chmodSync(locks, 0o700); }
+  rmSync(locks, { recursive: true });
+  writeFileSync(locks, ''); // something else by that name
+  refused('EEXIST');
 });

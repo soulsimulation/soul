@@ -138,4 +138,9 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   assert.throws(() => ruleLocal({ do: 'remove', id: added[0] }, { home, soulDir, stateFile }), { code: 'schedule-in-use' });
   release();
   assert.equal(ruleLocal({ do: 'remove', id: added[0] }, { home, soulDir, stateFile }).removed.id, added[0]);
+  // a home whose locks folder cannot be made or written
+  rmSync(join(home, 'locks'), { recursive: true });
+  writeFileSync(join(home, 'locks'), '');
+  assert.throws(() => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home, soulDir, stateFile }), (e) => e.code === 'home-unreadable' && /the schedule cannot be written: this home's folder `locks` cannot be \(EEXIST\); nothing was changed/.test(e.message));
+  assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.length, added.length - 1);
 });

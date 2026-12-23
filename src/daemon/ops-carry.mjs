@@ -21,10 +21,11 @@ export function bind(d) {
 }
 
 /** 0.135 C, A: carrying together and building with parts (`../carry/carry.mjs`), each command's intents sent once as
- *  `act`'s are, in order; the answers arrive as events. Positions are read from the copy. `list` names the crews. */
-export async function carry(req) {
+ *  `act`'s are, in order; the answers arrive as events. Positions are read from the copy. `list` names the crews.
+ *  `newer`: from a copy brought current by a sync that starts now. */
+export async function carry(req, newer = false) {
   // The copy brought current first: each step reads where things are now (a daemon just started has no copy yet).
-  let age = await ageAfter();
+  let age = await ageAfter({ newer });
   for (const until = Date.now() + 10_000; !groundIn(rowsOf(copy)) && Date.now() < until;) { await new Promise((ok) => setTimeout(ok, 250)); age = await ageAfter(); }
   // soulsimulation/soulsimulation#8997: a carry into a slot reads the load its crew holds; a copy that trails the take is waited for
   // (a copy that still shows none after LOAD_SEEN_MS: the answer says so, `load_unseen`)
@@ -48,6 +49,8 @@ export async function carry(req) {
   // An offer accepted (or declined) by its offerer's name, or the newest open one with no word.
   if (req.kind !== 'part' && (req.do === 'accept' || req.do === 'decline')) {
     const o = crewOffered(req.crew, openCrewOffers(logged, rows, mine), (id) => nameIn(rows, id, []));
+    // an offer made within the last second is not in a copy confirmed just before it: once more on a newer copy before "there is none"
+    if (o.code && !newer) return carry(req, true);
     if (o.code) return closing({ ok: false, code: o.code, detail: o.detail }, null, { age });
     req = { ...req, crew: o.crew };
   }
