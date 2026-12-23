@@ -8,7 +8,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
@@ -140,6 +140,9 @@ test('A2: pairing to worldd serve writes the history it advertises, and history 
   procs.push({ kill: () => origin.close() });
   const directory = `http://127.0.0.1:${origin.address().port}`;
 
+  // The world listens before it writes its advert (soulsimulation#8398): pairing waits for it here.
+  observed.stage = 'advert';
+  await waitFor(() => existsSync(join(world, 'views/world.json')));
   // Pairing writes the history address from the world's advert, with no hand edit.
   const home = join(dir, '.souls');
   const paired = await pair({ home, directory, world: 'eden', gateway, device: 'd', label: 'r16b', unit: 1, sleep: async () => {} });
