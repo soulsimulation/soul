@@ -124,16 +124,18 @@ test('which tap a watering can is filled from: one in a building, for a Soul out
   }
   assert.ok(can, 'a can on the open ground');
   await waitFor(async () => soul('object', can).ok === true);
-  console.log(`FACT walk ${JSON.stringify(soul('act', `walk:${can}`, '--wait'))}`);
+  const short = (a) => `${a.phase ?? a.code} ${a.reason ?? ''} ${a.detail ?? ''}`.trim();
+  console.log(`FACT walk ${short(soul('act', `walk:${can}`, '--wait'))}; closer: ${short(soul('act', `walk:${c[0] + 0.6},${c[2]}`, '--wait'))}`);
   const took = soul('act', `take:${can}`, '--wait');
-  console.log(`FACT take ${JSON.stringify(took)}`);
-  const far = () => JSON.stringify(soul('find', 'tap')).slice(0, 700);
+  console.log(`FACT take ${short(took)}`);
+  assert.equal(took.phase, 'done');
+  const far = () => JSON.stringify((soul('find', 'tap').found ?? []).map((f) => [f.metres, f.in ?? 'the open ground']));
   console.log(`FACT the Soul stands ${far(tap)} m from the tap in the building`);
-  const fill = () => { const a = soul('act', `fill:${can}`, '--wait'); return JSON.stringify(a).slice(0, 900); };
+  const fill = () => { god('set', can, '--state', 'water=0'); const a = soul('act', `fill:${can}`, '--wait'); return short(a); };
   console.log(`FACT 1 outside, the only tap in the building: ${fill()}`);
-  console.log(`FACT walk to the tap: ${JSON.stringify(soul('act', `walk:${tap}`, '--wait')).slice(0, 500)}`);
+  console.log(`FACT walk to the tap: ${JSON.stringify(soul('act', `walk:${tap}`, '--wait')).slice(0, 1)}`);
   console.log(`FACT the Soul stands ${far(tap)} m from the tap; fill: ${fill()}`);
-  console.log(`FACT walk back out: ${JSON.stringify(soul('act', `walk:${c[0]},${c[2]}`, '--wait')).slice(0, 400)}`);
+  console.log(`FACT walk back out: ${JSON.stringify(soul('act', `walk:${c[0]},${c[2]}`, '--wait')).slice(0, 1)}`);
   console.log(`FACT again outside, after what it did: ${far(tap)} m; fill: ${fill()}`);
   const out = god('place', 'eden:tap', '--in', ground, '--at', `${(c[0] + (c[0] - b[0]) * 1.2).toFixed(2)},${(c[2] + (c[2] - b[2]) * 1.2).toFixed(2)}`);
   console.log(`FACT a tap outside too: ${JSON.stringify(out).slice(0, 300)}`);
