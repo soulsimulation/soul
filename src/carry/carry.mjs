@@ -1180,12 +1180,12 @@ export function crewsIn(rows) {
  * (soulsimulation/soulsimulation#10059). `up`: the part stands in the build and the crew is there to hold it.
  */
 export function crewWork(rows, mine, nameOf = (id) => rows.get(id)?.name ?? id) {
-  const isMine = (m) => mine.includes(m.body) || mine.includes(m.soul);
-  for (const { id, on, holds } of crewsIn(rows)) {
-    const { memberActivity, members = [] } = rows.get(id), site = rows.get(rows.get(memberActivity)?.parent), stands = rows.get(on);
-    if (!memberActivity || !members.some(isMine)) continue;
-    const up = !holds.length && Boolean(site) && stands?.parent === site.id, part = up ? { id: stands.id, name: stands.name, kind: stands.kind } : holds[0];
-    if (part) return { part, with: members.filter((m) => !isMine(m)).map((m) => nameOf(m.body)), site: site?.name ?? null, up };
+  const isMine = (m) => mine.includes(m.body) || mine.includes(m.soul), own = [...rows.values()].filter((r) => r.memberActivity && isCrew(r.kind) && r.members?.some(isMine));
+  if (!own.length) return null; // asked at every change of the copy: what a crew holds is looked for in this Soul's own alone
+  for (const crew of own) {
+    const site = rows.get(rows.get(crew.memberActivity)?.parent), stands = rows.get(crew.parent), held = [...rows.values()].find((r) => r.parent === crew.id);
+    const up = !held && Boolean(site) && stands?.parent === site.id, part = up ? stands : held;
+    if (part) return { part: { id: part.id, name: part.name, kind: part.kind }, with: crew.members.filter((m) => !isMine(m)).map((m) => nameOf(m.body)), site: site?.name ?? null, up };
   }
   return null;
 }

@@ -235,6 +235,7 @@ import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
+import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
@@ -678,10 +679,11 @@ function heldNow(queue) {
 function waitCalls() {
   if (!signedIn || confirmedAt === null) return [];
   const rows = rowsOf(copy);
-  return buildWaits.calls(rows, mineIn(rows), Date.now());
+  const mine = mineIn(rows), now = Date.now(), run = buildUnderWay(rows, mine);
+  return [...buildWaits.calls(rows, mine, now), ...(run ? buildParts.calls(rows, run, mine, runCard(rows, run.assembly, heldKinds())?.filled, now) : [])];
 }
-/** #8743: a listener was given `lines`: the waits among them have called. */
-function waitsHanded(lines) { const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
+/** #8743: a listener was given `lines`: the waits, and the parts of a build (#10059), among them have called. */
+function waitsHanded(lines) { buildParts.handed(lines, Date.now()); const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -2308,6 +2310,7 @@ function turnsSeen() {
   partsSeen(rows, mine, entryOf);
   for (const n of memberWaits.caught(rows, mine, saysItself(rows))) note(n);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
+  buildParts.seen(rows, buildUnderWay(rows, mine), mine);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
@@ -2317,6 +2320,13 @@ const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds(
 function buildFull(rows, row) {
   const run = worldRunOf(rows, row, runCtx()), kinds = heldKinds();
   return Boolean(run?.assembly) && allFilled(row, { kinds, card: runCard(rows, run.assembly, kinds) }) && !runLeaving(row);
+}
+/** #10059: the parts this Soul carries for the build it is in. */
+const buildParts = new BuildParts();
+/** The build the world runs that this Soul is in, `{row, assembly}`; null for a take-down, for one with every place filled, whose end is said by itself (#10034), and for one it asked to leave. */
+function buildUnderWay(rows, mine) {
+  const run = worldRunIn(rows, mine, runCtx());
+  return run?.assembly && workWord(run.row, heldKinds()) === 'build' && !buildFull(rows, run.row) && !runLeaving(run.row) ? run : null;
 }
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
