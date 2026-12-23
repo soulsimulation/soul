@@ -139,8 +139,8 @@ async function bothHold(tag, names) {
   return { crew, bodies, souls };
 }
 
-/** Why a case is skipped: the kit's library does not know `word`, so its world does not send it yet; else false. */
-const lacks = (word) => !readFileSync(join(PKG, 'replica_bg.wasm')).includes(word) && `this kit does not know ${word}: nothing is tested here`;
+/** Why a case is skipped: the kit's world does not know `word`, so it does not send it yet; else false. */
+const lacks = (word) => !readFileSync(bin('worldd')).includes(word) && `this kit's world does not send ${word}: nothing is tested here`;
 
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
@@ -180,7 +180,7 @@ test('two leaves wait for a third Soul in the way of their part: each is told wh
   assert.equal(lower.ok, true, JSON.stringify(lower));
   const [hers, his] = [ada, bo].map((s) => { const got = s('leave', crew); assert.equal(got.ok, true, JSON.stringify(got)); return got.sequence; });
   const both = async () => { await ada.lines(); await bo.lines(); }, waits = (s) => s.heard.filter((l) => l.what === 'leave-waits').map((l) => [l.activity, l.note, l.next]);
-  const wait = [crew, `your leave waits: body 3 (${bodies[2]}) stands in the way`,
+  const wait = [crew, `your leave waits: body ${bodies[2].split('-')[1]} (${bodies[2]}) stands in the way`,
     `ask them to step aside: \`say --to ${bodies[2]} "<words>"\`; your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`leave ${crew}\``];
   await waitFor(async () => { await both(); return waits(ada).length && waits(bo).length; }, 40_000);
   // Cy stays: in these seconds the world gives the part up and stops it where it leans, for the same Soul in the way
