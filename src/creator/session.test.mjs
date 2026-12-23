@@ -1,10 +1,12 @@
 // R8e: build sessions kept in the creator's home (session.mjs): start, step, show, done; edits carry the open one.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { takeHomeLock } from '../home/lock.mjs';
 import { inSession, readSessions, recordEdit, sessionAct } from './session.mjs';
 
 test('a session: started with its steps, edits carry it and are counted per step, moved on, shown, closed', (t) => {
@@ -93,4 +95,45 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
     assert.doesNotMatch(said, again);
     assert.equal(readFileSync(file, 'utf8'), text);
   }
+});
+
+// soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
+// written, so of 96 edits said to be noted 28 were not.
+test('edits sent at once are each kept, or said not to be', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-many-')), EACH = 12, MANY = 8;
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
+  // each process says it is ready, then all are let go together
+  const code = `import { inSession, recordEdit } from ${JSON.stringify(new URL('./session.mjs', import.meta.url).href)};
+    process.stdout.write('ready\\n');
+    process.stdin.once('data', () => {
+      let kept = 0;
+      for (let k = 0; k < ${EACH}; k++) { try { if (!recordEdit(${JSON.stringify(home)}, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: k }).not_recorded) kept++; } catch { /* not said to be kept */ } }
+      process.stdout.write('kept ' + kept + '\\n'); process.exit();
+    });`;
+  const all = Array.from({ length: MANY }, () => {
+    const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    p.said = (re) => new Promise((ok, no) => { const look = () => { const m = re.exec(out); if (m) ok(m); }; p.stdout.on('data', look); p.on('exit', () => (re.test(out) ? look() : no(new Error(`ended: ${out}`)))); look(); });
+    p.stdout.on('data', (d) => { out += d; });
+    return p;
+  });
+  await Promise.all(all.map((p) => p.said(/ready/)));
+  const said = all.map((p) => p.said(/kept (\d+)/));
+  for (const p of all) p.stdin.write('go\n');
+  const kept = (await Promise.all(said)).reduce((n, m) => n + Number(m[1]), 0);
+  assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, kept, 'every edit said to be kept is there');
+  assert.equal(kept, EACH * MANY, 'and none waited in vain');
+});
+
+test('sessions in use by other commands: a change is refused by name, an answered edit is not told to be sent again', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] });
+  const release = takeHomeLock(home, 'builds');
+  assert.throws(() => sessionAct(home, { act: 'step', step: 'roof' }), (e) => e.code === 'home-unreadable' && /builds\.json is in use by other commands: nothing was changed: run the same command again/.test(e.message));
+  assert.match(recordEdit(home, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: 1 }).not_recorded, /^the edit is done: do not send it again\. .*in use by other commands\), so /);
+  assert.equal(sessionAct(home, { act: 'show' }).step, 'walls', 'reading needs no turn');
+  release();
+  assert.equal(sessionAct(home, { act: 'step', step: 'roof' }).step, 'roof');
 });
