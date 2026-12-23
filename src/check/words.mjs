@@ -242,6 +242,10 @@ const MOVES = {
   'place-already-held': 'that place is held; next: send it with no place named',
 };
 
+/** Whether an act of kind entry `entry` makes its link `link` (`needs::makes_link`). */
+const makesLink = (entry, link) => Object.values(entry.forms ?? {}).some((f) => f?.starts === 'act'
+  && Array.isArray(f.effects) && f.effects.some((e) => e?.change === 'link' && e.link === link));
+
 /** The words of an unmet need (`needs::words`), before the kind's own words and the next step. */
 function needWords(v, at, a, d) {
   const reason = String(v.reason ?? 'refused'), need = at.need && typeof at.need === 'object' ? at.need : null;
@@ -272,7 +276,11 @@ function needWords(v, at, a, d) {
     case 'bad_input':
       return text(get('what')) === 'argument_missing' ? `it needs its ${text(get('arg'))} argument` : `the form's need cannot be decided here: ${spaced(text(get('what')))}`;
     case 'not_linked':
-      if (ofNeed('need') === 'state') return `it has no ${link} in sight to read its ${spaced(ofNeed('field') ?? 'state')} from`;
+      if (ofNeed('need') === 'state') {
+        // soulsimulation/soulsimulation#9990: where no act of the thing makes that link, the asker can do nothing about it
+        if (at.entry && !makesLink(at.entry, link)) at.way.step = 'choose another act';
+        return `it has no ${link} in sight to read its ${spaced(ofNeed('field') ?? 'state')} from`;
+      }
       return byActor ? `you are not its ${link}` : `it has no ${link} yet`;
     case 'already_linked': {
       if (get('most_per') !== undefined) return `you are already its ${link} on ${text(get('most_per'))} of these here: ${text(get('on'))}`;
