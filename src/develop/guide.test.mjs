@@ -176,7 +176,7 @@ test('the guide says what comes first, what "fix and test" covers, who else is o
   assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder\s+\("fix and test it" is that yes, and no more\)/);
   assert.match(journey, /The claim comes before the work: no code is changed without one\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
-  assert.match(pages.change, /ask, and invent\s+nothing[^]*`nobody@example\.invalid`/);
+  assert.match(pages.change, /Ask, and invent nothing[^]*`nobody@example\.invalid`/);
 });
 
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
@@ -189,10 +189,16 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
   const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
   assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
-  assert.match(pages.change, /Or in a world\s+your owner made \(ask: "Did you make this world\?"\), as a second Soul from the throwaway home, never their own home or\s+Soul/);
+  assert.match(pages.change, /Or in a world\s+your owner made \(ask: "Did you make this world\?"\), as a\s+second Soul from the throwaway home, never their own home or\s+Soul/);
   assert.match(pages.change, /`node src\/cli\/souls\.mjs --home "\$R\/home\/\.souls" pair <world> --name <Name>`/);
   assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
   assert.match(pages.change, /write "not tried in a world"/);
+  // The fourth trial: the files are first known with the source at hand, so who else is on them is asked there, before the
+  // change; and where it was tried is settled before the text.
+  assert.ok(at('`develop known --file <path>...`') < at('**The smallest change that mends it,**'));
+  const [first, second] = pages.submit.split('\n').filter((l) => /^\d\. /.test(l));
+  assert.match(first, /Tried in which world, or why not\?/); assert.match(second, /Gather what leaves/);
+  assert.match(pages.rehearse, /`mktemp -d \/tmp\/souls-rehearsal\.XXXXXX`, never under a folder that holds a `\.souls`/);
   assert.ok(!/--install/.test(all), 'no page installs a change into a home');
   assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });

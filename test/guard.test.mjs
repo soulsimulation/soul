@@ -90,6 +90,20 @@ test('the runner refuses a temporary folder that holds the person\'s own, and sa
   assert.equal(r.status, 1); assert.equal(r.stdout, ''); assert.match(r.stderr, /holds your home folder.*set it to a new empty folder/);
 });
 
+// soulsimulation/soulsimulation#8641: a newcomer's rehearsal folder stood in the folder of the chat that held their Soul's home.
+test('the runner refuses a temporary folder under a Souls home\'s own folder, names that home, and says where to go', () => {
+  const chat = mkdtempSync(join(tmpdir(), 'souls-chat-')), tmp = join(chat, 'r', 'tmp');
+  try {
+    mkdirSync(join(chat, '.souls')); mkdirSync(tmp, { recursive: true });
+    const go = () => spawnSync(process.execPath, [RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp } });
+    const r = go();
+    assert.equal(r.status, 1); assert.equal(r.stdout, '');
+    assert.ok(r.stderr.includes(join(realpathSync.native(chat), '.souls'))); assert.match(r.stderr, /mktemp -d \/tmp\/souls-rehearsal\.XXXXXX/);
+    rmSync(join(chat, '.souls'), { recursive: true });
+    assert.equal(go().status, 0, 'no home above it: as before');
+  } finally { rmSync(chat, { recursive: true, force: true }); }
+});
+
 test('the runner hands no home of the person\'s on: SOULS_HOME is dropped, and HOME is an empty folder of the run\'s', () => {
   const probe = join(dir, 'probe.test.mjs'), told = join(dir, 'told.json');
   writeFileSync(probe, `import { readdirSync, writeFileSync } from 'node:fs'; import { homedir } from 'node:os';

@@ -80,6 +80,9 @@ not read the proxy's address without it.
 `npm run kit` ends with one line, `kit 2.44 (protocol 2, from bb043aaff6d2): 575 files checked, programs for
 linux-x64`. On a machine the kit has no programs for, it says so and names the tests set aside.
 
+Keep it out of every folder that holds a `.souls`, a chat's own folder for one: a client a test starts looks upwards for
+a home and would find that one. `tools/test.mjs` refuses to start there, and says which home it is.
+
 Keep the folder's path short. A world program's socket lives under `TMPDIR`, and a socket's path may be at most 104
 bytes on macOS (108 on Linux): a `TMPDIR` of 55 characters worked on a Mac, one of 68 stopped the world at its start
 with `views-socket: path must be shorter than SUN_LEN`.
