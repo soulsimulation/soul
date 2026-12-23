@@ -125,8 +125,8 @@ export function passesFloor(e, form) {
 
 /**
  * soulsimulation#9141: the act that passed a turn, only where it is the one act that explains the thing's links as read
- * before and after (`floorsOf`'s, both with `links(name)`); else null. Read only of a world that names no act on its end
- * (`actTold` reads those that do, soulsimulation#8122).
+ * before and after (`floorsOf`'s, both with `links(name)`); else null. For a pass whose act's end was not heard
+ * (`actOfPass`).
  * → `{act}`: the one who had the turn has a link it had not (a card played puts its player on top), which one act alone
  * gives as it ends its actor's turn; or another act gives it too, to the holder of the turn, who keeps the turn, and
  * every other end of the turn takes it from all. `{act, by}`: one act alone gives the turn, to the one who does it (a
@@ -150,29 +150,36 @@ export function actThatPassed(e, before, after) {
 }
 
 /**
- * soulsimulation#8122: the ends of others' acts the world told of (`endedAct`) since the turns were last read. An end is
- * written after what its act changed, so the ends heard by a reading are those of the acts it shows; one that comes later
- * still is dropped at the next, and never taken for a later pass.
+ * soulsimulation#8122: the ends of acts heard (`endedAct`), for the turns they passed. An end is written after what its act
+ * changed, but may be heard before the copy the turns are read from holds that change: it is kept until the copy is past
+ * it, or until it has borne on a pass, so that it is never taken for a later one.
  */
 export class ActsTold {
   names = false; // whether this world names acts: one from before the fields never does
-  ends = []; // {act, thing, who}, oldest first; act and thing null for an act the world does not name
-  heard(end) { this.names ||= end.act !== null; this.ends.push(end); }
-  /** The ends that can bear on `thing`: those at it and the unnamed; undefined in a world that names no act. */
-  at(thing) { return this.names ? this.ends.filter((a) => a.act === null || a.thing === thing) : undefined; }
-  read() { this.ends = []; }
+  ends = []; // {act, thing, who, seq}, oldest first; act and thing null for an act the world does not name
+  heard(end, seq) { this.names ||= end.act !== null; this.ends.push({ ...end, seq }); }
+  /** The ends that can bear on `thing`'s pass, those at it and the unnamed, once; none in a world that names no act. */
+  take(thing) {
+    const bears = (a) => a.act === null || a.thing === thing, out = this.names ? this.ends.filter(bears) : [];
+    this.ends = this.ends.filter((a) => !out.includes(a));
+    return out;
+  }
+  /** The turns were read from a copy at `version` (the version after an entry is its sequence and one). */
+  read(version) { this.ends = this.ends.filter((a) => a.seq >= version); }
 }
 
 /**
- * soulsimulation#8122: the act that passed a turn, as the world told it: of the ends heard since the last reading
- * (`ActsTold.at`), the one act whose form gives or ends the turn. Null when none was told or more than one, and when a
- * member's act ended unnamed beside it, as that one may have passed the turn. → `{act}`, or `{act, by}` when another than
- * the one who had the turn did it.
+ * The act that passed a turn, read from `heard`, the ends that can bear on it (`ActsTold.take`): the one act the world
+ * named whose form gives or ends the turn. None when it named two, or when a member's act ended unnamed, as that may have
+ * passed it. With no such end heard (a member too far from the one who acted, a world that names none) the links tell
+ * (`actThatPassed`). `is(a, b)`: whether two ids are one Soul's, as an end names a body and a link may name its Soul.
+ * → `{act}`, or `{act, by}` when another than the one who had the turn did it; null.
  */
-export function actTold(e, before, heard) {
+export function actOfPass(e, before, after, heard, is = (a, b) => a === b) {
+  if (before.holder === null || heard.some((h) => h.act === null && [...before.members].some((m) => is(m, h.who)))) return null;
   const passed = heard.filter((h) => h.act !== null && passesFloor(e, h.act));
-  if (before.holder === null || passed.length !== 1 || heard.some((h) => h.act === null && before.members.has(h.who))) return null;
-  return { act: passed[0].act, ...(passed[0].who === before.holder ? {} : { by: passed[0].who }) };
+  if (!passed.length) return actThatPassed(e, before, after);
+  return passed.length > 1 ? null : { act: passed[0].act, ...(is(passed[0].who, before.holder) ? {} : { by: passed[0].who }) };
 }
 
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
@@ -209,15 +216,15 @@ export function floorsOf(rows, { mine, entryOf }) {
  * soulsimulation#9141: one note for each thing whose turn passed between two readings (`floorsOf`) while this Soul was a
  * member and still is: who had it (`had`), who has it (`has`) and `why`, only as far as the links show it: `left` (the
  * one who had it holds no role there now), `act` (a card played, a floor taken: which act, by its own name, and `by` whom
- * when another did it) or `ended` (its turn is over, and nothing says how). The act is the world's word where it names
- * acts (`told(id)`, `actTold`; undefined where the world names none, and then `actThatPassed`). Another's turn may
+ * when another did it) or `ended` (its turn is over, and nothing says how). The act is the world's word where this
+ * Soul heard it (`told(id)`, asked once for each pass: `actOfPass`), else what the links prove. Another's turn may
  * have come and gone between; a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
  * `wakes`: whether it ends a `wait` (a wake costs an owner tokens): for a member who can hold this turn, unless its own
  * act passed it (`own(id)`, asked once for each pass, this Soul's new turn included). It wakes no listener: no `try`.
  * → [{note, wakes}]
  */
-export function floorNotes(rows, before, now, mine, own = () => false, told = () => undefined) {
-  const out = [];
+export function floorNotes(rows, before, now, mine, own = () => false, told = () => []) {
+  const is = (a, b) => a === b || rows.get(a)?.soul === b || rows.get(b)?.soul === a, out = [];
   for (const [id, at] of now) {
     const { holder, members, can } = at, was = before.get(id);
     if (!was || was.holder === holder) continue;
@@ -225,8 +232,8 @@ export function floorNotes(rows, before, now, mine, own = () => false, told = ()
     if (mine.includes(holder)) continue;
     const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine);
     const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : 'ended';
-    const heard = why === 'ended' ? told(id) : null, act = heard ? actTold(at.entry, was, heard) : heard === undefined ? actThatPassed(at.entry, was, at) : null;
-    const by = act?.by ? nameIn(rows, act.by, mine) : null, tookIt = by !== null && act.by === holder;
+    const heard = told(id), act = why === 'ended' ? actOfPass(at.entry, was, at, heard, is) : null;
+    const by = act?.by ? nameIn(rows, act.by, mine) : null, tookIt = by !== null && holder !== null && is(act.by, holder);
     const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${!act || tookIt ? '' : ` by ${by === null ? '' : `${by === 'you' ? 'your' : `${by}'s`} `}${act.act}`}; ` : '';
     out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
       ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(by ? { by } : {}) } : {}), note: `turn: ${how}${has ? `${has}'s turn${tookIt ? `, by ${act.act}` : ''}` : "nobody's turn now"}` } });

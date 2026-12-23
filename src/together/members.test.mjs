@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { ActsTold, actThatPassed, actTold, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { ActsTold, actOfPass, actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -324,17 +324,28 @@ test('soulsimulation#8122: where the world names the act that ended, the note sa
   assert.deepEqual(told({ go: [bo] }, { go: [cy] }, [did('take', cy)]), ['act', 'take', 'Cy', "turn: Bo's turn ended; Cy's turn, by take"]);
   assert.deepEqual(told({ go: [bo] }, {}, [did('call', cy)]), ['act', 'call', 'Cy', "turn: Bo's turn ended by Cy's call; nobody's turn now"]);
   assert.deepEqual(told(...go, [did('drop', bo), did('take', cy)]).slice(0, 2), ['ended', undefined], 'two that pass it: which did what is not said');
-  assert.deepEqual(told({ go: [bo] }, { go: [cy], last: [bo] }, []).slice(0, 2), ['ended', undefined], 'a world that names acts named none: not worked out from the links');
-  assert.equal(actTold(E, { holder: null }, [did('take', cy)]), null, 'a turn that begins ended nothing');
+  assert.deepEqual(told(...go, []).slice(0, 2), ['ended', undefined], 'no end heard, and the links do not tell');
+  // no end heard that passes it, by one too far off: the links tell, where one act alone explains them
+  const panel = { ...E, forms: { take: E.forms.take, drop: E.forms.drop, look: E.forms.look } }, state = (x) => ({ holder: x, members: new Set([me, bo, cy]), links: (k) => (k === 'go' && x ? [x] : k === 'seat' ? [me, bo, cy] : []) });
+  for (const heard of [[], [did('look', bo)], [did(null, id(99))]]) assert.deepEqual(actOfPass(panel, state(bo), state(cy), heard), { act: 'take', by: cy });
+  assert.equal(actOfPass(panel, state(bo), state(cy), [did(null, cy)]), null);
+  assert.equal(actOfPass(E, { holder: null }, {}, [did('take', cy)]), null, 'a turn that begins ended nothing');
   const kept = (who) => ({ act: null, thing: null, who });
   assert.deepEqual(told(...go, [did('lay', bo), kept(cy)]).slice(0, 2), ['ended', undefined], 'a member did something the world does not name: it may be that');
   assert.deepEqual(told(...go, [did('lay', bo), kept(id(99))]).slice(0, 2), ['act', 'lay'], 'one of no member is nothing here');
-  // the ends of one reading: those at the thing, and the unnamed; none is kept for the next
+  // an end names the body, and a link may name its Soul: one and the same
+  const soulOfBo = id(77), rowsBo = new Map([[bo, { id: bo, kind: 'eden:humanoid', name: 'Bo', soul: soulOfBo }]]), is = (a, b) => a === b || rowsBo.get(a)?.soul === b || rowsBo.get(b)?.soul === a;
+  assert.deepEqual(actOfPass(E, { holder: soulOfBo, members: new Set([soulOfBo]) }, {}, [did('lay', bo)], is), { act: 'lay' });
+  assert.equal(actOfPass(E, { holder: soulOfBo, members: new Set([soulOfBo]) }, {}, [did('lay', bo), kept(bo)], is), null);
+  // an end is kept until the copy is past it or a pass was read with it; none is taken twice
   const acts = new ActsTold();
-  acts.heard(kept(bo));
-  assert.equal(acts.at(thing), undefined, 'a world that has named none: the links are read');
-  for (const [act, at] of [['lay', thing], ['take', cy]]) acts.heard({ ...did(act, bo), thing: at });
-  assert.deepEqual(acts.at(thing).map((a) => a.act), [null, 'lay']);
-  acts.read();
-  assert.deepEqual(acts.at(thing), []);
+  acts.heard(kept(bo), 4);
+  assert.deepEqual(acts.take(thing), [], 'a world that has named none: the links are read');
+  acts.heard({ ...did('lay', bo), thing }, 8); acts.heard({ ...did('take', bo), thing: cy }, 9);
+  acts.read(8);
+  assert.deepEqual(acts.ends.map((a) => a.act), ['lay', 'take'], 'the copy is not past them');
+  assert.deepEqual(acts.take(thing).map((a) => a.act), ['lay']);
+  assert.deepEqual(acts.take(thing), []);
+  acts.read(10);
+  assert.deepEqual(acts.ends, []);
 });

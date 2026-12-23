@@ -1827,7 +1827,7 @@ function onEntry(e, raw = null) {
   if (e.changes > 0) { owe(e.sequence + 1); if (kept === 'follow') askFor('entry'); else if (raw.get(7)?.some((c) => Number(c.get(1)) !== 7)) turnsSoon(); }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
-  for (const a of events.map(endedAct)) if (a && myFloors.size) actsTold.heard(a);
+  for (const a of events.map(endedAct)) if (a && myFloors.size) actsTold.heard(a, Number(e.sequence));
   // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
   // with no change this Soul hears (a game begun, a move), so the copy follows now, to at least this entry (a seal that
   // lags the stream is followed again), and its turn is read at once
@@ -1932,7 +1932,7 @@ let myTurns = new Set(), myFloors = new Map(), turnsVersion = null, turnsDue = n
 let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
-/** soulsimulation#8122: the ends of acts heard since the turns were last read (`ActsTold`). */
+/** soulsimulation#8122: the ends of acts heard that may pass a turn (`ActsTold`). */
 const actsTold = new ActsTold();
 /** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
  *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
@@ -1989,13 +1989,13 @@ function turnsSeen() {
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id))) {
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.take(id))) {
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
     note(n);
   }
   myFloors = floors;
-  actsTold.read();
+  actsTold.read(Number(copyVersion));
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,

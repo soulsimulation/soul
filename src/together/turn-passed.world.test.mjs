@@ -230,9 +230,10 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
     expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${B}'s turn, by take_the_floor` }; } });
   // soulsimulation#8122: two that leave the same links behind, told apart only by the world's word: the floor given up, and
-  // taken back by the moderator. A world from before that names neither, and the note says no more than that it ended.
+  // taken back by the moderator. A world from before that names neither, and the listener,
+  // seated too far off to hear an act end, is told neither: the note says no more than that the turn ended.
   const by = (act, who) => (s) => { const had = s === b ? 'you' : B, doer = who === b ? null : s === who ? 'you' : nameOf(who), whose = doer === null ? '' : doer === 'you' ? 'your ' : `${doer}'s `;
-    return NAMED ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
+    return NAMED && s !== d ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
   const takesIt = () => passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'), expect: () => ({ what: 'turn-passed', has: B, note: `turn: ${B}'s turn` }) });
   await passes({ thing: panel, has: null, told: four, quiet: [b, c, d], act: () => ok(b, 'act', `yield_the_floor:${panel}`, '--wait'), expect: by('yield_the_floor', b) });
   await takesIt();
