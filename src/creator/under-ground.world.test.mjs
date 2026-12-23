@@ -157,6 +157,16 @@ test('one set partly into the ground, one on a floor under the lawn and one in i
   assert.equal(god('place', 'eden:cup', '--in', ground, '--at', '26,-3,14').under_ground?.length, 1);
 });
 
+test('move --at x,z of a cup on a table keeps it on the table\'s top, facing as it did', async () => {
+  const table = placed(quiet(god('place', 'eden:table', '--in', ground, '--at', '26,20'))), cup = placed(quiet(god('place', 'eden:cup', '--in', table, '--at', '0,0', '--facing', 'e')));
+  const was = await waitFor(() => { const at = god('describe', cup).at; return Array.isArray(at) ? at : null; }, 10_000);
+  assert.ok(was[1] > 0.5, `the world stood it on the top: ${was}`);
+  const turnOf = async () => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === cup).rot, facing = await turnOf();
+  quiet(god('move', cup, '--at', '0.2,0.1'));
+  assert.deepEqual(await waitFor(() => { const at = god('describe', cup).at; return at[0] === 0.2 ? at : null; }, 10_000), [0.2, was[1], 0.1]);
+  assert.deepEqual(await turnOf(), facing);
+});
+
 test('a scene placed on the hill at height 0 names its things, each with its command', async () => {
   const a = god('scene', 'place', 'games-table', '--at', '70,30');
   assert.equal(a.ok, true, JSON.stringify(a));

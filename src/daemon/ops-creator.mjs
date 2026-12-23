@@ -405,8 +405,8 @@ async function grounded(ops) {
   return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
 }
 
-/** The open ground's field that holds its tiles (`v2/tools/import-eden`). */
-const F_TILES = 25;
+/** The open ground's field that holds its tiles, and a floor's its walked surfaces (`v2/tools/import-eden`). */
+const F_TILES = 25, F_SURFACES = 14;
 /** soulsimulation/soulsimulation#9581: what the edit's `ops` (`batch`: as the library read them) put wholly under the
  *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`); `{}` for
  *  nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
@@ -420,14 +420,14 @@ async function underGroundOf(ops, batch, names = {}) {
     const lifted = await liftOf();
     if (!lifted.lift) return {};
     const kinds = heldKinds(), defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
-    let nodes;
     const found = underGround(list, {
       ...lifted,
       entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
       rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, fields: Object.fromEntries(fieldsOf(r)) }; },
-      nodes: () => (nodes ??= exportOf(copy).nodes),
+      // from the rows the daemon holds already: an export of the copy would read every record again
+      nodes: () => [...rows.values()].map((r) => ({ id: r.id, parent: r.parent, fields: { [F_SURFACES]: r.fields?.get(F_SURFACES) ?? r.fields?.get(BigInt(F_SURFACES)) }, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     });
-    return found.length ? { under_ground: found.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })) } : {};
+    return found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {};
   } catch { return {}; }
 }
 

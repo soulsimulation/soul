@@ -5,14 +5,15 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { groundedOps } from './things.mjs';
 import { opsOf, requestOf } from './souls-god.mjs';
-import { NAMED_MOST, onFloor, underGround, withUnderGround } from './under-ground.mjs';
+import { floorsOn, NAMED_MOST, onFloor, underGround, withUnderGround } from './under-ground.mjs';
 
 const M = 1_000_000, Q = 2 ** 30;
 const BENCH = { geometry: { bounds_mm: [1600, 850, 600] } };
 const KINDS = { 'eden:bench': BENCH, 'eden:mark': { geometry: { bounds_mm: [2000, 0, 2000] } }, 'eden:deck': { geometry: { bounds_mm: [20_000, 100, 20_000] } }, 'eden:note': {} };
 const flat = () => 0;
 const rowsOn = (row) => (id) => (id === 't-1' ? { parent: 'g', kind: 'eden:bench', ...row } : undefined);
-const found = (ops, { lift = flat, row = {}, nodes = [], kinds = KINDS } = {}) => underGround(ops, { ground: 'g', lift, entryOf: (k) => kinds[k], rowOf: rowsOn(row), nodes: () => nodes });
+const read = (ops, { lift = flat, row = {}, nodes = [], kinds = KINDS } = {}) => underGround(ops, { ground: 'g', lift, entryOf: (k) => kinds[k], rowOf: rowsOn(row), nodes: () => nodes });
+const found = (ops, more) => read(ops, more).things;
 const place = (at, more = {}) => ({ op: 'place', name: 1, kind: 'eden:bench', in: 'g', at: at.map((v) => v * M), ...more });
 const move = (at, more = {}) => ({ op: 'move', node: 't-1', at: at.map((v) => v * M), ...more });
 
@@ -68,8 +69,9 @@ test('a thing on a floor under the ground is not named; beside it, over its ceil
   assert.deepEqual(at(21, -2, 20), [], 'on its wall');
   assert.equal(at(23.5, -3, 20).length, 1, 'beside it');
   assert.equal(at(20, -4, 20).length, 1, 'under it');
-  assert.equal(onFloor(nodes, 'g', [20 * M, -3 * M, 20 * M], 'h'), false, 'the house is not on its own floor');
-  assert.equal(onFloor(nodes, 'g', [20 * M, -3 * M, 20 * M], null), true);
+  const floors = floorsOn(nodes, 'g');
+  assert.equal(onFloor(floors, [20 * M, -3 * M, 20 * M], 'h'), false, 'the house is not on its own floor');
+  assert.equal(onFloor(floors, [20 * M, -3 * M, 20 * M], null), true);
 });
 
 test('the warning gives the depth and a command the client takes, which stands the thing on the ground facing as it did', () => {
@@ -88,10 +90,10 @@ test('the warning gives the depth and a command the client takes, which stands t
   // with the seat it was given, and for a check, which placed nothing
   assert.match(withUnderGround({ under_ground: [{ id, metres: 3, at: [1, 2] }] }, 'c_1').under_ground[0].fix, / --at 1,2 --creator c_1$/);
   assert.equal(withUnderGround({ ok: true, under_ground: [{ name: 1, metres: 0.25, at: [1, 2] }] }).warning, '0.25 m under the ground at 1,2, where nobody sees it; --at 1,2 stands it there');
-  // many: counted in the words, the first ones listed
-  const many = withUnderGround({ under_ground: Array.from({ length: 40 }, (_, k) => ({ id: `${k}`, metres: 1, at: [k, 0] })) });
+  // many: counted in the words, those not read apart
+  const many = withUnderGround({ under_ground: Array.from({ length: NAMED_MOST }, (_, k) => ({ id: `${k}`, metres: 1, at: [k, 0] })), under_ground_more: 24 });
   assert.equal(many.under_ground.length, NAMED_MOST);
-  assert.match(many.warning, /^40 things are under the ground/);
+  assert.match(many.warning, /^16 things are under the ground.*each has its own fix; 24 more were put lower than the ground too and not looked at$/);
   const plain = { ok: true, names: {} };
   assert.equal(withUnderGround(plain), plain);
 });
@@ -103,4 +105,37 @@ test('move --at x,z stands a thing on the ground, or on its room\'s floor; x,y,z
   assert.equal(groundedOps(opsOf('move', ['t-1', '--at', '60,3']), { ground: 'g', lift }, () => ({ parent: 'g', rot })).code, 'move.off-the-ground');
   // turned by the move itself, its own facing is not kept
   assert.equal(groundedOps([{ ...ops[0], yaw: 90_000 }], { ground: 'g', lift }, () => ({ parent: 'g', rot })).ops[0].orientation, undefined);
+});
+
+test('a thing that rests on the ground is not named, whatever the ground does round it: a rug on the bed of a ditch', () => {
+  const ditch = (x) => Math.round(Math.abs(x) * 0.3), rug = { 'eden:rug': { geometry: { bounds_mm: [2000, 50, 1400] } } };
+  assert.deepEqual(found([place([0, 0, 0], { kind: 'eden:rug' })], { lift: ditch, kinds: rug }), [], 'where the printed command would put it');
+  assert.equal(found([place([0, -0.5, 0], { kind: 'eden:rug' })], { lift: ditch, kinds: rug }).length, 1);
+});
+
+test('256 buried things: the first 16 are named and the rest counted, the ground read for those 16 alone and the nodes once', () => {
+  const solids = Array.from({ length: 40 }, (_, k) => [k * 100, 0, 4000, 4000, 0, 0, 100 + k]), kinds = { 'eden:bench': { geometry: { solids_mm: solids } } };
+  let lifts = 0, reads = 0;
+  const batch = Array.from({ length: 256 }, (_, i) => place([(i % 16) * 9, -9, Math.floor(i / 16) * 9], { name: i + 1 }));
+  const { things, more } = underGround(batch, { ground: 'g', lift: () => { lifts++; return 0; }, entryOf: (k) => kinds[k], rowOf: () => undefined, nodes: () => { reads++; return []; } });
+  assert.deepEqual([things.length, more, reads], [NAMED_MOST, 256 - NAMED_MOST, 1]);
+  assert.ok(lifts <= 256 + NAMED_MOST * 40 * 2 * 17 * 17, `${lifts} heights read`);
+  // a cellar filled in one edit is on its floor: nothing is named, and nothing is counted
+  const nodes = [{ id: 'c', parent: 'g', fields: { 14: [[0, [[-90_000, -90_000], [900_000, -90_000], [900_000, 900_000], [-90_000, 900_000]]]] }, pose: { at: [0, -9 * M, 0], orientation: [Q, 0, 0, 0] } }];
+  assert.deepEqual(read(batch, { nodes, kinds }), { things: [], more: 0 });
+});
+
+test('move --at x,z of what stands on a table, on a shelf or in a slot keeps its height there; a new thing is the world\'s to put on the top', () => {
+  const east = [Math.round(Math.SQRT1_2 * Q), 0, Math.round(Math.SQRT1_2 * Q), 0], lift = () => 7 * M;
+  const rows = {
+    cup: { parent: 'table', pos: [0, 750_000, 0], rot: east }, mug: { parent: 'table', slot: 2, pos: [0, 10_000, 0], rot: [Q, 0, 0, 0] }, chair: { parent: 'room', pos: [M, 0, M], rot: east },
+    table: { parent: 'room', slots: [[1, 0, 400, 0, 0], [2, 300, 750, 0, 90_000]] }, room: { parent: 'floor' },
+  };
+  const to = (id, more = []) => groundedOps(opsOf('move', [id, '--at', '0.2,0.1', ...more]), { ground: 'g', lift }, (n) => rows[n]).ops[0];
+  assert.deepEqual(to('cup'), { op: 'move', node: 'cup', at: [200, 0, 100], orientation: east, atUm: [200_000, 750_000, 100_000] }, 'on the table\'s top, not at its foot');
+  assert.deepEqual([to('mug').atUm, to('mug').orientation], [[200_000, 760_000, 100_000], east], 'out of a slot: the slot\'s point and turn with its own');
+  assert.deepEqual(to('chair'), { op: 'move', node: 'chair', at: [200, 0, 100], orientation: east }, 'on its room\'s floor');
+  assert.deepEqual(to('cup', ['--slot', '1']), { op: 'move', node: 'cup', at: [200, 0, 100], slot: 1 }, 'into a slot: the slot places it');
+  const [cup] = groundedOps(opsOf('place', ['eden:cup', '--in', 'table', '--at', '0.2,0.1']), { ground: 'g', lift }, (n) => rows[n]).ops;
+  assert.deepEqual([cup.at, cup.atUm], [[200, 0, 100], undefined]);
 });

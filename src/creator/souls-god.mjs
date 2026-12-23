@@ -36,7 +36,8 @@
 //   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
 //                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
-//   souls-god.mjs move <id> --at x,z             onto the ground there (in a room, its floor), facing as it did
+//   souls-god.mjs move <id> --at x,z             onto the ground there, facing as it did; in a room or on
+//                                                a table, at the height it has there
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
@@ -625,8 +626,8 @@ const xyz = (t) => {
   if (p.length !== 3 || p.some((n) => !Number.isFinite(n))) throw usage(`--at x,y,z in metres, not ${t}`);
   return p.map(mmOf);
 };
-/** souls#8059: a place's or a move's `--at`: x,y,z in metres, or x,z, standing on the ground there (`on_ground`: the daemon
- *  gives it the ground's height under the point, as a place picked on the page; in a room, its floor). */
+/** souls#8059: a place's or a move's `--at`: x,y,z in metres, or x,z, standing on the ground there (`on_ground`: which
+ *  ground is meant is the daemon's to say, in things.mjs `groundedOps`). */
 export const placeAt = (t) => {
   const p = String(t).split(',').map(Number);
   if (p.length === 2 && p.every(Number.isFinite)) return { at: [mmOf(p[0]), 0, mmOf(p[1])], on_ground: true };
@@ -748,7 +749,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     }
     if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z | x,z [--slot n] (or --beside, --facing, --in)');
     if (!at) return [{ op: 'move', node: node(args[0]), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
-    // soulsimulation/soulsimulation#9581: x,z stands it on the ground there, as a place's does
+    // soulsimulation/soulsimulation#9581: x,z stands it on the ground there, as a place's does; on a table it stays on it
     return [{ op: 'move', node: node(args[0]), ...placeAt(at), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
   }
   if (verb === 'set') {

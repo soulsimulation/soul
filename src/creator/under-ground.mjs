@@ -19,7 +19,7 @@ export const ON_UM = 10_000;
 export const STOREY_UM = 3_000_000;
 /** A box's faces are read at least this close, µm, and at most so many steps a side. */
 const STEP_UM = 500_000, STEPS_MOST = 16;
-/** The most things an answer names, each with its command; its `warning` counts them all. */
+/** The most things an answer names, each with its command: past them the rest are counted, their shapes not read. */
 export const NAMED_MOST = 16;
 
 const Q = 2 ** 30;
@@ -39,7 +39,8 @@ export function boxesOf(entry, own) {
   const solids = rows(own).length ? own : rows(g.solids_mm);
   const boxes = solids.filter((r) => Array.isArray(r) && r.length >= 7).map((r) => r.slice(0, 7).map(Number));
   if (Array.isArray(b) && b.length === 3) boxes.push([0, 0, Number(b[0]) / 2, Number(b[2]) / 2, 0, 0, Number(b[1])]);
-  return boxes.filter((r) => r.every(Number.isFinite));
+  // the tallest first: a thing that shows is known by it soonest
+  return boxes.filter((r) => r.every(Number.isFinite)).sort((p, q) => q[6] - p[6]);
 }
 
 /** Whether any of `boxes`, standing at `at` (µm on the ground's plan) turned `q`, reaches the ground's height or is off it. */
@@ -67,67 +68,73 @@ function inside([x, z], pts) {
   return yes;
 }
 
-/** Whether a point on the ground's plan (µm) stands on, or in the room over, a floor of `nodes` (an export of the
- *  copy): any node with walked surfaces but the thing `self` and what is in it. */
-export function onFloor(nodes, ground, at, self) {
+/** The walked floors of `nodes` (the copy's, `{ id, parent, fields, pose }`) that are in things on the open ground, each
+ *  in the ground's own frame: `[{ of: the thing it is in, y, ring }]`, µm. */
+export function floorsOn(nodes, ground) {
+  const held = nodes.filter((n) => n.id !== ground && rows(n.fields?.[F.SURFACES]).length);
+  if (!held.length) return [];
   // without the ground itself, a pose composed up its parents is one in the ground's own frame
   const byId = new Map(nodes.filter((n) => n.id !== ground).map((n) => [n.id, n]));
-  const top = (n) => { for (let p = n; ; p = byId.get(p.parent)) { if (p.id === self) return null; if (!byId.has(p.parent)) return p; } };
-  return nodes.some((n) => {
-    const floors = n.id === ground ? [] : rows(n.fields?.[F.SURFACES]);
-    if (!floors.length || top(n)?.parent !== ground) return false;
+  return held.flatMap((n) => {
+    let top = n;
+    while (byId.has(top.parent)) top = byId.get(top.parent);
+    if (top.parent !== ground) return [];
     const f = worldPose({ byId }, n.id);
-    return floors.some(([y, ring]) => {
+    return rows(n.fields[F.SURFACES]).flatMap(([y, ring]) => {
       const pts = rows(ring).map(([x, z]) => plus(f.at, turn(f.q, [Number(x) * 1000, Number(y) * 1000, Number(z) * 1000])));
-      if (pts.length < 3) return false;
-      const over = at[1] - pts[0][1];
-      return over >= -ON_UM && over <= STOREY_UM && inside([at[0], at[2]], pts.map((p) => [p[0], p[2]]));
+      return pts.length < 3 ? [] : [{ of: top.id, y: pts[0][1], ring: pts.map((p) => [p[0], p[2]]) }];
     });
   });
 }
+/** Whether a point on the ground's plan (µm) stands on, or in the room over, one of `floors` that is not `self`'s own. */
+export const onFloor = (floors, at, self) => floors.some((f) => f.of !== self && at[1] - f.y >= -ON_UM && at[1] - f.y <= STOREY_UM && inside([at[0], at[2]], f.ring));
 
 /**
  * What the operations `ops` (a batch as the library reads it: kinds by full name, positions in µm) put wholly under the
- * open ground `ground` (its id; `lift(xUm, zUm)`, its height there in µm, null off it): `[{ name | id, metres, at }]`, a
- * placed thing by its place's name and a moved one by its id, how far its origin is under the ground, and where in
- * plan (metres, whole mm). `entryOf(kind)` is a kind's record; `rowOf(id)` a thing on the copy, `{ parent, kind, fields }`
- * with the fields by number; `nodes()` an export of the copy, read only when something is under the ground.
+ * open ground `ground` (its id; `lift(xUm, zUm)`, its height there in µm, null off it): `{ things, more }`. `things`:
+ * `[{ name | id, metres, at }]`, a placed thing by its place's name and a moved one by its id, how far its origin is
+ * under the ground, and where in plan (metres, whole mm). At most NAMED_MOST, so that a large edit is answered soon:
+ * `more` counts the rest that were put lower than the ground and on no floor, whose shapes were not read. `entryOf(kind)`
+ * is a kind's record; `rowOf(id)` a thing on the copy, `{ parent, kind, fields }` with the fields by number; `nodes()`
+ * the copy's nodes, asked for once and only when something is lower than the ground.
  */
 export function underGround(ops, { ground, lift, entryOf, rowOf, nodes }) {
+  const out = { things: [], more: 0 };
   // a batch that writes the ground (a landform and what it lifts) is judged by neither the ground before nor after it
-  if (!ground || !lift || ops.some((o) => Number(o?.field) === F.TILES)) return [];
-  const out = [];
+  if (!ground || !lift || ops.some((o) => Number(o?.field) === F.TILES)) return out;
+  let floors;
   for (const o of ops) {
     if (!['place', 'move'].includes(o?.op) || !Array.isArray(o.at) || (o.slot !== undefined && o.slot !== null)) continue;
     const was = o.op === 'move' ? rowOf(String(o.node)) : { parent: o.in, kind: o.kind, fields: o.fields };
     if (!was || String(was.parent) !== String(ground)) continue;
+    const at = o.at.map(Number), h = lift(at[0], at[2]);
+    // one that stands on the ground is where the command would put it, whatever the ground does round it
+    if (h === null || at[1] + ON_UM >= h) continue;
     const fields = was.fields ?? {};
     if (rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
     const boxes = boxesOf(entryOf(was.kind), fields[F.SOLIDS]);
-    if (!boxes.length) continue;
-    const at = o.at.map(Number), h = lift(at[0], at[2]);
-    if (h === null) continue;
+    if (!boxes.length || onFloor(floors ??= floorsOn(nodes(), String(ground)), at, o.op === 'move' ? String(o.node) : null)) continue;
+    if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     const q = Array.isArray(o.orientation) && (o.yaw === undefined || o.yaw === null) ? o.orientation.map((c) => Number(c) / Q) : yawQ(o.yaw);
     if (seen(boxes, at, q, Number(fields[F.SCALE] ?? 1e6) / 1e6, lift)) continue;
-    if (onFloor(nodes(), String(ground), at, o.op === 'move' ? String(o.node) : null)) continue;
-    out.push({ ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), metres: Math.round((h - at[1]) / 10_000) / 100, at: [at[0], at[2]].map((v) => Math.round(v / 1000) / 1000) });
+    out.things.push({ ...(o.op === 'move' ? { id: String(o.node) } : { name: o.name ?? 1 }), metres: Math.round((h - at[1]) / 10_000) / 100, at: [at[0], at[2]].map((v) => Math.round(v / 1000) / 1000) });
   }
   return out;
 }
 
 /**
- * An answer whose edit put things under the ground (`under_ground`, `underGround`'s rows, each placed one by its new id
- * now), with the words: each row's `fix`, the command that stands it on the ground, and one `warning`. A check placed
- * nothing, so its placed things have no id and the words give the `--at` to place them with. `creator` is the seat the
- * command was given with, when it was.
+ * An answer whose edit put things under the ground (`under_ground`, `underGround`'s things, each placed one by its new
+ * id now; `under_ground_more`, how many more were not read), with the words: each row's `fix`, the command that stands
+ * it on the ground, and one `warning`. A check placed nothing, so its placed things have no id and the words give the
+ * `--at` to place them with. `creator` is the seat the command was given with, when it was.
  */
 export function withUnderGround(answer, creator) {
   const all = answer?.under_ground;
   if (!Array.isArray(all) || !all.length) return answer;
-  const m = (r) => `${r.metres.toFixed(r.metres < 1 ? 2 : 1)} m under the ground at ${r.at.join(',')}`;
-  const said = all.slice(0, NAMED_MOST).map(({ name: _, ...r }) => (r.id === undefined ? r : { ...r, fix: `${commandPrefix()} god move ${r.id} --at ${r.at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
+  const m = (r) => `${r.metres.toFixed(r.metres < 1 ? 2 : 1)} m under the ground at ${r.at.join(',')}`, more = answer.under_ground_more ?? 0;
+  const said = all.map(({ name: _, ...r }) => (r.id === undefined ? r : { ...r, fix: `${commandPrefix()} god move ${r.id} --at ${r.at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
   const first = said[0], stands = first.fix ? `\`${first.fix}\` stands it there` : `--at ${first.at.join(',')} stands it there`;
-  const warning = all.length === 1 ? `${m(first)}, where nobody sees it; ${stands}`
-    : `${all.length} things are under the ground, where nobody sees them, the first ${m(first)}; ${stands}${all.length > said.length ? `; the first ${said.length} are listed` : ', and each has its own fix'}`;
+  const warning = all.length === 1 && !more ? `${m(first)}, where nobody sees it; ${stands}`
+    : `${all.length} things are under the ground, where nobody sees them, the first ${m(first)}; ${stands}${first.fix ? ', and each has its own fix' : ''}${more ? `; ${more} more were put lower than the ground too and not looked at` : ''}`;
   return { ...answer, under_ground: said, warning };
 }
