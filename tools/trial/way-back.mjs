@@ -67,13 +67,14 @@ await trial(async () => {
   await soul(bo, 'whisper', ada.body, SHOWN);
   await waitFor('Ada is shown the first words', async () => has(await soul(ada, 'pending'), SHOWN));
   note('the first words again at once, new client (they are told once)', has(await soul(ada, 'pending'), SHOWN));
-  // a person's file keeps the last three lines they said, so what she keeps is read after the first line, and her files after both
   const k2 = await keeps(ada); note('Ada keeps, before going back', k2);
   const w2 = await soul(bo, 'whisper', ada.body, UNREAD); check('Bo whispers a second line', w2.ok, w2);
   await waitFor('the second words are in her file', () => has(state(ada), UNREAD), 20_000);
   await waitFor('and in what she remembers of Bo', () => files(join(folder(ada), 'memory')).some((f) => readFileSync(join(folder(ada), 'memory', f), 'utf8').includes(UNREAD)), 20_000);
   await sleep(1500);
   const memory2 = hashes(join(folder(ada), 'memory'));
+  // the second line pushes the whisper about the lantern out of Bo's last three, so what a search finds is read after it too
+  const finds = async () => ((await soul(ada, 'memory', 'lantern')).matches ?? []).map((m) => `${m.file}: ${m.text}`), found2 = await finds(); k2.memory = found2.length;
   const box = state(ada).inbox ?? {}; note('her inbox on disk: kept words, lines noted as told, marks', [box.items?.length, box.told?.length, (box.items ?? []).map((i) => Object.keys(i).filter((x) => ['shown', 'again', 'twice'].includes(x)))]);
 
   // Back. Ada while the world still serves the new client; Bo after the world went back to serving the old one.
@@ -86,6 +87,7 @@ await trial(async () => {
   const backB = await soul(bo, 'upgrade', '--rollback'); check('Bo: `upgrade --rollback`', backB.ok && backB.to === versionOf(OLD), backB);
   const k3 = await keeps(ada); check('Ada keeps everything made on both clients, back on the old one', same(k2, k3) && k3.version === versionOf(OLD), { k2, k3 });
   check('her memory files are byte for byte as the new client left them', JSON.stringify(memory2) === JSON.stringify(hashes(join(folder(ada), 'memory'))), null);
+  const found3 = await finds(); check('a search of her memory finds the same lines, back on the old client', found2.length > 0 && JSON.stringify(found2) === JSON.stringify(found3), { found2, found3 });
   check('the messages are both still open', [m1, m2].every((m) => k3.open.includes(m)), k3.open);
   await lives(ada, 'back on the old client'); await lives(bo, 'back on the old client');
   const nx = await soul(ada, 'next', '--now'); check('Ada back on the old client: `next` reads what waited', nx.ok !== false, nx); note('what `next` handed', nx);
