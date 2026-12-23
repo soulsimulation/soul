@@ -31,7 +31,7 @@
 //
 // Nothing here touches the network: a case is never sent, posted or uploaded. It stays until the owner deletes it.
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
 import { HARNESSES, harnessOf } from '../help/harness.mjs';
 import { Refused, runtimeOf } from '../home/home.mjs';
@@ -115,7 +115,7 @@ const casesDir = (home) => {
 };
 
 /** A file of the client's own in .souls/cases/ (a kept case, a draft, one being written), never a words file. */
-const OWN = /^(?:c_[0-9a-f]{8}\.json|d_[0-9a-f]{8}\.draft\.json)(?:\.next)?$|\.next$/;
+const OWN = /^(?:c_[0-9a-f]{8}\.json|d_[0-9a-f]{8}\.draft\.json)(?:\.next)?$|\.next$/i; // in any case: some file systems read `C_….JSON` as the same file
 
 /**
  * The `--said` file and its text: a file in .souls/cases/ that is a words file. Refused, and left untouched, if it
@@ -126,9 +126,15 @@ function saidFile(home, name) {
   const dir = casesDir(home), file = name.includes('/') || name.includes(sep) ? name : join(dir, name);
   let real; try { real = realpathSync(file); } catch { fail('case-said', 'no such file in .souls/cases/; write what the player said there first'); }
   if (!real.startsWith(realpathSync(dir) + sep) || !lstatSync(real).isFile()) fail('case-said', 'the player\'s words must be a file in .souls/cases/');
+  // A link is refused: reading a words file removes it, and through a link that would remove the file it points at.
+  if (lstatSync(file).isSymbolicLink()) fail('case-said', 'the player\'s words must be a plain file in .souls/cases/, not a link; nothing was changed');
   const notWords = () => fail('case-said', 'that is a case or a draft of this client, not a words file; nothing was changed');
   if (OWN.test(basename(real))) notWords();
-  const raw = readFileSync(real, 'utf8');
+  // Read no further than one byte past the limit: a longer file is refused by its size (draftFrom), not read whole.
+  const head = Buffer.alloc(SAID_MOST + 1), fd = openSync(real, 'r');
+  let n = 0; try { for (let got; n < head.length && (got = readSync(fd, head, n, head.length - n, n)) > 0;) n += got; } finally { closeSync(fd); }
+  const raw = head.subarray(0, n).toString('utf8');
+  if (n > SAID_MOST) { if (/^\s*\{/.test(raw) && /"(?:caseId|draftId)"\s*:/.test(raw)) notWords(); return { file: real, raw }; }
   try { const v = JSON.parse(raw); if (v && typeof v === 'object' && ('caseId' in v || 'draftId' in v)) notWords(); } catch (e) { if (e instanceof Refused) throw e; }
   return { file: real, raw };
 }

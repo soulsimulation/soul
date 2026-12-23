@@ -10,10 +10,11 @@ When: the fault fails in a test of yours on main. Still inside the rehearsal fol
    moved baseline is a decision for the maintainers, with the reason said in the pull request.
 4. **Prove it both ways.** Your test fails without the change and passes with it; say both in the pull request.
    Then the repository's own check:
-   - the client: the tests of what you touched, by name (`node tools/test.mjs <files>`). Its whole check
-     (`npm run check`) runs in the pull request's own jobs: do not run it on a computer where your owner's Souls
-     run, since some of its tests list the Soul clients running there. Where local sockets are refused, `node tools/test.mjs --no-socket`
-     runs the tests that open none: a partial run, said as such. Leaving a sandbox is your owner's decision;
+   - the client: the tests of what you touched, by name (`node tools/test.mjs <files>`), then its whole check
+     (`npm run check`, about 3 min). A guard keeps each test to its own temporary folder: no test is shown a
+     Soul client or opens a file of your owner's home (its limits: `docs/developing.md`). Where local sockets are
+     refused, `node tools/test.mjs --no-socket` runs the tests that open none: a partial run, said as such.
+     Leaving a sandbox is your owner's decision. Say in the pull request what you ran;
    - the world side: the checks CONTRIBUTING.md lists for what you touched; before pushing a `v2/` change,
      `v2/tools/ci.sh quick`. Its first build needs Rust and about 1.2 GB: your owner's compute yes names that.
 5. **Update what describes it.** A changed command or field: `docs/commands.md`. Changed help: its page, within

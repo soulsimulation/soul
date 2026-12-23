@@ -4,7 +4,7 @@
 // no-words path keeps receipts and timing only; nothing is sent, and ordinary play never loads the module.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -234,6 +234,34 @@ test('a kept case, a draft or a file being written is never taken as the words f
   assert.ok(existsSync(join(home, 'cases', 'copy.txt')) && existsSync(join(home, 'cases', 'x.json.next')));
   for (const f of ['c_cafe0001', draft.draftId]) caseCommand(home, SOUL, ['delete', f], made());
   rmSync(join(home, 'cases', 'copy.txt')); rmSync(join(home, 'cases', 'x.json.next'));
+});
+
+test('a link is not a words file, a client\'s own file is known in any case of letters, and a long file is not read whole', { skip: process.platform === 'win32' }, () => {
+  const cases = join(home, 'cases');
+  // A link inside the folder to another words file: refused, and neither the link nor what it points at is removed.
+  writeFileSync(join(cases, 'real-words.txt'), 'player: this one stays');
+  symlinkSync(join(cases, 'real-words.txt'), join(cases, 'link.txt'));
+  assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', 'link.txt'], made()), { code: 'case-said', message: /not a link; nothing was changed/ });
+  assert.equal(readFileSync(join(cases, 'real-words.txt'), 'utf8'), 'player: this one stays');
+  assert.ok(existsSync(join(cases, 'link.txt')));
+  rmSync(join(cases, 'link.txt')); rmSync(join(cases, 'real-words.txt'));
+  // A file being written, or a case, named in capitals.
+  for (const name of ['X.JSON.NEXT', 'C_CAFE0002.JSON', 'D_ABAB0001.Draft.Json']) {
+    writeFileSync(join(cases, name), 'player: hi');
+    assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', name], made()), { code: 'case-said', message: /not a words file; nothing was changed/ }, name);
+    assert.ok(existsSync(join(cases, name)), `${name} stays`);
+    rmSync(join(cases, name));
+  }
+  // Far over the limit: refused by its size and removed like any accepted words file, in no time; a case's own record of that size stays.
+  writeFileSync(join(cases, 'long.txt'), 'player: on and on\n'.repeat(3_000_000));
+  const t = Date.now();
+  assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', 'long.txt'], made()), { code: 'case-said', message: /at most 16384 bytes/ });
+  assert.ok(Date.now() - t < 1000, `a 54 MB file took ${Date.now() - t} ms`);
+  assert.ok(!existsSync(join(cases, 'long.txt')));
+  writeFileSync(join(cases, 'big-copy.txt'), JSON.stringify({ caseId: 'c_cafe0003', show: 'x'.repeat(40_000) }));
+  assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', 'big-copy.txt'], made()), { code: 'case-said', message: /not a words file; nothing was changed/ });
+  assert.ok(existsSync(join(cases, 'big-copy.txt')));
+  rmSync(join(cases, 'big-copy.txt'));
 });
 
 test('an accepted words file is removed when the draft is refused too; one outside the folder is left alone', () => {

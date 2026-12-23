@@ -354,10 +354,10 @@ test('--gh reads through the owner\'s own program and sends nothing itself', asy
   await assert.rejects(run(['work', '--gh'], { run: () => ({ error: { code: 'ENOENT' } }) }), { code: 'develop-no-gh' });
 });
 
-test('an away turn does none of it, play never loads it, and help does not list it', async () => {
+test('an away turn does none of it, play never loads it, and help lists its one word', async () => {
   for (const k of ['SOULS_AWAY_TURN_ID', 'SOULS_AWAY_GENERATION']) await assert.rejects(developCommand(['work'], { home, env: { ...env, [k]: '1' } }), { code: 'develop-owner-only' });
   await assert.rejects(run(['nothing']), { code: 'develop-usage' });
-  assert.ok(!help(null, null, undefined).commands.includes('develop'));
+  assert.ok(help(null, null, undefined).commands.includes('develop'), 'the word is in help\'s list, where an agent looks for commands; its page stays out of the index');
   const probe = `import { registerHooks } from 'node:module';
 const seen = [];
 registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });
