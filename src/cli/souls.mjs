@@ -1118,7 +1118,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       out(away ? { ...answer, away } : answer);
     }
     else if (asked.feedback) out(await feedbackCommand(home, chooseSoul(home, asked.named, soulsWithTokens(home)), asked.feedback));
-    else if (asked.report) out(await reportCommand(home, chooseSoul(home, asked.named, soulsWithTokens(home)), asked.report));
+    else if (asked.report) out(await reportCommand(home, reportSoul(home, asked), asked.report));
     else if (process.argv[2] === 'upgrade') out(await (await import('../upgrade/upgrade.mjs')).main(process.argv.slice(3)));
     else if (asked.local) out(await local(asked, home));
     else if (req.op === 'pair') {
@@ -1319,5 +1319,18 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
       process.exitCode = 1;
     }
+  }
+}
+
+/**
+ * The Soul a `report` is for. soulsimulation/soulsimulation#9564: a case asked for in a home where no Soul lives has no
+ * trace to be built from, and none is made up; the refusal says how the guide goes on without one.
+ */
+function reportSoul(home, asked) {
+  try { return chooseSoul(home, asked.named, soulsWithTokens(home)); } catch (e) {
+    if (e.code === 'which-soul' && !e.souls?.length && asked.report[0] === 'case') {
+      throw Object.assign(new Refused('which-soul', 'none lives here, so no case can be built: write the command, its code and what you expected, then `develop known "<code>"` (develop guide case)'), { souls: [] });
+    }
+    throw e;
   }
 }
