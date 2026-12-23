@@ -117,6 +117,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
         lines = [...(t.items ?? []), ...(t.wakes ?? [])];
         from.push(...(t.items ?? []).map((l) => [s.id, t, { items: [l] }, line({ soul: s.name ?? s.id, ...l })]));
         if (Array.isArray(t.brief?.heard) && t.brief.heard.length) lines.push({ heard: t.brief.heard });
+        if (t.inbox?.kept) lines.push({ inbox: t.inbox }); // how many kept words wait, and the read that has them
       }
       const name = s.name ?? s.id;
       rows.push(...words.map((m) => line({ soul: name, kind: 'mail', id: m.id, text: m.text, at: m.at })));

@@ -15,7 +15,8 @@ test('save precedes acknowledgment, replay deduplicates items and exact loss sna
   assert.equal(view.items.length, 1); assert.equal(view.items[0].ageMs, 5000);
   assert.equal(view.items[0].words, item().words); assert.equal(view.items[0].untrusted, true);
   assert.deepEqual(view.losses, { overflow: 2, expired: 1 }); assert.equal(view.coverage.complete, false);
-  restored.handled(['i_one']); restored.receive(frame(), () => {});
+  assert.deepEqual(restored.handled(['i_one']), ['i_one'], 'words nobody was shown stay'); assert.equal(restored.view().items.length, 1);
+  restored.handedKept(view.items, () => false); assert.deepEqual(restored.handled(['i_one']), []); restored.receive(frame(), () => {});
   assert.equal(restored.view().items.length, 0, 'handled content cannot reappear on replay');
 });
 

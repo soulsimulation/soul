@@ -22,11 +22,11 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - run: node tools/test.mjs src/daemon/told-once.test.mjs src/wake/hooks.test.mjs src/cli/stream.test.mjs src/wake/relay.test.mjs src/daemon/daemon.test.mjs src/daemon/stall.test.mjs
+      - run: node tools/test.mjs src/daemon/told-once.test.mjs src/wake/hooks.test.mjs src/cli/stream.test.mjs src/wake/relay.test.mjs src/daemon/daemon.test.mjs src/daemon/stall.test.mjs src/daemon/away.test.mjs src/daemon/inbox.test.mjs src/wake/wake.test.mjs
       - name: the same tests on the code before
         if: always()
         run: |
-          git fetch -q --depth 1 origin d81458b69c985330f03e65d2b0f0d93e2cdcfcf6
-          for f in $(git diff --name-only d81458b69c985330f03e65d2b0f0d93e2cdcfcf6 HEAD -- src | grep -v '\.test\.mjs$'); do git checkout -q d81458b69c985330f03e65d2b0f0d93e2cdcfcf6 -- "$f"; done
+          git fetch -q --depth 1 origin 56b4841052b433f75c3c009016fe2cb224ae7763
+          for f in $(git diff --name-only 56b4841052b433f75c3c009016fe2cb224ae7763 HEAD -- src | grep -v '\.test\.mjs$'); do git checkout -q 56b4841052b433f75c3c009016fe2cb224ae7763 -- "$f"; done
           git status --short
           node tools/test.mjs src/daemon/told-once.test.mjs || true
