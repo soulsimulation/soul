@@ -139,8 +139,10 @@ test('a carry the world stops at a thing in its way gives as its next step exact
     assert.ok(take, `the command's next is the take, by ids: ${JSON.stringify(went)}`);
     assert.deepEqual(take.slice(1), named, 'the crew and the part as the world named them');
   } else {
+    // the world's words did arrive (an answer that lost them is not a world that names no step)
+    assert.match(String(went.detail), /set down at/, `the world's words are there: ${JSON.stringify(went)}`);
     assert.doesNotMatch(String(went.detail), /next:/, `the world names no step: ${went.detail}`);
-    assert.equal(/part take/.test(went.next ?? ''), false, `the world names no take, so the command names none: ${JSON.stringify(went)}`);
+    assert.equal(went.next, undefined, `the world names no step, so the command names none: ${JSON.stringify(went)}`);
   }
   console.log(`the world ${named ? 'names the take' : 'names no step'}; the command's next: ${went.next ?? 'none'}`);
 });
