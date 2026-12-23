@@ -15,7 +15,9 @@ packages from the npm registry, runs the tests for a few minutes. On a Mac or Wi
 home for its own), and prints each line below with the real paths. Use those lines as they are: an app that checks
 commands refuses ones with `$R` or `cd` in them.
 
-1. **Run the printed lines, one at a time.** What stands behind them, one temporary world with fake minds, another
+**They are the client's.** A small fix to a tool of the world side needs only a clone of it and that tool's test file.
+
+1. **Run the printed lines, one at a time;** the whole check only if you like. What stands behind them, one temporary world with fake minds, another
    machine, and removal: https://github.com/soulsimulation/soul/blob/main/docs/developing.md
 2. **The throwaway home** keeps test Souls and settings apart from your owner's. It confines nothing: code run
    there can read their real home by its path, and a token or an ssh agent in the environment lets it post and push.
