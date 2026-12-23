@@ -450,6 +450,7 @@ test('a slot with a body whose place the copy does not say is unknown, never tak
   assert.equal(room(rows(2, 0), 'pair'), 'unknown');
   assert.equal(room(rows(0), 'pair'), 'free');
   assert.equal(room(rows(), 'stool'), undefined);
+});
 
 // soulsimulation/soulsimulation#8122: a name is text another person chose and can hold any phrase a reader of the
 // world's words looks for. The readers are given the words as the world sent them, with ids and no names.
