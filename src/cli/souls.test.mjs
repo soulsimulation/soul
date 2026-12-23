@@ -96,6 +96,12 @@ before(async () => {
   souls(['status']);
   souls(['status'], { soul: B });
   for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  // Each daemon, once current, sends its Soul into the world under its name: an entry of the world's log that is no act of
+  // these tests. Both are in A's copy, each found by the other's daemon and A's no older than B's, before changes are counted.
+  await waitFor(async () => {
+    const [b, a] = [await request(rtB.socket, { op: 'find', words: 'Ada' }), await request(rtA.socket, { op: 'find', words: 'Bo' })];
+    return [[a, 'Bo'], [b, 'Ada']].every(([r, n]) => r.found?.some((f) => f.name === n)) && a.at >= b.at;
+  });
   times.status.length = 0;
 });
 

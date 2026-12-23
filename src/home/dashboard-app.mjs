@@ -143,7 +143,7 @@ async function refresh({ quiet = false } = {}) {
     const data = await api('/api/review'), review = data.away, said = JSON.stringify(data);
     if (quiet && said === shown) return;
     shown = said;
-    const line = awayModeLine(review), mode = document.querySelector('#mode');
+    const line = awayModeLine(review, time), mode = document.querySelector('#mode');
     mode.textContent = line.text + tokensLine(review.tokens) + settingsLine(review.settings); mode.title = line.code ?? '';
     const warnings = [];
     if (review.dropped) warnings.push(`${review.dropped} older log rows are no longer retained.`);

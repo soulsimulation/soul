@@ -248,7 +248,7 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
     mkdirSync(folder);
     const home = join(folder, '.souls');
     const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
-      '--gateway', gateway, '--device', 'e2e machine', '--label', label], null, { cwd: folder, env: { SOULS_HOME: home } });
+      '--gateway', gateway, '--device', 'e2e machine', '--label', label, '--name', `Wren ${label}`], null, { cwd: folder, env: { SOULS_HOME: home } });
     const asked = await waitFor(`${label}'s pairing code`, () => asking.text().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
     const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code: asked.code, confirm: true, test_person: label }) });

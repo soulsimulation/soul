@@ -9,10 +9,18 @@
 //   client-missing,    the folder's `soul.mjs` (the file the guide names) or the home's `bin/eden.mjs` is missing, or
 //   client-old         one is an older copy than the other; --fix copies the newer over
 //   dead-lock          a Soul's `runtime/daemon.lock` whose process ended (or whose process id now belongs to another
-//                      program); --fix removes it
+//                      program, holder.mjs); --fix removes it
+//   move-lock          soulsimulation/soulsimulation#9910: the lock of an `export` or `import` that was cut short (`.move.lock`, in
+//                      the home and in the folder the Soul moved through), which stops every later move; said with where
+//                      the Soul is whole. --fix removes it; a move never does, so that no login ends up in two places
 //   state-damaged      a Soul's `runtime/daemon.json` that does not read as an object (cut short by a crash or a
 //                      power cut, souls#6348); --fix keeps it and removes it, and the Soul's client starts from an
 //                      empty state (the daemon sets such a file aside itself too, at its start)
+//   memory-cut         soulsimulation/soulsimulation#9898: the last line of a Soul's memory log was cut off as it was
+//                      written (a power cut, a full disk). Nothing to repair: the Soul's client sets the line aside
+//                      beside the log the next time it reads or writes its memory
+//   memory-damaged     a line before the last does not read, or the log cannot be opened: the client refuses the whole
+//                      memory and changes nothing. The owner's to mend; doctor names the line and the steps
 //   client-not-starting  after --fix repaired a Soul's dead lock or damaged state, its client was started (`status`)
 //                      and did not start; the log's last line says why. `healthy` is false while it is so
 //   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
@@ -27,6 +35,8 @@
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
 //   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/.souls/owner.md`, that runs
 //                      a command this client no longer answers
+//   memory-line-kept   soulsimulation/soulsimulation#9898, never a fault (in `also`): lines a Soul's client set aside from
+//                      its memory log, and where
 //   skill-earlier      souls#8099, never a fault (in `also`): an agent app's Souls skill that still runs `~/souls/soul.mjs`,
 //                      and `skill install`, which writes the current one over it
 //
@@ -34,10 +44,11 @@
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { loginFaults } from './keeps.mjs';
 import { processes, reapable } from './daemons.mjs';
+import { holding } from './holder.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
@@ -48,10 +59,12 @@ import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
 import { earlierStubs } from './stub.mjs';
 import { fetchFresh } from './fetch.mjs';
 import { homedir as personFolder } from 'node:os';
+import { CUT_PIECE, openMemoryFolder } from '../soul/memory-folder.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
 const KEPT = 'doctor';
+const MOVE_LOCK = '.move.lock';
 const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 // A token of this client: `soul-<scope>-<n>.<secret>` or a creator's. Only its shape is read, never printed.
 const V2_TOKEN = /^(soul|creator)-[0-9a-f]{32}-\d+\.[0-9a-f]{64}$/;
@@ -119,31 +132,60 @@ export function withDoctor(answer, home) {
   return HOME_CODES.has(code) || daemon ? { ...answer, doctor: DOCTOR_LINE } : answer;
 }
 
-const pidAlive = (pid) => {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
-};
+/**
+ * What the lock `file` holds when nobody holds it any more: `{...what it says, why}`, `why` being `ended`, `other` (its
+ * process number is another program's now) or `empty`. Null for no lock or a held one.
+ */
+function deadLock(file, options) {
+  const text = readText(file);
+  if (text === null) return null;
+  let held = null; try { held = JSON.parse(text); } catch { /* a lock being written, or broken */ }
+  if (!Number.isSafeInteger(held?.pid)) {
+    // A lock just made is written a moment later (daemon.mjs `takeLock`): only an old empty one is dead.
+    try { return Date.now() - statSync(file).mtimeMs > 10_000 ? { pid: null, why: 'empty' } : null; } catch { return null; }
+  }
+  const why = holding(file, held.pid, options);
+  return why === 'held' ? null : { ...held, why };
+}
 
 /**
  * Each Soul folder's `daemon.lock` whose process has ended: `{soul, pid, why}`. A live holder is never taken for dead,
- * whatever it is: a move holds the lock with its own command's process (commands.mjs `holdMove`).
+ * whether a client or a move, which holds the lock with its own command's process (commands.mjs `holdMove`).
  */
-export function deadLocks(home) {
+export function deadLocks(home, options) {
   let ids = [];
   try { ids = readdirSync(join(home, 'souls')).filter((id) => SOUL_ID.test(id)); } catch { return []; }
   const out = [];
   for (const soul of ids) {
-    const file = join(home, 'souls', soul, 'runtime', 'daemon.lock'), text = readText(file);
-    if (text === null) continue;
-    let pid = null; try { pid = JSON.parse(text).pid; } catch { /* a lock being written, or broken */ }
-    if (!Number.isSafeInteger(pid)) {
-      // A lock just made is written a moment later (daemon.mjs `takeLock`): only an old empty one is dead.
-      try { if (Date.now() - statSync(file).mtimeMs > 10_000) out.push({ soul, pid: null, why: 'empty' }); } catch { /* gone */ }
-      continue;
-    }
-    if (!pidAlive(pid)) out.push({ soul, pid, why: 'ended' });
+    const dead = deadLock(join(home, 'souls', soul, 'runtime', 'daemon.lock'), options);
+    if (dead) out.push({ soul, pid: dead.pid, why: dead.why });
   }
   return out;
+}
+
+/**
+ * soulsimulation/soulsimulation#9910: the move that was cut short and left its lock in `home` (commands.mjs `guardMove`): `{move, soul,
+ * folder, files, here, there}`: its lock files, and whether the home and the folder it moved through hold the Soul's
+ * login. A lock of an earlier client names no Soul and no folder. Null while a move runs, or none was cut.
+ */
+export function deadMove(home, options) {
+  const lock = join(home, MOVE_LOCK), dead = deadLock(lock, options);
+  if (!dead) return null;
+  const folder = typeof dead.folder === 'string' && isAbsolute(dead.folder) ? dead.folder : null, soul = SOUL_ID.test(dead.soul ?? '') ? dead.soul : null;
+  const files = [lock, ...(folder && deadLock(join(folder, MOVE_LOCK), options) ? [join(folder, MOVE_LOCK)] : [])];
+  const holds = (at) => !!at && !!soul && !!logins(at).held[soul];
+  return { move: ['export', 'import'].includes(dead.move) ? dead.move : null, soul, folder, files, here: holds(home), there: holds(folder) };
+}
+/** What doctor says of it, and what is left to do once its lock is gone. */
+function moveSaid(home, config, m) {
+  const who = m.soul ? (config ? nameOf(config, m.soul) : m.soul) : 'a Soul', left = m.soul && existsSync(join(home, 'souls', m.soul));
+  const where = m.here ? `The Soul is whole here${m.there ? `; ${m.folder} holds a copy with the same login` : ''}.`
+    : m.there ? `The Soul is whole in ${m.folder}${left ? `; .souls/souls/${m.soul} here is ${m.move === 'import' ? 'an unfinished copy' : 'what is left of it'}` : ''}.`
+      : 'Its lock does not say where that Soul is whole: look before you move it again.';
+  const then = m.here && m.there ? ` Bring that copy into no other home: delete ${m.folder} once the Soul runs here.`
+    : m.there && m.move === 'import' ? ` Then ${left ? `rename .souls/souls/${m.soul} and ` : ''}run \`${CLI} import ${m.folder}\` again.` : '';
+  return { say: `${m.move === 'export' ? `The export of ${who}` : m.move === 'import' ? `The import of ${who}` : 'A move of a Soul'} was cut short and left its lock, .souls/${MOVE_LOCK}, so no Soul can move. ${where}`,
+    fix: `\`${CLI} doctor --fix\` removes the lock (a copy is kept).${then}` };
 }
 
 /** Each Soul folder's `runtime/daemon.json` that does not read as an object (souls#6348): `[soul]`. */
@@ -154,6 +196,31 @@ export function damagedStates(home) {
     const text = readText(join(home, 'souls', soul, 'runtime', 'daemon.json'));
     if (text === null) return false;
     try { return !isObject(JSON.parse(text)); } catch { return true; }
+  });
+}
+
+// What the memory log's reader says of a line of a newer client: another version, or this version with an event type or a
+// field that was added to it since (`correction` and its `closes` were).
+const NEWER = /unsupported machine log|unknown public event type|unknown record field/;
+
+/**
+ * soulsimulation/soulsimulation#9898: each Soul folder's memory log as its client would find it, read only:
+ * `[{soul, state, line, why, kept}]`. `state` is `whole`, `cut` or `damaged` (`line`: which, when it is one line; `why`:
+ * `newer` for a line of a form this client does not know, else what refused); `kept`: the cut-off lines set aside.
+ */
+export function memoryLogs(home) {
+  let ids = [];
+  try { ids = readdirSync(join(home, 'souls')).filter((id) => SOUL_ID.test(id)); } catch { return []; }
+  return ids.flatMap((soul) => {
+    const dir = join(home, 'souls', soul), logs = join('memory', 'log');
+    let kept = [];
+    try { kept = readdirSync(join(dir, logs)).filter((n) => CUT_PIECE.test(n)); } catch { return []; }
+    try {
+      const { state } = openMemoryFolder(dir, { logs, look: true });
+      return state === 'none' ? [] : [{ soul, state, kept }];
+    } catch (e) {
+      return [{ soul, state: 'damaged', line: e.line ?? null, why: NEWER.test(e.message) ? 'newer' : e.code ?? e.message, kept }];
+    }
   });
 }
 
@@ -221,18 +288,22 @@ export async function diagnose(home, options = {}) {
       fix: good ? `\`${CLI} doctor --fix\` puts back the last good copy and keeps the damaged one in .souls/${KEPT}/.`
         : 'No good copy of it is kept here, so doctor changes nothing: your owner can put back the file from a backup.' });
   }
-  for (const d of deadLocks(home)) {
+  for (const d of deadLocks(home, options)) {
     problems.push({ case: 'dead-lock', subject: d.soul, repair: 'fix',
-      say: `${config ? nameOf(config, d.soul) : d.soul}'s background process ended but left its lock${d.why === 'empty' ? ', empty' : ''}.`,
+      say: `${config ? nameOf(config, d.soul) : d.soul}'s background process ended but left its lock${d.why === 'empty' ? ', empty' : d.why === 'other' ? ', and another program has its process number now' : ''}.`,
       fix: `\`${CLI} doctor --fix\` removes the lock (a copy is kept); the next command starts the Soul's client again.` });
   }
+  const cut = deadMove(home, options);
+  if (cut) problems.push({ case: 'move-lock', subject: MOVE_LOCK, repair: 'fix', ...moveSaid(home, config, cut) });
   for (const soul of damagedStates(home)) {
     problems.push({ case: 'state-damaged', subject: soul, repair: 'fix',
       say: `${config ? nameOf(config, soul) : soul}'s saved client state (runtime/daemon.json) is damaged, so its client cannot start from it.`,
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
+  const memories = memoryLogs(home);
+  for (const m of memories.filter((x) => x.state !== 'whole')) problems.push(memoryProblem(m, config ? nameOf(config, m.soul) : m.soul));
   problems.push(...clientProblems(home), ...credentialsRefused(home));
-  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options)];
+  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options), ...keptLines(memories, config)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
@@ -280,6 +351,31 @@ export async function diagnose(home, options = {}) {
   }
   return { problems, worlds: checked, also, ...(notes.length ? { notes } : {}) };
 }
+
+/** soulsimulation/soulsimulation#9898: what is wrong with a Soul's memory log, and what to do. Doctor changes none of it. */
+function memoryProblem({ soul, state, line, why }, who) {
+  const file = `.souls/souls/${soul}/memory/log/memory-events.jsonl`;
+  if (state === 'cut') {
+    return { case: 'memory-cut', subject: soul, repair: 'none',
+      say: `The last line of ${who}'s memory log (${file}) was cut off as it was written, as by a power cut or a full disk. Everything before it is whole.`,
+      fix: `Nothing to do: the next time the Soul reads or writes its memory (\`${CLI} memory\`, \`look\`), its client keeps that line in a file beside the log and goes on.` };
+  }
+  const stops = 'so the Soul remembers nothing and nothing new is recorded';
+  if (line === null) {
+    return { case: 'memory-damaged', subject: soul, repair: 'owner', say: `${who}'s memory log (${file}) cannot be opened (${why}), ${stops}.`,
+      fix: 'Doctor changes nothing here: your owner can see to what is named, or put the file back from a backup.' };
+  }
+  if (why === 'newer') {
+    return { case: 'memory-damaged', subject: soul, repair: 'owner', line, say: `Line ${line} of ${who}'s memory log (${file}) is of a form this client does not know, ${stops}. A newer client may have written it.`,
+      fix: `\`${CLI} upgrade\` brings the newest client. Doctor changes nothing here.` };
+  }
+  return { case: 'memory-damaged', subject: soul, repair: 'owner', line, say: `Line ${line} of ${who}'s memory log (${file}) is damaged, ${stops}. The file is as it was.`,
+    fix: `Doctor changes nothing here. Your owner can put the file back from a backup; or stop the Soul's client (\`${CLI} quit\`), keep a copy of the file, take line ${line} out of it, and run doctor again: a later line that leans on it is named next.` };
+}
+
+/** soulsimulation/soulsimulation#9898: the cut-off lines kept beside a memory log, never a fault. */
+const keptLines = (memories, config) => memories.filter((m) => m.kept.length).map(({ soul, kept }) => ({ case: 'memory-line-kept', soul, files: kept.map((n) => `souls/${soul}/memory/log/${n}`),
+  say: `${kept.length === 1 ? 'A line' : `${kept.length} lines`} of ${config ? nameOf(config, soul) : soul}'s memory ${kept.length === 1 ? 'was' : 'were'} cut off while being written and ${kept.length === 1 ? 'is' : 'are'} kept in .souls/souls/${soul}/memory/log/ (${kept.join(', ')}); the memory goes on without ${kept.length === 1 ? 'it' : 'them'}.` }));
 
 /** souls#6570: the older homes to name (`home-elsewhere`), read only; none when the client that ran names no home of its own. */
 async function elsewhere(home, { own, list, platform } = {}) {
@@ -424,7 +520,7 @@ function writeConfig(home, when, config) {
 }
 
 /** Does each repair `diagnose` marked `fix`, and drops the stale worlds named in `drop`. Gives what it did. */
-export function repair(home, problems, { drop = [] } = {}) {
+export function repair(home, problems, { drop = [], ...options } = {}) {
   const when = stamp(), fixed = [], refused = [];
   const settings = problems.find((p) => p.case === 'settings-damaged' && p.repair === 'fix');
   if (settings) {
@@ -435,11 +531,17 @@ export function repair(home, problems, { drop = [] } = {}) {
   for (const p of problems.filter((x) => x.case === 'dead-lock')) {
     const rt = runtimeOf(home, p.subject);
     // A daemon may have taken the lock since it was read: only a lock still dead is removed.
-    if (!deadLocks(home).some((d) => d.soul === p.subject)) continue;
+    if (!deadLocks(home, options).some((d) => d.soul === p.subject)) continue;
     keep(home, when, rt.lock, `${p.subject}.daemon.lock`);
     rmSync(rt.lock, { force: true });
     if (process.platform !== 'win32') rmSync(rt.socket, { force: true }); // the dead process's socket, which is no file to keep
     fixed.push({ case: 'dead-lock', soul: p.subject, did: 'removed the lock its ended process left' });
+  }
+  // Read again, as above: a move may have begun since.
+  const cut = problems.some((x) => x.case === 'move-lock') ? deadMove(home, options) : null;
+  if (cut) {
+    cut.files.forEach((file, k) => { keep(home, when, file, k ? 'folder.move.lock' : 'home.move.lock'); rmSync(file, { force: true }); });
+    fixed.push({ case: 'move-lock', ...(cut.soul ? { soul: cut.soul } : {}), did: 'removed the lock a move that was cut short left' });
   }
   for (const p of problems.filter((x) => x.case === 'state-damaged')) {
     if (!damagedStates(home).includes(p.subject)) continue; // a daemon set it aside since it was read
@@ -563,7 +665,7 @@ export async function doctorCommand(home, args = [], options = {}) {
       say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
-  const done = repair(home, before.problems, { drop });
+  const done = repair(home, before.problems, { ...options, drop });
   // The credentials file is the home's one secret: its mode is put back to the owner's alone, as before.
   // On Windows its mode is not checked (souls#6347), so nothing is claimed fixed there.
   if (existsSync(join(home, CREDENTIALS)) && !seatIsPrivate(join(home, CREDENTIALS), options.platform).ok) {

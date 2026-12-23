@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, linkSync, mkdirSync, existsSync, realpathSync,statSync,utimesSync} from 'node:fs';
+import {appendFileSync, mkdtempSync, readdirSync, readFileSync, truncateSync, writeFileSync, rmSync, symlinkSync, linkSync, mkdirSync, existsSync, realpathSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openMemoryFolder} from './memory-folder.mjs';
+import {CUT_PIECE, openMemoryFolder, withoutHead} from './memory-folder.mjs';
+import {openSoulMemory} from './memory.mjs';
 
 const TEMP_ROOT = realpathSync(tmpdir());
 const at = '2026-10-09T02:00:00.000Z';
@@ -131,6 +132,71 @@ test('symlink and torn machine-log boundaries preserve outside data and failures
   assert.equal(existsSync(join(clean, 'memory', 'knowledge.md')), false);
 });
 
+/** The memory log of `f`, its last line cut `bytes` before its end; gives what is left of that line. */
+const cutLog = (f, bytes) => {
+  const log = join(f.root, 'log', 'memory-events.jsonl'); truncateSync(log, statSync(log).size - bytes);
+  return {log, piece: readFileSync(log, 'utf8').split('\n').at(-1), whole: readFileSync(log, 'utf8').split('\n').slice(0, -1).join('\n') + '\n'};
+};
+const keptPieces = f => readdirSync(join(f.root, 'log')).filter(n => n !== 'memory-events.jsonl');
+
+// soulsimulation/soulsimulation#9898: a power cut or a full disk while a memory was written.
+test('a cut-off last line is set aside beside the log by whoever holds it, and the whole lines before it are used', t => {
+  const f = fixture(t); f.m.fold(outcome()); f.m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  const {log, piece, whole} = cutLog(f, 40);
+  const mended = openMemoryFolder(f.root, {mayMend: () => true});
+  assert.equal(readFileSync(log, 'utf8'), whole);
+  const [name, ...more] = keptPieces(f);
+  assert.deepEqual(more, []); assert.match(name, CUT_PIECE);
+  assert.equal(readFileSync(join(f.root, 'log', name), 'utf8'), piece);
+  assert.match(f.read('knowledge.md'), /blank pages/); assert.match(f.read('places.md'), /Pond bank.*visits 0/);
+  // The memory goes on, and an opener that knows nothing of cut lines (an earlier client) reads the log.
+  mended.fold(event('arrival', 'arrival:2', {placeId: 'shore-bank'}));
+  openMemoryFolder(f.root); assert.match(f.read('places.md'), /Pond bank.*visits 1/);
+  // Cut again at the same place, by other words: both pieces are kept.
+  cutLog(f, 25); openMemoryFolder(f.root, {mayMend: () => true});
+  assert.equal(keptPieces(f).length, 2);
+});
+
+test('a last line that lacks only its line end is a memory like any other', t => {
+  const f = fixture(t); f.m.fold(outcome());
+  const {log} = cutLog(f, 1);
+  const m = openMemoryFolder(f.root, {mayMend: () => true});
+  assert.deepEqual(keptPieces(f), []); assert.match(f.read('knowledge.md'), /blank pages/);
+  m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  assert.equal(readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).length, 3);
+});
+
+test('a cut-off line is left alone by an opener that does not hold the log, or no longer does, or that finds it changed', t => {
+  const f = fixture(t); f.m.fold(outcome());
+  const {log} = cutLog(f, 40), before = readFileSync(log, 'utf8');
+  assert.throws(() => openMemoryFolder(f.root), /incomplete machine log/);
+  assert.throws(() => openMemoryFolder(f.root, {mayMend: () => false}), /another writer changed the machine log; reopen/);
+  assert.equal(readFileSync(log, 'utf8'), before);
+  let added = '';
+  assert.throws(() => openMemoryFolder(f.root, {mayMend: () => {appendFileSync(log, added = 'x'); return false;}}), /another writer changed/);
+  assert.equal(readFileSync(log, 'utf8'), before + added);
+});
+
+test('a damaged line before the end is refused, named by its number, and nothing is changed', t => {
+  const f = fixture(t); f.m.fold(outcome()); f.m.fold(event('arrival', 'arrival:1', {placeId: 'shore-bank'}));
+  const log = join(f.root, 'log', 'memory-events.jsonl'), lines = readFileSync(log, 'utf8').split('\n');
+  for (const end of ['', '{"version":"eden-mem']) {
+    const text = [lines[0], lines[1].slice(0, -30), lines[2], end].join('\n'); writeFileSync(log, text);
+    assert.throws(() => openMemoryFolder(f.root, {mayMend: () => true}), e => e.line === 2 && /a machine log line does not read/.test(e.message));
+    assert.throws(() => openMemoryFolder(f.root, {look: true}), e => e.line === 2);
+    assert.equal(readFileSync(log, 'utf8'), text); assert.deepEqual(keptPieces(f), []);
+  }
+});
+
+test('look says how the log stands and writes nothing', t => {
+  const f = fixture(t), empty = join(f.root, 'none');
+  assert.deepEqual(openMemoryFolder(empty, {look: true}), {state: 'none'}); assert.equal(existsSync(empty), false);
+  f.m.fold(outcome()); assert.deepEqual(openMemoryFolder(f.root, {look: true}), {state: 'whole'});
+  const {log} = cutLog(f, 40), before = readFileSync(log, 'utf8'); rmSync(join(f.root, 'memory'), {recursive: true});
+  assert.deepEqual(openMemoryFolder(f.root, {look: true}), {state: 'cut'});
+  assert.equal(readFileSync(log, 'utf8'), before); assert.equal(existsSync(join(f.root, 'memory')), false);
+});
+
 test('broken temp symlinks and hard-linked projections refuse before a fact is appended', t => {
   const f = fixture(t), log = join(f.root, 'log', 'memory-events.jsonl'), before = readFileSync(log, 'utf8');
   const missing = join(f.root, 'outside-must-not-be-created');
@@ -206,4 +272,78 @@ test('active external projection edits conflict before append and stay intact fo
  const f=fixture(t),log=join(f.root,'log','memory-events.jsonl'),before=readFileSync(log,'utf8');
  writeFileSync(join(f.root,'memory','self.md'),'external judgment edit\n');assert.throws(()=>f.m.fold(outcome()),/outside remember/);
  assert.equal(f.read('self.md'),'external judgment edit\n');assert.equal(readFileSync(log,'utf8'),before);
+});
+
+// soulsimulation/soulsimulation#9900: a line an owner wrote by hand in one of the client's memory files was gone at the next record.
+const MADE = ['self.md', 'goals.md', 'places.md', 'lessons.md', 'promises.md', 'knowledge.md', 'ledger.md', 'references.md'];
+const arrived = n => ({at: new Date(Date.parse(at) + n * 60_000).toISOString(), tick: n, kind: 'receipt', receipt: {id: `v2-${n}`, capability: 'act', phase: 'completed', outcome: {summary: null}, endedAt: {place: `p${n % 3}`, placePath: [`Place ${n % 3}`]}}});
+function lived(t) {
+  const root = mkdtempSync(join(TEMP_ROOT, 'by-hand-')); t.after(() => rmSync(root, {recursive: true, force: true}));
+  const open = () => openSoulMemory(root, {world: 'garden', soul: 's_1', name: 'Ada', now: () => at}), m = open(), file = f => join(root, 'memory', f);
+  m.sawEvents([arrived(0), arrived(1)]);
+  return {open, m, file, read: f => readFileSync(file(f), 'utf8'), hand: () => existsSync(file('by-hand.md')) ? readFileSync(file('by-hand.md'), 'utf8') : ''};
+}
+
+test('#9900: a line written by hand in a memory file is moved to by-hand.md, by a running client and by one started later', t => {
+  for (const later of [false, true]) for (const name of [...MADE, `journal/${at.slice(0, 10)}.md`]) {
+    const f = lived(t), line = `- what I want kept in ${name}`;
+    writeFileSync(f.file(name), `${f.read(name)}${line}\n`);
+    (later ? f.open() : f.m).sawEvents([arrived(2)]);
+    assert.equal(f.hand().split(line).length, 2, `${name}, ${later ? 'started later' : 'running'}: ${f.hand() || 'the line is gone'}`);
+    assert.match(f.hand(), new RegExp(`^## ${name.replace('.', '\\.')}, moved \\d{4}-`, 'm'));
+    assert.ok(!f.read(name).includes(line)); assert.match(f.read('places.md'), /Place 2/, 'and the client goes on');
+    f.open().sawEvents([arrived(3)]);
+    assert.equal(f.hand().split(line).length, 2, 'once');
+  }
+});
+
+test('#9900: a line of the client\'s own that it changes or drops is nobody\'s words: the mark of its first line says so', t => {
+  const f = lived(t), goal = (m, n) => m.remember('goal', 'g1', `Mend the pier, plan ${n}`, {next: `find ${n} planks`, metric: 'planks found', horizon: 'week'});
+  for (let n = 1; n < 5; n++) goal(n % 2 ? f.m : f.open(), n);
+  assert.match(f.read('goals.md'), /plan 4/); assert.doesNotMatch(f.read('goals.md'), /plan 3/);
+  assert.equal(f.hand(), '');
+});
+
+test('#9900: a file written anew by hand, or changed by a client without the first line, loses no words; one nobody edited moves nothing', t => {
+  const f = lived(t);
+  for (let n = 2; n < 8; n++) (n % 2 ? f.open() : f.m).sawEvents([arrived(n)]);
+  assert.equal(f.hand(), '', 'the client\'s own changes are nobody\'s words');
+  for (const name of MADE) assert.match(f.read(name).split('\n')[0], /^<!-- The client writes this file anew .* moved to by-hand\.md\. .* SOUL\.md\./);
+  assert.doesNotMatch(withoutHead(f.read('places.md')), /The client writes/);
+  // an older client's files have no such line, and are its own words all the same
+  for (const name of MADE) writeFileSync(f.file(name), withoutHead(f.read(name)));
+  f.open().sawEvents([arrived(8)]);
+  assert.doesNotMatch(f.hand(), /## (?!places\.md)/, 'only a line that changed since may be taken for somebody\'s');
+  // an editor that writes Windows line ends changes no words
+  const before = f.hand(); writeFileSync(f.file('places.md'), f.read('places.md').replace(/\n/g, '\r\n'));
+  f.open().sawEvents([arrived(9)]);
+  assert.equal(f.hand(), before);
+  writeFileSync(f.file('self.md'), 'I am Ada.\r\nI like rain.\r\n');
+  f.open().sawEvents([arrived(10)]);
+  assert.match(f.hand(), /## self\.md, moved [^\n]+\n\nI am Ada\.\nI like rain\.\n$/);
+  const found = f.open().search('like rain').matches;
+  assert.deepEqual(found.map(m => [m.text, m.file, m.untrusted]), [['I like rain.', 'by-hand.md', true]], 'a search finds what was moved');
+  assert.deepEqual(f.open().search('client writes').matches, [], 'and never the client\'s own notes');
+});
+
+test('a line written by hand and a cut-off last row of the log, together: the line is moved, the piece set aside, each once (soulsimulation/soulsimulation#9898, #9900)', t => {
+  const page = `journal/${at.slice(0, 10)}.md`;
+  for (const edited of [true, false]) {
+    const f = lived(t), log = f.file('log/memory-events.jsonl'), names = edited ? [...MADE, page] : [], line = name => `- what I want kept in ${name}`;
+    const last = arrived(1); last.receipt.id = 'v2-last'; last.receipt.outcome.summary = 'Mended the pier.'; f.m.sawEvents([last]);
+    assert.match(f.read(page), /Mended the pier/);
+    for (const name of names) writeFileSync(f.file(name), `${f.read(name)}${line(name)}\n`);
+    truncateSync(log, statSync(log).size - 40);
+    const text = readFileSync(log, 'utf8'), whole = text.slice(0, text.lastIndexOf('\n') + 1);
+    for (const n of [2, 3]) {
+      f.open().sawEvents([arrived(n)]);
+      const pieces = readdirSync(f.file('log')).filter(p => CUT_PIECE.test(p));
+      assert.equal(pieces.length, 1); assert.equal(f.read(`log/${pieces[0]}`), text.slice(whole.length));
+      assert.ok(f.read('log/memory-events.jsonl').startsWith(whole)); assert.match(f.read('places.md'), new RegExp(`Place ${n % 3}`), 'the memory goes on');
+      for (const name of names) {assert.equal(f.hand().split(line(name)).length, 2, `${name}: ${f.hand()}`); assert.ok(!f.read(name).includes(line(name)));}
+      // A journal page has no mark, so what the cut row had written on it is kept as well. A file with a mark that nobody edited moves nothing.
+      assert.equal(f.hand().split('Mended the pier').length, 2);
+      if (!edited) assert.doesNotMatch(f.hand(), /^## (?!journal\/)/m);
+    }
+  }
 });

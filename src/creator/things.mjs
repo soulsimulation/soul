@@ -359,6 +359,22 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
   return out;
 }
 
+/** What a `select` does with what it picks, and the filters that pick it. */
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+/**
+ * soulsimulation/soulsimulation#9877: why `select`'s words `w` pick more than they say, or null. A filter that got lost
+ * on the way must never widen a change to the whole world, so a change needs a filter (a list needs none), and a radius
+ * its point. The command and the daemon both ask, since the command may be the older of the two.
+ */
+export function selectRefusal(w) {
+  const given = (k) => w[k] !== undefined && w[k] !== null && w[k] !== false, blank = SELECT_FILTERS.find((k) => given(k) && !String(w[k]).trim());
+  if (blank) return `--${blank} has no value`;
+  if (given('radius') && !given('near')) return '--radius <m> goes with --near x,z';
+  const act = SELECT_ACTS.find(given);
+  if (act && !SELECT_FILTERS.some(given)) return `select --${act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
+  return null;
+}
+
 /** The batch that removes `ids` (one under another goes with it). */
 export function removeOps(nodes, ids) {
   const byId = new Map(nodes.map((n) => [n.id, n])), chosen = new Set(ids);
@@ -383,23 +399,56 @@ const tops = (byId, ids) => {
  * `select ... --replace <kind> [--keep-title]`: the batch that removes each of `ids` on `nodes` (an export of the
  * copy) and places `kind` at its pose, parent, slot and support, as one edit. `words` (the export's) gives a kept title
  * its text. A thing with no pose of its own (a shape drawn by its points) is refused `select.replace-shape`.
+ * soulsimulation/soulsimulation#9921: what is in the old thing goes with it, so one that holds something is refused
+ * `select.holds` unless `dropContents`; its owner and access marks go to the new one; `also`, said after `says`, names what does not.
  */
-export function replaceOps(nodes, ids, kind, { keepTitle = false, words = {} } = {}) {
+export function replaceOps(nodes, ids, kind, { keepTitle = false, dropContents = false, words = {}, entries = {} } = {}) {
   if (!kind || typeof kind !== 'string') return no('select.flag', '--replace <kind>: the kind each match becomes');
-  const byId = new Map(nodes.map((n) => [n.id, n])), ops = [];
+  const byId = new Map(nodes.map((n) => [n.id, n])), ops = [], held = [], lost = new Set();
   let name = 0;
   for (const id of tops(byId, ids)) {
     const n = byId.get(id);
     const shape = [F.OUTLINE, F.LINE].some((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape || !n.pose || n.parent === null) return no('select.replace-shape', `${id} (${String(n.kind).split('@')[0]}) is drawn by its points, not placed: narrow the selection with --kind`);
-    const title = keepTitle && n.fields?.[4] !== undefined ? batchValue(n.fields[4], { get: (x) => x }, words) : null;
+    const inIt = holdsOf(nodes, n, entries);
+    if (inIt) held.push(`${id} (${plainKind(n)}) holds ${inIt}`);
+    const fields = {}, had = Object.keys(n.fields ?? {}).map(Number);
+    for (const f of [...(keepTitle ? [F_TITLE] : []), ...F_MARKS]) {
+      const v = n.fields?.[f] === undefined ? null : batchValue(n.fields[f], { get: (x) => x }, words);
+      if (v !== null) fields[f] = v;
+    }
+    if (had.includes(F_TITLE) && !(F_TITLE in fields)) lost.add(keepTitle ? 'titles' : 'titles (--keep-title keeps them)');
+    if (had.some((f) => F_NAMES.includes(f))) lost.add('other names and uses');
+    if (had.some((f) => f >= STATE_FIRST && f <= STATE_LAST)) lost.add('state');
+    if (had.includes(F_TINT)) lost.add('colour');
+    if (F_MARKS.some((f) => n.fields?.[f] !== undefined && !(f in fields))) lost.add('owner marks');
     ops.push({ op: 'remove', node: id }, {
       op: 'place', name: ++name, kind, in: n.parent, atUm: n.pose.at.map(um), orientation: n.pose.orientation.map(um),
       ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
-      ...(title !== null ? { fields: { 4: title } } : {}),
+      ...(Object.keys(fields).length ? { fields } : {}),
     });
   }
-  return { ops, says: `replaced ${name} with ${kind}` };
+  const some = (list) => `${list.slice(0, 3).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more` : ''}`;
+  if (held.length && !dropContents) return { ...no('select.holds', `${some(held)}. Nothing changed`), count: held.length };
+  return { ops, says: `replaced ${name} with ${kind}`, also: `${held.length ? `; gone with them: ${some(held)}` : ''}${lost.size ? `; not kept: ${[...lost].join(', ')}` : ''}` };
+}
+
+const F_TITLE = 4, F_NAMES = [101, 106, 109], F_MARKS = [143, 144], STATE_FIRST = 28, STATE_LAST = 79;   // as state.mjs's
+const plainKind = (n) => String(n.kind).split('@')[0];
+/** What `n` holds, in words, or '': the things in it, however deep, and each stock count its entry names that is more than
+ *  a new one comes with (a bookshelf is placed with its books: those are not somebody's). */
+function holdsOf(nodes, n, entries) {
+  const kinds = new Map(), under = new Set([n.id]);
+  for (let more = true; more;) {
+    more = false;
+    for (const x of nodes) if (!under.has(x.id) && under.has(x.parent)) { under.add(x.id); kinds.set(plainKind(x), (kinds.get(plainKind(x)) ?? 0) + 1); more = true; }
+  }
+  const out = [...kinds].map(([k, c]) => `${c} ${k}`), e = entries[String(n.kind)] ?? entries[plainKind(n)];   // a kind the world defines is known by its full name
+  for (const name of new Set(Object.values(e?.stock ?? {}).map((s) => s?.count))) {
+    const s = e.state?.[name], has = Number(n.fields?.[s?.n] ?? 0);
+    if (has > (s?.default ?? 0)) out.push(`${has} ${name}`);
+  }
+  return out.join(', ');
 }
 
 /** `select ... --set <field>=<v>`: each of `ids` given each field (`{ name or number: value }`) in one edit; a name

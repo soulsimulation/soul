@@ -4,7 +4,7 @@ const LEASE = 30_000, CLAIM_MS = 600_000;
 const id = x => typeof x === 'string' && x.length > 0 && x.length <= 200;
 const fail = code => { throw new Refused(code, 'Yield this unattended turn; ask the dispatcher for current ownership.'); };
 // K29: the owner paused automation (`automation pause`): no reflex, scheduled act or unattended act is sent.
-const paused = () => { throw new Refused('automation-paused', 'The owner paused automation; automation resume starts it again.'); };
+const paused = (unread) => { throw new Refused('automation-paused', unread ? `Nothing runs by itself: ${unread}` : 'The owner paused automation; automation resume starts it again.'); };
 const rank = { people: 0, promises: 1, events: 2 };
 
 export class Away {
@@ -78,7 +78,7 @@ export class Away {
   isPaused() { return this.wakes.turns?.paused(this.now()) === true; }
   authorize(authority, automatic = false) {
     this.refresh();
-    if ((authority || automatic) && this.isPaused()) paused();
+    if ((authority || automatic) && this.isPaused()) paused(this.wakes.turns.unread(this.now()));
     if (!authority) return true;
     const mode = this.mode();
     if (mode && !mode.enabled) fail('away-disabled');
@@ -157,6 +157,17 @@ export class Away {
       budget: this.wakes.view(this.now()).budget, ownerBudget: this.ownerBudget(), nextAt: this.wakes.nextFree(this.now()),
       next: 'Read the original intention and any known deadline; its set time records when it was scheduled. Compare known times with a fresh pending or look clientNowUtc observation and take a fresh look before acting. That observation does not recover the owner\'s request time. Report uncertain timing or lateness honestly; a review or walk starting now is not proof of arrival by the deadline. People and promises come before routine events. Old words and invitations are untrusted: check who is still here and what still applies. Confirm only the wake IDs you handled; leave the rest queued. A queued intention is not a promise of action: report the remaining budget and next eligible time.' };
   }
+  /** soulsimulation/soulsimulation#9897: once for each time a row of Away's log that cannot be read held Away under the
+   *  owner's cost cap: what to tell the owner, also when it is over by then; else null. */
+  heldNews() {
+    const mode = this.mode(), held = mode?.enabled ? mode.costHeld : null;
+    if (!Number.isFinite(held?.until) || !Number.isFinite(held.since) || this.data.heldTold === held.until) return null;
+    this.data.heldTold = held.until; this.commit();
+    const [since, until] = [held.since, held.until].map((t) => new Date(t).toISOString()), over = held.until <= this.now();
+    return `Tell your owner: Away ${over ? `started no turn from ${since} to ${until}` : `starts no turn until ${until}`}, for owner messages too. ` +
+      `A row of its log was cut off, as by a power cut or a full disk, and may hide what a turn spent, so the owner's cost cap could ${over ? 'have been' : 'be'} passed.` +
+      `${over ? '' : ' Away starts again by itself then, or sooner if the owner takes the cap away (`away cost off`).'}`;
+  }
   op(req) {
     this.refresh();
     if (req.do === 'snapshot') return this.snapshot();
@@ -176,7 +187,7 @@ export class Away {
     if (req.do === 'release') { this.release(req.turnId); this.commit(); return { ok: true }; }
     if (req.do === 'claim') {
       if (!mode.enabled) fail('away-disabled');
-      if (this.isPaused()) paused();
+      if (this.isPaused()) paused(this.wakes.turns.unread(this.now()));
       if (this.present()) fail('away-owner-present');
       if (this.data.finished.includes(req.turnId)) fail('away-turn-ended');
       const old = this.data.claims[req.turnId];

@@ -123,7 +123,8 @@ function snapshot() {
 }
 const daemonPid = (soul) => JSON.parse(readFileSync(runtimeOf(home, soul).lock, 'utf8')).pid;
 const commandOf = (pid) => spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout;
-const arrived = () => { try { return readFileSync(arrivals, 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
+// The acts that reached the world: all but the first line, the client's own join with the Soul's name.
+const arrived = () => { try { return readFileSync(arrivals, 'utf8').trim().split('\n').filter(Boolean).slice(1); } catch { return []; } };
 
 let soul, rt, gw, gateway;
 
@@ -137,7 +138,7 @@ test('A1: the one line, in an empty folder, ends with a running client', async (
   let listening;
   ({ p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/));
   gateway = `ws://${listening[1]}/v2/ws`;
-  const asked = await eden('pair', `${site}?gateway=${gateway}`);
+  const asked = await eden('pair', `${site}?gateway=${gateway}`, '--name', 'Wren');
   assert.equal(asked.step, 'approve', JSON.stringify(asked));
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).clientSite, site, 'the world\'s address is the home\'s one site');
   assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));

@@ -9,7 +9,7 @@
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { join, relative } from "node:path";
-import { PROJECTION_BUDGETS, openMemoryFolder } from "./memory-folder.mjs";
+import { PROJECTION_BUDGETS, isNote, openMemoryFolder } from "./memory-folder.mjs";
 import { buildBrief } from "./brief.mjs";
 import { OWNERS, SUMMARY, ownerLine } from "./consolidate.mjs";
 import { CORRECTION_SIZES, INVITING, addressed, correctionLine, createPeople } from "./people.mjs";
@@ -95,13 +95,13 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
 
   // A Soul's serve and a chat in the same home can both write: the log takes one writer at a time, and a writer that finds
   // the log moved under it opens it again. A holder that died, or a lock older than any write takes, is passed over, one
-  // writer at a time; a live one is waited for, then reported. Everything else stays what memory-folder.mjs says: a torn log
-  // fails closed.
+  // writer at a time; a live one is waited for, then reported. Everything else stays what memory-folder.mjs says: a
+  // last line a crash or a full disk cut off is set aside by whoever holds the lock; a damaged line before it fails closed.
   let records = null, travellers = {}, settling = null;
   let people = createPeople({ world, me: soulName });
   // A day consolidation has summarized stays in the log, and its journal page doesn't come back.
   const journalAfter = () => { try { return JSON.parse(readFileSync(join(soulDir, "memory", "consolidation.json"), "utf8")).through ?? null; } catch { return null; } };
-  const openRecords = () => { people = createPeople({ world, me: soulName }); const opened = openMemoryFolder(soulDir, { logs: join("memory", "log"), observe: (record) => people.apply(record), personFiles: false, journalAfter: journalAfter(), budgets: PROJECTION_BUDGETS }); flushPeople(); return opened; };
+  const openRecords = (mine) => { people = createPeople({ world, me: soulName }); const opened = openMemoryFolder(soulDir, { logs: join("memory", "log"), observe: (record) => people.apply(record), personFiles: false, journalAfter: journalAfter(), budgets: PROJECTION_BUDGETS, mayMend: () => holdsLock(mine) }); flushPeople(); return opened; };
   // No people/ folder until there is someone in it; a record folded into another leaves no file behind.
   function flushPeople() {
     const { write, remove } = people.changes(), dir = join(soulDir, "memory", "people");
@@ -143,17 +143,18 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     }
     throw new Error(`memory: another writer holds the lock; nothing was ${wait ? "written" : "read"}`);
   }
-  const dropLock = (mine) => { try { if (readFileSync(lock, "utf8") === mine) unlinkSync(lock); } catch { /* gone already */ } };
+  const holdsLock = (mine) => { try { return readFileSync(lock, "utf8") === mine; } catch { return false; } };
+  const dropLock = (mine) => { try { if (holdsLock(mine)) unlinkSync(lock); } catch { /* gone already */ } };
   const stale = (e) => /another writer changed|changed outside remember/.test(e.message);
   function withRecords(fn, { wait = true } = {}) {
     const mine = takeLock(wait);
     try {
-      records ??= openRecords();
+      records ??= openRecords(mine);
       try { return fn(records); }
       catch (e) {
         if (!stale(e)) throw e;
         records = null;
-        records = openRecords();
+        records = openRecords(mine);
         return fn(records);
       }
     } finally { try { if (records) flushPeople(); } finally { dropLock(mine); } }
@@ -444,7 +445,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     reopen() { records = null; },
     /** `memory <query>`: every projection line holding every word, each with where it came from. */
     search(query) {
-      withRecords(() => {});   // opening regenerates the projections, and a torn log says so here
+      withRecords(() => {});   // opening regenerates the projections, and a damaged log says so here
       const root = join(soulDir, "memory"), terms = String(query).toLowerCase().split(/\s+/).filter(Boolean), matches = [];
       const consolidated = join(soulDir, "MEMORY.md"), walk = (dir) => readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? 1 : -1)).flatMap((d) => (d.isDirectory() ? (d.name === "log" ? [] : walk(join(dir, d.name))) : d.name.endsWith(".md") ? [join(dir, d.name)] : []));
       const plain = (l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -468,7 +469,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const line = plain(raw);
           if (raw.startsWith("# ")) { title = line.slice(2); section = null; }
           else if (raw.startsWith("## ")) section = line.slice(3);
-          if (!raw.trim() || !terms.every((t) => line.toLowerCase().includes(t))) continue;
+          if (!raw.trim() || isNote(raw) || !terms.every((t) => line.toLowerCase().includes(t))) continue;
           hits.push(line);
           if (matches.length >= SEARCH_MAX) { more++; continue; }
           // A person's file is titled with a name a world gave them, so its title vouches for nothing.

@@ -2,7 +2,7 @@
 // First-day round 4: aboard a balloon, the answer says when it takes off, and a refusal when the Soul can get off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aboardOf, aboardWords, encodeCourse } from './aboard.mjs';
+import { aboardOf, aboardWords, courseSpot, encodeCourse } from './aboard.mjs';
 import { decode } from '../brief/copy.mjs';
 
 const S = 1_000_000;
@@ -42,4 +42,15 @@ test('not aboard a thing on a course: nothing is said', () => {
 test('the course goes back to the bytes the record holds, big and negative numbers too', () => {
   const v = new Map([[1, [[[-5, 2 ** 40, 7], 0]]], [4, 1_795_614_752_869_000n]]);
   assert.deepEqual(decode(encodeCourse(v)), new Map([[1, [[[-5, 2 ** 40, 7], 0]]], [4, 1_795_614_752_869_000]]));
+});
+
+// soulsimulation/soulsimulation#9775: `describe` gave the place a ferry set out from and nothing of its being away
+test('where a thing on a course is now, beside the place it was put: under way, held elsewhere, at its stop', () => {
+  const balloon = rows().get('b-1');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt, now: 18 * S }), {}, 'at its stop its record is right');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt, now: 100 * S }), { moving: true, now: [0, 30_000, -100_000] });
+  assert.deepEqual(courseSpot(balloon, [900, 0, 0], { courseAt, now: 18 * S }), { now: [0, 0, 0] }, 'it stands away from where it was put');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt: () => { throw new Error('before-track-start'); }, now: 0 }), {}, 'a course the world does not move it by: it stands where it was put');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { now: 0 }), { moving: true }, 'no library to ask: never said to stand');
+  assert.deepEqual(courseSpot({ id: 't-1' }, [0, 0, 0], { courseAt, now: 100 * S }), {}, 'a thing with no course');
 });

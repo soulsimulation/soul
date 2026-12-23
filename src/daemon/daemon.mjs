@@ -185,6 +185,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
@@ -538,6 +539,8 @@ const inboxNews = () => {
   const lost = Object.values(v.losses).some(Boolean) || Object.values(v.localLosses).some(Boolean) || v.lossReports.length > 0;
   return v.items.length || lost ? { inbox: { kept: v.items.length, lost, read: 'pending' } } : {};
 };
+/** soulsimulation/soulsimulation#9897: what the owner is told once when a row of Away's log held Away under their cap. */
+const awayHeld = () => { const say = awayControl.heldNews(); return say ? { away_held: say } : {}; };
 // The owner's look keeps its brief under BRIEF_MOST with the answer's client clock (and inbox count) in it.
 const CLOCK_BYTES = Buffer.byteLength(`,"clientNowUtc":"${new Date(0).toISOString()}"`);
 const awayControl = new Away({ state, wakes, save: saveWakes, inbox, mail: () => [...mail.values()], barrier: () => {
@@ -562,7 +565,21 @@ const closes = []; // closes not yet sent, for the next sign-in
 // after both its last reader closed and its last command (a model's turn can take a minute).
 const LISTEN_GAP_MS = 60_000;
 let listeners = 0, listeningSaid = false, listenOff = null, readerClosedAt = 0;
+const mailTime = new MailTime(); // soulsimulation#9976: when one nobody read is over at the directory
 const handedMail = new Set(); // ids a reader handed out: read once the model's turn sends a command
+function handMail(id) { handedMail.add(id); mailTime.handed(id); }
+/** soulsimulation#9976: the messages nobody read whose 15 minutes are over at the directory (`mail-time.mjs`) are let go:
+ *  it closed them, and the owner's page offers to send them again. Nothing is told as read, and no close is sent. */
+function letMailGo() {
+  for (const id of [...mail.keys()]) {
+    if (readMail.has(id) || !mailTime.over(id)) continue;
+    forgetMail(id, 'expired');
+    for (const list of [events, logged]) for (let k = list.length - 1; k >= 0; k--) if (list[k].kind === 'mail' && list[k].id === id) list.splice(k, 1);
+    log(`message ${id} let go: nobody read it within 15 minutes`);
+  }
+}
+/** How a message no longer open here came to that, for a later `ack` or `--for` on it. */
+const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'let go: nobody read it within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
 const readMail = new Set(); // ids the model's turn has (read)
 const toldRead = new Set(); // of those, the ids told on this sign-in
 function sayListening() {
@@ -1254,12 +1271,15 @@ function onText(text, sock) {
   }
   const m = f.mail;
   if (!m || typeof m.id !== 'string') return;
+  mailTime.given(m.id, m.at);
+  letMailGo(); // its `at` tells how late it is at the directory
   if (mail.has(m.id)) {
     // given again (a new sign-in): the gateway forgot it was read, so it is told again
     if (readMail.has(m.id)) { toldRead.delete(m.id); tellRead(); }
     return;
   }
   mail.set(m.id, m);
+  if (closedMail.get(m.id) === 'expired') closedMail.delete(m.id); // open there after all: an act's end does not call it closed
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
   note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
@@ -1272,7 +1292,15 @@ function onText(text, sock) {
 function closeMail(id, state, outcome) {
   const reply = replyOf.get(id);
   const line = JSON.stringify({ close: { id, state, outcome, ...(reply ? { reply } : {}) } });
+  forgetMail(id, state);
+  keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
+  log(`message ${id} closed ${state} (${outcome})`);
+  if (ws && signedIn) ws.send(line); else closes.push(line);
+}
+/** The message `id` is open here no more. */
+function forgetMail(id, state) {
   mail.delete(id);
+  mailTime.forget(id);
   handedMail.delete(id);
   readMail.delete(id);
   toldRead.delete(id);
@@ -1281,11 +1309,8 @@ function closeMail(id, state, outcome) {
   closedMail.set(id, state);
   if (closedMail.size > 200) closedMail.delete(closedMail.keys().next().value);
   if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
-  keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
   for (const [s, m] of serving) if (m === id) { serving.delete(s); replacedBy.delete(s); } // closed once: a later answer closes nothing
   mailGot.delete(id);
-  log(`message ${id} closed ${state} (${outcome})`);
-  if (ws && signedIn) ws.send(line); else closes.push(line);
 }
 
 /** Compare and descend through the gateway (R5b): the scope's hashes, then the records not held, level by level. */
@@ -1456,12 +1481,34 @@ const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, d
 /** The answer that stops an intent a Soul may be born by, null when it may go. The world bears a Soul on its first
  *  intent, whatever it is, so this client sends its own join first, with the name (`arrive`); a Soul with no name yet is
  *  asked for one here, as `look` asks, and what it would have said comes back (`unsaid`) to be said again. A `life:join`
- *  sent as an act is the Soul's own choice and goes, and so does all of a hosted session (mcp/sessions.mjs), whose host
- *  has no command to name a Soul by and whose fresh home does not know whether it was in the world before. */
+ *  sent as an act is asked too. All of a hosted session (mcp/sessions.mjs) goes, whose host has no command to name a
+ *  Soul by and whose fresh home does not know whether it was in the world before. */
 async function notBorn(acts, unsaid) {
   if (!await firstCopy(acts)) return noCopyYet();
+  return unborn() === 'name-first' ? nameFirst(unsaid) : null;
+}
+/** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. One
+ *  that has sent before is in the world or left it (as in `arrive`), also where an older client kept no `arrived`. */
+function unborn() {
+  if (archived || state.arrived || state.sequence > 0 || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  if (!firstSynced) return 'no-copy-yet';
   arrive(); // a name given since: its join goes before this
-  if (!firstSynced || archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  return state.arrived ? null : 'name-first';
+}
+/** The same question at the one place every intent goes by (`sendIntent`): a command that did not ask, a plan's step, a
+ *  scheduled act or a reflex is stopped there by name, and `answer()` is what its command answers. */
+function namedFirst() {
+  const why = unborn();
+  if (why) throw Object.assign(new Error(why), { code: why, answer: () => (why === 'name-first' ? nameFirst() : noCopyYet()) });
+}
+/** The commands beside `act`, words and looks that send for a Soul, asked before they look for its body, which it has
+ *  not got, or for a thing: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
+const SENDS = {
+  converse: (r) => r.do !== 'list', give: (r) => r.do !== 'kinds', carry: (r) => r.do !== 'list' && !r.plan, follow: () => true,
+  join: (r) => ['take', 'start', 'line'].includes(r.step) || ((r.step ?? 'plan') === 'plan' && !r.member && !r.leave),
+  calendar: (r) => (r.do ?? 'list') !== 'list', plan: (r) => r.do === 'set', object: (r) => r.action !== undefined,
+};
+function nameFirst(unsaid) {
   return closing({ ok: false, code: 'name-first', sent: false, ...(unsaid === undefined ? {} : { unsaid }),
     detail: `not ${unsaid === undefined ? 'sent' : 'said'}: ${arrival().say} Then ${unsaid === undefined ? 'send this' : 'say it'} again.` }, null, { now: true });
 }
@@ -1573,6 +1620,7 @@ function connect() {
         // #8243: and so may the newest entry seen (a world restarted from an older seal counts again); APPLY: nothing is
         // applied until a sync on the new socket has compared the copy, and nothing heard before is replayed
         keeper.signedIn();
+        mailTime.signedIn(); // here, not once the first sync is over: the gateway gives what is open before that
         if (a !== 'stream.resumed') actsTold.forget(); // soulsimulation#8122: for the same reason; a stream that resumed goes on with the same entries
         again = 0;
         refreshKinds();
@@ -1877,6 +1925,7 @@ function fire(event) {
   // R5: the owner's wake rules match the same events; a wake that fires is handed to the reader waiting (`listen`, `wait`).
   if (wakes.onEvent(event, Date.now())) { saveWakes(); for (const w of wakers.splice(0)) w(); }
   try { awayControl.authorize(null, true); } catch { return; }
+  if (unborn()) return; // a reflex is no Soul's first act
   for (const { intent } of reflexes.onEvent(event, Date.now())) {
     // Marked as a reflex (#3764): sent on the Soul's standing consent, it is not its agent acting.
     sendIntent([intent.verb], { target: ID.test(String(intent.target ?? '')) ? intent.target : undefined, basis: shownVersion ?? state.cursor, reflex: true, automatic: true });
@@ -2999,6 +3048,10 @@ async function answer(req, conn = null) {
     }
   }
   if (!PASSIVE.has(req.op)) takeBack();
+  if (Object.hasOwn(SENDS, req.op) && SENDS[req.op](req)) {
+    const unnamedYet = await notBorn([], req.op === 'converse' ? req.words : undefined);
+    if (unnamedYet) return unnamedYet;
+  }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand(); if (p) req.planPaused = p; }
   switch (req.op) {
@@ -3081,7 +3134,7 @@ async function answer(req, conn = null) {
         }
         // Q1: a second reply, or one after 10 minutes: nothing is sent, and the agent is told its owner will not see it
         return { ok: false, code: 'mail-closed', closed: closedMail.get(id), shown: false, sent: false,
-          detail: `message ${id} was already closed (${closedMail.get(id)}) by an act's end, and it takes one reply within ${REPLY_AFTER_CLOSE_MS / 60_000} minutes of its close: your owner will not see this one; say it in your report` };
+          detail: `message ${id} was ${closedHow(id, 'an act\'s end')}${closedMail.get(id) === 'expired' ? '' : `, and it takes one reply within ${REPLY_AFTER_CLOSE_MS / 60_000} minutes of its close`}: your owner will not see this one; say it in your report` };
       }
       if (!mail.has(id)) return { ok: false, code: 'mail-not-found', detail: 'ack names an open message this daemon was given: pending lists them' };
       if (close === null) {
@@ -3157,7 +3210,7 @@ async function answer(req, conn = null) {
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
         ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
-    } const lookExtra = req.away ? awayBrief(req) : inboxNews(), lookRecovered = recoveredOnce('look');
+    } const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
@@ -3213,7 +3266,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (handed.length) saveWakes();
       const got = events.splice(0);
-      for (const e of got) if (e.kind === 'mail') handedMail.add(e.id);
+      for (const e of got) if (e.kind === 'mail') handMail(e.id);
       const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
@@ -3241,7 +3294,7 @@ async function answer(req, conn = null) {
           handed = gone() ? [] : handWakes();
         }
       } finally { readerClosed(); }
-      for (const m of got) handedMail.add(m.id);
+      for (const m of got) handMail(m.id);
       if (handed.length) saveWakes();
       return { ok: true, cursor: eventN, daemon: process.pid, mail: got, ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(got.length || handed.length ? {} : { timedOut: true }) };
     }
@@ -3287,7 +3340,7 @@ async function answer(req, conn = null) {
           handed = woken();
         }
       } finally { readerClosed(); listened(); }
-      for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+      for (const l of lines) if (l.kind === 'mail') handMail(l.id);
       if (req.turns === true && !gone()) waitsHanded(lines);
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
@@ -3372,7 +3425,7 @@ async function answer(req, conn = null) {
       if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
-        for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+        for (const l of lines) if (l.kind === 'mail') handMail(l.id);
         if (!charged) listDelivery(lines);
         // The delivery's turn keeps the owner's presence: no Away turn starts beside it.
         awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
@@ -3380,7 +3433,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); }
+      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); const { away_held: say } = awayHeld(); if (say) lines.push({ kind: 'away', what: 'held', say }); }
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
@@ -3420,7 +3473,7 @@ async function answer(req, conn = null) {
       // Q1: an errand's later step (`walk`, then `sit --for`) on a message an earlier step's end already closed goes
       // unlinked, and says so: the agent's report is then the owner's answer
       let unlinked = null;
-      if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
+      if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was ${closedHow(req.for, 'an earlier act\'s end')}: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
       if (Array.isArray(req.acts) && actNeedsCopy(req.acts)) {
         for (const w of req.acts) notACommand(w);
@@ -3444,8 +3497,8 @@ async function answer(req, conn = null) {
       if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
       // The basis is what the model was shown (R8), taken before this act's own check brings the copy current.
       const basis = shownVersion ?? state.cursor;
-      const unborn = Array.isArray(req.acts) && candidates.some((c) => c.verb !== 'life:join') ? await notBorn(req.acts) : null;
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn(Array.isArray(req.acts) ? req.acts : []);
+      if (unnamedYet) return unnamedYet;
       // Seated or lying, an act waited for (`rise`: the CLI's `--wait`) that the world would refuse for it is not sent:
       // the CLI rises first and then sends it (riseFirst), so the world never refuses its first send.
       if (req.rise === true) {
@@ -3524,8 +3577,8 @@ async function answer(req, conn = null) {
       if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
         return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
       }
-      const unborn = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
+      if (unnamedYet) return unnamedYet;
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3538,8 +3591,8 @@ async function answer(req, conn = null) {
     case 'say': case 'whisper': case 'lie': {
       const f = formOf(req);
       if (f.code) return { ok: false, code: f.code, detail: f.detail };
-      const unborn = await notBorn([], req.op === 'lie' ? undefined : f.words);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([], req.op === 'lie' ? undefined : f.words);
+      if (unnamedYet) return unnamedYet;
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
@@ -3623,8 +3676,8 @@ async function answer(req, conn = null) {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
@@ -3632,8 +3685,8 @@ async function answer(req, conn = null) {
     case 'wear': {
       const body = String(req.body ?? '');
       if (!/^[A-Za-z0-9_.:@-]{1,80}$/.test(body)) return { ok: false, code: 'wear-names-a-body', detail: 'wear <preset>' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:wear'], { words: body, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:wear', basis: sequenceOf(basis) }, null, { now: true });
@@ -3899,7 +3952,7 @@ const server = createServer((c) => {
         return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -3914,10 +3967,12 @@ const server = createServer((c) => {
           const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
           if (asked?.planPaused) out.plan = asked.planPaused;
-          // R15: what the schedule missed while the daemon was off, once, in the next answer.
+          // R15: what the schedule missed while the daemon was off, once, in the next answer; given once it is written
+          // (soulsimulation#9975), as `schedule list` reads what became of an entry from daemon.json.
+          let missedKept = null;
           if (takes && state.schedule.missed.length) {
             out.missed = { note: MISSED_NOTE, entries: state.schedule.missed.splice(0) };
-            save();
+            missedKept = save();
           }
           // A client wall-clock observation, sampled at response assembly after the read/wait has finished.
           // It is independent of replica sequence `at`, replica age, world `clock`, and the owner's request time.
@@ -3948,7 +4003,7 @@ const server = createServer((c) => {
           else {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
-            const written = appender.flushed();
+            const lines = appender.flushed(), written = missedKept ? Promise.all([lines, missedKept]) : lines;
             if (!written) { if (!c.destroyed) c.write(said); } else {
               const send = written.then(() => new Promise((ok) => { if (c.destroyed) ok(); else c.write(said, () => ok()); }));
               sending.add(send);
@@ -4037,6 +4092,7 @@ async function namedActs(acts) {
 async function fireEntry(e, now, late, moment = false) {
   if (!e.wake) { try { awayControl.authorize(null, true); } catch { return; } }
   if (inFlight.has(e.key) || state.schedule.marks[e.key]) return;
+  if (!e.wake && unborn() === 'no-copy-yet') return; // not failed: the next beat asks again, till its time is past
   inFlight.add(e.key);
   try {
     if (e.wake) {
@@ -4157,6 +4213,7 @@ function beat() {
   beatLate.worst = Math.max(beatLate.worst, late);
   if (late >= 1000 && late <= GAP_MS) log(`busy: the beat came ${late} ms late`);
   idleCheck(now);
+  letMailGo();
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
   if (!APPLY && signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
   // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.
@@ -4328,7 +4385,8 @@ function stateWakes() {
 }
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
-  paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
+  // nor while nobody knows whether the Soul is in the world (`unborn`): the step waits for the copy, it is not refused
+  paused: () => { try { awayControl.authorize(null, true); return unborn() === 'no-copy-yet'; } catch { return true; } },
   // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
     const { candidates, named } = await namedActs(acts);
@@ -4404,7 +4462,7 @@ const daemon = {
   get copyVersion() { return copyVersion; },
   get at() { return atNow(); },
   get shownVersion() { return shownVersion; },
-  get signedIn() { return signedIn; },
+  get signedIn() { return signedIn; }, namedFirst,
   refuseHeld,
   get ws() { return ws; },
   partsTold: () => partsTold(),

@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readLog } from "./digest.mjs";
+import { withoutHead } from "./memory-folder.mjs";
 import { OWNER_LABEL } from "./quoted.mjs";
 
 /** Defaults an owner can set under `consolidation` in config.json. A pass past either cap is skipped, before any call. `everyHours`
@@ -206,7 +207,7 @@ function repeatedNotes(memory) {
  *  be it (#8730). For the same reason a line of its own is never a heading. */
 function proposeSoul(soulDir, memory) {
   const soulFile = join(soulDir, "SOUL.md"), soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
-  let self = []; try { self = readFileSync(join(memory, "self.md"), "utf8").split("\n").map((l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/^[#\s]+/, "").trim()).filter(Boolean); } catch { /* none */ }
+  let self = []; try { self = withoutHead(readFileSync(join(memory, "self.md"), "utf8")).split("\n").map((l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/^[#\s]+/, "").trim()).filter(Boolean); } catch { /* none */ }
   const added = self.filter((l) => !soul.includes(l)).slice(0, 8), lines = soul.replace(/\n$/, "").split("\n"), n = soul ? lines.length : 0;
   if (!added.length) return "";
   // The heading the end stands under, then up past every Pinned one: -1 is the file's start, before any heading.

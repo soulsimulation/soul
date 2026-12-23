@@ -22,6 +22,7 @@
 //   `define` again (a new revision); then defined as `define` does, then placed when asked (`--at` on the open ground,
 //   or `--near`, souls#6463).
 
+import { takeOpt, usage } from './flags.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -35,8 +36,6 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const usage = (detail) => refused('usage', detail);
-const takeOpt = (args, name) => { const k = args.indexOf(name); if (k < 0) return undefined; const v = args[k + 1]; args.splice(k, 2); return v; };
 const HOW = 'adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]';
 
 /** `adopt`'s words: `{ file, kind, like?, place? }`. */
