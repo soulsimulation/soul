@@ -13,6 +13,7 @@ import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { takeHomeLock } from '../home/lock.mjs';
 import { mintHelper } from '../creator/souls-god.mjs';
+import { upgradeHome } from '../upgrade/upgrade.mjs';
 import { pairAsk, startWait } from './here.mjs';
 import { pair } from './pair.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -24,7 +25,7 @@ const directory = 'http://127.0.0.1:1', gateway = 'ws://127.0.0.1:1/v2/ws';
 
 /** The world, in place of `http.request` (no socket): it approves at once, and hands the token over at the first poll
  *  and never again. Gives the paths asked with a POST. */
-function world(t, { onPoll } = {}) {
+function world(t, { onPoll, former } = {}) {
   const asked = [], was = http.request;
   let delivered = false;
   const answer = (path) => {
@@ -33,7 +34,7 @@ function world(t, { onPoll } = {}) {
       onPoll?.();
       if (delivered) return { refused: 'delivered' };
       delivered = true;
-      return { token, grant };
+      return { token, grant, ...(former ? { former } : {}) };
     }
     if (path === '/v2/creator-helper') return { helper: `${'ef'.repeat(16)}-2`, token: 'made-up', expires_in: 1800 };
     return null;
@@ -53,6 +54,7 @@ const keptToken = (home) => { try { return JSON.parse(readFileSync(join(home, 'c
 const SHUT = process.platform === 'win32' || process.getuid?.() === 0 ? ['a file'] : ['a file', 'no right'];
 function shut(home, how) {
   const locks = join(home, 'locks');
+  rmSync(locks, { recursive: true, force: true });
   if (how === 'a file') { writeFileSync(locks, ''); return () => rmSync(locks); }
   mkdirSync(locks); chmodSync(locks, 0o500);
   return () => chmodSync(locks, 0o700);
@@ -146,6 +148,27 @@ test('a god\'s helper: its token is not asked for while the home cannot keep it'
   open();
   assert.equal((await mintHelper(home, creator, 30, 'c:kyard')).seat, `c_${'ef'.repeat(16)}-2`);
 });
+
+for (const when of ['before it asks', 'while the owner answers']) {
+  test(`upgrade, which pairs a former Soul again (locks shut ${when}): refused by name, no token asked for, and it crosses once the folder is mended`, async (t) => {
+    const asked = world(t, { former: 's_ada' }), home = homeAt(`former-${when.split(' ')[0]}`);
+    mkdirSync(join(home, 'souls', 's_ada'), { recursive: true });
+    writeFileSync(join(home, 'souls', 's_ada', 'memory.txt'), 'unaltered');
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { w: { url: `${directory}/w`, worldId: 'w' } }, souls: { s_ada: { name: 'Ada', world: 'w', state: 'active' } } }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_ada: { w: { token: 'made-up-former' } } } }), { mode: 0o600 });
+    let open = when === 'before it asks' ? shut(home, 'a file') : null;
+    const upgrade = () => upgradeHome({ home, sleep: async () => {}, onAsk: () => { open ??= shut(home, 'a file'); } });
+    const [no] = (await upgrade()).souls;
+    assert.equal(no.refused, 'home-unreadable');
+    assert.ok(no.say.includes(join(home, 'locks')), no.say);
+    assert.deepEqual(asked, when === 'before it asks' ? [] : ['/v1/pair/request'], 'no poll');
+    assert.equal(JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8')).souls.s_ada.w.token, 'made-up-former');
+    open();
+    assert.equal((await upgrade()).souls[0].soul, id);
+    assert.equal(keptToken(home), token);
+    assert.equal(readFileSync(join(home, 'souls', id, 'memory.txt'), 'utf8'), 'unaltered');
+  });
+}
 
 test('every command that takes a lock of the home is refused by the same name, with the system\'s code beside it', (t) => {
   for (const how of SHUT) {
