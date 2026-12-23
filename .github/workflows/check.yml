@@ -38,6 +38,9 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
+      # soulsimulation#9480: a name used above its own `const` throws only when that line runs; this says it before any does
+      - name: No name is used before its declaration
+        run: npm ci --prefix tools/use-before --no-audit --no-fund && node tools/use-before.mjs
       - name: Tests that start no world program, and the release smoke test
         run: node tools/test.mjs --no-world
       # soulsimulation#8100: the served client on a real Node 20 says the one line and exits 1, before any call

@@ -1,0 +1,8 @@
+{
+  "name": "soul-use-before",
+  "private": true,
+  "description": "What tools/use-before.mjs reads the code with. Apart, so that a clone's own npm install stays small.",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
