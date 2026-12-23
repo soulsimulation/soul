@@ -1,0 +1,19 @@
+# Trial only (soulsimulation/soulsimulation#10090): what the world answers when the guide's chime is rung, beside variants of it.
+name: trial-10090
+on:
+  push:
+    branches: [trial/10090-acts]
+permissions:
+  contents: read
+jobs:
+  ring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund > /dev/null
+      - run: node tools/test.mjs src/creator/creator.test.mjs

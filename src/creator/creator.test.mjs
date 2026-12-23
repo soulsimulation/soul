@@ -1208,6 +1208,47 @@ test('#3697 gap 2: a Soul finds a creator\'s kind, its inspect lists the form, a
   assert.equal(again.dropped?.[0]?.reason, 'field_differs');
 });
 
+test('trial #10090: variants of the record, each rung once', async () => {
+  await connected();
+  const text = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
+  const room = (await god('describe')).nodes.find((n) => n.kind === 'souls:room');
+  const variants = {
+    whole: () => {},
+    no_timer: (r) => { r.forms.ring.effects.pop(); delete r.forms.fade; },
+    no_looks: (r) => { delete r.looks; },
+    no_steps: (r) => { delete r.forms.ring.steps; delete r.forms.fade.steps; },
+    small: (r) => { r.geometry.bounds_mm = [300, 400, 300]; },
+    long: (r) => { r.forms.ring.effects[1].after_us = 60_000_000; },
+  };
+  let i = 0;
+  for (const [name, change] of Object.entries(variants)) {
+    const r = JSON.parse(text);
+    r.kind = `garden:v_${name}`; change(r);
+    const file = join(dir, `v-${name}.json`);
+    writeFileSync(file, JSON.stringify(r));
+    const defined = await god('define', file);
+    const placed = await god('place', r.kind, '--in', room.id, '--at', `${1.5 + 0.4 * i++},0,1.5`);
+    console.log(`VARIANT ${name} define ${defined.ok} ${defined.code ?? ''} place ${placed.ok} ${placed.code ?? ''}`);
+    if (!placed.ok) continue;
+    const id = placed.names['1'];
+    for (const until = Date.now() + 10_000; Date.now() < until;) {
+      await soul('look');
+      if ((await soul('inspect', id)).ok) break;
+    }
+    const sent = await soul('act', `ring:${id}`), t0 = Date.now();
+    console.log(`VARIANT ${name} sent ${JSON.stringify(sent)}`);
+    let last = '';
+    while (Date.now() < t0 + 7000) {
+      await soul('look');
+      const seen = await soul('inspect', id), got = await soul('receipt', String(sent.sequence));
+      const line = `state ${JSON.stringify(seen.state)} answers ${JSON.stringify(got.receipt?.answers)} detail ${got.detail ?? ''}`;
+      if (line !== last) console.log(`VARIANT ${name} +${Date.now() - t0} ms at ${seen.at}: ${line}`);
+      last = line;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+  }
+});
+
 test('#10090: the record in `help acts`, copied as it stands, is defined and placed, and a second Soul rings it, twice', async () => {
   await connected();
   const text = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
