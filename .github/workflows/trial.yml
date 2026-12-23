@@ -1,0 +1,19 @@
+# Trial only (soulsimulation/soulsimulation#9634): the under-ground world test alone.
+name: trial-9634-off
+on:
+  push:
+    branches: [trial/9634-off-top]
+permissions:
+  contents: read
+jobs:
+  off:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - run: node tools/test.mjs src/creator/under-ground.world.test.mjs
