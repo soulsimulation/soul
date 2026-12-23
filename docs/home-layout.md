@@ -107,6 +107,8 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `cache/shoot-browser/**` | the headless browser profile `shoot` draws with | `shoot/shoot.mjs` | client | no | the browser's |
 | `away/state.json` | away's settings (the owner's) and its state | `away/state.mjs` | owner | no | none |
 | `away/log.jsonl` | one row per wake and turn, the last 1000 | `away/log.mjs` | owner | no | rows carry `version: 1` |
+| `away/log.jsonl.tmp` | the log while old rows are dropped, renamed over it | `away/log.mjs` | client | no | as `away/log.jsonl` |
+| `away/log-unread.jsonl` | rows that could not be read (cut off by a power cut or a full disk), moved here when the log drops its old rows | `away/log.mjs` | owner | no | text as it was found |
 | `away/log-dropped` | how many rows rotation has dropped | `away/log.mjs` | client | no | a number |
 | `away/<lock>.lock/owner.json` | the holder of an away lock (`turn`, `control`) | `away/state.mjs` | client | no | none |
 | `away/<lock>.reap` | an empty folder held while a dead holder's lock is cleared | `away/state.mjs` | client | no | folder |
