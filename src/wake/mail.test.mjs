@@ -3,6 +3,7 @@
 // gateway-link`). Run from v2/ after `cargo build -p gatewayd -p worldd -p directoryd --locked`, with replica's
 // wasm-bindgen package in target/wasm-load/pkg. R13_REPORT=1 prints the delays, for the PR.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -72,6 +73,7 @@ before(async () => {
     '--build', `1220${'ab'.repeat(32)}`, '--receipts', join(dir, 'world', 'receipts'), '--mailbox', directory, '--mailbox-key', key], /listening (\S+)\n/);
   mkdirSync(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  beenHere(home, SOUL);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, SOUL);

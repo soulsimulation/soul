@@ -3,6 +3,7 @@
 // gatewayd -p worldd --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg. R15_REPORT=1 prints the
 // delays, for the PR. World-time entries (R15b, #3517) wait for the copy's world clock and are not run here.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
@@ -86,6 +87,7 @@ before(async () => {
   const gateway = await new Promise((ok) => { let out = ''; gw.stdout.on('data', (d) => { out += d; const m = /listening (\S+)\n/.exec(out); if (m) ok(m[1]); }); });
   mkdirSync(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  beenHere(home, SOUL);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, SOUL);

@@ -3,6 +3,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // R6_REPORT=1 prints each drop's time and the memory, for the PR.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -150,6 +151,7 @@ before(async () => {
   relay = await makeRelay(Number(addr.split(':').pop()));
   spawnSync('mkdir', ['-p', home]);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } } }));
+  beenHere(home, SOUL);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, SOUL);
@@ -496,6 +498,7 @@ test('another client of the Soul takes it: this one is told so, never takes it f
   mkdirSync(other, { recursive: true });
   writeFileSync(join(other, 'config.json'), readFileSync(join(home, 'config.json')));
   writeFileSync(join(other, 'credentials.json'), readFileSync(join(home, 'credentials.json')), { mode: 0o600 });
+  beenHere(other, SOUL);
   const otherRt = runtimeOf(other, SOUL);
   const otherStatus = () => request(otherRt.socket, { op: 'status' }).catch(() => null);
   const startOther = async () => {
@@ -548,6 +551,7 @@ test('#4978: two clients of the Soul acting in turn share its one numbering: eve
   mkdirSync(other, { recursive: true });
   writeFileSync(join(other, 'config.json'), readFileSync(join(home, 'config.json')));
   writeFileSync(join(other, 'credentials.json'), readFileSync(join(home, 'credentials.json')), { mode: 0o600 });
+  beenHere(other, SOUL);
   const otherRt = runtimeOf(other, SOUL);
   start(other, SOUL, PKG);
   try {

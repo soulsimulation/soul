@@ -2,6 +2,7 @@
 // one-second beat re-arms the world deadline; during a sync it used to clear that deadline and arm nothing, so the
 // moment waited for the sync's last answer. A relay holds one sync answer across a beat and the moment, on real
 // worldd serve and gatewayd; the act must be sent before the held answer is released.
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -118,6 +119,7 @@ test('a world moment is sent at its moment while a sync is held across a beat', 
     proxy = await relay(port, wire);
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://example.invalid/', gateway: `ws://127.0.0.1:${proxy.port}/v2/ws` } } }));
+    beenHere(home, SOUL);
     writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: tokens[0] } } } }), { mode: 0o600 });
     chmodSync(join(home, 'credentials.json'), 0o600);
     // A world moment far enough ahead to hold a sync for more than one beat before it.
