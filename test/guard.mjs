@@ -19,7 +19,7 @@ const { appendFileSync, existsSync, realpathSync } = fs;
 // SOULS_TEST_ROOT: the run's temporary folder. A program a test starts with no TMPDIR has another of its own, `/tmp`.
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD, ROOT = process.env.SOULS_TEST_ROOT ?? tmpdir();
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
-/** A path as the disk has it: its nearest folder that exists, resolved, and the rest (macOS keeps /tmp in /private/tmp). */
+/** A path as the disk has it: its nearest folder that exists, resolved, and the rest (on macOS `/tmp` is itself a link). */
 function real(path) { try { return realpathSync.native(path); } catch { const up = dirname(path); return up === path ? path : join(real(up), basename(path)); } }
 const OWN = [ROOT, fileURLToPath(new URL('..', import.meta.url))].map(real);
 const own = (path) => { const at = real(resolve(path)); return OWN.some((dir) => within(dir, at)); };
