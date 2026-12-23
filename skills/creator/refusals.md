@@ -17,11 +17,11 @@ When: every refusal code, and `trace`.
 | `kind.collision` · `kind.in-use` | defined already: place it by the name `describe` lists; things of it still placed, or a form still creates it |
 | `kit.invalid`, `kit.program` | not a kit `define-kit` reads, or it uses a program |
 | `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: an edit or undo is refused, never forced (`--when-clear` waits) |
-| `undo.nothing`, `undo.nothing-to-redo` · `undo.conflict` | nothing to undo or redo; something it would change has changed since: put it back by hand |
+| `undo.nothing`, `undo.nothing-to-redo` · `undo.before-start`, `undo.conflict` | nothing to undo or redo · from before the world's last start, or changed since: change it by hand |
 | `solid-into-slot` | a Soul's form would put your kind's solid thing into a fixed slot unjudged: it goes to a hand, set down judged |
 | `edit.arrival-unknown`, `arrival.unknown-place` | not a place of the world (an area or a line on the open ground): one `describe` lists, or `--clear` |
 | `edit.arrival-cut-off`, `edit.arrival-no-ground` | Souls born there could not leave (walled in from the entry, or no ground in 16 m): open a way in, or name another |
 
-- `trace [n]`: your last `n` commands here (20, at most 200), newest first: time, verb, result, refusal. The same refusal
-  again and again: stop and read its `fix`.
-- `status`: your daemon (connected, its copy); `quit` ends it until your next command starts it.
+- `trace [n]`: your last `n` commands (20, up to 200), newest first: time, verb, result, refusal. The same refusal
+  again: stop, read its `fix`.
+- `status`: your daemon (connected, its copy); `quit` ends it until your next command.

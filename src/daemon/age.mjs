@@ -59,3 +59,29 @@ export const BEHIND_BYTES = Buffer.byteLength(JSON.stringify({ behind: BEHIND })
  * or an entry named since sign-in), and fewer than FOLLOW_AGAIN_MOST follows again were made in a row (`again`).
  */
 export const followsAgain = ({ at, owed, again }) => at < owed && again < FOLLOW_AGAIN_MOST;
+
+/** An age in words: `12 seconds`, `1 minute`, `3 hours`, `2 days`. */
+function ageWords(ms) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  const [n, unit] = s < 90 ? [s, 'second'] : s < 5400 ? [Math.round(s / 60), 'minute'] : s < 129_600 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/** Why the world cannot confirm the kept copy, and what helps, by the reason: `look --fresh` only where it can. */
+const NOT_CONFIRMED = {
+  'token-refused': ['the world refused this client\'s login: it moved to another device, or was retired or revoked', 'Asking again does not help; `status` says more.'],
+  'client-too-old': ['the world accepts only a newer client than this one', 'Run `upgrade`.'],
+  replaced: ['another client of this Soul is connected in place of this one', 'This one signs in again at its next command.'],
+  'world-archived': ['this world is archived: it was taken down on purpose', 'This client checks now and then, and goes on by itself once the world is back.'],
+};
+/** The reasons for which waiting a moment for the world is no use. */
+export const NO_USE_WAITING = new Set(Object.keys(NOT_CONFIRMED));
+
+/**
+ * soulsimulation#10109: what a read says before anything else while its copy is the one kept from before this client
+ * started and the world has not confirmed it. `ageMs`: how old that copy is, null when it does not say; `why`: `cutWhy`.
+ */
+export function oldCopyWords(ageMs, why = null) {
+  const [because, then] = NOT_CONFIRMED[why] ?? ['the world has not answered since this client started', '`look --fresh` asks again.'];
+  return `Old: ${because}. What follows is how it was ${ageMs === null ? 'at some time before that' : `${ageWords(ageMs)} ago`}, and much may have changed. ${then}`;
+}

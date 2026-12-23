@@ -64,6 +64,20 @@ test('a wait is said once, again when this Soul\'s own leave joins it, and its l
   assert.equal(waits.heard({ name: 'souls:carry-set-down', fields: { 1: crew } }, rows, mine), null);
 });
 
+test('soulsimulation#9915: the same one in the way under another reason is nothing new, nor is a word on another\'s leave while this Soul\'s own waits for the same', () => {
+  const waits = new MemberWaits(), rows = world(), hear = (e) => waits.heard(e, rows, mine)?.what ?? null;
+  const stopped = (body, leaving) => event('raise.lower-blocked', 'ab:4 stands under it', { 4: 1, 5: body }, leaving);
+  assert.equal(hear(blocked(boBody)), 'leave-waits');
+  assert.equal(hear(stopped(boBody)), null, 'the same Soul stands there');
+  assert.equal(hear(blocked(boBody, [cyBody])), null, 'of another\'s leave');
+  assert.ok(waits.holds(crew, rows, mine) && waits.now.get(crew).leaving.includes(meBody), 'its own still waits');
+  assert.equal(hear(stopped(boBody, [cyBody, meBody])), null);
+  assert.equal(hear(stopped(cyBody)), 'leave-waits', 'another in the way');
+  assert.equal(hear(event('', '', {}, [cyBody])), null);
+  assert.equal(hear(stopped(cyBody)), 'leave-waits', 'told again once a wait of the crew was taken back');
+  assert.equal(hear(blocked(boBody, [cyBody])), 'crew-waits', 'another\'s leave waits for somebody else');
+});
+
 test('a wait heard before the copy shows this Soul in the crew is told by the first copy that does, once', () => {
   const rows = world(), before = new Map([...rows].filter(([id]) => id !== crew)), waits = new MemberWaits(), at = 1_000;
   const early = (w = waits) => w.heard(blocked(boBody, []), before, mine, undefined, { sequence: 7, at });

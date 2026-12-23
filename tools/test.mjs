@@ -2,7 +2,8 @@
 // holds none or one fetched for an earlier pin; a local kit from SOULS_KIT npm run kit is used as it is).
 //   node tools/test.mjs [files…]     the tests (all but the walk, or the files named)
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
-//   … --part=1/2                     the first of two parts of what the other words choose: every second file, from the first
+//   … --part=1/3                     the first of three parts of what the other words choose; with --no-world the parts take
+//                                    about as long as each other (SECONDS), else every third file, from the first
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
 //   … --no-socket                    a partial run, not the check: only the tests that open no local socket, start no
 //                                    program and list no process or home; what runs where a sandbox refuses sockets
@@ -40,6 +41,56 @@ export const AWAY = {
  */
 export const WINDOWS = {
 };
+/**
+ * The seconds each of the slow no-world test files takes on the Windows runner, by its jobs' own times (the middle of six
+ * runs, 23 Dec 2026): `--no-world --part` shares the files out by them. Every second file gave one half about twice the
+ * other's work, and it met its 8 minutes with every test passed. A file not here counts as `QUICK`; one that is gone or
+ * wrong here only makes the parts less even.
+ */
+const SECONDS = {
+  'served/forward.test.mjs': 281,
+  'served/unpack.test.mjs': 138,
+  'src/away/owner.test.mjs': 132,
+  'src/daemon/told-once.test.mjs': 89,
+  'src/cli/request-json.test.mjs': 85,
+  'src/daemon/slow-storage.test.mjs': 76,
+  'src/daemon/build-waits.test.mjs': 62,
+  'src/upgrade/auto.test.mjs': 59,
+  'src/pair/another.test.mjs': 58,
+  'served/home.test.mjs': 56,
+  'src/home/doctor.test.mjs': 53,
+  'src/pair/held.test.mjs': 37,
+  'src/upgrade/writes.test.mjs': 35,
+  'src/memory/month.test.mjs': 34,
+  'served/elsewhere.test.mjs': 32,
+  'src/pair/wait.test.mjs': 31,
+  'src/soul/promises.test.mjs': 28,
+  'src/away/lifecycle.test.mjs': 28,
+  'src/daemon/log.test.mjs': 27,
+  'src/daemon/stall.test.mjs': 23,
+  'src/home/commands.test.mjs': 23,
+  'src/pair/here.test.mjs': 22,
+  'tools/test-sockets.test.mjs': 21,
+  'src/daemon/refused-sync.test.mjs': 20,
+  'src/cli/next-many.test.mjs': 20,
+  'src/upgrade/slow-start.test.mjs': 18,
+  'src/brief/copy.test.mjs': 18,
+  'src/creator/session.test.mjs': 17,
+  'served/release.test.mjs': 16,
+  'test/guard.test.mjs': 15,
+  'src/soul/brief.test.mjs': 15,
+  'src/cli/acting.test.mjs': 14,
+  'src/daemon/mail-time.test.mjs': 14,
+  'src/upgrade/floor.test.mjs': 13,
+  'served/instructions.test.mjs': 13,
+  'src/away/custom.test.mjs': 13,
+  'served/old-home.test.mjs': 13,
+  'src/mcp/local.test.mjs': 12,
+  'src/daemon/repeat.test.mjs': 10,
+  'src/daemon/ready.test.mjs': 10,
+};
+const QUICK = 3;
+const seconds = (f) => SECONDS[f] ?? QUICK;
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
 function tests(dir = ROOT) {
@@ -125,9 +176,20 @@ const all = tests().filter((f) => !WALK.includes(f));
 const noPrograms = (kit) => (process.env.WORLDD ? null : noProgramsWhy(kit));
 const [, part, parts] = args.map((a) => /^--part=(\d+)\/(\d+)$/.exec(a)).find(Boolean) ?? [];
 if (args.some((a) => a.startsWith('--part')) && !(Number(part) >= 1 && Number(part) <= Number(parts))) { console.error('--part=<k>/<n>: the k-th of n parts'); process.exit(1); }
-const inPart = (_, i) => !parts || i % Number(parts) === Number(part) - 1;
+/** The k-th part of `files`; each file is in one part. By time, the longest file goes first, to the part with the least. */
+const inPart = (files) => {
+  if (!parts) return files;
+  if (!noWorld || named.length) return files.filter((_, i) => i % Number(parts) === Number(part) - 1);
+  const shares = Array.from({ length: Number(parts) }, () => ({ time: 0, files: [] }));
+  for (const f of files.toSorted((a, b) => seconds(b) - seconds(a))) {
+    const least = shares.reduce((a, b) => (b.time < a.time ? b : a));
+    least.time += seconds(f);
+    least.files.push(f);
+  }
+  return shares[Number(part) - 1].files;
+};
 const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f)) && !(noSocket && opensSocket(f))));
-const choose = (none) => chosen(none).filter(inPart);
+const choose = (none) => inPart(chosen(none));
 const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? 'opens a local socket or starts a program' : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {

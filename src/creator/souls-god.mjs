@@ -83,8 +83,8 @@
 //   souls-god.mjs expand <m>                     the world's ground grows (that way, or to a centred square m a side),
 //                                                flat from its edge; it only grows
 //   souls-god.mjs furnish <building or room id> [--style s]   today's furnish recipes (39 styles) in its rooms
-//   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (the format of
-//                                                content/kinds), kept in the world under the full name it answers
+//   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (`help acts`
+//                                                has one to copy), kept in the world under the full name it answers
 //                                                (`defines`); a changed record is a new revision, and old things keep
 //                                                theirs: the plain name then places the newest one this world
 //                                                pinned, `describe <id>` gives a thing's `revision` (the name and
@@ -429,6 +429,8 @@ const isWorld = (verb, words) => WORLD_VERBS.includes(verb) || PLACE_VERBS.inclu
 /** The verbs answered from the home's library of kinds, on this machine (#3696). */
 export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
 
+/** Where the format of a kind's record is written down (soulsimulation/soulsimulation#10090): `help acts` gives it too. */
+export const ENTRY_FORMAT = 'https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md';
 /** What to do about each refusal, by its name: the world's (G1, G2) and the command's own. */
 export const FIX = {
   'kind-words.too-many': 'give a kind at most 8 words: its best other names',
@@ -436,7 +438,7 @@ export const FIX = {
   'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'name a kind the world pins, as find <words> gives it (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
-  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold, its kind loads',
+  'kind.invalid': `a souls-entry/1 record: god help acts has a whole one to copy, and ${ENTRY_FORMAT} every section; whole numbers only`,
   'activity.invalid': 'a souls-activity/1 short file as content/activities holds them: fix each path the answer names',
   'kind.too-large': 'a record is at most 64 KiB and its bounds_mm at most 1 km: fewer parts, a shorter text or smaller bounds',
   'kind.effects': 'a form creates only a kind describe lists (its full name) into a slot that admits it (a kind with solids only into a hand), and timers that start each other wait 50 ms or more',
@@ -485,6 +487,7 @@ export const FIX = {
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'undo.nothing': 'there is no edit left to undo',
+  'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
   'undo.conflict': 'something the undo would change was changed since: describe, then put it back by hand',
   'edit.arrival-unknown': 'name a place of the world: an area or a line on the open ground (describe lists them), or --clear',
@@ -493,7 +496,8 @@ export const FIX = {
   'edit.arrival-no-ground': 'there is no ground to stand on within 16 m of that place\'s middle: name another place',
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
   'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps: undo takes the newer edit back too, then send this again; to keep it, remove the build\'s things by hand',
-  'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another; history lists the edits that stand',
+  'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another (history lists the edits that stand), or it is from before the world\'s last start: then it stands, and its things are removed by id',
+  'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
@@ -2052,7 +2056,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */

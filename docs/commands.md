@@ -26,6 +26,8 @@ How to read a row:
   client had then.
 
 **Fields any answer may carry**, listed here once and on no row: `ok`, `at`, `age`, `stale`, `gap`, `unchangedMs`,
+`old_copy` (first of all, on a read, until the world has confirmed the copy the client kept from before it started: in
+words, how old what follows is, why, and what helps),
 `changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
 `code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`. In a home of several Souls a command
 of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
