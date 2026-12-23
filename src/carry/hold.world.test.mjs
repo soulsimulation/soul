@@ -209,7 +209,8 @@ test('each class of the client\'s table has the radius the world gives it: how n
       }
       const mm = RADIUS[size] + MARGIN + more, z = face + mm / 1000, went = await cy('act', `walk:${x},${z}`, '--wait');
       assert.equal(went.phase, 'done', JSON.stringify(went));
-      const at = await nodeAt(cy.body);
+      // a moving body has no place in `describe`, and the creator's copy can be a moment behind the walk's end
+      const at = await waitFor(() => nodeAt(cy.body));
       off[size].push(Math.round(Math.hypot(at[0] - x, at[2] - z) * 1000));
       console.log(`${size}: sent ${mm} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off`);
     }
