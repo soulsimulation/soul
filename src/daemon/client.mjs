@@ -13,7 +13,7 @@ import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rena
 import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
 import { Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
@@ -62,15 +62,19 @@ export function request(socket, req, ms = 5000) {
 /** How long a stopped Soul's folder may stay held after its process has ended before `stop` says so (souls#7567). */
 export const RELEASE_WITHIN = 10_000;
 
-/** Whether `folder` can be moved now: moved aside and back. Windows refuses the move while a file in it is held. */
-export function movable(folder) {
-  const aside = `${folder}.free-${process.pid}`;
-  try { renameSync(folder, aside); } catch (e) {
+/**
+ * Whether `folder` can be moved now. Only Windows refuses that while a file in it is held, so elsewhere nothing is asked.
+ * There it is renamed to its own name in other case and back: Windows takes both for one folder, so wherever the computer
+ * stops, every reader still finds the Soul's files (soulsimulation/soulsimulation#10009: they stayed in `<id>.free-<pid>`).
+ */
+export function movable(folder, { platform = process.platform, rename = renameSync } = {}) {
+  if (platform !== 'win32') return true;
+  const name = basename(folder), other = join(dirname(folder), name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase());
+  try { rename(folder, other); rename(other, folder); } catch (e) {
     if (e.code === 'ENOENT') return true;
-    if (['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return false;
+    if (['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return false; // held; one left in other case is put right by the next look
     throw e;
   }
-  renameSync(aside, folder);
   return true;
 }
 

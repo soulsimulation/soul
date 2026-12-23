@@ -5,11 +5,11 @@
 
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { DEFAULT_PKG, released, request, start, stopSoul } from './client.mjs';
+import { DEFAULT_PKG, movable, released, request, start, stopSoul } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -123,4 +123,33 @@ test('a Soul\'s folder still held after its process ended is named, refused home
   assert.ok(Date.now() - t0 >= 300 && probes > 1, 'it waited out its bound, asking again, before it said so');
   assert.equal(alive(pid), false, 'the process had ended');
   assert.equal(await released(folder), null, 'free once nothing holds it');
+});
+
+test('soulsimulation/soulsimulation#10009: asking whether a Soul\'s folder is free leaves its files where every reader looks, wherever the computer stops', (t) => {
+  const souls = join(dir, 'free', 'souls'), folder = join(souls, 's_freetest'), file = join(folder, 'MEMORY.md'), windows = process.platform === 'win32';
+  mkdirSync(folder, { recursive: true }); writeFileSync(file, 'what I know');
+  // Windows' way is tried wherever a name in other case is the same folder, as on a Mac's usual disk too.
+  const platform = existsSync(join(souls, 'S_FREETEST')) ? 'win32' : process.platform;
+  // the computer stops before the first, the second or any later rename: what is done stays done, nothing after it is
+  for (let cut = 0; cut < 3; cut++) {
+    let n = 0;
+    const stops = (from, to) => { if (n++ === cut) throw Object.assign(new Error('the computer stopped'), { code: 'CUT' }); renameSync(from, to); };
+    try { movable(folder, { platform, rename: stops }); } catch (e) { assert.equal(e.code, 'CUT'); }
+    assert.equal(n, platform === 'win32' ? Math.min(cut + 1, 2) : 0, 'nothing is renamed where a held file keeps no folder');
+    assert.equal(readFileSync(file, 'utf8'), 'what I know', `stopped at rename ${cut + 1}: ${readdirSync(souls)}`);
+    assert.equal(readdirSync(souls).length, 1);
+    assert.equal(movable(folder, { platform }), true);
+    assert.deepEqual(readdirSync(souls), ['s_freetest'], 'and the next look puts its name right');
+  }
+  assert.equal(movable(join(souls, 's_gone')), true, 'no folder, nothing held');
+  if (!windows) return;
+  const held = openSync(file, 'r');
+  try {
+    let same = 'let through'; try { renameSync(folder, folder); } catch (e) { same = e.code; }
+    t.diagnostic(`a rename to the same name while a file in it is held: ${same}`);
+    assert.equal(movable(folder), false, 'a file in it is held');
+    assert.equal(readFileSync(file, 'utf8'), 'what I know');
+  } finally { closeSync(held); }
+  assert.equal(movable(folder), true);
+  assert.deepEqual(readdirSync(souls), ['s_freetest']);
 });
