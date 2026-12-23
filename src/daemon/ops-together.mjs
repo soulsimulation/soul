@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, turnAnswer } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -290,10 +290,11 @@ export async function joinActivity(req) {
     const now = row ? stateOf(copy, kinds, ME).nodes[req.activity]?.fields?.[req.field] : undefined;
     return closing({ ok: true, holds: fieldIs(now, req.is), ...(now !== undefined ? { now } : {}) }, null, { age });
   }
-  // souls#7921: whether it is this Soul's role's turn at a thing now, and whose turn it is (`turnsNow`)
+  // souls#7921: whether it is this Soul's role's turn at a thing now, and whose turn it is (`turnAnswer`)
   if (req.step === 'turn') {
-    const now = row ? turnsNow(row, entryOf(row)) : [];
-    return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
+    if (!row) return closing({ ok: true, mine: false, now: [] }, null, { age });
+    const later = startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
+    return closing({ ok: true, ...turnAnswer(row, entryOf(row), req.role, mine, { later: (id) => later.has(id), printed: (form) => printedAct(req.activity, entryOf(row), form) }) }, null, { age });
   }
   // #8373: the moves open to this Soul at a thing where it holds a role now (`movesNow`), its calendar item considered
   if (req.step === 'moves') {
