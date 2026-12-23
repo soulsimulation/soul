@@ -620,6 +620,19 @@ test('#3728: move --by and clone go to the claims judge as any edit: refused by 
   const left = (await god('describe')).nodes.map((n) => n.id);
   assert.deepEqual(copied.copies.filter((id) => left.includes(id)), [], 'the copy is gone');
   assert.ok(left.includes(room), 'the room it was copied from stays');
+  // soulsimulation#9772: so do an import's edits and a recolor, which the command sends by itself
+  const file = join(dir, 'room.souls.json');
+  assert.equal((await god('export', file)).ok, true);
+  const before = (await god('describe')).nodes.map((n) => n.id).sort();
+  assert.equal((await god('build', 'start', 'again', '--steps', 'all')).ok, true);
+  const brought = await god('import', file), tinted = await god('recolor', room, '#aa3311');
+  assert.ok(brought.edits > 0, JSON.stringify(brought));
+  assert.equal(tinted.ok, true, JSON.stringify(tinted));
+  assert.ok((await god('describe')).nodes.length > before.length, 'the import placed things');
+  assert.equal((await god('build', 'done', 'again')).steps[0].edits, 2, 'the import and the recolor are noted');
+  const back = await god('undo', '--build', 'again');
+  assert.deepEqual([back.ok, back.steps], [true, brought.edits + 1], JSON.stringify(back));
+  assert.deepEqual((await god('describe')).nodes.map((n) => n.id).sort(), before, 'the world is as it was before the build');
 });
 
 test('#3728: select\'s remove and move go to the claims judge as one edit: refused edit.claimed in a claim they are not under', async (t) => {

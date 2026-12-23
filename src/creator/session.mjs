@@ -92,9 +92,11 @@ function actOn(home, a, now) {
   return fail('usage', 'build start | step | show | done');
 }
 
+/** Whether `req` changes the world as an edit does: an import is many edits; one that only asks for a check is none. */
+const edits = (req) => (req?.op === 'edit' && req.check !== true) || req?.op === 'import';
 /** The request with the open session's name and step, when it is an edit that names none. */
 export function inSession(home, req) {
-  if (!req || req.op !== 'edit' || req.build !== undefined) return req;
+  if (!edits(req) || req.build !== undefined) return req;
   const s = readSessions(home), b = s.current ? s.builds[s.current] : undefined;
   return b && !b.closed ? { ...req, build: s.current, step: b.step } : req;
 }
@@ -103,11 +105,27 @@ export function inSession(home, req) {
  *  answered by now, so a file that cannot be read or written never takes that answer's place: `{ not_recorded }` says
  *  so beside it, else `{}`. An answer that is no edit (a `select` that lists, a check) is not noted. It never says to run the command again: an edit that was done would be done twice. */
 export function recordEdit(home, req, answer, now = Date.now()) {
-  if (!req || req.op !== 'edit' || req.build === undefined || (answer?.ok === true && (answer.checked === true || (answer.sent === false && answer.held === undefined)))) return {};
+  if (!edits(req) || req.build === undefined || (answer?.ok === true && (answer.checked === true || (answer.sent === false && answer.held === undefined)))) return {};
   try { alone(home, () => keepEdit(home, req, answer, now)); return {}; } catch (e) {
     const done = answer?.ok === true && answer.held === undefined; // a held edit is sent later
     return { not_recorded: `${done ? 'the edit is done: do not send it again. Only' : 'this answer to the edit stands. Only'} this home's note of it is missing (builds.json ${e.what ?? `cannot be written (${e.code ?? e.message})`}), so \`build show ${req.build}\` does not count it${done ? `. The world has it under ${req.build}, and \`undo --build ${req.build}\` takes it back with the rest: there is nothing to mend in the world` : ''}` };
   }
+}
+/**
+ * `send(req, ms)` for a creator's command, each edit it sends put in the open session and noted there, whichever part of
+ * the command sends it (soulsimulation/soulsimulation#9772: a recolor, an adopted kind and the kinds' words went without
+ * it, so `undo --build` was refused after them). `main`: the command's own request, noted however it is answered; of the
+ * others one that never reached the world is not (a furnishing waits for its rooms by asking again). `missed()` is what
+ * the answer says when a note could not be kept (`not_recorded`), else `{}`.
+ */
+export function askInSession(home, send) {
+  let missed = {};
+  const ask = async (req, ms, { main = false } = {}) => {
+    const under = inSession(home, req), answer = await send(under, ms);
+    if (main || answer?.ok === true || answer?.sequence !== undefined) missed = { ...missed, ...recordEdit(home, under, answer) };
+    return answer;
+  };
+  return { ask, missed: () => missed };
 }
 function keepEdit(home, req, answer, now) {
   const s = readSessions(home), b = s.builds[req.build];
