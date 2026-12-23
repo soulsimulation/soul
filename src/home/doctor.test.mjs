@@ -2,12 +2,14 @@
 // worlds only; a world that "does not answer" is a closed port on this machine or a stand-in fetch.
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { exportSoul, importSoul } from './commands.mjs';
+import { holding } from './holder.mjs';
 import { runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
 import { LAST_GOOD, copiesSaid, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
@@ -364,4 +366,90 @@ test('a login file its owner made read-only is no fault: the client renames a ne
   const told = (await cli(home, ['doctor'])).value;
   assert.ok(!told.problems.some((p) => p.case === 'credentials-refused'), JSON.stringify(told));
   chmodSync(file, 0o600);
+});
+
+// soulsimulation/soulsimulation#9910: what a power cut leaves: a lock whose process number is another program's now, and a move's lock.
+/** A process that runs and is no Souls one, killed at the test's end; `named` gives it a client's file name. */
+function stranger(t, ...named) {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', ...named], { stdio: 'ignore' });
+  t.after(() => child.kill());
+  return child.pid;
+}
+const before = (file) => { const at = Date.now() / 1000 - 3600; utimesSync(file, at, at); };   // the lock is from before that process started
+const ended = () => spawnSync(process.execPath, ['-e', '0']).pid;
+
+test('#9910: a daemon.lock whose process number another program has now is found and removed; a live client\'s or move\'s is never touched', async (t) => {
+  const { dir, home } = fixture(t), rt = runtimeOf(home, A), data = ownerData(home);
+  json(rt.lock, { pid: stranger(t), soul: A });
+  assert.deepEqual(deadLocks(home), [], 'a holder that started before its lock was written holds it');
+  before(rt.lock);
+  assert.deepEqual(deadLocks(home).map((d) => [d.soul, d.why]), [[A, 'other']]);
+  await assert.rejects(exportSoul(home, A, join(dir, 'transit')), { code: 'home-busy', message: /run doctor --fix, then this command again/ });
+  const told = await doctorCommand(home, [], { get: none });
+  assert.match(told.problems.find((p) => p.case === 'dead-lock').say, /left its lock, and another program has its process number now\.$/);
+  const fixed = await doctorCommand(home, ['--fix'], { get: none, start: async () => ({ ok: true }) });
+  assert.deepEqual([fixed.healthy, fixed.fixed.map((f) => f.case), existsSync(rt.lock)], [true, ['dead-lock'], false]);
+  assert.deepEqual(ownerData(home), data);
+  // In doubt it is held: a Souls process by its name (a clock set back or forward makes its times no proof), or a system that says nothing.
+  if (process.platform !== 'win32') {
+    json(rt.lock, { pid: stranger(t, 'soul.mjs', 'export'), soul: A }); before(rt.lock);
+    assert.deepEqual(deadLocks(home), []);
+  }
+  json(rt.lock, { pid: stranger(t), soul: A }); before(rt.lock);
+  assert.equal(holding(rt.lock, read(rt.lock).pid, { exec: () => { throw new Error('no ps here'); } }), 'held');
+});
+
+test('#9910: a move cut short: doctor says where the Soul is whole, --fix removes its locks and keeps them, and the next move runs', async (t) => {
+  const { dir, home } = fixture(t), lock = join(home, '.move.lock'), transit = join(dir, 'transit'), quiet = { get: none, start: async () => ({ ok: true }) };
+  const data = ownerData(home), problem = async (at) => (await doctorCommand(at, [], quiet)).problems.find((p) => p.case === 'move-lock');
+  // one that runs is no problem of doctor's, and is not told to run it to be freed
+  json(lock, { pid: process.pid, move: 'export', soul: A, folder: transit });
+  assert.equal(await problem(home), undefined);
+  await assert.rejects(exportSoul(home, A, transit), { code: 'home-busy', message: /^home-busy: another move holds this folder: try again when it ends/ });
+  await doctorCommand(home, ['--fix'], quiet);
+  assert.ok(existsSync(lock));
+  // an earlier client's lock names no Soul
+  for (const pid of [ended(), stranger(t)]) {
+    json(lock, { pid }); before(lock);
+    await assert.rejects(exportSoul(home, A, transit), { code: 'home-busy', message: /cut short left its lock, \.souls\/\.move\.lock: run doctor --fix/ });
+    assert.match((await problem(home)).say, /^A move of a Soul was cut short .* does not say where that Soul is whole/);
+    const fixed = await doctorCommand(home, ['--fix'], quiet);
+    assert.deepEqual([fixed.healthy, fixed.fixed.map((f) => f.case), existsSync(lock)], [true, ['move-lock'], false]);
+    assert.equal(read(join(dir, fixed.kept, 'home.move.lock')).pid, pid);
+  }
+  // an export cut after its copy got the login: whole here, a spare there
+  json(lock, { pid: ended(), move: 'export', soul: A, folder: transit });
+  json(join(transit, 'credentials.json'), { souls: { [A]: { eden: { token: token(A) } } } });
+  const spare = await problem(home);
+  assert.match(spare.say, /^The export of Mira \(s_\w+-1\) was cut short .* The Soul is whole here; .*transit holds a copy with the same login\.$/);
+  assert.match(spare.fix, /into no other home: delete .*transit once the Soul runs here/);
+  await doctorCommand(home, ['--fix'], quiet);
+  assert.deepEqual(ownerData(home), data); assert.ok(existsSync(join(transit, 'credentials.json')), 'doctor deletes no copy');
+  rmSync(transit, { recursive: true });
+  assert.equal((await exportSoul(home, A, transit)).ok, true, 'the next move runs');
+
+  // an import cut while it copied: both locks, found from the home; whole in the folder
+  const next = join(dir, 'other', '.souls');
+  json(join(next, '.move.lock'), { pid: ended(), move: 'import', soul: A, folder: transit });
+  json(join(transit, '.move.lock'), { pid: ended() }); put(join(next, 'souls', A, 'MEMORY.md'), 'half');
+  assert.throws(() => importSoul(next, transit), { code: 'home-busy', message: /run doctor --fix/ });
+  json(join(next, 'config.json'), { worlds: {}, souls: {} });
+  const half = await problem(next);
+  assert.match(half.say, /The Soul is whole in .*transit; \.souls\/souls\/s_\w+-1 here is an unfinished copy\.$/);
+  assert.match(half.fix, /Then rename \.souls\/souls\/s_\w+-1 and run `.* import .*transit` again\.$/);
+  const fixed = await doctorCommand(next, ['--fix'], quiet);
+  for (const f of ['home.move.lock', 'folder.move.lock']) assert.ok(existsSync(join(dirname(next), fixed.kept, f)), f);
+  rmSync(join(next, 'souls', A), { recursive: true });
+  assert.equal(importSoul(next, transit).ok, true);
+  assert.deepEqual([existsSync(transit), existsSync(join(next, '.move.lock'))], [false, false]);
+});
+
+test('#9910: a transit folder locked by an earlier client\'s cut import says what to look for', async (t) => {
+  const { dir, home } = fixture(t), transit = join(dir, 'transit');
+  await exportSoul(home, A, transit);
+  json(join(transit, '.move.lock'), { pid: ended() });
+  assert.throws(() => importSoul(home, transit), { code: 'home-busy', message: /left \.move\.lock in that folder: if no other home holds this Soul, delete that file/ });
+  assert.equal(existsSync(join(home, '.move.lock')), false, 'its own lock is given back');
+  rmSync(join(transit, '.move.lock'));
+  assert.equal(importSoul(home, transit).ok, true);
 });
