@@ -70,7 +70,9 @@ export async function firstBuildOf({ home, world, ask, scenes = scenesHere(homeS
     }
     return null;
   };
-  const check = (ops) => ask({ op: 'edit', check: true, ops });
+  // the world checks no batch that carries words (`edit.check-has-words`): a thing's title and names do not move it
+  const unsaid = (o) => (o.fields ? { ...o, fields: Object.fromEntries(Object.entries(o.fields).filter(([, v]) => v?.words === undefined)) } : o);
+  const check = (ops) => ask({ op: 'edit', check: true, ops: ops.map(unsaid) });
 
   const mine = homeScenes(home), scene = sceneFor(scenes, FIRST_BUILD);
   if (scene) {

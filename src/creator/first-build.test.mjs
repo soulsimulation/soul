@@ -34,6 +34,8 @@ const askOf = (nodes, { arrives = [5000, 5000], takes = () => ({ ok: true }) } =
     if (r.op === 'fields') return { ok: true, id: 'w-0', fields: arrives ? { 93: arrives } : {} };
     assert.deepEqual([r.op, r.check], ['edit', true], 'nothing is written: every edit is a check');
     checks.push(r.ops);
+    // the world's own rule: a check keeps no words, so it takes none
+    if (r.ops.some((o) => Object.values(o.fields ?? {}).some((v) => v?.words !== undefined))) return { ok: false, code: 'edit.check-has-words' };
     return takes(r.ops, checks.length);
   } };
 };

@@ -82,7 +82,7 @@ test('A2, A5: one call and one approval to connected; the answer names the first
   assert.deepEqual(d.state.requests.map((r) => [r.scope, r.soul]), [['creator', GRANT]], 'one request, as the creator');
   assert.match(readFileSync(join(home, 'credentials.json'), 'utf8'), /"c_/);
   assert.ok(!existsSync(join(home, 'pairing-god-w1.json')), 'nothing is left waiting');
-  assert.deepEqual(c.asks.map((a) => a.op), ['status', 'pending', 'fields'], 'the client started, the page\'s messages counted (none taken), the root read');
+  assert.deepEqual(c.asks.map((a) => a.op), ['status', 'pending', 'space', 'fields'], 'the client started, the page\'s messages counted (none taken), the copy and the root read');
   assert.equal(c.asks[1].list, undefined);
 });
 
