@@ -249,7 +249,7 @@ import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -3303,8 +3303,9 @@ async function answer(req, conn = null) {
       let unlinked = null;
       if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      if (Array.isArray(req.acts) && !await firstCopy(req.acts)) {
-        return closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
+      if (Array.isArray(req.acts) && actNeedsCopy(req.acts)) {
+        for (const w of req.acts) notACommand(w);
+        if (!await firstCopy(req.acts)) return closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
       }
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
