@@ -90,11 +90,16 @@ function actOn(home, a, now) {
 
 /** Whether `req` changes the world as an edit does: an import is many edits; one that only asks for a check is none. */
 const edits = (req) => (req?.op === 'edit' && req.check !== true) || req?.op === 'import';
-/** The request with the open session's name and step, when it is an edit that names none. */
-export function inSession(home, req) {
-  if (!edits(req) || req.build !== undefined) return req;
+/** The open session's `{ build, step }`, or null. */
+function openBuild(home) {
   const s = readSessions(home), b = s.current ? s.builds[s.current] : undefined;
-  return b && !b.closed ? { ...req, build: s.current, step: b.step } : req;
+  return b && !b.closed ? { build: s.current, step: b.step } : null;
+}
+/** The request with the open session's name and step (`open()`), when it is an edit that names none. */
+export function inSession(home, req, open = () => openBuild(home)) {
+  if (!edits(req) || req.build !== undefined) return req;
+  const now = open();
+  return now ? { ...req, ...now } : req;
 }
 
 /** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). The world has
@@ -112,16 +117,20 @@ export function recordEdit(home, req, answer, now = Date.now()) {
  * the command sends it (soulsimulation/soulsimulation#9772: a recolor, an adopted kind and the kinds' words went without
  * it, so `undo --build` was refused after them). `main`: the command's own request, noted however it is answered; of the
  * others one that never reached the world is not (a furnishing waits for its rooms by asking again). `missed()` is what
- * the answer says when a note could not be kept (`not_recorded`), else `{}`.
+ * the answer says when a note could not be kept (`not_recorded`), else `{}`; `went()` the build and step the main request
+ * went in, else `{}`. The open build is read once, at the command's first edit: a file that cannot be read stops the command
+ * while nothing is sent, never between two of its edits, and they all go in one step.
  */
 export function askInSession(home, send) {
-  let missed = {};
+  let missed = {}, went = {}, open;
+  const first = () => (open === undefined ? open = openBuild(home) : open);
   const ask = async (req, ms, { main = false } = {}) => {
-    const under = inSession(home, req), answer = await send(under, ms);
+    const under = inSession(home, req, first), answer = await send(under, ms);
+    if (main && under.build !== undefined) went = { build: under.build, step: under.step };
     if (main || answer?.ok === true || answer?.sequence !== undefined) missed = { ...missed, ...recordEdit(home, under, answer) };
     return answer;
   };
-  return { ask, missed: () => missed };
+  return { ask, missed: () => missed, went: () => went };
 }
 function keepEdit(home, req, answer, now) {
   const s = readSessions(home), b = s.builds[req.build];

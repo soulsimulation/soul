@@ -118,9 +118,10 @@ test('every edit a command sends goes in the open build and is noted: its main r
   const home = mkdtempSync(join(tmpdir(), 'r8e-all-')), sent = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
   let seq = 0, answer = () => ({ ok: true, sequence: ++seq });
-  const { ask, missed } = askInSession(home, async (req) => { sent.push(req); return req.op === 'fields' ? { ok: true, id: 'aa-1', fields: {}, words: {} } : answer(req); });
+  const command = () => askInSession(home, async (req) => { sent.push(req); return req.op === 'fields' ? { ok: true, id: 'aa-1', fields: {}, words: {} } : answer(req); });
   const all = async () => {
     sent.length = 0;
+    const { ask } = command();
     await ask({ op: 'import', file: 'x.json' }, undefined, { main: true });
     await runRecolor({ node: 'aa-2', rgb: 1, part: 'tint:whole' }, ask);
     await runKindWords({ kind: 'eden:bench', words: ['pew'] }, ask);
@@ -132,7 +133,7 @@ test('every edit a command sends goes in the open build and is noted: its main r
   assert.deepEqual(await all(), none, 'with no build open, as they are');
   sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
   assert.deepEqual(await all(), [...none.slice(0, 4).map(([op]) => [op, 'shed', 'walls']), none[4]], 'a check is no edit');
-  const step = () => { const { edits, refused } = sessionAct(home, { act: 'show' }).steps[0]; return [edits, refused]; };
+  const { ask, missed } = command(), step = () => { const { edits, refused } = sessionAct(home, { act: 'show' }).steps[0]; return [edits, refused]; };
   assert.deepEqual(step(), [4, 0]);
   answer = () => ({ ok: false, code: 'furnish.no-rooms', sent: false });
   await ask({ op: 'edit', ops: [] });
@@ -142,6 +143,32 @@ test('every edit a command sends goes in the open build and is noted: its main r
   await ask({ op: 'edit', ops: [] });
   assert.deepEqual(step(), [6, 2]);
   assert.deepEqual(missed(), {});
+});
+
+test('the open build is read once, at a command\'s first edit: nothing stops or splits the command after it has changed the world', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-once-')), sent = [], file = join(home, 'builds.json');
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] });
+  const edit = { op: 'edit', ops: [] }, answer = async (req) => { if (req.op === 'edit') sent.push([req.build, req.step]); return { ok: true, sequence: sent.length }; };
+  // `build step` in another window, between two edits
+  const one = askInSession(home, answer);
+  await one.ask({ op: 'fields' }); // a read asks nothing of the file
+  await one.ask(edit);
+  sessionAct(home, { act: 'step', step: 'roof' });
+  await one.ask(edit, undefined, { main: true });
+  assert.deepEqual([sent, one.went(), one.missed()], [[['shed', 'walls'], ['shed', 'walls']], { build: 'shed', step: 'walls' }, {}]);
+  // the file damaged between two edits: both are sent, the answer stands and says what is missing
+  sent.length = 0;
+  const two = askInSession(home, answer);
+  await two.ask(edit);
+  writeFileSync(file, '{');
+  assert.deepEqual(await two.ask(edit), { ok: true, sequence: 2 });
+  assert.deepEqual(sent, [['shed', 'roof'], ['shed', 'roof']]);
+  assert.match(two.missed().not_recorded, /^the edit is done: do not send it again\./);
+  // damaged before the first: refused by name, and nothing is sent
+  sent.length = 0;
+  await assert.rejects(askInSession(home, answer).ask(edit), { code: 'home-unreadable' });
+  assert.deepEqual(sent, []);
 });
 
 // soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
