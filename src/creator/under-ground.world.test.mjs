@@ -192,11 +192,11 @@ test('a cup moved past its table\'s edge is said to be in the air; the command, 
   }
 });
 
-/** Every one of the things `ids` stands on the ground under it, to the millimetre. */
-async function onTheGround(ids, what) {
+/** Every one of the things `ids` stands on the ground under it, to the millimetre; `over`: its own origin so far over it, m. */
+async function onTheGround(ids, what, over = 0) {
   for (const id of ids) {
     const at = await waitFor(() => { const a = god('describe', id).at; return Array.isArray(a) ? a : null; }, 10_000);
-    assert.ok(Math.abs(at[1] - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
+    assert.ok(Math.abs(at[1] - over - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
   }
 }
 const turnOf = async (id) => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot.map(Number);
@@ -252,4 +252,22 @@ test('#9634: a scene saved on the slope stands on the level lawn and on the slop
   assert.equal(god('scene', 'save', 'two-cups', '--around', ...ids, '--what', 'Two cups on a slope.').ok, true);
   assert.deepEqual(JSON.parse(readFileSync(join(godHome, 'scenes', 'two-cups.json'), 'utf8')).ops.map((o) => o.at[1]), [0, 0]);
   for (const at of ['25,45', '38,50']) await onTheGround(Object.values(quiet(god('scene', 'place', 'two-cups', '--at', at)).things), `two cups at ${at}`);
+});
+
+test('a rack bay is refused on the slope, with the nearest flat ground; it goes down there, and on the flat top of the hill', async () => {
+  const was = (await request(socket, { op: 'space' })).nodes.length;
+  const no = god('scene', 'place', 'rack-bay', '--at', '38,-60');
+  assert.deepEqual([no.ok, no.code, no.most_m], [false, 'scene.uneven', 0.02], JSON.stringify(no));
+  // 2.5 m of height in 4 m of slope, and places over half a metre from the plan's middle along it
+  assert.ok(no.uneven_m > 0.3, `${no.uneven_m} m`);
+  assert.equal((await request(socket, { op: 'space' })).nodes.length, was, 'nothing was placed');
+  for (const at of [no.nearest.at.join(','), '70,-60']) {
+    const a = quiet(god('scene', 'place', 'rack-bay', '--at', at));
+    assert.equal(a.placed, 14);
+    // The world lays a loose frame on its side: its origin, in the middle of its 76 mm column, is half of that up
+    const frames = [a.things.frame_1, a.things.frame_2], others = Object.values(a.things).filter((id) => !frames.includes(id));
+    assert.equal(others.length, 12);
+    await onTheGround(others, `rack-bay at ${at}`);
+    await onTheGround(frames, `rack-bay's frames at ${at}`, 0.038);
+  }
 });

@@ -39,6 +39,11 @@
 // ground at its middle would bury its uphill side; this way none of it is buried on a slope, and what stands in or on
 // another thing keeps its place in it. In a room, y is over the room's floor.
 //
+// A scene that holds a plan (a kind with places for parts: a rack bay's, a timber shade's) needs flat ground: the plan
+// keeps its places at its own height, whatever the ground does under them. On the open ground each place's ground is
+// held against the plan's (`unevenOf`); more than UNEVEN_MOST_MM apart, nothing is sent and the refusal
+// (`scene.uneven`) says how far (`uneven_m`) and names the nearest spot both free and flat, as `scene.no-room` does.
+//
 // soulsimulation/soulsimulation#8149: `--along` lays a street. `n` copies of the scene stand on each side asked (`left`
 // of the line's direction by default, its right when the left is not free; `both`: n each side), evenly along the line
 // (a path's or road's own line by its id, a thing's long side, or points in world metres), each its footprint's depth
@@ -63,7 +68,7 @@ import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
-import { alongLine, blocking, copySpace, edgeOf, freeOf, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
+import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
@@ -77,6 +82,14 @@ export const FOOTPRINT_MOST_M = 100;
 export const COPIES_MOST = 32;
 /** How far a copy stands off the path's edge, m. */
 export const EDGE_M = 0.5;
+/**
+ * How far the ground under a plan's place may lie over or under the plan's own, mm. The world refuses a hold more than
+ * 2.06 m over the feet of a 1.75 m body (`assembly.rs` `out_of_reach`), and a shade's cloth is held at 2.025 m on flat
+ * ground: 35 mm are left, and who carries it stands farther out, so lower on a slope, than the places measured here.
+ */
+export const UNEVEN_MOST_MM = 20;
+/** How many free spots are held against the ground at a time in the search for a flat one. */
+const FLAT_BATCH = 400;
 /** The fields a thing's words go in (souls-god.mjs `ABOUT`): title, aliases, description, uses. */
 const WORDS = { title: 4, aliases: 101, what: 106, uses: 109 };
 
@@ -86,6 +99,7 @@ export const SCENE_FIX = {
   'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (help creator, Scenes)',
   'scene.where': 'scene place <name> --at x,z (metres on the open ground), --in <a room or a named place describe lists>, or --along <a path\'s id or \'[[x,z],...]\'> --count n',
   'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger; along a path, the refusal names the copy: fewer --count, the other --side, or a longer or freer path',
+  'scene.uneven': 'nothing was sent: a plan to build on needs flat ground: place it --at the `nearest` spot (x, z metres in the world), or level the ground there first (land flatten: help grow)',
   'scene.kind-missing': 'this world lacks the kinds named: choose another scene, or define them first (a world keeps the kinds it was made with)',
   'scene.around': 'scene save <name> --around <id> [<id> ...] --what \'<words>\': things (not Souls, rooms or places) on one floor, within 100 m',
 };
@@ -228,6 +242,58 @@ export function turnedSize([w, d], yaw) {
 
 /** A point of the scene ([x, z] m from its middle) turned by `yaw` and moved to `centre`. */
 export const turned = ([x, z], yaw, [cx, cz]) => [cx + x * Math.cos(yaw) + z * Math.sin(yaw), cz - x * Math.sin(yaw) + z * Math.cos(yaw)];
+
+/** A plan's places on its floor, `[[x, z]]` mm in its own frame: a kind with a place for a part joined to others; else none. */
+export function partPlaces(entry) {
+  const slots = Object.values(entry?.slots ?? {});
+  if (!slots.some((s) => s?.admits === 'thing' && s.joins?.length)) return [];
+  const at = slots.filter((s) => num3(s?.at_mm)).map((s) => [s.at_mm[0], s.at_mm[2]]);
+  return [...new Map(at.map((p) => [String(p), p])).values()];
+}
+
+/** Each plan of the scene that stands on its floor, as points in mm from the scene's middle: its own, then its places'. */
+const plansOf = (ops, entries) => ops.filter((o) => o.in === 'spot').flatMap((o) => {
+  const places = partPlaces(entryFor(entries, plainKind(o.kind))), own = [o.at[0] * 1000, o.at[2] * 1000];
+  return places.length ? [[own, ...places.map((p) => turned(p, o.yaw ?? 0, own))]] : [];
+});
+
+/**
+ * How uneven the ground is under the scene's `plans` at each of `spots` (`{centre: mm in the ground, yaw}`): the most a
+ * place's ground lies over or under its plan's, mm (Infinity: a place off the ground); null when the client's copy has
+ * no ground with heights.
+ */
+async function unevenOf(ask, plans, spots) {
+  const points = spots.flatMap((s) => plans.flat().map((p) => turned(p, s.yaw, s.centre).map(Math.round)));
+  const { heights } = await ask({ op: 'space', heights: points });
+  if (!Array.isArray(heights)) return null;
+  let i = 0;
+  return spots.map(() => Math.max(...plans.map((p) => {
+    const [own, ...under] = heights.slice(i, i += p.length);
+    return own === null || under.includes(null) ? Infinity : Math.max(...under.map((h) => Math.abs(h - own)));
+  })));
+}
+const unevenWords = (mm) => (mm === Infinity ? 'part of the plan is off the world\'s ground' : `the ground under the plan's places is up to ${Math.round(mm) / 10} cm over or under the plan's own: at most ${UNEVEN_MOST_MM / 10} cm`);
+const unevenFields = (mm) => ({ ...(mm === Infinity ? {} : { uneven_m: Math.round(mm) / 1000 }), most_m: UNEVEN_MOST_MM / 1000 });
+
+/** Refused `scene.uneven`, with the nearest spot free and flat, when the scene's plans do not stand flat at `spot`. */
+async function flatOr(ask, plans, space, spot, footprint) {
+  const mm = (await unevenOf(ask, plans, [spot]))?.[0];
+  if (mm === undefined || mm <= UNEVEN_MOST_MM) return;
+  const size = turnedSize(footprint, spot.worldYaw), input = { ...space.gather(`${spot.world[0]},${spot.world[1]}`, GATHER_M), point: spot.world };
+  let nearest = null, batch = [];
+  const look = async () => {
+    const uneven = await unevenOf(ask, plans, batch.map((s) => ({ centre: space.toLocal(spot.parent, s.p), yaw: spot.yaw })));
+    const s = batch[uneven?.findIndex((v) => v <= UNEVEN_MOST_MM) ?? -1];
+    if (s) nearest = { at: s.p, distance: Math.round(s.d * 10) / 10 };
+    batch = [];
+  };
+  for (const s of freeSpots(input, size)) {
+    if (batch.push(s) === FLAT_BATCH) await look();
+    if (nearest) break;
+  }
+  if (!nearest && batch.length) await look();
+  throw refused('scene.uneven', `at ${spot.world.map(r2).join(',')} ${unevenWords(mm)}${nearest ? '' : '; no flat, free spot within reach'}`, { ...unevenFields(mm), nearest, footprint_m: size });
+}
 
 /** Radians as the wire's whole millidegrees, 0 to a turn. */
 const mdeg = (r) => ((Math.round((r * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
@@ -452,7 +518,7 @@ export function spotOf(space, nodes, asked, footprint) {
     throw refused('scene.no-room', `its ${size.join(' by ')} m footprint is not free at ${world.map(r2).join(',')}${outside ? ': it does not fit inside the room' : ''}${blocked.length ? `: ${blocked.slice(0, 6).map((b) => b.name ?? b.id).join(', ')} stand there` : ''}`,
       { nearest: free.at ? { at: free.at, distance: free.distance } : null, footprint_m: size, blocked_by: blocked.slice(0, 12) });
   }
-  return { parent, centre: space.toLocal(parent, world), yaw: worldYaw - parentYaw, world, worldYaw };
+  return { parent, open: parent === String(ground?.id), centre: space.toLocal(parent, world), yaw: worldYaw - parentYaw, world, worldYaw };
 }
 
 // --- soulsimulation/soulsimulation#8149: a street of copies along a path -------------------------------------------
@@ -542,6 +608,9 @@ const copyAt = (edit, op) => (Number.isInteger(op) ? edit.copies.find((c) => op 
 
 async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   const space = copySpace(nodes), { copies, of } = streetOf(a, scene, space, nodes);
+  const plans = plansOf(ops, entries), uneven = plans.length ? await unevenOf(ask, plans, copies.map((c) => c.spot)) : null;
+  const k = uneven?.findIndex((v) => v > UNEVEN_MOST_MM) ?? -1;
+  if (k >= 0) throw refused('scene.uneven', `copy ${k + 1} of ${copies.length} (${copies[k].side} side, at ${copies[k].spot.world.map(r2).join(',')}): ${unevenWords(uneven[k])}`, { ...unevenFields(uneven[k]), copy: k + 1, footprint_m: scene.footprint_m });
   const each = copies.map(({ copy, spot }) => ({ copy, ops: sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix: `${suffix}-${copy}`, entries }) }));
   const edits = streetEdits(each);
   const said = { scene: scene.name, along: of ?? 'line', count: copies.length, sides: [...new Set(copies.map((c) => c.side))], footprint_m: scene.footprint_m, suffix, edits: edits.length };
@@ -611,7 +680,7 @@ const markedOf = (ops, things, copy) => ops.filter((o) => o.furnish !== undefine
 export async function runScene(a, ask, opts = {}) {
   try { return await sceneOnce(a, ask, opts); } catch (e) {
     const { code = 'failed', message, ...more } = e;
-    return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices', 'copy'].includes(k))) };
+    return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices', 'copy', 'uneven_m', 'most_m'].includes(k))) };
   }
 }
 async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, suffix = randomBytes(2).toString('hex') } = {}) {
@@ -624,7 +693,9 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   const s = await ask({ op: 'space' });
   if (s.ok === false) return s;
   if (a.along !== undefined) return streetOnce(a, ask, scene, ops, s.nodes ?? [], { entries, suffix });
-  const nodes = s.nodes ?? [], spot = spotOf(copySpace(nodes), nodes, a, scene.footprint_m);
+  const nodes = s.nodes ?? [], space = copySpace(nodes), spot = spotOf(space, nodes, a, scene.footprint_m);
+  const plans = plansOf(ops, entries);
+  if (plans.length && spot.open) await flatOr(ask, plans, space, spot, scene.footprint_m);
   const edit = sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix, entries });
   const req = { op: a.dry ? 'check' : 'edit', ops: edit };
   const answer = await ask(req);
