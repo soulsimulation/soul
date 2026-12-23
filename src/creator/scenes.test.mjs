@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sceneFor } from './catalog.mjs';
 import { OPS_MOST } from './genesis.mjs';
-import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
+import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, scenesHere, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
 import { copySpace, overlap, runSpace } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 import { groundedOps } from './things.mjs';
@@ -20,7 +21,11 @@ const KINDS = resolve(here, '../../kit/share/content/kinds');
 const library = () => Object.fromEntries(readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(KINDS, d.name, f), 'utf8'))))
   .filter((e) => e?.format === 'souls-entry/1').map((e) => [e.kind, e]));
-const SHIPPED = ['cafe-corner', 'camp-fire', 'cottage', 'dance-hall', 'games-table', 'market-stall', 'park-corner', 'picnic-lawn', 'stage', 'town-square'];
+const SHIPPED = ['cafe-corner', 'camp-fire', 'cottage', 'dance-hall', 'games-table', 'market-stall', 'park-corner', 'picnic-lawn', 'rack-bay', 'stage', 'timber-shade', 'town-square'];
+/** The shipped scenes that are a build's plan and the parts it takes (soulsimulation/soulsimulation#10032). */
+const BUILDS = ['rack-bay', 'timber-shade'];
+/** A thing's size as it stands loose, mm: a part with a foot (a rack frame) lies flat, its height along +x. */
+const looseSize = (e) => { const [w, h, d] = e?.geometry?.bounds_mm ?? [500, 500, 500]; return e?.points?.foot ? [h, d, w] : [w, h, d]; };
 const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
 
 test('every shipped scene parses, places at most one edit of things inside its footprint, and names kinds the library has', () => {
@@ -42,9 +47,10 @@ test('every shipped scene parses, places at most one edit of things inside its f
 test('#8149 the things of a shipped scene on its floor stand inside its footprint, and none through another (the world refuses that: edit.overlaps-thing)', () => {
   const entries = library();
   for (const name of SHIPPED) {
-    const ops = expandScene(loadScene(name)).filter((o) => o.in === 'spot');
+    // A plan to build on is marks on the ground: what fills its places is its parts, which lie on and round it
+    const ops = expandScene(loadScene(name)).filter((o) => o.in === 'spot' && !entries[o.kind]?.children?.build);
     const boxes = ops.map((o) => {
-      const b = entries[o.kind]?.geometry?.bounds_mm ?? [500, 500, 500], hx = b[0] / 2000 - 0.02, hz = b[2] / 2000 - 0.02, c = Math.cos(o.yaw ?? 0), s = Math.sin(o.yaw ?? 0);
+      const b = looseSize(entries[o.kind]), hx = b[0] / 2000 - 0.02, hz = b[2] / 2000 - 0.02, c = Math.cos(o.yaw ?? 0), s = Math.sin(o.yaw ?? 0);
       // a floor (a rug, a blanket, a dance floor) is stood on, not stood through; things that only touch are apart (2 cm)
       return { o, flat: b[1] <= 300, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [o.at[0] + u * hx * c + k * hz * s, o.at[2] - u * hx * s + k * hz * c]) };
     });
@@ -55,6 +61,33 @@ test('#8149 the things of a shipped scene on its floor stand inside its footprin
       if (boxes[i].flat || boxes[j].flat) continue;
       assert.ok(!overlap(boxes[i].poly, boxes[j].poly), `${name}: ${boxes[i].o.name} and ${boxes[j].o.name} overlap`);
     }
+  }
+});
+
+test('soulsimulation/soulsimulation#10032: a scene to build is a plan and one loose part for each of its places, no part on another', () => {
+  const entries = library();
+  assert.deepEqual(SHIPPED.filter((n) => loadScene(n).ops.some((o) => entries[o.kind]?.children?.build)), BUILDS);
+  for (const name of BUILDS) {
+    const [plan, ...parts] = expandScene(loadScene(name)), slots = entries[plan.kind].slots;
+    assert.deepEqual(plan.at, [0, 0, 0], `${name}: its plan is where it is placed`);
+    assert.equal(plan.title, name.replace('-', ' '), `${name}: Souls know the plan by the scene's name`);
+    assert.deepEqual(parts.map((o) => o.name).sort(), Object.keys(slots).sort(), `${name}: a part named for each place`);
+    for (const o of parts) assert.ok(slots[o.name].kinds.includes(o.kind) && o.in === 'spot' && o.at[1] === 0, `${name}: ${o.name} is of a kind its place takes, and lies on the ground`);
+    const lies = parts.map((o) => {
+      const [w, , d] = looseSize(entries[o.kind]), c = Math.cos(o.yaw ?? 0), s = Math.sin(o.yaw ?? 0);
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [o.at[0] + (u * w * c + k * d * s) / 2000, o.at[2] + (k * d * c - u * w * s) / 2000]);
+    });
+    for (let i = 0; i < lies.length; i++) for (let j = i + 1; j < lies.length; j++) assert.ok(!overlap(lies[i], lies[j]), `${name}: ${parts[i].name} lies on ${parts[j].name}`);
+  }
+});
+
+test('soulsimulation/soulsimulation#10032: an agent that has read only its guide finds the scenes to build', async () => {
+  const guide = readFileSync(resolve(here, '../../skills/creator.md'), 'utf8'), page = readFileSync(resolve(here, '../../skills/creator/scenes.md'), 'utf8');
+  assert.match(guide, /^\| `scene place <name> --at x,z` \| .*`rack-bay`/m, 'the guide itself names one beside its command');
+  for (const name of BUILDS) {
+    assert.ok(page.includes(`\`${name}\``), `god help scenes names ${name}`);
+    // and asked in the owner's words, `recommend` answers it with its command
+    assert.equal(sceneFor(scenesHere(null), `the ${name.replace('-', ' ')}`)?.name, name);
   }
 });
 

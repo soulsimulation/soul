@@ -70,7 +70,7 @@ of the index below: you may stop reading here and come back for what a task need
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and everything in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
-| `scene place <name> --at x,z` | a working place in one edit; `--along`: a street (`help scenes`) |
+| `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
 | `check <verb> ...` | the same, checked on your copy: nothing is sent |
 | `undo` · `redo` | the newest edit taken back (`what` names it); done again, same ids, until a new edit |
 
