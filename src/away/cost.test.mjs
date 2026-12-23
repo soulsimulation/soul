@@ -124,9 +124,10 @@ test('off for a night, then up longer than before: not held; nor where the syste
   }
 });
 
-test('the id of the computer\'s start is the same at each read, where the system has one', () => {
+test('macOS alone gives the uptime, with the same id of the computer\'s start at each read', () => {
   const a = upFor(), b = upFor();
-  if (a === null) return assert.equal(b, null);
+  if (process.platform !== 'darwin') return assert.deepEqual([a, b], [null, null]);
+  if (a === null) return assert.equal(b, null); // refused, as in a sandbox
   assert.equal(a.boot, b.boot); assert.ok(a.boot.length > 8 && b.ms >= a.ms);
 });
 

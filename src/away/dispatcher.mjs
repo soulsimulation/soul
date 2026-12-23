@@ -1,7 +1,7 @@
 // One owner, one turn. Snapshots never consume work. The per-Soul daemon owns wake claims and the send barrier.
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { call, request } from '../daemon/client.mjs';
 import { fileURLToPath } from 'node:url';
@@ -13,16 +13,15 @@ import { settingsView } from './settings.mjs';
 import { costOf, droppedLogRows, logWake, plainRow, readRows, spendingOf, tokenSummary } from './log.mjs';
 import { chargeTurn, readAutomation } from '../wake/turns.mjs';
 let boot;
-/** The id the system gives this start of the computer, read once; null where it has none (Windows) or it is refused (a sandbox). */
+/** macOS' id of this start of the computer, read once; null where it is refused (a sandbox). */
 function bootId() {
-  try {
-    boot ??= (process.platform === 'linux' ? readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')
-      : process.platform === 'darwin' ? execFileSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }) : '').trim();
-  } catch { boot = ''; }
+  try { boot ??= execFileSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { boot = ''; }
   return boot || null;
 }
-/** How long this computer is up, in ms, asleep or not, and since which start of it; null where either is not known. */
-export const upFor = () => { try { return bootId() && { ms: uptime() * 1000, boot: bootId() }; } catch { return null; } };
+/** How long this computer is up, in ms, and since which start of it; null where either is not known. On macOS alone, whose
+ * uptime counts sleep (now minus kern.boottime): a Linux guest's stands still while its host sleeps, and its clock is then set on. */
+export const upFor = () => { try { return process.platform === 'darwin' && bootId() && { ms: uptime() * 1000, boot: bootId() } || null; } catch { return null; } };
 /** Only Souls holding a token can be served. Off and status ask running daemons alone, and never start one. The owner's
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
  * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down. */
