@@ -9,7 +9,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -75,7 +75,7 @@ test('a Soul with nothing to remember has no memory field, and none is made for 
 test('a memory that cannot be read, or that another process is writing, never stops the look: it says so', async () => {
   const it = homeOf('torn'), log = join(soulDirOf(it.home, it.soul), 'memory', 'log');
   mkdirSync(log, { recursive: true });
-  writeFileSync(join(log, 'memory-events.jsonl'), '{"torn');
+  writeFileSync(join(log, 'memory-events.jsonl'), '{"torn\n');
   const UNREAD = 'What you remember could not be read this time.';
   assert.equal((await look(it)).memory, UNREAD);
   // This test's own process holds the lock of a memory that can be read, then gives it up.
@@ -86,6 +86,18 @@ test('a memory that cannot be read, or that another process is writing, never st
   assert.equal((await look(held)).memory, UNREAD);
   rmSync(lock);
   assert.match((await look(held)).memory, /I like the pier/);
+});
+
+test('soulsimulation/soulsimulation#9898: a memory whose last line was cut off is remembered up to it, and goes on', async () => {
+  const it = homeOf('cut'), log = join(soulDirOf(it.home, it.soul), 'memory', 'log'), file = join(log, 'memory-events.jsonl');
+  rememberIn(it.home, it.soul, ['--self', 'I like the pier.']);
+  rememberIn(it.home, it.soul, ['--self', 'I like the harbour.']);
+  truncateSync(file, statSync(file).size - 40);
+  const { memory } = await look(it);
+  assert.match(memory, /I like the pier/);
+  assert.equal(readdirSync(log).filter((n) => /^memory-events\.cut-/.test(n)).length, 1);
+  rememberIn(it.home, it.soul, ['--self', 'I like the lighthouse.']);
+  assert.match((await look(it)).memory, /I like the lighthouse/);
 });
 
 test('however much is remembered, the field keeps its budget as printed, and the promises stay in it', async () => {
