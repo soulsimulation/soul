@@ -1416,7 +1416,7 @@ function connect() {
         // #8243: and so may the newest entry seen (a world restarted from an older seal counts again); APPLY: nothing is
         // applied until a sync on the new socket has compared the copy, and nothing heard before is replayed
         keeper.signedIn();
-        actsTold.forget(); // soulsimulation#8122: for the same reason
+        if (a !== 'stream.resumed') actsTold.forget(); // soulsimulation#8122: for the same reason; a stream that resumed goes on with the same entries
         again = 0;
         refreshKinds();
         step = 'stream';
@@ -1991,6 +1991,19 @@ function passesNoted(notes, now = new Set()) {
     note(n);
   }
 }
+/** Tells the waiting notes whose time is over: by reading the turns again, or as they are while the copy is compared. */
+function floorsTimed() {
+  clearTimeout(floorsDue);
+  const due = myFloors.due();
+  if (due === null) return;
+  floorsDue = setTimeout(() => {
+    if (!syncing) { turnsSeen(); return; }
+    const rows = rowsOf(copy);
+    passesNoted(myFloors.late(rows, mineIn(rows), actsTold));
+    floorsTimed();
+  }, Math.max(0, due - Date.now()));
+  floorsDue.unref?.();
+}
 /** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
  *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
 const passedBy = new Map();
@@ -2046,9 +2059,7 @@ function turnsSeen() {
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   passesNoted(myFloors.read(rows, floorsOf(rows, { mine, entryOf }), mine, actsTold, sequenceOf(copyVersion), (id) => passedIt(id, entryOf(rows.get(id)))), now);
-  clearTimeout(floorsDue);
-  const due = myFloors.due();
-  if (due !== null) { floorsDue = setTimeout(() => { if (!syncing) turnsSeen(); }, Math.max(0, due - Date.now())); floorsDue.unref?.(); }
+  floorsTimed();
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
@@ -4164,7 +4175,6 @@ plans.resume();
 function stop(c, said, quit = false) {
   if (!ended) {
     stopping = true;
-    if (myFloors.due() !== null) passesNoted(myFloors.rest(rowsOf(copy), mineIn(rowsOf(copy)))); // soulsimulation#8122: kept for `next` with the state below
     if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
     clearInterval(beating);

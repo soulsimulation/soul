@@ -167,7 +167,7 @@ export class ActsTold {
   read(version) { this.ends = this.ends.filter((a) => a.seq >= version); }
   /** The pass of `thing` whose act ended at `seq` is told: no later pass is that act's, nor one before it. */
   spent(thing, seq) { this.ends = this.ends.filter((a) => a.thing !== thing || a.seq > seq); }
-  /** A new sign-in: the world may have started again from an older seal, and its entries count again from there. */
+  /** The stream did not resume: the world may have started again from an older seal, and its entries count again from there. */
   forget() { this.ends = []; }
 }
 
@@ -279,8 +279,7 @@ export class FloorsRead {
       if (!again && version <= w.end && ms < w.due) continue;
       // passed again since: of the ends the copy is past, those that fit this pass
       const heard = acts.at(id, version).filter((h) => !again || h.act === null || (passesFloor(w.at.entry, h.act) && fitsPass(w.at.entry, h, w.was, w.at, oneSoul(rows))));
-      out.push(...this.#tell(rows, id, w, mine, heard));
-      acts.spent(id, w.end);
+      out.push(...this.#tell(rows, id, w, mine, acts, heard));
     }
     const wait = (id, was, at) => {
       const ends = acts.at(id, Infinity), end = ends.filter((h) => h.act !== null && passesFloor(at.entry, h.act));
@@ -293,12 +292,13 @@ export class FloorsRead {
     acts.read(version);
     return out;
   }
-  /** The notes still waiting, told as they are: the client stops. */
-  rest(rows, mine) { return [...this.waiting].flatMap(([id, w]) => this.#tell(rows, id, w, mine, [])); }
+  /** The notes whose time is over, without the act: for when the copy is being compared, and no turn can be read. */
+  late(rows, mine, acts, ms = Date.now()) { return [...this.waiting].flatMap(([id, w]) => (ms < w.due ? [] : this.#tell(rows, id, w, mine, acts, []))); }
   /** When the first waiting note is told at the latest, ms; null: none waits. */
   due() { return this.waiting.size ? Math.min(...[...this.waiting.values()].map((w) => w.due)) : null; }
-  #tell(rows, id, w, mine, heard) {
+  #tell(rows, id, w, mine, acts, heard) {
     this.waiting.delete(id);
+    acts.spent(id, w.end);
     return floorNotes(rows, new Map([[id, w.was]]), new Map([[id, w.at]]), mine, () => w.own, () => heard);
   }
 }

@@ -374,10 +374,11 @@ test('soulsimulation#8122: an end heard before the copy holds it, or long after 
 test('soulsimulation#8122: a copy cut between an act\'s change and its end: the note waits for the act, not for long, and is told once', () => {
   const off = { change: 'unlink', link: 'go', from: 'actor' };
   const E = { kind: 'my:any_game', roles: { seat: {}, now: { floor: 'go' } }, forms: {
-    drop: { who: { link: 'go' }, effects: [off] }, open: { who: { link: 'host' }, effects: [{ ...off, from: 'all' }] }, take: { effects: [{ ...off, from: 'all' }, { change: 'link', link: 'go', from: 'actor' }] },
+    drop: { who: { link: 'go' }, effects: [off] }, open: { who: { link: 'host' }, effects: [{ ...off, from: 'all' }] }, take: { who: { link: 'seat' }, effects: [{ ...off, from: 'all' }, { change: 'link', link: 'go', from: 'actor' }] },
   } };
+  let entry = E;
   const cy = id(12), thing = id(30), other = id(31), at = (go) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }], [thing, { id: thing, kind: E.kind, linked: { 'my:seat': [me, bo, cy], 'my:go': go } }]]);
-  const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? E : null) });
+  const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? entry : null) });
   /** A client that reads its turns as the daemon does (`turnsSeen`): the holder first read, then the notes of each copy. */
   const reader = (first) => {
     const acts = new ActsTold(), floors = new FloorsRead(), asked = [];
@@ -432,9 +433,19 @@ test('soulsimulation#8122: a copy cut between an act\'s change and its end: the 
   c.reads([], 538);
   c.acts.forget();
   assert.deepEqual(c.reads([], 540, 100), [mineEnded()]);
-  // the client stops: told as it is, and no more
+  // the time is over while the copy is compared: told as it is, not before, and once
   c = reader([me]);
   c.heard('drop', me, 539);
   c.reads([], 538);
-  assert.deepEqual([c.floors.rest(at([]), mine).map((n) => n.note.note), c.floors.rest(at([]), mine)], [[mineEnded()[0]], []]);
+  const late = (ms) => c.floors.late(at([]), mine, c.acts, ms).map((n) => [n.note.note, n.wakes]);
+  assert.deepEqual([late(PASS_WAIT_MS - 1), late(PASS_WAIT_MS), late(PASS_WAIT_MS + 1), c.floors.due()], [[], [mineEnded()], [], null]);
+  // its end is used up: a later pass, whose own end was not heard, is not named by it
+  assert.deepEqual([c.reads([me], 539, 2100), c.reads([], 540, 2200)].at(-1), [mineEnded()]);
+  // two passes read at once: the first one's end is not in the way of the second's
+  entry = { ...E, forms: { ...E.forms, lay: { who: { link: 'go' }, effects: [off, { change: 'link', link: 'go', from: { next: 'seat' } }] } } };
+  c = reader([bo]);
+  c.heard('lay', bo, 539);
+  assert.deepEqual(c.reads([cy], 538), []);
+  c.heard('drop', cy, 542);
+  assert.deepEqual(c.reads([], 543, 100).map(([n]) => n), ["turn: Bo's turn ended by lay; Cy's turn", "turn: Cy's turn ended by drop; nobody's turn now"]);
 });
