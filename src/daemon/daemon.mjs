@@ -4353,7 +4353,8 @@ function stateWakes() {
 }
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
-  paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
+  // nor while nobody knows whether the Soul is in the world (`unborn`): the step waits for the copy, it is not refused
+  paused: () => { try { awayControl.authorize(null, true); return unborn() === 'no-copy-yet'; } catch { return true; } },
   // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
     const { candidates, named } = await namedActs(acts);

@@ -14,7 +14,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -194,7 +194,7 @@ test('a Soul with no name yet is not born by its first words or act: a name is a
 test('whatever command comes first, a Soul with no name is asked for one, and is not born by it', { timeout: 300_000 }, async () => {
   const ways = WAYS(), ops = new Set(ways.map((w) => requestOf(w).req.op));
   assert.deepEqual([...KEYED, 'look-set', 'join', 'follow', 'calendar', 'plan'].filter((op) => !ops.has(op)), [], 'every command that writes is among them');
-  assert.ok(ways.length < WAYS_MOST - 3, 'the last three are the next test\'s');
+  assert.ok(ways.length < WAYS_MOST - 4, 'the last four are the next two tests\'');
   const got = [], end = async (s) => { await ask(s, { op: 'stop' }).catch(() => {}); };
   for (const [k, words] of ways.entries()) {
     const s = nameless(k), r = await cli(SOULS, s.home, words), now = await ask(s, { op: 'status' });
@@ -236,6 +236,29 @@ test('a Soul in the world with no name is never asked: an act it set for a momen
     assert.ok(!(await ended(s, 2)).some((x) => x.answer === 'refused'), left);
     await ask(s, { op: 'stop' });
   }
+});
+
+test('a plan of a Soul in the world goes on in a home that holds nothing else of it: its step waits for the world', { timeout: 120_000 }, async () => {
+  const s = nameless(WAYS_MOST - 4, `127.0.0.1:${proxy.port}`);
+  beenHere(s.home, s.id);
+  assert.equal((await cli(SOULS, s.home, ['act', 'life:join'])).ok, true);
+  await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
+  const set = await cli(SOULS, s.home, ['plan', 'wait 4s', `act walk:${table}`]);
+  assert.equal(set.ok, true, JSON.stringify(set));
+  await ask(s, { op: 'stop' });
+  await until('the client gone', () => !existsSync(s.rt.lock));
+  rmSync(s.rt.dir, { recursive: true }); // as a home moved here without it: the plan is kept, the state and the copy are not
+  proxy.hold();
+  try {
+    await cli(SOULS, s.home, ['status']);
+    await sleep(7000); // the step is due, and the world has not answered
+    const { plan } = await cli(SOULS, s.home, ['plan']);
+    assert.equal(plan.status, 'running', JSON.stringify(plan));
+  } finally { proxy.release(); }
+  const plan = await until('the plan to end', async () => { const p = (await cli(SOULS, s.home, ['plan'])).plan; return p.status !== 'running' && p; }, 60_000);
+  assert.deepEqual([plan.status, plan.done.map((d) => d.step)], ['done', [1, 2]], JSON.stringify(plan));
+  assert.ok(!(await ended(s, 2)).some((x) => x.answer === 'refused'));
+  await ask(s, { op: 'stop' });
 });
 
 test('#9749: a Soul in the world whose client starts with no copy has its first act done', { timeout: 120_000 }, async () => {
