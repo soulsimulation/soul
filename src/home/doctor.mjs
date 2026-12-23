@@ -323,21 +323,21 @@ function unchecked(home, platform) {
 /**
  * soulsimulation/soulsimulation#9556: the writes pairing makes to keep a Soul's login, each tried and undone: the
  * login file opened for writing (never read), a new file beside it of the name pairing writes first, and its lock taken
- * and let go. A file held for a moment is tried again (held.mjs); one still refused is named by its name alone. A lock
+ * and let go. A file held for a moment is tried again (held.mjs), making and undoing each by itself, so nothing made stays; one still refused is named by its name alone. A lock
  * another process holds, or a file already there, is not tried. Nothing is left behind and no token is read.
  */
 export function credentialsRefused(home) {
   if (!existsSync(home)) return [];
   const file = join(home, CREDENTIALS), locks = join(home, 'locks'), lock = join(locks, 'credentials.lock');
   const tries = [
-    [CREDENTIALS, 'read or written', () => { if (existsSync(file)) closeSync(openSync(file, 'r+')); }],
-    [CREDENTIALS, 'written', () => { const tmp = `${file}.${process.pid}.tmp`; closeSync(openSync(tmp, 'wx', 0o600)); rmSync(tmp); }],
-    ['credentials.lock', 'written', () => { if (!existsSync(locks)) return; mkdirSync(lock, { mode: 0o700 }); rmdirSync(lock); }],
+    [CREDENTIALS, 'read or written', () => { if (existsSync(file)) whileHeld(() => closeSync(openSync(file, 'r+'))); }],
+    [CREDENTIALS, 'written', () => { const tmp = `${file}.${process.pid}.tmp`; whileHeld(() => closeSync(openSync(tmp, 'wx', 0o600))); whileHeld(() => rmSync(tmp)); }],
+    ['credentials.lock', 'written', () => { if (!existsSync(locks)) return; whileHeld(() => mkdirSync(lock, { mode: 0o700 })); whileHeld(() => rmdirSync(lock)); }],
   ];
   const out = [];
   for (const [name, verb, step] of tries) {
     if (out.some((p) => p.subject === name)) continue;
-    try { whileHeld(step); } catch (e) {
+    try { step(); } catch (e) {
       if (e.code === 'EEXIST' || e.code === 'ENOENT') continue;
       out.push({ case: 'credentials-refused', subject: name, repair: 'owner',
         say: `This home's ${name} cannot be ${verb} (${e.code ?? 'failed'}), so a Soul's login cannot be kept here: pairing stops after the owner's approval.`,

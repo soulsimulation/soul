@@ -326,3 +326,34 @@ test('credentials refused by this computer: doctor names the file and the owner\
   assert.equal(listed(), files, 'doctor leaves no file behind');
   assert.deepEqual(ownerData(home), data);
 });
+
+test('a file doctor made to try the login\'s place, held for a moment as it goes, is gone when doctor answers', async (t) => {
+  const { home, dir } = fixture(t);
+  mkdirSync(join(home, 'locks'), { recursive: true });
+  const listed = () => [...readdirSync(home), ...readdirSync(join(home, 'locks'))].sort();
+  await cli(home, ['doctor']);
+  const files = listed();
+  // the first removal of each name is refused, as Windows refuses one while another program reads the file
+  const HELD_ONCE = `data:text/javascript,${encodeURIComponent(`
+import fs from 'node:fs';
+import { basename } from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+const seen = new Set();
+for (const name of ['rmSync', 'rmdirSync']) {
+  const real = fs[name];
+  fs[name] = function (...args) {
+    const file = basename(String(args[0]));
+    if (file.startsWith('credentials.') && !seen.has(file)) { seen.add(file); throw Object.assign(new Error('EBUSY: held by the test'), { code: 'EBUSY', syscall: name, path: args[0] }); }
+    return real.apply(this, args);
+  };
+}
+syncBuiltinESMExports();
+`)}`;
+  const child = spawn(process.execPath, ['--import', HELD_ONCE, CLI, 'doctor'], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.resume();
+  await new Promise((ok) => child.on('close', ok));
+  assert.ok(!JSON.parse(out.trim().split('\n').at(-1)).problems.some((p) => p.case === 'credentials-refused'), out);
+  assert.deepEqual(listed(), files, 'nothing doctor made is left');
+});
