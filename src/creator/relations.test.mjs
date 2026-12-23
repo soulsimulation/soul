@@ -326,3 +326,14 @@ test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on 
   }
   rmSync(home, { recursive: true, force: true });
 });
+
+// soulsimulation/soulsimulation#9775: a walking body had no place in describe's answer, so nothing could go beside it
+test('beside what moves is beside where it last was, and the answer says so; beside what stands it says nothing', () => {
+  const placed = (moving, ...words) => { const r = requestOf(words); return resolve(r.req, r.relation, { ...WORLD, nodes: WORLD.nodes.map((n) => (n.id === 't-2' && moving ? { ...n, moving: true } : n)) }); };
+  const words = ['place', 'eden:lamp_post', '--beside', 't-2'], still = placed(false, ...words), walks = placed(true, ...words);
+  assert.deepEqual(walks.ops, still.ops, 'the same spot');
+  assert.equal(still.chose, undefined);
+  assert.deepEqual(walks.chose, { moving: ['t-2 is moving: this is by where it last was, 5,0,5 in g-1'] });
+  const near = placed(true, 'place', 'eden:lamp_post', '--near', 't-2').chose;
+  assert.deepEqual([near.in, near.moving], ['g-1', walks.chose.moving], 'with the spot chosen');
+});

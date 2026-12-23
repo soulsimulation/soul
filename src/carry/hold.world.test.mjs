@@ -111,7 +111,7 @@ const frontOf = (host) => new Promise((ok) => {
   front.listen(0, '127.0.0.1', () => ok(front.address().port));
 });
 
-let souls, god, nodeAt, partAt;
+let souls, god, nodeOf, nodeAt, partAt;
 after(async () => {
   front.close();
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
@@ -144,7 +144,8 @@ test('a holder of a part standing on the ground walks straight to where its entr
   for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
   for (const one of souls) { await one('act', 'life:join'); one.body = await waitFor(async () => (await one('status')).body); }
   const soul = souls[0], body = soul.body, nodes = async () => (await god('describe')).nodes;
-  nodeAt = async (n) => (await nodes()).find((x) => x.id === n)?.at;
+  nodeOf = async (n) => (await nodes()).find((x) => x.id === n);
+  nodeAt = async (n) => (await nodeOf(n))?.at;
   partAt = async (kind, x) => (await nodes()).find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
   // The frame's left holder 1 m along its x and 0.3 m on its + z; the bent's right 1.3 m along and 0.3 m on its - z.
   for (const [kind, x, end, [along, out]] of [['mars:rack_upright', 34, 'left', [-1, 0.3]], ['mars:timber_bent', 38, 'right', [1.3, -0.3]]]) {
@@ -209,8 +210,8 @@ test('each class of the client\'s table has the radius the world gives it: how n
       }
       const mm = RADIUS[size] + MARGIN + more, z = face + mm / 1000, went = await cy('act', `walk:${x},${z}`, '--wait');
       assert.equal(went.phase, 'done', JSON.stringify(went));
-      // a moving body has no place in `describe`, and the creator's copy can be a moment behind the walk's end
-      const at = await waitFor(() => nodeAt(cy.body));
+      // the creator's copy can be a moment behind the walk's end: `describe` then says the body is `moving`
+      const { at } = await waitFor(async () => { const n = await nodeOf(cy.body); return n && !n.moving ? n : null; });
       off[size].push(Math.round(Math.hypot(at[0] - x, at[2] - z) * 1000));
       console.log(`${size}: sent ${mm} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off`);
     }
