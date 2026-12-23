@@ -1172,6 +1172,24 @@ export function crewsIn(rows) {
   return all.filter((r) => isCrew(r.kind)).map((r) => ({ id: r.id, on: r.parent, holds: all.filter((c) => c.parent === r.id).map((c) => ({ id: c.id, name: c.name, kind: c.kind })) }));
 }
 
+/**
+ * What this Soul (`mine`) does in the crew a world formed for one part of a build, null in none: `{part: {id, name, kind}, with, site, up}`. `site`:
+ * the name of what is built. The part hangs in the crew, not in the body's own hands, so without this a Soul at work reads as standing idle
+ * (soulsimulation/soulsimulation#10059). `up`: the part stands in the build and the crew is there to hold it.
+ */
+export function crewWork(rows, mine, nameOf = (id) => rows.get(id)?.name ?? id) {
+  const isMine = (m) => mine.includes(m.body) || mine.includes(m.soul);
+  for (const { id, on, holds } of crewsIn(rows)) {
+    const { memberActivity, members = [] } = rows.get(id), site = rows.get(rows.get(memberActivity)?.parent), stands = rows.get(on);
+    if (!memberActivity || !members.some(isMine)) continue;
+    const up = !holds.length && Boolean(site) && stands?.parent === site.id, part = up ? { id: stands.id, name: stands.name, kind: stands.kind } : holds[0];
+    if (part) return { part, with: members.filter((m) => !isMine(m)).map((m) => nameOf(m.body)), site: site?.name ?? null, up };
+  }
+  return null;
+}
+/** The same as `look`'s `doing`: "holding joist 1 4 (<id>) with Bo, for rack bay". */
+export const crewWorkText = (w) => `${w.up ? 'in the crew that holds up' : 'holding'} ${w.part.name ?? 'a part'} (${w.part.id})${w.with.length ? ` with ${w.with.join(', ')}` : ''}${w.site ? `, for ${w.site}` : ''}`;
+
 // Group work, as an agent finds and joins it: who needs hands near this Soul, an open crew offer accepted by its
 // offerer's name, and what each step's answer says to do next. Plain facts from the copy and the kind entries; the
 // world decides nothing here.

@@ -226,12 +226,12 @@ import { feederFor } from '../memory/feeder.mjs';
 import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { holdPast, holdSaid } from '../carry/hold-words.mjs';
-import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
+import { blockedNext, crewNeeds, crewWork, crewWorkText, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -2377,7 +2377,8 @@ function shownOf(rows, e) {
   const parent = e.kind === 'activity' ? activityParents.get(e.activity) : undefined;
   const mine = mineIn(rows), run = e.kind === 'activity' && worldRunIn(rows, mine, runCtx());
   const inRun = run && (e.activity === run.row.id || parent === run.row.id);
-  const shownE = shownEvent(rows, e, { mine, kinds: activityKinds, worldSteps: parent !== undefined || inRun });
+  const step = inRun && parent === run.row.id; // of a crew the world formed for one part of the build this Soul is in
+  const shownE = shownEvent(rows, e, { mine, kinds: activityKinds, worldSteps: parent !== undefined || inRun, build: step ? { id: parent, word: workWord(run.row, heldKinds()) } : null });
   // #5375: a member event's one next command: `wait` for one who does not lead, the take for a crew's opener once
   // every hand is in.
   if (e.kind === 'activity' && shownE.activity) {
@@ -2399,7 +2400,8 @@ function shownOf(rows, e) {
       const leaving = runLeaving(run.row);
       if (told || leaving?.done) return shownE;
       const next = worldRunNext(run.row, { kinds, card: runCard(rows, run.assembly, kinds), leaving: leaving?.sequence ?? null });
-      return { ...shownE, next: `you are in ${run.row.id}: ${next}` };
+      // #10059: that the world runs it is said with the build's own events, not again with each part's crew
+      return step && next === WORLD_RUN_NEXT ? shownE : { ...shownE, next: `you are in ${run.row.id}: ${next}` };
     }
     if (parent !== undefined && !told) return shownE;
     let next = told ?? memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
@@ -2505,14 +2507,15 @@ function meNow(rows) {
   const body = [...rows.values()].find((r) => r.soul === ME);
   if (!body) return {};
   const r = receipts.get(going.at(-1)), on = body.parent ? rows.get(body.parent) : null;
-  let now = inBodySlot(rows) && on ? `in ${on.name} (${on.id})` : 'standing';
+  const work = crewWork(rows, mineIn(rows), (id) => nameIn(rows, id));
+  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${on.name} (${on.id})` : 'standing';
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
     const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
     now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
-  return { now, holding: holdingOf(rows).holding ?? [], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
+  return { now, holding: [...(holdingOf(rows).holding ?? []), ...(work && !work.up ? [{ ...work.part, with: work.with }] : [])], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
 
 /**
