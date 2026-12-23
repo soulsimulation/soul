@@ -24,6 +24,7 @@ const apart = (more = {}, rows) => told('souls:hold-out-of-reach', { 1: crew, 2:
 test('a member whose hold is kept is told why, and that there is nothing to send', () => {
   const says = (why) => `the part your crew holds stays up: ${why}; you still hold it, and there is nothing to send`;
   assert.deepEqual(kept('souls:member-gone', { 4: bo }), { kind: 'activity', what: 'hold-kept', activity: crew, why: 'member-gone', load: part, note: says('Bo is gone: their client was away two minutes') });
+  assert.equal(kept('souls:member-back', { 4: bo }).note, says('Bo is back, holds nothing yet and may join the crew again'));
   assert.equal(kept('souls:claims-not-restored', { 4: bo }).note, says("the world started again and Bo's place in the crew did not come back"));
   assert.equal(kept('souls:holder-left-structure-kept').note, says('one who held it left, and it could not be set down'));
   assert.equal(kept('souls:some_new_reason').note, says('the world keeps it so (some_new_reason)'));
@@ -46,6 +47,7 @@ test('one a member may not see, or whom its copy does not hold, is not named, no
   for (const who of [SOMEBODY, unseen]) {
     for (const n of [kept('souls:member-gone', { 4: who }), apart({ 7: [who], 8: who })]) assert.ok(!JSON.stringify(n).includes(unseen) && !JSON.stringify(n).includes(SOMEBODY), JSON.stringify(n));
     assert.match(kept('souls:member-gone', { 4: who }).note, /: a member is gone: /);
+    assert.match(kept('souls:member-back', { 4: who }).note, /: a member is back, /);
     assert.deepEqual([apart({ 7: [who], 8: who }).note, apart({ 8: who }).next], ['one other holds it now; somebody stands in your way there', apart().next]);
   }
 });

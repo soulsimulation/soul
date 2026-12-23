@@ -74,10 +74,10 @@ const text = (v) => (v && typeof v === 'object' && typeof v.hex === 'string' ? B
 const num = (v) => Number(v);
 
 // --- poses: positions in µm, orientations [w, x, y, z] scaled 2^30, as the export writes them --------------------
-const qmul = ([aw, ax, ay, az], [bw, bx, by, bz]) => [aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw];
-const unit = (q) => { const n = Math.hypot(...q) || 1; return q.map((c) => c / n); };
-const conj = ([w, x, y, z]) => [w, -x, -y, -z];
-const rot = (q, [x, y, z]) => { const r = qmul(qmul(q, [0, x, y, z]), conj(q)); return [r[1], r[2], r[3]]; };
+export const qmul = ([aw, ax, ay, az], [bw, bx, by, bz]) => [aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw];
+export const unit = (q) => { const n = Math.hypot(...q) || 1; return q.map((c) => c / n); };
+export const conj = ([w, x, y, z]) => [w, -x, -y, -z];
+export const rot = (q, [x, y, z]) => { const r = qmul(qmul(q, [0, x, y, z]), conj(q)); return [r[1], r[2], r[3]]; };
 /** An orientation as the pose's sign rule takes it: its first non-zero part positive (q and -q are one turn). */
 export const signed = (q) => (q.find((c) => c !== 0) < 0 ? q.map((c) => (c === 0 ? 0 : -c)) : q);
 /** A turn about +y by `yaw` radians, as the pose writes it (replica `Quat::from_yaw_mdeg`, `things.mjs`). */

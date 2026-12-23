@@ -187,7 +187,7 @@ export async function offTop(ops, { all, entryOf, lift }) {
     const ids = above.slice(1), to = under(ids, f.at, points, h), wide = Math.max(0, ...points.map((c) => Math.hypot(c[0] - at[0], c[1] - at[1])));
     if (!to || f.at[1] - to.y <= ON_UM) continue;
     if (own.some((b) => between(id, b.plan, wide, f.at, Math.max(b.y0, f.at[1]), to.y, f.ground, new Set(ids)))) continue;
-    if (unknown.some((n) => n.f.ground === f.ground && Math.hypot(n.f.at[0] - at[0], n.f.at[2] - at[1]) <= UNKNOWN_UM + wide && !upFrom(n.id).includes(id))) continue;
+    if (unknown.some((n) => n.f.ground === f.ground && Math.hypot(n.f.at[0] - at[0], n.f.at[2] - at[1]) <= UNKNOWN_UM + wide)) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     out.things.push({ id, over: Math.round((f.at[1] - to.y) / 10_000) / 100, in: to.in, at: to.at.map((v) => Math.round(v / 1000) / 1000 + 0) });
   }

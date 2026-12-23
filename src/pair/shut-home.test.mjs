@@ -115,9 +115,24 @@ test('a home whose own files cannot be read or written is refused the same way, 
     try { await assert.rejects(pair(args(home)), (e) => e.code === 'home-unreadable' && e.message.includes(`${home} `) && /EACCES/.test(e.message)); } finally { chmodSync(home, 0o700); }
   }
   assert.deepEqual(asked, []);
+  mkdirSync(join(home, 'locks'), { recursive: true });
   assert.equal((await pair({ ...args(home), until: Date.now() })).pending, true);
   assert.deepEqual(readdirSync(home).filter((f) => !['locks', '.gitignore'].includes(f)), []);
   assert.deepEqual(readdirSync(join(home, 'locks')), []);
+});
+
+test('a home not there yet is not made before the approval, and a folder it cannot be made in is refused by name', async (t) => {
+  const asked = world(t), above = join(dir, 'none'), home = join(above, 'deeper', '.souls');
+  mkdirSync(above);
+  assert.equal((await pair({ ...args(home), until: Date.now() })).pending, true);
+  assert.deepEqual([asked, readdirSync(above)], [['/v1/pair/request'], []]);
+  if (SHUT.length > 1) {
+    chmodSync(above, 0o500);
+    try { await assert.rejects(pair(args(home)), (e) => e.code === 'home-unreadable' && e.message.includes(`${above} cannot be written (EACCES)`)); } finally { chmodSync(above, 0o700); }
+    assert.equal(asked.length, 1, 'nothing more was asked');
+  }
+  assert.equal((await pair(args(home))).soul, id);
+  assert.equal(keptToken(home), token);
 });
 
 test('a god\'s helper: its token is not asked for while the home cannot keep it', async (t) => {

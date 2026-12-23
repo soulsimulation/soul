@@ -52,6 +52,12 @@ test('past its tray\'s edge it is set down on the table the tray stands on, or p
   assert.deepEqual(await things(move('spoon', 0, 0.03, 1)), [{ id: 'spoon', over: 0.78, in: 'room', at: [1.3, 2] }]);
 });
 
+test('soulsimulation/soulsimulation#9791: nothing is said of a moved thing of a kind not held: how far it reaches is not known', async () => {
+  const plank = (kind) => ({ ...world(), long: { parent: 'desk', kind, pos: um(0, 0.75, 0), fields: {} } });
+  assert.equal((await things(move('long', 0, 0.75, 1), plank('cup'))).length, 1, 'one that is held');
+  assert.deepEqual(await things(move('long', 0, 0.75, 1), plank('mine:plank')), NONE);
+});
+
 test('nothing is said of one that something may hold: its own top, a second table, a tray, a high floor, the ground, a box round it', async () => {
   assert.deepEqual(await things([move('cup', 0.5, 0.75, 0.3), move('mug', 0.6, 0.75, -0.4)]), NONE, 'on the top still, and at its corner');
   assert.deepEqual(await things(move('cup', 1.2, 0.75, 0)), NONE, 'on the second table, against the first');
