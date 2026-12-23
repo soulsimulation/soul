@@ -203,6 +203,7 @@ import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
+import { lateFor, loadWaitNote, loadWaitOf, stillWaits } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
@@ -552,6 +553,7 @@ const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ s
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
   queue.drop((l) => {
+    if (l.what === 'load-waits') { const rows = rowsOf(copy); return !stillWaits(rows, loadWaits.get(l.activity) ?? l, mineIn(rows)); }
     if (!outOfReach(l)) return false;
     const rows = rowsOf(copy), all = [...rows.values()];
     return mineIn(rows).some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
@@ -1750,6 +1752,8 @@ function remembered(rows, metres) {
  */
 /** The world's ladder's ended orders of my body, newest last (stuck.mjs). */
 const stuckSeen = [];
+/** soulsimulation#8109: what each crew's load near waits for before it may come down, as the world last said it (crew → `loadWaitOf`'s, with what of it this Soul was told); the newest crews. */
+const loadWaits = new Map();
 /** soulsimulation/soulsimulation#8853: my sits' waits on a body standing still in their way, newest last ({sequence,
  *  words}). */
 const wayWaitsSeen = [];
@@ -1936,6 +1940,16 @@ function onEntry(e, raw = null) {
     // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended
     for (const n of memberNotes(e, mine)) note({ ...n, ...(n.event ? { event: eventOf(n.event) } : {}), sequence: e.sequence });
     if (offers.length) mendCrossings();
+  }
+  // soulsimulation#8109: why a crew's load may not come down, told once for each body in the way while it waits
+  for (const w of events.map(loadWaitOf)) {
+    if (!w) continue;
+    const rows = rowsOf(copy), was = loadWaits.get(w.activity), told = new Set(was && stillWaits(rows, was, mineIn(rows)) ? was.told : []), said = w.bodies.length ? w.bodies : [w.rule];
+    const fresh = stillWaits(rows, w, mineIn(rows)) && said.some((x) => !told.has(x));
+    if (fresh) { for (const x of said) told.add(x); note({ ...loadWaitNote(rows, w), sequence: e.sequence }); }
+    loadWaits.delete(w.activity);
+    loadWaits.set(w.activity, { ...w, told });
+    if (loadWaits.size > 32) loadWaits.delete(loadWaits.keys().next().value);
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
 }
@@ -3487,15 +3501,17 @@ async function answer(req, conn = null) {
       // A walk that could not get there (`walk.blocked`, N1's `goal-unreachable`) names what it waited for, and no other
       // offer of its target: each needs the same way there.
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
-      const why = stuck ? whyOf(r, stuckSeen) : null;
+      // soulsimulation#8109: a leave or a set-down that ran out of time while its crew's load could not come down says so
+      const late = lateFor(r, loadWaits, rowsOf(copy), mineIn(rowsOf(copy)));
+      const why = stuck ? whyOf(r, stuckSeen) : late;
       if (why) got.receipt.why = why;
       // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
-      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck || late ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
       // (never for a set-down: it is no form of the thing held, and "it offers no set-down" would be a false cause)
-      const help = r.answers.at(-1)?.answer === 'refused' && !r.verbs.includes('hands:set-down') && !CHANGED_MEANWHILE.has(r.answers.at(-1)?.reason) && !/\s/.test(String(r.answers.at(-1)?.detail ?? '').trim()) && !stuck ? formHelp(r) : null;
+      const help = r.answers.at(-1)?.answer === 'refused' && !r.verbs.includes('hands:set-down') && !CHANGED_MEANWHILE.has(r.answers.at(-1)?.reason) && !/\s/.test(String(r.answers.at(-1)?.detail ?? '').trim()) && !stuck && !late ? formHelp(r) : null;
       if (help) Object.assign(got.receipt, { detail: help.detail }, help.try ? { try: help.try } : {});
       // 0.133: a walk that ended says how far from its target it stood, metres (a fact: 0 is on or in it)
       // By sequence: its end is an entry after the newest seen when it went and before the receipt's version (the

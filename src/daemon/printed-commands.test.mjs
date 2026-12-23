@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { loadWaitNote } from '../carry/load-waits.mjs';
 import { offersOf } from '../check/offers.mjs';
 import { COMMAND_WORDS, requestOf } from '../cli/souls.mjs';
 import { PAGES, pageText } from '../help/pages.mjs';
@@ -145,7 +146,8 @@ const SAMPLES = {
     { what: 'ended', ...at, why: 'souls:order-lapsed' }, { what: 'ended', ...at, why: 'souls:order-expired' }],
   followed: [{ what: 'began', who: WHO }],
   activity: [{ what: 'ended', ...untold }, { what: 'ended', ...untold, next: `it is over: \`leave ${T}\`` }, { what: 'not-released', ...untold, over: true, why: 'field_differs' }, { what: 'ended', ...untold, over: true },
-    { what: 'hold-out-of-reach', ...untold, stand_at: [1, 2], next: `stand at 1,2 with your hands free (\`carry grip ${T} <left|right>\`)` }],
+    { what: 'hold-out-of-reach', ...untold, stand_at: [1, 2], next: `stand at 1,2 with your hands free (\`carry grip ${T} <left|right>\`)` },
+    ...[[WHO], [T], []].map((bodies) => loadWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }], [T, { id: T, members: [{}, {}] }]]), { activity: T, load: null, rule: 'edit.would-bury', bodies }))],
   lead: ['started', 'stopped', 'showed'].map((what) => ({ what, thing: T, role: 'speaker' })),
   turn: [{ what: 'your-turn', thing: T }, { what: 'your-turn', thing: T, yours: actsText(['play_card'], T) }, { what: 'turn-passed', thing: T, note: 'turn: Bo left; Cy\'s turn' }],
   move: [{ thing: T, moves: ['call_tune'], command: `act call_tune:${T} tune=<waltz|low_tide>` }, { thing: T, moves: ['show_slide'], command: `act show_slide:${T} slide=<text>`, help: 'help screen lecture' }],
