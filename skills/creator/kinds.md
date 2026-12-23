@@ -17,12 +17,12 @@ When: kinds of your own (a kit, a record); the library's.
   `node ~/.souls/soul.mjs god define-kit birdbath.kit.json --ns garden` makes `garden:birdbath`; then
   `node ~/.souls/soul.mjs god place garden:birdbath --in <room id> --at 1,0,1`. Shapes: `box`, `wedge`, `rbox`, `cyl`,
   `cone`, `capsule`, `sphere`, `ring`, `torus`, `arch`, `lathe`, `extrude`, `loft`, `sweep`; each needs `at`. Angles:
-  radians. Write each out: `repeat`, `radial`, `mirror`, `$params` are refused (`kit.program`). Its
-  `actions`, `components`, `state` are not carried (`not_carried`).
-- **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`
-  as the world's kinds (`kind`, `owner`, `state`, `points`, `slots`, `geometry` with `bounds_mm` and `parts`,
-  `forms`, `text`). Whole numbers (mm, millidegrees, permille). Its `forms` pass the world's checks; a `create`
-  names the made kind's full name (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
+  radians. Write each out: `repeat`, `radial`, `mirror`, `$params` are refused (`kit.program`). It does
+  nothing: `actions`, `components`, `state` are not carried (`not_carried`).
+- **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:
+  a whole one to copy, and where the format is written, in `help acts`. Whole numbers (mm, millidegrees,
+  permille). Its `forms` pass the world's checks; a `create` names the made kind's full name
+  (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
 - **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old.
   `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.

@@ -20,7 +20,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { call, DEFAULT_PKG } from '../daemon/client.mjs';
 import { readSeat } from '../home/home.mjs';
 import { pair } from '../pair/pair.mjs';
-import { areaOf, buildOf, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
+import { areaOf, buildOf, CREATOR_PAGES_DIR, ENTRY_FORMAT, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { groundOps } from './world.mjs';
 
@@ -1206,6 +1206,42 @@ test('#3697 gap 2: a Soul finds a creator\'s kind, its inspect lists the form, a
   console.log(`act ${ring.act} again: ${JSON.stringify(again)}`);
   assert.equal(again.code, 'stopped-locally', JSON.stringify(again));
   assert.equal(again.dropped?.[0]?.reason, 'field_differs');
+});
+
+test('#10090: the record in `help acts`, copied as it stands, is defined and placed, and a second Soul rings it, twice', async () => {
+  await connected();
+  const text = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
+  const record = join(dir, 'guide-chime.json');
+  writeFileSync(record, text);
+  const room = (await god('describe')).nodes.find((n) => n.kind === 'souls:room');
+  const defined = await god('define', record);
+  assert.equal(defined.ok, true, JSON.stringify(defined));
+  const placed = await god('place', 'garden:wind_chime', '--in', room.id, '--at', '1.5,0,0.5');
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const chime = placed.names['1'];
+  /** The chime as the Soul's copy has it, once `ringing` reads so. */
+  const when = async (ringing) => {
+    for (const until = Date.now() + 20_000; ;) {
+      await soul('look'); // brings the copy current
+      const seen = await soul('inspect', chime);
+      if (seen.ok && !!seen.state?.ringing === ringing) return seen;
+      if (Date.now() > until) assert.fail(`ringing is not ${ringing}: ${JSON.stringify(seen)}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+  for (let n = 0; n < 2; n++) {
+    const ring = (await when(false)).offers.find((o) => o.name === 'ring');
+    assert.equal(ring?.act, `ring:${chime}`);
+    const sent = await soul('act', ring.act);
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    await when(true);
+  }
+  await when(false); // it falls silent by itself
+  // A record with a mistake is refused with where the format is written.
+  writeFileSync(record, '{"format": "souls-entry/1", ');
+  const wrong = await god('define', record);
+  assert.equal(wrong.code, 'kind.invalid', JSON.stringify(wrong));
+  assert.ok(wrong.fix.includes(ENTRY_FORMAT) && wrong.fix.includes('help acts'), wrong.fix);
 });
 
 /** An 8 by 8 RGBA PNG of one colour (`fill`, each channel) whose tEXt chunk carries `text`. */
