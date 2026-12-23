@@ -83,12 +83,26 @@ test('with room for five, nothing gives way', () => {
 });
 
 test('the farthest gives way first; what is no longer said is counted, with how to find it', () => {
-  const lines = [1, 2, 3, 4].map((n) => `the piano "p${n}" (${id(n)}, ${n} m, an upright piano) has free places: pianist (1). You are not a member. Joining walks you to your place: \`join ${id(n)} pianist\` or \`join ${id(n)}\``);
-  assert.equal(shortJoin(lines[0]), `the piano "p1" (${id(1)}, 1 m): \`join ${id(1)} pianist\` or \`join ${id(1)}\``);
+  const lines = [1, 2, 3, 4].map((n) => `the piano "p${n}" (${id(n)}, ${n} m, an upright piano) has free places: pianist (1). You are not a member. Joining walks you to your place and you stay until you send \`leave ${id(n)}\`: \`join ${id(n)} pianist\` or \`join ${id(n)}\``);
+  assert.equal(shortJoin(lines[0]), `the piano "p1" (${id(1)}, 1 m, an upright piano) has free places: pianist (1). You are not a member: \`join ${id(1)} pianist\` or \`join ${id(1)}\``);
   for (const kept of ['you are the pianist at the piano (p-1, 3 m): to go: `leave p-1`', 'frame_1 of deck row: a loose one 2 m away (b-2): `carry open b-2 --to d-1 frame_1`']) assert.equal(shortJoin(kept), kept);
   const rows = world({ courts: false }), b = brief(rows, { me: ME, metres: metresFrom(rows, ME, { placed: true }), toJoin: lines, most: 1100 });
   assert.ok(b.here.length >= HERE_KEPT, `${b.here.length}`);
   assert.ok(b.to_join.length < 4 && b.to_join[0].includes('"p1"'));
   assert.ok(b.left.includes(`${4 - b.to_join.length} more to join near: \`find something to join\``), JSON.stringify(b.left));
   assert.ok(bytes(b) <= 1100, `${bytes(b)}`);
+});
+
+test('a table this Soul was let out of says so however full the answer: it is no member, and the table\'s event ended', () => {
+  const rows = world(), { toJoin } = looked(rows), metres = metresFrom(rows, ME, { placed: true });
+  const ended = toJoin[0].replace(' m) has', ' m, its event "A late game" ended at 15:41) has');
+  assert.notEqual(ended, toJoin[0]);
+  for (const most of [1850, 1500, 1300, 1100, 900]) {
+    const b = brief(rows, { me: ME, metres, toJoin: [ended], most });
+    assert.match(b.to_join[0], /its event "A late game" ended at 15:41\) has free places: player \(4\)\. You are not a member/, `${most}`);
+    assert.ok(b.to_join[0].endsWith(`\`join ${COURT}\``));
+    // with others nearer it is not the line left out
+    const four = [1, 2, 3].map((n) => ended.replaceAll(COURT, id(700 + n)).replace(/, its event [^)]*/, ''));
+    assert.ok(brief(rows, { me: ME, metres, toJoin: [...four, ended], most }).to_join.some((l) => l.includes('its event "A late game" ended at 15:41')), `${most}`);
+  }
 });
