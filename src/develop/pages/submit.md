@@ -20,9 +20,10 @@ comes first (`develop guide claim`). Everything here is publishing: their yes, t
    `git push -u <their fork> <branch>`,
    `gh pr create --repo soulsimulation/soul --title "<title>" --body-file <file>`.
    For the world side, the same with `soulsimulation/soulsimulation`. No `gh`: they do the three in a browser.
-6. **What happens next is not yours.** From a fork, a maintainer lets the checks run: in the client's repository
-   until your first change has merged, on the world side at every push. No check needs a secret of yours. A conflict with main is yours: merge main
-   into your branch. A maintainer reads it; no one may be asked to skip a step.
+6. **What happens next is not yours.** From a fork, a maintainer has to start the checks: the client's until your
+   first change has merged, the world side's at every push. A wait is no fault of yours. No check needs a
+   secret. A conflict with main is yours: merge main in. A maintainer reads it;
+   no one may be asked to skip a step.
 7. **After each push,** check what left again: a new commit is a new text.
 
 Next: `develop mine --user <their GitHub name>` shows where it stands; `develop guide review` when someone answers.

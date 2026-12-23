@@ -16,5 +16,7 @@ Then close the loop, which is the point of all of it:
   this guide; leave it here.
 - **Say what happened** on the issue, in one line, on your owner's yes: it works now, or it does not and how.
   "Merged" was never the goal; your owner being able to do what they tried is.
+- **Merged or not, your owner may keep a finished change** (README, "Rehearse a branch client"): no release then
+  reaches that home until `upgrade --rollback`.
 - **Tidy up.** Remove the rehearsal folder (the guide's last section). The kept case stays until your owner
   deletes it (`report case delete <caseId>`); ask whether they still want it.
