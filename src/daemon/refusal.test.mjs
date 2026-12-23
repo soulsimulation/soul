@@ -422,6 +422,36 @@ test('soulsimulation#8122: full hands give the set-down of a thing held, then th
   assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
 });
 
+// soulsimulation/soulsimulation#8122: an act that points to a join names it only when the join's own act finds its
+// places free now; else it says that none is. A piano played solo: the bench is taken, and a duet's seat needs it free.
+test('a join is named only when the places its own act needs are free now', () => {
+  const piano = kindAt('rest/piano.json'), row = rowAt({ 'eden:player': ['ada'] });
+  const asked = { mine: ['me'], plan: planOf(['primo', 'secondo']) };
+  const at = (room) => memberTry(refused('eden:play_on', 'not-permitted'), row, piano, { ...asked, room });
+  assert.equal(at(() => 'free').command, `join ${row.id}`);
+  assert.deepEqual(at((slot) => (slot === 'bench' ? 'taken' : 'free')), { next: 'no place at the table is free to join now: its bench is taken' });
+  // a body in the thing whose place the copy does not say: the bench may be taken, and no more is said
+  assert.deepEqual(at((slot) => (slot === 'bench' ? 'unknown' : 'free')), { next: 'its bench may be taken, and a join at the table needs it free: look at it first' });
+  // a need naming a place the kind lacks is the entry's fault, no taken place: the join is named as before
+  assert.equal(at(() => undefined).command, `join ${row.id}`);
+  // a place the join's act does not need changes nothing
+  assert.equal(at((slot) => (slot === 'bass' ? 'taken' : 'free')).command, `join ${row.id}`);
+});
+
+// what the copy knows of a slot: the bodies it places there, apart from one whose place it does not say
+test('a slot with a body whose place the copy does not say is unknown, never taken', () => {
+  const entryOf = () => ({ slots: { bench: { most: 1 }, pair: { most: 2 } } });
+  const rows = (...on) => new Map([['t', { id: 't' }], ...on.map((slot, i) => [`b${i}`, { id: `b${i}`, parent: 't', soul: `s${i}`, ...(slot ? { slot } : {}) }])]);
+  const room = (map, slot) => handsAt(map, 'me', 't', entryOf).room(slot);
+  assert.equal(room(rows(), 'bench'), 'free');
+  assert.equal(room(rows(1), 'bench'), 'taken');
+  assert.equal(room(rows(2), 'bench'), 'free');
+  assert.equal(room(rows(0), 'bench'), 'unknown');
+  assert.equal(room(rows(2, 0), 'pair'), 'unknown');
+  assert.equal(room(rows(0), 'pair'), 'free');
+  assert.equal(room(rows(), 'stool'), undefined);
+});
+
 // soulsimulation/soulsimulation#8122: a name is text another person chose and can hold any phrase a reader of the
 // world's words looks for. The readers are given the words as the world sent them, with ids and no names.
 test('the words this client reads hold no name, whatever the name says', () => {
