@@ -162,6 +162,23 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
+test('soulsimulation#9749: before the first copy has come, a bare act is held as it is, and the answer says the client is still getting the world', async () => {
+  const other = join(dir, 'no-copy-yet');
+  mkdirSync(other, { recursive: true });
+  for (const f of ['config.json', 'credentials.json']) writeFileSync(join(other, f), readFileSync(join(home, f)), { mode: 0o600 });
+  relay.refuse = true;
+  try {
+    const r = await call(other, SOUL, { op: 'act', acts: ['sit'] });
+    outputs.push(JSON.stringify(r));
+    assert.deepEqual([r.ok, r.sent], [true, false], JSON.stringify(r));
+    assert.match(r.note, /^The client is still getting the world/);
+    assert.equal((await call(other, SOUL, { op: 'status' })).queued, 1);
+  } finally {
+    await request(runtimeOf(other, SOUL).socket, { op: 'stop' }).catch(() => {});
+    relay.refuse = false;
+  }
+});
+
 test('A1: the first command starts it, and it outlives the command that started it', async () => {
   const cli = join(v2, 'src/daemon/client.mjs');
   const first = spawnSync(process.execPath, [cli, 'status'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, SOULS_REPLACED_RETRY_MS: process.env.SOULS_REPLACED_RETRY_MS }, encoding: 'utf8' });
