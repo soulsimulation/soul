@@ -300,7 +300,7 @@ import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, 
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { putPrivate } from '../home/held.mjs';
-import { takeAll, takeOpt, usage } from './flags.mjs';
+import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -736,6 +736,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
     if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
+    noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
     const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
@@ -745,6 +746,8 @@ export function opsOf(verb, words, { related = false } = {}) {
   }
   if (verb === 'move') {
     const at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot'), into = takeOpt(args, '--in');
+    if (related) takeOpt(args, '--on');
+    noMore(args, 1, 'move <id> --at x,y,z | x,z [--slot n], --facing, --beside or --in; several: move <id> <id> --by dx,dz', '`--facing <id|n|e|s|w>` turns it, as does `move <id> --by dx,dz --yaw r`');
     // souls#6464: into another parent; the client makes it one batch of remove and place (state.mjs reparentOps)
     if (into !== undefined) {
       if (args.length !== 1 || related || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z]: no relation, no --slot');
@@ -773,6 +776,7 @@ export function opsOf(verb, words, { related = false } = {}) {
   if (verb === 'about') return aboutOps(args);
   if (verb === 'remove') {
     if (!args[0]) throw usage('remove <id>');
+    noMore(args, 1, 'remove <id>, one at a time; many at once: select <filter> --remove');
     return [{ op: 'remove', node: node(args[0]) }];
   }
   if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
@@ -1189,6 +1193,9 @@ export function worldVerbOf(verb, words) {
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
   const bad = verb === 'select' ? selectRefusal(out) : null;
   if (bad) throw usage(bad);
+  // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
+  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field'] }[verb] ?? [];
+  noMore(args.filter((w) => !later.includes(w)), Infinity, `${verb} takes ${[...flags.map((f) => `--${f}`), ...later].join(' ') || 'no flag'}`.slice(0, 100));
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
     for (const f of ['--pause', '--resume']) { const k = args.indexOf(f); if (k >= 0) { args.splice(k, 1); out.pause = true; } }
@@ -1289,7 +1296,8 @@ export function requestOf(argv) {
     // souls#6421: --wait is pair then start in one call (pair-wait.mjs), --within its bound in seconds.
     const words = [...rest], force = words.includes('--force'), wait = words.includes('--wait'), within = takeOpt(words, '--within');
     if (within !== undefined && (!wait || !/^\d+$/.test(within))) throw usage('pair <world url> --creator <grant> --wait [--within <seconds>]');
-    const [url] = words.filter((w) => w !== '--force' && w !== '--wait');
+    const bare = words.filter((w) => w !== '--force' && w !== '--wait'), [url] = bare;
+    noMore(bare, 1, 'pair <world url> --creator <grant> [--force] [--wait [--within <seconds>]]');
     return { pair: url, creator, ...(force ? { force } : {}), ...(wait ? { wait } : {}), ...(within !== undefined ? { within: Number(within) } : {}) };
   }
   if (verb === 'start') {
@@ -1341,6 +1349,7 @@ export function requestOf(argv) {
   // R8d: the world at a glance, read from the copy (map.mjs)
   if (verb === 'map') { if (rest.length) throw usage('map'); return { map: true, creator }; }
   // `quit` ends the daemon, as souls.mjs's `quit` does a Soul's (#4700); `stop` is kept, a creator having no act to stop
+  if (['quit', 'stop', 'redo'].includes(verb)) noMore(rest, 0, `${verb} takes no words`);
   if (verb === 'quit') return { req: { op: 'stop' }, creator };
   if (verb === 'status' || verb === 'stop' || verb === 'describe' || verb === 'redo') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
@@ -1377,7 +1386,7 @@ export function requestOf(argv) {
   if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
-  if (verb === 'undo') { const build = takeOpt(rest, '--build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
+  if (verb === 'undo') { const build = takeOpt(rest, '--build'); noMore(rest, 0, 'undo takes back the last edit; undo --build <name>, a build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
@@ -1585,6 +1594,7 @@ export function buildOf(words) {
   const [what, id] = args;
   // R8e: a build session, kept in the home (session.mjs)
   const brief = takeOpt(args, '--brief'), steps = takeOpt(args, '--steps');
+  noMore(args, { claims: 1, claim: 2, district: 2, release: 2, rewind: 2 }[what] ?? Infinity, '`help builds-and-helpers` has every form');
   if (what === 'start') {
     const list = String(steps ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     if (!id || !list.length || args.length > 2) throw usage("build start <name> --steps a,b,c [--brief '<words>']");
@@ -1937,6 +1947,7 @@ export function layerOf(verb, words) {
   }
   if (verb === 'zone') {
     const rect = takeOpt(args, '--rect'), circle = takeOpt(args, '--circle'), area = takeOpt(args, '--area');
+    noMore(args, 2, 'zone <name> <use> --rect cx,cz,w,d | --circle cx,cz,r | --area');
     const [name, use] = args;
     if (!name || !USES.includes(use)) throw usage(`zone <name> <${USES.join('|')}> --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' (metres); zone <name> none removes it`);
     return { act: 'zone', name: slug(name), use, outline: outlineOf({ rect, circle, area }) };
