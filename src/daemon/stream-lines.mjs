@@ -124,7 +124,7 @@ export function lineOf(e, ctx = {}) {
       const reach = isHoldWord(what) && parent === undefined && !ctx.worldRuns?.(e.activity);
       // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
       return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}),
-        ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), ...(e.stand_at ? { stand_at: e.stand_at } : {}), ...(what === 'load-waits' || isMemberWait(what) || (isHoldWord(what) && e.note) ? { note: e.note } : {}), untrusted: true,
+        ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), ...(e.stand_at ? { stand_at: e.stand_at } : {}), ...(what === 'load-waits' || isMemberWait(what) || ((isHoldWord(what) || what === 'gone') && e.note) ? { note: e.note } : {}), untrusted: true,
         ...((reach || what === 'load-waits' || isMemberWait(what)) && e.next ? TRY(e.next) : {}),
         ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }

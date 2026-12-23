@@ -42,6 +42,12 @@ test('soulsimulation#9552: a kept hold is news with its words, and a turn only w
   for (const ctx of [{ worldRuns: () => true }, { memberActivity: () => 'build-1' }]) assert.equal(needsTurn(lineOf(alone, ctx)), false);
 });
 
+test('soulsimulation#9552: a member gone whom this Soul may not see is news in words, with nobody named', () => {
+  const e = { kind: 'activity', what: 'gone', activity: 'crew-1', note: 'a member is gone' }, line = lineOf(e);
+  assert.deepEqual(line, { kind: 'member', what: 'gone', activity: 'crew-1', note: 'a member is gone', untrusted: true });
+  assert.equal(needsTurn(line), false);
+});
+
 test('an offer is an invite with its answer; an activity word is a member line', () => {
   const hug = lineOf({ kind: 'together', what: 'offered', touch: 'hug', offer: 'o_4', from: 'Ada' });
   assert.deepEqual(hug, { kind: 'invite', what: 'offered', word: 'hug', from: 'Ada', offer: 'o_4', try: 'together accept o_4 | together decline o_4', untrusted: true });

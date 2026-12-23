@@ -20,7 +20,8 @@ export const MEMBER_EVENTS = Object.freeze({
   'souls:activity-joined': 'joined', 'souls:activity-started': 'started', 'souls:activity-left': 'left',
   'souls:activity-ended': 'ended', 'souls:activity-expired': 'expired', 'souls:carry-set-down': 'set-down',
   'souls:activity-ready': 'ready',
-  // #5378: a member whose client was away two minutes, taken out by the world (field 3 its Soul).
+  // #5378: a member whose client was away two minutes, taken out by the world (field 3 its Soul, or
+  // `souls:somebody` for one a member may not see: soulsimulation/soulsimulation#9552).
   'souls:member-gone': 'gone',
   // souls#7911: a member the world could not let out at an entry's end (field 2 why: the exit's refusal, or
   // `souls:still-held`); it keeps its place.
@@ -78,7 +79,7 @@ export function memberNotes(entry, mine) {
     let what = MEMBER_EVENTS[ev.name];
     if (!what) continue;
     const f = ev.fields ?? {}, activity = ID.test(String(f[1] ?? '')) ? f[1] : entry.node;
-    const who = what === 'gone' ? (f[3] ?? null) : (entry.actor ?? null);
+    const who = what === 'gone' ? (ID.test(String(f[3] ?? '')) ? f[3] : null) : (entry.actor ?? null);
     if (what === 'joined' && mine.includes(who)) continue;
     if (isHoldWord(what) && !mine.includes(f[SAID_TO[what]])) continue; // another member's
     const stand = what === 'hold-out-of-reach' ? placeOf(f[5]) : null;
@@ -87,6 +88,7 @@ export function memberNotes(entry, mine) {
     out.push({
       kind: 'activity', what, activity,
       ...(who && (what === 'joined' || what === 'left' || what === 'gone') ? { who } : {}),
+      ...(what === 'gone' && who === null ? { note: 'a member is gone: their client was away two minutes' } : {}),
       ...(typeof why === 'string' ? { why: local(why) } : {}),
       ...((what === 'set-down' || what === 'ready' || isHoldWord(what)) && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
       // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
