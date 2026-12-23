@@ -15,12 +15,12 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { addressOf } from '../account/account.mjs';
 import { getter } from '../history/day.mjs';
+import { chatSignIn } from '../mcp/oauth.mjs';
 import { fetchFresh } from './fetch.mjs';
 import { historyOf, pairAddress, worldNameOf } from '../pair/address.mjs';
 import { pair, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { endpointsOf } from '../upgrade/upgrade.mjs';
 import { servedBy } from '../upgrade/served.mjs';
-import { chatSignIn } from '../mcp/oauth.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-8639-')), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let site;
