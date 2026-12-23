@@ -11,6 +11,7 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b));
  * A gateway for one client, on a free port (returned): it signs the client in and answers its syncs from `roots.now`
  * (`{ version, root, records }`). `roots.away` refuses it, `roots.cut()` drops it. A frame of the client's that is no
  * sync (its intents, its subscription) is kept in `roots.sent`, when that is a list; `roots.push(bytes)` sends it one.
+ * `roots.signedIn`, when set, is called once it is signed in, before any of its syncs is answered.
  * `roots.tell(object)` sends it a text frame, and its own text frames are kept in `roots.told`, when that is a list.
  */
 export async function gateway(t, wire, roots) {
@@ -33,7 +34,7 @@ export async function gateway(t, wire, roots) {
     let step = 0, data = Buffer.alloc(0);
     const frame = (bytes) => {
       if (step++ === 0) return send(Buffer.from(wire.wireHello()));
-      if (step === 2) return send(encode(new Map([[4, 'stream.snapshot']])));
+      if (step === 2) { send(encode(new Map([[4, 'stream.snapshot']]))); return roots.signedIn?.(); }
       const m = decode(bytes), n = m.get(20);
       if (n === undefined) { roots.sent?.push(bytes); return; }
       const w = roots.now;

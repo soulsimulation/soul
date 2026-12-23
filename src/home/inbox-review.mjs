@@ -3,6 +3,8 @@
 const REASONS = {
   'wake-budget-exhausted': 'the wake budget is used up until it renews',
   'owner-present': 'you are in owner chat',
+  'away-cost-cap': 'its cap of tokens a day is reached',
+  'away-cost-unread': 'a row of its log cannot be read and may hide what a turn spent, so its cap of tokens a day could be passed',
   'three-failed-starts': 'three away turns in a row failed to start',
   'turn-running': 'an away turn is running',
   'away-job-not-loaded': 'its background job is not loaded',
@@ -17,11 +19,12 @@ export function pendingNote(wake, restingReason) {
   return restingReason ? ` · not eligible to start now: ${reasonWords(restingReason)}, or claimed by a turn` : ' · claimed by a turn, not yet confirmed';
 }
 /** The page's away line, from the same files `away status` reads. It never claims the job is loaded: only status probes that. */
-export function awayModeLine(review) {
+export function awayModeLine(review, time = (at) => new Date(at).toISOString()) {
   const failed = review.failedStarts ? ` · ${review.failedStarts} failed starts` : '';
   if (review.mode !== 'on') return { text: `Away is ${review.mode === 'off' ? 'off' : 'unknown'}${failed}`, code: null };
   if (review.launchError) return { text: `Away is switched on, but no away turn can start: ${reasonWords(review.launchError)}. Run away on again.${failed}`, code: review.launchError };
   if (!review.job?.recorded) return { text: `Away is switched on, but no background job is recorded, so no away turn can start. Run away on again.${failed}`, code: 'away-job-not-loaded' };
+  if (review.held) return { text: `Away is switched on, but starts no turn${review.held.until ? ` until ${time(review.held.until)}` : ''}, not for your messages either: ${reasonWords(review.held.reason)}. It starts again by itself.${failed}`, code: review.held.reason };
   const resting = review.restingReason ? ` Resting: ${reasonWords(review.restingReason)}.` : '';
   return { text: `Away is switched on; run away status to check its job is loaded.${resting}${failed}`, code: review.restingReason ?? null };
 }

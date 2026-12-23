@@ -41,7 +41,7 @@ const KINDS = `{1: "souls:place", 2: "place", 11: ["souls:room"]}
 `;
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-g7-'));
-const home = join(dir, '.souls');
+const home = join(dir, '.souls'), pageHome = join(dir, 'page', '.souls');
 const creatorScope = randomBytes(16).toString('hex');
 const secret = randomBytes(32).toString('hex'); // the canary: the token's secret part
 const grant = `creator-${creatorScope}-1`;
@@ -58,7 +58,8 @@ let relay;
 function makeRelay(port) {
   // `target` is the gateway it forwards to; `posts` are the plain HTTP connections (uploads), which a test that moves
   // `target` closes, so the daemon's next upload opens a new one to the new gateway (its uploads list and removals too).
-  const r = { up: 0, port: 0, target: port, posts: new Set() };
+  // While `held` is a list, what the world sends down waits in it.
+  const r = { up: 0, port: 0, target: port, posts: new Set(), held: null, release() { const h = this.held; this.held = null; for (const [down, d] of h ?? []) if (!down.destroyed) down.write(d); } };
   const server = createServer((down) => {
     const upstream = createConnection(r.target, '127.0.0.1');
     let entries = null; // the daemon's entries fetch at sign-in (#3760) is not a request to the world
@@ -68,7 +69,7 @@ function makeRelay(port) {
       if (!entries) r.up += d.length;
       upstream.write(d);
     });
-    upstream.on('data', (d) => down.write(d));
+    upstream.on('data', (d) => { if (r.held) r.held.push([down, d]); else down.write(d); });
     for (const s of [down, upstream]) { s.on('error', () => {}); s.on('close', () => { down.destroy(); upstream.destroy(); }); }
   });
   r.server = server;
@@ -87,9 +88,12 @@ function run(bin, args, ready) {
 }
 
 /** One run of the creator's command; its answer. Asynchronous: the relay runs in this process. */
-function god(...args) {
+const god = (...args) => godIn(home, ...args);
+/** The same creator on a connection of its own, past the relay, as the creator's page has one. */
+const page = (...args) => godIn(pageHome, ...args);
+function godIn(at, ...args) {
   return new Promise((ok) => {
-    execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
+    execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: at, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
       printed.push(stdout);
       ok(JSON.parse(stdout.trim().split('\n').at(-1)));
     });
@@ -129,11 +133,13 @@ before(async () => {
   const [, addr] = await run(GATEWAYD, ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens, '--build', `1220${'ab'.repeat(32)}`,
     '--uploads', join(dir, 'uploads'), '--assets-check', ASSETS_CHECK], /listening (\S+)\n/);
   relay = await makeRelay(Number(addr.split(':').pop()));
-  mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } } }));
-  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [ME]: { local: { token } } } }), { mode: 0o600 });
-  chmodSync(join(home, 'credentials.json'), 0o600);
-  writeFileSync(join(home, 'kinds', 'local.kinds'), KINDS);
+  for (const [at, port] of [[home, relay.port], [pageHome, relay.target]]) {
+    mkdirSync(join(at, 'kinds'), { recursive: true });
+    writeFileSync(join(at, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${port}/v2/ws` } } }));
+    writeFileSync(join(at, 'credentials.json'), JSON.stringify({ souls: { [ME]: { local: { token } } } }), { mode: 0o600 });
+    chmodSync(join(at, 'credentials.json'), 0o600);
+    writeFileSync(join(at, 'kinds', 'local.kinds'), KINDS);
+  }
   mkdirSync(soulHome, { recursive: true });
   writeFileSync(join(soulHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } }, souls: { s_bell: { name: 'Bell', world: 'local' } } }));
   writeFileSync(join(soulHome, 'credentials.json'), JSON.stringify({ souls: { s_bell: { local: { token: soulToken } } } }), { mode: 0o600 });
@@ -142,6 +148,7 @@ before(async () => {
 
 after(async () => {
   await god('stop').catch(() => {});
+  await page('stop').catch(() => {});
   await soul('quit').catch(() => {});
   relay?.server.close();
   await stopThenRemove(procs, dir);
@@ -479,7 +486,7 @@ test('a relation resolves on describe: beside, on a free slot, facing (#3694)', 
 test('undo and redo step the world\'s history, a build is undone whole, and a relation places beside (#3694)', async () => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
-  assert.equal((await god('undo', '--build', 'hut')).code, 'undo.not-the-build');
+  assert.equal((await god('undo', '--build', 'hut')).code, 'undo.no-step');
   // A build of two steps, then a thing beside the lamp that is no step.
   const room = await god('place', 'room', '--in', place.id, '--build', 'hut', '--step', 'shell');
   assert.equal(room.ok, true, JSON.stringify(room));
@@ -507,6 +514,63 @@ test('undo and redo step the world\'s history, a build is undone whole, and a re
   const d = await god('describe');
   assert.equal(at(d, roomId), undefined, 'the build is gone whole');
   console.log(`undo: a build of 2 steps undone in one command; redo gave back ${beside.names['1']}`);
+});
+
+// soulsimulation/soulsimulation#9881: the world has one list of its creator's edits, the page's among them, and an undo takes the
+// newest. The page's connection stands beside the client's here, as on soul.game.
+async function besideThePage(z) {
+  await connected();
+  for (const until = Date.now() + 15_000; !(await page('status')).connected;) { assert.ok(Date.now() < until, 'the page connects'); await new Promise((r) => setTimeout(r, 100)); }
+  const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place').id;
+  const hall = await god('place', 'room', '--in', place, '--at', `141,0,${z}`);
+  assert.equal(hall.ok, true, JSON.stringify(hall));
+  const room = hall.names['1'];
+  const placed = async (who, kind, x, ...more) => { const a = await who('place', kind, '--in', room, '--at', `${x},0,1`, ...more); assert.equal(a.ok, true, JSON.stringify(a)); return a.names['1']; };
+  const step = (kind, x, build, name) => placed(god, kind, x, '--build', build, '--step', name);
+  const stand = async (...ids) => { const has = new Set((await page('describe')).nodes.map((n) => n.id)); return ids.map((id) => has.has(id)); };
+  return { room, placed, step, stand, well: await placed(god, 'souls:item', 0) };
+}
+
+test('#9881: a thing placed on the page after a build is not undone with it, nor by a rewind', async () => {
+  const { placed, step, stand, well } = await besideThePage(141);
+  const walls = await step('souls:item', 0.5, 'cabin', 'walls'), roof = await step('souls:item', 1, 'cabin', 'roof'), bench = await placed(page, 'r2:lamp', 1.5);
+  const no = await god('build', 'rewind', 'cabin', '--to', 'walls');
+  assert.deepEqual([no.ok, no.code, no.steps], [false, 'undo.not-the-build', 0], JSON.stringify(no));
+  const top = await god('undo', '--build', 'cabin');
+  assert.deepEqual([top.ok, top.code, top.steps], [false, 'undo.not-the-build', 0], JSON.stringify(top));
+  assert.match(top.on_top, /placed .*lamp/);
+  assert.match(top.fix, /from the page/);
+  assert.deepEqual(await stand(well, walls, roof, bench), [true, true, true, true], 'nothing went');
+  assert.equal((await god('undo')).ok, true); // the bench
+  const all = await god('undo', '--build', 'cabin');
+  assert.deepEqual([all.ok, all.steps], [true, 2], JSON.stringify(all));
+  assert.deepEqual(await stand(well, walls, roof, bench), [true, false, false, false]);
+});
+
+test('#9881: Undo pressed on the page takes a step of a build, and the edit from before the build stays', async () => {
+  const { step, stand, well } = await besideThePage(151);
+  const walls = await step('souls:item', 0.5, 'shed', 'walls'), roof = await step('souls:item', 1, 'shed', 'roof');
+  assert.equal((await page('undo')).ok, true);
+  assert.deepEqual(await stand(well, walls, roof), [true, true, false]);
+  const rest = await god('undo', '--build', 'shed');
+  assert.deepEqual([await stand(well, walls), rest.ok, rest.steps], [[true, false], true, 1], JSON.stringify(rest));
+  assert.equal((await god('undo', '--build', 'shed')).code, 'undo.no-step');
+  assert.deepEqual(await stand(well), [true]);
+});
+
+test('#9881: a step the world made whose answer came too late is undone with its build', async (t) => {
+  const { room, step, stand, well } = await besideThePage(161);
+  t.after(() => relay.release());
+  const floor = await step('souls:item', 0.5, 'porch', 'floor');
+  relay.held = [];
+  const late = await god('place', 'r2:lamp', '--in', room, '--at', '1,0,1', '--build', 'porch', '--step', 'light');
+  relay.release();
+  assert.deepEqual([late.ok, late.code], [false, 'edit.unanswered'], JSON.stringify(late));
+  await connected();
+  const lights = (await page('describe')).nodes.filter((n) => n.parent === room && n.at?.[0] === 1);
+  assert.equal(lights.length, 1, 'the world made it');
+  const all = await god('undo', '--build', 'porch');
+  assert.deepEqual([await stand(well, floor, lights[0].id), all.ok, all.steps], [[true, false, false], true, 2], JSON.stringify(all));
 });
 
 test('#3701: build words, today\'s plan file in the world\'s units, and a claim over a plan\'s plots', () => {

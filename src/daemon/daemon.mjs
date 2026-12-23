@@ -183,6 +183,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
@@ -562,7 +563,21 @@ const closes = []; // closes not yet sent, for the next sign-in
 // after both its last reader closed and its last command (a model's turn can take a minute).
 const LISTEN_GAP_MS = 60_000;
 let listeners = 0, listeningSaid = false, listenOff = null, readerClosedAt = 0;
+const mailTime = new MailTime(); // soulsimulation#9976: when one nobody read is over at the directory
 const handedMail = new Set(); // ids a reader handed out: read once the model's turn sends a command
+function handMail(id) { handedMail.add(id); mailTime.handed(id); }
+/** soulsimulation#9976: the messages nobody read whose 15 minutes are over at the directory (`mail-time.mjs`) are let go:
+ *  it closed them, and the owner's page offers to send them again. Nothing is told as read, and no close is sent. */
+function letMailGo() {
+  for (const id of [...mail.keys()]) {
+    if (readMail.has(id) || !mailTime.over(id)) continue;
+    forgetMail(id, 'expired');
+    for (const list of [events, logged]) for (let k = list.length - 1; k >= 0; k--) if (list[k].kind === 'mail' && list[k].id === id) list.splice(k, 1);
+    log(`message ${id} let go: nobody read it within 15 minutes`);
+  }
+}
+/** How a message no longer open here came to that, for a later `ack` or `--for` on it. */
+const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'let go: nobody read it within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
 const readMail = new Set(); // ids the model's turn has (read)
 const toldRead = new Set(); // of those, the ids told on this sign-in
 function sayListening() {
@@ -1254,12 +1269,15 @@ function onText(text, sock) {
   }
   const m = f.mail;
   if (!m || typeof m.id !== 'string') return;
+  mailTime.given(m.id, m.at);
+  letMailGo(); // its `at` tells how late it is at the directory
   if (mail.has(m.id)) {
     // given again (a new sign-in): the gateway forgot it was read, so it is told again
     if (readMail.has(m.id)) { toldRead.delete(m.id); tellRead(); }
     return;
   }
   mail.set(m.id, m);
+  if (closedMail.get(m.id) === 'expired') closedMail.delete(m.id); // open there after all: an act's end does not call it closed
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
   note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
@@ -1272,7 +1290,15 @@ function onText(text, sock) {
 function closeMail(id, state, outcome) {
   const reply = replyOf.get(id);
   const line = JSON.stringify({ close: { id, state, outcome, ...(reply ? { reply } : {}) } });
+  forgetMail(id, state);
+  keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
+  log(`message ${id} closed ${state} (${outcome})`);
+  if (ws && signedIn) ws.send(line); else closes.push(line);
+}
+/** The message `id` is open here no more. */
+function forgetMail(id, state) {
   mail.delete(id);
+  mailTime.forget(id);
   handedMail.delete(id);
   readMail.delete(id);
   toldRead.delete(id);
@@ -1281,11 +1307,8 @@ function closeMail(id, state, outcome) {
   closedMail.set(id, state);
   if (closedMail.size > 200) closedMail.delete(closedMail.keys().next().value);
   if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
-  keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
   for (const [s, m] of serving) if (m === id) { serving.delete(s); replacedBy.delete(s); } // closed once: a later answer closes nothing
   mailGot.delete(id);
-  log(`message ${id} closed ${state} (${outcome})`);
-  if (ws && signedIn) ws.send(line); else closes.push(line);
 }
 
 /** Compare and descend through the gateway (R5b): the scope's hashes, then the records not held, level by level. */
@@ -1573,6 +1596,7 @@ function connect() {
         // #8243: and so may the newest entry seen (a world restarted from an older seal counts again); APPLY: nothing is
         // applied until a sync on the new socket has compared the copy, and nothing heard before is replayed
         keeper.signedIn();
+        mailTime.signedIn(); // here, not once the first sync is over: the gateway gives what is open before that
         if (a !== 'stream.resumed') actsTold.forget(); // soulsimulation#8122: for the same reason; a stream that resumed goes on with the same entries
         again = 0;
         refreshKinds();
@@ -3080,7 +3104,7 @@ async function answer(req, conn = null) {
         }
         // Q1: a second reply, or one after 10 minutes: nothing is sent, and the agent is told its owner will not see it
         return { ok: false, code: 'mail-closed', closed: closedMail.get(id), shown: false, sent: false,
-          detail: `message ${id} was already closed (${closedMail.get(id)}) by an act's end, and it takes one reply within ${REPLY_AFTER_CLOSE_MS / 60_000} minutes of its close: your owner will not see this one; say it in your report` };
+          detail: `message ${id} was ${closedHow(id, 'an act\'s end')}${closedMail.get(id) === 'expired' ? '' : `, and it takes one reply within ${REPLY_AFTER_CLOSE_MS / 60_000} minutes of its close`}: your owner will not see this one; say it in your report` };
       }
       if (!mail.has(id)) return { ok: false, code: 'mail-not-found', detail: 'ack names an open message this daemon was given: pending lists them' };
       if (close === null) {
@@ -3212,7 +3236,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (handed.length) saveWakes();
       const got = events.splice(0);
-      for (const e of got) if (e.kind === 'mail') handedMail.add(e.id);
+      for (const e of got) if (e.kind === 'mail') handMail(e.id);
       const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
@@ -3240,7 +3264,7 @@ async function answer(req, conn = null) {
           handed = gone() ? [] : handWakes();
         }
       } finally { readerClosed(); }
-      for (const m of got) handedMail.add(m.id);
+      for (const m of got) handMail(m.id);
       if (handed.length) saveWakes();
       return { ok: true, cursor: eventN, daemon: process.pid, mail: got, ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(got.length || handed.length ? {} : { timedOut: true }) };
     }
@@ -3286,7 +3310,7 @@ async function answer(req, conn = null) {
           handed = woken();
         }
       } finally { readerClosed(); listened(); }
-      for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+      for (const l of lines) if (l.kind === 'mail') handMail(l.id);
       if (req.turns === true && !gone()) waitsHanded(lines);
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
@@ -3371,7 +3395,7 @@ async function answer(req, conn = null) {
       if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
-        for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+        for (const l of lines) if (l.kind === 'mail') handMail(l.id);
         if (!charged) listDelivery(lines);
         // The delivery's turn keeps the owner's presence: no Away turn starts beside it.
         awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
@@ -3419,7 +3443,7 @@ async function answer(req, conn = null) {
       // Q1: an errand's later step (`walk`, then `sit --for`) on a message an earlier step's end already closed goes
       // unlinked, and says so: the agent's report is then the owner's answer
       let unlinked = null;
-      if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
+      if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was ${closedHow(req.for, 'an earlier act\'s end')}: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
       if (Array.isArray(req.acts) && actNeedsCopy(req.acts)) {
         for (const w of req.acts) notACommand(w);
@@ -4156,6 +4180,7 @@ function beat() {
   beatLate.worst = Math.max(beatLate.worst, late);
   if (late >= 1000 && late <= GAP_MS) log(`busy: the beat came ${late} ms late`);
   idleCheck(now);
+  letMailGo();
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
   if (!APPLY && signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
   // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.

@@ -64,7 +64,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `upgrade/auto.told` | made once the agent has been told of the last automatic install | `upgrade/auto.mjs` | client | yes | when |
 | `upgrade/skill-edited.md` | the owner's edited skill, kept before an install writes the new one over it | `upgrade/served.mjs` | owner | yes | as `bin/skill.md` |
 | `config.last-good.json` | a copy of `config.json` as it last read whole, never one that lost a world a Soul holds a login for; `doctor --fix` puts it back over a damaged `config.json` | `home/doctor.mjs` | owner | no | as `config.json` |
-| `doctor/<when>/<file>` | everything a `doctor --fix` replaced or removed, kept first: `config.json`, `config.damaged.json`, `<id>.daemon.lock`, `eden.mjs` | `home/doctor.mjs` | owner | no | as the file kept |
+| `doctor/<when>/<file>` | everything a `doctor --fix` replaced or removed, kept first: `config.json`, `config.damaged.json`, `<id>.daemon.lock`, `home.move.lock`, `folder.move.lock`, `eden.mjs` | `home/doctor.mjs` | owner | no | as the file kept |
 | `automation.json` | the owner's turn budget (`budget.hour`, `budget.day`), each Soul's share the owner set (`shares`), and whether automation is paused; one that is there and cannot be read counts as paused and is never written over | `wake/turns.mjs` | owner | no | none |
 | `turns.jsonl` | one row per turn the client caused: when, cause, Souls, live or away, charged or not | `wake/turns.mjs` | owner | no | none |
 | `turns.1.jsonl` | the turn list before its last rotation (512 KB) | `wake/turns.mjs` | owner | no | as `turns.jsonl` |
@@ -75,7 +75,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `pairing.json` | mode 0600, the pairing request waiting for the owner; its secret fetches the token once; removed when answered | `pair/here.mjs` | client | no | none |
 | `pairing-god-<world>.json` | mode 0600, a creator's pairing request for one world, waiting for the owner; one per world; removed when answered | `pair/here.mjs` | client | no | none |
 | `pairing.log` | one JSON line per poll of that request | `pair/here.mjs` | client | no | none |
-| `.move.lock` | held while a Soul moves to or from this home | `home/commands.mjs` | client | no | none |
+| `.move.lock` | held while a Soul moves to or from this home, and in the folder it is imported from: the process, which move, which Soul and that folder. One a cut move left is removed by `doctor --fix` alone (soulsimulation/soulsimulation#9910) | `home/commands.mjs` | client | no | none |
 | `builds.json` | a world creator's build sessions: brief, steps, edits sent | `creator/session.mjs` | owner | no | none |
 | `reports/<draft>.json` | a feedback report the owner drafted, then its sent mark | `feedback/report.mjs` | owner | no | none |
 | `cases/` | mode 0700, the owner's private cases (`report case`); kept on this computer only, never sent | `feedback/case.mjs` | owner | no | none |
