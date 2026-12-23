@@ -52,15 +52,18 @@ const setAs = (kind) => (field, value) => stateOps(opsOf(['set', 'aa-7', field, 
 test('soulsimulation/soulsimulation#9878: a state given by name takes only what its kind says: a wrong value is state.value with what it takes, whichever command gives it', () => {
   const fire = setAs('eden:campfire'), sign = setAs('eden:sign');
   for (const [set, field, value, says] of [
-    [fire, 'lit', 'yes', 'true or false, not yes'], [fire, 'lit', 'on', 'true or false, not on'], [fire, 'lit', '2', 'true or false, not 2'],
-    [fire, 'fuel', '99', 'a whole number, 0 to 6, not 99'], [fire, 'fuel', '2.5', 'a whole number, 0 to 6, not 2.5'], [fire, 'fuel', '-3', 'a whole number, 0 to 6, not -3'], [fire, 'fuel', 'true', 'a whole number, 0 to 6, not true'],
-    [sign, 'side', 'left', 'one of front, back, not left'], [sign, 'side', '1', 'one of front, back, not 1'], [sign, 'passes', '-1', 'a whole number, 0 or more, not -1'],
-    [sign, 'height', 'tall', 'a whole number, not tall'], [sign, 'since', '-1', 'a whole number, 0 or more, not -1'],
+    [fire, 'lit', 'yes', 'true or false, not "yes"'], [fire, 'lit', 'on', 'true or false, not "on"'], [fire, 'lit', '2', 'true or false, not 2'],
+    [fire, 'fuel', '99', 'a whole number, 0 to 6, not 99'], [fire, 'fuel', '2.5', 'a whole number, 0 to 6, not "2.5"'], [fire, 'fuel', '-3', 'a whole number, 0 to 6, not -3'], [fire, 'fuel', 'true', 'a whole number, 0 to 6, not true'],
+    [sign, 'side', 'left', 'one of front, back, not "left"'], [sign, 'side', '1', 'one of front, back, not 1'], [sign, 'passes', '-1', 'a whole number, 0 or more, not -1'],
+    [sign, 'height', 'tall', 'a whole number, not "tall"'], [sign, 'since', '-1', 'a whole number, 0 or more, not -1'],
   ]) {
     const e = refusal(() => set(field, value));
     assert.deepEqual([e.code, e.message.includes(`${field} is ${says}; nothing was sent`)], ['state.value', true], e.message);
   }
   assert.ok(FIX['state.value']);
+  // a batch or a scene file gives text where a value is meant: the words show it as text
+  assert.match(refusal(() => stateOps([{ op: 'set', node: 'aa-7', field: 'lit', value: 'true' }], valued, () => 'eden:campfire')).message, /lit is true or false, not "true"; /);
+  assert.match(refusal(() => stateOps([{ op: 'set', node: 'aa-7', field: 'fuel', value: '3' }], valued, () => 'eden:campfire')).message, /fuel is a whole number, 0 to 6, not "3"; /);
   // place, a batch, a stock count and one thing of many say it too: the whole edit stops
   assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:campfire', '--in', 'aa-1', '--state', 'lit=yes']), valued)).code, 'state.value');
   assert.equal(refusal(() => stateOps([{ op: 'set', node: 'aa-7', field: 'fuel', value: 2 }, { op: 'set', node: 'aa-7', field: 'fuel', value: { words: '2' } }], valued, () => 'eden:campfire')).code, 'state.value');

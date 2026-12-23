@@ -119,7 +119,7 @@ test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it ou
   // a value the field does not take is refused with what it takes, by set and by place, and nothing is sent
   for (const wrong of [['set', candle, 'lit', 'yes'], ['place', 'eden:candle', '--in', ground.id, '--at', '10,0,7', '--state', 'lit=on']]) {
     const said = cli(GOD, godHome, wrong);
-    assert.deepEqual([said.ok, said.code, /lit is true or false, not (yes|on)/.test(said.detail), typeof said.fix], [false, 'state.value', true, 'string'], JSON.stringify(said));
+    assert.deepEqual([said.ok, said.code, /lit is true or false, not "(yes|on)"/.test(said.detail), typeof said.fix], [false, 'state.value', true, 'string'], JSON.stringify(said));
   }
   await fieldsOf(candle, (f) => no(f.lit));
   assert.equal(cli(GOD, godHome, ['stock', candle]).code, 'place.no-stock');

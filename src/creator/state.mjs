@@ -70,7 +70,7 @@ export function fieldTaking(entries, kind, name, value) {
   const n = fieldNumber(entries, kind, name);
   if (isNumber(name)) return n;
   const e = entryFor(entries, kind), t = takes(e.state[name], value);
-  if (t && !t.ok) throw refused('state.value', `${e.kind}'s ${name} is ${t.says}, not ${typeof value === 'string' ? value : JSON.stringify(value)}; nothing was sent`);
+  if (t && !t.ok) throw refused('state.value', `${e.kind}'s ${name} is ${t.says}, not ${JSON.stringify(value)}; nothing was sent`);
   return n;
 }
 
