@@ -83,8 +83,8 @@
 //   souls-god.mjs expand <m>                     the world's ground grows (that way, or to a centred square m a side),
 //                                                flat from its edge; it only grows
 //   souls-god.mjs furnish <building or room id> [--style s]   today's furnish recipes (39 styles) in its rooms
-//   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (the format of
-//                                                content/kinds), kept in the world under the full name it answers
+//   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (`help acts`
+//                                                has one to copy), kept in the world under the full name it answers
 //                                                (`defines`); a changed record is a new revision, and old things keep
 //                                                theirs: the plain name then places the newest one this world
 //                                                pinned, `describe <id>` gives a thing's `revision` (the name and
@@ -427,6 +427,8 @@ const isWorld = (verb, words) => WORLD_VERBS.includes(verb) || PLACE_VERBS.inclu
 /** The verbs answered from the home's library of kinds, on this machine (#3696). */
 export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
 
+/** Where the format of a kind's record is written down (soulsimulation/soulsimulation#10090): `help acts` gives it too. */
+export const ENTRY_FORMAT = 'https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md';
 /** What to do about each refusal, by its name: the world's (G1, G2) and the command's own. */
 export const FIX = {
   'kind-words.too-many': 'give a kind at most 8 words: its best other names',
@@ -434,7 +436,7 @@ export const FIX = {
   'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'name a kind the world pins, as find <words> gives it (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
-  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold, its kind loads',
+  'kind.invalid': `a souls-entry/1 record: god help acts has a whole one to copy, and ${ENTRY_FORMAT} every section; whole numbers only`,
   'activity.invalid': 'a souls-activity/1 short file as content/activities holds them: fix each path the answer names',
   'kind.too-large': 'a record is at most 64 KiB and its bounds_mm at most 1 km: fewer parts, a shorter text or smaller bounds',
   'kind.effects': 'a form creates only a kind describe lists (its full name) into a slot that admits it (a kind with solids only into a hand), and timers that start each other wait 50 ms or more',
@@ -2049,7 +2051,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */

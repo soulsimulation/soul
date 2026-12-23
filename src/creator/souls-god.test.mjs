@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { opsOf } from './souls-god.mjs';
+import { creatorPageText, ENTRY_FORMAT, FIX, opsOf } from './souls-god.mjs';
 
 const HERE = new URL('.', import.meta.url);
 const KINDS = new URL('../../kit/share/content/kinds/construction/', HERE);
@@ -38,4 +38,12 @@ test('the help gives a row and a grid for each construction part that lay four s
         }
     }
   }
+});
+
+test('#10090: `help acts` holds a whole record to copy, and it and the refusal give the address of the format', () => {
+  const page = creatorPageText('acts'), record = JSON.parse(/```json\n([\s\S]*?)```/.exec(page)[1]);
+  assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['ring', 'fade']]);
+  for (const text of [page, FIX['kind.invalid']]) assert.ok(text.includes(ENTRY_FORMAT), text);
+  assert.ok(!FIX['kind.invalid'].includes('content/kinds'), 'a folder a creator does not have');
+  for (const topic of ['acts', 'kinds']) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= 2500, topic);
 });
