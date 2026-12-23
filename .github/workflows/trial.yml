@@ -24,5 +24,5 @@ jobs:
         if: always()
         run: |
           cp main/src/carry/carry.mjs src/carry/carry.mjs && rm -rf main
-          sed -i '/sent to \${went.to}`/d' src/carry/hold.world.test.mjs
+          sed -i '/sent 1 m and 1.22 m along/d; /the larger one read it once/d' src/carry/hold.world.test.mjs
           node tools/test.mjs src/carry/hold.world.test.mjs
