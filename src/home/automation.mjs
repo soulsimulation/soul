@@ -75,10 +75,11 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   return {
     soul, client: running ? 'running' : 'not running',
     listening: { answer, attached: streams > 0, how, ...(answer === 'yes' && !streams ? { warning: 'your owner said yes to listening, but no listener is attached' } : {}) },
-    wakeRules: rules, waiting: running ? (snap?.pending ?? []).filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
+    wakeRules: rules, waiting: snap?.pending ? snap.pending.filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
     schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
     reflexes, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
-    openMessages: open, turnsToday,
+    // Only a running client knows them; without its answer an empty list is no "none" (soulsimulation/soulsimulation#9920).
+    openMessages: open, ...(snap?.pending ? {} : { openUnknown: running ? 'its client did not answer' : 'its client is not running' }), turnsToday,
   };
 }
 
@@ -121,7 +122,7 @@ export function linesOf({ paused, unread, budget, spent, away, startup, souls })
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +
       `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
-      `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : ''}` +
+      `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : s.openUnknown ? `; your open messages are not known: ${s.openUnknown}` : ''}` +
       `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }
   if (startup) lines.push(`Start with this computer: ${startup.say}`);

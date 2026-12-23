@@ -49,6 +49,7 @@ function stateView(root) {
       c.append(node('p', `Routines (reflexes): ${v.reflexes.length || 'none'}`));
       for (const r of v.reflexes) c.append(node('p', `${r.id} · when ${typeof r.when === 'string' ? r.when : JSON.stringify(r.when)} · fired ${r.fired} of ${r.max}`, 'rule'));
       if (v.openMessages.length) c.append(node('p', `${v.openMessages.length} open message${v.openMessages.length === 1 ? '' : 's'} from you`, 'bad'));
+      else if (v.openUnknown) c.append(node('p', `Your open messages are not known: ${v.openUnknown}.`));
     }
     cards.append(c);
   }
