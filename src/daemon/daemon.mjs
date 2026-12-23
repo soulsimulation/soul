@@ -203,7 +203,7 @@ import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
-import { lateFor, loadWaitNote, loadWaitOf, stillWaits } from '../carry/load-waits.mjs';
+import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
@@ -553,7 +553,7 @@ const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ s
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
   queue.drop((l) => {
-    if (l.what === 'load-waits') { const rows = rowsOf(copy); return !stillWaits(rows, loadWaits.get(l.activity) ?? l, mineIn(rows)); }
+    if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     if (!outOfReach(l)) return false;
     const rows = rowsOf(copy), all = [...rows.values()];
     return mineIn(rows).some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
@@ -1944,11 +1944,12 @@ function onEntry(e, raw = null) {
   // soulsimulation#8109: why a crew's load may not come down, told once for each body in the way while it waits
   for (const w of events.map(loadWaitOf)) {
     if (!w) continue;
-    const rows = rowsOf(copy), was = loadWaits.get(w.activity), told = new Set(was && stillWaits(rows, was, mineIn(rows)) ? was.told : []), said = w.bodies.length ? w.bodies : [w.rule];
-    const fresh = stillWaits(rows, w, mineIn(rows)) && said.some((x) => !told.has(x));
-    if (fresh) { for (const x of said) told.add(x); note({ ...loadWaitNote(rows, w), sequence: e.sequence }); }
+    const rows = rowsOf(copy), own = mineIn(rows), was = loadWaits.get(w.activity);
     loadWaits.delete(w.activity);
-    loadWaits.set(w.activity, { ...w, told });
+    if (!stillWaits(rows, w, own)) continue;
+    const poses = posesOf(copy), now = Date.now(), told = new Set(was && stillWhy(rows, poses, was, own, now) ? was.told : []), said = w.bodies.length ? w.bodies : [w.rule];
+    if (said.some((x) => !told.has(x))) note({ ...loadWaitNote(rows, w, own), sequence: e.sequence });
+    loadWaits.set(w.activity, { ...w, at: now, stands: standsOf(rows, poses, w, own), told: new Set([...told, ...said]) });
     if (loadWaits.size > 32) loadWaits.delete(loadWaits.keys().next().value);
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
@@ -2127,7 +2128,8 @@ function shownOf(rows, e) {
     // #8522: an end the world lets each holder out at says so in words, never `leave`; a refused exit asks for it
     const held = shownE.over ? holdsNow(shownE.activity) : undefined;
     // (in an activity the world runs, the world walks its members: no place of a hold's to go to by their own command)
-    if (inRun && e.what === 'hold-out-of-reach') delete shownE.next;
+    // (nor a step of its own out of a crew whose load waits to come down: the world's next word for the activity stands)
+    if (inRun && (e.what === 'hold-out-of-reach' || e.what === 'load-waits')) delete shownE.next;
     const told = shownE.next ?? (shownE.over && shownE.what === 'ended' ? overNote(shownE, held) : shownE.over && held !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one
@@ -3502,7 +3504,7 @@ async function answer(req, conn = null) {
       // offer of its target: each needs the same way there.
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
       // soulsimulation#8109: a leave or a set-down that ran out of time while its crew's load could not come down says so
-      const late = lateFor(r, loadWaits, rowsOf(copy), mineIn(rowsOf(copy)));
+      const late = lateFor(r, loadWaits, rowsOf(copy), mineIn(rowsOf(copy)), () => posesOf(copy));
       const why = stuck ? whyOf(r, stuckSeen) : late;
       if (why) got.receipt.why = why;
       // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
