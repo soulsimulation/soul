@@ -1,0 +1,333 @@
+// soulsimulation/soulsimulation#9773: words said to a Soul reach its client live and in the inbox its gateway keeps, and
+// its agent is told of them once, by whichever way hands them first. A real client process, a stand-in gateway.
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gateway } from '../../test/stand-in-gateway.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { encode } from '../history/day.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { hookAnswer } from '../wake/hooks.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+
+const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
+const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v])), id = (n) => [SCOPE, n];
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+
+/** The least world: a ground, this Soul's body (4) and Bo's (5). */
+function world() {
+  const records = new Map();
+  const put = (n, kind, parent, children = [], links = []) => {
+    const bytes = encode(new Map([[1, id(n)], [2, kind], ...(parent ? [[3, id(parent)]] : []), [5, map({ 1: 1 })], [6, new Map()], [7, map({ 2: [n * 1_000_000, 0, 0] })], ...(links.length ? [[9, links]] : []), [10, children]]));
+    const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(bytes).digest()]);
+    records.set(hash.toString('hex'), bytes);
+    return hash;
+  };
+  const bodyAt = (n, soul) => put(n, 'souls:body', 1, [], [[1, map({ 1: 'souls:body-of', 2: [id(n), id(soul)] })]]);
+  return { version: 1, root: Uint8Array.from(put(1, 'eden:ground', null, [bodyAt(4, 90), bodyAt(5, 91)])), records };
+}
+
+/** A client of Wren's, signed in; `line(words, o)` is one said by Bo: `live()` sends it live, `kept()` in the inbox. */
+async function client(t) {
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const roots = { now: world(), told: [] }, port = await gateway(t, wire, roots);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), '9773-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
+  for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
+  const url = `127.0.0.1:${port}/`;
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://${url}`, gateway: `ws://${url}` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  let child, gone;
+  const ask = (op, o = {}) => request(rt.socket, { op, ...o }, 15_000);
+  const until = async (what, f) => {
+    for (const end = Date.now() + 15_000; ;) {
+      const v = await Promise.resolve().then(f).catch(() => null);
+      if (v) return v;
+      assert.ok(child.exitCode === null && Date.now() < end, `${what}: ${readFileSync(rt.log, 'utf8').slice(-1200)}`);
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+  };
+  const start = async () => {
+    const out = openSync(rt.log, 'a', 0o600);
+    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+    closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
+    await until('signed in', async () => { const s = await ask('status'); return s.connected && !s.syncing; });
+  };
+  await start();
+  t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
+  const c = { ask, until, roots, home, again: async () => { await ask('stop'); await gone; await start(); } };
+  const day = Date.now() * 1000;
+  let n = 40;
+  c.frame = (items, losses = { overflow: 0, expired: 0 }, lossId = 'none') => roots.tell({ inbox: { version: 1, items, losses, lossId, coverage: { complete: true } } });
+  /** `at`: the moment, µs; said to her by name unless `whisper`. */
+  c.line = (words, { whisper = false, at = day + n * 1000 } = {}) => {
+    const sequence = n++, item = { id: `i_${sequence}`, kind: whisper ? 'whisper' : 'named', speaker: `${HEX}.5`, words, saidAt: Math.floor(at / 1000), untrusted: true };
+    const said = map({ 1: sequence, 2: at, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: id(5) }), 5: whisper ? map({ 1: 2, 2: id(4) }) : map({ 1: 1 }), 6: id(5), 7: [], 8: [map({ 1: 'souls:said', 2: map({ 1: map({ 21: id(300 + sequence) }), 2: 3000, 3: [id(4)], 4: 1_000_000 }) })] });
+    const live = encode(map({ 31: encode(map({ 1: 9, 2: encode(said), 3: Buffer.from(words) })) }));
+    return {
+      words,
+      live: async () => { roots.push(live); await until(`live: ${words}`, async () => (await ask('events', { since: 0 })).events.some((e) => e.sequence === sequence)); },
+      kept: async () => { c.frame([item]); await until(`kept: ${words}`, () => roots.told.some((f) => f.inboxAck?.ids.includes(item.id))); },
+    };
+  };
+  // What each way of reading hands: the words in it, in order.
+  const words = (a) => [...JSON.stringify(a).matchAll(/"words":"(Wren[^"]*)"/g)].map((m) => m[1]), wakesOf = (a) => (a.wakes ?? a.lines?.filter((l) => l.kind === 'wake') ?? []).filter((w) => w.rule === 'kept-inbox').length;
+  let cursor = 0;
+  const reads = {
+    next: () => ask('next', { listener: 'one', now: true }),
+    stream: async () => { const a = await ask('stream', { stream: 'two', since: cursor, turns: true, seconds: 0 }); cursor = a.cursor; return a; },
+    wait: () => ask('wait', { seconds: 0 }), listen: () => ask('listen', { seconds: 0, since: 0 }),
+    pending: () => ask('pending', { list: true }), turn: async () => { const { brief: _b, ...a } = await ask('turn'); return a; },
+  };
+  c.reads = Object.fromEntries(Object.entries(reads).map(([k, f]) => [k, async () => { const a = await f(); return [words(a), wakesOf(a)]; }]));
+  /** What the agent is still told by any way once a turn has begun: nothing, when all of it was handed. */
+  c.rest = async () => { await ask('look'); const all = []; for (const k of ['next', 'wait', 'pending', 'turn', 'listen']) { const [w, wakes] = await c.reads[k](); all.push(...w.map((x) => `${k}: ${x}`), ...(wakes ? [`${k}: a wake`] : [])); } return all; };
+  c.streamsFromHere = async () => { cursor = (await ask('events', { since: 0 })).cursor; };
+  return c;
+}
+
+test('words that come live and in the inbox are handed once, by each way of reading, whichever copy came first', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const by of ['next', 'stream', 'wait', 'pending', 'turn']) for (const order of [['live', 'kept'], ['kept', 'live']]) for (const whisper of [true, false]) {
+    const what = `${by}, ${order.join(' then ')}, ${whisper ? 'whispered' : 'by name'}`, l = c.line(`Wren, line ${++k}`, { whisper });
+    await c.streamsFromHere();
+    for (const copy of order) await l[copy]();
+    assert.deepEqual(await c.reads[by](), [[l.words], 0], `${what}: the words once, and no wake for the other copy`);
+    assert.deepEqual(await c.rest(), [], `${what}: and nothing of it later`);
+  }
+});
+
+test('a copy that comes after the other was handed is not told again', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const by of ['next', 'stream', 'wait', 'pending', 'turn']) {
+    const l = c.line(`Wren, live ${++k}`, { whisper: true });
+    await c.streamsFromHere();
+    await l.live();
+    assert.deepEqual(await c.reads[by](), [[l.words], 0], by);
+    await l.kept();
+    assert.deepEqual([await c.reads[by](), await c.rest()], [[[], 0], []], `${by}: the kept copy, after`);
+  }
+  // the kept copy first, as after a restart: the wake, then its words by `pending`
+  for (const by of ['next', 'stream']) {
+    const l = c.line(`Wren, kept ${++k}`);
+    await c.streamsFromHere();
+    await l.kept();
+    assert.deepEqual([await c.reads[by](), await c.reads.pending()], [[[], 1], [[l.words], 0]], by);
+    await l.live();
+    assert.deepEqual([await c.reads[by](), await c.rest()], [[[], 0], []], `${by}: the live copy, after`);
+  }
+  for (const by of ['listen', 'wait']) {
+    const l = c.line(`Wren, kept ${++k}`);
+    await l.kept();
+    assert.deepEqual(await c.reads[by](), [[l.words], 1], by);
+    await l.live();
+    assert.deepEqual(await c.rest(), [], `${by}: the live copy, after`);
+  }
+});
+
+test('nothing is lost for it: a live copy nobody was handed leaves the kept one, through a new start too', async (t) => {
+  const c = await client(t), l = c.line('Wren, are you there?', { whisper: true });
+  await l.live(); await l.kept();
+  const inbox = async () => (await c.ask('away', { do: 'snapshot' })).inbox.items.map((i) => i.words);
+  assert.deepEqual(await inbox(), [l.words], 'an unattended turn reads the kept copy');
+  await c.ask('look');
+  assert.deepEqual(await inbox(), [l.words], 'a look is no hand-over');
+  await c.again();
+  assert.deepEqual(await inbox(), [l.words], 'the client begun again');
+  assert.deepEqual([await c.reads.next(), await inbox()], [[[l.words], 0], []]);
+  await c.again();
+  await l.kept(); // the gateway sends it again: it was never told that the client has it
+  assert.deepEqual([await c.reads.next(), await inbox()], [[[], 0], []], 'told before the client ended');
+});
+
+test('an unattended turn is woken by the kept copy, and what it was shown is not told to the owner\'s agent after', async (t) => {
+  const c = await client(t);
+  mkdirSync(join(c.home, 'away'), { recursive: true });
+  writeFileSync(join(c.home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g1' }));
+  for (const [k, by] of ['pending', 'look'].entries()) {
+    const l = c.line(`Wren, by ${by}`, { whisper: true }), away = { generation: 'g1', turnId: `t${k}` };
+    await l.live(); await l.kept();
+    const { pending } = await c.ask('away', { do: 'snapshot' });
+    assert.deepEqual(pending.map((w) => w.rule), ['kept-inbox'], by);
+    await c.ask('away', { do: 'claim', ...away, wakeIds: pending.map((w) => w.wakeId) });
+    const got = await c.ask(by, { list: true, away }), { events = [], inbox } = got;
+    assert.deepEqual([...events.filter((e) => e.kind === 'heard'), ...inbox.items].map((e) => e.words), [l.words], `${by}: once`);
+    await c.ask('away', { do: 'confirm', ...away, wakeIds: pending.map((w) => w.wakeId) });
+    await c.ask('away', { do: 'release', ...away });
+  }
+  writeFileSync(join(c.home, 'away', 'state.json'), JSON.stringify({ enabled: false, generation: 'g2' }));
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a line that did not fit what `next` may print was not handed: both its copies wait', async (t) => {
+  const c = await client(t), lines = [1, 2].map((k) => c.line(`Wren, long ${k} ${'x'.repeat(400)}`, { whisper: true }));
+  for (const l of lines) { await l.live(); await l.kept(); }
+  const next = async () => (await c.ask('next', { listener: 'one', now: true, chars: 700 })).lines.map((l) => l.words ?? l.rule);
+  assert.deepEqual(await next(), [lines[0].words]);
+  assert.deepEqual((await c.ask('away', { do: 'snapshot' })).inbox.items.map((i) => i.words), [lines[1].words]);
+  assert.deepEqual(await next(), [lines[1].words]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('the same words said twice are two lines, and a loss is told though its words were', async (t) => {
+  const c = await client(t), at = Date.now() * 1000;
+  const [one, two] = [c.line('Wren, come', { at }), c.line('Wren, come', { at: at + 50_000 })];
+  await one.live(); await two.live(); await one.kept();
+  assert.deepEqual(await c.reads.next(), [['Wren, come', 'Wren, come'], 0]);
+  await two.kept();
+  assert.deepEqual(await c.rest(), []);
+  const three = c.line('Wren, come', { at: at + 100_000 });
+  await three.kept();
+  assert.deepEqual([await c.reads.next(), await c.reads.pending()], [[[], 1], [['Wren, come'], 0]], 'a third that came in the inbox alone');
+  await c.ask('look');
+  // one tick, one speaker, the same words
+  const [four, five] = [c.line('Wren, now', { at: at + 150_000 }), c.line('Wren, now', { at: at + 150_000 })];
+  await four.live();
+  assert.deepEqual(await c.reads.next(), [['Wren, now'], 0]);
+  await four.kept(); await five.kept();
+  assert.deepEqual([await c.reads.next(), await c.reads.pending()], [[[], 1], [['Wren, now'], 0]], 'of two alike, one was handed');
+  await c.ask('look');
+  const six = c.line('Wren, so much', { whisper: true });
+  await six.live();
+  c.frame([{ id: 'i_six', kind: 'whisper', speaker: `${HEX}.5`, words: six.words, saidAt: 0, untrusted: true }].slice(1), { overflow: 2, expired: 0 }, 'some');
+  await c.until('the loss', () => c.roots.told.some((f) => f.inboxAck?.lossId === 'some'));
+  assert.deepEqual(await c.reads.next(), [[six.words], 1], 'a wake for the loss stays');
+});
+
+/** A command of the client's, as an agent runs it: what it printed. */
+const command = (home, ...words) => new Promise((ok) => {
+  const out = [], p = spawn(process.execPath, [fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), ...words], { stdio: ['ignore', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: home, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' } });
+  p.stdout.on('data', (d) => out.push(d)); p.on('close', () => ok(Buffer.concat(out).toString('utf8')));
+});
+const hook = (c, event) => hookAnswer(event, { souls: [{ id: 's_wren', name: 'Wren', listening: 'yes' }], ask: (_soul, req) => c.ask(req.op, req) }).then((a) => a?.context ?? '');
+/** `n` whispers of `size` characters, live and kept. */
+async function whispers(c, n, size, from = 0) {
+  const lines = Array.from({ length: n }, (_, k) => c.line(`Wren, number ${from + k + 1}: `.padEnd(size, 'x'), { whisper: true }));
+  for (const l of lines) { await l.live(); await l.kept(); }
+  return lines.map((l) => l.words);
+}
+/** Of `lines`, those `text` has whole; the others are in the next `pending`, once each, and then nothing is left. */
+async function restIn(c, lines, text, what) {
+  const whole = lines.filter((w) => text.includes(`"words":${JSON.stringify(w)}`)), cut = lines.filter((w) => !whole.includes(w));
+  assert.deepEqual((await c.reads.pending())[0].sort(), [...cut].sort(), `${what}: what it cut waits, and only that`);
+  assert.deepEqual(await c.rest(), [], `${what}: and then nothing`);
+  return whole.length;
+}
+
+test('words cut out of what a reader shows were not handed: the chat\'s hooks', async (t) => {
+  const c = await client(t);
+  assert.equal(await restIn(c, await whispers(c, 6, 120), await hook(c, 'prompt'), 'a prompt') < 6, true, 'some were cut');
+  assert.equal(await restIn(c, await whispers(c, 20, 480, 10), await hook(c, 'start'), 'a chat\'s start'), 0, 'the whole read was cut');
+  assert.equal(await restIn(c, await whispers(c, 2, 100, 40), await hook(c, 'start'), 'a short read'), 2);
+});
+
+test('words cut out of what a reader shows were not handed: `turn`, and a command with a character budget', async (t) => {
+  const c = await client(t);
+  assert.ok(await restIn(c, await whispers(c, 12, 700), await command(c.home, 'turn'), 'turn') < 12);
+  assert.ok(await restIn(c, await whispers(c, 6, 200, 20), await command(c.home, 'pending', '--chars', '1200'), 'pending') < 6);
+  assert.ok(await restIn(c, await whispers(c, 6, 200, 30), await command(c.home, 'wait', '0', '--chars', '1200'), 'wait') < 6);
+});
+
+test('a line longer than the budget of `next` comes in pieces that say so, and none of it is lost', async (t) => {
+  const c = await client(t), [long, short] = [...await whispers(c, 1, 900), ...await whispers(c, 1, 40, 1)], got = [];
+  for (let k = 0; k < 40; k++) {
+    const text = await command(c.home, 'next', '--now', '--chars', '500');
+    assert.ok(text.length <= 500, `${text.length} characters`);
+    const lines = text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(lines.filter((l) => l.kind === 'wake' || l.cut), [], text);
+    got.push(...lines.filter((l) => l.words));
+    if (k === 0) await c.again(); // a new start between two pieces
+    if (!lines.length) break;
+  }
+  const parts = got.filter((l) => l.part);
+  assert.ok(parts.length > 1);
+  assert.deepEqual([parts.map((l) => l.words).join(''), parts.map((l) => l.part), parts.map((l) => Boolean(l.rest))], [long, parts.map((_, k) => k + 1), parts.map((_, k) => k < parts.length - 1)]);
+  assert.deepEqual(got.filter((l) => !l.part).map((l) => l.words), [short]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a reader that ends before it says what it showed: the words are told again, and wake again', async (t) => {
+  const c = await client(t), [words] = await whispers(c, 1, 60), woken = async () => (await c.ask('away', { do: 'snapshot' })).pending.some((w) => w.rule === 'kept-inbox');
+  assert.deepEqual((await c.ask('turn', { tell: true })).items.map((l) => l.words), [words]);
+  assert.equal(await woken(), false, 'not while its word may come');
+  await c.until('the wake comes back', woken);
+  assert.deepEqual((await c.reads.pending())[0], [words]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a line handed is not told again after a new start of the client', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const by of ['wait', 'pending', 'stream', 'turn']) {
+    const l = c.line(`Wren, once ${++k}`, { whisper: true });
+    await c.streamsFromHere();
+    await l.live(); await c.ask('look');
+    assert.deepEqual((await c.reads[by]())[0], [l.words], by);
+    await c.again();
+    assert.deepEqual(await c.reads.next(), [[], 0], `${by}, then a new start`);
+  }
+  for (const by of ['wait', 'pending']) { // the kept copy shown, its live one waiting
+    const l = c.line(`Wren, kept ${++k}`, { whisper: true });
+    await l.kept(); await l.live(); await c.ask('look');
+    assert.ok((await c.reads[by]())[0].includes(l.words), by);
+    await c.again();
+    assert.deepEqual((await c.reads.next())[0], [], `${by}, then a new start`);
+  }
+});
+
+test('kept words the owner\'s agent was shown are done with at its next command, however many wakes the hour has left', async (t) => {
+  const c = await client(t);
+  for (let k = 1; k <= 7; k++) {
+    const l = c.line(`Wren, kept only ${k}`, { whisper: true });
+    await l.kept();
+    assert.deepEqual((await c.reads.pending())[0], [l.words]);
+    assert.deepEqual(await c.rest(), [], `line ${k}`);
+  }
+});
+
+test('kept words are done with once they were shown, not once their wake was handed: words said while the client was off', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const [by, wake] of [['turn', () => c.reads.turn()], ['next', () => c.reads.next()], ['listen', () => c.ask('listen', { seconds: 0, since: 0, tell: 'never' }).then((a) => [[], a.wakes?.length ?? 0])]]) {
+    const l = c.line(`Wren, while you were off ${++k}`, { whisper: true });
+    await l.kept();
+    assert.deepEqual(await wake(), [[], 1], `${by}: the wake`);
+    await c.ask('look');
+    await c.again();
+    assert.deepEqual((await c.reads.pending())[0], [l.words], `${by}: the words wait, through commands and a new start`);
+    assert.deepEqual(await c.rest(), [], `${by}: told once`);
+  }
+  const l = c.line('Wren, at your first prompt', { whisper: true });
+  await l.kept();
+  const text = await hook(c, 'prompt');
+  assert.match(text, /"inbox":\{"kept":1,"read":"pending"\}/, 'the chat is told where they are');
+  assert.deepEqual((await c.reads.pending())[0], [l.words]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('words cut at a prompt survive a new start and the prompt after it', async (t) => {
+  const c = await client(t), lines = await whispers(c, 6, 120), text = await hook(c, 'prompt');
+  const cut = lines.filter((w) => !text.includes(`"words":${JSON.stringify(w)}`));
+  assert.ok(cut.length > 0 && cut.length < 6);
+  await c.again();
+  await hook(c, 'prompt');
+  assert.deepEqual((await c.reads.pending())[0].sort(), [...cut].sort());
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a client that ends between a cut read and the reader\'s word wakes for the words when it starts again', async (t) => {
+  const c = await client(t), [words] = await whispers(c, 1, 60), woken = async () => (await c.ask('away', { do: 'snapshot' })).pending.some((w) => w.rule === 'kept-inbox');
+  await c.ask('turn', { tell: true });
+  assert.equal(await woken(), false);
+  await c.again();
+  assert.equal(await woken(), true);
+  assert.deepEqual((await c.reads.pending())[0], [words]);
+  assert.deepEqual(await c.rest(), []);
+});

@@ -289,7 +289,7 @@ import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, look
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
-import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
+import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
@@ -364,7 +364,7 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
     // handed them again at once.
     const budget = chars ?? RELAY_CHARS;
-    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
+    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget, tell: 'never' }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
     for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
@@ -386,11 +386,14 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
 async function turnCommand(home, words) {
   if (!(words.length === 0 || (words.length === 2 && words[0] === '--soul'))) throw Object.assign(new Error('usage: turn [--soul <id>]'), { code: 'turn-usage' });
   const { soul, resident } = await chooseCommandSoul(home, words[1]);
-  const req = { op: 'turn', most: BRIEF_BYTES };
+  const req = { op: 'turn', most: BRIEF_BYTES, tell: true };
   const answer = resident ? await request(runtimeOf(home, soul).socket, req, DAEMON_PATIENCE_MS)
     : await call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
   if (answer?.ok === false) return { ...answer, soul };
-  return turnOf({ home, soul, name: listSouls(home).find((x) => x.id === soul)?.name ?? null, answer });
+  const turn = turnOf({ home, soul, name: listSouls(home).find((x) => x.id === soul)?.name ?? null, answer });
+  // soulsimulation#9773: words cut to fit the turn were not told: they wait on
+  await request(runtimeOf(home, soul).socket, { op: 'told', whole: shownWhole(answer, turn) }, DAEMON_PATIENCE_MS).catch(() => null);
+  return turn;
 }
 
 /** K52: `direct <Soul|all> "<words>" | direct <Soul> [--done <n> | --clear]`: the owner's wishes, in each Soul's folder. */
@@ -999,7 +1002,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
-    process.stdout.write((fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v)) + '\n');
+    const text = fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v);
+    process.stdout.write(text + '\n');
+    return text;
   };
   // 0.133 Q2: `--home <path>` names the home; a command that adds to a home never takes a parent folder's
   let homeNamed = null;
@@ -1193,7 +1198,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const result = await holdPresence({ ask: (r) => ask(r, DAEMON_PATIENCE_MS), output: out, signal: controller.signal });
         process.removeListener('SIGTERM', stop); process.removeListener('SIGINT', stop); out(result); process.exit(result.ok === false ? 1 : 0);
       }
-      if (req.op === 'listen') { await listen(ask, out, { follow: req.follow === true }); process.exit(0); }
+      // soulsimulation#9773: with a character budget the answer may be cut: the daemon is told after which words were shown whole;
+      // `listen` prints that kept words wait, not the words
+      if (fitChars && ['pending', 'wait', 'look'].includes(req.op)) req.tell = true;
+      if (req.op === 'listen') { await listen((r, within) => ask({ ...r, tell: 'never' }, within), out, { follow: req.follow === true }); process.exit(0); }
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
         const r = await ask(req, DAEMON_PATIENCE_MS);
@@ -1303,7 +1311,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'pending' && !req.list) {
         if (answer.ok !== true) throw Object.assign(new Error(answer.detail ?? 'pending failed'), { code: answer.code });
         process.exitCode = answer.due ? 0 : 1;
-      } else out(answer);
+      } else {
+        const text = out(answer);
+        if (req.tell) await ask({ op: 'told', whole: shownWhole(answer, JSON.parse(text)) }, DAEMON_PATIENCE_MS).catch(() => null);
+      }
     }
   } catch (e) {
     if (req?.op === 'pending' && !req.list) {
