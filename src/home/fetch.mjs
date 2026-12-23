@@ -19,6 +19,10 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]), HOPS_MOST = 20, NO_BODY = 
 const WITHIN_MS = 300_000;
 const kept = new Map();
 
+const PROXY = ['NODE_USE_ENV_PROXY', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'];
+/** The owner's proxy settings, for a process this client starts with an environment of its own: without them it asks past the proxy and reaches nothing. */
+export const proxySettings = (env = process.env) => Object.fromEntries(PROXY.filter((k) => env[k]).map((k) => [k, env[k]]));
+
 /** The connections a request uses: its own, or the kept ones. Through the owner's proxy when Node's own requests go so (NODE_USE_ENV_PROXY). */
 function agentOf(lib, keep) {
   const { proxyEnv } = lib.globalAgent.options, options = proxyEnv ? { proxyEnv } : {};

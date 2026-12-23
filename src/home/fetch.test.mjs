@@ -9,6 +9,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
@@ -19,6 +20,7 @@ import { historyOf, pairAddress, worldNameOf } from '../pair/address.mjs';
 import { pair, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { endpointsOf } from '../upgrade/upgrade.mjs';
 import { servedBy } from '../upgrade/served.mjs';
+import { chatSignIn } from '../mcp/oauth.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-8639-')), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let site;
@@ -26,7 +28,7 @@ let site;
 async function siteFor(t) {
   const child = spawn(process.execPath, ['-e', `
     const bootstrap = { world: 'w', directory: '/', gateway: '/w/w/v2/ws', history: '/history/' };
-    const answers = { '/w/w/v1/bootstrap': bootstrap, '/v1/config': { soulClient: { version: '1.0.0' } }, '/w/w/v1/config': { worldName: 'A world' }, '/w/w/v2/entries': [], '/w/w/v2/kinds': {} };
+    const answers = { '/w/w/v1/bootstrap': bootstrap, '/v1/config': { soulClient: { version: '1.0.0' } }, '/w/w/v1/config': { worldName: 'A world' }, '/w/w/v2/entries': [], '/w/w/v2/kinds': {}, '/v1/pair/request': { code: 'ABCD-EFGH', link: '/pair?code=ABCD-EFGH' } };
     const came = []; // each request's connection, by its port
     const s = require('node:http').createServer((req, res) => {
       req.resume();
@@ -50,6 +52,15 @@ async function held() {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
 }
 const at = () => ({ world: 'w', gateway: `${site.replace('http', 'ws')}/w/w/v2/ws` });
+/** A chat app's sign-in, asked without a server of its own: a request on one would turn the loop before the directory is asked. */
+const signIn = chatSignIn({ root: dir, directoryOf: () => site ?? 'http://dir.invalid', originOf: () => 'http://o.test' });
+async function signInAsked(method, step, body = '') {
+  const said = {}, req = Object.assign(Readable.from([Buffer.from(body)]), { method, url: `/w/w/oauth/${step}`, headers: { 'content-type': 'application/json' } });
+  await signIn.handle(req, { writeHead: (status) => { said.status = status; }, end: (text) => { said.text = text; } }, req.url.split('?')[0]);
+  return said;
+}
+const app = JSON.parse((await signInAsked('POST', 'register', JSON.stringify({ redirect_uris: ['https://app.example/cb'] }))).text).client_id;
+const wanted = new URLSearchParams({ response_type: 'code', client_id: app, redirect_uri: 'https://app.example/cb', code_challenge: 'c'.repeat(43), code_challenge_method: 'S256' });
 const callers = [
   ['the world\'s bootstrap, the first request after an install', () => pairAddress(`${site}/w/w`), (a) => a.world === 'w'],
   ['the address an account\'s command names', () => addressOf(`${site}/w/w`), (a) => a.world === 'w'],
@@ -59,6 +70,7 @@ const callers = [
   ['the history\'s address', () => historyOf({ ...at(), directory: site }), (h) => h === `${site}/history/`],
   ['the world\'s entries', () => refreshEntries({ home: join(dir, 'entries'), token: 't', ...at() }), (e) => e.entries === 0],
   ['the world\'s kinds', () => refreshKindsText({ home: join(dir, 'kinds'), token: 't', ...at() }), (k) => k.changed === true],
+  ['a chat app\'s sign-in', () => signInAsked('GET', `authorize?${wanted}`), (r) => r.status === 303],
   ['a file of the history', () => getter(`${site}/history/`)('day.json'), (b) => b.length > 0],
 ];
 for (const [what, ask, good] of callers) {
@@ -224,7 +236,7 @@ const PLAIN = {
   'home/log-app.mjs': 'a page\'s code', 'shoot/clip.mjs': 'a page\'s code',
   'daemon/ops-creator.mjs': 'a HEAD: no body', 'shoot/moments.mjs': 'a HEAD: no body',
   'home/cast-up.mjs': 'a local world\'s approval, a short answer', 'home/commands.mjs': 'whether the home\'s own page answers, a short answer',
-  'mcp/oauth.mjs': 'a login\'s token, a short answer', 'shoot/shoot.mjs': 'a picture sent, a short answer',
+  'shoot/shoot.mjs': 'a picture sent, a short answer',
 };
 test('every request of the client goes through fetchFresh, but for those named here', () => {
   const src = join(fileURLToPath(import.meta.url), '../..'), found = [];

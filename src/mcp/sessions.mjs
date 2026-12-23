@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { newsCommand } from '../home/news.mjs';
+import { proxySettings } from '../home/fetch.mjs';
 import { clientVersions } from '../upgrade/served.mjs';
 import { whereLine } from '../pair/where-line.mjs';
 import { worldNameOf } from '../pair/address.mjs';
@@ -77,7 +78,7 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
     writeFileSync(credentials, JSON.stringify({ souls: { [soul]: { [slug]: { token } } } }), { mode: 0o600 });
     chmodSync(credentials, 0o600);
     const rt = runtimeOf(dir, soul);
-    const child = spawn(process.execPath, [DAEMON, '--home', dir, '--soul', soul, '--pkg', pkg], { cwd: rt.dir, stdio: 'ignore', env: { PATH: process.env.PATH ?? '' } });
+    const child = spawn(process.execPath, [DAEMON, '--home', dir, '--soul', soul, '--pkg', pkg], { cwd: rt.dir, stdio: 'ignore', env: { PATH: process.env.PATH ?? '', ...proxySettings() } });
     let ended = false;
     child.on('exit', () => { ended = true; });
     const s = { key, dir, soul, rt, child, busy: 0, last: Date.now(), logAt: 0, acts: new Map(), rss: null, refused: false };

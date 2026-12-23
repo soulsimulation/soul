@@ -31,6 +31,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from '
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { addressKey } from './address-key.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 export const ASK_LIVES_MS = 15 * 60_000, CODE_LIVES_MS = 60_000;
 export const ACCESS_S = 3600, REFRESH_MS = 30 * 24 * 3_600_000;
@@ -85,7 +86,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
   const macKey = createHmac('sha256', key).update('mac').digest(), sealKey = createHmac('sha256', key).update('seal').digest();
   const asks = new Map(); // ask id → a pairing request waiting for the person's approval
   const codes = new Map(); // code's hash → { token, clientId, redirect, challenge, slug, resource, until }
-  const send = post ?? (async (url, body) => (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })).json());
+  const send = post ?? (async (url, body) => (await fetchFresh(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })).json());
 
   // --- The connectors: one per approval, its Soul token sealed, never handed out ---------------------------------
   let store = {};
