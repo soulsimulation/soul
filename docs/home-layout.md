@@ -140,6 +140,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/worlds/<world>.json` | presence in a world: home or visiting, last place, last seen | `soul/memory.mjs` | owner | no | none |
 | `souls/<id>/memory/log/memory-events.jsonl` | the append-only record everything else in `memory/` is made from | `soul/memory-folder.mjs` | owner | no | each line names `eden-memory-folder/1` |
 | `souls/<id>/memory/log/memory-events.cut-<byte>-<hash>.txt` | what was left of a last line cut off by a power cut or a full disk, set aside so the memory goes on; a `.tmp` beside it while it is written | `soul/memory-folder.mjs` | owner | no | text as it was found |
+| `souls/<id>/memory/by-hand.md` | lines somebody wrote by hand in a file under `memory/` that the client writes anew, moved here with the file's name and the time; `memory <words>` finds them, and nothing else reads them. The first line of each such file says so (soulsimulation/soulsimulation#9900) | `soul/memory-folder.mjs` | owner | no | none |
 | `souls/<id>/memory/self.md` | projection: who the Soul says it is | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/goals.md` | projection: goals | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/promises.md` | projection: promises, plans and invitations | `soul/memory-folder.mjs` | owner | no | made from the log |
@@ -222,7 +223,7 @@ needs it and is never written to an argument, an environment variable, a log lin
   (`creator/souls-god.mjs`) and the guide in `AGENTS.md` and `CLAUDE.md` (`home/guide.mjs`).
 - **Owner data is never deleted.** The log, `SOUL.md`, `MEMORY.md` above its marker, `schedule.md`,
   `credentials.json` and the rest marked *owner* above are not removed by any client step but two: a projection is
-  made again from the log (a person's page may go, and a journal day consolidation has summarized into `MEMORY.md`
+  made again from the log, a line written in it by hand first moved to `by-hand.md` (a person's page may go, and a journal day consolidation has summarized into `MEMORY.md`
   is removed, its events still in the log), and a move removes a Soul from one home only after its copy in the
   other is checked byte for byte.
 - **A new file is a new row here**, in the same pull request, with its owner, its writer and its version.

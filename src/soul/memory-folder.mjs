@@ -1,6 +1,6 @@
 /** W5 local memory preparation. No HTTP, identity, model, CLI or queue runner. */
 import {appendFileSync, closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync} from 'node:fs';
-import {basename, resolve, join} from 'node:path';
+import {basename, relative, resolve, join} from 'node:path';
 import {createHash} from 'node:crypto';
 
 const VERSION = 'eden-memory-folder/1';
@@ -129,6 +129,26 @@ const COST_DAYS = 31, NOTE_ROOM = 160, PROMISES_MAX = 50, UPCOMING_MAX = 3, INVI
 const size = value => Buffer.byteLength(value);
 /** The newest entries whose lines fit in `room` bytes, oldest first; `items` is oldest first. */
 const newestFit = (items, line, room) => {let used = 0, i = items.length;while (i > 0 && used + size(line(items[i - 1])) + 1 <= room) used += size(line(items[--i])) + 1;return items.slice(i);};
+// soulsimulation/soulsimulation#9900: the first line of each file the client writes anew, with a mark of what follows, by which a
+// client started later knows whether anybody wrote in it. A line written by hand is moved to by-hand.md, never dropped.
+const HEAD = /^<!-- The client writes this file .*\[([0-9a-f]{16})\] -->$/;
+const markOf = body => createHash('sha256').update(body).digest('hex').slice(0, 16);
+const headed = body => `<!-- The client writes this file anew from its record. A line you add is moved to by-hand.md. What your Soul should always know belongs in SOUL.md. [${markOf(body)}] -->\n${body}`;
+const HEAD_ROOM = size(headed('')), HAND_FILE = 'by-hand.md';
+const HAND_HEAD = '# Lines written by hand\n\n<!-- The client writes the files named here anew, so it moved these lines out of them. `memory <words>` finds them; what your Soul should always know belongs in SOUL.md. -->\n';
+/** Whether a line of a memory file is the client's own note about the file: no memory, so a search passes over it. */
+export const isNote = line => /^<!-- The client writes (?:this file|the files) .* -->$/.test(line.trimEnd());
+/** A memory file's text without the client's first line, as a Soul's turn reads it. */
+export const withoutHead = text => {const end = text.indexOf('\n'), first = end < 0 ? text : text.slice(0, end); return HEAD.test(first.trimEnd()) ? text.slice(first.length + 1) : text;};
+/** The lines of `existing` that writing `next` would lose: none when it stands as the client wrote it. */
+const byHand = (existing, next) => {
+  const text = existing.replace(/^\ufeff/, '').replace(/\r\n/g, '\n'), mark = HEAD.exec(text.split('\n', 1)[0])?.[1];
+  if (mark && mark === markOf(withoutHead(text))) return [];
+  const stays = new Set(next.split('\n').map(l => l.trimEnd()));
+  return text.split('\n').map(l => l.trimEnd()).filter(l => l && !HEAD.test(l) && !OLDER.test(l) && !stays.has(l));
+};
+/** The count `olderNote` writes, which changes by itself: nobody's words. */
+const OLDER = /^\(\d+ older [a-z ]+ (?:is|are) in the log only; memory <query> searches them\.\)$/;
 const olderNote = (n, noun) => n ? `(${n} older ${noun} ${n === 1 ? 'is' : 'are'} in the log only; memory <query> searches them.)\n` : '';
 /** What is left of a last line that was cut off is kept beside the log under this name: where the cut is, and its hash. */
 export const CUT_PIECE = /^memory-events\.cut-\d+-[0-9a-f]{16}\.txt$/;
@@ -262,10 +282,13 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     }
   };
   const writtenHashes=new Map(),hashText=value=>createHash('sha256').update(value).digest('hex');
-  const write = (path, value) => {
+  const write = (path, body) => {
+    const value=resolve(path,'..')===memory&&basename(path)!=='schedule.md'?headed(body):body;
     safe(path);const existing=existsSync(path)?readFileSync(path,'utf8'):null,nextHash=hashText(value),actualHash=existing===null?null:hashText(existing);
     if(actualHash===nextHash){writtenHashes.set(path,nextHash);return;}
     if(writtenHashes.has(path)&&actualHash!==writtenHashes.get(path))fail('projection changed outside remember; preserve and review');
+    const lost = existing === null ? [] : byHand(existing, value);
+    if (lost.length) {const kept = safe(join(memory, HAND_FILE)); appendFileSync(kept, `${existsSync(kept) ? '' : HAND_HEAD}\n## ${relative(memory, path).replace(/\\/g, '/')}, moved ${new Date().toISOString()}\n\n${lost.join('\n')}\n`, {mode: 0o600});}
     const temporary = safe(`${path}.tmp`); writeFileSync(temporary, value, {mode: 0o600}); renameSync(temporary, path);writtenHashes.set(path,nextHash);
   };
   const budgetLine = day => {const c = costs.get(day); return c ? `${day}: known USD ${c.knownUSD.toFixed(6)}; unknown USD records ${c.unknown}; calls ${c.calls}${c.unknown ? '; total USD unknown' : ''}` : `${day}: USD unknown; no cost observations`;};
@@ -279,7 +302,7 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     write(join(memory, 'goals.md'), '# Goals — model judgments\n\n' + sorted(goals).flatMap(goalLines).join('\n') + '\n');
     const schedule=join(memory,'schedule.md');safe(schedule);if(!existsSync(schedule))write(schedule,'# Schedule\n\nNo entries yet. Edit this owner schedule to add world routines and explicitly dated real commitments.\n');
     const placesHead = '# Places — normalized public facts\n\n', allPlaces = [...places.values()].sort((a, b) => lexical(a.last ?? '', b.last ?? '') || lexical(b.id, a.id));
-    const shownPlaces = budgets?.places ? newestFit(allPlaces, placeLine, budgets.places - size(placesHead) - NOTE_ROOM) : allPlaces;
+    const shownPlaces = budgets?.places ? newestFit(allPlaces, placeLine, budgets.places - HEAD_ROOM - size(placesHead) - NOTE_ROOM) : allPlaces;
     write(join(memory, 'places.md'), placesHead + shownPlaces.sort((a, b) => lexical(a.id, b.id)).map(placeLine).join('\n') + '\n' + olderNote(allPlaces.length - shownPlaces.length, 'places'));
     // Newest last; a calendar item by when it starts, an invitation by when it was said.
     const byWhen = [...engagements.values()].sort((a, b) => lexical(a.startsAt ?? a.at, b.startsAt ?? b.at)).slice(-PROMISES_MAX);
@@ -287,13 +310,13 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     write(join(memory,'scorecards.md'),'# Received/observed interval scorecards — both clocks\n\n'+scorecards.map(s=>'- '+md(scoreLine(s))).join('\n')+'\n');
     write(join(memory,'references.md'),'# Public reference identities — knowledge only, no walking admission\n\n'+sorted(references).map(r=>`- ${md(r.id)} | ${md(r.name)} | ${md(r.kind)} | source ${md(r.source)}`).join('\n')+'\n');
     const knowledgeHead = '# Knowledge — attributable reports\n\n', allFacts = [...knowledge.values()];
-    const shownFacts = budgets?.knowledge ? newestFit(allFacts, knowledgeLine, budgets.knowledge - size(knowledgeHead) - NOTE_ROOM) : allFacts;
+    const shownFacts = budgets?.knowledge ? newestFit(allFacts, knowledgeLine, budgets.knowledge - HEAD_ROOM - size(knowledgeHead) - NOTE_ROOM) : allFacts;
     write(join(memory, 'knowledge.md'), knowledgeHead + shownFacts.sort((a, b) => lexical(a.source, b.source)).map(knowledgeLine).join('\n') + '\n' + olderNote(allFacts.length - shownFacts.length, 'reports'));
     write(join(memory, 'lessons.md'), '# Lessons — evidence of a working fix\n\n' + lessons.map(lessonLine).join('\n') + '\n');
     const costDays = [...costs.keys()].sort(), shownDays = budgets?.ledger ? costDays.slice(-COST_DAYS) : costDays, objectLine = o => `- ${md(o.id)}: ${md(o.title)} (${md(o.kind)}), at ${md(o.where)}`;
     const ledgerHead = '# Ledger — normalized public facts\n\n## Holding\n' + holding.map(v => `- ${md(v)}`).join('\n') + '\n\n## Produced\n';
     const ledgerTail = '\n\n## Marks/projects (provided snapshot)\n' + marks.map(o => `- ${md(o.id)}: ${md(o.title)}`).join('\n') + '\n\n## Observed budget by UTC day\n' + (costDays.length > shownDays.length ? `(${costDays.length - shownDays.length} older days are in the log only.)\n` : '') + shownDays.map(budgetLine).join('\n') + '\n';
-    const allObjects = [...objects.values()], shownObjects = budgets?.ledger ? newestFit(allObjects, objectLine, budgets.ledger - size(ledgerHead) - size(ledgerTail) - NOTE_ROOM) : allObjects, droppedObjects = allObjects.length - shownObjects.length;
+    const allObjects = [...objects.values()], shownObjects = budgets?.ledger ? newestFit(allObjects, objectLine, budgets.ledger - HEAD_ROOM - size(ledgerHead) - size(ledgerTail) - NOTE_ROOM) : allObjects, droppedObjects = allObjects.length - shownObjects.length;
     write(join(memory, 'ledger.md'), ledgerHead + shownObjects.sort((a, b) => lexical(a.id, b.id)).map(objectLine).join('\n') + (droppedObjects ? '\n' + olderNote(droppedObjects, 'things made').trimEnd() : '') + ledgerTail);
     write(join(memory, 'queue.md'), '# Queue — supplied W4 projection; no runner\n\n' + queue.map(s => `- ${md(s.id)}: ${md(s.act)} [${s.status}], attempts ${s.attempts}${s.goal ? `; goal ${md(s.goal)}` : ''}${s.reason ? `; ${md(s.reason)}` : ''}`).join('\n') + '\n');
     if (personFiles) for (const p of sorted(people)) write(join(memory, 'people', personFile(p.id)), `# ${md(p.name)} [${md(p.id)}]\n\n## Facts — confirmed physical meetings (qualified evidence only)\n` + p.meetings.map(m => `- ${m.at} at ${md(m.seenAs ?? m.where)}${m.world ? ` in ${md(m.world)}` : ''}${m.day === null || m.day === undefined ? '' : `, day ${m.day}`}${m.together ? '; together-act' : ''}`).join('\n') + `\nConfirmed physical meetings ${p.meetings.length}\n\n## Communication encounters ${p.communications.length} — not physical meeting evidence\n`+p.communications.map(communicationLine).join('\n')+'\n'+`\n## Last reported words — UNTRUSTED data\n` + p.words.slice(-3).map(w => `> ${w.at}: ${md(w.text)}`).join('\n') + '\n\n## Judgments — model impressions/open threads\n' + p.impressions.map(s => `- ${md(s)}`).join('\n') + '\n');
@@ -301,6 +324,7 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
   };
   const seenPeople = e => e?.type === 'speech' && e.seen && Object.hasOwn(e.seen, e.personId) ? [e.personId] : [];
   const preflight = record => {
+    safe(join(memory, HAND_FILE));
     const paths = ['self.md', 'goals.md', 'schedule.md', 'promises.md', 'places.md', 'references.md', 'scorecards.md', 'knowledge.md', 'lessons.md', 'ledger.md', 'queue.md'].map(f => join(memory, f));
     const ids = new Set(people.keys()), days = new Set(journals.keys());
     if (record?.kind === 'event') {

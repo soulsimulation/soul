@@ -41,7 +41,7 @@ test('direct keeps at most five wishes of at most 300 bytes in the Soul\'s own f
 test('turn: wishes, messages and items whole and first; the largest parts go first under 6,000 bytes, each named with its command', () => {
   writeFileSync(join(home, 'souls', A, 'SOUL.md'), `# Mira\n${'Mira keeps bees and speaks in short lines. '.repeat(80)}`);
   writeFileSync(join(home, 'souls', A, 'memory', 'promises.md'), `# Promises\n${'- bring honey to Bo on Saturday\n'.repeat(60)}`);
-  writeFileSync(join(home, 'souls', A, 'memory', 'goals.md'), '# Goals\n- a hive by the pond\n');
+  writeFileSync(join(home, 'souls', A, 'memory', 'goals.md'), `<!-- The client writes this file anew from its record. [${'0'.repeat(16)}] -->\n# Goals\n- a hive by the pond\n`);
   const answer = {
     ok: true, connected: true, at: 7,
     open: [{ id: 'm1', text: 'go and say hello to Bo', at: 1 }],
@@ -56,7 +56,7 @@ test('turn: wishes, messages and items whole and first; the largest parts go fir
   assert.deepEqual(t.items.map((i) => i.qid), ['invite-1']);
   assert.ok(Buffer.byteLength(t.self) <= 1500 && t.left_out.some((l) => l.part === 'self' && l.show.endsWith('SOUL.md in the home')));
   assert.ok(t.left_out.some((l) => l.part === 'promises' && l.cut));
-  assert.match(t.goals, /a hive by the pond/);
+  assert.equal(t.goals, '# Goals\n- a hive by the pond', 'the client\'s own first line is no part of a turn');
   assert.ok(!('brief' in t) && t.left_out.some((l) => l.part === 'brief' && l.show === 'look'), 'a brief over its share is left out, for look');
   assert.match(t.next, /act <act> --for <its id>/);
   // A tighter cap drops the largest optional parts first, never the wishes, messages or items.

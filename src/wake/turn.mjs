@@ -19,6 +19,7 @@ import { Refused } from '../match/match.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
+import { withoutHead } from '../soul/memory-folder.mjs';
 import { readWishes, WISHES_FILE, writeWishes } from './turns.mjs';
 
 export const TURN_MOST = 6000, WISHES_MOST = 5, WISH_BYTES = 300;
@@ -47,7 +48,7 @@ export function turnOf({ home, soul, name = null, answer, now = Date.now(), most
   const leftOut = [], dir = soulDirOf(home, soul);
   const wishes = shownWishes(readWishes(dir).wishes);
   const self = textOf(join(dir, 'SOUL.md'));
-  const memo = (file) => { const t = textOf(join(dir, 'memory', file)); return t ? { text: t, cut: Buffer.byteLength(t) > MEMORY_BYTES } : null; };
+  const memo = (file) => { const t = withoutHead(textOf(join(dir, 'memory', file)) ?? '').trim(); return t ? { text: t, cut: Buffer.byteLength(t) > MEMORY_BYTES } : null; };
   const promises = memo('promises.md'), goals = memo('goals.md');
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon state yet */ }
