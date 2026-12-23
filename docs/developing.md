@@ -124,7 +124,7 @@ npm run kit          # puts the pinned kit back
 **Before a pull request:** the tests of what you touched, by name (`node tools/test.mjs <files>`), then the required
 check, `npm run check` (every test that starts no world program, 3 min); the pull request's own jobs run it too. A
 guard (`test/guard.mjs`) keeps every test to its own temporary folder: a test is shown no Soul client of a home
-outside it, and nothing in such a home is opened, made or changed (the run fails and names the test). Its stated limits: a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
+outside it, and a call of Node's file functions that names a path in such a home, to open, make or change it, is refused (the run fails and names the test). Its stated limits: a call on a folder above such a home that goes down by itself (a recursive copy, listing or removal) is not caught, a question whether a file is there is answered, a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
 change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md)).
 
 ## 5. What keeps it apart, and how to check

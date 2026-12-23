@@ -55,7 +55,8 @@ export function folder(args, { env = process.env, platform = process.platform, n
   // (../home/fetch.mjs). The tests' lines do not: they ask only this computer, and a proxy would stand in their way.
   // An address that may hold a login is not printed: the line names its variable, for the shell to fill in.
   const settings = proxy ? { NODE_USE_ENV_PROXY: '1', ...proxySettings(env) } : proxySettings(env);
-  const hidden = Object.keys(settings).filter((k) => /^https?_proxy$/i.test(k) && !/^https?:\/\/[\w.:[\]-]+\/?$/.test(settings[k]));
+  // One written by mistake into the settings beside it is named too (an `@`); a certificate's path may hold one.
+  const hidden = Object.keys(settings).filter((k) => (/^https?_proxy$/i.test(k) ? !/^https?:\/\/[\w.:[\]-]+\/?$/.test(settings[k]) : /^(?:no_proxy|NODE_USE_ENV_PROXY)$/i.test(k) && settings[k].includes('@')));
   const through = Object.entries(settings).map(([k, v]) => ` ${hidden.includes(k) ? `${k}="$${k}"` : word(`${k}=${v}`)}`).join('');
   const client = `${kept}${through} node ${at('soul', 'src', 'cli', 'souls.mjs')}`;
   return {

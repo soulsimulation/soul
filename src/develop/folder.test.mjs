@@ -51,6 +51,11 @@ test('the second Soul\'s lines carry the owner\'s proxy and its certificate; an 
     const got = shell.stdout.split('\n');
     assert.ok(got.includes(`HTTPS_PROXY=${v}`) && got.includes('NODE_USE_ENV_PROXY=1'), shell.stderr); assert.ok(!got.some((l) => l.startsWith('GH_TOKEN')));
   }
+  for (const k of ['NO_PROXY', 'no_proxy', 'NODE_USE_ENV_PROXY']) {
+    const r = at({ HTTPS_PROXY: 'http://proxy.example:3128', [k]: 'name:secret@proxy.example' });
+    assert.ok(!JSON.stringify(r).includes('secret')); assert.ok(r.proxy.includes(`name ${k} and`), r.proxy);
+    for (const l of second(r)) assert.ok(l.includes(` ${k}="$${k}"`) && l.includes(' HTTPS_PROXY=http://proxy.example:3128'), l);
+  }
   for (const l of second(at({}))) assert.match(l, / BRAIN_MODE=fake node /);
 });
 

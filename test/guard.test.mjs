@@ -103,6 +103,19 @@ test('nothing is made in another home, however deep and whatever of it is there 
   assert.match(said(), /mkdirSync .*ground/);
 });
 
+test('a file of another home is not opened as a blob nor given another owner, and no throwaway folder is made there', () => {
+  const file = JSON.stringify(join(theirs, '.souls', 'credentials.json')), prefix = JSON.stringify(join(theirs, '.souls', 'y-')), before = readdirSync(join(theirs, '.souls'));
+  const got = run(`import fs from 'node:fs'; const got = {}, of = async (name, f) => { try { await f(); got[name] = 'done'; } catch (e) { got[name] = e.code; } }, p = fs.promises, me = process.getuid?.() ?? 0, us = process.getgid?.() ?? 0;
+    await of('openAsBlob', () => fs.openAsBlob(${file}));
+    for (const n of ['chownSync', 'lchownSync']) await of(n, () => fs[n](${file}, me, us));
+    for (const n of ['chown', 'lchown']) await of(n, () => p[n](${file}, me, us));
+    if (fs.mkdtempDisposableSync) await of('mkdtempDisposableSync', () => fs.mkdtempDisposableSync(${prefix})); // Node 24 and later
+    if (p.mkdtempDisposable) await of('mkdtempDisposable', () => p.mkdtempDisposable(${prefix}));
+    console.log(JSON.stringify(got));`);
+  assert.ok(Object.keys(got).length >= 5); assert.deepEqual(got, Object.fromEntries(Object.keys(got).map((n) => [n, REFUSED])));
+  assert.deepEqual(readdirSync(join(theirs, '.souls')), before);
+});
+
 const RUNNER = fileURLToPath(new URL('../tools/test.mjs', import.meta.url));
 test('the runner refuses a temporary folder that holds the person\'s own, and says what to set', () => {
   const above = dirname(userInfo().homedir), r = spawnSync(process.execPath, [RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, TMPDIR: above, TEMP: above, TMP: above } });

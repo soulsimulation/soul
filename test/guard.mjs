@@ -67,7 +67,8 @@ function refuse(name, path) {
 }
 const NAMES = ['open', 'openSync', 'readFile', 'readFileSync', 'readdir', 'readdirSync', 'opendir', 'opendirSync', 'createReadStream', 'createWriteStream',
   'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'copyFile', 'copyFileSync', 'rename', 'renameSync', 'cp', 'cpSync', 'mkdir', 'mkdirSync', 'mkdtemp', 'mkdtempSync', 'rm', 'rmSync', 'rmdir', 'rmdirSync', 'unlink', 'unlinkSync',
-  'link', 'linkSync', 'symlink', 'symlinkSync', 'truncate', 'truncateSync', 'utimes', 'utimesSync', 'lutimes', 'lutimesSync', 'chmod', 'chmodSync'];
+  'link', 'linkSync', 'symlink', 'symlinkSync', 'truncate', 'truncateSync', 'utimes', 'utimesSync', 'lutimes', 'lutimesSync', 'chmod', 'chmodSync',
+  'chown', 'chownSync', 'lchown', 'lchownSync', 'openAsBlob', 'mkdtempDisposable', 'mkdtempDisposableSync'];
 const TWO = /^(?:copyFile|rename|cp|link)(?:Sync)?$/; // these write to their second path
 const SECOND = /^symlink/, MAKES = /^(?:mkdir|cp)(?:Sync)?$/; // a link's first path is only what it says; these two make the folders on the way
 for (const of of [fs, fs.promises]) for (const name of NAMES) {
