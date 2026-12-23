@@ -3,6 +3,7 @@
 // code to the page, as home/layout.test.mjs holds the home: a command with no row, a row whose command the client no
 // longer answers, a help page that does not teach its command, or an answer made here with a field its row does not
 // list, each fails. No world, no daemon.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

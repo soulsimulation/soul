@@ -2,7 +2,8 @@
 //
 // `daemons`, `doctor` and `reap` find every Souls client this computer's user runs, in any home, and read that home's
 // files, its credentials among them. A test that ran one read the person's own homes. `tools/test.mjs` loads this file
-// (NODE_OPTIONS) into every test process, and it follows into each program a test starts:
+// (NODE_OPTIONS) into every test process, and it follows into each program a test starts. A test that can reach those
+// commands also imports it, itself or with test/home.mjs, for a run by plain `node --test` (test/guard.test.mjs checks):
 //
 // - a list of the computer's processes comes back without the clients whose home is outside the temporary folder;
 // - a file of a home outside it is not opened: the call throws, and is written to the file SOULS_TEST_GUARD names, so
@@ -43,6 +44,7 @@ export function outside(path) {
 function refuse(name, path) {
   const at = String(path).replace(homedir(), '~'), test = process.argv[1] ? basename(process.argv[1]) : 'node';
   if (LOG) appendFileSync(LOG, `${test}: ${name} ${at}\n`);
+  else process.once('exit', () => { process.exitCode = 1; }); // a test file run on its own: it fails here
   throw Object.assign(new Error(`a test may not open a Souls home outside its temporary folder: ${name} ${at} (test/guard.mjs)`), { code: 'EACCES' });
 }
 const NAMES = ['open', 'openSync', 'readFile', 'readFileSync', 'readdir', 'readdirSync', 'opendir', 'opendirSync', 'createReadStream', 'createWriteStream',

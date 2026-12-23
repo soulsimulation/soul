@@ -2,7 +2,9 @@
 // out lets the client fall back to the real user's home (`os.homedir()` asks the system), where it can read and write
 // the person's own `~/.souls`: shared state between test runs, lanes and the person. Each test process gets its
 // own empty folder instead, removed when the process ends. `tools/test.mjs` checks that the real home's `.souls` is
-// unchanged by a run.
+// unchanged by a run. The guard (test/guard.mjs) comes with it, so that a test run on its own, by plain `node --test`,
+// sees no other home or client either.
+import './guard.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

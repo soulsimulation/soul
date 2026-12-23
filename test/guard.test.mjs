@@ -1,7 +1,7 @@
 // What test/guard.mjs lets a test see: its own homes and clients, and no others, here and in a program it starts.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test, { after } from 'node:test';
@@ -39,4 +39,18 @@ test('a process list leaves out the clients of other homes, as ps and as the Win
   const line = (home) => `  71 9000 01:00 node /c/daemon.mjs --home ${home} --soul s_a-0 --pkg /p`, table = (home) => `71\t1\t5\t9\t"C:\\n\\node.exe" "C:\\c\\daemon.mjs" --home "${home}" --soul s_a-0`;
   const rows = [line(join(mine, '.souls')), line(join(theirs, '.souls')), table(join(mine, '.souls')), table(join(theirs, '.souls')), '  72 10 01:00 vim daemon.mjs'];
   assert.deepEqual(run(`import { ownRows } from ${JSON.stringify(pathToFileURL(GUARD).href)}; console.log(JSON.stringify(ownRows(${JSON.stringify(rows.join('\n'))}).split('\\n')));`), [rows[0], rows[2], rows[4]]);
+});
+
+test('a test that names a command listing clients or homes loads the guard itself, for a run by plain `node --test`', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)), NAMES = /'(?:doctor|daemons|reap)'|\b(?:doctorCommand|homeCommand|olderHomes|processes|reap|reapable)\(/;
+  const files = ['served', 'src', 'tools', 'test'].flatMap((d) => readdirSync(join(root, d), { recursive: true }).map((f) => join(root, d, f))).filter((f) => /\.test\.(?:mjs|ts)$/.test(f));
+  const naming = files.map((f) => [f, readFileSync(f, 'utf8')]).filter(([, text]) => NAMES.test(text));
+  assert.ok(naming.length > 10, `${naming.length} found`);
+  assert.deepEqual(naming.filter(([, text]) => !/test\/(?:home|guard)\.mjs'|'\.\/guard\.mjs'/.test(text)).map(([f]) => f.slice(root.length)), []);
+});
+
+test('with no runner to tell, a refused home fails the test file itself', () => {
+  const { SOULS_TEST_GUARD: _log, ...alone } = env;
+  assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',
+    `import { readFileSync } from 'node:fs'; try { readFileSync(${JSON.stringify(join(theirs, '.souls', 'credentials.json'))}); } catch { /* swallowed */ }`], { env: alone, stdio: 'ignore' }), { status: 1 });
 });
