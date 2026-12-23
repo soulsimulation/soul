@@ -246,7 +246,8 @@ export async function inspect(req) {
   const { row, entry, offers, fields, ways, not_reached } = seen;
   const rows = titledRows(rowsOf(copy), heldKinds()), poses = posesOf(copy);
   const activity = activityCard(rows, row, mineIn(rows)), slots = slotsCard(rows, row, entry, (id) => poses.get(id)?.slot ?? null, (k) => heldKinds()[k]);
-  const shown = fields ? shownState(row, entry, fields, rows) : null;
+  // soulsimulation#9782: who holds it is said though none of its state was ever written (a band before its first tune)
+  const shown = shownState(row, entry, fields, rows);
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
@@ -255,8 +256,8 @@ export async function inspect(req) {
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
     ...(row.what ? { what: row.what } : {}), ...(row.uses ? { uses: row.uses } : {}),
-    ...(shown ? { state: shown.state } : {}), ...(Object.keys(shown?.linked ?? {}).length ? { linked: shown.linked } : {}),
-    ...(shown?.quoted ? { note: STATE_WORDS_NOTE } : {}), ...(row.hours ? { hours: row.hours } : {}),
+    ...(fields ? { state: shown.state } : {}), ...(Object.keys(shown.linked).length ? { linked: shown.linked } : {}),
+    ...(shown.quoted ? { note: STATE_WORDS_NOTE } : {}), ...(row.hours ? { hours: row.hours } : {}),
     ...(ways?.places.length ? { places: ways.places.map((p) => ({ id: p.id, name: p.name, walk: `act ${p.id}` })) } : {}),
     ...(parts.length ? { parts: parts.map((p) => ({ id: p.id, name: p.name, ...(p.state ? { state: p.state } : {}), ...(p.by ? { by: p.by } : {}), act: p.act })) } : {}),
     ...(ways?.ways.length ? { ways_up: ways.ways.map((w) => ({ name: w.name, to: w.to })) } : {}), offers,

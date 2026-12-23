@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 import { encode } from 'cborg';
 import { KIT } from '../../tools/kit.mjs';
 import { bind as bindIntents } from './intents.mjs';
-import { bind, suggestionFor } from './ops-inspect.mjs';
+import { bind, inspect, suggestionFor } from './ops-inspect.mjs';
 import { bind as bindTogether } from './ops-together.mjs';
 
 const kindAt = (f) => JSON.parse(readFileSync(join(KIT, 'share/content/kinds', f), 'utf8'));
@@ -26,11 +26,20 @@ function roomWith(entry, links = {}) {
   const hall = node(9, 'eden:room', [node(1, body.kind, [], of(1)), node(2, body.kind, [], of(2)), node(3, entry.kind, [], Object.entries(links).map(([k, e]) => link(`eden:${k}`, [3, ...e])))]);
   const kinds = { [body.kind]: body, [entry.kind]: entry }, copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) };
   const asked = [], d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
-    mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => { asked.push(...cs); return cs.map(() => ({ verdict: 'yes' })); } };
+    mineIn: () => [id(1), id(101)], namedRows: (rows) => rows, readAge: async () => ({ age: 0 }), closing: async (out) => out, findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => { asked.push(...cs); return cs.map(() => ({ verdict: 'yes' })); } };
   bind(d); bindTogether(d); bindIntents(d);
   return asked;
 }
 const refused = (verb, target, reason, args) => ({ sequence: 1, verbs: [verb], target, ...(args ? { args } : {}), answers: [{ answer: 'refused', reason }] });
+
+// soulsimulation#9782: a band has no written state until a tune is called, and its leader was named to nobody until then.
+test('inspect names who holds a thing none of whose state was ever written, and states no state', async () => {
+  roomWith(kindAt('music/band.json'), { leader: [2] });
+  const said = await inspect({ this: id(3) });
+  assert.deepEqual([said.ok, Object.entries(said.linked ?? {}).map(([k, v]) => [k, v.map((x) => x.id)]), 'state' in said], [true, [['leader', [id(2)]]], false]);
+  roomWith(kindAt('music/band.json'));
+  assert.equal('linked' in await inspect({ this: id(3) }), false, 'nobody there: nothing is said of holders');
+});
 
 test('a pick_up of a thing that is pushed suggests its push, and never a gesture', () => {
   const asked = roomWith(kindAt('games/card_table.json'));
