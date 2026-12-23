@@ -142,9 +142,39 @@ test('souls#8147: select --replace swaps 12 benches for logs in one batch, each 
   assert.deepEqual(replaceOps(park, ['b0'], 'eden:log', { keepTitle: true, words: { w1: 'the old bench' } }).ops[1].fields, { 4: { words: 'the old bench' } });
   assert.equal(replaceOps(park, ['b0'], 'eden:log').ops[1].fields, undefined, 'no title unless asked');
   // What is under another match goes with it; a shape is not replaced.
-  assert.equal(replaceOps(park, ['h', 'pew'], 'eden:log').ops.length, 2);
+  assert.equal(replaceOps(park, ['h', 'pew'], 'eden:log', { dropContents: true }).ops.length, 2);
   assert.equal(replaceOps(nodes, ['p'], 'eden:log').code, 'select.replace-shape');
   assert.equal(SELECT_MOST, 128);
+});
+
+// soulsimulation/soulsimulation#9921: what is in a replaced thing goes with it, so it is refused until told to; whose it is stays.
+test('#9921: select --replace refuses a thing that holds something, keeps whose it is, and says what is not kept', async () => {
+  const { replaceOps } = await import('./things.mjs'), { requestOf } = await import('./souls-god.mjs');
+  const at = (x) => pose([x, 0, 0]), soul = { id: 'ab'.repeat(16) + '-7' };
+  const entries = { 'eden:postbox': { stock: { letters: { count: 'letters' } }, state: { letters: { n: 29, max: 200, default: 0 } } }, 'eden:bookshelf': { stock: { books: { count: 'books' } }, state: { books: { n: 28, max: 40, default: 40 } } } };
+  const park = [
+    nodes[0], nodes[1],
+    { id: 'full', kind: 'eden:chest@1', parent: 'g', fields: { 143: soul, 144: 2 }, pose: at(0) },
+    { id: 'bag', kind: 'eden:bag@1', parent: 'full', fields: {}, pose: at(0) },
+    { id: 'r1', kind: 'eden:ring@1', parent: 'bag', fields: {}, pose: at(0) }, { id: 'r2', kind: 'eden:ring@1', parent: 'full', fields: {}, pose: at(0) },
+    { id: 'empty', kind: 'eden:chest@1', parent: 'g', fields: { 4: { map: [[21, { id: 'w1' }]] }, 30: 1, 101: 'the old one', 143: 'owner:god', 145: [['tint:whole', 255]] }, pose: at(2_000_000) },
+    { id: 'post', kind: 'eden:postbox@1', parent: 'g', fields: { 29: 5 }, pose: at(4_000_000) },
+    { id: 'shelf', kind: 'eden:bookshelf@1', parent: 'g', fields: { 28: 40 }, pose: at(6_000_000) },
+  ];
+  const no = replaceOps(park, ['empty', 'full', 'post'], 'eden:crate', { entries });
+  assert.deepEqual([no.ok, no.code, no.count, no.ops], [false, 'select.holds', 2, undefined]);
+  assert.equal(no.detail, 'full (eden:chest) holds 1 eden:bag, 2 eden:ring; post (eden:postbox) holds 5 letters. Nothing changed');
+  const on = replaceOps(park, ['full'], 'eden:crate', { entries, dropContents: true });
+  assert.equal(on.ops.length, 2);
+  assert.deepEqual(on.ops[1].fields, { 143: [{ hex: 'ab'.repeat(16) }, 7], 144: 2 }, 'the Soul\'s stays the Soul\'s, and private');
+  assert.equal(on.also, '; gone with them: full (eden:chest) holds 1 eden:bag, 2 eden:ring');
+  // an empty one is replaced as before; what goes is said
+  const bare = replaceOps(park, ['empty'], 'eden:crate', { entries });
+  assert.deepEqual([bare.ops[1].fields, bare.also], [{ 143: 'owner:god' }, '; not kept: titles (--keep-title keeps them), other names and uses, state, colour']);
+  assert.equal(replaceOps(park, ['shelf'], 'eden:crate', { entries }).ops.length, 2, 'the books it is placed with are nobody\'s');
+  // the flag goes with --replace alone
+  assert.deepEqual(requestOf(['select', '--kind', 'chest', '--replace', 'eden:crate', '--drop-contents']).req.world, { verb: 'select', dropContents: true, replace: 'eden:crate', kind: 'chest' });
+  assert.throws(() => requestOf(['select', '--kind', 'chest', '--remove', '--drop-contents']), { code: 'usage' });
 });
 
 test('souls#8147: select --set lit=true on 20 lamps is 20 sets by the kind\'s state number; --recolor keeps other parts', async () => {
