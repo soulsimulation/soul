@@ -48,8 +48,8 @@ export function bareAct(w, { rows, kinds, me, ns, unreached = null }) {
     throw refusal('act-word-ambiguous', `${word}: ${found.length} things here offer it; name one: act ${list}`, { choices });
   }
   // The body or its kind is not on this machine yet (a first act before the copy or the kinds came): the body's act
-  // by that word, which the world judges.
-  if (!mine) return { verb: `${ns}:${snake}`, ...(me ? { this: me.id } : {}) };
+  // by that word, which the world judges. `bodiless`: with no body at all it has no thing, and no act can come of it.
+  if (!mine) return { verb: `${ns}:${snake}`, ...(me ? { this: me.id } : { bodiless: true }) };
   const near = nearestOffers([...names].map((name) => ({ name })), snake);
   throw refusal('act-word-unknown', `nothing here offers ${word}; nearest: ${near.join(', ')} (inspect <id> lists a thing's offers)`, { did_you_mean: near });
 }

@@ -15,6 +15,7 @@ import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
+import { offTop } from '../creator/off-top.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -238,11 +239,14 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
-/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
+/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
+ *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
+ *  ended since). */
 async function turnedWhat(op, frame) {
+  const left = frame?.get(2)?.get(8), note = left instanceof Uint8Array ? { note: new TextDecoder().decode(left) } : {};
   const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
-  return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
+  return { ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...note };
 }
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
@@ -268,7 +272,7 @@ async function editOnce(req) {
   }
   // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
   const meant = new Map();
-  const batch = undo ? null : batchOf(w.ops, req.claim, meant);
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant), off = undo ? {} : await offTopOf(batch);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -309,7 +313,7 @@ async function editOnce(req) {
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
     if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
-  } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
+  } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
@@ -324,7 +328,7 @@ async function editOnce(req) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
-  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names));
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
@@ -372,12 +376,14 @@ function furnishBatch(w, claim) {
 }
 
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
- *  it, and says how far it got. Each edit goes under the build claim named, if any, as any edit does (#3701). */
-async function runPlan(plan, claim) {
+ *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
+ *  any edit does (#3701, #3694). */
+async function runPlan(plan, under = {}) {
+  const named = Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]]));
   const started = performance.now();
   let edits = 0;
   for (let ops; (ops = plan.next());) {
-    const a = await answer({ op: 'edit', ops, ...(claim !== undefined ? { claim } : {}) });
+    const a = await answer({ op: 'edit', ops, ...named });
     if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}); ${edits} edits were made`, ...summary(plan, edits, started) };
     plan.took(a.names);
     edits++;
@@ -431,6 +437,27 @@ async function underGroundOf(ops, batch, names = {}) {
       nodes: () => [...rows.values()].map((r) => ({ id: r.id, parent: r.parent, fields: { [F_SURFACES]: r.fields?.get(F_SURFACES) ?? r.fields?.get(BigInt(F_SURFACES)) }, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     });
     return found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {};
+  } catch { return {}; }
+}
+
+/** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on, read on the copy
+ *  as it is before the edit: `{ off_top, off_top_more }`; `{}` for nothing, and for words that cannot be made. */
+async function offTopOf(batch) {
+  try {
+    const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
+    if (!list.some((o) => o.op === 'move')) return {};
+    const rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
+    const rowAt = (id) => {
+      const r = rows.get(id);
+      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) });
+      return seen.get(id);
+    };
+    const { things, more } = await offTop(list, {
+      all: { get: rowAt, * [Symbol.iterator]() { for (const id of rows.keys()) yield [id, rowAt(id)]; } },
+      entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]],
+      lift: async () => (await liftOf()).lift,
+    });
+    return things.length ? { off_top: things, ...(more ? { off_top_more: more } : {}) } : {};
   } catch { return {}; }
 }
 
@@ -618,7 +645,7 @@ export async function creatorOp(req) {
       await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       try { plan = importOf(file, exportOf(copy)); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
-      return runPlan(plan);
+      return runPlan(plan, req);
     }
     case 'check': {
       // On the copy as it is: no sync, no frame to the world (A4). A world verb (#3695) is made into its sets first.
@@ -633,7 +660,7 @@ export async function creatorOp(req) {
       const w = await worldBatch(req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? await underGroundOf(w.ops, kept.batch) : {};
+      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
       return closing({ ...v, ...under, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
@@ -663,7 +690,7 @@ export async function creatorOp(req) {
         const age = await ageAfter();
         const c = await clonePlan(req.world);
         if (c.ok === false) return closing({ ...c, sent: false, local: true }, null, { age });
-        const out = await runPlan(c.plan, req.claim);
+        const out = await runPlan(c.plan, req);
         return out.ok ? { ...out, did: c.says, copies: c.copies.map((id) => c.plan.ids.get(id) ?? null) } : out;
       }
       return editOnce(req);

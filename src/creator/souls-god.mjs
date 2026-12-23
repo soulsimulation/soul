@@ -11,7 +11,8 @@
 //                                                request), then the creator's client and one answer with the first build
 //   souls-god.mjs start [--within <s>]           waits here for the owner's answer (90 s, at most 600): 0 approved (the
 //                                                creator's token kept), 1 refused or declined, 2 no answer yet
-//   souls-god.mjs describe                       what is there (id, kind, parent) and what each kind admits
+//   souls-god.mjs describe                       what is there (id, kind, parent, `at`: `moving` where it last was) and
+//                                                what each kind admits
 //   souls-god.mjs describe <id>                  one thing: its kind and card, each frame it is in, its spot, its fields
 //                                                by name, its slots and what holds each, what is in it, its marks (R8b),
 //                                                its place path (souls#6455: as `search` prints it)
@@ -312,12 +313,13 @@ import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
-import { inSession, recordEdit, sessionAct } from './session.mjs';
+import { askInSession, sessionAct } from './session.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { withOffTop } from './off-top.mjs';
 import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
@@ -494,6 +496,7 @@ export const FIX = {
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
   'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
   'relation-unknown': 'describe, and name an id it lists with an `at`',
+  'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
   'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
@@ -1519,6 +1522,8 @@ export function resolve(req, relation, world) {
     turned = ops;
   }
   if (relation.facing !== undefined) {
+    // it would be put back to where it last was (soulsimulation/soulsimulation#9775)
+    if (self?.moving && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
     for (const o of turned) {
       const here = o.at ?? self?.at;
@@ -1536,7 +1541,10 @@ export function resolve(req, relation, world) {
     if (op.op === 'move') op.at ??= self.at;
   }
   if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
-  if (!solved) return { ...req, ops };
+  // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
+  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => n?.moving && n.at);
+  const moving = by.length ? { moving: by.map((n) => `${n.id} is moving: this is by where it last was, ${n.at.map(metres).join(',')} in ${n.parent}`) } : null;
+  if (!solved) return { ...req, ops, ...(moving ? { chose: moving } : {}) };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open
   // ground it is x,z, as `--at` takes it: the height is the ground's. A thing moved and not turned keeps its facing.
   const spotIn = (o) => (o.on_ground ? [o.at[0], o.at[2]] : o.at).map(metres);
@@ -1544,7 +1552,7 @@ export function resolve(req, relation, world) {
   const spots = ops.filter((o) => Array.isArray(o.at));
   const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map(spotIn), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
   if (gap !== undefined) chose.from = { id: String(relation.near), metres: Math.round(gap * 100) / 100 };
-  return { ...req, ops, chose };
+  return { ...req, ops, chose: { ...chose, ...moving } };
 }
 
 // ---------------------------------------------------------------- #3701: district plans and build claims
@@ -1819,8 +1827,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  recordEdit(home, req, answer);
-  return { ...withUnderGround(answer, creator), ...(chose ? { chose } : {}) };
+  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2148,7 +2155,8 @@ if (isMain(import.meta.url)) {
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
-    const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
+    // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
+    const { ask, missed, went } = askInSession(home, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2180,13 +2188,14 @@ if (isMain(import.meta.url)) {
           let world;
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw, on_ground = mv.on_ground;
+          let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
           if (!at && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
-              const r = resolve({ op: 'edit', ops: [{ op: 'place', name: 1, kind: self.kind, in: into }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
-              ({ in: into, at, on_ground } = r.ops[0]);
+              // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
+              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
+              ({ in: into = self.parent, at, on_ground } = r.ops[0]);
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }
@@ -2218,7 +2227,7 @@ if (isMain(import.meta.url)) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
         place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
-      out(withFix(said));
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2226,7 +2235,7 @@ if (isMain(import.meta.url)) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
       const said = await runNamed(asked.named, ask, out);
-      out(withFix(said));
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2234,9 +2243,8 @@ if (isMain(import.meta.url)) {
       // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
-      if (sent) recordEdit(home, sent, said);
-      out(withFix(withUnderGround(said, asked.creator)));
+      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
+      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2282,10 +2290,8 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    req = inSession(home, req);
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
-    recordEdit(home, req, answer);
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req, undefined, { main: true });
+    asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
@@ -2298,7 +2304,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
-    out(withFix({ ...withUnderGround(answer, asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(answer.build === undefined ? went() : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

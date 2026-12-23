@@ -20,7 +20,8 @@ export const MEMBER_EVENTS = Object.freeze({
   'souls:activity-joined': 'joined', 'souls:activity-started': 'started', 'souls:activity-left': 'left',
   'souls:activity-ended': 'ended', 'souls:activity-expired': 'expired', 'souls:carry-set-down': 'set-down',
   'souls:activity-ready': 'ready',
-  // #5378: a member whose client was away two minutes, taken out by the world (field 3 its Soul).
+  // #5378: a member whose client was away two minutes, taken out by the world (field 3 its Soul, or
+  // `souls:somebody` for one a member may not see: soulsimulation/soulsimulation#9552).
   'souls:member-gone': 'gone',
   // souls#7911: a member the world could not let out at an entry's end (field 2 why: the exit's refusal, or
   // `souls:still-held`); it keeps its place.
@@ -28,7 +29,13 @@ export const MEMBER_EVENTS = Object.freeze({
   // soulsimulation/soulsimulation#9110: a member of a hold crew (field 3 its body) that holds nothing yet, out of reach of
   // the part (2): where on its ground (4) it stands to hold it (5: [x, y, z] µm).
   'souls:hold-out-of-reach': 'hold-out-of-reach',
+  // soulsimulation/soulsimulation#9552: a member (field 5 its body) whose hold on the part (2) is kept as it is, why (3)
+  'souls:hold-kept': 'hold-kept',
 });
+/** soulsimulation/soulsimulation#9552: the world's words to one member about its hold (`../carry/hold-words.mjs`), each with the
+ *  event's field that names that member's body. */
+const SAID_TO = Object.freeze({ 'hold-out-of-reach': 3, 'hold-kept': 5 });
+export const isHoldWord = (what) => Object.hasOwn(SAID_TO, what);
 const ID = /^[0-9a-f]{32}-\d+$/;
 const local = (v) => String(v).replace(/^[^:]*:/, '');
 /** An event's list of ids as `wireEntry` gives it (a list it cannot write as JSON comes as its CBOR, in hex). */
@@ -72,17 +79,18 @@ export function memberNotes(entry, mine) {
     let what = MEMBER_EVENTS[ev.name];
     if (!what) continue;
     const f = ev.fields ?? {}, activity = ID.test(String(f[1] ?? '')) ? f[1] : entry.node;
-    const who = what === 'gone' ? (f[3] ?? null) : (entry.actor ?? null);
+    const who = what === 'gone' ? (ID.test(String(f[3] ?? '')) ? f[3] : null) : (entry.actor ?? null);
     if (what === 'joined' && mine.includes(who)) continue;
-    if (what === 'hold-out-of-reach' && !mine.includes(f[3])) continue; // another member's
+    if (isHoldWord(what) && !mine.includes(f[SAID_TO[what]])) continue; // another member's
     const stand = what === 'hold-out-of-reach' ? placeOf(f[5]) : null;
     if (what === 'left' && entry.removed?.includes(activity)) what = 'ended';
-    const why = what === 'set-down' ? f[3] : what === 'ended' || what === 'not-released' ? f[2] : undefined;
+    const why = what === 'set-down' || what === 'hold-kept' ? f[3] : what === 'ended' || what === 'not-released' ? f[2] : undefined;
     out.push({
       kind: 'activity', what, activity,
       ...(who && (what === 'joined' || what === 'left' || what === 'gone') ? { who } : {}),
+      ...(what === 'gone' && who === null ? { note: 'a member is gone: their client was away two minutes' } : {}),
       ...(typeof why === 'string' ? { why: local(why) } : {}),
-      ...((what === 'set-down' || what === 'ready' || what === 'hold-out-of-reach') && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
+      ...((what === 'set-down' || what === 'ready' || isHoldWord(what)) && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
       // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
       // `souls:leave`): its leave of the thing in field 1.
       ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),

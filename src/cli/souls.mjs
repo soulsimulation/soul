@@ -273,7 +273,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, NO_SKILL_YET, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -600,7 +600,7 @@ const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pag
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
 export function help(home, named, topic, command = false) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
-    note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${NO_SKILL_YET}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
+    note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${noSkill(home)}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageAsked(topic, command);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).
   if (page) return { ok: true, topic: page, text: page === 'skill' ? skillFor(home) : inShape(pageText(page)) };
@@ -844,10 +844,10 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
-    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now());
+    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now(), { home });
     return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours') };
   }
-  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env) })) };
+  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env), home })) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon yet */ }
@@ -857,7 +857,7 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
 /** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
 async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
-  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
+  const answer = ruleLocal(asked, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
   return { ok: true, soul, ...answer, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
 }
 
@@ -874,13 +874,13 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }, env) 
     const [when, ...steps] = scheduleAddArgs(rest);
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
-    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now());
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now(), { home });
     return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}`) };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
     if (!e || args.length !== 1) throw Object.assign(new Error(`no routine ${String(args[0] ?? '').slice(0, 32)}: routine lists them`), { code: 'routine-not-found' });
-    return { ok: true, soul, removed: shown(removeEntry(file, e.id, { as: addingAs(env) })) };
+    return { ok: true, soul, removed: shown(removeEntry(file, e.id, { as: addingAs(env), home })) };
   }
   if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
   let marks = {}, missedRuns = [];

@@ -576,6 +576,9 @@ function nums(v) {
   return out.every((x, k) => x === v[k]) ? v : out;
 }
 
+/** A record's pose: its own (7), else where its motion (8) last put it (5); null for neither. */
+const poseOf = (m) => (m.get(7) instanceof Map ? m.get(7) : m.get(8) instanceof Map && m.get(8).get(5) instanceof Map ? m.get(8).get(5) : null);
+
 /** One node's row from its decoded record (`d`) and what is above it (`at`: names, named rows, storey), with its
  *  children's hashes and what is above them. `kindOf(hash)` is a child's kind, for a building's floor; `bodyAt(hash)`
  *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). `rowsWas`: the rows last read. */
@@ -610,7 +613,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const moving = fields.has(F_COURSE) || fields.has(BigInt(F_COURSE));
   // #3699: a place's opening hours (replica's F_HOURS, field 81), as its creator wrote them.
   const hours = hoursText(fields.get(F_HOURS) ?? fields.get(BigInt(F_HOURS)));
-  const pose = m.get(7) instanceof Map ? m.get(7) : m.get(8) instanceof Map && m.get(8).get(5) instanceof Map ? m.get(8).get(5) : null;
+  const pose = poseOf(m);
   const members = membersAt(kind, fields);
   // Its fields set one by one, in the order they print (spreading each optional one cost a third of reading a row)
   const row = { id, name, kind };
@@ -717,8 +720,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
 
 /**
  * Where each node stands in its parent, for the creator (#3694: placing by relation): `{ at: [x, y, z] mm, slot }`
- * by id, from each record's pose (field 7, its position in µm) and slot (field 4). Rows never carry this; only the
- * creator's describe does.
+ * by id, from each record's pose (field 7, its position in µm) and slot (field 4). A thing on the move (a walking body)
+ * has no pose of its own: its record gives its motion (field 8), with where it last was (5), so it is `moving: true`
+ * beside that place (soulsimulation/soulsimulation#9775). Rows never carry this; only the creator's describe does.
  */
 export const posesOf = byRoots((copy) => {
   const out = new Map();
@@ -727,9 +731,9 @@ export const posesOf = byRoots((copy) => {
   while (todo.length) {
     const d = walk.read(todo.pop());
     if (!d) continue;
-    const { m } = d, pose = m.get(7), p = pose instanceof Map ? pose.get(2) : null;
+    const { m } = d, still = m.get(7) instanceof Map, pose = still ? m.get(7) : poseOf(m), p = pose?.get(2);
     out.set(idText(m.get(1)), {
-      ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)) } : {}),
+      ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)), ...(still ? {} : { moving: true }) } : {}),
       ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
     });
     todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));

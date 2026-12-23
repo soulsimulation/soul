@@ -125,6 +125,7 @@ test('hands, a Soul\'s own link and its own slot read as the world says them', (
   const link = { need: 'unlinked', link: 'rider', end: 'actor' };
   assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', need: link, state: me({}) }), 'you are already its rider');
   assert.equal(refusalWords({ reason: 'not_linked', detail: { link: 'rider' } }, { this: 'f1', need: { ...link, need: 'linked' }, state: me({}) }), 'you are not its rider');
+  assert.equal(refusalWords({ reason: 'not_linked', detail: { link: 'place' } }, { this: 'f1', need: { need: 'state', link: 'place', field: 'rain_now', is: true }, state: me({}) }), 'it has no place in sight to read its rain now from');
   assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: me({}) }), 'you are already its rider');
   assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: { actor: 'me', nodes: { f1: { links: { rider: ['b2', 'b3'] } } } } }), 'its rider place is taken by b2, b3');
   // The Soul's own slot is taken by itself: no other place is its next step.

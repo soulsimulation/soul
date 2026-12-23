@@ -272,7 +272,7 @@ function needWords(v, at, a, d) {
     case 'bad_input':
       return text(get('what')) === 'argument_missing' ? `it needs its ${text(get('arg'))} argument` : `the form's need cannot be decided here: ${spaced(text(get('what')))}`;
     case 'not_linked':
-      if (ofNeed('need') === 'state') return `it has no ${link} to read its ${spaced(ofNeed('field') ?? 'state')} from`;
+      if (ofNeed('need') === 'state') return `it has no ${link} in sight to read its ${spaced(ofNeed('field') ?? 'state')} from`;
       return byActor ? `you are not its ${link}` : `it has no ${link} yet`;
     case 'already_linked': {
       if (get('most_per') !== undefined) return `you are already its ${link} on ${text(get('most_per'))} of these here: ${text(get('on'))}`;

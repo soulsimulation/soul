@@ -2,6 +2,8 @@
 // targets, the ranked list sent as one intent, and `--key` (#3706): a command sent again with the same key is one write.
 
 import { rowsOf } from '../brief/copy.mjs';
+import { metresFrom } from './reads.mjs';
+import { sightRange } from '../view/sight.mjs';
 import { moveForm } from './moves.mjs';
 import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
@@ -18,10 +20,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
@@ -58,6 +60,23 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   return { code, detail: want ? `no Soul called ${want} in the copy: find "${want}" or look; ${usage}` : usage };
 }
 
+/** How far a turn towards a Soul reaches, metres (`reach_mm` of the world's look move, which it does not serve); beyond it
+ *  the world makes it at a body in sight only: on the same floor, at most `SIGHT_M` away. No walls are traced. */
+export const TURN_REACH_M = 20;
+const SIGHT_M = sightRange({ label: 'day' }, false);
+/** The building's floor body `id` is on: the nearest above it, or null on the open ground. */
+function floorAbove(byId, id) {
+  for (let r = byId.get(id), n = 0; r && n < 64; r = byId.get(r.parent), n++) if (/(^|:)floor$/.test(String(r.kind).split('@')[0])) return r.id;
+  return null;
+}
+/** soulsimulation/soulsimulation#9748: why the world would refuse the turn the client adds by itself, or null. */
+function outOfTurn(byId, me, them) {
+  const m = metresFrom(byId, me.id, { placed: true })?.(them);
+  if (!(m > TURN_REACH_M)) return null;
+  const why = floorAbove(byId, me.id) !== floorAbove(byId, them.id) ? 'not on the same floor' : m > SIGHT_M ? 'out of sight' : null;
+  return why && `they are ${Math.round(m)} m away and ${why}: a turn does not reach them`;
+}
+
 /**
  * C26 (#3689): what `say --to <name|id> [--gesture <g>]` does toward that Soul after the words: the Soul named in the
  * copy (its body's id, its Soul's id, or its name, any case, but not the speaker), then the speaker's own body's form
@@ -65,9 +84,10 @@ export function soulNamed(w, code, usage, ambiguous = code) {
  * gaze's `look_at`. A refusal by name when the name or the gesture is not known: then nothing is sent.
  * souls#8059: `say --gesture <g>` with no `--to` is made to whoever is near: the body's own form `<g>`, toward no one
  * (`{verb, target}`, no `to`); a gesture only made toward someone (`point`) still asks for `--to`.
+ * soulsimulation#9748: a gaze that would not reach is not made (`{to, unmade}`, why); a gesture asked for always is.
  */
 export function towardOf(req) {
-  const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+  const byId = rowsOf(copy), rows = [...byId.values()], me = rows.find((r) => r.id === ME || r.soul === ME);
   if (req.to === undefined) return gestureOf(me, req.gesture);
   const named = soulNamed(req.to, 'say-to-unknown', 'say --to <name or body id> "<words>"', 'say-to-ambiguous');
   if (named.code) return named;
@@ -84,6 +104,8 @@ export function towardOf(req) {
   }
   const to = { id: them.id, name: them.name };
   if (!form || !me) return { to };
+  const unmade = g === null && them.kind ? outOfTurn(byId, me, them) : null;
+  if (unmade) return { to, unmade };
   return { to, verb: `${NS}:${form}`, target: me.id, ...(takes(form).includes(arg) ? { args: `${arg}=${them.id}` } : {}) };
 }
 
@@ -106,7 +128,15 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
+const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
+
+/** soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act (`act "join <id>"`,
+ *  the join `whatson` names): refused as that command, said exactly, never a walk to a thing by those words. The world
+ *  has no part in it, so an act that waits for the first copy is held to it first. */
+export function notACommand(w) {
+  const said = String(w).trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
+  if (said !== first && !said.includes(':') && COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+}
 
 /**
  * C10 (#3414): the thin command's act words as candidates, best first. A word is an offered act, `<verb>:<id>` (a
@@ -126,6 +156,8 @@ export function actsOf(words, { resolve = false } = {}) {
   let kinds = null, rows = null, body = null;
   // soulsimulation#8277: a bare word several things offer, beside other acts: kept for the list to go on without it
   let aside = null;
+  // soulsimulation#9749: a thing after an act of a body the Soul does not have (`point <id>`), whose argument has no name
+  let nameless = null;
   // Q1: the Soul's own body and its kind's forms, once per call: a gesture, a pose or a hand's act goes by its name
   const own = () => {
     if (body) return body;
@@ -168,7 +200,7 @@ export function actsOf(words, { resolve = false } = {}) {
       list.splice(i, 1, `${quoted[1]}:${quoted[2]}`, ...params);
       i--; continue;
     }
-    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=(.*)$/.exec(w);
+    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }
     if (out.length && (ID.test(w) || arg)) {
@@ -192,7 +224,11 @@ export function actsOf(words, { resolve = false } = {}) {
       rows ??= rowsOf(copy);
       const takes = Object.entries(kinds[rows.get(c.this)?.entry ?? rows.get(c.this)?.kind]?.forms?.[c.form]?.takes ?? {});
       const name = takes.map(([n, t]) => t?.type === 'thing' && n).find((n) => n && !(n in args));
-      if (!name) throw Object.assign(new Error(`name it: ${c.form ?? c.verb} <name>=${w}`), { code: 'act-arg-unnamed' });
+      if (!name) {
+        const e = Object.assign(new Error(`name it: ${c.form ?? c.verb} <name>=${w}`), { code: 'act-arg-unnamed' });
+        if (!c.bodiless) throw e;
+        nameless ??= e; continue; // with no body its form is not known here: said below, once the whole list is read
+      }
       args[name] = w;
     } else if (ID.test(w)) out.push({ verb: `${NS}:walk`, this: w });
     // FOR-FABLE 14: `walk:<x>,<z>` (metres, x east and z south) walks to that point: the world stands the Soul on the
@@ -270,20 +306,26 @@ export function actsOf(words, { resolve = false } = {}) {
           if (e.code === 'act-word-ambiguous' && list.length > 1) { aside ??= e; out.push({ verb: `${NS}:${f}` }); continue; }
           throw e.code === 'act-word-unknown' ? resolvable(e) : e;
         }
-        if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}) });
+        if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}), ...(b.bodiless ? { bodiless: true } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
-        // soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act
-        // (`act "join <id>"`, the join `whatson` names): that command, said exactly, never a walk to a thing by those words
-        const said = w.trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
-        if (COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+        notACommand(w);
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
-        throw resolvable(needsAnId('walk', w.trim(), wrongCtx()));
-      } else out.push({ verb: w });
+        throw resolvable(unreadArg(w, out.length) ?? needsAnId('walk', w.trim(), wrongCtx()));
+      } else {
+        const e = unreadArg(w, out.length);
+        if (e) throw e;
+        out.push({ verb: w });
+      }
     }
   }
   attach();
+  // soulsimulation#9749: only acts of a body the Soul does not have yet, with whatever goes with them: not sent, and said
+  // how to come in. A list with an act on a thing goes on to that act.
+  const away = out.length && out.every((c) => c.bodiless) ? arrivalNow?.() : null;
+  if (away) throw Object.assign(new Error(`not sent: act ${out.map((c) => c.verb.replace(/^.*:/, '')).join(' ')} needs your Soul's body in the world. ${away.say}`), { code: 'not-in-world' });
+  if (nameless) throw nameless;
   if (aside && !out.some((c) => c.this || c.point)) throw aside;
   // souls#8005: an argument left out that only sets a field with a default (a notice's `start`) is sent as that default
   for (const c of out) {
@@ -298,6 +340,21 @@ export function actsOf(words, { resolve = false } = {}) {
     for (const [n, v] of Object.entries(d)) if (!(n in (c.args ?? {}))) (c.args ??= {})[n] = v;
   }
   return out;
+}
+
+/**
+ * soulsimulation#9724: a word that is written as an argument (`<name>=<value>`) and is read as none, refused with the
+ * reason, never as a walk to its words: its name is no argument's name, or no act comes before it (`acts`: how many do).
+ * Null for any other word.
+ */
+function unreadArg(w, acts) {
+  const m = /^([^=:]{1,60})=/.exec(w), name = m?.[1].trim();
+  if (!name) return null;
+  const plain = /^[A-Za-z0-9_]+$/.test(m[1]);
+  if (plain && acts) return null;
+  const why = !plain ? `an argument is <name>=<value> in one word, its name of letters, digits and _ with no space beside it, and "${m[1].replace(/\s+/g, ' ')}" is no such name`
+    : `${name}= is an argument, and no act comes before it: send the act first, \`act <act>:<id> ${name}=<value>\``;
+  return Object.assign(new Error(`${why}. Nothing was sent`), { code: 'act-arg-unread' });
 }
 
 /**
@@ -365,7 +422,7 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   if (ranked[0] === 'life:join') joinsOf.add(sequence);
   if (moveForm(ranked[0])) movesOf.set(sequence, moveForm(ranked[0]));
   if (daemon.signedIn) { send(bytes, sequence, ranked.length); awayControl.sent(authority, sequence, ranked); }
-  else queued.push({ bytes, sequence, ranked: ranked.length, verbs: ranked, build, authority, automatic });
+  else { queued.push({ bytes, sequence, ranked: ranked.length, verbs: ranked, build, authority, automatic }); setImmediate(() => daemon.refuseHeld?.()); }
   return { sequence, sent };
 }
 

@@ -104,8 +104,8 @@ const metres = (p) => p.map((v) => Math.round(v * 100) / 100);
 /** The tables on the open ground within 0.5 m of (x, z), as the creator's copy has them. */
 const tablesAt = ([x, , z]) => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table$/.test(n.kind) && Array.isArray(n.at) && Math.hypot(n.at[0] - x, n.at[2] - z) <= 0.5);
 let ground, bodyId;
-/** Where the Soul stands, once the creator's copy has it within 0.5 m of (x, z) (any spot, without one). */
-const standing = (want) => waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return p && (!want || Math.hypot(p[0] - want[0], p[2] - want[1]) <= 0.5) ? p : null; }, 20_000);
+/** Where the Soul stands, once the creator's copy has it still and within 0.5 m of (x, z) (any spot, without one). */
+const standing = (want) => waitFor(() => { const { at: p, moving } = cli(GOD, godHome, ['describe', bodyId]); return p && !moving && (!want || Math.hypot(p[0] - want[0], p[2] - want[1]) <= 0.5) ? p : null; }, 20_000);
 const walk = (x, z) => { const w = cli(SOULS, soulHome, ['act', `walk:${x},${z}`, '--wait']); assert.equal(w.phase ?? w.final ?? w.result, 'done', JSON.stringify(w)); return standing([x, z]); };
 const place = (at, ...more) => cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', at.join(','), ...more]);
 

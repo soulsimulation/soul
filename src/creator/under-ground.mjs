@@ -23,14 +23,14 @@ const STEP_UM = 500_000, STEPS_MOST = 16;
 export const NAMED_MOST = 16;
 
 const Q = 2 ** 30;
-const rows = (v) => (Array.isArray(v) ? v : []);
-const yawQ = (mdeg) => { const h = (Number(mdeg ?? 0) / 1000) * (Math.PI / 360); return [Math.cos(h), 0, Math.sin(h), 0]; };
+export const rows = (v) => (Array.isArray(v) ? v : []);
+export const yawQ = (mdeg) => { const h = (Number(mdeg ?? 0) / 1000) * (Math.PI / 360); return [Math.cos(h), 0, Math.sin(h), 0]; };
 /** `v` turned by the unit quaternion `[w, x, y, z]`. */
-const turn = ([w, x, y, z], [a, b, c]) => {
+export const turn = ([w, x, y, z], [a, b, c]) => {
   const tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a);
   return [a + w * tx + (y * tz - z * ty), b + w * ty + (z * tx - x * tz), c + w * tz + (x * ty - y * tx)];
 };
-const plus = (a, b) => a.map((v, k) => v + b[k]);
+export const plus = (a, b) => a.map((v, k) => v + b[k]);
 
 /** A thing's boxes, `[cx, cz, hx, hz, yaw mdeg, y0, y1]` mm in its own frame: its own solids, else its kind's, and the
  *  box its kind's bounds give, standing on its origin. */
@@ -59,7 +59,7 @@ function seen(boxes, at, q, scale, lift) {
 }
 
 /** Whether the point `[x, z]` is inside the ring `pts`, by crossings. */
-function inside([x, z], pts) {
+export function inside([x, z], pts) {
   let yes = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[j];

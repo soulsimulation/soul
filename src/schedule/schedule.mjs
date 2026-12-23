@@ -42,7 +42,8 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { withHomeLock } from '../home/lock.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 
 export const ON_TIME_MS = 5000;
@@ -186,13 +187,27 @@ const writeAtomic = (file, text) => {
   renameSync(`${file}.tmp`, file);
 };
 
+/** `change()`, a read and a write of the file, with no other command's between the two: of two entries added at once one
+ *  was lost, and both had the same id (soulsimulation/soulsimulation#9707). `home` keeps the lock. */
+function alone(home, change) {
+  if (!home) return change();
+  let done;
+  try { done = withHomeLock(home, 'schedule', () => ({ value: change() })); } catch (e) {
+    if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.code}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    throw e;
+  }
+  if (!done) throw new Refused('schedule-in-use', 'other commands are writing the schedule: nothing was changed, run the same command again');
+  return done.value;
+}
+
 /**
  * `schedule add`: one entry appended. `when` is a real time, `in <n>s|m|h`, a world time (`world 20:00`, or
  * `at 20:00`, `20:00`, or `world <µs>us` from published hours), `item <calendar id>`, `every <weekday> HH:MM`, or a
  * pattern as JSON; `does` the words after it.
  * A real time already passed is refused. `by` is who adds it (`addingAs`); the words given can't say it: none may hold the separator.
  */
-export function addEntry(file, { when, does, until, missed, name, tellEnd, refused, by }, now) {
+export const addEntry = (file, entry, now, { home } = {}) => alone(home, () => add(file, entry, now));
+function add(file, { when, does, until, missed, name, tellEnd, refused, by }, now) {
   for (const v of [when, does, until, missed, name]) if (v && (/[\r\n]/.test(v) || `${v} `.includes(SEP))) throw new Refused('entry-separator', 'an entry is one line and its words hold no " · ": write a comma or - in its place');
   let w = String(when ?? '').trim();
   const rel = /^in (\d{1,6})(s|m|h)$/.exec(w);
@@ -223,7 +238,8 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd, refus
 
 /** `schedule remove <id>` (or a routine's name): its line taken out; the rest of the file as it was. In an away turn (`as` 'me')
  *  only an entry marked the Soul's: one with no mark may be the owner's. */
-export function removeEntry(file, id, { as = 'owner' } = {}) {
+export const removeEntry = (file, id, { as = 'owner', home } = {}) => alone(home, () => remove(file, id, as));
+function remove(file, id, as) {
   const { entries } = readSchedule(file);
   const e = entries.find((x) => x.id === id || (x.name !== undefined && x.name === id));
   if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: rule lists them`);

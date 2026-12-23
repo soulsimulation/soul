@@ -7,12 +7,13 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, turnAnswer } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
 import { printedAct } from '../check/offers.mjs';
+import { handsAt } from './refusal.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
@@ -192,7 +193,7 @@ export function nearbyGathering(rows, kinds = heldKinds(), poses = posesOf(copy)
   const metres = (id) => { const p = at(id)?.pos; return p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
   const g = gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M })), row = g?.mine ? rows.get(g.id) : null;
   const later = row ? startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) }) : null;
-  const own = row ? ownNext(row, entryOf(row), g.mine, { mine, applies: appliesNow(), later: (id) => later.has(id), holding: [...rows.values()].filter((r) => r.parent === me).map((r) => String(r.kind).split('@')[0]) }) : null;
+  const own = row ? ownNext(row, entryOf(row), g.mine, { mine, applies: appliesNow(), later: (id) => later.has(id), holding: [...rows.values()].filter((r) => r.parent === me).map((r) => r.kind), free: handsAt(rows, me, row.id, entryOf).free }) : null;
   return own ? { ...g, own: printedAct(g.id, entryOf(row), own) } : g;
 }
 
@@ -290,10 +291,11 @@ export async function joinActivity(req) {
     const now = row ? stateOf(copy, kinds, ME).nodes[req.activity]?.fields?.[req.field] : undefined;
     return closing({ ok: true, holds: fieldIs(now, req.is), ...(now !== undefined ? { now } : {}) }, null, { age });
   }
-  // souls#7921: whether it is this Soul's role's turn at a thing now, and whose turn it is (`turnsNow`)
+  // souls#7921: whether it is this Soul's role's turn at a thing now, and whose turn it is (`turnAnswer`)
   if (req.step === 'turn') {
-    const now = row ? turnsNow(row, entryOf(row)) : [];
-    return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
+    if (!row) return closing({ ok: true, mine: false, now: [] }, null, { age });
+    const later = startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
+    return closing({ ok: true, ...turnAnswer(row, entryOf(row), req.role, mine, { later: (id) => later.has(id), printed: (form) => printedAct(req.activity, entryOf(row), form) }) }, null, { age });
   }
   // #8373: the moves open to this Soul at a thing where it holds a role now (`movesNow`), its calendar item considered
   if (req.step === 'moves') {

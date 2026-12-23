@@ -224,6 +224,13 @@ test('#6071 A4: `version` compares the client, the skill\'s copies and the world
   const now = tree(folder);
   assert.deepEqual(owners(now), owners(start));
   assert.deepEqual(outsideList(start, now), []);
+  // The home's own skill lost: the same command puts it back, as the world describes it, and nothing else changes.
+  const skill = join(home, 'bin', 'skill.md'), whole = readFileSync(skill);
+  rmSync(skill);
+  const back = await eden(folder, 'upgrade');
+  assert.deepEqual([back.ok, back.current, back.skillBack], [true, true, FROM], JSON.stringify(back));
+  assert.deepEqual(readFileSync(skill), whole);
+  assert.deepEqual(outsideList(start, tree(folder)), []);
   const later = await eden(folder, 'version');
   assert.deepEqual([later.behind, later.copies.map((c) => c.behind)], [false, [false, false]], JSON.stringify(later));
   serving = TO;

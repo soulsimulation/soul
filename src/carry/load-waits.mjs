@@ -19,7 +19,7 @@ const MOVED_MM = 500;
 export const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
 
 /** Field 5's bodies, null for one kept from a member (the world's `souls:somebody`). */
-function bodiesOf(v) {
+export function bodiesOf(v) {
   if (Array.isArray(v)) return v.map((x) => (ID.test(String(x)) ? x : null));
   try { const d = decode(Buffer.from(String(v), 'hex')); return Array.isArray(d) ? d.map((x) => (Array.isArray(x) ? idText(x) : null)) : []; } catch { return []; }
 }
@@ -36,17 +36,20 @@ export function loadWaitOf(ev) {
 export const stillWaits = (rows, w, mine) => Boolean(rows.get(w.activity)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)))
   && rows.get(w.load)?.parent === w.activity;
 
+/** Where `poses` has `id` standing; null while it moves, or with no place. */
+const standing = (poses, id) => { const p = poses.get(id); return p?.moving ? null : p?.at ?? null; };
+
 /** Where this Soul's body and the bodies wait `w` names stand now, from the copy's `poses`: kept with the wait. */
 export function standsOf(rows, poses, w, mine) {
   const own = [...rows.values()].filter((r) => mine.includes(r.soul)).map((r) => r.id);
-  return new Map([...own, ...w.bodies.filter((b) => rows.has(b))].map((id) => [id, { in: rows.get(id).parent, at: poses.get(id)?.at ?? null, own: own.includes(id) }]));
+  return new Map([...own, ...w.bodies.filter((b) => rows.has(b))].map((id) => [id, { in: rows.get(id).parent, at: standing(poses, id), own: own.includes(id) }]));
 }
 
 /** Whether wait `w` (its `at` when the world said it, its `stands` then) is still why the load stays up at `now`: it
  *  holds, is fresh, this Soul has not walked on with the load, and not every body in the way has gone. */
 export function stillWhy(rows, poses, w, mine, now) {
   if (!stillWaits(rows, w, mine) || now - w.at > WAIT_FRESH_MS) return false;
-  const there = ([id, was]) => { const p = poses.get(id)?.at; return rows.get(id)?.parent === was.in && (!p || !was.at || Math.hypot(p[0] - was.at[0], p[2] - was.at[2]) <= MOVED_MM); };
+  const there = ([id, was]) => { const p = standing(poses, id); return rows.get(id)?.parent === was.in && (!p || !was.at || Math.hypot(p[0] - was.at[0], p[2] - was.at[2]) <= MOVED_MM); };
   const stood = [...w.stands], others = stood.filter(([, s]) => !s.own);
   return stood.filter(([, s]) => s.own).every(there) && (!others.length || others.length < w.bodies.length || others.some(there));
 }
