@@ -91,6 +91,8 @@ test('soulsimulation#8122: a refusal whose words name the next step gives that s
   const said = (verb, reason, detail) => ({ sequence: 1, verbs: [verb], target: id(3), answers: [{ answer: 'refused', reason, detail }] });
   // a taken seat: the world says to wait or ask for another place; the chair's `pull_out` answers nothing of it
   roomWith(kindAt('seating/chair.json'));
+  // soulsimulation#9693: in an archived world nothing can be done, so nothing is suggested
+  assert.equal(suggestionFor(said('eden:sit', 'world-archived', 'This world is archived')), null);
   assert.deepEqual(suggestionFor(said('eden:sit', 'place.none-free', 'seat; next: wait until one is free, or ask for another place')), { next: 'wait until one is free, or ask for another place' });
   // full hands at a shelf: put something down, never the shelf's `put_back`
   roomWith(kindAt('storage/bookshelf.json'));
