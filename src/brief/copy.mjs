@@ -530,6 +530,14 @@ export const F_PLACE_BUILDING = 107;
 /** A Soul's body's record: a `souls:body`, or a node that owns its `souls:body-of` link (C30). */
 const isBodyRecord = (m) => plainKind(m.get(2)) === 'souls:body' || (m.get(9) ?? []).some(([, l]) => l instanceof Map && plainKind(l.get(1)) === 'souls:body-of');
 
+/** A list's integers as numbers: the list itself when they are (a row shares it with its record: Eden's solids, slots and
+ *  surfaces were held twice, 11 MB, soulsimulation/soulsimulation#8107), else a new one (an integer past 2^53 is a BigInt). */
+function nums(v) {
+  if (!Array.isArray(v)) return Number(v);
+  const out = v.map(nums);
+  return out.every((x, k) => x === v[k]) ? v : out;
+}
+
 /** One node's row from its decoded record (`d`) and what is above it (`at`: names, named rows, storey), with its
  *  children's hashes and what is above them. `kindOf(hash)` is a child's kind, for a building's floor; `bodyAt(hash)`
  *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). */
@@ -578,7 +586,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (at.up.length) row.up = at.up;
   if (at.level !== undefined && kind !== 'eden:floor') row.level = at.level;
   row.children = children.length;
-  if (pose && Array.isArray(pose.get(2))) { row.pos = pose.get(2).map(Number); if (Array.isArray(pose.get(3))) row.rot = pose.get(3).map(Number); }
+  if (pose && Array.isArray(pose.get(2))) { row.pos = nums(pose.get(2)); if (Array.isArray(pose.get(3))) row.rot = nums(pose.get(3)); }
   if (text.length) row.text = text;
   if (of) row.soul = idText(of.get(2)[1]);
   if (moving) row.moving = true;
@@ -599,7 +607,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K16 (#6066): a place's also for `inside.mjs`: what a named place holds by its outline, under the building and on the
   // storey its field 107 names (`within`: `{in, level?}`, K14's `[[scope, counter], level?]`)
   const outline = /:(room|place)$/.test(kind) ? fields.get(F_OUTLINE) ?? fields.get(BigInt(F_OUTLINE)) : null;
-  if (Array.isArray(outline)) Object.defineProperty(row, 'outline', { value: outline.map((p) => p.map(Number)) });
+  if (Array.isArray(outline)) Object.defineProperty(row, 'outline', { value: nums(outline) });
   const within = /:place$/.test(kind) ? fields.get(F_PLACE_BUILDING) ?? fields.get(BigInt(F_PLACE_BUILDING)) : null;
   if (Array.isArray(within) && Array.isArray(within[0]) && within[0][0] instanceof Uint8Array) {
     Object.defineProperty(row, 'within', { value: { in: idText(within[0]), ...(within.length > 1 ? { level: Number(within[1]) } : {}) } });
@@ -619,7 +627,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (title != null) Object.defineProperty(row, 'ownTitle', { value: true });
   // A part's ways (`../view/ways.mjs`): a floor's level (5) and surfaces (14, mm in its thing's frame), a node's slot
   // (record key 4), its boxes (12, mm), its slots (13: [n, x, y, z, yaw mdeg, ...] mm) and the other ends of the links it owns (key 9) (not enumerable: never printed)
-  const num = (n) => fields.get(n) ?? fields.get(BigInt(n)), nums = (v) => (Array.isArray(v) ? v.map(nums) : Number(v));
+  const num = (n) => fields.get(n) ?? fields.get(BigInt(n));
   if (kind === 'eden:floor') {
     Object.defineProperty(row, 'level', { value: Number(num(5)) });
     if (Array.isArray(num(14))) Object.defineProperty(row, 'surfaces', { value: nums(num(14)) });
