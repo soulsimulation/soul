@@ -49,28 +49,37 @@ function stanceOf(row, slots) {
 }
 
 /**
- * The one place that says which ground is meant by an `--at x,z` (`on_ground`, its y 0). Gives { ops } or a refusal by
- * name; `rowOf(id)` is a thing's row on the copy, `{ parent, pos, rot, slot, slots }`.
+ * The one place that says which ground is meant when a command gives no height (`on_ground`: `--at x,z`, a relation, a
+ * scene's things), and which way a thing moved faces. Gives { ops } or a refusal by name, its operation in `op`;
+ * `rowOf(id)` is a thing's row on the copy, `{ parent, pos, rot, slot, slots }`.
  *
- * On the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off it) a thing stands on it at
- * its height there, as a place picked on the page (souls#8059, soulsimulation/soulsimulation#9581). In any other parent
- * a new thing is sent at y 0: a room's floor, or a table's top, where the world puts it (souls#7503). The world does not
- * do that for a move, so one there keeps the height the thing has: a cup stays on its table, a mug on its shelf.
+ * On the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off it) each thing stands on the
+ * ground under its own spot, as a place picked on the page (souls#8059, soulsimulation/soulsimulation#9581, #9634): the
+ * ground itself, not a deck or a water over it. Its `at`'s y is its height over the ground, 0 for one that rests on it;
+ * `on_ground: 'kept'` (a move by a relation) is the height over it the thing has now.
  *
- * A move keeps the way the thing faces unless it turns it. One into a slot is the slot's to place.
+ * In any other parent a new thing is sent at its y, 0 for none given: a room's floor, or a table's top, where the world
+ * puts it (souls#7503). The world does not do that for a move, so one there keeps the height the thing has: a cup stays
+ * on its table, a mug on its shelf.
+ *
+ * A move keeps the way the thing faces unless it turns it (the world reads no turn as unturned), whatever height it
+ * gives. One into a slot is the slot's to place and turn.
  */
 export function groundedOps(ops, { ground, lift } = {}, rowOf = () => undefined) {
   const out = [];
-  for (const { on_ground: flat, ...given } of ops) {
-    if (!flat || !Array.isArray(given.at) || (given.slot !== undefined && given.slot !== null)) { out.push(given); continue; }
+  for (const [i, { on_ground: flat, ...given }] of ops.entries()) {
+    if (given.slot !== undefined && given.slot !== null) { out.push(given); continue; }
     const move = given.op === 'move', row = move ? rowOf(String(given.node)) : undefined, parent = move ? row?.parent : given.in;
     const { y, turn } = stanceOf(row, row && rowOf(String(row.parent))?.slots);
-    const o = turn && given.yaw === undefined ? { ...given, orientation: turn } : given;
+    const o = turn && given.yaw === undefined && given.orientation === undefined ? { ...given, orientation: turn } : given;
+    if (!flat || !Array.isArray(o.at)) { out.push(o); continue; }
     const x = Math.round(Number(o.at[0]) * 1000), z = Math.round(Number(o.at[2]) * 1000);
     if (!ground || String(parent) !== String(ground)) { out.push(y ? { ...o, atUm: [x, y, z] } : o); continue; }
     const h = lift(x, z);
-    if (h === null) return no(`${given.op}.off-the-ground`, `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`);
-    out.push({ ...o, atUm: [x, h, z], support: { which: 1, node: ground, height: 0 } });
+    if (h === null) return { ...no(`${given.op}.off-the-ground`, `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`), op: i };
+    const was = flat === 'kept' && row.pos ? lift(Number(row.pos[0]), Number(row.pos[2])) : null;
+    const over = flat !== 'kept' ? Math.round(Number(o.at[1]) * 1000) : was === null ? 0 : y - was;
+    out.push({ ...o, atUm: [x, h + over, z], ...(over === 0 ? { support: { which: 1, node: ground, height: 0 } } : {}) });
   }
   return { ops: out };
 }

@@ -180,3 +180,30 @@ test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon
   const page = creatorPageText('batches');
   for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'at most 128']) assert.ok(page.includes(flag), flag);
 });
+
+test('soulsimulation/soulsimulation#9634: a move given no turn keeps the thing\'s, its slot\'s with it when it leaves one; a turn or a slot given is sent as given', () => {
+  const Q = 2 ** 30, half = Math.round(Math.SQRT1_2 * Q), east = [half, 0, half, 0];
+  const rows = { t: { parent: 'g', rot: east, pos: [0, 0, 0] }, s: { parent: 'desk', slot: 2, rot: [Q, 0, 0, 0] }, s2: { parent: 'desk', slot: 2, rot: east }, desk: { parent: 'g', slots: [[1, 0, 0, 0, 0], [2, 300, 750, 0, 90_000]] } };
+  const turnOf = (words) => groundedOps(opsOf('move', words), {}, (id) => rows[id]).ops[0].orientation;
+  assert.deepEqual(turnOf(['t', '--at', '1,2,3']), east);
+  assert.equal(turnOf(['t', '--at', '1,2,3', '--slot', '1']), undefined, 'its slot turns it');
+  assert.equal(turnOf(['gone', '--at', '1,2,3']), undefined, 'the world names a thing that is not there');
+  assert.deepEqual(turnOf(['s', '--at', '1,0,0']), east, 'out of a slot turned a quarter');
+  assert.deepEqual(turnOf(['s2', '--at', '1,0,0']).map((v) => Math.round(v / Q)), [0, 0, 1, 0], 'its own quarter and the slot\'s: half round');
+  const [m] = opsOf('move', ['t', '--at', '1,2,3']);
+  assert.equal(groundedOps([{ ...m, yaw: 0 }], {}, (id) => rows[id]).ops[0].orientation, undefined, 'turned to face south on purpose');
+  assert.deepEqual(groundedOps([{ ...m, orientation: [Q, 0, 0, 0] }], {}, (id) => rows[id]).ops[0].orientation, [Q, 0, 0, 0]);
+});
+
+test('soulsimulation/soulsimulation#9634: an at\'s y is the height over the ground when none was given; a thing moved keeps the one it has; the refusal names its operation', () => {
+  const M = 1_000_000, lift = (x) => (Math.abs(x) > 50 * M ? null : Math.round(x / 10)), g = { ground: 'g', lift };
+  const place = (at, more) => ({ op: 'place', name: 1, kind: 'k', in: 'g', at, on_ground: true, ...more });
+  const [a, b] = groundedOps([place([10_000, 0, 0]), place([20_000, 1_500, 0])], g).ops;
+  assert.deepEqual([a.atUm, a.support], [[10 * M, 1 * M, 0], { which: 1, node: 'g', height: 0 }]);
+  assert.deepEqual([b.atUm, b.support], [[20 * M, 3.5 * M, 0], undefined], '1.5 m over it: a lantern, resting on nothing');
+  const moved = (y) => groundedOps([{ op: 'move', node: 't', at: [30_000, 0, 0], on_ground: 'kept' }], g, () => ({ parent: 'g', rot: [2 ** 30, 0, 0, 0], pos: [10 * M, y, 0] })).ops[0];
+  assert.equal(moved(1 * M).atUm[1], 3 * M, 'on the ground at both');
+  assert.equal(moved(3 * M).atUm[1], 5 * M, '2 m over it at both');
+  const no = groundedOps([place([1000, 0, 0]), place([60_000, 0, 0])], g);
+  assert.deepEqual([no.ok, no.code, no.op], [false, 'place.off-the-ground', 1]);
+});
