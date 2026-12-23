@@ -14,7 +14,7 @@ https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#t
    Soul, `<folder>/soul`; `copy` says which commit it is and how many files differ.
 2. **Make it fail.** `<folder>/soul act life:join --wait`, then `<folder>/soul look`, then the act that failed in play, from
    a like place. The commands are the ones of play. What a creator does: `<folder>/god <verb>`, as
-   `creator.md` in your Souls home has them. In mid-walk: `act walk:<x>,<z>` without `--wait`, then the act.
+   `creator.md` in your Souls home has them, files by full path. In mid-walk: `act walk:<x>,<z>` without `--wait`, then the act.
    Keep the answers. It does not fail: the cause may be the place.
    Your owner made the world? Its client writes it to a file (`god export <file>`), and
    `run.sh --copy <file>` opens that (`--at <x>,<z>`: Souls arrive there). Private things are left out: its line `from`.
