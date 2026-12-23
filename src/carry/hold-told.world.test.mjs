@@ -57,16 +57,21 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
-/** The test world with a rack bay at (34, -14) m on its open ground, the yard's first frame standing in `upright_a`. */
+/** The test world with a rack bay at (34, -14) m on its open ground, the yard's first two frames standing in it, braced
+ *  by its first two beams at the low level: each frame stands by itself, so a crew may hold one. */
 function seated(facts) {
-  const frame = facts.things.find((t) => t.id === 'yard-frame-1'), bay = 'testworld-rack-bay@1';
+  const bay = 'testworld-rack-bay@1', yard = (kind) => facts.things.filter((t) => new RegExp(`^yard-${kind}-\\d+$`).test(t.id));
   const slots = Object.entries(JSON.parse(entryText('construction/rack_bay.json')).slots)
     .map(([id, s], k) => ({ n: k + 1, id, kind: 'bay', at: s.at_mm ?? [0, 0, 0], yaw: 0, capacity: 1 }));
-  const a = slots.find((s) => s.id === 'upright_a');
+  const [frames, beams] = [yard('frame'), yard('beam')], parts = [[frames[0], 'upright_a'], [frames[1], 'upright_b'], [beams[0], 'beam_low_l'], [beams[1], 'beam_low_r']];
   facts.kinds.push({ ref: bay, hash: createHash('sha256').update(`souls/testworld/${bay}`).digest('hex'), name: 'mars:rack_bay', form: 'point' });
   facts.things.push({ id: 'site-bay', def: bay, ref: bay, parent: null, pose: [34_000, 0, -14_000, 0], scale_ppm: 1_000_000, name: 'site-bay', slots });
-  Object.assign(frame, { parent: 'site-bay', slot: { n: a.n, id: a.id }, pose: [...a.at, 0] });
-  facts.things = [...facts.things.filter((t) => t !== frame), frame];
+  for (const [part, id] of parts) {
+    const slot = slots.find((s) => s.id === id);
+    Object.assign(part, { parent: 'site-bay', slot: { n: slot.n, id }, pose: [...slot.at, 0] });
+  }
+  const seatedNow = new Set(parts.map(([part]) => part));
+  facts.things = [...facts.things.filter((t) => !seatedNow.has(t)), ...seatedNow];
   return facts;
 }
 
@@ -109,7 +114,7 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
   const found = ada('find', 'rack upright').found.filter((f) => f.kind === 'mars:rack_upright');
   console.log(JSON.stringify(found));
-  const frame = found.find((f) => /bay/.test(f.in))?.id;
+  const frame = found.find((f) => f.name === 'rack frame 1' && /bay/.test(f.in))?.id;
   assert.ok(frame, 'the frame in the bay');
   assert.equal(ada('act', 'walk:35.06,-15.448', '--wait').phase, 'done');
   const crew = ada('carry', 'offer', bodies[1], '--on', frame);
