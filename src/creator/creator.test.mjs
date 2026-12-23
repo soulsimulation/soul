@@ -700,6 +700,7 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
     assert.equal(lamps.length, 20);
     for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, 1, JSON.stringify(d)); }
     assert.equal((await god('select', '--in', hall, '--set', 'lot=true')).code, 'state.unknown');
+    assert.equal((await god('select', '--in', hall, '--kind', 'r2:lamp', '--set', 'lit=yes')).code, 'state.value');
   } finally { rmSync(lit, { force: true }); }
 });
 

@@ -4,6 +4,9 @@
 //   names     `set <id> lit false`, `place … --state lit=true` (and `--field`): a name is the entry's `state.<name>.n`,
 //             read from the kinds files the home keeps (`<home>/kinds/*.json`); a number is sent as it is. A name the
 //             kind does not give is refused `state.unknown` with its names; a home with no kinds files `no-library`.
+//   values    a field given by name takes only what its entry says (`true` or `false`, a whole number from its `min` to
+//             its `max`, one of an enum's `values`): anything else is refused `state.value` with what it takes, and
+//             nothing is sent, for the world keeps a creator's value as it is given.
 //   stock     `place <kind> --stocked [n]`, `stock <id> [n]`: each count field the entry's `stock` section names
 //             (`stock.<x>.count`) set to n, or to that field's `max`; a kind with no stock section is `place.no-stock`.
 //   move --in `move <id> --in <parent> [--at x,y,z]`: one batch, the thing removed and placed again in the new parent
@@ -49,6 +52,28 @@ export function fieldNumber(entries, kind, name) {
   return s.n;
 }
 
+/** What a state field takes, in words, and whether `v` is such a value; null for a type whose value has a form of its own
+ *  (text, a list, a schedule, an amount that changes with time). A yes-or-no is kept as 1 or 0 and an enum's value as a
+ *  name in its kind's namespace (`eden:waiting`), so those are taken too. */
+function takes(s, v) {
+  if (s?.type === 'bool') return { says: 'true or false', ok: typeof v === 'boolean' || v === 0 || v === 1 };
+  if (s?.type === 'enum' && Array.isArray(s.values)) return { says: `one of ${s.values.join(', ')}`, ok: typeof v === 'string' && s.values.includes(v.replace(/^[^:]*:/, '')) };
+  if (s?.type !== 'int' && s?.type !== 'duration') return null;
+  const min = s.min ?? (s.type === 'duration' ? 0 : -Infinity), max = s.max ?? Infinity;
+  const range = max === Infinity ? (min === -Infinity ? '' : `, ${min} or more`) : min === -Infinity ? `, ${max} at most` : `, ${min} to ${max}`;
+  return { says: `a whole number${range}`, ok: Number.isInteger(v) && v >= min && v <= max };
+}
+
+/** The number of a state field to be given `value`: given by name, the value is one its entry says it takes, else it is
+ *  refused `state.value`; given by its number, it goes as it is. */
+export function fieldTaking(entries, kind, name, value) {
+  const n = fieldNumber(entries, kind, name);
+  if (isNumber(name)) return n;
+  const e = entryFor(entries, kind), t = takes(e.state[name], value);
+  if (t && !t.ok) throw refused('state.value', `${e.kind}'s ${name} is ${t.says}, not ${typeof value === 'string' ? value : JSON.stringify(value)}; nothing was sent`);
+  return n;
+}
+
 /** Each count field the kind's `stock` section names, `{ name, n, max }`; refused `place.no-stock` when it has none. */
 export function stockFields(entries, kind) {
   const e = entryOrRefuse(entries, kind), counts = Object.values(e.stock ?? {}).map((s) => s?.count).filter((c) => typeof c === 'string');
@@ -63,7 +88,7 @@ function stocked(entries, kind, count) {
     const v = count === true ? f.max : count;
     if (!Number.isInteger(v)) throw refused('usage', `${f.name} gives no max: give the count, --stocked <n> or stock <id> <n>`);
     if (Number.isInteger(f.max) && v > f.max) throw refused('usage', `${f.name} holds at most ${f.max}, not ${v}`);
-    out[f.n] = v;
+    out[fieldTaking(entries, kind, f.name, v)] = v;
   }
   return out;
 }
@@ -82,10 +107,10 @@ export function stateOps(ops, entries, kindOf = () => null) {
   return ops.flatMap((o) => {
     if (o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))) {
       const { stocked: count, ...rest } = o, fields = {};
-      for (const [k, v] of Object.entries(o.fields ?? {})) fields[fieldNumber(entries, o.kind, k)] = v;
+      for (const [k, v] of Object.entries(o.fields ?? {})) fields[fieldTaking(entries, o.kind, k, v)] = v;
       return [{ ...rest, fields: { ...fields, ...(count !== undefined ? stocked(entries, o.kind, count) : {}) } }];
     }
-    if (o?.op === 'set' && !isNumber(o.field)) return [{ ...o, field: fieldNumber(entries, kind(o.node), o.field) }];
+    if (o?.op === 'set' && !isNumber(o.field)) return [{ ...o, field: fieldTaking(entries, kind(o.node), o.field, o.value) }];
     if (o?.op === 'stock') return Object.entries(stocked(entries, kind(o.node), o.count ?? true)).map(([n, value]) => ({ op: 'set', node: o.node, field: Number(n), value }));
     return [o];
   });

@@ -2,7 +2,7 @@
 // the words as souls-god reads them, and the batch each makes on the copy with the home's kinds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requestOf } from './souls-god.mjs';
+import { FIX, requestOf } from './souls-god.mjs';
 import { reparentOps, stateOps } from './state.mjs';
 
 const entries = {
@@ -37,6 +37,45 @@ test('A4: a name the kind does not give is state.unknown with its names; a home 
   assert.equal(refusal(() => stateOps(opsOf(['set', 'aa-7', 'lit', 'false']), {}, () => 'eden:candle')).code, 'no-library');
   assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:lamp', '--in', 'aa-1', '--state', 'on=true']), entries)).code, 'state.unknown', 'a kind the home has no entry for');
   assert.equal(refusal(() => stateOps(opsOf(['set', 'zz-9', 'lit', 'false']), entries, () => undefined)).code, 'edit.node-missing');
+});
+
+// A campfire's and a sign's state as their entries give it; a plant's water and a sign's words keep a form of their own.
+const valued = {
+  'eden:campfire': { kind: 'eden:campfire', state: { lit: { n: 28, type: 'bool' }, fuel: { n: 29, type: 'int', min: 0, max: 6 } }, stock: { wood: { kind: 'eden:log', count: 'fuel' } } },
+  'eden:sign': { kind: 'eden:sign', state: {
+    side: { n: 28, type: 'enum', values: ['front', 'back'] }, passes: { n: 29, type: 'int', min: 0 }, height: { n: 30, type: 'int' }, since: { n: 31, type: 'duration' },
+    text: { n: 32, type: 'text' }, damp: { n: 33, type: 'timed', min: 0, max: 9 },
+  } },
+};
+const setAs = (kind) => (field, value) => stateOps(opsOf(['set', 'aa-7', field, value]), valued, () => `${kind}@1220ab`)[0];
+
+test('soulsimulation/soulsimulation#9878: a state given by name takes only what its kind says: a wrong value is state.value with what it takes, whichever command gives it', () => {
+  const fire = setAs('eden:campfire'), sign = setAs('eden:sign');
+  for (const [set, field, value, says] of [
+    [fire, 'lit', 'yes', 'true or false, not yes'], [fire, 'lit', 'on', 'true or false, not on'], [fire, 'lit', '2', 'true or false, not 2'],
+    [fire, 'fuel', '99', 'a whole number, 0 to 6, not 99'], [fire, 'fuel', '2.5', 'a whole number, 0 to 6, not 2.5'], [fire, 'fuel', '-3', 'a whole number, 0 to 6, not -3'], [fire, 'fuel', 'true', 'a whole number, 0 to 6, not true'],
+    [sign, 'side', 'left', 'one of front, back, not left'], [sign, 'side', '1', 'one of front, back, not 1'], [sign, 'passes', '-1', 'a whole number, 0 or more, not -1'],
+    [sign, 'height', 'tall', 'a whole number, not tall'], [sign, 'since', '-1', 'a whole number, 0 or more, not -1'],
+  ]) {
+    const e = refusal(() => set(field, value));
+    assert.deepEqual([e.code, e.message.includes(`${field} is ${says}; nothing was sent`)], ['state.value', true], e.message);
+  }
+  assert.ok(FIX['state.value']);
+  // place, a batch, a stock count and one thing of many say it too: the whole edit stops
+  assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:campfire', '--in', 'aa-1', '--state', 'lit=yes']), valued)).code, 'state.value');
+  assert.equal(refusal(() => stateOps([{ op: 'set', node: 'aa-7', field: 'fuel', value: 2 }, { op: 'set', node: 'aa-7', field: 'fuel', value: { words: '2' } }], valued, () => 'eden:campfire')).code, 'state.value');
+  assert.equal(refusal(() => stateOps([{ op: 'stock', node: 'aa-7', count: -3 }], valued, () => 'eden:campfire')).code, 'state.value');
+});
+
+test('soulsimulation/soulsimulation#9878: a state\'s own values still go: true, false, 1 and 0; a range\'s ends; an enum\'s value, also as the world keeps it; other types and fields by number as given', () => {
+  const fire = setAs('eden:campfire'), sign = setAs('eden:sign');
+  for (const [set, field, value, n, sent] of [
+    [fire, 'lit', 'true', 28, true], [fire, 'lit', 'false', 28, false], [fire, 'lit', '1', 28, 1], [fire, 'lit', '0', 28, 0], [fire, 'fuel', '0', 29, 0], [fire, 'fuel', '6', 29, 6],
+    [sign, 'side', 'back', 28, 'back'], [sign, 'side', 'eden:back', 28, 'eden:back'], [sign, 'passes', '400', 29, 400], [sign, 'height', '-20', 30, -20], [sign, 'since', '0', 31, 0],
+    [sign, 'text', 'souls:none', 32, 'souls:none'], [sign, 'damp', '40', 33, 40],
+    [fire, '28', 'yes', 28, 'yes'], [fire, '29', '99', 29, 99],
+  ]) assert.deepEqual(set(field, value), { op: 'set', node: 'aa-7', field: n, value: sent });
+  assert.deepEqual(stateOps([{ op: 'set', node: 'aa-7', field: 'text', value: { words: 'Closed today' } }], valued, () => 'eden:sign')[0].value, { words: 'Closed today' });
 });
 
 test('A2: place --stocked fills each count field the stock section names, to its max or n; stock <id> [n] does it to a thing there', () => {

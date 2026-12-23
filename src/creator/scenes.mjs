@@ -62,7 +62,7 @@ import { OPS_MOST } from './genesis.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, freeOf, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
-import { entryFor, fieldNumber, stockFields } from './state.mjs';
+import { entryFor, fieldTaking, stockFields } from './state.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
 /** The scenes that ship with the client. */
@@ -243,7 +243,7 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
     const [x, z] = top ? turned([o.at[0] * 1000, o.at[2] * 1000], yaw, centre) : [o.at[0] * 1000, o.at[2] * 1000];
     const fields = {};
     for (const [k, v] of Object.entries(o.fields ?? {})) fields[k] = v;
-    for (const [k, v] of Object.entries(o.state ?? {})) fields[fieldNumber(entries, o.kind, k)] = v;
+    for (const [k, v] of Object.entries(o.state ?? {})) fields[fieldTaking(entries, o.kind, k, v)] = v;
     const e = entryFor(entries, o.kind);
     if (o.stocked !== undefined || Object.keys(e?.stock ?? {}).length) {
       for (const f of stockFields(entries, o.kind)) fields[f.n] = o.stocked ?? f.max;
