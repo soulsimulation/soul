@@ -105,7 +105,7 @@ test('what is kept of a copy reads as every record read afresh, over a stream wi
     assert.equal(calendarOf(copy).day, want.day, said);
     assert.deepEqual(calendarItems(copy, KINDS).map((i) => [i.id, i.start, i.end]), want.items, said);
     assert.deepEqual([...rows.keys()], [...want.own.keys()], said);
-    for (const [n, r] of rows) { assert.deepEqual(ownFields(r), want.fields.get(n), said); assert.deepEqual(r.solids, want.solids.get(n), said); }
+    for (const [n, r] of rows) { assert.deepEqual(ownFields(r), want.fields.get(n), said); assert.deepEqual(r.solids, want.solids.get(n), said); assert.equal(r.slot, want.poses.get(n).slot, said); }
     assert.deepEqual(stateOf(copy, KINDS, 'me').nodes[text(one)]?.kind, nodes.get(one)?.kind, said);
     if (put?.ok) assert.ok(indexAgrees(copy), said); // the index is brought up to date by an apply, not by a sync
     // Which nodes changed, by the digest kept and by the records' own text.
@@ -134,4 +134,25 @@ test('a record is decoded once for the rows, the state and the index, and a scop
   const lamp = rows.get(text(10));
   assert.equal(lamp.solids, lamp.fields.get(12), 'the row shares its record\'s list');
   assert.ok(lamp.own.length <= 24, 'what a row is compared by is a digest');
+});
+
+test('soulsimulation/soulsimulation#8109: a large field held as a record of its own is decoded again only when it changed', () => {
+  const nodes = new Map([[ROOT, { kind: 'souls:place', fields: new Map() }],
+    [ROOM, { kind: 'eden:room', parent: ROOT, x: 0, fields: new Map([[4, 'Hall']]), big: Array.from({ length: 300 }, (_, k) => k) }]]);
+  const copy = new wire.Copy(), read = copy.record.bind(copy), asked = [];
+  copy.record = (h) => { asked.push(h); return read(h); };
+  const step = (seq) => { const w = sealed(nodes, seq); sync(copy, w); asked.length = 0; const room = rowsOf(copy).get(text(ROOM)); return { room, read: asked.includes(room.apart.get(12)) }; };
+  const first = step(1);
+  nodes.get(ROOM).x = 5000; // the room moved: its own record is new, its large field is not
+  const moved = step(2);
+  assert.equal(moved.room.pos[0], 5000);
+  assert.equal(moved.read, false, 'not read again');
+  assert.equal(moved.room.fields.get(12), first.room.fields.get(12), 'the same list');
+  nodes.get(ROOM).big = nodes.get(ROOM).big.map((v) => v + 1);
+  const grown = step(3);
+  assert.equal(grown.read, true);
+  assert.deepEqual(grown.room.solids, nodes.get(ROOM).big);
+  delete nodes.get(ROOM).big;
+  const w = sealed(nodes, 4); sync(copy, w);
+  assert.equal(rowsOf(copy).get(text(ROOM)).fields.has(12), false, 'and one taken away is gone');
 });

@@ -274,12 +274,16 @@ export function publicNameRecords(copy, missingOnly = true) {
  * open ground's terrain tiles) is a record of its own, named by key 0 `[[field, hash], ...]` (replica
  * `tree::BIG_FIELD`, #4713), and so is any field of 1 KiB or more (`tree::FIELD_APART`, souls#6687:
  * a change below a node re-sends its record, never these). One whose record the copy does not hold is left out.
+ * `was`: the node's row as last read, whose field under the same hash is the same field, taken without decoding it again
+ * (soulsimulation/soulsimulation#8109: with 50 Souls about, 17 % of a client's time).
  */
-export function allFields(copy, m) {
+export function allFields(copy, m, was = null) {
   if (!m.has(0)) return m.get(6) instanceof Map ? m.get(6) : new Map();
   const f = new Map(m.get(6) instanceof Map ? m.get(6) : []);
   for (const [n, h] of m.get(0) ?? []) {
-    const bytes = copy.record(hex(h));
+    const hash = hex(h);
+    if (was?.apart?.get(n) === hash && was.fields.has(n)) { f.set(n, was.fields.get(n)); continue; }
+    const bytes = copy.record(hash);
     const own = bytes ? decode(bytes).get(6) : null;
     if (own instanceof Map && own.has(n)) f.set(n, own.get(n));
   }
@@ -428,9 +432,9 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
     if (!root) continue;
     for (const c of childrenOf(copy, root, read)) {
       const m = read(c);
-      if (!m) continue;
+      if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
       const f = allFields(copy, m), full = f.get(1) ?? f.get(1n);
-      if (plainKind(m.get(2)) === 'souls:kind' && typeof full === 'string') out.add(full);
+      if (typeof full === 'string') out.add(full);
     }
   }
   return out;
@@ -485,7 +489,7 @@ export function rowsOf(copy) {
       if (!n || !sameAt(n.at, at)) {
         const d = read(hash);
         if (!d) continue;
-        n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null, renames);
+        n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null, renames, was?.rows);
       }
       nodes.set(hash, n);
       decoded.set(hash, n.d);
@@ -574,12 +578,12 @@ function nums(v) {
 
 /** One node's row from its decoded record (`d`) and what is above it (`at`: names, named rows, storey), with its
  *  children's hashes and what is above them. `kindOf(hash)` is a child's kind, for a building's floor; `bodyAt(hash)`
- *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). */
-function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined, renames = NO_RENAMES) {
+ *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). `rowsWas`: the rows last read. */
+function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined, renames = NO_RENAMES, rowsWas = undefined) {
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
   // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
-  const fields = allFields(copy, m);
+  const fields = allFields(copy, m, rowsWas?.get(id));
   const text = [];
   for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
@@ -670,7 +674,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });
-  if (m.has(0)) Object.defineProperty(row, 'apart', { value: new Set(m.get(0).map(([n]) => n)) });
+  if (m.has(0)) Object.defineProperty(row, 'apart', { value: new Map(m.get(0).map(([n, h]) => [n, hex(h)])) });
   const inIt = children.filter((h) => bodyAt(h));
   if (inIt.length) Object.defineProperty(row, 'seated', { value: inIt.length });
   if (Array.isArray(num(12))) Object.defineProperty(row, 'solids', { value: nums(num(12)) });
