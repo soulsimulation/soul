@@ -2123,3 +2123,58 @@ test('soulsimulation#9143: a full join names --wait-in-line as its next step; wi
   assert.deepEqual(requestOf(['join', LINE_FLAG, table, 'member']).req, { op: 'join', activity: table, place: 'member', wait: true });
   assert.equal(requestOf(['join', LINE_FLAG]).refused, 'join-usage');
 });
+
+// soulsimulation#9497: a band's player may walk off and stays one, so its role names no place of the band: its join form
+// does (`of`). The client took the band's first free place instead, which is a player's only while those come first.
+const BAND_9497 = entryAt('music/band.json');
+const leaderFirst = { ...BAND_9497, slots: Object.fromEntries(['at_the_stand', 'in_front', 'beside'].map((s) => [s, BAND_9497.slots[s]])) };
+test('soulsimulation#9497: a band\'s player is sent to a place its join lists, wherever the leader\'s place is among the band\'s', async () => {
+  const { movesNow } = await import('./join.mjs');
+  for (const entry of [leaderFirst, BAND_9497]) {
+    const tid = id(96), n = (slot) => Object.keys(entry.slots).indexOf(slot) + 1;
+    const join9497 = (place, held = {}) => {
+      const { rows, ctx } = thingAt(entry, tid, { linked: held.linked, standing: (held.at ?? []).map(([b, s]) => [b, n(s)]) });
+      return { plan: joinPlan(rows, { activity: tid, place, skip: held.skip ?? [] }, ctx()), open: openPlaces(rows, rows.get(tid), ctx()) };
+    };
+    const player = (held) => join9497('player', held).plan;
+    assert.deepEqual(player().act, [`join_player:${tid}`, 'place=in_front']);
+    assert.deepEqual(join9497('leader').plan.act, [`join_leader:${tid}`, 'place=at_the_stand']);
+    // one player in front: the next beside, and the leader's place is still the leader's
+    const one = { linked: { 'eden:player': [ada] }, at: [[ada, 'in_front']] };
+    assert.deepEqual(player(one).act, [`join_player:${tid}`, 'place=beside']);
+    assert.deepEqual(join9497('leader', one).plan.act, [`join_leader:${tid}`, 'place=at_the_stand']);
+    // a place another took on the way is passed over, and with none left the join says so: never the leader's
+    assert.deepEqual(player({ skip: ['in_front'] }).act, [`join_player:${tid}`, 'place=beside']);
+    assert.equal(player({ skip: ['in_front', 'beside'] }).code, 'role-taken');
+    // both places stood in, by a player and by one who left the band and stands there still: no player's place is free
+    const both = { linked: { 'eden:player': [ada] }, at: [[ada, 'in_front'], [bo, 'beside']] };
+    assert.equal(player(both).code, 'role-taken');
+    assert.equal(join9497('player', both).open.find((r) => r.role === 'player').room, 1);
+    // a player who walked off to an instrument is a player still, and its place is the next one's
+    assert.deepEqual(player({ linked: { 'eden:player': [ada] } }).act, [`join_player:${tid}`, 'place=in_front']);
+    // the leader alone is told of its own move: a player's places are not the leader's to wait for
+    const alone = thingAt(entry, tid, { linked: { 'eden:leader': [me] }, standing: [[me, n('at_the_stand')]] });
+    assert.deepEqual(movesNow(alone.rows.get(tid), entry, mine).map((m) => m.form), movesNow(alone.rows.get(tid), { ...entry, forms: { ...entry.forms, join_player: { ...entry.forms.join_player, takes: { place: { type: 'slot', select: { in: 'this' } } } } } }, mine).map((m) => m.form));
+  }
+});
+
+test('soulsimulation#9497: each role of the kit\'s entries gets the place it got before, but where that was not one its join takes', () => {
+  const files = readdirSync(KINDS, { recursive: true }).map(String).filter((f) => f.endsWith('.json')).map((f) => entryAt(f)).filter((e) => e.roles && e.forms);
+  const wrong = new Set();
+  let same = 0;
+  for (const e of files) for (const r of rolesOf(e).filter((x) => x.own)) {
+    const slots = Object.entries(e.slots ?? {}), bodies = slots.flatMap(([, s], k) => (s.admits === 'body' ? [k + 1] : [])), form = e.forms[r.enter].takes[r.own].of;
+    // nobody there, then each place in turn stood in, then each place and all before it
+    for (const taken of [[], ...bodies.map((n) => [n]), ...bodies.map((_, k) => bodies.slice(0, k + 1))]) {
+      const tid = id(97), who = taken.flatMap((n) => Array.from({ length: slots[n - 1][1].most ?? 1 }, (_, k) => [id(1000 + n * 200 + k), n]));
+      const { rows, ctx } = thingAt(e, tid, { more: who.map(([b]) => [b, { id: b, name: 'x', kind: 'souls:body', soul: `${b}s`, parent: ground, pos: [0, 0, 4e6] }]), standing: who });
+      const plan = joinPlan(rows, { activity: tid, place: r.role }, ctx()), got = plan.act?.find((a) => a.startsWith(`${r.own}=`))?.split('=')[1] ?? null;
+      // as the client chose before: a free one of the places the role names, else the thing's first free place
+      const was = slots.find(([name, s], k) => s.admits === 'body' && !taken.includes(k + 1) && (!r.slots || r.slots.includes(name)))?.[0] ?? null;
+      if (got !== null && form) assert.ok(form.includes(got), `${e.kind} ${r.role}: ${got}`);
+      if (got === was) same += 1; else { assert.ok(was !== null && form && !form.includes(was), `${e.kind} ${r.role}, ${taken} taken: ${was} before, ${got} now ${JSON.stringify(plan).slice(0, 200)}`); wrong.add(`${e.kind} ${r.role}: ${was}`); }
+    }
+  }
+  assert.ok(same > 50, `${same} places the same`);
+  assert.deepEqual([...wrong], ['eden:band player: at_the_stand'], 'the one place that was wrong: the leader\'s, once both players\' are taken');
+});

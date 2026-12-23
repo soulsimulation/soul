@@ -365,8 +365,9 @@ const ownSlotsOf = (r) => (r?.places?.in === 'this' && Array.isArray(r.places.sl
 
 /** Each role of a thing that one form joins and another leaves, in the entry's order of its roles (souls#6477): a key
  *  of `roles` (not `now`) whose link one form links from the actor (sent by anyone, not the world, not a timer) and
- *  another, sent only by its holder, unlinks. `{role, most, need, open, part, enter, exit, seat, own, slots}` (`seat`:
+ *  another, sent only by its holder, unlinks. `{role, most, need, open, part, enter, exit, seat, own, of, slots}` (`seat`:
  *  the enter form's slot argument whose place is on another thing, `own`: one in the thing itself; `join` names both;
+ *  `of`: the thing's places that argument may be, when the form lists them;
  *  `open` and `part` as the role says them). A link with such forms that is not a declared role (a bed's, a poster's,
  *  the swings') is never offered. */
 export function rolesOf(entry) {
@@ -387,10 +388,12 @@ export function rolesOf(entry) {
       .map((n) => ({ field: n.field, is: n.is, form: forms.find(([k, f]) => k !== exit[0] && holder(f) === role && !(f.needs ?? []).length && sets(f, n))?.[0] }))
       .filter((r) => r.form);
     const slotArg = (own) => Object.entries(enter[1].takes ?? {}).find(([, t]) => t?.type === 'slot' && (t.select?.in === 'this') === own)?.[0] ?? null;
+    // soulsimulation#9497: the places its own join lists for it (a band's player walks off and stays one, so its role names none)
+    const of = enter[1].takes?.[slotArg(true)]?.of, listed = Array.isArray(of) && of.length ? of : null;
     out.push({ role, most: Number.isInteger(l?.most) && l.most > 0 ? l.most : 1, need: r?.need ?? null,
       ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}), ...(turnOf(r, role) ? { turn: turnOf(r, role) } : {}),
       ...(Array.isArray(r?.leads) && r.leads.length ? { leads: r.leads.filter((x) => typeof x === 'string') } : {}), ...(enter[1]?.who === 'anyone' ? { anyone: true } : {}),
-      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}),
+      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), ...(listed ? { of: listed } : {}), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}),
       // souls#8012: the roles whose holder its join refuses (`unlinked` on the actor): one of those leaves first
       ...((apart) => (apart.length ? { apart } : {}))((enter[1].needs ?? []).filter((n) => n?.need === 'unlinked' && n.end === 'actor' && n.link !== role).map((n) => n.link)),
       ...((acts) => (acts.length ? { acts } : {}))(forms.filter(([k, f]) => k !== exit[0] && holder(f) === role && f?.starts !== 'timer').map(([k]) => k)) });
@@ -760,11 +763,12 @@ function freeOwn(rows, thing, names, { entryOf, slotOf = (k) => rows.get(k)?.slo
 }
 
 /** Each role of a thing with who holds it and its free places: [{role, most, need, enter, exit, seat, own, slots, held,
- *  free, seats, places}] (`places`: the free ones of its own named places on the thing, for a role that has them). */
+ *  free, seats, places}] (`places`: the free ones of the thing's places its join takes, for a role that has them: those
+ *  its join form lists, the ones the world admits it to, else those the role names). */
 export function rolePlaces(rows, thing, { entryOf, at, from, slotOf }) {
   return rolesOf(entryOf(thing)).map((r) => {
     const held = holdersOf(thing, r.role), seats = r.seat ? freeSeats(rows, thing, r.role, { entryOf, at, from, slotOf }) : null;
-    const places = r.slots ? freeOwn(rows, thing, r.slots, { entryOf, slotOf }) : null;
+    const names = r.of ?? r.slots, places = names ? freeOwn(rows, thing, names, { entryOf, slotOf }) : null;
     return { ...r, held, seats, places, free: Math.max(0, Math.min(r.most - held.length, seats ? seats.length : Infinity, places ? places.length : Infinity)) };
   });
 }
@@ -1166,8 +1170,9 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   const seat = r.seats?.find((s) => !skip.includes(`${s.node}/${s.slot}`));
   if (r.seat && !seat) return no('role-taken', `${r.role} has no free seat near the ${word}; ${other(r)}`);
-  // its own place by name: the first free one of the places its role names (the lectern), else the first free slot of
-  // the thing that admits a body; never another role's place (#5430: a joiner who comes first is not put at the deck)
+  // its own place by name: the first free one of the places its join or its role names (the lectern), else the first
+  // free slot of the thing that admits a body; never another role's place (#5430: a joiner who comes first is not put
+  // at the deck; soulsimulation#9497: nor a band's player at its leader's stand)
   const ownSlots = Object.entries(entryOf(row)?.slots ?? {}), taken = new Set([...rows.values()].filter((x) => x.parent === id).map((x) => (slotOf ?? ((k) => rows.get(k)?.slot ?? null))(x.id)));
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
   const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([n, s], k) => s?.admits === 'body' && !taken.has(k + 1) && !skip.includes(n))?.[0];

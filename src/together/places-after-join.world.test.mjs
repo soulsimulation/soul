@@ -2,6 +2,8 @@
 // copy is behind. b's line to the gateway holds everything 400 ms each way. b sets out for a dance while nobody is at
 // the deck, and a takes the deck while b walks: b's answer names a, never a free deck. The same at a lecture's
 // lectern. And a line said to a Soul that has just left the world answers with the world's refusal, not only `sent`.
+// soulsimulation/soulsimulation#9497, in the same world: a band whose leader's place is its first one, and today's. A Soul
+// that joins as a player is walked to a player's place, the one its join form lists, and the leader's is the leader's.
 // Run with `node tools/test.mjs <this file>` (the kit's world programs). Fake minds; its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
@@ -75,6 +77,9 @@ const cliGoing = (home, args) => new Promise((ok, fail) => {
   p.on('exit', () => { const last = out.trim().split('\n').at(-1) ?? ''; console.log(`$ souls ${args.join(' ')}\n${last.slice(0, 900)}`); try { ok(JSON.parse(last)); } catch (e) { fail(e); } });
 });
 
+const BAND = JSON.parse(readFileSync(join(KINDS, 'music/band.json'), 'utf8'));
+const LEADER_FIRST = { ...BAND, kind: 'eden:band_leader_first', slots: Object.fromEntries(['at_the_stand', 'in_front', 'beside'].map((n) => [n, BAND.slots[n]])) };
+
 const HELD_MS = 400;
 /** A line to `port` that holds everything HELD_MS each way, in order. → its own port. A process of its own: the commands
  *  here are waited for in one go (`spawnSync`), which would stop a line kept in this one. */
@@ -103,6 +108,8 @@ before(async () => {
   writeFileSync(join(entries, 'together-dance_floor.json'), readFileSync(join(KINDS, 'together/dance_floor.json')));
   writeFileSync(join(entries, 'hall-lecture.json'), readFileSync(join(KINDS, 'hall/lecture.json')));
   writeFileSync(join(entries, 'seating-bench.json'), readFileSync(join(KINDS, 'seating/bench.json')));
+  writeFileSync(join(entries, 'music-band.json'), JSON.stringify(BAND, null, 2));
+  writeFileSync(join(entries, 'music-band_leader_first.json'), JSON.stringify(LEADER_FIRST, null, 2));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
@@ -162,6 +169,26 @@ for (const [kind, title, spot, from, lead, role] of [['eden:dance_floor', 'Held 
     if (name) assert.ok(joined.places.startsWith(`${lead}: ${name};`), `${name}: ${joined.places}`);
     assert.ok(!/nobody holds/.test(JSON.stringify([joined.next, joined.starts, joined.lead])), JSON.stringify(joined));
     for (const s of [b, a]) assert.equal(cli(SOULS, s.home, ['leave', id]).ok, true);
+  });
+}
+
+for (const [entry, title, spot, side] of [[LEADER_FIRST, 'Leader first', '8,0,-14', '8,-10'], [BAND, 'Players first', '-8,0,-14', '-8,-10']]) {
+  test(`#9497: ${title}: a player joins at a player's place, and the leader's place is there for the leader`, async () => {
+    const id = await placed(entry.kind, spot, title);
+    for (const s of [a, b]) assert.equal(cli(SOULS, s.home, ['act', `walk:${side}`, '--wait']).ok, true);
+    if (entry === LEADER_FIRST) {
+      // what the client sent before this: the band's first free place, which is the leader's
+      const old = cli(SOULS, a.home, ['act', `join_player:${id}`, 'place=at_the_stand', '--wait']);
+      assert.equal(old.ok, false, `the leader's place is not a player's: ${JSON.stringify(old)}`);
+    }
+    const played = cli(SOULS, a.home, ['join', id, 'player']);
+    assert.deepEqual([played.ok, played.role], [true, 'player'], JSON.stringify(played));
+    // the other Soul's copy has the player in its place: the next player's is the one left, and the stand is the leader's
+    const next = await waitFor(async () => { const p = await request(b.rt.socket, { op: 'join', step: 'plan', activity: id, place: 'player' }); return p.act?.[1] === 'place=beside' ? p : null; }, 20_000);
+    assert.equal(next.form, 'join_player');
+    const led = cli(SOULS, b.home, ['join', id, 'leader']);
+    assert.deepEqual([led.ok, led.role], [true, 'leader'], JSON.stringify(led));
+    for (const s of [a, b]) assert.equal(cli(SOULS, s.home, ['leave', id]).ok, true);
   });
 }
 
