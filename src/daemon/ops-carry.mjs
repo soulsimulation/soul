@@ -6,13 +6,16 @@ import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWai
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
+import { bodySizes } from '../carry/body-size.mjs';
 import { sendIntent, soulNamed } from './intents.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
 let ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals, soulsAround,
   state, daemon;
+let sizes = null;
 export function bind(d) {
+  sizes = null;
   ({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals, soulsAround,
     state, daemon } = d);
 }
@@ -83,7 +86,9 @@ export async function carry(req) {
   // What a part is seated in (its parent): `carry grip <part> back --out <m>` stands outside it.
   const parentOf = (id) => rows.get(id)?.parent ?? null;
   const crewBodies = (crew) => (rows.get(crew)?.members ?? []).map((m) => m.body);
-  const intents = carryIntents(req, { ns: NS, ground, kinds, me, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
+  // soulsimulation/soulsimulation#9114: a larger body holds a standing part from farther out; a standard one waits for nothing
+  const more = req.do === 'grip' && ['left', 'right'].includes(req.end) ? await (sizes ??= bodySizes(seat.gateway)).more(rows.get(me)) : 0;
+  const intents = carryIntents(req, { ns: NS, ground, kinds, me, more, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
   if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail }, null, { age });
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
   // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).

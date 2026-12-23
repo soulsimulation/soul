@@ -291,10 +291,11 @@ const LEVEL = 1000;
  * |x| and `held`'s |z| off its plane, turned with the part and laid on the plan as the world lays it. The side of its
  * plane: with `seatAt` (the 3D place of what it is seated in), the side its middle lies from that origin in the part's
  * own frame, as the world judges it, + when level with it (LEVEL); with none (seated in nothing, standing on the ground:
- * taken there, or raised there), the side `held`'s own z says. It is a standard body's place, as every place here is:
- * the world stands a larger body farther out by its extra reach (`Size::reach_more_mm`), but tells no client its class.
+ * taken there, or raised there), the side `held`'s own z says. `more`, how much farther than a standard body this one
+ * reaches (body-size.mjs), µm: as much farther out along the part, as the world stands it (`Size::reach_more_mm`). Past
+ * its hands' reach of the part's edge the world takes no hold at all, so there it is left out: the world's refusal says so.
  */
-export function holdSpot(at, load, end, held, seatAt = null) {
+export function holdSpot(at, load, end, held, seatAt = null, more = 0) {
   const rot = at.rot ?? [ONE, 0, 0, 0], sign = end === 'right' ? 1 : -1;
   const sideOf = () => {
     const [w, x, y, z] = rot, d = [0, 1, 2].map((k) => seatAt[k] - at.pos[k]);
@@ -302,7 +303,8 @@ export function holdSpot(at, load, end, held, seatAt = null) {
     return off <= -LEVEL ? -1 : 1;
   };
   const side = seatAt ? sideOf() : held[2] < 0 ? -1 : 1;
-  const p = turn(rot, [Math.abs(held[0]) * sign, 0, Math.abs(held[2]) * side]);
+  const along = Math.abs(held[0]), far = Math.hypot(along + more - (load?.halfX ?? 0), held[2]) <= HAND_REACH ? along + more : along;
+  const p = turn(rot, [far * sign, 0, Math.abs(held[2]) * side]);
   return [at.pos[0] + p[0], at.pos[2] + p[2]];
 }
 
@@ -828,7 +830,7 @@ function intentsOf(req, ctx) {
       const onGround = seatedIn === ground;
       if (stands && ['left', 'right'].includes(req.end) && (seatAt || onGround)) {
         const [x, , z] = load.crew.hold?.[req.end === 'left' ? 0 : 1] ?? [load.halfX + STANDING_OFF, 0, 0];
-        return [walk(ns, ground, holdSpot(at, load, req.end, [from === null ? x : from * M, 0, out === null ? z : out * M], onGround ? null : seatAt.pos))];
+        return [walk(ns, ground, holdSpot(at, load, req.end, [from === null ? x : from * M, 0, out === null ? z : out * M], onGround ? null : seatAt.pos, from === null ? ctx.more : 0))];
       }
       const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: load.crew.putOff ?? MOUTH, from: [inAt.pos[0], inAt.pos[2]] } : null;
       const spot = gripSpot(at, load, req.end, from === null ? null : from * M, away, floor);

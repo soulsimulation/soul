@@ -1,7 +1,8 @@
 // soulsimulation/soulsimulation#9114 on a real local world: a Soul holding a part that stands on the ground walks
 // straight to where the part's entry stands its holders (`crew.hold_mm`), where the world's own build takes it
 // (sim's grips::stance_said, #9091), in one walk: a rack frame and a timber bent, each with places off its plane.
-// Before, it walked BESIDE the part (1.2 m) on its plane. Run as places.world.test.mjs is run (the kit's world
+// Before, it walked BESIDE the part (1.2 m) on its plane. And a body of a larger class, its size read from the world's
+// catalogue, walks straight to its own place: taken, the part moves neither of its holders. Run as places.world.test.mjs is run (the kit's world
 // programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under
 // the OS temp dir.
 
@@ -10,6 +11,8 @@ import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -23,7 +26,7 @@ const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n)
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, KINDS = join(root, 'kit/share/content/kinds');
 const SOULS = join(here, '../cli/souls.mjs'), GOD = join(here, '../creator/souls-god.mjs');
 // Each part's entry with places for its holders off its plane, as a world's entry may say them.
-const HOLD = { 'construction/rack_upright.json': [[-1300, 0, 300], [1300, 0, 300]], 'carpentry/timber_bent.json': [[-1400, 0, -400], [1400, 0, -400]] };
+const HOLD = { 'construction/rack_upright.json': [[-1000, 0, 300], [1000, 0, 300]], 'carpentry/timber_bent.json': [[-1300, 0, -300], [1300, 0, -300]] };
 const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['construction-carry.json', 'construction/carry.json'], ['construction-rack_upright.json', 'construction/rack_upright.json'], ['carpentry-timber_bent.json', 'carpentry/timber_bent.json']];
 const entryText = (from) => { const e = JSON.parse(readFileSync(join(KINDS, from), 'utf8')); if (HOLD[from]) e.crew = { hold_mm: HOLD[from] }; return JSON.stringify(e); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +85,24 @@ function standing(facts) {
   return facts;
 }
 
+/** The world's front, as a site has it: the catalogue beside the gateway, everything else the gateway's. Its port. */
+const front = createServer((req, res) => { asked.push(req.url); res.writeHead(req.url === '/v2/bodies/bodies.json' ? 200 : 404).end(req.url === '/v2/bodies/bodies.json' ? CATALOGUE : ''); });
+const asked = [], CATALOGUE = JSON.stringify({ format: 'souls/bodies/1', bodies: [{ preset: 'large', hash: 'aa'.repeat(32), size: 'large', height: 1750, hover: 0 }] });
+const frontOf = (host) => new Promise((ok) => {
+  front.on('upgrade', (req, from, head) => {
+    const [name, port] = host.split(':'), to = connect(Number(port), name, () => {
+      to.write(`${req.method} ${req.url} HTTP/1.1\r\n${req.rawHeaders.reduce((a, v, k) => a + (k % 2 ? `: ${v}\r\n` : v), '')}\r\n`);
+      to.write(head);
+      from.pipe(to).pipe(from);
+    });
+    for (const s of [from, to]) s.on('error', () => { from.destroy(); to.destroy(); });
+  });
+  front.listen(0, '127.0.0.1', () => ok(front.address().port));
+});
+
+let souls, god, nodeAt, partAt;
 after(async () => {
+  front.close();
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
   await stopThenRemove(procs, dir);
 });
@@ -94,24 +114,30 @@ test('a holder of a part standing on the ground walks straight to where its entr
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), entryText(from));
-  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '1', '--at', '30,-10', '--entries', entries, '--creator', creator]);
-  const token = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0], godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  const bodies = join(dir, 'bodies.json');
+  writeFileSync(bodies, CATALOGUE);
+  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '2', '--at', '30,-10', '--bodies', bodies, '--entries', entries, '--creator', creator]);
+  const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n'), godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
   appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
-  const url = `ws://${m[1]}/v2/ws`, id = `s_${token.split('.')[0].slice('soul-'.length)}`;
-  const soulHome = homeFor('a', id, token, url), godHome = homeFor('god', `c_${creator}`, godToken, url);
-  daemons.push(runtimeOf(soulHome, id), runtimeOf(godHome, `c_${creator}`));
-  const soul = (...args) => cli(SOULS, soulHome, args), god = (...args) => cli(GOD, godHome, args);
-  soul('status');
-  god('status');
+  const url = `ws://127.0.0.1:${await frontOf(m[1])}/v2/ws`, godHome = homeFor('god', `c_${creator}`, godToken, url);
+  souls = tokens.map((t, k) => {
+    const id = `s_${t.split('.')[0].slice('soul-'.length)}`, home = homeFor(`h${k}`, id, t, url);
+    daemons.push(runtimeOf(home, id));
+    return Object.assign((...args) => cli(SOULS, home, args), {});
+  });
+  daemons.push(runtimeOf(godHome, `c_${creator}`));
+  god = (...args) => cli(GOD, godHome, args);
+  for (const one of [...souls, god]) one('status');
   for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
-  soul('act', 'life:join');
-  const body = await waitFor(() => soul('status').body);
-  const nodes = () => god('describe').nodes, nodeAt = (n) => nodes().find((x) => x.id === n)?.at;
-  // The frame's left holder 1.3 m along its x and 0.3 m on its + z; the bent's right 1.4 m along and 0.4 m on its - z.
-  for (const [kind, x, end, [along, out]] of [['mars:rack_upright', 34, 'left', [-1.3, 0.3]], ['mars:timber_bent', 38, 'right', [1.4, -0.4]]]) {
-    const { id: part, at } = nodes().find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
+  for (const one of souls) { one('act', 'life:join'); one.body = await waitFor(() => one('status').body); }
+  const soul = souls[0], body = soul.body, nodes = () => god('describe').nodes;
+  nodeAt = (n) => nodes().find((x) => x.id === n)?.at;
+  partAt = (kind, x) => nodes().find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
+  // The frame's left holder 1 m along its x and 0.3 m on its + z; the bent's right 1.3 m along and 0.3 m on its - z.
+  for (const [kind, x, end, [along, out]] of [['mars:rack_upright', 34, 'left', [-1, 0.3]], ['mars:timber_bent', 38, 'right', [1.3, -0.3]]]) {
+    const { id: part, at } = partAt(kind, x);
     await waitFor(() => soul('object', part).ok === true);
     const wanted = [at[0] + along, at[2] + out];
     const went = soul('carry', 'grip', part, end);
@@ -121,5 +147,32 @@ test('a holder of a part standing on the ground walks straight to where its entr
     assert.ok(Math.hypot(went.to[0] - wanted[0], went.to[1] - wanted[1]) < 0.01, `sent to the entry's place: ${went.to} vs ${wanted}`);
     const stood = await waitFor(() => { const b = nodeAt(body); return b && Math.hypot(b[0] - wanted[0], b[2] - wanted[1]) < 0.05 ? b : null; });
     console.log(`${kind} ${end}: stands at ${stood[0]},${stood[2]}; the entry's place ${wanted}`);
+  }
+});
+
+test('a holder of a larger class walks straight to its own place, 0.22 m farther along: the take moves neither holder', { timeout: 180_000 }, async () => {
+  const [ada, bo] = souls, { id: part, at } = partAt('mars:rack_upright', 34);
+  assert.equal(asked.filter((u) => /bodies/.test(u)).length, 0, 'a standard body asked for no catalogue');
+  assert.notEqual(bo('wear', 'large').ok, false);
+  await waitFor(() => JSON.stringify(god('fields', bo.body)).includes('aa'.repeat(32)));
+  const places = [[ada, 'right', 1], [bo, 'left', -1.22]];
+  for (const [soul, end, along] of places) {
+    const went = await waitFor(() => { const g = soul('carry', 'grip', part, end); return g.ok ? g : null; });
+    assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
+    assert.ok(Math.hypot(went.to[0] - (at[0] + along), went.to[1] - (at[2] + 0.3)) < 0.01, `${end}: sent to ${went.to}`);
+  }
+  assert.equal(asked.filter((u) => /bodies/.test(u)).length, 1, 'the larger one read it once');
+  const crew = /part take ([0-9a-f]{32}-\d+)|carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bo.body).next)?.slice(1).find(Boolean);
+  assert.equal(bo('carry', 'accept').ok, true);
+  await sleep(1000);
+  const before = places.map(([soul]) => nodeAt(soul.body));
+  const took = ada('part', 'take', crew, part);
+  assert.equal(took.ok, true, JSON.stringify(took));
+  await waitFor(() => god('describe').nodes.find((n) => n.id === part)?.parent === crew);
+  await sleep(2000);
+  for (const [k, [soul, end]] of places.entries()) {
+    const now = nodeAt(soul.body), by = Math.hypot(now[0] - before[k][0], now[2] - before[k][2]);
+    console.log(`${end}: stood at ${before[k]}, holds from ${now}: ${Math.round(by * 1000)} mm`);
+    assert.ok(by < 0.05, `the take moved the ${end} holder ${Math.round(by * 1000)} mm`);
   }
 });

@@ -1011,6 +1011,16 @@ test('soulsimulation/soulsimulation#9114: a standing part seated in nothing is h
   near(grip(bentKinds, here, 'left'), [5e6 - 1_300_000, 0, 2e6 + 400_000], 'a timber bent\'s left where its entry says');
 });
 
+test('soulsimulation/soulsimulation#9114: a larger body stands as much farther along the part as it reaches more, up to its hands\' reach; its --from is its own', () => {
+  const here = { pos: [5e6, 0, 2e6] }, grip = (k, end, more, args = {}) => carryIntents({ do: 'grip', thing: id(4), end, ...args }, { ...ctx, more, kinds: k, placeOf: (n) => (n === id(4) ? here : at(n)), parentOf: (n) => (n === id(4) ? id(1) : rows.get(n)?.parent ?? null) })[0].params[1];
+  const out = said({ 'mars:rack_upright': { hold_mm: [[-1000, 0, 300], [1000, 0, 300]] } });
+  near(grip(out, 'left', 220_000), [5e6 - 1_220_000, 0, 2e6 + 300_000], 'a large body at the left: farther along, no farther off its plane');
+  near(grip(out, 'right', 110_000), [5e6 + 1_110_000, 0, 2e6 + 300_000], 'a medium one at the right');
+  near(grip(bare, 'right', 220_000), [5e6 + HELD + 220_000, 0, 2e6], 'where its entry says no place');
+  near(grip(out, 'right', 220_000, { from: '1.1' }), [5e6 + 1_100_000, 0, 2e6 + 300_000], '--from is where it says');
+  near(grip(out, 'right', 1_020_000), [5e6 + 1_000_000, 0, 2e6 + 300_000], 'a giant reaches no hold from there: as before, and the world says so');
+});
+
 test('soulsimulation/soulsimulation#9114: a standing part\'s holder stands within its hands\' reach of its end, with --out 0.5 too', () => {
   // The world names a member in a hold only within 0.7 m on the plan of the part's end (sim's GRIP_REACH,
   // soulsimulation/soulsimulation#9110). From 1.2 m along, 0.5 m out is 0.77 m from a rack frame's edge: it held nothing.
