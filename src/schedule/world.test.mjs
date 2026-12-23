@@ -4,7 +4,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -243,7 +243,8 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     timing.keys = { pub: pub.key, shop: opens.key };
     await call(home, SOUL, { op: 'status' }, { pkg: PKG, within: 30_000, ms: 30_000 });
     await waitFor(async () => (await ask({ op: 'status' })).connected);
-    await waitFor(() => JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.targets?.[pub.key]);
+    // The daemon is connected before its first save: until then there is no state file to read.
+    await waitFor(() => existsSync(rt.state) && JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.targets?.[pub.key]);
     const prior = JSON.parse(readFileSync(rt.state, 'utf8')).schedule.targets[pub.key];
     await kill(w.p);
     w = await serve('2/1');
