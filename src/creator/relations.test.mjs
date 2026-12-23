@@ -2,13 +2,13 @@
 // creator's copy and send it as one ordinary edit. A small fixture: describe's answer (each node's parent and `at`, mm
 // in it) and the daemon's `space` answer (pose µm, solids, outlines and lines, mm in each node's own frame).
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { placeAdopted, requestOf, resolve, withAnnounce } from './souls-god.mjs';
 import { reparentOps } from './state.mjs';
-import { blocking, copySpace, inside } from './space.mjs';
+import { blocking, copySpace, inside, relationSpots, STAND_KEEP_M } from './space.mjs';
 
 const Q = 2 ** 30;
 // The open ground; a 1.17 by 0.77 m table at 5,5 (no slots, a top in its entry); a chair kind with a seat; two posts
@@ -348,4 +348,43 @@ test('beside what moves is beside where it last was, and the answer says so; bes
   assert.deepEqual(sails({ moving: true, now: [40_000, 0, -7500] }, ...words), { ...walks, chose: { moving: ['t-2 is moving: this is by where it was put, 5,0,5 in g-1; it is at 40,0,-7.5 now'] } });
   assert.deepEqual(sails({ now: [40_000, 0, -7500] }, ...words).chose.moving, ['t-2 is away: this is by where it was put, 5,0,5 in g-1; it is at 40,0,-7.5 now']);
   assert.ok(sails({ moving: true, now: [40_000, 0, -7500] }, 'move', 't-2', '--facing', 'n').ops[0].at);
+});
+
+// soulsimulation/soulsimulation#5689: a tennis court, a pitch or a garden plot is drawn over an outline, its node at the
+// world's middle: where Souls stand to use it is on the outline, and is kept clear there. The real entries, and Eden's
+// outlines and the court's net posts and fences.
+const kindOf = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
+const LAID = Object.fromEntries(['play/tennis_court', 'field/football_pitch', 'garden/planter'].map(kindOf).map((e) => [e.kind, e]));
+const box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+const COURT = { id: 'e-1', name: 'sports-tennis-1', kind: 'eden:tennis_court@2', parent: 'g-0', pos: [0, 0, 0], outline: box(93500, 94500, 105500, 112500),
+  solids: [[93200, 103500, 60, 60, 90000], [105800, 103500, 60, 60, 90000], [93500, 103500, 9000, 40, 90000], [105500, 103500, 9000, 40, 270000]] };
+const PLOT = { id: 'e-3', name: 'land-garden-plot-1', kind: 'eden:planter@1', parent: 'g-0', pos: [0, 0, 0], outline: box(31000, 44000, 34600, 49200) };
+const PITCH = { id: 'e-2', name: 'sports-football', kind: 'eden:football_pitch@1', parent: 'g-0', pos: [0, 0, 0], outline: box(36000, 97000, 86000, 127000) };
+const lampAt = (x, z) => ({ id: 'l-9', name: 'lamp', kind: 'eden:lamp@1', parent: 'g-0', pos: [x * 1e6, 0, z * 1e6], solids: [[0, 0, 50, 50, 0]] });
+const base = [{ id: 'w-0', kind: 'eden:world@1', parent: null }, { id: 'g-0', kind: 'eden:ground@1', parent: 'w-0', pos: [0, 0, 0] }];
+const nearLamp = (things, rel = { near: 'l-9' }) => relationSpots(rel, { kind: 'eden:lamp' }, { space: copySpace([...base, ...things]), entries: LAID, ground: 'g-0' })[0].at;
+/** How far the lamp placed at `p` (0.1 m across) is from the stand point `s`, along x or z, m. */
+const clearBy = (p, s) => Math.max(Math.abs(p[0] - s[0]), Math.abs(p[1] - s[1])) - 0.05;
+
+test('#5689: a court\'s standing places are kept clear on the court, a pitch\'s and a garden plot\'s on them, by near and against', () => {
+  // side_a_1 stands at (97.833, 109.75) on Eden's first court, the pitch's centre spot at (61, 112), the plot's `stand`
+  // 6.24 m from its middle, as the world lays a walk to it (stretched, not turned).
+  for (const [thing, stand, names] of [[COURT, [97.8333, 109.75], "sports-tennis-1 (e-1)'s side_a_1"], [PITCH, [61, 112], "sports-football (e-2)'s centre_spot"], [PLOT, [32.8, 52.84], "land-garden-plot-1 (e-3)'s stand"]]) {
+    const lamp = lampAt(stand[0] - 0.4, stand[1]); // the first spot tried is east of the lamp, on the stand
+    const p = nearLamp([thing, lamp]);
+    assert.ok(clearBy(p, stand) >= STAND_KEEP_M - 1e-6, `${thing.name}: ${p} is ${clearBy(p, stand).toFixed(2)} m from ${stand}`);
+    // every side of the thin lamp is within the stand's clear ground: refused, naming whose place it is
+    assert.throws(() => nearLamp([thing, lamp], { against: 'l-9' }), (e) => e.code === 'place.blocks-stand' && e.blocks.every((b) => b.id === thing.id) && e.message.includes(names));
+    assert.ok(clearBy(nearLamp([lamp]), stand) < STAND_KEEP_M, `${thing.name}: with no such thing there, the spot is taken`);
+  }
+});
+
+test('#5689: nothing is kept clear round the world\'s middle for a court, and a thing with no outline is as before', () => {
+  const far = lampAt(-12.5, -2.5); // where the court's entry has a place, taken about its node
+  assert.deepEqual(nearLamp([COURT, far]), nearLamp([far]));
+  // a planter with no outline: its stand is 0.6 m in front of it, where it stands
+  const planter = { id: 'p-4', name: 'planter', kind: 'eden:planter@1', parent: 'g-0', pos: [5e6, 0, 5e6], solids: [[0, 0, 450, 250, 0]] };
+  const space = copySpace([...base, planter]), st = { at_mm: [0, 0, 600], slots: [] };
+  assert.deepEqual(space.standAt('p-4', LAID['eden:planter'], st), space.pointOf('p-4', st.at_mm));
+  assert.deepEqual(space.outlinedNear([5, 5], 80), []);
 });

@@ -60,3 +60,17 @@ export function middleOn(r, entry = undefined) {
   const e = entry ?? heldEntry(r);
   return e && Object.keys({ ...e.slots, ...e.points }).length ? onOutline(r, e)?.middle ?? null : null;
 }
+
+/** Where a Soul stands for a named point `at` (mm) of a thing on an outline, µm in the thing's own frame, or null. The
+ *  point of a slot (`ofSlot`: a court's `by_side_a_1`) is laid with it; any other (a garden plot's `stand`) as the world
+ *  lays a walk's point on a drawn shape: stretched, never turned (v2/crates/worldd/src/acts.rs `on_outline`), and only
+ *  for a thing at its parent's origin. */
+export function standOn(r, entry, at, ofSlot) {
+  const on = onOutline(r, entry);
+  if (!on) return null;
+  if (ofSlot) return on.lay(at);
+  if (r.pos?.some((c) => Number(c) !== 0)) return null;
+  const ring = field(r, F_OUTLINE), box = entry.geometry.bounds_mm;
+  const across = (k) => { const v = ring.map((p) => um(p[k])); return Math.max(...v) - Math.min(...v); };
+  return [on.middle[0] + Math.trunc((at[0] * across(0)) / box[0]), um(at[1]), on.middle[1] + Math.trunc((at[2] * across(1)) / box[2])];
+}
