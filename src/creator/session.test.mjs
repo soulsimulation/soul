@@ -78,7 +78,7 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
     holds(step, 'EPERM', Infinity);
     const said = recordEdit(home, sent, { ok: true, sequence: 4 }).not_recorded, refused = recordEdit(home, sent, { ok: false, code: 'edit.too-far' }).not_recorded;
     free();
-    assert.equal(said, `the edit is done: do not send it again. Only this home's note of it is missing (builds.json cannot be ${what} just now (EPERM)), so \`build show shed\` does not count it. The world has it under shed, and \`undo --build shed\` takes it back with the rest: there is nothing to mend`);
+    assert.equal(said, `the edit is done: do not send it again. Only this home's note of it is missing (builds.json cannot be ${what} just now (EPERM)), so \`build show shed\` does not count it. The world has it under shed, and \`undo --build shed\` takes it back with the rest: there is nothing to mend in the world`);
     assert.match(refused, /^this answer to the edit stands\. Only this home's note of it is missing/);
     for (const words of [said, refused]) assert.doesNotMatch(words, again);
     assert.equal(readFileSync(file, 'utf8'), kept);
