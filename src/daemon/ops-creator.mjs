@@ -724,7 +724,9 @@ export async function creatorOp(req) {
     }, { now: true }); // a read: the copy as it is, its age said, never a wait on the world
     case 'space': {
       // soulsimulation/soulsimulation#9634: `over: true` adds how high each thing on the open ground stands over it, µm
-      const { ground, lift } = req.over === true ? await liftOf() : {};
+      const { ground, lift } = req.over === true || req.heights ? await liftOf() : {};
+      // `heights: [[x, z], ...]`, mm on the open ground: the ground's height at each instead of the nodes, mm (null off it)
+      if (req.heights) return { ok: true, ...(lift ? { heights: req.heights.map(([x, z]) => { const h = lift(Number(x) * 1000, Number(z) * 1000); return h === null ? null : h / 1000; }) } : {}) };
       const overOf = (r) => { const h = lift && r.pos && r.slot === undefined && r.parent === ground ? lift(Number(r.pos[0]), Number(r.pos[2])) : null; return h === null ? {} : { over: Number(r.pos[1]) - h }; };
       return closing({ ok: true }, (rows) => {
         // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
