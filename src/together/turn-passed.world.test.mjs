@@ -226,7 +226,7 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   await passes({ thing: panel, has: a, told: [b, c, d], quiet: [c, d], act: () => ok(a, 'act', `take_the_floor:${panel}`, '--wait'),
     expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
   await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
-    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)} by ${B}'s take_the_floor; ${B}'s turn` }; } });
+    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${B}'s turn, by take_the_floor` }; } });
   await passes({ thing: panel, has: null, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'leave', panel),
     expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${B} left; nobody's turn now` }) });
   for (const s of [a, c, d]) ok(s, 'leave', panel);
