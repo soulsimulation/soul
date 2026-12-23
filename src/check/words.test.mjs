@@ -71,6 +71,11 @@ test('every local refusal reason reads as words: fixes, waits, links, slots and 
   assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'gate', found: 'shut', wanted: { is: 'open' }, changes: { in_s: 4, to: 'open', met_in_s: 4 } } }),
     'its gate is shut; it must be open; its gate becomes open in 4 s, when its trip ends; next: wait 4 s, then ask again');
   assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'lit', found: true, already: true } }), 'it is already lit; nothing needs doing');
+  // soulsimulation/soulsimulation#8122: a yes or no the copy keeps as 1 or 0 is said as the world says it; a count stays a count
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'lit', found: 1, wanted: { is: false } }, fix: { form: 'put_out' } }), 'it is lit; it must not be; next: put_out');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'open', found: 0, wanted: { is: true } } }), 'it is not open; it must be');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'under_way', found: 1, wanted: { not: true } } }), 'it is under way; it must not be');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'letters', found: 0, wanted: { at_least: 1 } } }), 'its letters is 0; it must be at least 1');
   assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }), 'its rider place is taken');
   assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider', most_per: 1, on: ['b2'] } }), 'you are already its rider on 1 of these here: b2');
   assert.equal(refusalWords({ reason: 'slot_taken', detail: { slot: 'seat_1' } }), 'its seat_1 is taken');
