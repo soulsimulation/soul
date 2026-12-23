@@ -2,9 +2,10 @@
 // `<home>/locks/<name>.lock`, made by an exclusive mkdir, with its holder's process id inside. A holder that ended, or
 // a folder older than `staleMs`, is taken over. Synchronous: what it guards is a read and a write of a few files.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isHeld } from './held.mjs';
 import { Refused } from './home.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -19,17 +20,28 @@ const remove = (dir) => {
 };
 
 /** A home whose `locks` cannot be written, refused by name; `lock` is the system's code, by which a caller knows it. */
-const shut = (home, e) => Object.assign(new Refused('home-unreadable', `this home's folder \`locks\` cannot be written (${e.code}): make ${join(home, 'locks')} a folder you can write to, then run the same command again`), { lock: e.code });
+const shut = (home, name, e) => Object.assign(new Refused('home-unreadable', unwritable(home, join(home, 'locks'), `${name}.lock`, e)), { lock: e.code });
+
+/** What to do about `name`, refused with `e` in `folder` (the home or its `locks`): the folder's own fault, or, in one that
+ *  can be written, a file held for a moment or kept from the client by this computer's rules (a sandbox, an agent's file
+ *  rules), which only the owner can change. What to do comes first, and no path: a command prints 200 characters. */
+export function unwritable(home, folder, name, e, verb = 'written') {
+  let open = false;
+  try { open = statSync(folder).isDirectory(); accessSync(folder, constants.W_OK | constants.X_OK); } catch { open = false; }
+  if (!open) return `make this home's folder${folder === home ? '' : ' `locks`'} one you can write to, then run the same command again: it cannot be written (${e.code})`;
+  return isHeld(e) ? `run the same command again: ${name} could not be ${verb} (${e.code}). Refused again: this computer's rules likely block it; tell your owner`
+    : `mend what stops it, then run the same command again: ${name} cannot be ${verb} (${e.code})`;
+}
 
 /** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. A home whose
  *  `locks` cannot be written is refused `home-unreadable`. */
 export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   const dir = join(home, 'locks', `${name}.lock`);
-  try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw shut(home, e); }
+  try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw shut(home, name, e); }
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
       if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
-      if (e.code !== 'EEXIST') throw shut(home, e);
+      if (e.code !== 'EEXIST') throw shut(home, name, e);
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;
@@ -43,7 +55,7 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
       continue;
     }
     const token = randomUUID();
-    try { writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 }); } catch (e) { remove(dir); throw shut(home, e); }
+    try { writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 }); } catch (e) { remove(dir); throw shut(home, name, e); }
     return () => { if (holderOf(dir)?.token === token) remove(dir); };
   }
   return null;
