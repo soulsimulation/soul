@@ -19,7 +19,7 @@ const MOVED_MM = 500;
 export const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
 
 /** Field 5's bodies, null for one kept from a member (the world's `souls:somebody`). */
-function bodiesOf(v) {
+export function bodiesOf(v) {
   if (Array.isArray(v)) return v.map((x) => (ID.test(String(x)) ? x : null));
   try { const d = decode(Buffer.from(String(v), 'hex')); return Array.isArray(d) ? d.map((x) => (Array.isArray(x) ? idText(x) : null)) : []; } catch { return []; }
 }

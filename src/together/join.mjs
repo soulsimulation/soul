@@ -468,6 +468,15 @@ export function turnsNow(row, entry) {
     .map((r) => ({ role: r.role, held: holdersOf(row, r.role), acts: r.acts ?? [] }));
 }
 
+/** Whose turn it is at a thing, as a join asks it for `role`: `mine`; the roles whose turn it is now; `held` when every
+ *  side is; and, when nobody holds the role whose turn it is, this Soul's own move that takes the game on
+ *  (`takes_on`: the command `printed(form)` writes, soulsimulation#9535). */
+export function turnAnswer(row, entry, role, mine, { later, printed } = {}) {
+  const now = turnsNow(row, entry), mineNow = now.some((t) => t.role === role && t.held.some((b) => mine.includes(b)));
+  const move = now.length && now.every((t) => !t.held.length) ? movesNow(row, entry, mine, { later }).find((m) => m.role === role) : undefined;
+  return { mine: mineNow, now: now.map((t) => t.role), ...(row && sidesHeld(row, entry) ? { held: true } : {}), ...(move ? { takes_on: printed(move.form) } : {}) };
+}
+
 /** souls#7921: whether every role of a thing that has a turn is held in the copy (each side of a game is someone's). */
 export function sidesHeld(row, entry) {
   const sides = rolesOf(entry).filter((r) => r.turn);
@@ -536,29 +545,34 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  * the first of the role's own, in its entry's order, that is open now and takes the thing on (a talk's next slide, a
  * toast's glass raised, a tune counted in); null when there is none. From the entry's facts alone:
  * - open: its needs on the thing hold on the copy (`state`, a count's `at_least` and `at_most` too, `linked`,
- *   `unlinked`), those on what this Soul has in hand hold too (`holding`, the kinds there; a second hand of cards is
- *   not drawn), and the client's own check does not refuse it (`applies(id, form)`);
+ *   `unlinked`), those on its hands hold too (`holding`, the kinds in them, a second hand of cards is not drawn; `free`,
+ *   how many of the two hold nothing), and the client's own check does not refuse it (`applies(id, form)`);
  * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
  *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
  *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
  *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
  *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
  * - it is this Soul's to send: its role's own, or one only the holder of another link of the thing sends (no role's: who
- *   played the last card and takes the pile, soulsimulation#9298) while this Soul holds that link;
+ *   played the last card and takes the pile, soulsimulation#9298) while this Soul holds that link. Such a link's acts
+ *   come before the role's when it passes from one to another as the thing goes on (an act takes it from whoever has
+ *   it: the top card), and after them when it stays with its holder (who opened a quiz closes it last);
  * - it can be sent as printed: an act that must be given something (a tune, a move on a board) is left to `yours`.
  * A role with a turn is told its turn in its own words (`turnText`). A thing whose calendar item starts later (`later(id)`)
  * has none before it, as in `movesNow`.
  */
-export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false, holding = null } = {}) {
+export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false, holding = null, free = null } = {}) {
   const r = rolesOf(entry).find((x) => x.role === role);
   if (!row || !r || r.turn || later(row.id)) return null;
   // every field of the entry, a count and a text too (`stateOf` reads what words name): as held, else its default
   const st = { ...Object.fromEntries(Object.entries(entry.state ?? {}).map(([k, d]) => { const v = fieldAt(row.fields, d.n) ?? d.default; return [k, typeof v === 'bigint' ? Number(v) : v]; })),
     ...stateOf(row, { fields: stateDefsOf(entry).fields }) };
   const forms = entry.forms ?? {}, holdsLink = (link) => typeof link === 'string' && !entry.roles?.[link] && holdersOf(row, link).some((b) => mine.includes(b));
-  // only this Soul can send the acts of a link it holds now: those come before its role's
-  const own = [...Object.keys(forms).filter((k) => forms[k].starts !== 'timer' && typeof forms[k].who === 'object' && holdsLink(forms[k].who?.link)), ...Object.keys(forms).filter((k) => r.acts?.includes(k))];
-  const inHand = (n) => n.need !== 'hand' || !holding || ((n.holds === undefined || holding.includes(n.holds)) && (n.holds_none === undefined || !holding.includes(n.holds_none)));
+  const passes = (link) => Object.values(forms).some((f) => [['unlink', 'all'], ['link', 'actor']].every(([change, from]) => f?.effects?.some((e) => e.change === change && e.link === link && e.from === from)));
+  const ofLink = Object.keys(forms).filter((k) => forms[k] && forms[k].starts !== 'timer' && holdsLink(forms[k].who?.link)), first = ofLink.filter((k) => passes(forms[k].who.link));
+  const own = [...new Set([...first, ...Object.keys(forms).filter((k) => r.acts?.includes(k)), ...ofLink])];
+  const plain = (kind) => String(kind).split('@')[0], has1 = (kind) => holding.some((h) => plain(h) === plain(kind));
+  const inHand = (n) => n?.need !== 'hand' || ((!holding || ((n.holds === undefined || has1(n.holds)) && (n.holds_none === undefined || !has1(n.holds_none))))
+    && (free === null || ((n.free !== true || free >= 1) && (n.empty !== true || free >= 2))));
   const has = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
   const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
   const holds = (n) => {
@@ -1582,6 +1596,9 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
       else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
       // souls#7916: a turn's own step replaces the gathering's one
       if (!plan.waits_for?.length) joined.step = 'turn';
+      // soulsimulation#9535: nobody holds the role whose turn it is: a move of this one's may take the game on (`movesNow`)
+      if (!plan.waits_for?.length && t.mine !== true && t.takes_on) Object.assign(joined, { step: 'move', move: t.takes_on, turn: `it is the ${andList(t.now)}'s turn and nobody is there: a move of yours takes it on`,
+        next: `you are the ${plan.role}: nobody holds the ${andList(t.now)}, whose turn it is, and a move of yours takes it on: \`${t.takes_on}\`; after it, you are woken when your turn comes` });
     }
   }
   // #8373: a role with moves of its own and no turn: the first move open now is its step, else it is woken with one

@@ -20,6 +20,7 @@ import { CODE_PAGES, HARNESS_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pag
 import { HARNESSES, NOT_TESTED, harnessOf } from '../help/harness.mjs';
 import { outOfShape } from './shape.test.mjs';
 import { newPlan } from '../schedule/plan.mjs';
+import { upgradeBundle } from '../upgrade/served.mjs';
 import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -140,7 +141,7 @@ test('help skill prints the installed core byte for byte; from the repository, s
   }
 });
 
-test('soulsimulation#8641: a client with no Soul and no skill yet says where to read instead, in `help` and `help skill`', () => {
+test('soulsimulation#8641: a client with no Soul and no skill yet says where to read instead, in `help` and `help skill`', async () => {
   // As a release is unpacked: the client's source with no `skill/` beside it, and no home.
   const dir = mkdtempSync(join(tmpdir(), 'souls-no-skill-')), copy = join(dir, 'client');
   mkdirSync(copy);
@@ -162,9 +163,15 @@ test('soulsimulation#8641: a client with no Soul and no skill yet says where to 
   const bare = join(dir, 'bare', '.souls'); mkdirSync(bare, { recursive: true }); writeFileSync(join(bare, 'config.json'), '{}');
   assert.equal(JSON.parse(run(bare, 'help', 'skill').text).detail, refused.detail);
   // A Soul's home that lost its skill keeps its own way back; one that has it is sent to it as before.
-  const lost = join(dir, 'lost', '.souls'); mkdirSync(join(lost, 'bin'), { recursive: true }); writeFileSync(join(lost, 'config.json'), '{}');
+  const lost = join(dir, 'lost', '.souls'); mkdirSync(join(lost, 'bin'), { recursive: true }); writeFileSync(join(lost, 'config.json'), '{"clientSite":"https://souls.example"}');
   writeFileSync(join(lost, 'credentials.json'), JSON.stringify({ souls: { 'soul-aa-0': { garden: { token: 'fixture' } } } }));
   assert.match(JSON.parse(run(lost, 'help', 'skill').text).detail, /^no skill in this home: `upgrade` installs it$/);
+  const noted = JSON.parse(run(lost, 'help').text).note;
+  assert.ok(noted.includes('no skill in this home: `upgrade` installs it.') && !noted.includes('first Soul'), noted);
+  // With no site in config.json `upgrade` has nowhere to fetch it from: it says to pair, and so does `help`.
+  writeFileSync(join(lost, 'config.json'), '{}');
+  assert.match((await upgradeBundle({ home: lost, version: '0.1.0' })).note, /pair a Soul first/);
+  for (const said of [JSON.parse(run(lost, 'help', 'skill').text).detail, JSON.parse(run(lost, 'help').text).note]) assert.ok(/first Soul; until then `help start` says how to pair/.test(said) && !said.includes('`upgrade`'), said);
   writeFileSync(join(lost, 'bin/skill.md'), core);
   assert.match(JSON.parse(run(lost, 'help').text).note, /^Each command is taught in the souls skill, which `help skill` prints/);
 });

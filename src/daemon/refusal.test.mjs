@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
+import { walkedFor, activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -493,4 +493,22 @@ test('the daemon\'s readers of the world\'s words are given the words as sent', 
   assert.equal(putTry(read).then, kept.command);
   assert.equal(/waitTry\(last\.detail/.test(src), false);
   assert.equal(/\.exec\(String\(last\.detail/.test(src), false);
+});
+
+test('soulsimulation#8122: a walk that got nowhere counts as tried, by each reason the world ends one with; one its own Soul ended, or the world left unanswered, does not', () => {
+  const tap = `${'4'.repeat(32)}-4`, can = `${'3'.repeat(32)}-3`, at = (m) => new Date(Date.UTC(2026, 0, 1, 0, m)).toISOString();
+  const after = (reason) => {
+    const fill = (sequence, m) => ({ sequence, verbs: ['eden:fill'], target: can, sentAt: at(m), answers: [{ answer: 'refused', reason: 'thing.none-selected' }] });
+    return walkedFor(fill(3, 2), [fill(1, 0), { sequence: 2, verbs: ['eden:walk'], target: tap, sentAt: at(1), answers: [{ answer: 'refused', reason }] }, fill(3, 2)]).get(tap);
+  };
+  for (const reason of ['walk.blocked', 'walk.stopped-short', 'walk.no-ground-there', 'walk.top-too-high', 'goal-unreachable', 'spot-none-free', 'spot-none-near']) assert.equal(after(reason), 'no way', reason);
+  for (const reason of ['act.stopped', 'act.interrupted', 'act.timed-out', 'act.not-written']) assert.equal(after(reason), undefined, reason);
+});
+
+test('soulsimulation#8122: the thing missing near is walked to only for a thing in hand, or by an act that walks back to its own', () => {
+  const thing = `${'5'.repeat(32)}-5`, bin = `${'6'.repeat(32)}-6`, r = { verbs: ['eden:feed'], target: thing, answers: [{ answer: 'refused', reason: 'thing.none-selected', detail: 'bin: none' }] };
+  const by = (steps, inHand) => selectedTry(r, { forms: { feed: { takes: { bin: { select: { kind: 'eden:compost_bin', in: 'here' } } }, steps } } }, { nearest: () => ({ id: bin, metres: 30, take: null }), inHand });
+  const move = [{ step: 'move', move: 'slide' }], walks = [{ step: 'walk_to' }, ...move];
+  assert.deepEqual([by(move, true).act, by(walks, false).act, by(move, false).act, by(undefined, false).act], [`walk:${bin}`, `walk:${bin}`, undefined, undefined]);
+  assert.equal(by(move, false).command, 'find compost bin');
 });
