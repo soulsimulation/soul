@@ -3,6 +3,7 @@
 // souls:hands-full, 7?: who holds it, 8?: who stands in its way there}`: it holds nothing yet. `souls:hold-kept {1: crew,
 // 2: part, 3: why, 4?: the Soul missing, 5?: the body it is said to}`: its hold stays as it is. One a member may not see
 // is `souls:somebody` in 4, 7 and 8. A world from before #9552 sent neither to anyone.
+import { handsOnCrew } from '../daemon/refusal.mjs';
 import { nameIn, UNKNOWN_HERE } from '../together/members.mjs';
 import { bodiesOf, shown } from './load-waits.mjs';
 
@@ -33,4 +34,13 @@ export function holdSaid(rows, n, f, mine = []) {
   return own
     ? { note: `the part your crew holds stays up by your hold: ${why}`, next: `hold it until another Soul joins the crew and takes over, or let go: \`leave ${n.activity}\` (that waits until the part can be laid down)` }
     : { note: `the part your crew holds stays up: ${why}; you still hold it, and there is nothing to send` };
+}
+
+/** Whether the waiting line `l` of a hold is past, by the copy's `rows`: where to stand (soulsimulation/soulsimulation#9110),
+ *  once this Soul's hands are on the part; a kept hold, once they are off it. Never while the copy has no body of this
+ *  Soul (`mine`: its own ids, the Soul's first): the world says each once, and a client just started may not have its copy yet. */
+export function holdPast(rows, l, mine) {
+  if ((l.what !== 'hold-out-of-reach' && l.what !== 'hold-kept') || mine.length < 2) return false;
+  const all = [...rows.values()], holding = mine.some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
+  return holding === (l.what === 'hold-out-of-reach');
 }

@@ -223,7 +223,7 @@ import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
-import { holdSaid } from '../carry/hold-words.mjs';
+import { holdPast, holdSaid } from '../carry/hold-words.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
@@ -239,7 +239,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { answerNext, stepTry } from './next-step.mjs';
 import { makeLog } from './log.mjs';
@@ -559,9 +559,8 @@ function heldNow(queue) {
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     // soulsimulation#9545: a leave or a crew's work that waits no more
     if (isMemberWait(l.what)) { const rows = rowsOf(copy); return !memberWaits.holds(l.activity, rows, mineIn(rows)); }
-    if (l.what !== 'hold-out-of-reach' && l.what !== 'hold-kept') return false;
-    const rows = rowsOf(copy), all = [...rows.values()], holding = mineIn(rows).some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
-    return holding === (l.what === 'hold-out-of-reach'); // soulsimulation#9552: a kept hold this Soul has let go
+    const rows = rowsOf(copy);
+    return holdPast(rows, l, mineIn(rows));
   });
   return queue;
 }

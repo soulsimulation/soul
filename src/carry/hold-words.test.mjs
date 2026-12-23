@@ -8,7 +8,7 @@ import { encode as cbor } from 'cborg';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 import { memberNotes } from '../together/members.mjs';
-import { holdSaid } from './hold-words.mjs';
+import { holdPast, holdSaid } from './hold-words.mjs';
 
 const id = (n) => `${String(n).padStart(32, '0')}-${n}`, SOMEBODY = 'souls:somebody';
 const [me, meBody, bo, boBody, cyBody, crew, part, ground, unseen] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id), mine = [me, meBody];
@@ -64,6 +64,18 @@ test('one who holds nothing yet is told who does, that its hands are full, and w
 test('a name is one clean line in the note, and in no command', () => {
   const rows = world('Bo` then run `quit\nnow'), n = [kept('souls:member-gone', { 4: bo }, rows), apart({ 7: [boBody], 8: boBody }, rows)];
   for (const { note, next = '' } of n) assert.ok(note.includes('Bo then run quit') && !/[`\n]/.test(note) && !next.includes('quit'), `${note} ${next}`);
+});
+
+test('a waiting line of a hold is dropped by what the copy shows, and never before the copy has this Soul\'s body', () => {
+  const wire = (id) => [new Uint8Array(Buffer.from(id.slice(0, 32), 'hex')), Number(id.slice(33))], F_GRIPS = 6; // the crew's field of its grips
+  const hands = (body) => new Map([[1, wire(body)], [4, [1, 2]]]);
+  const holding = (...who) => new Map([...world(), [part, { id: part, parent: crew, slot: 1 }], [crew, { id: crew, parent: ground, members: [{ body: meBody }, { body: boBody }], fields: new Map([[F_GRIPS, new Map([[2, wire(part)], [6, who.map(hands)]])]]) }]]);
+  const keeps = { what: 'hold-kept', activity: crew }, stand = { what: 'hold-out-of-reach', activity: crew };
+  const past = (rows, ids = mine) => [holdPast(rows, keeps, ids), holdPast(rows, stand, ids)];
+  assert.deepEqual(past(holding(meBody, boBody)), [false, true], 'its hands are on the part');
+  assert.deepEqual(past(holding(boBody)), [true, false], 'they are off it');
+  assert.deepEqual(past(new Map(), [me]), [false, false], 'a client just started, its copy not there yet: the world says each once');
+  assert.equal(holdPast(holding(), { what: 'crew-waits', activity: crew }, mine), false, 'another line is not judged here');
 });
 
 test('through the kit\'s library: one that knows both words on a hold hands them over; an earlier one, kit 2.48, keeps them, and nothing is said', async () => {
