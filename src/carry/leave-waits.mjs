@@ -68,17 +68,44 @@ export function memberWaitNote(rows, w, mine = []) {
 /** The lines `memberWaitNote` makes. */
 export const isMemberWait = (what) => what === 'leave-waits' || what === 'crew-waits';
 
+/** How long a wait of a crew this Soul's copy does not show it in yet is kept for that copy, ms. */
+export const EARLY_MS = 10_000;
+
 /** The waits of the crews near, as the world last said each (activity → wait), the newest crews. */
 export class MemberWaits {
   now = new Map();
+  /** soulsimulation#8122: those heard before the copy shows this Soul in the crew (its join began the work, and the copy
+   *  follows the join): the world says a wait once, so each is kept for the copies to come (`caught`). */
+  early = new Map();
   /** Hears event `ev`: the note it makes for this Soul, or null. `build(id)`: whether activity `id` is a build or a crew
    *  a build formed, whose waits its node says; a leave of this Soul's there is said all the same. */
-  heard(ev, rows, mine, build = () => false) {
+  heard(ev, rows, mine, build = () => false, { sequence = null, at = Date.now() } = {}) {
     const w = memberWaitOf(ev);
     if (!w) return null;
     const was = this.now.get(w.activity);
     this.now.delete(w.activity);
-    if (!w.why || !inCrew(rows, w.activity, mine)) return null;
+    this.early.delete(w.activity);
+    if (!w.why) return null;
+    if (!inCrew(rows, w.activity, mine)) {
+      this.early.set(w.activity, { w, sequence, until: at + EARLY_MS });
+      if (this.early.size > 32) this.early.delete(this.early.keys().next().value);
+      return null;
+    }
+    return this.#told(w, was, rows, mine, build);
+  }
+  /** The notes of the waits heard early whose crew the copy (`rows`) shows this Soul in now, each once. */
+  caught(rows, mine, build = () => false, at = Date.now()) {
+    const out = [];
+    for (const [id, { w, sequence, until }] of this.early) {
+      const here = inCrew(rows, id, mine);
+      if (!here && at < until) continue;
+      this.early.delete(id);
+      const said = here ? this.#told(w, undefined, rows, mine, build) : null;
+      if (said) out.push({ ...said, ...(sequence === null ? {} : { sequence }) });
+    }
+    return out;
+  }
+  #told(w, was, rows, mine, build) {
     this.now.set(w.activity, w);
     if (this.now.size > 32) this.now.delete(this.now.keys().next().value);
     const leave = holdsMyLeave(w, mine);

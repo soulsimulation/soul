@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { ActsTold, actOfPass, actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { ActsTold, FloorsRead, PASS_WAIT_MS, actOfPass, actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -369,4 +369,83 @@ test('soulsimulation#8122: an end heard before the copy holds it, or long after 
     acts.heard({ act, who, thing }, 11);
     assert.equal(note(before, after, 20), "turn: Cy's turn ended; Bo's turn", `${act} by ${who}`);
   }
+});
+
+test('soulsimulation#8122: a copy cut between an act\'s change and its end: the note waits for the act, not for long, and is told once', () => {
+  const off = { change: 'unlink', link: 'go', from: 'actor' };
+  const E = { kind: 'my:any_game', roles: { seat: {}, now: { floor: 'go' } }, forms: {
+    drop: { who: { link: 'go' }, effects: [off] }, open: { who: { link: 'host' }, effects: [{ ...off, from: 'all' }] }, take: { who: { link: 'seat' }, effects: [{ ...off, from: 'all' }, { change: 'link', link: 'go', from: 'actor' }] },
+  } };
+  let entry = E;
+  const cy = id(12), thing = id(30), other = id(31), at = (go) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }], [thing, { id: thing, kind: E.kind, linked: { 'my:seat': [me, bo, cy], 'my:go': go } }]]);
+  const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? entry : null) });
+  /** A client that reads its turns as the daemon does (`turnsSeen`): the holder first read, then the notes of each copy. */
+  const reader = (first) => {
+    const acts = new ActsTold(), floors = new FloorsRead(), asked = [];
+    const reads = (go, version, ms = 0) => floors.read(at(go), read(at(go)), mine, acts, version, (t) => { asked.push(t); return true; }, ms).map((n) => [n.note.note, n.wakes]);
+    reads(first, 500);
+    return { acts, floors, asked, reads, heard: (act, who, seq, where = thing) => acts.heard({ act, who, thing: where }, seq) };
+  };
+  const mineEnded = (by = '') => [`turn: your turn ended${by}; nobody's turn now`, false], dropped = mineEnded(' by drop');
+  // as seen: this Soul's drop ended at entry 539, heard, and the copy at 538 holds its change
+  let c = reader([me]);
+  c.heard('drop', me, 539);
+  assert.deepEqual(c.reads([], 538), []);
+  assert.deepEqual(c.reads([], 539, 100), [], 'the copy is still not past it');
+  assert.deepEqual(c.reads([], 540, 260), [dropped], 'told with its act, and its own act wakes nobody');
+  assert.deepEqual([c.reads([], 541, 300), c.asked, c.floors.due()], [[], [thing], null], 'once, and its own act asked for once');
+  // no such copy in time: told without the act, once
+  c = reader([me]);
+  c.heard('drop', me, 539);
+  c.reads([], 538);
+  assert.equal(c.floors.due(), PASS_WAIT_MS);
+  assert.deepEqual([c.reads([], 538, PASS_WAIT_MS - 1), c.reads([], 538, PASS_WAIT_MS), c.reads([], 540, PASS_WAIT_MS + 1)], [[], [mineEnded()], []]);
+  assert.deepEqual(c.acts.ends, [], 'and its end is no later pass\'s');
+  // nothing to wait for: no end heard (too far off, or missed), one that does not fit the pass, or one at another thing
+  for (const end of [null, ['take', cy, 539], ['drop', cy, 539], ['drop', me, 539, other]]) {
+    c = reader([me]);
+    if (end) c.heard(...end);
+    assert.deepEqual([c.reads([], 538), c.floors.due()], [[mineEnded()], null], JSON.stringify(end));
+  }
+  // by the copy that is past it another act could have passed it too: neither is named
+  c = reader([me]);
+  c.heard('open', cy, 539);
+  assert.deepEqual(c.reads([], 538), []);
+  c.heard('drop', me, 540);
+  assert.deepEqual(c.reads([], 541, 100), [mineEnded()]);
+  // given up and taken again by the same one while its note waits: both are told
+  c = reader([bo]);
+  c.heard('drop', bo, 539);
+  assert.deepEqual(c.reads([], 538), []);
+  c.heard('take', bo, 542);
+  assert.deepEqual(c.reads([bo], 543, 100).map(([n]) => n), ["turn: Bo's turn ended by drop; nobody's turn now", "turn: Bo's turn"]);
+  // and passed on again, by an act of the next one's: each pass has its own act
+  c = reader([bo]);
+  c.heard('take', cy, 539);
+  assert.deepEqual(c.reads([cy], 538).map(([n]) => n), ["turn: Bo's turn ended; Cy's turn, by take"], 'the links tell this one: nothing waits');
+  c = reader([bo]);
+  c.heard('open', cy, 539);
+  c.reads([], 538);
+  assert.deepEqual(c.reads([me], 539, 50).map(([n]) => n), ["turn: Bo's turn ended; nobody's turn now"], 'this Soul has it now, by a copy not past the end: not kept back longer');
+  // a new sign-in forgets the ends heard, a world may count its entries again: the note goes out without the act
+  c = reader([me]);
+  c.heard('drop', me, 539);
+  c.reads([], 538);
+  c.acts.forget();
+  assert.deepEqual(c.reads([], 540, 100), [mineEnded()]);
+  // the time is over while the copy is compared: told as it is, not before, and once
+  c = reader([me]);
+  c.heard('drop', me, 539);
+  c.reads([], 538);
+  const late = (ms) => c.floors.late(at([]), mine, c.acts, ms).map((n) => [n.note.note, n.wakes]);
+  assert.deepEqual([late(PASS_WAIT_MS - 1), late(PASS_WAIT_MS), late(PASS_WAIT_MS + 1), c.floors.due()], [[], [mineEnded()], [], null]);
+  // its end is used up: a later pass, whose own end was not heard, is not named by it
+  assert.deepEqual([c.reads([me], 539, 2100), c.reads([], 540, 2200)].at(-1), [mineEnded()]);
+  // two passes read at once: the first one's end is not in the way of the second's
+  entry = { ...E, forms: { ...E.forms, lay: { who: { link: 'go' }, effects: [off, { change: 'link', link: 'go', from: { next: 'seat' } }] } } };
+  c = reader([bo]);
+  c.heard('lay', bo, 539);
+  assert.deepEqual(c.reads([cy], 538), []);
+  c.heard('drop', cy, 542);
+  assert.deepEqual(c.reads([], 543, 100).map(([n]) => n), ["turn: Bo's turn ended by lay; Cy's turn", "turn: Cy's turn ended by drop; nobody's turn now"]);
 });

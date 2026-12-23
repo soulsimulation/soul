@@ -679,6 +679,13 @@ export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHE
   return { update, waitMs: Math.max(1000, from + every - now) };
 }
 
+/** The trusted site of a home a release can be installed into: one that already has a client. Refused for any other. */
+export function installSite(home) {
+  const site = siteOfHome(readConfig(home));
+  if (!site) throw new Refused('upgrade.no-home', 'this home has no client yet: pair a Soul first, then install the release');
+  return site;
+}
+
 /**
  * `upgrade --from <folder>`: a `soul` release unpacked on this machine (`soul-client-<x.y.z>.tar`), installed into a
  * home that already has a client, before any world serves that release. The folder's `soul-client.json` describes its
@@ -688,8 +695,7 @@ export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHE
  * the `soul` line may carry a lower number than a souls-tree client); only the very client in use is not installed again.
  */
 export async function installFrom({ home, dir }) {
-  const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? null;
-  if (!site) throw new Refused('upgrade.no-home', 'this home has no client yet: pair a Soul first, then install the release');
+  const site = installSite(home), have = readConfig(home).client ?? null;
   let c;
   try { c = JSON.parse(readFileSync(join(dir, 'soul-client.json'), 'utf8')); } catch { throw new Refused('upgrade.not-a-release', `${dir} has no readable soul-client.json`); }
   if (!X_Y_Z.test(c?.version ?? '') || !Array.isArray(c.files) || !c.skill) throw new Refused('upgrade.not-a-release', 'soul-client.json describes no client');

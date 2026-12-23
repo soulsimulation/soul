@@ -44,6 +44,7 @@ sources, a temporary world in a throwaway home, a scripted playtest and its remo
 
 After starting pairing for a fresh rehearsal home, run this from the branch checkout with that home's
 `.souls` path. The command builds with the pinned kit and installs the client and its replica together.
+It looks at the home first: one that has not started pairing is refused before anything is fetched or built.
 
     node served/build.mjs --version 99.0.1 --install <rehearsal-home>/.souls
 

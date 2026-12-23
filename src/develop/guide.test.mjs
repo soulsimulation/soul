@@ -246,16 +246,27 @@ test('with no Soul in the home, the case step and its refusal lead on to `develo
   assert.ok(!existsSync(join(home, '.souls', 'cases')) || !readdirSync(join(home, '.souls', 'cases')).length, 'no case is made up');
 });
 
-test('with no Soul in the home, the cases kept there are still listed and shown, and looking makes nothing', () => {
+test('with no Soul in the home, or several and none named, the cases kept there are listed, shown and deleted, and looking makes nothing', () => {
   const home = mkdtempSync(join(tmpdir(), 'souls-no-soul-')), souls = join(home, '.souls');
   after(() => rmSync(home, { recursive: true, force: true }));
   const run = (...args) => { const r = spawnSync(process.execPath, [join(root, 'src/cli/souls.mjs'), 'report', 'case', ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, SOULS_HOME: souls, BRAIN_MODE: 'fake' } }); return JSON.parse((r.stdout.trim() || r.stderr.trim()).split('\n').at(-1)); };
   assert.deepEqual(run('list'), { ok: true, soul: null, cases: [] });
-  assert.ok(!existsSync(join(souls, 'cases')));
+  assert.equal(run('show', 'c_aaaa0001').code, 'case-no-case');
+  assert.equal(run('delete', 'c_aaaa0001').code, 'case-no-case');
+  assert.equal(run('delete', 'd_aaaa0001').code, 'case-no-draft');
+  assert.ok(!existsSync(join(souls, 'cases')), 'no folder is made');
   assert.ok(run('exports').exports);
   mkdirSync(join(souls, 'cases'), { recursive: true });
   writeFileSync(join(souls, 'cases', 'c_aaaa0001.json'), JSON.stringify({ caseId: 'c_aaaa0001', title: 'the punt left', keptAt: 0, said: [], inferred: [], steps: [], show: 'Private case: the punt left' }));
   assert.deepEqual(run('list').cases.map((c) => c.title), ['the punt left']);
   assert.equal(run('show', 'c_aaaa0001').show, 'Private case: the punt left');
   assert.equal(run('draft', '--last', '30m').code, 'which-soul', 'a new one still needs a Soul');
+  assert.deepEqual(run('delete', 'c_aaaa0001'), { ok: true, soul: null, deleted: 'c_aaaa0001' });
+  assert.deepEqual(run('list').cases, []);
+  // several Souls and no default: none is asked for where none is needed
+  writeFileSync(join(souls, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries([1, 2].map((n) => [`s_${String(n).repeat(32)}-0`, { local: { token: 'fake' } }])) }), { mode: 0o600 });
+  writeFileSync(join(souls, 'cases', 'c_aaaa0002.json'), JSON.stringify({ caseId: 'c_aaaa0002', title: 'the oar', keptAt: 0, said: [], inferred: [], steps: [], show: 'Private case: the oar' }));
+  assert.deepEqual([run('list').soul, run('list').cases.map((c) => c.title), run('show', 'c_aaaa0002').show], [null, ['the oar'], 'Private case: the oar']);
+  assert.equal(run('draft', '--last', '30m').code, 'which-soul');
+  assert.equal(run('delete', 'c_aaaa0002').deleted, 'c_aaaa0002');
 });

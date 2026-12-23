@@ -1,10 +1,12 @@
 // A creator's edit the world refuses, as the daemon answers it and `apply-batch` prints it (soulsimulation/soulsimulation#8001).
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sendPlan } from '../creator/named.mjs';
+import { encode } from '../history/day.mjs';
 import { bind, creatorOp, keptEdits } from './ops-creator.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
@@ -122,4 +124,43 @@ test('soulsimulation/soulsimulation#8881: with more edits left undone than one p
   all = Array.from({ length: 100 }, (_, k) => ({ first: 100 - k, at: 100 - k, state: 'made', things: [] }));
   assert.equal((await keptEdits(90)).length, 64);
   assert.deepEqual(asked, ['newest'], 'one page when its last was made before that time');
+});
+
+test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, name what stands under the ground, from the copy\'s own terrain; a refused one and one in a room do not', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-under-ground-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  // a copy with a root, the open ground (one tile of 32 m, 2 m up all over), a bench on it and a room beside it
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const pose = (x, y, z) => new Map([[2, [x, y, z]], [3, [2 ** 30, 0, 0, 0]]]);
+  const bench = put(new Map([[1, id(3)], [2, 'eden:bench@1220aa'], [3, id(2)], [7, pose(4_000_000, 2_000_000, 4_000_000)]]));
+  const tiles = [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]];
+  const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000], [25, tiles]])], [10, [bench]]]));
+  const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
+  const editsWaiting = new Map();
+  let said = { answer: 1, names: { 1: text(9) } }, sent = null;
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({ 'eden:bench': { geometry: { bounds_mm: [1600, 871, 549] } } }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); } },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const place = (into, at, more = {}) => ({ op: 'place', name: 1, kind: 'eden:bench@1220aa', in: text(into), at, ...more });
+  const edit = async (...ops) => (await creatorOp({ op: 'edit', ops })).under_ground;
+  assert.deepEqual(await edit(place(2, [14_000, 0, 14_000])), [{ name: 1, metres: 2, at: [14, 14], id: text(9) }], 'height 0 on a hill of 2 m');
+  assert.equal(await edit(place(2, [14_000, 2_000, 14_000])), undefined);
+  assert.equal(await edit(place(4, [1_000, -3_000, 1_000])), undefined, 'in a room');
+  assert.deepEqual((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000])] })).under_ground, [{ name: 1, metres: 2, at: [14, 14] }], 'a check placed nothing, so it has no id');
+  const move = { op: 'move', node: text(3) };
+  said = { answer: 1 };
+  assert.deepEqual(await edit({ ...move, at: [4_000, -1_000, 4_000] }), [{ id: text(3), metres: 3, at: [4, 4] }]);
+  assert.deepEqual((await creatorOp({ op: 'edit', world: { verb: 'move', refs: [text(3)], by: '2,0' } })).under_ground, undefined, 'moved over the ground it keeps its height');
+  // x,z stands it on the ground there
+  assert.equal(await edit({ ...move, at: [5_000, 0, 6_000], on_ground: true }), undefined);
+  assert.deepEqual(sent, [{ op: 'move', node: text(3), orientation: [2 ** 30, 0, 0, 0], support: { which: 1, node: text(2), height: 0 }, at: [5_000_000, 2_000_000, 6_000_000] }]);
+  said = { answer: 2, reason: 'edit.overlaps-thing', op: 0 };
+  assert.equal(await edit(place(2, [14_000, 0, 14_000])), undefined, 'refused: nothing stands there');
 });
