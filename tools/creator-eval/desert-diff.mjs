@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const all = readdirSync(process.argv[2], { recursive: true }).map(String), file = (n) => all.find((f) => f.endsWith(`/${n}`));
 for (const t of all.filter((f) => /transcript/.test(f))) for (const l of readFileSync(join(process.argv[2], t), 'utf8').split('\n').filter(Boolean)) for (const c of JSON.parse(l).message?.content ?? []) console.log(c.input?.command ? `$ ${c.input.command.replace(/^.*soul.mjs/, 'soul.mjs')}` : String(c.content).slice(0, 700));
-const read = (n) => { const j = JSON.parse(readFileSync(join(process.argv[2], file(n)), 'utf8')); const l = Array.isArray(j) ? j : j.nodes; return Array.isArray(l) ? l : Object.values(l); };
+const read = (n) => { const j = JSON.parse(readFileSync(`/tmp/${n}`, 'utf8')); const l = Array.isArray(j) ? j : j.nodes; return Array.isArray(l) ? l : Object.values(l); };
 const key = (n) => JSON.stringify([n.kind, n.parent ?? n.in, n.pos ?? n.at, n.rot, n.fields]);
 const [a, b, c, d] = ['before.json', 'after.json', 'undone.json', 'last.json'].map(read);
 console.log('one node:', JSON.stringify(a[5]).slice(0, 300));
