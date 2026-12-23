@@ -4,7 +4,7 @@ const LEASE = 30_000, CLAIM_MS = 600_000;
 const id = x => typeof x === 'string' && x.length > 0 && x.length <= 200;
 const fail = code => { throw new Refused(code, 'Yield this unattended turn; ask the dispatcher for current ownership.'); };
 // K29: the owner paused automation (`automation pause`): no reflex, scheduled act or unattended act is sent.
-const paused = () => { throw new Refused('automation-paused', 'The owner paused automation; automation resume starts it again.'); };
+const paused = (unread) => { throw new Refused('automation-paused', unread ? `Nothing runs by itself: ${unread}` : 'The owner paused automation; automation resume starts it again.'); };
 const rank = { people: 0, promises: 1, events: 2 };
 
 export class Away {
@@ -78,7 +78,7 @@ export class Away {
   isPaused() { return this.wakes.turns?.paused(this.now()) === true; }
   authorize(authority, automatic = false) {
     this.refresh();
-    if ((authority || automatic) && this.isPaused()) paused();
+    if ((authority || automatic) && this.isPaused()) paused(this.wakes.turns.unread(this.now()));
     if (!authority) return true;
     const mode = this.mode();
     if (mode && !mode.enabled) fail('away-disabled');
@@ -187,7 +187,7 @@ export class Away {
     if (req.do === 'release') { this.release(req.turnId); this.commit(); return { ok: true }; }
     if (req.do === 'claim') {
       if (!mode.enabled) fail('away-disabled');
-      if (this.isPaused()) paused();
+      if (this.isPaused()) paused(this.wakes.turns.unread(this.now()));
       if (this.present()) fail('away-owner-present');
       if (this.data.finished.includes(req.turnId)) fail('away-turn-ended');
       const old = this.data.claims[req.turnId];

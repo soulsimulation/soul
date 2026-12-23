@@ -25,7 +25,7 @@ https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#t
    where the fault is.
 5. **Stop it** with Ctrl-C, or `kill <the pid of run.sh>`: its programs, its Soul and its folder go.
 
-It draws no page: a change to what is seen needs the page's own local world, in the same file as above.
+To see it drawn: `--page` too, after 870 MB more to install. Which kinds it shows changed: the file above.
 A copy of a stranger's branch runs a stranger's code: `develop guide rehearse`, step 3.
 
 Next: `develop guide change`, or its step 6 if you came from there.
