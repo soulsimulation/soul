@@ -1,15 +1,18 @@
 // One owner, one turn. Snapshots never consume work. The per-Soul daemon owns wake claims and the send barrier.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { call, request } from '../daemon/client.mjs';
 import { fileURLToPath } from 'node:url';
 import { clientOf, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { jobLoaded, launchError } from './install.mjs';
 import { lock, readState, writeState, withControl } from './state.mjs';
-import { aheadOf, costCap, ownerBudget, startedAt } from './budget.mjs';
+import { costCap, keptSpending, ownerBudget, startedAt } from './budget.mjs';
 import { settingsView } from './settings.mjs';
-import { costOf, droppedLogRows, logWake, plainRow, readRows, tokenSummary, unreadCosts } from './log.mjs';
+import { costOf, droppedLogRows, logWake, plainRow, readRows, spendingOf, tokenSummary } from './log.mjs';
 import { chargeTurn, readAutomation } from '../wake/turns.mjs';
+/** How long this computer is up, in ms, asleep or not; null where that is refused (a sandbox). */
+const upFor = () => { try { return uptime() * 1000; } catch { return null; } };
 /** Only Souls holding a token can be served. Off and status ask running daemons alone, and never start one. The owner's
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
  * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down. */
@@ -17,7 +20,7 @@ const askDaemon = (home) => (soul, req) => req.do === 'mode' && req.enabled ? ca
 const notRunning = (e) => ['ENOENT', 'ECONNREFUSED'].includes(e?.code);
 // #5893: the client this dispatcher runs; null from source, where no daemon is taken as older.
 const MINE = clientOf(fileURLToPath(import.meta.url)).version;
-const defaults = (o) => ({ ...o, souls: o.souls ?? soulsWithTokens(o.home), ask: o.ask ?? askDaemon(o.home), now: o.now ?? Date.now, client: o.client === undefined ? MINE : o.client,
+const defaults = (o) => ({ ...o, souls: o.souls ?? soulsWithTokens(o.home), ask: o.ask ?? askDaemon(o.home), now: o.now ?? Date.now, up: o.up ?? (o.now ? () => null : upFor), client: o.client === undefined ? MINE : o.client,
   restart: o.restart ?? ((soul, req) => call(o.home, soul, req)), quit: o.quit ?? ((soul) => existsSync(runtimeOf(o.home, soul).quit)) });
 /** A Soul whose daemon is not running and was not quit is started again, asked for this snapshot. A failure is kept with
  * its reason for status to show; a later success clears it. Gives the snapshot, or null. */
@@ -89,7 +92,7 @@ export async function awayStatus(options) {
     ...(missing ? { code: 'away-job-not-loaded', say: 'Away is switched on, but its background job is not loaded, so no away turn can start. Run away on again.' }
       : launch ? { code: launch.reason, say: 'Away is switched on, but its job could not find node or the Soul client (moved or upgraded), so no away turn can start. Run away on again.' } : {}),
     restingReason, failedStarts: state.failedStarts ?? 0,
-    budget, settings: settingsView(state), runs: view.runs, tokens: tokenSummary(log, { now: o.now(), enabledAt: state.enabled ? state.enabledAt ?? null : null }),
+    budget, settings: settingsView(state), runs: view.runs, tokens: tokenSummary(log, { now: o.now(), enabledAt: state.enabled ? state.enabledAt ?? null : null, state }),
     souls, summary: view.summary, recent, lines: recent.map(plainRow), discardedLogRows: droppedLogRows(o.home), unreadableLogRows: unread,
     note: 'This computer must stay awake. A closed or sleeping computer cannot run its Souls. The local log keeps the newest 1000 rows.' };
 }
@@ -133,25 +136,31 @@ export function awayView(state, { log = [], unread = 0, budget, cost = costCap(s
   ];
   return { job, runs, summary };
 }
+/** Keeps in the state when each spending in the log counts from (`keptSpending`). */
+const keepSpending = (o, generation) => withControl(o.home, () => {
+  const current = readState(o.home); if (generation !== undefined && current.generation !== generation) return;
+  writeState(o.home, { ...current, ...keptSpending(current, spendingOf(readRows(o.home)), o.now(), o.up()) });
+});
 export async function dispatch(options) {
-  const o = defaults(options), state = readState(o.home);
+  const o = defaults(options);
+  let state = readState(o.home);
   if (!state.enabled) return { ok: true, reason: 'off' };
   if (state.restingReason) return { ok: true, reason: state.restingReason };
   // K29: the owner paused automation: Away starts no turn, for wakes or messages.
   if (readAutomation(o.home).paused) return { ok: true, reason: 'automation-paused' };
   // K30: Away's daily cost cap reached: Away is paused, owner messages too, until the day's spending ages out.
-  const now = o.now(), read = readRows(o.home), cost = costOf(state, read, now), hiding = unreadCosts(read), ahead = aheadOf(state, hiding, now);
+  // What is dated ahead of the clock, spending or a turn started, counts from now on, whatever time it gives.
+  await keepSpending(o, state.generation);
+  state = readState(o.home);
+  const now = o.now(), cost = costOf(state, readRows(o.home), now);
   // soulsimulation/soulsimulation#9897: held by a row nobody can read. Kept with the state, so each Soul's client tells
   // the owner at the chat's next `look` or `next` (daemon/away.mjs `heldNews`), without being asked.
-  // What is dated ahead of the clock, such a row or a turn started, counts from now on, whatever time it gives.
   const held = cost.restingReason === 'away-cost-unread' && state.costHeld?.until !== cost.nextAt;
   const early = (state.delivered ?? []).some((t) => t > now);
-  if (held || ahead.length || early) {
+  if (held || early) {
     await withControl(o.home, () => {
       const current = readState(o.home); if (current.generation !== state.generation) return;
-      const seen = Object.entries(current.costSeen ?? {}).filter(([key]) => hiding.some((r) => r.key === key));
-      writeState(o.home, { ...current, ...(ahead.length ? { costSeen: Object.fromEntries([...seen, ...ahead.map((r) => [r.key, now])]) } : {}),
-        ...(early ? { delivered: startedAt(current.delivered, now) } : {}), ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
+      writeState(o.home, { ...current, ...(early ? { delivered: startedAt(current.delivered, now) } : {}), ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
     });
   }
   if (cost.over) return { ok: true, reason: cost.restingReason, nextAt: cost.nextAt };
@@ -259,5 +268,6 @@ export async function dispatch(options) {
     });
     if (readState(o.home).restingReason === 'three-failed-starts') for (const soul of o.souls) await o.ask(soul, { op: 'away', do: 'resting', generation, reason: 'three-failed-starts', nextAt: null }).catch(() => {});
     return { ok: result?.ok === true, turnId, served: claims.length, reason: result?.ok === true ? 'completed' : 'agent-start-failed', ...(result?.code ? { code: result.code } : {}) };
-  } finally { clearInterval(timer); await release(false); unlock(); }
+    // A turn may take long: what it spent is kept at once, so a clock set before the next look moves it too.
+  } finally { clearInterval(timer); await release(false); unlock(); if (claims.length) await keepSpending(o).catch(() => { /* the next look keeps it */ }); }
 }

@@ -10,6 +10,7 @@ import { BETA, FALLBACK, awayStatus, dispatch, setMode } from './dispatcher.mjs'
 import { costCap } from './budget.mjs';
 import { readState, writeState } from './state.mjs';
 import { automationView } from '../home/automation.mjs';
+import { readAwayReview } from '../home/away-review.mjs';
 import { help } from '../cli/souls.mjs';
 
 const root = fileURLToPath(new URL('../../.local/6081/', import.meta.url)); mkdirSync(root, { recursive: true });
@@ -68,6 +69,52 @@ test('reaching the cost cap pauses Away, owner messages too, says so, and lifts 
   tick(22 * H + 1);
   assert.equal((await turn(f, { total: 1 }, turns)).reason, 'completed', 'a day after the first turn, Away runs again');
   assert.equal(turns.length, 3);
+});
+
+// soulsimulation/soulsimulation#10035.
+test('tokens in a row dated 31 days ahead count from the first look, for one day, and never again', async (t) => {
+  const { f, tick, at } = fixture(t); await on(f);
+  await awayCommand(['cost', '1000'], f);
+  const turns = [], month = 31 * 24 * H, next = (id) => { f.pending.s_a = [{ wakeId: id, kind: 'wake', reason: 'appointment', happenedAt: 0 }]; return turn(f, { total: 1 }, turns); };
+  tick(month); await turn(f, { total: 1100 }, turns); tick(-month); // the clock stood ahead for one turn, and is right again
+  const from = at(), until = new Date(from + 24 * H).toISOString();
+  const seen = async () => {
+    const s = await awayStatus(f), page = await readAwayReview(f.home, [], at()), v = await automationView({ home: f.home, souls: [], askSoul: f.ask, now: at() });
+    return [s.cost.spentLastDay, s.tokens.last24h, page.tokens.last24h, v.away.cap.tokensLastDay, s.cost.nextAt];
+  };
+  assert.deepEqual(await seen(), [1100, 1100, 1100, 1100, until], 'counted before the job has looked too');
+  assert.deepEqual([await next('w_2').then((r) => [r.reason, r.nextAt]), turns.length], [['away-cost-cap', from + 24 * H], 1]);
+  tick(5 * H);
+  assert.equal((await next('w_2')).nextAt, from + 24 * H, 'no later look moves it on');
+  assert.deepEqual(await seen(), [1100, 1100, 1100, 1100, until]);
+  tick(19 * H + 1);
+  assert.equal((await next('w_2')).reason, 'completed', 'a day after the first look');
+  tick(month - 24 * H + 1000); // the time the row gives
+  assert.deepEqual(await seen(), [0, 0, 0, 0, null]);
+  assert.equal((await next('w_3')).reason, 'completed', 'it held Away once');
+});
+
+test('a clock set on or back while the computer is up frees nothing and holds nothing longer; after a restart the clock is believed', async (t) => {
+  for (const month of [31 * 24 * H, -31 * 24 * H]) {
+    const { f, tick, at } = fixture(t); await on(f);
+    let up = 5 * H; f.up = () => up;
+    const pass = (ms) => { tick(ms); up += ms; }, turns = [], look = () => turn(f, { total: 1 }, turns);
+    await awayCommand(['cost', '1000'], f);
+    await turn(f, { total: 1100 }, turns); f.pending.s_a = [{ wakeId: 'w_2', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
+    pass(H); assert.equal((await look()).nextAt, at() + 23 * H);
+    tick(month); pass(H); // set wrong
+    assert.deepEqual([(await look()).nextAt, turns.length], [at() + 22 * H, 1], 'the turn is two hours old, whatever the clock says');
+    tick(-month); pass(H); // and right again
+    assert.equal((await look()).nextAt, T0 + 24 * H);
+    pass(21 * H + 1);
+    assert.equal((await look()).reason, 'completed', 'a day after the turn');
+  }
+  const { f, tick } = fixture(t); await on(f);
+  let up = 5 * H; f.up = () => up;
+  await awayCommand(['cost', '1000'], f);
+  const turns = []; await turn(f, { total: 1100 }, turns);
+  tick(48 * H); up = 60_000; f.pending.s_a = [{ wakeId: 'w_2', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
+  assert.equal((await turn(f, { total: 1 }, turns)).reason, 'completed', 'the computer was off for two days');
 });
 
 test('a harness that reports no cost is held by the turn cap alone, and status says so', async (t) => {

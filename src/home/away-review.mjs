@@ -55,7 +55,7 @@ export async function readAwayReview(home, souls, now = Date.now()) {
     try { const cost = costOf(state, readRows(home), now); if (cost.over) held = { reason: cost.restingReason, until: cost.nextAt }; } catch { /* the log cannot be read: said by `unreadable` */ }
   }
   // #5887: the same tokens per turn and per away hour that `away status` gives.
-  const tokens = tokenSummary(rows, { now, enabledAt: mode === 'on' ? state?.enabledAt ?? null : null });
+  const tokens = tokenSummary(rows, { now, enabledAt: mode === 'on' ? state?.enabledAt ?? null : null, state: state ?? {} });
   return { version: 1, mode, job, launchError, restingReason: text(state?.restingReason), held, failedStarts: state?.failedStarts ?? null, settings: settingsView(state ?? {}), tokens, events: rows, dropped, invalid, unreadable, souls: snapshots };
 }
 export async function cancelIntention(home, soul, intentionId, souls) {
