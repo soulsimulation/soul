@@ -31,6 +31,8 @@ test('a name no kind has gives what find gives for its words, at most three, by 
     assert.equal(got[0], first, asked);
     assert.ok(got.length <= 3 && got.every((k) => !k.includes('@')), String(got));
   }
+  const own = of('mine:garden_gnom', [...pinned, 'mine:garden_gnome' + pin(9)]);
+  assert.deepEqual([own.length, own[2]], [3, 'mine:garden_gnome'], `a slip in the creator's own kind, beside what find gives for "garden": ${own}`);
   assert.ok(!of('eden:street_lamp', pinned.filter((n) => !n.startsWith('eden:lamp_post@'))).includes('eden:lamp_post'), 'only what the world has');
   assert.deepEqual(kindChoices(NAMES, 'eden:hal').choices, ['eden:hall', 'eden:dance_hall'], 'a near spelling, without a library; one name once');
   assert.deepEqual([of('eden:zzyzx'), of(''), of(undefined), of('eden:$(x) `y`; "z"').length <= 3], [[], [], [], true]);

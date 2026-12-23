@@ -51,7 +51,10 @@ export function kindChoices(names, asked, entries = () => []) {
     const d = distance(a.bare, p.bare), slip = d <= Math.min(2, a.bare.length / 2) ? d : Infinity;
     return [Math.min(slip, holds ? 2 : Infinity) + (a.ns && a.ns !== p.ns ? 1 : 0), n];
   }).filter(([d]) => d <= 2).sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1)).map(([, n]) => n);
-  return { ambiguous: false, choices: [...new Set([...found, ...near])].slice(0, KIND_NAMES_MOST), more: 0 };
+  const choices = [...new Set([...found, ...near])].slice(0, KIND_NAMES_MOST);
+  // `find` answers on one word of two, so its loose matches can fill every place: the last is the nearest spelling's, when it has none
+  if (near.length && !choices.includes(near[0])) choices[KIND_NAMES_MOST - 1] = near[0];
+  return { ambiguous: false, choices, more: 0 };
 }
 
 /** A refusal's fix: the choices when they are revisions of one name, else `find`, the command (`wordsOf`) that found them; null for neither. */
