@@ -17,8 +17,8 @@ let entries = () => ({}), once = null;
 export const entriesFrom = (read) => { entries = read; once = null; };
 const heldEntry = (r) => (once ??= (queueMicrotask(() => { once = null; }), entries()))?.[r.entry ?? r.kind];
 
-/** The outline of `r` with `entry`'s footprint on it: `{ middle: [x, z], lay(at_mm) }`, µm in the thing's own frame, or
- *  null: no outline of three points, no footprint, or either of no width. */
+/** The outline of `r` with `entry`'s footprint on it: `{ middle: [x, z], turned, lay(at_mm) }`, µm in the thing's own
+ *  frame (`turned`: a quarter turn, which a slot's yaw takes too), or null: no outline of three points, no footprint, or either of no width. */
 export function onOutline(r, entry) {
   const ring = field(r, F_OUTLINE), box = entry?.geometry?.bounds_mm;
   if (!Array.isArray(ring) || ring.length < 3 || !Array.isArray(box)) return null;
@@ -31,7 +31,7 @@ export function onOutline(r, entry) {
     const [x, y, z] = at.map((v) => Math.round(um(v)));
     return turned ? [middle[0] + stretch(z, bz, sx), y, middle[1] + stretch(-x, bx, sz)] : [middle[0] + stretch(x, bx, sx), y, middle[1] + stretch(z, bz, sz)];
   };
-  return { middle, lay };
+  return { middle, turned, lay };
 }
 
 /** Where slot `n` (from 1) of `r`, a thing on an outline, is in its own frame, µm; null for any other thing or slot. */

@@ -106,3 +106,36 @@ test('the command line: a place named in words is one name; a side grip takes it
   assert.deepEqual(r('carry', 'to', CREW, 'loading-spot'), { op: 'carry', do: 'to', crew: CREW, where: 'loading-spot' });
   assert.deepEqual(r('carry', 'grip', 'generator', 'right', '2'), { op: 'carry', do: 'grip', thing: 'generator', end: 'right', n: '2' });
 });
+
+// soulsimulation/soulsimulation#5689: a garden plot is a planter laid on an outline, its node at the world's middle: its
+// `out` place is on the plot, where the world writes it for a planter placed so (`import_eden::slot_rows_on_outline`).
+test('a planter laid on an outline has its bay on the plot, turned and stretched with it', () => {
+  const planter = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/garden/planter.json', import.meta.url), 'utf8')), PLOT = id(30);
+  const k = { ...kinds, 'eden:planter': planter, 'eden:weed_bundle': { kind: 'eden:weed_bundle', geometry: { bounds_mm: [200, 100, 200] } } };
+  const plot = (x0, z0, x1, z1, more = {}) => {
+    const r = { id: PLOT, kind: 'eden:planter', parent: GROUND, pos: [0, 0, 0], ...more };
+    return Object.defineProperty(r, 'fields', { value: new Map([[11, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]]]) });
+  };
+  const read = (r) => {
+    const rows = copy();
+    rows.set(PLOT, r);
+    const at = placer(rows, () => null, (x) => k[x?.kind]);
+    const ctx = { ...ctxOf(rows), kinds: k, placeOf: at, rowOf: (n) => rows.get(n), kindOf: (n) => (n === GEN ? 'eden:weed_bundle' : rows.get(n)?.kind), crewSize: () => 2 };
+    return { bay: baysOf(at(PLOT), planter, 'eden:weed_bundle', r)[0], to: carryIntents({ do: 'to', crew: CREW, where: PLOT }, ctx), out: carryIntents({ do: 'to', crew: CREW, where: PLOT, slot: 'out' }, ctx) };
+  };
+  const mm = (v) => v.map((c) => Math.round(c / 1000)), middle = (walks) => mm([walks[0].params[1][0], walks[0].params[1][2]]);
+  // Eden's `land-garden-plot-1`, 3.6 by 5.2 m: longer the other way than the planter, so a quarter turn.
+  const { bay, to: spot, out } = read(plot(31000, 44000, 34600, 49200));
+  assert.deepEqual([bay.name, mm(bay.point), mm(bay.half), bay.axis.map(Math.abs).map(Math.round)], ['out', [32800, 43538], [900, 636], [1, 0]]);
+  assert.equal(spot.bay, 'out');
+  assert.ok(Math.hypot(middle(spot)[0] - 32800, middle(spot)[1] - 43538) < 1500 && Math.hypot(middle(out)[0] - 32800, middle(out)[1] - 43538) < 1500, 'the crew goes to the plot, by the bay and by its name');
+  // 3 by 2 m, the way the planter lies: stretched, not turned.
+  assert.deepEqual([mm(read(plot(10000, 10000, 13000, 12000)).bay.point), mm(read(plot(10000, 10000, 13000, 12000)).bay.half)], [[13267, 11000], [500, 367]]);
+  // The world's own row for the slot, where the thing has one, says where it is.
+  const own = plot(31000, 44000, 34600, 49200);
+  Object.defineProperty(own, 'slots', { value: [[1, 32800, 372, 43540, 90000, 1]] });
+  assert.deepEqual(mm(read(own).bay.point), [32800, 43540]);
+  // With no outline, as before: beside the planter where it stands.
+  const [box] = baysOf({ pos: [5e6, 0, 5e6] }, planter, 'eden:weed_bundle', { id: PLOT, kind: 'eden:planter' });
+  assert.deepEqual([box.point, box.half], [[5.53e6, 5e6], [125_000, 110_000]]);
+});
