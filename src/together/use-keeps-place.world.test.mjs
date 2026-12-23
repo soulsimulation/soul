@@ -60,6 +60,8 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
+/** Whether `s`'s own copy holds thing `id` with its places, so it can join there: `look` names only the nearest it has room for. */
+const knows = async (s, id) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id }); return p.ok || p.code !== 'activity-missing'; };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -122,7 +124,7 @@ function gathering(kind, title, x, z, apart = 3) {
 
 /** `s` joins `thing` in `role` (seated by its join), votes on `option` with `--wait`, and is still its `role` after. */
 async function usesAndStays(s, thing, role, option) {
-  await waitFor(() => (cli(SOULS, s.home, ['look']).to_join ?? []).some((l) => String(l).includes(thing)), 30_000);
+  await waitFor(() => knows(s, thing), 30_000);
   // the join's offer is read from the Soul's copy: the option, placed last, is in it first (souls#8025)
   await waitFor(() => cli(SOULS, s.home, ['inspect', option]).ok, 30_000);
   const joined = cli(SOULS, s.home, ['join', thing, role]);
@@ -180,7 +182,7 @@ test('souls#7943: a diner who votes at a shared meal stays its diner, and one wh
   const option = placed(cli(GOD, god.home, ['place', 'eden:poll_option', '--in', ground.id, '--at', `${x - 1.38},0,${z - 0.05}`, '--title', 'Shared meal table choice']));
   const came = cli(SOULS, b.home, ['act', `walk:${x - 1.8},${z - 0.7}`, '--wait']);
   assert.equal(came.ok, true, JSON.stringify(came).slice(0, 400));
-  await waitFor(() => (cli(SOULS, b.home, ['look']).to_join ?? []).some((l) => String(l).includes(thing)), 30_000);
+  await waitFor(() => knows(b, thing), 30_000);
   await waitFor(() => cli(SOULS, b.home, ['inspect', option]).ok, 30_000);
   const joined = cli(SOULS, b.home, ['join', thing, 'diner']);
   assert.equal(joined.ok, true, JSON.stringify(joined).slice(0, 600));

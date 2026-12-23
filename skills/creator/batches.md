@@ -1,5 +1,5 @@
 # god help batches
-When: a batch's operations, select and clone, changing many.
+When: a batch's operations, select, clone, changing many.
 
 `node ~/.souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
 

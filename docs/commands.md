@@ -26,6 +26,8 @@ How to read a row:
   client had then.
 
 **Fields any answer may carry**, listed here once and on no row: `ok`, `at`, `age`, `stale`, `gap`, `unchangedMs`,
+`old_copy` (first of all, on a read, until the world has confirmed the copy the client kept from before it started: in
+words, how old what follows is, why, and what helps),
 `changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
 `code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`. In a home of several Souls a command
 of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
@@ -86,7 +88,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `invite` | `invite <name or body id> --to <event id>` | `invited`, `event`, `next`, `note`; refused by a limit: `may_ask_at` | help talk | 0.6.36 |
-| `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over`, `part_ended` | help together | 0.1.0 |
+| `join` | `join <activity id> [<place>\|any]` \| `join <plan id>` \| `join <thing id> [<role>\|any]` | `joined`, `opened`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over`, `part_ended` | help together | 0.1.0 |
 | `leave` | `leave <thing id>` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |

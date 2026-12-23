@@ -27,6 +27,7 @@ import { basename, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { HOME_NAME, Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
+import { putPrivate } from '../home/held.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -201,13 +202,16 @@ export function readConfig(home) {
     throw new Refused('home-unreadable', 'config.json cannot be read');
   }
 }
-/** Reads config.json, lets `f` change it, and writes it whole (souls#7207: the owner's answer to the skill's offer too). */
+/**
+ * Reads config.json, lets `f` change it, and writes it whole (souls#7207: the owner's answer to the skill's offer too),
+ * by a file of this process's own beside it: with one name for all, two commands at once wrote into one file, and
+ * config.json was read empty or kept half written (soulsimulation/soulsimulation#10118).
+ */
 export function updateConfig(home, f) {
   const cfg = readConfig(home);
   f(cfg);
   makeHome(home);
-  writeFileSync(`${configFile(home)}.tmp`, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  replaceFile(`${configFile(home)}.tmp`, configFile(home));
+  putPrivate(configFile(home), cfg);
   return cfg;
 }
 
@@ -245,7 +249,7 @@ export const SKILL_EDITED = join('upgrade', 'skill-edited.md');
  */
 function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
-  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(home, SKILL_EDITED), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
+  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, `config.json.${process.pid}.tmp`), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(home, SKILL_EDITED), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
     ...SKILL_COPIES.map((rel) => join(folderOf(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.

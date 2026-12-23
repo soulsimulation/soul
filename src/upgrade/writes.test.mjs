@@ -395,7 +395,7 @@ async function holding(t, held, work) {
 }
 const NEXT_STEP = /; the home is as it was.*open in another program: run the same command again in a minute$/;
 
-for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.skill.md.next', 'config.json', 'config.json.tmp', 'upgrade/config-last.json.tmp']) {
+for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.skill.md.next', 'config.json', `config.json.${process.pid}.tmp`, 'upgrade/config-last.json.tmp']) {
   test(`#8782: an install that meets ${file} held for longer than its tries keeps the old client, says what to do, and the same command succeeds once it is free`, async (t) => {
     serving = TO;
     const { folder, home } = fullHome(`held-${file.replaceAll('/', '-')}`), start = tree(folder);
@@ -411,6 +411,8 @@ for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.
     const up = await eden(folder, 'upgrade');
     assert.deepEqual([up.ok, up.upgraded], [true, { from: FROM, to: TO }], JSON.stringify(up));
     assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(out[TO], 'eden.mjs')));
+    // A copy named by its process goes with a later write once that process ended (two-at-once.test.mjs); this one runs.
+    if (file.includes(`.${process.pid}.`)) rmSync(join(home, file));
     assert.equal(existsSync(join(home, file)), !/next$|tmp$/.test(file), 'nothing left over');
   });
 }

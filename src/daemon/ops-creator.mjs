@@ -25,7 +25,8 @@ import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
-import { kindChoices, matching } from '../creator/kind-choices.mjs';
+import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
+import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
 
@@ -132,6 +133,11 @@ function definedKind(o) {
   if (!d.ok) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code });
   return d.kind;
 }
+/** #8367, #10092: the kinds to choose from for one the world does not pin, `{choices, ambiguous, try}`; `try` the `god find` that gives them, unless they are revisions of its name. */
+function choicesFor(names, asked) {
+  const { choices, ambiguous } = kindChoices(names, asked, () => libraryOf(home, seat.world)), words = wordsOf(asked);
+  return { choices, ambiguous, ...(choices.some((c) => c.includes('@')) || !words ? {} : { try: `god find ${words}` }) };
+}
 /** A kind's full name from what a creator writes: the full name, `namespace:name`, or the bare name. */
 function fullKind(kinds, k, meant) {
   const s = String(k ?? '');
@@ -142,17 +148,16 @@ function fullKind(kinds, k, meant) {
     const fits = byPiece(names, s);
     if (fits.length === 1) return fits[0];
     if (fits.length > 1) throw Object.assign(new Error(`${s}: that piece of a hash fits ${fits.length} pinned revisions (${fits.map((n) => shortOf(n, names)).join(', ')}); write more of it`), { code: 'edit.kind-unknown', choices: fits.slice(0, 8) });
-    const c = kindChoices(names, s.split('@')[0]);
-    throw Object.assign(new Error(`${s}: no pinned revision of that name has a hash beginning so`), { code: 'edit.kind-unknown', choices: c.choices });
+    const { ambiguous: _, ...c } = choicesFor(names, s);
+    throw Object.assign(new Error(`${s}: no pinned revision of that name has a hash beginning so`), { code: 'edit.kind-unknown', ...c });
   }
   const hit = matching(names, s);
   if (hit.length === 1) return hit[0];
   // soulsimulation/soulsimulation#9461: the plain name of a creator's own kind means the newest revision this world pinned
   // `meant` takes which one that was (`name` → the revision, short), for the answer to say
   if (hit.length > 1) { const newest = newestOf(hit, revisionFacts()); if (newest) { meant?.set(newest.split('@')[0], shortOf(newest, names)); return newest; } }
-  // #8367: the refusal names the kinds to choose from itself (each pinned revision, else the nearest by name)
-  const c = kindChoices(Object.keys(kinds), s);
-  throw Object.assign(new Error(`${s}: ${c.ambiguous ? `ambiguous, ${hit.length} pinned revisions` : 'not pinned'}`), { code: 'edit.kind-unknown', choices: c.choices });
+  const { ambiguous, ...c } = choicesFor(names, s);
+  throw Object.assign(new Error(`${s}: ${ambiguous ? `ambiguous, ${hit.length} pinned revisions` : 'no kind of that name here'}`), { code: 'edit.kind-unknown', ...c });
 }
 /** #8367: a refusal of an unknown kind (the copy's check's or the world's) with the kinds to choose from for the first
  *  kind of `ops` the world does not pin, when it has none. */
@@ -160,7 +165,8 @@ function withChoices(v, ops) {
   if (v?.ok !== false || v.code !== 'edit.kind-unknown' || v.choices || !Array.isArray(ops)) return v;
   const names = Object.keys(pinned()), asked = ops.map((o) => o?.kind).find((k) => typeof k === 'string' && !names.includes(k));
   if (asked === undefined || !names.length) return v;
-  return { ...v, choices: kindChoices(names, asked).choices };
+  const { ambiguous: _, ...c } = choicesFor(names, asked);
+  return { ...v, ...c };
 }
 /** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. `kept.batch` takes the
  *  batch it read, for a caller that needs it too: making it again doubled a check of 256 places on Eden (180 ms). */
