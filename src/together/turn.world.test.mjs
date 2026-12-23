@@ -60,6 +60,8 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
+/** Whether `s`'s own copy holds thing `id` with its places, so it can join there: `look` names only the nearest it has room for. */
+const knows = async (s, id) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id }); return p.ok || p.code !== 'activity-missing'; };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -141,7 +143,7 @@ for (const g of [
     const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
     assert.equal(cli(GOD, god.home, ['place', g.kind, '--in', ground.id, '--at', g.at, '--title', g.title]).ok, true);
     const table = await waitFor(() => cli(GOD, god.home, ['describe']).nodes.find((x) => x.name === g.title)?.id);
-    for (const s of [a, b]) await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000);
+    for (const s of [a, b]) await waitFor(() => knows(s, table), 20_000);
     const [one, two] = g.sides, side = new Map([[a, one], [b, two]]);
     for (const s of [a, b]) {
       const j = cli(SOULS, s.home, ['join', table, side.get(s)]);
