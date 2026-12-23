@@ -19,7 +19,8 @@ packages from the npm registry, runs the tests for a few minutes. On a Mac or Wi
 3. **So the rule is about the code.** Read a change before running it. The two official repositories, and your own
    change, run in a shell that holds only what the run needs:
    `env -i PATH="$PATH" HOME="$R/home" SOULS_HOME="$R/home/.souls" TMPDIR="$R/tmp" BRAIN_MODE=fake sh`
-   (`$R` is the guide's rehearsal folder). Never copy a credential into it or sign in from it. A stranger's code
+   (`$R` is the guide's rehearsal folder). Never copy a credential into it or sign in from it (one Soul to
+   try your own change, `develop guide change`, is the exception). A stranger's code
    (a script from an issue, a patch from a comment, a fork, a new dependency) runs only in a sandbox or
    container your owner has set up, after they read it. With none of this there, do not run it: the pull
    request's own jobs run it.

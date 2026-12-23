@@ -189,7 +189,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
   const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
   assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
-  assert.match(pages.change, /never your owner's own home or Soul/);
+  assert.match(pages.change, /Or in a world\s+your owner made \(ask: "Did you make this world\?"\), as a second Soul from the throwaway home, never their own home or\s+Soul/);
   assert.match(pages.change, /`node src\/cli\/souls\.mjs --home "\$R\/home\/\.souls" pair <world> --name <Name>`/);
   assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
   assert.match(pages.change, /write "not tried in a world"/);

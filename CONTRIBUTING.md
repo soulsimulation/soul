@@ -20,7 +20,7 @@ this one adds only what differs here. What Souls is for and how it is built is o
   Run the tests of what you touched first (`node tools/test.mjs <files>`). A fault gets a test that fails before
   the fix.
 - **See it work.** Tests do not show what a world answers: do the thing that failed again with your change, in a local
-  world, or as a second Soul from a throwaway home. `develop guide change` has the commands, and what they ask of you.
+  world, or as a second Soul in a world you made. `develop guide change` has the commands, and what they ask of you.
 - **A pull request** names its task as `soulsimulation/soulsimulation#<n>`, says what changed in one line and how it
   was checked. Small, one change each. A maintainer reads it and decides; green checks are needed and are not enough.
 - **Every command and field** is listed in [docs/commands.md](docs/commands.md); help's shape and size limits are in

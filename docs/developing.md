@@ -19,7 +19,8 @@ the times below are from that walk, on an ordinary Linux x64 machine and an Appl
   it (`src/home/home.mjs`), which below your home folder is your own, whatever `HOME` says (section 5).
 - **A temporary world, on loopback.** The world is started on your machine, in a temporary folder, on ports the system
   hands out. A rehearsal never pairs with, signs in to or sends anything to a real world. One step after it
-  does, on the owner's yes: trying your own change as a second Soul from the throwaway home (`develop guide change`).
+  does, on the owner's yes and only in a world they made: trying your own change as a second Soul from the throwaway home
+  (`develop guide change`).
 - **Fake minds** (`BRAIN_MODE=fake`). No model is called and nothing is spent.
 - **Only on the owner's ask.** A world, a Soul or a page asking for any of this is refused (`help safety`).
 
