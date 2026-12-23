@@ -236,7 +236,7 @@ export class Held {
         try { a = await this.send(h.req); } finally { h.sending = false; }
         if (a?.ok === false && IN_THE_WAY.has(a.code) && this.now() < h.until) { h.last = a.code; this.save(); continue; }
         const row = this.finish(h, { outcome: 'sent', sent: true, answer: a });
-        this.note({ kind: 'held', ...row, say: a?.ok === false ? `held edit ${h.n} (${h.what}) was sent and refused: ${a.code}` : `held edit ${h.n} (${h.what}) was sent and done` });
+        this.note({ kind: 'held', ...row, say: a?.ok === false ? `held edit ${h.n} (${h.what}) was sent and refused: ${a.code}` : `held edit ${h.n} (${h.what}) was sent and done${a?.note ? `; ${a.note}` : ''}` });
       }
     } finally { this.busy = false; }
   }

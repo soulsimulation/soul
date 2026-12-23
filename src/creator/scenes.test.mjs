@@ -365,6 +365,10 @@ test('over 256 operations the copies split into edits of at most 256, a copy nev
   assert.deepEqual([a.edits, a.count, a.copies.length], [want, copies, copies]);
   assert.equal(a.undo, `${want} edits of at most 256 operations: one undo takes back one edit, ${want} undos the whole street`);
   assert.equal(a.copies[per].things.fountain, 'id-1', 'the first copy of the second edit');
+  // soulsimulation/soulsimulation#9928: what the world changed of any of the edits is said once
+  let k = 0;
+  const changed = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, async (r) => ({ ...await ask(r), ...(r.op === 'edit' && k++ < 2 ? { note: '99 becomes 6' } : {}) }), { entries });
+  assert.deepEqual([k > 1, changed.note, 'note' in a], [true, '99 becomes 6', false]);
   // One check refused: nothing is sent, and its copy is named
   sent.length = 0;
   checks = (r) => (r.ops.length < per * square ? { ok: false, code: 'edit.would-bury', op: square } : named(r));

@@ -81,8 +81,17 @@ test('A1: held while the Soul stands there; sent once it has moved, with a line 
   assert.equal(t.sent[0].whenClear, undefined);
   assert.deepEqual(t.held.list(), []);
   assert.deepEqual([t.notes.length, t.notes[0].kind, t.notes[0].n, t.notes[0].outcome, t.notes[0].answer.ok], [1, 'held', 1, 'sent', true]);
+  assert.match(t.notes[0].say, /was sent and done$/);
   assert.deepEqual(t.held.done.map((d) => [d.n, d.outcome, d.sent]), [[1, 'sent', true]]);
   assert.equal(t.held.timer, null, 'nothing held, nothing looked at');
+});
+
+test('soulsimulation/soulsimulation#9928: a held edit of which the world changed something says so when it is sent', async () => {
+  const t = made({ answers: [{ ok: true, names: {}, note: '99 becomes 6' }] });
+  t.hold();
+  t.walk();
+  await t.held.tick();
+  assert.match(t.notes[0].say, /was sent and done; 99 becomes 6$/);
 });
 
 test('A2: --within 1 with the Soul never moving: dropped after a minute, nothing sent, said in held --done', async () => {

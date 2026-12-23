@@ -17,7 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer as createHttp } from 'node:http';
 import { crc32, deflateSync } from 'node:zlib';
-import { DEFAULT_PKG } from '../daemon/client.mjs';
+import { call, DEFAULT_PKG } from '../daemon/client.mjs';
 import { readSeat } from '../home/home.mjs';
 import { pair } from '../pair/pair.mjs';
 import { areaOf, buildOf, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
@@ -218,7 +218,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['check', 'strike', '12,-4']).req, { op: 'check', world: { verb: 'strike', at: '12,-4' } });
   assert.deepEqual(requestOf(['sky', '--palette', 'dusk']).req, { op: 'edit', world: { verb: 'sky', palette: 'dusk' } });
   assert.deepEqual(requestOf(['ground', '--palette', 'desert']).req, { op: 'edit', world: { verb: 'ground', palette: 'desert' } });
-  assert.throws(() => requestOf(['weather', '--fog', '1']), /unknown words/);
+  assert.throws(() => requestOf(['weather', '--fog', '1']), /--fog: not a word/);
   // #3728: the ground grows, as today's `expand <m>` and `land extend`.
   assert.deepEqual(requestOf(['expand', '1200']).req, { op: 'edit', world: { verb: 'expand', extent: '1200' } });
   assert.deepEqual(requestOf(['land', 'extend', '--toward', 'n', '--metres', '100']).req, { op: 'edit', world: { verb: 'land', land: 'extend', toward: 'n', metres: '100' } });
@@ -660,6 +660,22 @@ test('#3728: select\'s remove and move go to the claims judge as one edit: refus
   assert.equal((await god('build', 'release', c)).ok, true);
 });
 
+// soulsimulation/soulsimulation#9877: a command older than its daemon still sends a change whose filter it dropped.
+test('#9877: the daemon refuses a select that changes with no filter, or with a radius and no point; a list and the whole world by its id work', async () => {
+  await connected();
+  const before = (await god('describe')).nodes, world = before.find((n) => n.parent == null).id;
+  for (const change of [{ remove: true }, { by: '1,0' }, { replace: 'souls:item' }, { set: { 1: 'x' } }, { recolor: '#aa3311' }]) {
+    for (const lost of [{}, { in: '' }, { kind: 'room', radius: '5' }]) {
+      const out = await call(home, ME, { op: 'edit', world: { verb: 'select', ...lost, ...change } }, { pkg: PKG, ms: 15_000 });
+      assert.deepEqual([out.ok, out.code], [false, 'select.flag'], JSON.stringify([lost, change, out]));
+    }
+  }
+  assert.deepEqual((await god('describe')).nodes.map((n) => n.id).sort(), before.map((n) => n.id).sort(), 'nothing went');
+  const all = await god('select');
+  assert.equal(all.ok, true, JSON.stringify(all));
+  assert.equal((await god('select', '--in', world)).selected, all.selected, 'the world\'s id picks everything');
+});
+
 // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit and one undo.
 test('souls#8147: select --replace makes 12 things another kind in one edit and one undo; one refused match refuses them all; --set lit=true on 20 lamps', async (t) => {
   await connected();
@@ -700,6 +716,7 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
     assert.equal(lamps.length, 20);
     for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, 1, JSON.stringify(d)); }
     assert.equal((await god('select', '--in', hall, '--set', 'lot=true')).code, 'state.unknown');
+    assert.equal((await god('select', '--in', hall, '--kind', 'r2:lamp', '--set', 'lit=yes')).code, 'state.value');
   } finally { rmSync(lit, { force: true }); }
 });
 

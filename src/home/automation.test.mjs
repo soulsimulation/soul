@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { automationCommand, automationView } from './automation.mjs';
+import { castLines, castView } from './cast.mjs';
 import { startDashboard } from './dashboard.mjs';
 import { runtimeOf } from './home.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
@@ -132,4 +133,46 @@ test('souls#6433 A3: each wake rule shows its last day: fired, turns it caused, 
   // A rule saved before souls#6433 has no counts and a 10-minute cooldown.
   const old = await automationView({ home: home(), souls: [SOUL], askSoul: running, now: NOW });
   assert.deepEqual([old.souls[0].wakeRules[0].today, old.souls[0].wakeRules[0].every], [{ fired: 0, turns: 0, held: 0 }, '10m']);
+});
+
+// soulsimulation/soulsimulation#9871
+test('settings that cannot be read are said in automation and cast, never shown as the defaults', async () => {
+  const h = home(), opts = { home: h, souls: [SOUL], askSoul: running, now: NOW, env: {} };
+  writeFileSync(join(h, 'automation.json'), '{"budget":{"hour":2');
+  const v = await automationCommand([], opts);
+  assert.equal(v.paused, true); assert.match(v.unread, /^automation\.json is damaged: your owner can put back a copy/);
+  assert.match(v.lines[0], /^Nothing runs by itself, and your pause, budget and shares are not known: automation\.json is damaged/);
+  assert.match(v.lines[1], /^Budget: not known, /);
+  const cast = await castView({ home: h, souls: [{ id: SOUL }], askSoul: running, now: NOW });
+  assert.match(castLines(cast, NOW).home, /\| automation stopped: automation\.json is damaged/);
+  await assert.rejects(automationCommand(['resume'], opts), { code: 'automation-unread' });
+});
+
+/** The page's own code on the least of a document: the text of each node it draws, in order. */
+async function drawn(view) {
+  const node = () => ({ children: [], append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener() {}, setAttribute() {} });
+  const at = new Map(), old = { document: globalThis.document, location: globalThis.location, fetch: globalThis.fetch, history: globalThis.history };
+  Object.assign(globalThis, { location: { hash: '#x', pathname: '/automation' }, history: { replaceState() {} }, fetch: async () => ({ ok: true, json: async () => view }),
+    document: { createElement: node, querySelector: (q) => { if (!at.has(q)) at.set(q, node()); return at.get(q); } } });
+  try { await import(`./automation-page.mjs?${Math.random()}`); } finally { Object.assign(globalThis, old); }
+  assert.equal(at.get('#notice')?.textContent, '', 'the page drew without a fault');
+  const texts = (n) => [n.textContent, ...n.children.flatMap(texts)].filter(Boolean);
+  return texts(at.get('#souls'));
+}
+
+test('#9920: open messages are "none" only when the running client says so; otherwise they are not known, and why', async () => {
+  const h = home(), of = (askSoul) => automationView({ home: h, souls: [SOUL], askSoul, now: NOW }), after = (t) => t[t.indexOf('Your messages still open') + 1];
+  const off = await of(async () => { throw Object.assign(new Error('gone'), { code: 'ECONNREFUSED' }); });
+  const half = await of(async (soul, req) => { if (req.op !== 'status') throw new Error('busy'); return running(soul, req); });
+  const none = await of(async (soul, req) => (req.op === 'status' ? running(soul, req) : { ok: true, pending: [] }));
+  const one = await of(running);
+  assert.match(off.lines[4], /; your open messages are not known: its client is not running;/);
+  assert.match(half.lines[4], /; your open messages are not known: its client did not answer;/);
+  assert.doesNotMatch(none.lines[4], /open message/);
+  assert.deepEqual([off, half, none, one].map((v) => v.souls[0].openUnknown), ['its client is not running', 'its client did not answer', undefined, undefined]);
+  assert.equal(after(await drawn(off)), 'Not known: its client is not running.');
+  assert.equal(after(await drawn(half)), 'Not known: its client did not answer.');
+  assert.equal(after(await drawn(none)), 'None.');
+  assert.match(after(await drawn(one)), /^since /);
+  assert.equal(half.souls[0].waiting, off.souls[0].waiting, 'what waits is read from what it saved');
 });

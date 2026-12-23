@@ -1,11 +1,38 @@
 // Local review rows; never a source of ownership or cancellation state.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { area } from './state.mjs';
 export const LOG_LIMIT = 1000;
-export function readLog(home) {
-  try { return readFileSync(join(area(home), 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map((row) => JSON.parse(row)); }
-  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+const parsed = (text) => { try { const r = JSON.parse(text); return r !== null && typeof r === 'object' ? r : null; } catch { return null; } };
+/** A line's rows. A client before soulsimulation/soulsimulation#9897 wrote the next row onto the end of a cut-off one:
+ *  a row's start inside a line is no text of a row, whose quotes are escaped, so what follows it is read by itself. */
+const rowsIn = (line) => { const whole = parsed(line); return whole ? [{ row: whole }] : line.split(/(?=\{"version":1,"wakeId":)/).map((text) => ({ text, row: parsed(text) })); };
+const linesOf = (text) => text.split('\n').filter((l) => l.trim());
+/**
+ * soulsimulation/soulsimulation#9897: the log's rows, and those that cannot be read (`unread`: cut off by a power cut or
+ * a full disk), which stop nothing: `{rows, unread: [{text, at}]}`. `at` is when an unread row was written: its own time
+ * when that reads and lies between its neighbours', else the latest it can be, the next row's or the file's.
+ */
+export function readRows(home) {
+  const file = join(area(home), 'log.jsonl');
+  let text, written;
+  try { text = readFileSync(file, 'utf8'); written = statSync(file).mtimeMs; } catch (e) { if (e.code === 'ENOENT') return { rows: [], unread: [] }; throw e; }
+  const all = linesOf(text).flatMap(rowsIn), unread = [];
+  let next = written;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const { row, text: piece } = all[i], at = Date.parse(row ? row.at : /"at":"([^"]*)"/.exec(piece)?.[1]);
+    if (row) { if (Number.isFinite(at)) next = at; continue; }
+    const before = Date.parse(all.slice(0, i).findLast((r) => r.row)?.row.at);
+    unread.unshift({ text: piece, at: at <= next && !(at < before) ? at : next });
+  }
+  return { rows: all.filter((r) => r.row).map((r) => r.row), unread };
+}
+export const readLog = (home) => readRows(home).rows;
+/** The unread rows that may hide what a turn spent. Not one that says it is of an event before a turn's end, nor one of a
+ *  turn whose tokens another row gives. */
+export function unreadCosts({ rows, unread }) {
+  const counted = new Set(rows.filter((r) => r.turnId && 'tokens' in r).map((r) => r.turnId));
+  return unread.filter(({ text }) => !/"event":"(?:queued|started|resting)"/.test(text) && !counted.has(/"turnId":"([^"]*)"/.exec(text)?.[1]));
 }
 export function logWake(home, wake, event, { soul, turnId = null, outcome = null, action, receipt, tokens, now = Date.now() } = {}) {
   mkdirSync(area(home), { recursive: true, mode: 0o700 });
@@ -16,12 +43,18 @@ export function logWake(home, wake, event, { soul, turnId = null, outcome = null
     // #5887: on a turn's end rows, what its harness reported spending on the whole turn (null: it reported none).
     ...(tokens !== undefined ? { tokens } : {}) };
   const file = join(area(home), 'log.jsonl');
-  appendFileSync(file, JSON.stringify(row) + '\n', { mode: 0o600 });
-  const rows = readLog(home);
-  if (rows.length > LOG_LIMIT) {
+  let had = ''; try { had = readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  // A row cut off as it was written has no line end: the next row starts on a line of its own.
+  appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${JSON.stringify(row)}\n`, { mode: 0o600 });
+  const lines = [...linesOf(had), JSON.stringify(row)];
+  if (lines.length > LOG_LIMIT) {
     let dropped = 0; try { dropped = Number(readFileSync(join(area(home), 'log-dropped'), 'utf8')) || 0; } catch { /* first rotation */ }
-    writeFileSync(file, rows.slice(-LOG_LIMIT).map((v) => JSON.stringify(v)).join('\n') + '\n', { mode: 0o600 });
-    writeFileSync(join(area(home), 'log-dropped'), String(dropped + rows.length - LOG_LIMIT), { mode: 0o600 });
+    // A row nobody could read is never thrown away: it moves to a file of its own.
+    const unread = lines.slice(0, -LOG_LIMIT).filter((l) => !parsed(l));
+    if (unread.length) appendFileSync(join(area(home), 'log-unread.jsonl'), unread.join('\n') + '\n', { mode: 0o600 });
+    // Written beside and renamed over, so a power cut here leaves the old log.
+    writeFileSync(`${file}.tmp`, lines.slice(-LOG_LIMIT).join('\n') + '\n', { mode: 0o600 }); renameSync(`${file}.tmp`, file);
+    writeFileSync(join(area(home), 'log-dropped'), String(dropped + lines.length - LOG_LIMIT), { mode: 0o600 });
   }
   return row;
 }

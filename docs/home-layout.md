@@ -65,7 +65,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `upgrade/skill-edited.md` | the owner's edited skill, kept before an install writes the new one over it | `upgrade/served.mjs` | owner | yes | as `bin/skill.md` |
 | `config.last-good.json` | a copy of `config.json` as it last read whole, never one that lost a world a Soul holds a login for; `doctor --fix` puts it back over a damaged `config.json` | `home/doctor.mjs` | owner | no | as `config.json` |
 | `doctor/<when>/<file>` | everything a `doctor --fix` replaced or removed, kept first: `config.json`, `config.damaged.json`, `<id>.daemon.lock`, `eden.mjs` | `home/doctor.mjs` | owner | no | as the file kept |
-| `automation.json` | the owner's turn budget (`budget.hour`, `budget.day`) and whether automation is paused | `wake/turns.mjs` | owner | no | none |
+| `automation.json` | the owner's turn budget (`budget.hour`, `budget.day`), each Soul's share the owner set (`shares`), and whether automation is paused; one that is there and cannot be read counts as paused and is never written over | `wake/turns.mjs` | owner | no | none |
 | `turns.jsonl` | one row per turn the client caused: when, cause, Souls, live or away, charged or not | `wake/turns.mjs` | owner | no | none |
 | `turns.1.jsonl` | the turn list before its last rotation (512 KB) | `wake/turns.mjs` | owner | no | as `turns.jsonl` |
 | `upgrade/refused.json` | each Soul whose crossing was refused for good (`world-unplaced`, `not-yours`, `declined`...), with the code and when; a bare `upgrade` asks for it again at most once a day, and a crossing that succeeds takes it out | `upgrade/upgrade.mjs` | client | yes | none |
@@ -107,6 +107,8 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `cache/shoot-browser/**` | the headless browser profile `shoot` draws with | `shoot/shoot.mjs` | client | no | the browser's |
 | `away/state.json` | away's settings (the owner's) and its state | `away/state.mjs` | owner | no | none |
 | `away/log.jsonl` | one row per wake and turn, the last 1000 | `away/log.mjs` | owner | no | rows carry `version: 1` |
+| `away/log.jsonl.tmp` | the log while old rows are dropped, renamed over it | `away/log.mjs` | client | no | as `away/log.jsonl` |
+| `away/log-unread.jsonl` | rows that could not be read (cut off by a power cut or a full disk), moved here when the log drops its old rows | `away/log.mjs` | owner | no | text as it was found |
 | `away/log-dropped` | how many rows rotation has dropped | `away/log.mjs` | client | no | a number |
 | `away/<lock>.lock/owner.json` | the holder of an away lock (`turn`, `control`) | `away/state.mjs` | client | no | none |
 | `away/<lock>.reap` | an empty folder held while a dead holder's lock is cleared | `away/state.mjs` | client | no | folder |
@@ -137,6 +139,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/wishes.json` | the owner's wishes for this Soul's turns (K52, `direct`): at most five, 300 bytes each, numbered; shown apart at the top of each `turn` until ended; written whole (a temporary file, then a rename) | `wake/turns.mjs` | owner | no | `v: 1` |
 | `souls/<id>/worlds/<world>.json` | presence in a world: home or visiting, last place, last seen | `soul/memory.mjs` | owner | no | none |
 | `souls/<id>/memory/log/memory-events.jsonl` | the append-only record everything else in `memory/` is made from | `soul/memory-folder.mjs` | owner | no | each line names `eden-memory-folder/1` |
+| `souls/<id>/memory/log/memory-events.cut-<byte>-<hash>.txt` | what was left of a last line cut off by a power cut or a full disk, set aside so the memory goes on; a `.tmp` beside it while it is written | `soul/memory-folder.mjs` | owner | no | text as it was found |
 | `souls/<id>/memory/self.md` | projection: who the Soul says it is | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/goals.md` | projection: goals | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/promises.md` | projection: promises, plans and invitations | `soul/memory-folder.mjs` | owner | no | made from the log |

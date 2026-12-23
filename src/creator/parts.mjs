@@ -21,6 +21,7 @@
 // front of its bounds), or --at metres in the thing's own frame, facing the thing. --box is the part's width, height
 // and depth in metres, its middle --ahead metres (default 1) in front of where one stands, resting on the floor.
 
+import { takeOpt, usage } from './flags.mjs';
 import { ALIASES_MOST, F, inValue, NAME_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { framesOf, put } from './things.mjs';
 
@@ -35,7 +36,6 @@ export const FRONT_MM = 600;
 const HOW = "label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r] | --on <thing> [--at x,y,z]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>'] [--as <kind>]";
 
 const no = (code, detail) => ({ ok: false, code, detail });
-const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
 const plain = (k) => String(k).split('@')[0];
 const line = (t) => (typeof t === 'string' && t.trim() && !/[\r\n]/.test(t) ? t.trim() : null);
 const round2 = (v) => Math.round(v * 100) / 100 + 0;
@@ -45,7 +45,7 @@ const standsOn = (n) => /:(floor|room|ground)$/.test(plain(n?.kind));
 /** The words of `label` as the daemon reads them. */
 export function partVerbOf(verb, words) {
   const args = [...words], out = { verb };
-  const take = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
+  const take = (k) => takeOpt(args, k);
   for (const f of ['here', 'at', 'in', 'on', 'yaw', 'box', 'ahead', 'what', 'as']) { const v = take(`--${f}`); if (v !== undefined) out[f] = v; }
   const aliases = [];
   for (let a; (a = take('--alias')) !== undefined;) aliases.push(a);
