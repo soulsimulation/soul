@@ -97,7 +97,8 @@ test('#3706 A1: a command sent twice with the same --key is one write; the secon
   // A new key is a new write; a key is refused on a read, and outside today's limits.
   const other = souls('act', `r2:switch_on:${LAMP}`, '--key', 'lamp-on-2');
   assert.notEqual(other.sequence, first.sequence);
-  assert.equal(souls('look', '--key', 'k').code, 'key-not-a-write');
+  assert.equal((await ask({ op: 'look', key: 'k' })).code, 'key-not-a-write');
+  assert.equal(souls('look', '--key', 'k').code, 'unknown-flag', 'and by the command line before it is sent');
   assert.equal(souls('act', `r2:switch_on:${LAMP}`, '--key', 'x'.repeat(101)).code, 'key-form');
   // Across a restart of the daemon: still the first answer, nothing sent.
   await ask({ op: 'stop' });
