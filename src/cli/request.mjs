@@ -339,7 +339,11 @@ export function requestOf(argv, env = process.env) {
     const [sub = 'list', ...more] = words;
     return { local: op, soul: opts.soul, sub, args: more, tellEnd, until: opts.until, missed: opts.missed };
   }
-  if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
+  if (op === 'help') {
+    // soulsimulation/soulsimulation#9437: `help <command> --help` is what `<command> --help` is read as (`commandFirst`)
+    const command = rest.includes('--help'), topic = rest.filter((w) => w !== '--help');
+    return { local: op, soul: opts.soul, topic: topic.length ? topic.join(' ') : undefined, ...(command ? { command } : {}) };
+  }
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
   // souls#6417: the first walk, made here from the Soul's own copy.
   // souls#7324, souls#7327: `--for <message id>`, an owner's ask with no one end: a new list, sent as one plan for it
