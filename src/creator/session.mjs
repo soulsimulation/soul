@@ -97,11 +97,11 @@ export function inSession(home, req) {
 
 /** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). The world has
  *  answered by now, so a file that cannot be read or written never takes that answer's place: `{ not_recorded }` says
- *  so beside it, else `{}`. It never says to run the command again: an edit that was done would be done twice. */
+ *  so beside it, else `{}`. An answer that is no edit (a `select` that lists, a check) is not noted. It never says to run the command again: an edit that was done would be done twice. */
 export function recordEdit(home, req, answer, now = Date.now()) {
-  if (!req || req.op !== 'edit' || req.build === undefined) return {};
+  if (!req || req.op !== 'edit' || req.build === undefined || (answer?.ok === true && (answer.checked === true || (answer.sent === false && answer.held === undefined)))) return {};
   try { alone(home, () => keepEdit(home, req, answer, now)); return {}; } catch (e) {
-    const done = answer?.ok === true;
+    const done = answer?.ok === true && answer.held === undefined; // a held edit is sent later
     return { not_recorded: `${done ? 'the edit is done: do not send it again. Only' : 'this answer to the edit stands. Only'} this home's note of it is missing (builds.json ${e.what ?? `cannot be written (${e.code ?? e.message})`}), so \`build show ${req.build}\` does not count it${done ? `. The world has it under ${req.build}, and \`undo --build ${req.build}\` takes it back with the rest: there is nothing to mend` : ''}` };
   }
 }

@@ -97,6 +97,19 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
   }
 });
 
+test('an answer that is no edit is not noted, and an edit held for later is not called done', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-list-')), req = { op: 'edit', build: 'shed', step: 'walls' };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
+  const release = takeHomeLock(home, 'builds'); // no note can be made
+  const list = { ok: true, sent: false, selected: 0, things: [] }, check = { ok: true, sequence: 3, checked: true };
+  assert.deepEqual([recordEdit(home, req, list), recordEdit(home, req, check)], [{}, {}]);
+  assert.match(recordEdit(home, req, { ok: true, sent: false, held: 1 }).not_recorded, /^this answer to the edit stands\./);
+  release();
+  recordEdit(home, req, list); recordEdit(home, req, check); recordEdit(home, req, { ok: true, sequence: 4 });
+  assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, 1);
+});
+
 // soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
 // written, so of 96 edits said to be noted 28 were not.
 test('edits sent at once are each kept, or said not to be', async (t) => {
