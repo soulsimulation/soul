@@ -230,7 +230,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -2280,7 +2280,12 @@ function turnsSeen() {
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
 /** #8743: the waits of the builds this Soul is in; what they called for, and when, is kept over a restart. */
-const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds()));
+const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds()), buildFull);
+/** #10034: whether every place of the build `row` the world runs is filled, as `look` says it, and this Soul has not asked to leave it. */
+function buildFull(rows, row) {
+  const run = worldRunOf(rows, row, runCtx()), kinds = heldKinds();
+  return Boolean(run?.assembly) && allFilled(row, { kinds, card: runCard(rows, run.assembly, kinds) }) && !runLeaving(row);
+}
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
   if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { told: [] })) { state.waits = kept; save(); }
