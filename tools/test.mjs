@@ -68,7 +68,7 @@ const opensSocket = (f) => {
 };
 /**
  * Why this machine cannot open a local socket, or null when it can: a TCP listener on the loopback address and a
- * Unix socket in the temporary folder, the two kinds the client and its tests use. A sandbox an agent runs in often
+ * Unix socket in the temporary folder (on Windows a named pipe), the two kinds the client and its tests use. A sandbox an agent runs in often
  * refuses both, and the tests that need one then wait for minutes and say nothing (soulsimulation/soulsimulation#8664).
  */
 function socketsRefused() {
@@ -78,7 +78,12 @@ function socketsRefused() {
     s.once('error', (e) => done(`${what}: ${e.code ?? e.message}`));
     s.listen(where, () => s.close(() => done(null)));
   });
-  return Promise.all([tryOne({ port: 0, host: '127.0.0.1' }, 'listening on 127.0.0.1'), tryOne(join(tmpdir(), `souls-probe-${process.pid}.sock`), 'a Unix socket in the temporary folder')])
+  // By path: a socket file in the temporary folder, and on Windows a named pipe, where a listener by file path is
+  // refused (EACCES) on a machine whose sockets work.
+  const byPath = process.platform === 'win32'
+    ? tryOne(`\\\\.\\pipe\\souls-probe-${process.pid}`, 'a named pipe')
+    : tryOne(join(tmpdir(), `souls-probe-${process.pid}.sock`), 'a Unix socket in the temporary folder');
+  return Promise.all([tryOne({ port: 0, host: '127.0.0.1' }, 'listening on 127.0.0.1'), byPath])
     .then((found) => found.filter(Boolean).join('; ') || null);
 }
 const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
@@ -113,16 +118,20 @@ if (args.includes('--list')) {
 }
 // soulsimulation/soulsimulation#8664: said at once, before anything is fetched or started, where local sockets are refused.
 const refused = await socketsRefused();
-if (refused && !noSocket) {
+const namedOpenNone = named.length > 0 && named.every((f) => { try { return !opensSocket(f); } catch { return false; } }); // a named file that opens none runs anywhere
+if (refused && !noSocket && !namedOpenNone) {
   const free = all.filter((f) => !aside(f) && !opensSocket(f)).length;
   console.error(`This machine refuses local sockets (${refused}), as a sandbox an agent runs in often does. Most of these tests start the client's background process or a local server, and would wait for minutes and then fail.
-Next, the first that fits:
-  1. run the same command outside the sandbox, or allow it local sockets (they stay on this machine);
-  2. node tools/test.mjs --no-socket    a partial run, not the check: the ${free} test files that open none, a few seconds;
-  3. open the pull request and say in it exactly which of these you ran: its own jobs run every test.`);
+Next, in this order:
+  1. node tools/test.mjs --no-socket    a partial run, not the check: the ${free} test files that open none, a few seconds;
+  2. open the pull request and say in it exactly which of these you ran: its own jobs run every test;
+  3. only if the whole check is needed here: ask your owner whether to allow this sandbox local sockets (they stay on this machine). Leaving a sandbox is your owner's decision, not yours, and the whole check does not belong on a computer where their own Souls run.`);
   process.exit(1);
 }
-if (noSocket && !named.length) console.log(`--no-socket is a partial run, not the check: ${files.length} test files that open no local socket and list no process or home; ${all.length - files.length} others are left to the pull request's jobs (--list --no-socket names each). Say so where you report it.`);
+// A partial run is never a job's check: no workflow may pass on it.
+if (noSocket && process.env.CI) { console.error('--no-socket is a partial run for a machine that refuses local sockets; a job runs the check itself'); process.exit(1); }
+const partial = noSocket && !named.length ? `--no-socket is a partial run, not the check: ${files.length} test files run, that open no local socket and list no process or home; ${all.length - files.length} set aside for the pull request's jobs (--list --no-socket names each). Say so where you report it.` : null;
+if (partial) console.log(partial);
 // soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
 // names the pin it came from) is fetched again: kit 2.1 left in a checkout after the pin moved to 2.2 failed
 // join.test.mjs and scenes.test.mjs on a dance hall and roles the old library lacks. A local kit (SOULS_KIT, which
@@ -157,6 +166,7 @@ const look = () => {
 const was = look();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
+if (partial) console.log(`\n${partial}`); // again after the results: the end of a long output is what gets read
 const now = look();
 const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
 if (moved.length) {
