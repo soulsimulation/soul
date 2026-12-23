@@ -1,5 +1,6 @@
 // souls#6570: `doctor` names an older home (`home-elsewhere`), and `import <folder>` moves its Souls into the person's
 // home. Two temporary homes, fabricated tokens and a stand-in process list; no world, no daemon, no model.
+import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';

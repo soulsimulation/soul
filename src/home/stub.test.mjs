@@ -1,6 +1,7 @@
 // souls#7207: the stub skill in the agent apps' skills folders, and the owner's notes printed after the core. A new
 // temporary folder stands for the person's own folder; the home is `<it>/.souls`, as `~/.souls`, its client in it. The paths
 // are made with node:path, so the same checks hold the macOS, Linux and Windows paths where `npm run check` runs.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';

@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { FIRST_MESSAGE } from './help-text.mjs';
-import { homeSoulsNote, leadingSoul, requestOf } from './souls.mjs';
+import { COMMAND_WORDS, homeSoulsNote, leadingSoul, requestOf } from './souls.mjs';
 import { flagsBehind } from './request.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
@@ -100,6 +100,26 @@ test('A2: the first word names one Soul by its id or its name in any case; --sou
   assert.deepEqual([h.soul, h.req], [MIRA, { op: 'history', soul: 'Juniper' }]);
 });
 
+test('an unknown command names the word it did not read and the next step, whole within the 200 characters shown', () => {
+  const said = (...words) => { const r = requestOf(words); assert.equal(r.refused, 'unknown-command', words.join(' ')); assert.ok(r.detail.length <= 200, `${r.detail.length}: ${r.detail}`); return r.detail; };
+  for (const [slip, meant] of [['lok', 'look'], ['pendign', 'pending'], ['calender', 'calendar'], ['devlop', 'develop'], ['Sya', 'say'], ['--help', 'help']]) {
+    assert.ok(said(slip).startsWith(`${JSON.stringify(slip)} is no command; the nearest: \`${meant}\``), said(slip));
+  }
+  // No command is near: none is guessed. A verb alone is told the form of an act.
+  for (const word of ['config', 'sit', 'dance']) assert.equal(said(word), `"${word}" is no command; \`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``);
+  for (const [slip, hidden] of [['reaq', /`reap`/], ['hok', /`hook`/]]) assert.doesNotMatch(said(slip), hidden, 'a command `help` does not list is not offered');
+  // A command after it: the word stood where a Soul's name goes.
+  assert.equal(said('bob', 'look'), '"bob" is no command, nor the name of one Soul here: `list` names them');
+  // soulsimulation/soulsimulation#9433: it may be a slip of a command too, so both are said.
+  for (const [slip, next, meant] of [['hepl', 'act', 'help'], ['serach', 'look', 'find'], ['Sya', 'stop', 'say']]) {
+    assert.equal(said(slip, next), `"${slip}" is no command (the nearest: \`${meant}\`), nor the name of one Soul here (\`list\` names them)`);
+  }
+  // The creator's client has `search`; here that is `find`, spelt well or not.
+  for (const word of ['search', 'serach']) assert.ok(said(word, 'bench').startsWith(`"${word}" is no command; the nearest: \`find\`. `), said(word, 'bench'));
+  for (const c of COMMAND_WORDS) for (const slip of [`${c}x`, c.slice(1), `x${c}`]) if (slip && !COMMAND_WORDS.has(slip)) { said(slip); said(slip, 'look'); }
+  said('"'.repeat(300)); said('x'.repeat(300), 'look');
+});
+
 test('souls#7975: `--soul <soul>` in front is the same as after the command, `next` and `stream` included', () => {
   assert.deepEqual(flagsBehind(['--soul', 'Juniper', 'next', '--within', '9m']), ['next', '--within', '9m', '--soul', 'Juniper']);
   assert.deepEqual(flagsBehind(['--soul', 'Juniper', 'stream', '--next']), ['stream', '--next', '--soul', 'Juniper']);
@@ -135,6 +155,9 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.equal(homeSoulsNote([{ id: MIRA, name: 'Mira' }]), '', 'one Soul: the core alone, byte for byte');
   assert.ok(skill.indexOf('\n## Help pages\n') < skill.indexOf('\n## This computer\'s Souls\n'), 'the core, then the note');
   assert.equal(run('bob', 'listening').code, 'unknown-command');
+  assert.match(run('lok').detail, /^"lok" is no command; the nearest: `look`.* is `act <verb>:<name or id>`$/, 'whole, as the program prints it');
+  assert.equal(run('hepl', 'act').detail, '"hepl" is no command (the nearest: `help`), nor the name of one Soul here (`list` names them)');
+  assert.equal(run('serach', 'look').detail, '"serach" is no command (the nearest: `find`), nor the name of one Soul here (`list` names them)');
   // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
   const which = run('look', '--fresh');
   assert.equal(which.code, 'which-soul');

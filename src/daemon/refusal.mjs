@@ -190,10 +190,29 @@ export function selectedTry(r, entry, { nearest }) {
   if (select.in === 'here' && select.anchor === 'this') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
+  // soulsimulation/soulsimulation#8122: the world says none is out anywhere in it: no find, no take; its words stand
+  if (/\bis out anywhere in this world\b/.test(String(last.detail ?? ''))) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
   const words = kindWords(kinds[0]);
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
+}
+
+/** The world's refusals for hands that hold something: none free, or not every one empty. */
+const HANDS_FULL = new Set(['no_free_hand', 'hand_not_empty']);
+
+/**
+ * soulsimulation/soulsimulation#8122: the next step after refused act `r` for full hands (`no_free_hand`,
+ * `hand_not_empty`), where the world's words say to put down what is held: the set-down of a thing this Soul's body
+ * holds (`held`: their ids, as the copy has them), then the act again. Null when the copy shows nothing in hand (the
+ * hands are on a crew's load: the world's words name the leave), so those words stand. `undefined`: another refusal.
+ */
+export function fullHandsTry(r, { held }) {
+  const last = r?.answers?.at(-1);
+  if (!HANDS_FULL.has(last?.reason)) return undefined;
+  if (!held.length || !/next: put down what you hold/.test(String(last.detail ?? ''))) return null;
+  const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
+  return { command: `set-down ${held[0]} here`, name: 'set-down', checked: 'unknown', then: `${verb}:${target}`, why: 'your hands are full: put this down, then send it again' };
 }
 
 /** How many hands a carried thing takes (its kind's `motion.how`); any other motion is not carried by one Soul. */
