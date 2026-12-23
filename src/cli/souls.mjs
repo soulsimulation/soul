@@ -656,8 +656,9 @@ async function startSoul(home, { soul, name }, again) {
 }
 
 /** souls#6416: the world of the request this home waits on, as a world address, for a `pair --wait` with no url. */
-function waitingWorld(home) {
-  try { const held = JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')); return held?.world && held.directory ? { world: held.world, directory: held.directory } : null; } catch { return null; }
+async function waitingWorld(home) {
+  const held = (await import('../pair/here.mjs')).waitingIn(home);
+  return held?.world && held.directory ? { world: held.world, directory: held.directory } : null;
 }
 
 /**
@@ -1126,7 +1127,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // souls#6418: with --another, only a Soul of that name answers (the same call at every stage); a name another
       // Soul of the home has is refused name-here. Both before anything is asked of the world.
       {
-        const here = await soulHere(home, req.url ?? waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
+        const here = await soulHere(home, req.url ?? await waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
         // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
         // that answer, once; a Soul that has had it is answered `here`.
         const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
