@@ -27,10 +27,17 @@ export const SEEN_FIELDS = new Set(['field_differs']);
 /**
  * What the daemon's copy holds (`state.mjs`): its fields and its links (souls#8005, #8259). A link the copy holds is
  * there, so an `unlinked` need it fails is a definite no (`already_linked`: a notice tied to its place is not posted
- * on again, a part already played is not played twice); a link the copy lacks may be one it was not told, so
- * `not_linked` stays unknown.
+ * on again, a part already played is not played twice). A link the copy lacks may be one it was not told, so
+ * `not_linked` stays unknown, but for a link the kind tells everyone (`toldToAll`).
  */
 export const SEEN_HELD = new Set(['field_differs', 'already_linked']);
+/**
+ * soulsimulation/soulsimulation#10005: whether `v` refuses a need that somebody holds a link of the thing which its kind
+ * tells everyone, and which the copy states: with nobody at it there, nobody holds it (a card table's turn before a
+ * deal). A copy of fields alone (`seen`) states no link, and a state read through a link asks for more than the link.
+ */
+const toldToAll = (v, need, entry, node, seen) => v.reason === 'not_linked' && need?.need === 'linked' && seen.has('already_linked')
+  && entry.links?.[v.detail?.link]?.audience?.rule === 'everyone' && Array.isArray(node.links?.[v.detail.link]);
 /** Whether a copy of this age may refuse locally. */
 export function isCurrent(age, bound = CURRENT_MS) {
   return !age.gap && !age.stale && typeof age.age === 'number' && age.age <= bound;
@@ -72,22 +79,23 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   const act = { this: c.this, form: c.form, ...(c.args ? { args: c.args } : {}) };
   const v = JSON.parse(decide(JSON.stringify({ kinds, act, state, asker })));
   delete v.read;
-  if (v.verdict === 'no' && (v.reason === 'bad_input' || !seen.has(v.reason))) return { verdict: 'unknown', why: `not-seen:${v.reason}` };
-  if (unsettled && v.verdict === 'no' && v.reason === 'already_linked' && ownLink(v, node, state.actor)) return { verdict: 'unknown', why: 'own-act-unsettled' };
+  const entry = kinds[node.kind], need = Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined;
+  if (v.verdict === 'no' && (v.reason === 'bad_input' || (!seen.has(v.reason) && !toldToAll(v, need, entry, node, seen)))) return { verdict: 'unknown', why: `not-seen:${v.reason}` };
+  // A link the copy lacks may be the one that act makes (a deal, and at once a play).
+  if (unsettled && v.verdict === 'no' && (v.reason === 'not_linked' || (v.reason === 'already_linked' && ownLink(v, node, state.actor)))) return { verdict: 'unknown', why: 'own-act-unsettled' };
   // #8184: a field the world changes in time, refused with no time it changes (a timer set before this Soul came
   // near is in no copy): the world's answer says when.
   if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
   // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known. The
   // other body whose hand holds the thing a `take` fix names (`holderOf`, from the copy) is named, and no take is.
   // soulsimulation#8631: R2 itself (`decide`) and `seen` go with it, so a way that R2 refuses now is passed over.
-  const entry = kinds[node.kind];
   // #8532: a state no form of R2's choosing sets now: the form that sets it, with what it needs first, or that none does.
   if (v.verdict === 'no' && v.reason === 'field_differs' && !v.fix) {
     const s = stateFix(decide, v, c, { kinds, state, asker });
     if (s?.final) v.final = true; else if (s) v.fix = s;
   }
   const holder = v.verdict === 'no' && typeof v.fix?.thing === 'string' ? holderOf(v.fix.thing) : null;
-  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds, holder, decide, seen });
+  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need, entry, state, kinds, holder, decide, seen });
   return v;
 }
 
