@@ -107,7 +107,9 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   takeFar();
   const first = soul('receipt', String(soul('set-down', candle, 'next_to', chair).sequence), '--wait'), reach = first.reason === 'out-of-reach';
   if (reach) {
-    assert.deepEqual([first.ok, first.try.act, first.try.then], [false, `walk:${chair}`, `set-down ${candle} next_to ${chair}`]);
+    // to the point the world names to stand at (its answer's field 9), or to the thing where it names none
+    assert.deepEqual([first.ok, first.try.then], [false, `set-down ${candle} next_to ${chair}`], JSON.stringify(first.try));
+    assert.match(first.try.act, first.stand ?? first.receipt?.stand ? /^walk:-?[\d.]+,-?[\d.]+$/ : new RegExp(`^walk:${chair}$`));
     assert.equal(soul('act', first.try.act, '--wait').phase, 'done');
     const put = soul(...first.try.then.split(' '), '--wait');
     assert.deepEqual([put.ok, put.phase, put.walked], [true, 'done', undefined], JSON.stringify(put));

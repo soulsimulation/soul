@@ -20,6 +20,8 @@ const kinds = Object.fromEntries(['carry', 'rack_beam', 'rack_upright', 'rack_up
 const ONE = 2 ** 30, YAW90 = [Math.round(ONE * Math.SQRT1_2), 0, Math.round(ONE * Math.SQRT1_2), 0];
 /** The world's own place for a rack frame's holder along its x, µm: 0.35 m beyond its edge (sim's `HOLD_STAND`). */
 const HELD = kinds['mars:rack_upright'].geometry.bounds_mm[0] * 500 + 350_000;
+/** The kinds as a world that says no `crew` serves them (soulsimulation/soulsimulation#9006): the client's own defaults stand. */
+const bare = Object.fromEntries(Object.entries(kinds).map(([k, { crew, ...e }]) => [k, e]));
 const near = (a, b, what) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < 2, `${what}: ${a} vs ${b}`));
 
 test('a crew is offered by the name the world serves it by; worked out from its entry only when it serves none', () => {
@@ -127,19 +129,21 @@ test('#5067: a standing frame is approached where both part:take and carry:lift 
   const bent = loadOf({ geometry: { bounds_mm: [1800, 1900, 100] }, points: { low: { role: 'grip', at_mm: [0, 400, 0] }, high: { role: 'grip', at_mm: [0, 1500, 0] }, j: { role: 'joint', at_mm: [0, 0, 0] } } });
   assert.deepEqual([bent.hold, bent.joins], [900_000, true]);
   near(gripSpot({ pos: [0, 0, 0] }, bent, 'front', null, null, true), [1_250_000, 0], 'the bent\'s front, on the floor');
-  // The 6.1 m frame is only lifted (no joints): standing on the floor, along its z at its lift places.
+  // The 6.1 m frame is a part crews seat too, but its lift places are far beyond its edges: standing on the floor, along
+  // its z at those, where `carry:lift` admits its crew; in a stand or a bay, at its edges.
   const tall = loadOf(kinds['mars:rack_upright_6m']);
-  assert.equal(tall.joins, false);
+  assert.equal(tall.joins, true);
   near(gripSpot({ pos: [0, 0, 0] }, tall, 'front', null, null, true), [0, tall.places[1]], 'the tall frame\'s front');
+  near(gripSpot({ pos: [0, 0, 0] }, tall, 'front', null, null, false), [959_500, 0], 'the tall frame\'s front, in a bay');
 });
 
 test('E202: a lying frame is taken from off its ends: carry grip front|back stands each beyond its own end, never on it', () => {
   // Each lying along world +z (its own y turned onto z, a quarter turn about x), its foot at (5, 0.038, -3) m: its
   // middle half its length along +z from there. The places from its middle (E103 D2, its body's 0.34 m clear of each
-  // end): the 2.4 m frame's 1.559 m each way, the 12 ft frame's 2.169 m.
+  // end): the 2.4 m frame's 1.559 m each way; the 12 ft frame's 2.169 m, but its entry says 1.86 m (its `crew.carry_mm`).
   const H = Math.round(Math.SQRT1_2 * ONE), lying = { pos: [5e6, 38_000, -3e6], rot: [H, H, 0, 0] };
   const twelve = entry('construction', 'rack_upright_12ft.json');
-  for (const [e, half, back, front] of [[kinds['mars:rack_upright'], 1_219_000, 1_559_000, 1_559_000], [twelve, 1_829_000, 2_169_000, 2_169_000]]) {
+  for (const [e, half, back, front, own] of [[kinds['mars:rack_upright'], 1_219_000, 1_559_000, 1_559_000, 1_559_000], [twelve, 1_829_000, 1_860_000, 1_860_000, 2_169_000]]) {
     const c = { ...ctx, kinds: { ...kinds, [e.kind]: e }, placeOf: (n) => (n === id(30) ? lying : at(n)), kindOf: (n) => (n === id(30) ? e.kind : rows.get(n)?.kind) };
     const walk = (end) => carryIntents({ do: 'grip', thing: id(30), end }, c)[0].params[1];
     const mid = -3e6 + half;
@@ -147,7 +151,7 @@ test('E202: a lying frame is taken from off its ends: carry grip front|back stan
     near(walk('back'), [5e6, 0, mid - back], `${e.kind}: its back beyond its foot`);
     assert.ok(front > half && back > half, `${e.kind}: both off its ends`);
     const load = loadOf(e);
-    assert.deepEqual(load.places, [-back, front], `${e.kind}: its places`);
+    assert.deepEqual(load.places, [-own, own], `${e.kind}: its places where its entry says none`);
   }
 });
 
@@ -172,7 +176,7 @@ test('souls#7000: left or right --out stands a frame\'s holder beside it and tha
   // frame's own x and HOLDER_OUT (0.5 m) further from the bay's middle than the frame's line (`outside`).
   const bay = { pos: [0, 0, 0] }, place = (z) => ({ pos: [0, 0, z] });
   for (const z of [1_448_000, -1_448_000]) {
-    const c = { ...ctx, placeOf: (n) => (n === id(4) ? place(z) : n === id(5) ? bay : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) };
+    const c = { ...ctx, kinds: bare, placeOf: (n) => (n === id(4) ? place(z) : n === id(5) ? bay : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) };
     const walk = (end, out) => carryIntents({ do: 'grip', thing: id(4), end, ...(out ? { out } : {}) }, c)[0].params[1];
     const mid = gripSpot(place(z), loadOf(kinds['mars:rack_upright']), 'left', 0, null, false); // its middle on the plan
     const outside = z + Math.sign(z) * 500_000;
@@ -591,7 +595,7 @@ test('#5067: part raise into a bay slot, named or found at the foot; lower away 
 test('racks T2: the deck kinds are loads: a 4x6 sheet and a 6 ft 2x4 carried by two from their ends, a 12 ft frame by two', () => {
   const sheet = loadOf(entry('construction', 'plywood_sheet.json')), joist = loadOf(entry('construction', 'two_by_four.json'));
   // both lie lower than a walker is blocked by, so each end carrier stands 0.34 m past its end (E202)
-  assert.deepEqual([sheet.axis, sheet.places, sheet.inner.length, sheet.joins], [0, [-1_254_500, 1_254_500], 2, true]);
+  assert.deepEqual([sheet.axis, sheet.places, sheet.inner.length, sheet.joins], [0, [-1_254_500, 1_254_500], 4, true]);
   assert.deepEqual([joist.axis, joist.places, joist.joins], [0, [-1_254_500, 1_254_500], true]);
   assert.equal(crewNeeds(entry('construction', 'plywood_sheet.json')), 2);
   assert.equal(crewNeeds(entry('construction', 'two_by_four.json')), 2);
@@ -774,7 +778,7 @@ test('soulsimulation/soulsimulation#8997: a beam\'s carriers stand between its e
   // a frame lying (wide), the 6.1 m frame and a load with no joints keep their places off their ends
   assert.equal(loadOf(kinds['mars:rack_upright']).inside, null);
   assert.equal(loadOf(kinds['mars:rack_upright_6m']).inside, null);
-  const plain = structuredClone(kinds['mars:rack_beam']);
+  const plain = structuredClone(bare['mars:rack_beam']);
   for (const k of Object.keys(plain.points)) if (plain.points[k].role === 'joint') delete plain.points[k];
   assert.equal(loadOf(plain).inside, null, 'no joints: its own places');
   // seated in a bay, its carriers stand MOUTH off its line, outside the bay, with no word more; --from and --out as before
@@ -813,7 +817,8 @@ test('soulsimulation/soulsimulation#8997: a crew whose ends stand within its bea
 test('soulsimulation/soulsimulation#8997: which kinds are carried from between their end grips', () => {
   // Low, narrow, with joints, and two bodies' room between the places: a rack beam, a deck beam, a shade's rail. Not a
   // short stud (no room for two between its grips), a sheet or a bent (wide), nor a frame.
-  const of = (dir, f) => loadOf(entry(dir, `${f}.json`)).inside;
+  // By default: an entry that says where its carriers stand (its `crew`) is read there instead.
+  const of = (dir, f) => { const { crew, ...e } = entry(dir, `${f}.json`); return loadOf(e).inside; };
   for (const [dir, f] of [['construction', 'rack_beam'], ['construction', 'deck_beam'], ['carpentry', 'timber_rail']]) assert.ok(Array.isArray(of(dir, f)), `${f}: between its end grips`);
   for (const [dir, f] of [['construction', 'two_by_four'], ['construction', 'plywood_sheet'], ['carpentry', 'timber_bent'], ['construction', 'rack_upright']]) assert.equal(of(dir, f), null, `${f}: its own places`);
   const rail = of('carpentry', 'timber_rail');
@@ -939,7 +944,7 @@ test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy
 });
 
 // soulsimulation/soulsimulation#9006: where a load's crew stands, as its entry says it (`crew`, beside its meaning). The
-// kit's entries say it from the kit that carries that section on; an older world's do not, and the defaults stand.
+// kit's entries say it; an older world's do not (`bare`), and the defaults stand.
 const said = (crews) => {
   const k = structuredClone(kinds);
   for (const [kind, crew] of Object.entries(crews)) k[kind].crew = crew;
@@ -953,20 +958,22 @@ test('soulsimulation/soulsimulation#9006: a load\'s crew places are read from it
   assert.deepEqual(crewOf(PUBLISHED['mars:rack_beam']), { carry: null, hold: null, putOff: null }, 'a crew section, not an entry');
   assert.deepEqual(crewOf({ crew: PUBLISHED['mars:rack_beam'] }), { carry: [[0, 0, -760_000], [0, 0, 760_000]], hold: null, putOff: 450_000 });
   assert.deepEqual(crewOf({ crew: PUBLISHED['mars:rack_upright'] }).hold, [[-960_000, 0, 0], [960_000, 0, 0]]);
-  assert.deepEqual(crewOf(kinds['mars:rack_beam']), { carry: null, hold: null, putOff: null }, 'this kit\'s entries say none');
+  assert.deepEqual(crewOf(kinds['mars:rack_beam']), { carry: [[0, 0, -760_000], [0, 0, 760_000]], hold: null, putOff: 450_000 }, 'the kit\'s own entry');
+  for (const [kind, crew] of Object.entries(PUBLISHED)) assert.deepEqual(kinds[kind].crew, crew, `${kind}: as the kit publishes it`);
+  assert.deepEqual(crewOf(bare['mars:rack_beam']), { carry: null, hold: null, putOff: null }, 'an older world\'s entry says none');
   for (const bad of [[], 'here', { carry_mm: [[0, 0, 760], [0, 0, 760]] }, { carry_mm: [[0, 0], [0, 0, 1]] }, { hold_mm: [[0, 0, 0.5], [1, 0, 0]] }, { put_off_mm: 0 }, { put_off_mm: -450 }, { put_off_mm: 4.5 }]) {
     const c = crewOf({ crew: bad });
     assert.deepEqual([c.carry, c.hold, c.putOff], [null, null, null], JSON.stringify(bad));
   }
   assert.deepEqual(loadOf(said(OTHER)['mars:rack_beam']).inside, [-700_000, 700_000], 'its carriers where it says');
-  assert.deepEqual(loadOf(said(PUBLISHED)['mars:rack_beam']).inside, loadOf(kinds['mars:rack_beam']).inside, 'the published places are the defaults');
+  assert.deepEqual(loadOf(said(PUBLISHED)['mars:rack_beam']).inside, loadOf(bare['mars:rack_beam']).inside, 'the published places are the defaults');
 });
 
 test('soulsimulation/soulsimulation#9006: a grip stands where the entry says, and where the client stood it without', () => {
   const seated = (k) => ({ ...ctx, kinds: k, parentOf: (n) => (n === id(2) ? id(5) : rows.get(n)?.parent ?? null) });
   const walk = (k, end) => carryIntents({ do: 'grip', thing: id(2), end }, seated(k))[0].params[1];
-  for (const end of ['back', 'front']) near(walk(said(PUBLISHED), end), walk(kinds, end), `the beam's ${end}: as without`);
-  near(walk(kinds, 'back'), [2e6 - MOUTH, 0, 6e6 - 760_000], 'without: the defaults');
+  for (const end of ['back', 'front']) near(walk(said(PUBLISHED), end), walk(bare, end), `the beam's ${end}: as without`);
+  near(walk(bare, 'back'), [2e6 - MOUTH, 0, 6e6 - 760_000], 'without: the defaults');
   near(walk(said(OTHER), 'back'), [2e6 - 500_000, 0, 6e6 - 700_000], 'its back where its entry says, that far off its line');
   near(walk(said(OTHER), 'front'), [2e6 - 500_000, 0, 6e6 + 700_000], 'its front the same');
   // a frame seated in its bay: its holders where its entry says (left at -x, right at +x, out on their outer side)
@@ -975,7 +982,7 @@ test('soulsimulation/soulsimulation#9006: a grip stands where the entry says, an
   const hold = (k, end, more = {}) => carryIntents({ do: 'grip', thing: id(4), end, ...more }, frame(k))[0].params[1];
   const mid = gripSpot(place, loadOf(kinds['mars:rack_upright']), 'left', 0, null, false);
   near(hold(said(PUBLISHED), 'right'), [mid[0] + 960_000, 0, z], 'the frame\'s right as its world publishes it');
-  near(hold(kinds, 'right'), [mid[0] + HELD, 0, z], 'without: the world\'s own place');
+  near(hold(bare, 'right'), [mid[0] + HELD, 0, z], 'without: the world\'s own place');
   near(hold(said(OTHER), 'right'), [mid[0] + 1_500_000, 0, z + 600_000], 'its right where its entry says');
   near(hold(said(OTHER), 'left'), [mid[0] - 1_500_000, 0, z + 600_000], 'its left the same, outside');
   near(hold(said(OTHER), 'left', { from: '1.2' }), [mid[0] - BESIDE, 0, z + 600_000], '--from names only how far along');
@@ -997,7 +1004,7 @@ test('soulsimulation/soulsimulation#9114: a standing part seated in nothing is h
   // Turned a quarter: its own x on the world's -z (the copy's yaw), its own z on +x.
   const turned = { pos: [5e6, 0, 2e6], rot: YAW90 }, x = turn(YAW90, [1_300_000, 0, 0]), z = turn(YAW90, [0, 0, 300_000]);
   near(grip(out, turned, 'right'), [5e6 + x[0] + z[0], 0, 2e6 + x[2] + z[2]], 'turned with it');
-  near(grip(kinds, here, 'right'), [5e6 + HELD, 0, 2e6], 'an entry that says none: the world\'s own place, 0.35 m beyond its edge');
+  near(grip(bare, here, 'right'), [5e6 + HELD, 0, 2e6], 'an entry that says none: the world\'s own place, 0.35 m beyond its edge');
   near(grip(out, here, 'right', { from: '1.5' }), [5e6 + 1_500_000, 0, 2e6 + 300_000], '--from names only how far along');
   // Not a rack: the shade's timber bent, under the same rule.
   const bentKinds = { ...kinds, 'mars:rack_upright': { ...entry('carpentry', 'timber_bent.json'), crew: { hold_mm: [[-1300, 0, 400], [1300, 0, 400]] } } };
@@ -1010,7 +1017,7 @@ test('soulsimulation/soulsimulation#9114: a standing part\'s holder stands withi
   const inBay = (k, place, bay) => ({ ...ctx, kinds: k, placeOf: (n) => (n === id(4) ? place : n === id(5) ? bay : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) });
   const here = { pos: [5e6, 0, 2e6] }, bay = { pos: [5e6, 0, 0] };
   const bent = { ...kinds, 'mars:rack_upright': entry('carpentry', 'timber_bent.json') };
-  for (const [what, k] of [['a frame whose entry says none', kinds], ['a frame as its world publishes it', said(PUBLISHED)], ['a timber bent', bent]]) {
+  for (const [what, k] of [['a frame whose entry says none', bare], ['a frame as its world publishes it', said(PUBLISHED)], ['a timber bent', bent]]) {
     const edge = k['mars:rack_upright'].geometry.bounds_mm[0] * 500;
     for (const [end, sign] of [['left', -1], ['right', 1]]) for (const more of [{}, { out: '0.5' }]) {
       const p = carryIntents({ do: 'grip', thing: id(4), end, ...more }, inBay(k, here, bay))[0].params[1], away = Math.hypot(p[0] - (5e6 + sign * edge), p[2] - 2e6);

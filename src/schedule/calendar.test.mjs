@@ -438,7 +438,7 @@ const bandRead = (c) => {
   return { rows, items: calendarItems(c, bandKinds), joins: joinsIn(rows, opts), roles };
 };
 // (a listener sits: with no seat in this copy, its place is not free, and it is not named)
-const STAND = text(40), BY_ROLE = `or by role: \`join ${STAND} leader\` or \`join ${STAND} player\``;
+const STAND = text(40), BY_ROLE = `or by role: \`join ${STAND} leader\`, \`join ${STAND} player\` or \`join ${STAND} seated_player\``;
 
 test('#8450: whatson names a programme part\'s join with its roles, before its start and while it is on', () => {
   for (const [start, said] of [[2, `\`join ${STAND}\` (it starts in 2 minutes; you can join now; ${BY_ROLE})`], [-1, `\`join ${STAND}\` (it is on now; ${BY_ROLE})`]]) {
@@ -446,7 +446,7 @@ test('#8450: whatson names a programme part\'s join with its roles, before its s
     const out = whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles });
     assert.equal(nextOf(out), said, `starts in ${start}`);
     const part = start > 0 ? out.programmes[0].next : out.programmes[0].now;
-    assert.deepEqual([part.join, part.roles], [`join ${STAND}`, ['leader', 'player']]);
+    assert.deepEqual([part.join, part.roles], [`join ${STAND}`, ['leader', 'player', 'seated_player']]);
   }
   // one that holds its place there already is told so, never another join
   const { rows, items, joins, roles } = bandRead(bandCopy({ start: -1, stand: [['eden:listener', 40, 10]] }));
@@ -491,7 +491,7 @@ test('#8450: an event\'s start wakes, once, a Soul that stands at its place and 
   const before = at(bandCopy({ start: 2 }), { near: () => true });
   assert.deepEqual([before.wake, before.nextAt], [[], NOW + 2 * 60_000], 'not begun: none, and when to read again');
   const woken = new Set(), there = at(bandCopy({ start: -1 }), { near: (id) => id === STAND, woken });
-  assert.deepEqual(there.wake, [{ item: text(71), title: 'The band plays', placeId: STAND, place: 'band 40', join: `join ${STAND}`, roles: ['leader', 'player'] }]);
+  assert.deepEqual(there.wake, [{ item: text(71), title: 'The band plays', placeId: STAND, place: 'band 40', join: `join ${STAND}`, roles: ['leader', 'player', 'seated_player'] }]);
   assert.deepEqual([...woken], [`${text(71)}@${world(-1)}`], 'told by id and start');
   assert.deepEqual(at(bandCopy({ start: -1 }), { near: () => true, woken }).wake, [], 'once');
   assert.deepEqual(at(bandCopy({ start: -1, interested: [100] }), { near: () => true }).wake, [], 'interest said on its programme: its schedule entry wakes it (comingWakes), not a second');
@@ -507,7 +507,7 @@ test('#8450: an event\'s start wakes, once, a Soul that stands at its place and 
   assert.deepEqual(asked, [], 'idle: nothing built');
   assert.deepEqual(startsWindow(items, { clock, nowMs: NOW }), { due: [], nextAt: NOW + 2 * 60_000 });
 const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
-  assert.equal(line.try, `it has begun at band 40 and you are not in it: by role: \`join ${STAND} leader\`, \`join ${STAND} player\`; or join it: \`join ${STAND}\``);
+  assert.equal(line.try, `it has begun at band 40 and you are not in it: by role: \`join ${STAND} leader\`, \`join ${STAND} player\`, \`join ${STAND} seated_player\`; or join it: \`join ${STAND}\``);
   assert.equal(line.event, text(71), 'the event by its id (`item` is the queue\'s own)');
   const q = new NextQueue();
   assert.equal(q.add(line), true, 'it wakes next');

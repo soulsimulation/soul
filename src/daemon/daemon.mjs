@@ -3527,7 +3527,7 @@ async function answer(req, conn = null) {
       // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
       // soulsimulation/soulsimulation#9480: so is a step the world gives as a fact; the words are read only without one
       const told = r.answers.at(-1)?.answer === 'refused' ? stepTry(r, { me: [...rowsOf(copy).values()].find((x) => x.soul === ME)?.id ?? null }) : undefined;
-      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck || late ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : told ?? tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck || late ? null : stood ? standTry(stood, { rows: rowsOf(copy), command: r.command }) : told ?? tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent

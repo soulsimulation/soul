@@ -68,6 +68,8 @@ export const SIDE_REACH = 450_000;
  * take in a bay (0.95 m). A frame stand's walk box (1.05 m) is further out: there the walk ends as near as it can.
  * It was 2.2 m off its faces. */
 export const STANDING_OFF = 350_000;
+/** How far a hand reaches its hold on the plan, µm (sim's `GRIP_REACH`). */
+const HAND_REACH = 700_000;
 /** Where a crew stands from a thing of no entry, as from a part standing, µm. */
 export const STANDING_FROM = 2_200_000;
 /** Where a Soul stands beside a thing that does not stand upright, or of no entry, along its own x, µm (a standing
@@ -228,9 +230,9 @@ export function turn(q, v) {
  * its long axis (front at the + end); on one that stands: a part crews seat (it has joints: a rack frame, a timber
  * bent), or anything in a stand or a bay, along its wider side on the plan (a frame's own x), front at +, STANDING_OFF
  * beyond where it is held standing (#5067: `part:take` and `carry:lift` both admit it there; 2.2 m off its faces was
- * refused by both); `from`, when given, is from its middle along that line. A load only lifted that stands on the
- * floor (`floor`: the 6.1 m frame), along its own z, its places as `carry:lift` checks them (REACH beyond its outermost
- * grips, 3.1 m); a low part with joints that lies, between its end grips (`loadOf`'s `inside`). A thing of no entry: 2.2 m along its z. Left or right is beside it
+ * refused by both); `from`, when given, is from its middle along that line. One that stands on the floor (`floor`) and
+ * is only lifted, or whose end grips a lift from beside its edges would not reach (the 6.1 m frame), along its own z,
+ * its places as `carry:lift` checks them (its `places`); a low part with joints that lies, between its end grips (`loadOf`'s `inside`). A thing of no entry: 2.2 m along its z. Left or right is beside it
  * along its own x, `from` (default 1.2 m), right at +. A standing part's holder is `holdSpot`'s. `side<n>` is the n-th side carrier's place
  * (`sim::activity::carry::Load::side_places`): beside its n-th grip between its ends, counted from the back, along the
  * line its front and back stand on, half its width and SIDE_REACH off that line, the first on its + side, then alternating;
@@ -248,7 +250,10 @@ export function gripSpot(at, load, end, from = null, away = null, floor = false)
   // frame, a timber bent), wherever it stands, or anything standing in a stand or a bay: its wider side, to be taken as
   // it stands (a lift from there is admitted too: it lays the part along that line); else (a load only lifted,
   // standing on the floor) its own z.
-  const edges = load && !lies && (load.joins || !floor);
+  // On the floor only where a lift from beside its edges reaches its end grips too: the 6.1 m frame's are 2.7 m and
+  // more from its middle, so its crew stands at its lift places.
+  const admits = load && Math.max(...load.places.map((p, k) => Math.abs(p + (k === 0 ? load.reach[0] : -load.reach[1])))) - (load.hold + STANDING_OFF) <= HAND_REACH;
+  const edges = load && !lies && (!floor || (load.joins && admits));
   const line = lies ? unit(v) : unit(turn(rot, edges && load.wide === 0 ? [M, 0, 0] : [0, 0, M]));
   const side = /^side([1-4])$/.exec(end);
   if (side) {

@@ -406,6 +406,9 @@ test('soulsimulation#9169: a refusal that names this Soul\'s own place gives the
   const [ground, stage, seat] = [1, 2, 3].map((n) => `${'8f'.repeat(16)}-${n}`), rows = new Map([[ground, { id: ground, kind: 'eden:ground@1' }], [stage, { id: stage, kind: 'x:stage' }]]);
   const at = [37_412_121, 0, -12_851_742];
   assert.deepEqual(standTry({ on: ground, at, again: true, carried: false }, { rows }), { act: 'walk:37.412,-12.852', name: 'walk', checked: 'unknown', why: 'you have to stand there: walk there, then send yours again' });
+  const command = `set-down ${stage} next_to ${seat}`;
+  assert.equal(standTry({ on: ground, at, again: true, carried: false }, { rows, command }).then, command, 'the command it was sent by, from there');
+  assert.equal(standTry({ on: ground, at, again: false, carried: false }, { rows, command }).then, undefined, 'only when the world says the same act goes from there');
   assert.equal(standTry({ on: ground, at, again: false, carried: false }, { rows }).why, 'you have to stand there: walk there');
   assert.equal(standTry({ on: ground, at, again: true, carried: true }, { rows }), null, 'a seat carries it there');
   for (const on of [stage, seat]) assert.equal(standTry({ on, at, again: true, carried: false }, { rows }), null, 'the point is in that thing\'s frame, not the ground\'s');

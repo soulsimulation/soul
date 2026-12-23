@@ -99,12 +99,13 @@ export function crewTry(r, { rows, mine }) {
 /**
  * soulsimulation/soulsimulation#9169: the next step after a refusal that gives this Soul's own place to stand as a fact (`stand`, the
  * answer's field 9): the walk there on the ground, then the same act. Null for a place that is no walk on the ground: a seat that
- * carries this Soul there, or a node that is not the ground.
+ * carries this Soul there, or a node that is not the ground. `command`: the command it was sent by, said again in `then` when the
+ * world says the same act goes from there.
  */
-export function standTry(stand, { rows }) {
+export function standTry(stand, { rows, command = null }) {
   if (!stand || stand.carried || !Array.isArray(stand.at) || !/(^|:)ground$/.test(String(rows.get(stand.on)?.kind ?? '').split('@')[0])) return null;
   const [x, z] = [stand.at[0], stand.at[2]].map((um) => Math.round(um / 1000) / 1000);
-  return { act: `walk:${x},${z}`, name: 'walk', checked: 'unknown', why: `you have to stand there: walk there${stand.again ? ', then send yours again' : ''}` };
+  return { act: `walk:${x},${z}`, name: 'walk', checked: 'unknown', ...(stand.again && command ? { then: command } : {}), why: `you have to stand there: walk there${stand.again ? ', then send yours again' : ''}` };
 }
 
 /** The world's refusals of an act that names no thing where it needs one: a move's, and a form's. */
