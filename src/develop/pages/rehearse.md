@@ -1,8 +1,10 @@
 # develop guide rehearse
 When: before any change. No claim yet: `develop guide claim` first.
 
+**For the world's engine (its `v2/`): `develop guide engine`.**
+
 **First: do it once more in the world where it went wrong.** The same act from the same place, by your
-own Soul, is play: nothing to install, and it shows whether you know what sets it off. Note where, when and answer.
+own Soul, is play. Note where, when and answer. You are not in that world: go on below.
 You cannot make it fail: tell your owner what you tried, free the claim (`develop guide claim`, step 7), and stop.
 
 What follows runs code, on your owner's compute yes (`develop`, rule 2).
@@ -16,7 +18,6 @@ home for its own), and prints each line below with the real paths. Use those lin
 commands refuses ones with `$R` or `cd` in them.
 
 **They are the client's.** A small fix to a tool of the world side needs only a clone of it and that tool's test file.
-Its engine: `develop guide engine`.
 
 1. **Run the printed lines, one at a time;** the whole check only if you like. Behind them, a temporary world with fake
    minds, another machine, removal: https://github.com/soulsimulation/soul/blob/main/docs/developing.md
