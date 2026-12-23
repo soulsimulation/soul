@@ -97,8 +97,20 @@ before(async () => {
   souls(['status'], { soul: B });
   // Each daemon sends its Soul into the world under its name once it is current: an entry of the world's log that is no act
   // of these tests. Both have arrived, in the copy the commands read too, before what changed is counted.
-  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing && s.in_world; });
-  await waitFor(async () => (await request(rtA.socket, { op: 'find', words: 'Bo' })).found?.some((f) => f.name === 'Bo'));
+  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  for (let k = 0; k < 12; k++) {
+    const row = {};
+    for (const [n, rt] of [['A', rtA], ['B', rtB]]) {
+      const s = await request(rt.socket, { op: 'status' }), f = {};
+      for (const w of ['Bo', 'Ada']) f[w] = (await request(rt.socket, { op: 'find', words: w })).found?.map((x) => [x.id, x.name, x.kind]);
+      const d = JSON.parse(readFileSync(rt.state, 'utf8'));
+      row[n] = { in_world: s.in_world, say: s.say?.slice(0, 60), cursor: s.cursor, sequence: s.sequence, at: s.at, arrival: d.arrival, arrived: d.arrived, unanswered: d.unanswered, find: f, me: (await request(rt.socket, { op: 'inspect', this: rt === rtA ? A_ID : B_ID })).name,
+        receipt: d.arrival ? await request(rt.socket, { op: 'receipt', sequence: d.arrival }) : null };
+    }
+    console.log('PROBE ' + JSON.stringify(row));
+    await sleep(k < 6 ? 50 : 500);
+  }
+  for (const rt of [rtA, rtB]) console.log('PROBELOG ' + JSON.stringify(readFileSync(rt.log, 'utf8').split('\n').slice(0, 40)));
   times.status.length = 0;
 });
 
