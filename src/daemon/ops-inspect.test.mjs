@@ -318,3 +318,15 @@ test('kinds the world says to look for name the nearest one that may be taken: n
   assert.equal(step([[4, guitar, 9]], find('this')), null);
   assert.equal(step([[4, guitar, 9]], null), null);
 });
+
+test('a tool kept on the thing it works on is the one to take, with the world\'s step and without; an act that puts one there never takes that', () => {
+  const step = (thing, tool, act, reason, told) => { roomOf([[3, thing, 9], [4, tool, 3]]); return suggestionFor({ ...refused(`eden:${act}`, id(3)), answers: [{ answer: 'refused', reason, detail: `${Object.keys(thing.forms[act].takes ?? {})[0]}: words`, ...(told ? { step: { find: { kinds: [tool.kind], set: 'held' } } } : {}) }] }); };
+  for (const [thing, tool, act, back] of [['repair/gold_seam_station', 'repair/lacquer_brush', 'restore', 'put_back_brush'], ['repair/mendable_tent', 'repair/sewing_awl', 'mend', 'put_back_awl'], ['exercise/carry_course', 'exercise/carry_weight', 'carry_shuttle', 'put_back_weight']]) {
+    const [on, it] = [thing, tool].map((f) => kindAt(`${f}.json`));
+    for (const told of [false, true]) {
+      const said = step(on, it, act, 'not_holding_kind', told);
+      assert.deepEqual([said.act?.endsWith(id(4)), said.then], [true, `${act}:${id(3)}`], `${act}, told ${told}: ${JSON.stringify(said)}`);
+      assert.equal(step(on, it, back, 'thing.none-selected', told).next, 'choose another act', `${back}, told ${told}`);
+    }
+  }
+});
