@@ -193,7 +193,7 @@ import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './ne
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
-import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain } from './age.mjs';
+import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
@@ -913,6 +913,8 @@ let confirmedAt = null, changedAt = null, cutAt = startedAt, cutWhy = 'not-conne
 // K08: a copy loaded from disk (K07) is as old as its last confirmation before the stop (`heldSince`, steady clock), and
 // its gap says `loaded` until the world first confirms it (`gapWhy`).
 let heldSince = startedAt, loadedCopy = false;
+// soulsimulation#10109: the first read of this start is still to come (`readAge`); its wait, while it goes on.
+let firstRead = true, firstWait = null;
 const gapWhy = () => (loadedCopy && confirmedAt === null && cutWhy !== 'replaced' && cutWhy !== ARCHIVED ? 'loaded' : cutWhy);
 /** soulsimulation#9693: an answer's age while the world is archived says so in its gap. */
 const sayArchived = (age) => (archived && age.gap ? { ...age, gap: { ...age.gap, say: archivedWords() } } : age);
@@ -2464,7 +2466,8 @@ async function closing(out, f, { now = false, age = null } = {}) {
   shownVersion = copyVersion;
   // soulsimulation#8823: what a creator changed is said as the creator's, not again as a change nobody explained
   const { unexplained, changed } = changedWith(changes, changedBlock, { said: creatorSaid.splice(0), explained: creatorExplained, open: (id) => creatorTold.has(id) });
-  return { ...out, ...(f ? f(rows, unexplained) : {}), at: atNow(), ...age, changed };
+  const old = age.old_copy ? { old_copy: age.old_copy } : {}; // soulsimulation#10109: before anything else
+  return { ...old, ...out, ...(f ? f(rows, unexplained) : {}), at: atNow(), ...age, changed };
 }
 
 /** Whether this Soul's body is in a thing whose slots admit bodies (a seat, a bed, a balloon's basket), as the copy has it. */
@@ -2782,11 +2785,26 @@ async function ageAfter({ now = false, newer = false } = {}) {
  * whose copy does not yet hold a version this Soul's own act answered or ended at (`ownOwed`), or a change named before
  * it (`ownHeld`), waits the same way, so an agent's look after its own act shows that act's effect; other Souls'
  * changes still come at the copy's age.
+ *
+ * soulsimulation#10109: the first read of a start whose copy is the one kept from before it waits for the world to
+ * confirm that copy, at most REFRESH_WITHIN (one asked meanwhile waits with it). A world that has not answered by then
+ * leaves the kept copy to answer, and the answer says so first, in words (`old_copy`). No later read waits for it.
  */
 async function readAge(req) {
+  if (firstRead) { firstRead = false; if (loadedCopy && confirmedAt === null) firstWait = worldAnswers(); }
+  if (firstWait) {
+    await firstWait;
+    firstWait = null;
+    if (confirmedAt === null) return { old_copy: oldCopyWords(heldSince < startedAt ? performance.now() - heldSince : null), ...ageNow() };
+  }
   if (req?.fresh === true || !ownHeld()) return ageAfter();
   if (!syncing && ws && signedIn) refresh();
   return ageNow();
+}
+
+/** Ends when the world has confirmed the copy, will not (archived, or another client holds this Soul), or REFRESH_WITHIN is over. */
+async function worldAnswers() {
+  for (const end = performance.now() + REFRESH_WITHIN; confirmedAt === null && !archived && cutWhy !== 'replaced' && performance.now() < end;) await sleep(20);
 }
 
 entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
@@ -3236,8 +3254,9 @@ async function answer(req, conn = null) {
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
         ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
-    } const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
-    const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
+    } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
+    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
+    const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
       const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
@@ -3247,7 +3266,7 @@ async function answer(req, conn = null) {
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
       return { ...b, ...remembered(rows, mn.metres), ...behindOf({ applies: APPLY, lacking: lacking(), at: atNow(), owed }) };
-    }, { age: await readAge(req) });
+    }, { age: lookAge });
     case 'find': {
       const limit = findLimit(req.limit);
       if (typeof limit !== 'number') return limit;
@@ -3661,7 +3680,7 @@ async function answer(req, conn = null) {
       // Several reads in one call, each answered as it would be alone, in order; a write in it is refused, not sent.
       const reads = Array.isArray(req.reads) ? req.reads : [];
       if (reads.length < 1 || reads.length > BATCH_MOST) return { ok: false, code: 'batch-form', detail: `batch '<json list>': 1 to ${BATCH_MOST} reads`, ...ageNow() };
-      await readAge(req); // K08: `batch --fresh` waits once, before its reads
+      const { old_copy: batchOld } = await readAge(req); // K08: `batch --fresh` waits once, before its reads
       const results = [];
       for (const r of reads) {
         const read = r && BATCH_READS.has(r.op) && (r.op !== 'converse' || r.do === 'list');
@@ -3669,7 +3688,7 @@ async function answer(req, conn = null) {
         const { at: _a, changed: _c, ...one } = await answer(r);
         results.push({ op: r.op, ...one });
       }
-      return closing({ ok: true, results }, null, { age: ageNow() });
+      return closing({ ok: true, results }, null, { age: { ...(batchOld ? { old_copy: batchOld } : {}), ...ageNow() } });
     }
     case 'object': {
       // #3686: today's `object <id> [action]`: no action lists the offers (as inspect); an action is that offer sent

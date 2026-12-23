@@ -1,0 +1,101 @@
+// soulsimulation/soulsimulation#10109: a client started again while a build went on without it. Its first read gives the
+// build as the world has it now, or says before anything else that what follows is old. A real client process (the kit's
+// replica library, no world program) and a small gateway.
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gateway } from '../../test/stand-in-gateway.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { encode } from '../history/day.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { oldCopyWords } from './age.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+
+const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1'), PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const id = (n) => `${HEX}-${n}`, at = (n) => [SCOPE, n], map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
+const construction = (f) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/construction/${f}.json`, import.meta.url), 'utf8'));
+const SITE = 2, ME = 4, BEAM = 8, site = construction('rack_bay'), beam = construction('rack_beam');
+const beamPlaces = Object.keys(site.slots).flatMap((s, i) => (/beam/.test(s) ? [i + 1] : []));
+
+/** A rack with `placed` of its beams in their places, and this Soul's body. */
+function rack(version, placed) {
+  const records = new Map();
+  const put = (n, kind, parent, children = [], links = [], slot = null) => {
+    const bytes = encode(new Map([[1, at(n)], [2, kind], ...(parent ? [[3, at(parent)]] : []), ...(slot ? [[4, slot]] : []), [5, map({ 1: 1 })], [6, new Map()], [7, map({ 2: [n * 1_000_000, 0, 0] })], ...(links.length ? [[9, links]] : []), [10, children]]));
+    const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(bytes).digest()]);
+    records.set(hash.toString('hex'), bytes);
+    return hash;
+  };
+  const beams = beamPlaces.slice(0, placed).map((slot, i) => put(BEAM + i, beam.kind, SITE, [], [], slot));
+  const root = put(1, 'eden:ground', null, [put(SITE, site.kind, 1, beams), put(ME, 'souls:body', 1, [], [[1, map({ 1: 'souls:body-of', 2: [at(ME), at(90)] })]])]);
+  return { version, root: Uint8Array.from(root), records };
+}
+
+test('the first read after a start waits for the world, at most two seconds, and says first when its copy is old', async (t) => {
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const roots = { now: rack(1, 1) }, port = await gateway(t, wire, roots);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), '10109-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
+  for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
+  for (const [name, entry] of Object.entries({ rack_bay: site, rack_beam: beam })) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  let child, gone;
+  const ask = (op, o = {}) => request(rt.socket, { op, ...o }, 15_000);
+  const until = async (what, f) => {
+    for (const end = Date.now() + 15_000; ;) {
+      const v = await Promise.resolve().then(f).catch(() => null);
+      if (v) return v;
+      assert.ok(child.exitCode === null && Date.now() < end, `${what}: ${readFileSync(rt.log, 'utf8').slice(-1200)}`);
+      await new Promise((ok) => setTimeout(ok, 20));
+    }
+  };
+  const start = () => {
+    const out = openSync(rt.log, 'a', 0o600);
+    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+    closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
+  };
+  const stop = async () => { await ask('stop'); await gone; };
+  const timed = async (op, o) => { const t0 = performance.now(), a = await ask(op, o); return { a, ms: performance.now() - t0 }; };
+  const filled = (a) => JSON.stringify(a).match(/(\d+) of \d+ places filled/)?.[1];
+  start();
+  t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
+  await until('signed in', async () => { const s = await ask('status'); return s.connected && !s.syncing; });
+  assert.equal(filled(await ask('look', { this: id(SITE) })), '1');
+
+  // The build goes on while the client is off: the first read has the world's count, and no word of an old copy.
+  await stop();
+  roots.now = rack(2, 3);
+  start();
+  const { a: today } = await until('the first look', () => timed('look', { this: id(SITE) }));
+  assert.equal(filled(today), '3', JSON.stringify(today));
+  assert.ok(!today.old_copy && !today.stale && !today.gap, JSON.stringify(today));
+
+  // The world does not answer: each kind of first read ends within three seconds and says first that it is old.
+  roots.away = true;
+  for (const [op, o] of [['look', { this: id(SITE) }], ['look', {}], ['look', { fresh: true }], ['find', { words: 'rack' }], ['batch', { reads: [{ op: 'look' }] }]]) {
+    const what = `${op} ${JSON.stringify(o)}`;
+    await stop();
+    start();
+    const { a, ms } = await until(what, () => timed(op, o));
+    assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms`);
+    assert.equal(Object.keys(a)[0], 'old_copy', `${what}: ${JSON.stringify(a).slice(0, 300)}`);
+    assert.match(a.old_copy, /^Old: the world has not answered .* This is how it was \d+ seconds? ago/, what);
+    assert.deepEqual([a.stale, a.gap.why], [true, 'loaded'], what);
+    assert.ok(Buffer.byteLength(JSON.stringify(a)) <= 2000 || op === 'batch', `${what}: inside look's bound`);
+    // only the first: the next answers at once, marked as before
+    const next = await timed('look', { this: id(SITE) });
+    assert.ok(next.ms < 1000 && !next.a.old_copy && next.a.gap.why === 'loaded', `${what}, then look: ${Math.round(next.ms)} ms`);
+  }
+});
+
+test('the age of an old copy in words', () => {
+  const said = (ms) => /it was (.*), and much/.exec(oldCopyWords(ms))[1];
+  assert.deepEqual([0, 1000, 45_000, 120_000, 3 * 3_600_000, 3 * 86_400_000].map(said), ['1 second ago', '1 second ago', '45 seconds ago', '2 minutes ago', '3 hours ago', '3 days ago']);
+  assert.equal(said(null), 'at some time before that');
+});

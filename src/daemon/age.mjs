@@ -59,3 +59,16 @@ export const BEHIND_BYTES = Buffer.byteLength(JSON.stringify({ behind: BEHIND })
  * or an entry named since sign-in), and fewer than FOLLOW_AGAIN_MOST follows again were made in a row (`again`).
  */
 export const followsAgain = ({ at, owed, again }) => at < owed && again < FOLLOW_AGAIN_MOST;
+
+/** An age in words: `12 seconds`, `1 minute`, `3 hours`, `2 days`. */
+function ageWords(ms) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  const [n, unit] = s < 90 ? [s, 'second'] : s < 5400 ? [Math.round(s / 60), 'minute'] : s < 129_600 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * soulsimulation#10109: what the first read after a start says before anything else when the world did not answer in
+ * time, so the answer is the copy kept from before the stop. `ageMs`: how old that copy is, null when it does not say.
+ */
+export const oldCopyWords = (ageMs) => `Old: the world has not answered since this client started. This is how it was ${ageMs === null ? 'at some time before that' : `${ageWords(ageMs)} ago`}, and much may have changed. \`look --fresh\` asks again.`;
