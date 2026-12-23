@@ -169,6 +169,11 @@ test('move --at x,z of a cup on a table keeps it on the table\'s top, facing as 
   quiet(god('move', cup, '--at', '0.2,0.1'));
   assert.deepEqual(await waitFor(() => { const at = god('describe', cup).at; return at[0] === 0.2 ? at : null; }, 10_000), [0.2, was[1], 0.1]);
   assert.deepEqual(await turnOf(cup), facing);
+  // past its edge: the answer says so, and its command, run as printed, stands the cup on the ground
+  const off = god('move', cup, '--at', '3,0.1');
+  assert.deepEqual([off.ok, off.off_top?.length], [true, 1], JSON.stringify(off));
+  const words = off.off_top[0].fix.split(' god ')[1].split(' '), back = god(...words), now = back.moved?.now ?? placed(back);
+  await onTheGround([now], 'the cup off its table');
 });
 
 /** Every one of the things `ids` stands on the ground under it, to the millimetre. */

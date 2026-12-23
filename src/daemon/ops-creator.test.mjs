@@ -140,13 +140,13 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
   const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
-  let said = { answer: 1, names: { 1: text(9) } }, sent = null;
+  let said = { answer: 1, names: { 1: text(9) } }, sent = null, reads = 0;
   bind({
     ageAfter: async () => 0, closing: (a, more) => (more ? { ...a, ...more(rowsOf(copy)) } : a), copy, creatorTrace: { add() {} }, editsWaiting,
     heldKinds: () => ({ 'eden:bench': { geometry: { bounds_mm: [1600, 871, 549] } } }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
-    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); } },
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent = JSON.parse(a.at(-1)); return new Uint8Array(8); }, definedKinds: () => { reads++; return '{}'; } },
     daemon: { copyVersion: '00', signedIn: true },
   });
   const place = (into, at, more = {}) => ({ op: 'place', name: 1, kind: 'eden:bench@1220aa', in: text(into), at, ...more });
@@ -155,6 +155,10 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   assert.equal(await edit(place(2, [14_000, 2_000, 14_000])), undefined);
   assert.equal(await edit(place(4, [1_000, -3_000, 1_000])), undefined, 'in a room');
   assert.deepEqual((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000])] })).under_ground, [{ name: 1, metres: 2, at: [14, 14] }], 'a check placed nothing, so it has no id');
+  // a kind by its plain name: the pinned kinds are read once a check (soulsimulation/soulsimulation#9634: twice, 180 ms more for 256 places on Eden)
+  reads = 0;
+  assert.equal((await creatorOp({ op: 'check', ops: [place(2, [14_000, 0, 14_000], { kind: 'eden:bench' })] })).under_ground.length, 1);
+  assert.equal(reads, 1);
   const move = { op: 'move', node: text(3) };
   said = { answer: 1 };
   assert.deepEqual(await edit({ ...move, at: [4_000, -1_000, 4_000] }), [{ id: text(3), metres: 3, at: [4, 4] }]);
