@@ -90,8 +90,13 @@ test('soulsimulation/soulsimulation#10032: an agent that has read only its guide
     // and asked in the owner's words, `recommend` answers it with its command
     assert.equal(sceneFor(scenesHere(null), `the ${name.replace('-', ' ')}`)?.name, name);
   }
-  // by its whole name: one word of it asks for something else
-  for (const other of ['a coat rack', 'a bike rack', 'a bay window', 'a lamp shade']) assert.ok(!BUILDS.includes(sceneFor(scenesHere(null), other)?.name), other);
+});
+
+test('a scene to build is offered for the words an owner uses for it, by its own name and line; one of its words beside a word that is not its own is something else', () => {
+  const offered = (q) => sceneFor(scenesHere(null), q)?.name;
+  for (const q of ['build a rack', 'a rack to build', 'rack bay', 'pallet rack', 'build shelves together', 'racks', 'a rack for our things']) assert.equal(offered(q), 'rack-bay', q);
+  for (const q of ['a timber shade', 'build a shade together', 'a shade to build']) assert.equal(offered(q), 'timber-shade', q);
+  for (const q of ['a coat rack', 'a bike rack', 'build a wine rack', 'a bay window', 'a lamp shade', 'shade trees']) assert.ok(!BUILDS.includes(offered(q)), q);
 });
 
 /** A daemon whose open ground is `height(x, z)` m, `null` off it: it answers `space` with the heights asked for, too. */

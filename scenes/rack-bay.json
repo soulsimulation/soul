@@ -1,7 +1,7 @@
 {
   "schema": "souls-scene/1",
   "name": "rack-bay",
-  "what": "A rack bay to build, for flat, open ground: its plan and all thirteen parts, loose round it.",
+  "what": "A rack bay to build together: pallet rack with plywood for shelves. For flat, open ground: its plan and all thirteen parts, loose round it.",
   "about": "A deck bay: two 12 ft frames, four beams, five joists and two plywood sheets, one part for each place of the plan (soulsimulation/soulsimulation#10032). They lie where the rehearsals of the joined build have them, so that four Souls can lift each and walk it to its place. Flat, open ground.",
   "footprint_m": [18, 14],
   "ops": [

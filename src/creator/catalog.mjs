@@ -148,10 +148,16 @@ function ranked(entries, q, { category, has }) {
 /** The scene that best fits `intent` among `scenes` (`scenesHere` rows), as `recommend` gives it, or null. */
 export function sceneFor(scenes, intent) {
   const qw = words(intent).filter((w) => !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w));
+  // Each word with the ones said right beside it, no small word between: `coat rack`, `bay window`
+  const order = words(intent), beside = (w) => order.flatMap((x, i) => (x === w ? [order[i - 1], order[i + 1]] : [])).filter((x) => x && !STOP.has(x));
   const scored = scenes.filter((s) => !s.hidden_by).map((s) => {
     const name = s.name, toks = name.split('-'), line = String(s.what ?? '').toLowerCase(), lwords = new Set(words(line).map(singular));
     let score = 0;
+    // A build is one plan, with one use: a word of its name or line counts where every word beside it is its own too, so
+    // `a rack` and `pallet rack` are the rack bay, and `a coat rack` or `a bay window` is something else
+    const own = (w) => [w, singular(w)].some((v) => toks.includes(v) || lwords.has(v)), build = / to build\b/.test(line);
     for (const w of qw) {
+      if (build && !(own(w) && beside(w).every(own))) continue;
       let best = 0;
       for (const [v, wgt] of [[w, 1], [singular(w), 0.95]]) {
         const c = toks.includes(v) ? 40 : v.length >= 3 && name.includes(v) ? 14 : lwords.has(v) ? 8 : v.length >= 4 && line.includes(v) ? 2 : 0;
@@ -159,8 +165,6 @@ export function sceneFor(scenes, intent) {
       }
       score += best;
     }
-    // a build is asked for by its whole name: `a coat rack` or `a bay window` is no rack bay
-    if (/ to build, /.test(line) && !toks.every((t) => qw.some((w) => w === t || singular(w) === t))) score = 0;
     return { s, score };
   }).filter((h) => h.score >= 12).sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
   const s = scored[0]?.s;
