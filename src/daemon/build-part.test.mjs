@@ -21,8 +21,8 @@ const construction = (f) => JSON.parse(readFileSync(new URL(`../../kit/share/con
 const carry = construction('carry'), site = construction('rack_bay'), beam = construction('rack_beam'), activity = `${carry.kind}_activity`;
 carry.state = { ...carry.state, member_steps: { default: 'assembly' } }; // the world runs its steps
 
-/** The site with its build, this Soul and Bo in it (Bo not once `left`); with `crew`, the crew of both that holds the beam; with `placed`, the beam in its place. */
-function building(version, { crew = false, left = false, placed = false } = {}) {
+/** The site with its build, this Soul and Bo in it (Bo not once `left`, this Soul not once `out`); with `crew`, the crew of both that holds the beam; with `placed`, the beam in its place. */
+function building(version, { crew = false, left = false, out = false, placed = false } = {}) {
   const records = new Map();
   const place = Object.keys(site.slots).findIndex((s) => /beam/.test(s)) + 1;
   const put = (n, kind, parent, fields = {}, children = [], links = [], slot = null) => {
@@ -32,7 +32,7 @@ function building(version, { crew = false, left = false, placed = false } = {}) 
     return hash;
   };
   const bodyAt = (n, soul) => put(n, 'souls:body', 1, {}, [], [[1, map({ 1: 'souls:body-of', 2: [at(n), at(soul)] })]]);
-  const members = (all) => ({ 2: 2, 4: [['mars:front', at(ME), at(90), 0, at(204)], ...(all ? [['mars:back', at(BO), at(91), 0, at(205)]] : [])] });
+  const members = (all) => ({ 2: 2, 4: [...(out ? [] : [['mars:front', at(ME), at(90), 0, at(204)]]), ...(all ? [['mars:back', at(BO), at(91), 0, at(205)]] : [])] });
   const root = put(1, 'eden:ground', null, {}, [put(SITE, site.kind, 1, {}, [put(BUILD, activity, SITE, members(!left)), ...(placed ? [put(BEAM, beam.kind, SITE, {}, [], [], place)] : [])]), bodyAt(ME, 90), bodyAt(BO, 91),
     ...(crew ? [put(CREW, activity, 1, { ...members(true), 158: at(BUILD) }, [put(BEAM, beam.kind, CREW)])] : [])]);
   return { version, root: Uint8Array.from(root), records };
@@ -100,4 +100,13 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
   roots.now = building(5, { crew: true, left: true });
   await shows('Bo out of the build', (a) => a.in?.[0]?.includes('1 member'));
   assert.match((await says('souls:activity-left', BO, CREW)).note, /left the carry$/);
+
+  // `stream --all` names the others beside their ids, and one who is out of the build is not told to ask a member for a place in it
+  const lines = (await ask('stream', { stream: 'all', since: 0, kinds: ['member'], seconds: 0 })).lines.filter((l) => l.kind === 'member' && l.what === 'left');
+  const of = (n) => lines.find((l) => l.who === id(n))?.name;
+  assert.ok(of(BO) && !of(BO).includes(HEX), JSON.stringify(lines));
+  assert.equal(of(ME), 'you');
+  roots.now = building(6, { out: true });
+  const gone2 = await shows('out of the build', (a) => !a.in?.length);
+  assert.doesNotMatch(JSON.stringify(gone2.work ?? []), /I can help/);
 });

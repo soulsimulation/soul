@@ -107,7 +107,7 @@ export function lineOf(e, ctx = {}) {
     // place when it came free (a turn)
     case 'line': return lineLine(e);
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
-    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
+    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.name ? { name: e.name } : {}), ...(e.why ? { why: e.why } : {}), ...(e.note ? { note: e.note } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
     // #8306: one whose time is up (`over`): the world lets each holder out, so it leaves by its own turn only while it
     // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
@@ -117,13 +117,13 @@ export function lineOf(e, ctx = {}) {
     case 'activity': {
       const held = e.over === true ? ctx.holds?.(e.activity) : undefined, out = held === false, what = out ? 'ended' : e.what;
       const leave = e.over === true ? !out && what === 'not-released' : Boolean(e.next);
-      const parent = ctx.memberActivity?.(e.activity);
+      const parent = ctx.memberActivity?.(e.activity), name = e.who ? ctx.nameOf?.(e.who) : null; // #10059: `who` is an id (or a list of them)
       const note = e.over === true && what === 'ended' ? overNote(e, held) : null;
       // soulsimulation/soulsimulation#9110: this Soul holds nothing yet of the part its crew holds, and only its own walk mends
       // it: where to stand and the command, as a turn; in an activity the world runs, the world walks it
       const reach = isHoldWord(what) && parent === undefined && !ctx.worldRuns?.(e.activity);
       // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
-      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}),
+      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(name ? { name } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}),
         ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), ...(e.stand_at ? { stand_at: e.stand_at } : {}), ...(what === 'load-waits' || isMemberWait(what) || ((isHoldWord(what) || what === 'gone') && e.note) ? { note: e.note } : {}), untrusted: true,
         ...((reach || what === 'load-waits' || isMemberWait(what)) && e.next ? TRY(e.next) : {}),
         ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };

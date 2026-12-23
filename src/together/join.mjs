@@ -203,6 +203,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     const a = { id: r.id, word: activityWord(r.kind) ?? local(record.kind), crew, lead: r.members[0], members: r.members, places, started: Boolean(r.started), m };
     if (run) {
       const look = run.assembly && assemblyLook(rows, run.assembly, entryOf(run.assembly), { slotOf, kinds });
+      if (look && allFilled(r, { kinds, card: look })) continue; // #10059: every place of it is filled: nobody is asked to join
       a.build = { assembly: run.assembly, filled: look?.filled ?? null };
     } else if (crew) {
       if (childrenOf(rows, r.id).length || !onGround(rows, r)) continue;
