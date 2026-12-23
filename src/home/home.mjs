@@ -10,10 +10,11 @@
 // A token is read here and handed to the daemon in memory. It never goes into an argument, an environment variable,
 // a log line, an error or any file but credentials.json.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { heldNote, readHeld } from './held.mjs';
 
 export const HOME_NAME = '.souls';
 export const CREDENTIALS = 'credentials.json';
@@ -75,13 +76,14 @@ export function findHome({ cwd, env = {}, homedir, adds = false, named = null })
   }
 }
 
-function readJson(file) {
+/** A home's file as JSON, `{}` when there is none; one that is there and does not read is refused, never taken as empty. */
+export function readJson(file) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(readHeld(file));
   } catch (e) {
     if (e.code === 'ENOENT') return {};
     // A parser quotes what it choked on, so credentials.json's bytes never reach a message.
-    throw new Refused('home-unreadable', `${file.endsWith(CREDENTIALS) ? CREDENTIALS : file} cannot be read`);
+    throw new Refused('home-unreadable', `${file.endsWith(CREDENTIALS) ? CREDENTIALS : file} cannot be read${heldNote(e)}`);
   }
 }
 

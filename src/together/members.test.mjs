@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -262,4 +262,45 @@ test('#8395: a known world-run child departure describes who left without direct
   const e = { kind: 'activity', what: 'left', activity: crew, who: boBody };
   assert.equal(shownEvent(rows, e, { mine, worldSteps: true }).note, 'Bo left the carry');
   assert.ok(shownEvent(rows, e, { mine }).note.endsWith('leave ' + crew));
+});
+
+test('soulsimulation#9141: the act that passed a turn is named where the links prove it, and only there', () => {
+  const unlink = (link, from, to) => ({ change: 'unlink', link, from, ...(to ? { to } : {}) }), link = (l, from = 'actor') => ({ change: 'link', link: l, from });
+  const GAME = { kind: 'my:any_game', roles: { seat: {}, now: { floor: 'go' } }, forms: {
+    start: { who: { link: 'seat' }, effects: [link('go')] },
+    lay: { who: { link: 'go' }, effects: [unlink('last', 'all'), link('last'), unlink('go', 'actor'), link('go', { next: 'seat' })] },
+    win: { who: { link: 'last' }, effects: [link('winner'), unlink('last', 'all'), unlink('go', 'all')] },
+    go_out: { who: { link: 'seat' }, effects: [unlink('go', 'actor', { next: 'seat' }), unlink('last', 'actor', { next: 'seat' }), unlink('seat', 'actor')] },
+  } };
+  const TALK = { kind: 'my:any_talk', roles: { seat: {}, now: { floor: 'go' } }, forms: { take: { who: { link: 'seat' }, effects: [unlink('go', 'all'), link('go')] }, yield: { who: { link: 'go' }, effects: [unlink('go', 'actor')] } } };
+  const cy = id(12), thing = id(30);
+  const told = (e, a, b) => {
+    const at = (links) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }], [thing, { id: thing, kind: e.kind, linked: Object.fromEntries(Object.entries({ seat: [me, bo, cy], ...links }).map(([k, v]) => [`my:${k}`, v])) }]]);
+    const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? e : null) });
+    return floorNotes(at(b), read(at(a)), read(at(b)), mine).map(({ note: { why, act, by, note } }) => [why, act, by, note])[0];
+  };
+  assert.deepEqual(told(GAME, { go: [bo] }, { go: [cy], last: [bo] }), ['act', 'lay', undefined, "turn: Bo's turn ended by lay; Cy's turn"]);
+  assert.deepEqual(told(GAME, { go: [me], last: [cy] }, { go: [bo], last: [me] }), ['act', 'lay', undefined, "turn: your turn ended by lay; Bo's turn"]);
+  assert.deepEqual(told(GAME, { go: [bo] }, { go: [cy] }), ['ended', undefined, undefined, "turn: Bo's turn ended; Cy's turn"], 'no mark of its act: not said');
+  assert.deepEqual(told(GAME, { go: [bo], last: [bo] }, { go: [cy], last: [bo] }), ['ended', undefined, undefined, "turn: Bo's turn ended; Cy's turn"], 'the mark was there before');
+  assert.deepEqual(told(GAME, { go: [bo], last: [bo] }, { winner: [bo] }), ['ended', undefined, undefined, "turn: Bo's turn ended; nobody's turn now"], 'a win is no act of the turn');
+  assert.deepEqual(told(GAME, { seat: [me, bo, cy, id(13)], go: [bo], last: [id(13)] }, { go: [cy], last: [bo] }).slice(0, 2), ['ended', undefined], 'one left meanwhile, and its leave may have passed the mark on');
+  // a second act that puts the same mark and keeps the turn (a last card): still proven, as a win takes the mark away; not
+  // where some other end of the turn leaves it
+  const LAST = { ...GAME, forms: { ...GAME.forms, lay_last: { who: { link: 'go' }, effects: [unlink('last', 'all'), link('last')] } } };
+  assert.deepEqual(told(LAST, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['act', 'lay']);
+  assert.deepEqual(told({ ...LAST, forms: { ...LAST.forms, pass: { who: { link: 'go' }, effects: [unlink('go', 'actor'), link('go', { next: 'seat' })] } } }, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['ended', undefined]);
+  // the one act that explains it, or nothing: two acts that end the turn with the same mark, whichever comes first; an
+  // end of the turn that marks the next one; a mark a member without the turn can take after another end cleared it
+  const silent = (e, why) => assert.deepEqual(told(e, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['ended', undefined], why);
+  const { lay } = GAME.forms, others = { go_out: GAME.forms.go_out, start: GAME.forms.start };
+  silent({ ...GAME, forms: { lay, lay_wild: lay, ...others } }, 'lay or lay_wild');
+  silent({ ...GAME, forms: { lay_wild: lay, lay, ...others } }, 'lay_wild or lay');
+  silent({ ...LAST, forms: { ...LAST.forms, duck: { who: { link: 'go' }, effects: [unlink('last', 'all'), link('last', { next: 'seat' }), unlink('go', 'actor')] } } }, 'marked by the one before');
+  silent({ ...LAST, forms: { ...LAST.forms, claim: { who: { link: 'seat' }, effects: [link('last')] } } }, 'marked itself later');
+  assert.deepEqual(told({ ...TALK, forms: { ...TALK.forms, grab: TALK.forms.take } }, { go: [bo] }, { go: [cy] }).slice(0, 2), ['ended', undefined], 'taken or grabbed');
+  assert.deepEqual(told(GAME, { go: [bo] }, { seat: [me, cy], go: [cy] }), ['left', undefined, undefined, "turn: Bo left; Cy's turn"]);
+  assert.deepEqual(told(TALK, { go: [bo] }, { go: [cy] }), ['act', 'take', 'Cy', "turn: Bo's turn ended; Cy's turn, by take"], 'taken from it, or taken after it was given up: both true');
+  assert.deepEqual(told(TALK, { go: [bo] }, {}), ['ended', undefined, undefined, "turn: Bo's turn ended; nobody's turn now"]);
+  assert.equal(actThatPassed(null, { holder: null, members: new Set() }, { holder: null, members: new Set() }), null);
 });

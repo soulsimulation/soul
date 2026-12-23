@@ -9,7 +9,7 @@
 // The real anchor is on the world's real line, µs from the Unix epoch as the world's machine read it; this machine's
 // clock stands in for it. R15's scheduler and R15b's world-time triggers read `clockOf` and `worldNow`.
 
-import { allFields, decode } from '../brief/copy.mjs';
+import { allFields, byRoots, decode } from '../brief/copy.mjs';
 
 export const F_CLOCK_WORLD = 66, F_CLOCK_REAL = 67, F_CLOCK_RATE = 68;
 
@@ -26,7 +26,7 @@ export function clockOfFields(fields) {
 }
 
 /** The mapping the copy's root holds (the first scope node whose record has one), or null. */
-export function clockOf(copy) {
+export const clockOf = byRoots((copy) => {
   for (const hash of Object.values(JSON.parse(copy.roots()))) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
@@ -36,7 +36,7 @@ export function clockOf(copy) {
     if (c) return c;
   }
   return null;
-}
+});
 
 /** World µs at real µs `realUs` (default this machine's clock now) on `clock`'s line, rounded down; null without one. */
 export function worldNow(clock, realUs = Date.now() * 1000) {
