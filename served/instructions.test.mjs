@@ -107,7 +107,7 @@ test('A1, A2: the page is at most 3,600 bytes as served, holds the first message
   assert.equal(paragraphs.length, 2);
   for (const p of paragraphs) assert.ok(page.includes(`> ${p}\n`), `the page holds the first message: ${p.slice(0, 40)}…`);
   assert.match(page, /Show no command unless they ask for the details\./);
-  assert.match(page, /Being asked for a Soul is not that\s+yes: your user has first to hear what is downloaded\./);
+  assert.match(page, /Being asked for a Soul is not yet that yes\./);
   for (const [gone, why] of [[/\bcd\s/, 'no folder to change to'], [/mkdir/, 'no folder to make'], [/shasum|sha256sum/, 'no check command'],
     [/word for word/i, 'no command shown word for word'], [/\b[0-9a-f]{64}\b/, 'no hash on the page'], [/\baway\b/i, 'no away mode on the first day']]) {
     assert.doesNotMatch(page, gone, why);
