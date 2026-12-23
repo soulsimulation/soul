@@ -1135,7 +1135,7 @@ function current() {
       : `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
     wasArchived = false;
   }
-  attempt = refusals = 0;
+  refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
@@ -1402,6 +1402,7 @@ function syncAnswer(sock, n, refused, bytes) {
   laggingAt = null;
   const { waiters } = syncing;
   syncing = null;
+  attempt = 0; // the copy is whole: a refused sync before that counts as a failed try, so its retries slow down as a drop's do
   hearing();
   turnsSeen();
   // APPLY: the entries at or after the version the hashes are at were applied again (`keeper.compared`), so a follow is
