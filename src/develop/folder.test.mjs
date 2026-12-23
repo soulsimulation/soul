@@ -32,7 +32,7 @@ test('every line is one plain command an app can read: a real path, nothing comp
   assert.match(kit({ https_proxy: 'http://name:secret@proxy' }), /^env NODE_USE_ENV_PROXY=1 node /);
   assert.ok(!/secret/.test(kit({ https_proxy: 'http://name:secret@proxy' })) && /^node /.test(kit({})));
   const odd = join(dir, 'a b\'s'); mkdirSync(odd);
-  assert.ok(make(['--in', odd]).lines[0].run.includes(`'${join(odd, 'souls-rehearsal.').replace('\'', '\'\\\'\'')}`), 'a space or a quote in the path is quoted');
+  assert.ok(make(['--in', odd]).lines[0].run.includes(`'${join(odd, 'souls-rehearsal.').replaceAll('\'', '\'\\\'\'')}`), 'a space or a quote in the path is quoted');
 });
 
 test('where /tmp cannot be used, the temporary folder the app gives its commands is', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
