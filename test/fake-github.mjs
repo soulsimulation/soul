@@ -13,17 +13,24 @@ const searchItem = (i) => ({ number: i.number, title: i.title, state: i.state ??
 
 /** GitHub's search, as far as the client uses it: qualifiers, and every other word or quoted phrase in title or body. */
 function search(issues, q) {
-  const parts = q.match(/[\w-]+:(?:"[^"]*"(?:,"[^"]*")*|\S+)|"[^"]*"|\S+/g) ?? [];
+  // Split at spaces outside quotes by one pass over the characters: no pattern runs over the query.
+  const parts = [];
+  let part = '', quoted = false;
+  for (const ch of String(q).slice(0, 1000)) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === ' ' && !quoted) { if (part) parts.push(part); part = ''; } else part += ch;
+  }
+  if (part) parts.push(part);
   const repos = [], labels = [], terms = [];
   let kind = null, open = false, unassigned = false, author = null;
   for (const p of parts) {
-    const m = /^([\w-]+):(.*)$/.exec(p);
+    const colon = p.startsWith('"') ? -1 : p.indexOf(':'), m = colon > 0 ? [p, p.slice(0, colon), p.slice(colon + 1)] : null;
     if (m?.[1] === 'repo') repos.push(m[2]);
     else if (m?.[1] === 'is') { if (m[2] === 'issue' || m[2] === 'pr') kind = m[2]; else if (m[2] === 'open') open = true; }
     else if (m?.[1] === 'no' && m[2] === 'assignee') unassigned = true;
-    else if (m?.[1] === 'label') labels.push(...m[2].split(/,(?=")/).map((l) => l.replace(/^"|"$/g, '')));
+    else if (m?.[1] === 'label') labels.push(...m[2].split('","').map((l) => l.replaceAll('"', '')));
     else if (m?.[1] === 'author') author = m[2];
-    else terms.push(p.replace(/^"|"$/g, '').toLowerCase());
+    else terms.push(p.replaceAll('"', '').toLowerCase());
   }
   return issues.filter((i) => (!repos.length || repos.includes(i.repo)) && (kind === null || (kind === 'pr') === Boolean(i.pull)) && (!open || (i.state ?? 'open') === 'open')
     && (!unassigned || !(i.assignees ?? []).length) && (!labels.length || labels.some((l) => (i.labels ?? []).includes(l))) && (author === null || (i.author ?? 'someone') === author)

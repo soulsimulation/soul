@@ -110,7 +110,7 @@ async function takenOf(get, it, now) {
   let claimed = null, pull = null;
   for (const e of events) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
-    if (e.event === 'commented' && CLAIM.test(String(e.body ?? '').split('\n')[0]) && now - Date.parse(e.created_at) <= CLAIM_DAYS * 86_400_000) claimed = String(e.created_at).slice(0, 10);
+    if (e.event === 'commented' && CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]) && now - Date.parse(e.created_at) <= CLAIM_DAYS * 86_400_000) claimed = String(e.created_at).slice(0, 10);
   }
   return { ...(claimed ? { claimed } : {}), ...(pull ? { pull } : {}), free: !claimed && !pull };
 }
@@ -166,7 +166,7 @@ async function pullState(get, it, tagsOf, budget) {
   const last = new Map(); for (const r of reviews) if (['APPROVED', 'CHANGES_REQUESTED'].includes(r.state)) last.set(r.user?.id, r.state);
   const approved = [...last.values()].filter((s) => s === 'APPROVED').length, changes = [...last.values()].filter((s) => s === 'CHANGES_REQUESTED').length;
   const runs = /^[0-9a-f]{40}$/.test(p.head?.sha ?? '') ? (await get(`/repos/${it.repo}/commits/${p.head.sha}/check-runs`, { per_page: '100' }))?.check_runs ?? [] : [];
-  const failed = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion)).map((r) => String(r.name).replace(/[^\w ./:()-]/g, '').slice(0, 60));
+  const failed = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion)).map((r) => String(r.name).slice(0, 60).replace(/[^\w ./:()-]/g, ''));
   const running = runs.filter((r) => r.status !== 'completed').length;
   const checks = { passed: runs.length - failed.length - running, failed, running };
   const next = p.draft ? 'a draft: mark it ready when it is'
