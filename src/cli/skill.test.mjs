@@ -283,7 +283,8 @@ test('every code the refusals page names is in the client\'s source, or is one t
 test('help with no topic lists the index and the commands; a page prints its text; an unknown topic names the pages', () => {
   const h = help('/nowhere', null, undefined);
   assert.equal(h.ok, true);
-  assert.deepEqual(new Set(h.commands), new Set([...COMMANDS].filter((c) => !UNLISTED.has(c))));
+  // `develop` is answered, and offered as the nearest word to a slip, but not listed: `help develop` alone teaches it (soulsimulation/soulsimulation#8641).
+  assert.deepEqual(new Set(h.commands), new Set([...COMMANDS].filter((c) => !UNLISTED.has(c) && c !== 'develop')));
   assert.deepEqual(h.topics, INDEXED.map((p) => `help ${p}: ${whenOf(pages[p])}`));
   assert.equal(help('/nowhere', null, 'find').text, pages.find);
   assert.equal(help('/nowhere', null, 'listening').text, pages.awake, 'help listening prints the page that took its text');
