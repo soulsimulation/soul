@@ -17,7 +17,7 @@
 //     with no live claim and no open pull request. A claim is live for a week after its claimant's last word on
 //     the issue (CLAIM_DAYS; docs/how-souls-is-built.md of the world side says the same). `--all` adds unassigned issues nobody marked,
 //     with any claim or pull request seen on them and never as free: most are the maintainers' own task list.
-//     `needs`, on a marked issue only, is what its author wrote after `Needs:` where the page shows it (plainLines).
+//     `needs`, on a marked issue only, is what its author wrote after `Needs:`, when the issue's text begins with it.
 //   develop mine (--user <GitHub name> | --gh)
 //     the state of one's own issues and pull requests: checks, reviews, merged, and the release a merge is in.
 //
@@ -25,15 +25,15 @@
 import { createHash } from 'node:crypto';
 import { Refused } from '../home/home.mjs';
 import { homeSecrets } from '../feedback/feedback.mjs';
-import { inRepos, itemOf, needsOf, plainLines, reader, REPOS, UNTRUSTED, words } from './github.mjs';
+import { inRepos, itemOf, needsOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
 import { homeNames, kept, lineFindings, machineNames, withoutNames } from './private.mjs';
 
 /** The labels by which maintainers mark work an outside contributor may take: GitHub's own two. */
 export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
 /** Labels that say an issue is not to be started now, whoever asks. */
 export const HELD = /^(?:status:(?:blocked|parked|in-progress|duplicate)|agent:claimed|needs:.+|type:(?:tranche|epic)|wontfix|invalid|duplicate)$/;
-/** A comment that takes an issue, by its first line. */
-export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b|working on (?:this|it)\b)/i;
+/** A comment that takes an issue: its first characters are the words (bold or not), so that nothing can hide them. */
+export const CLAIM = /^(?:\*\*)?(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b|working on (?:this|it)\b)/i;
 export const CLAIM_DAYS = 7;
 export const KNOWN_MOST = 120;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
@@ -154,7 +154,7 @@ async function takenOf(get, it, now) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
     if (e.event !== 'commented') continue;
     const who = Number.isInteger(e.user?.id) ? e.user.id : Number.isInteger(e.actor?.id) ? e.actor.id : null;
-    const at = Date.parse(e.created_at), claim = CLAIM.test((plainLines(e.body).find((l) => l.trim()) ?? '').slice(0, 200));
+    const at = Date.parse(e.created_at), claim = CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]);
     if (!Number.isFinite(at)) continue;
     if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at });
     else if (who !== null && claims.has(who)) claims.get(who).last = at;
