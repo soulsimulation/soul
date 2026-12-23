@@ -228,6 +228,21 @@ test('soulsimulation/soulsimulation#9881: an edit made on the page between the q
     const a = await creatorOp({ op: 'undo', build: 'hut' });
     assert.deepEqual([a.ok, a.code, a.steps, a.took, w.undos, w.stands()], [false, 'undo.took-another', 0, mute ? undefined : 'placed bench', 1, ['wall', 'roof']], JSON.stringify(a));
   }
+  // and noticed too when another edit has come on top since
+  const y = oneList(t);
+  await y.step('wall', 'hut', 'walls'); await y.step('roof', 'hut', 'roof');
+  y.mute = true;
+  y.beforeUndo = () => { y.beforeUndo = null; y.page.place('bench'); };
+  y.afterUndo = () => { y.afterUndo = null; y.page.place('lamp'); };
+  const c = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([c.ok, c.code, c.steps, y.stands()], [false, 'undo.took-another', 0, ['wall', 'roof', 'lamp']], JSON.stringify(c));
+  // a rewind that takes the very step it goes back to says so
+  const z = oneList(t);
+  await z.step('wall', 'hut', 'walls'); await z.step('roof', 'hut', 'roof');
+  z.beforeUndo = () => { z.beforeUndo = null; z.page.undo(); };
+  const r = await creatorOp({ op: 'undo', build: 'hut', to: 'walls' });
+  assert.deepEqual([r.ok, r.code, r.steps, r.took], [false, 'undo.took-another', 0, 'placed wall (build hut, step walls)'], JSON.stringify(r));
+  assert.match(r.detail, /not a step after walls/);
   const w = oneList(t);
   await w.step('wall', 'hut', 'walls');
   w.answers = 0;

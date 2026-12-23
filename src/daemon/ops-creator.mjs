@@ -373,7 +373,7 @@ async function undoBuild(build, to, dry) {
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
   const onTop = (e) => stop('undo.not-the-build', `newer than what is left of build ${build} is another edit: ${words(e)}; ${sofar()}`, { on_top: words(e) });
   const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`);
-  const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not a step of build ${build}`, e ? { took: words(e) } : {});
+  const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not ${e && isTo(e) ? `a step after ${to}` : `a step of build ${build}`}`, e ? { took: words(e) } : {});
   const noStep = () => stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand${steps ? ` now; ${sofar()}` : ''}`);
   if (to !== null) {
     const a = await standing((edits) => edits.some(isTo));
@@ -389,7 +389,7 @@ async function undoBuild(build, to, dry) {
     if (a.never && !last) return undoBuildOwn(build, to, dry);
     if (!a.edits) return unread(a);
     // the last undo did not say what it took, and the edit it meant still stands
-    if (meant !== null && top?.first === meant) { steps--; return another(null); }
+    if (meant !== null && a.edits.some((e) => e.first === meant)) { steps--; return another(null); }
     if (to !== null && !a.edits.some(isTo)) return noStep(); // undone on the page since: a rewind to it would go too far
     if (!top || !its(top)) {
       if (to !== null ? isTo(top) : steps && !top) break;

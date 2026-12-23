@@ -487,7 +487,7 @@ export const FIX = {
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
   'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps: undo takes the newer edit back too, then send this again; to keep it, remove the build\'s things by hand',
   'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another; history lists the edits that stand',
-  'undo.took-another': 'redo brings back what was taken, as long as nobody has edited since; then send this again while nobody edits on the page',
+  'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
