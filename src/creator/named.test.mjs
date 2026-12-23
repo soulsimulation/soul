@@ -429,3 +429,18 @@ test('souls#6234: a placed thing a Soul holds is there: a second run never place
     assert.deepEqual(asked, ['export', 'describe', 'space']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('soulsimulation/soulsimulation#9928: a file\'s last line says once what the world changed of it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-named-note-')), file = join(dir, 'b.json');
+  const w = world(), note = "eden:campfire's fuel is a whole number, 0 to 6: 99 becomes 6";
+  writeFileSync(file, JSON.stringify({ schema: 'souls-named-batch/1', ops: PLACES.ops.slice(0, 1) }));
+  const ask = async (req) => {
+    if (req.op === 'export') { writeFileSync(req.file, JSON.stringify(w)); return { ok: true }; }
+    if (req.op !== 'edit') return { ok: true, nodes: [], kinds: KINDS };
+    return { ok: true, names: Object.fromEntries(req.ops.filter((o) => o.name).map((o, k) => [o.name, id(700 + k)])), note };
+  };
+  try {
+    const said = await runNamed({ file, dry: false }, ask, () => {});
+    assert.deepEqual([said.ok, said.note], [true, note]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

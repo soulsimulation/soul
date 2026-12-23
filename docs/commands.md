@@ -161,14 +161,14 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `adopt` | `adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at <x,z>\|--near <id>)]` | `kind`, `hash`, `kept`, `then`, `saved`, `measured`, `fitted`, `floors_written`, `not_written`, `tops`, `defined`, `record`, `edit`, `placed`, `limit`, `yours` | skills/creator.md | 0.1.0 |
 | `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
-| `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks` | skills/creator.md | 0.1.0 |
+| `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks`, `note` | skills/creator.md | 0.1.0 |
 | `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `batch` | `batch '<json list>' [--build <b> --step <s>]` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `batch` | `batch '<json list>' [--build <b> --step <s>]` | `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
 | `check` | `check <any edit's words>` \| `check batch '<json>'` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
-| `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies` | skills/creator.md | 0.1.0 |
+| `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
@@ -184,7 +184,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
+| `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `note` | skills/creator.md | 0.1.0 |
 | `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
 | `label` | `label '<name>' --here <soul>\|--at <x,y,z> --in <id> [--yaw <r>] [--box <w,h,d> [--ahead <m>]] [--alias] [--what] [--as <kind>]` | `names`, `did`, `part` | skills/creator.md | 0.1.0 |
 | `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -198,7 +198,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `own` | `own <id> <soul id\|god\|group:<name>\|none> [--private\|--public]` | `names` | skills/creator.md | 0.1.0 |
 | `pair` | `pair <world url> --creator <grant> [--force] [--wait [--within <s>]]`; with `--wait`, pair then start in one call (exit 2: the same call again), connected, `next` the first build; a home that is already the world's creator answers `step` `here` | `step`, `link`, `resumed`, `next`, `say`, `connected`, `world`, `code` | skills/creator.md | 0.1.0 |
 | `pending` | `pending` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |
-| `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `prayers` | `prayers [--all]` | `prayers`, `note` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
