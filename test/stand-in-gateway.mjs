@@ -15,11 +15,13 @@ const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b));
  * `roots.resumes`, when true, resumes its stream (`stream.resumed`) and grants its subscriptions at once; `roots.refuses`
  * is how many of its next syncs are refused (`Infinity`: every one). `roots.dialled` holds when each of its
  * sockets came (ms), `roots.refused` when each sync was refused, and `roots.synced` the last socket (1, 2, ...) with a sync answered.
+ * `roots.outcome`, when set, is how it answers a sign-in (`token.refused`); `roots.archived`, when true, has its plain
+ * address say that the world is archived.
  * `roots.tell(object)` sends it a text frame, and its own text frames are kept in `roots.told`, when that is a list.
  */
 export async function gateway(t, wire, roots) {
   const held = new Set();
-  const server = createServer((_req, res) => { res.statusCode = 404; res.end(); });
+  const server = createServer((_req, res) => { res.statusCode = roots.archived ? 410 : 404; res.end(roots.archived ? '{"refused":"world-archived"}' : ''); });
   server.on('upgrade', (req, socket) => {
     if (roots.away) return socket.destroy();
     const dial = (roots.dialled ??= []).push(performance.now());
@@ -38,7 +40,7 @@ export async function gateway(t, wire, roots) {
     let step = 0, data = Buffer.alloc(0);
     const frame = (bytes) => {
       if (step++ === 0) return send(Buffer.from(wire.wireHello()));
-      if (step === 2) { send(encode(new Map([[4, roots.resumes ? 'stream.resumed' : 'stream.snapshot']]))); return roots.signedIn?.(); }
+      if (step === 2) { send(encode(new Map([[4, roots.outcome ?? (roots.resumes ? 'stream.resumed' : 'stream.snapshot')]]))); return roots.signedIn?.(); }
       const m = decode(bytes), n = m.get(20);
       if (n === undefined) {
         roots.sent?.push(bytes);
