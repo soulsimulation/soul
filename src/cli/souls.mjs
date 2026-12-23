@@ -844,10 +844,10 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
-    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now());
+    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now(), { home });
     return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours') };
   }
-  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env) })) };
+  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env), home })) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon yet */ }
@@ -857,7 +857,7 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
 /** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
 async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
-  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
+  const answer = ruleLocal(asked, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
   return { ok: true, soul, ...answer, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
 }
 
@@ -874,13 +874,13 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }, env) 
     const [when, ...steps] = scheduleAddArgs(rest);
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
-    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now());
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now(), { home });
     return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}`) };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
     if (!e || args.length !== 1) throw Object.assign(new Error(`no routine ${String(args[0] ?? '').slice(0, 32)}: routine lists them`), { code: 'routine-not-found' });
-    return { ok: true, soul, removed: shown(removeEntry(file, e.id, { as: addingAs(env) })) };
+    return { ok: true, soul, removed: shown(removeEntry(file, e.id, { as: addingAs(env), home })) };
   }
   if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
   let marks = {}, missedRuns = [];

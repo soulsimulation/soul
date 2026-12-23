@@ -2792,7 +2792,7 @@ async function answer(req, conn = null) {
     if (req.do === 'cancel') {
       const intention = intentions().find(i => i.intentionId === req.intentionId);
       if (!intention) return { ok: false, code: 'away-intention-not-found' };
-      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId); stamp = null; }
+      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home }); stamp = null; }
       else wakes.remove(req.intentionId);
       return awayControl.cancel(req.intentionId, intention.reason);
     }
