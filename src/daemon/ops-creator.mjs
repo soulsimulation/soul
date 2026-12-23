@@ -15,6 +15,7 @@ import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
+import { underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
@@ -27,10 +28,10 @@ import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
-let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope, seat, send,
+let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat, send,
   sendBulk, state, unhex, wire, daemon;
 export function bind(d) {
-  ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope, seat,
+  ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
   held = null;
 }
@@ -322,6 +323,7 @@ async function editOnce(req) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names));
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
@@ -395,11 +397,38 @@ async function liftOf() {
   }
 }
 
-/** souls#8059: a place `--at x,z` stands at the ground's height there (`creator/things.mjs` groundedOps). */
+/** souls#8059, soulsimulation/soulsimulation#9581: a place or a move `--at x,z` stands at the ground's height there
+ *  (`creator/things.mjs` groundedOps). */
 async function grounded(ops) {
   if (!Array.isArray(ops) || !ops.some((o) => o?.on_ground)) return { ops };
   const lifted = await liftOf();
-  return lifted.ok === false ? lifted : groundedOps(ops, lifted);
+  return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
+}
+
+/** The open ground's field that holds its tiles (`v2/tools/import-eden`). */
+const F_TILES = 25;
+/** soulsimulation/soulsimulation#9581: what the edit's `ops` (`batch`: as the library read them) put wholly under the
+ *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`); `{}` for
+ *  nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
+async function underGroundOf(ops, batch, names = {}) {
+  try {
+    const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
+    const rows = rowsOf(copy), fieldsOf = (r) => new Map([...(r?.fields ?? [])].map(([n, v]) => [Number(n), v]));
+    // the ground's heights are read only for an edit that puts something straight in the node that holds them
+    const onIt = (o) => Array.isArray(o.at) && fieldsOf(rows.get(String(o.op === 'place' ? o.in : o.op === 'move' ? rows.get(String(o.node))?.parent : ''))).has(F_TILES);
+    if (!list.some(onIt)) return {};
+    const lifted = await liftOf();
+    if (!lifted.lift) return {};
+    const kinds = heldKinds(), defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [definedKind(o), typeof o.entry === 'string' ? JSON.parse(o.entry) : o.entry]));
+    let nodes;
+    const found = underGround(list, {
+      ...lifted,
+      entryOf: (k) => defined.get(k) ?? kinds[k] ?? kinds[String(k).split('@')[0]],
+      rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, fields: Object.fromEntries(fieldsOf(r)) }; },
+      nodes: () => (nodes ??= exportOf(copy).nodes),
+    });
+    return found.length ? { under_ground: found.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })) } : {};
+  } catch { return {}; }
 }
 
 const metresPair = (v) => (v === undefined ? undefined : String(v).split(',').map(Number));
@@ -596,8 +625,8 @@ export async function creatorOp(req) {
       const w = await worldBatch(req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const v = checkOn(w.ops, req.claim);
-      return closing({ ...v, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
+      const v = checkOn(w.ops, req.claim), under = v.ok ? await underGroundOf(w.ops, batchOf(w.ops, req.claim)) : {};
+      return closing({ ...v, ...under, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).

@@ -38,14 +38,19 @@ export function pairOf(v, flag, code) {
 /**
  * souls#8059: the batch with each place given `--at x,z` (`on_ground`, its y 0) stood at the ground's height there, as
  * a place picked on the page: on the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off
- * it) at that height, resting on it; in any other parent at y 0, its floor. Gives { ops } or a refusal by name.
+ * it) at that height, resting on it; in any other parent at y 0, its floor. soulsimulation/soulsimulation#9581: so is a
+ * move given `--at x,z`, in the parent the thing has, its facing kept unless the move turns it (`rowOf(id)`: its row on
+ * the copy, `{ parent, rot }`). Gives { ops } or a refusal by name.
  */
-export function groundedOps(ops, { ground, lift } = {}) {
+export function groundedOps(ops, { ground, lift } = {}, rowOf = () => undefined) {
   const out = [];
-  for (const { on_ground: flat, ...o } of ops) {
-    if (!flat || !ground || String(o.in) !== String(ground) || !Array.isArray(o.at)) { out.push(o); continue; }
+  for (const { on_ground: flat, ...given } of ops) {
+    const row = flat && given.op === 'move' ? rowOf(String(given.node)) : undefined;
+    const o = Array.isArray(row?.rot) && given.yaw === undefined ? { ...given, orientation: row.rot.map(Number) } : given;
+    const parent = given.op === 'move' ? row?.parent : given.in;
+    if (!flat || !ground || String(parent) !== String(ground) || !Array.isArray(o.at)) { out.push(o); continue; }
     const x = Math.round(Number(o.at[0]) * 1000), z = Math.round(Number(o.at[2]) * 1000), h = lift(x, z);
-    if (h === null) return no('place.off-the-ground', `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`);
+    if (h === null) return no(`${given.op}.off-the-ground`, `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`);
     out.push({ ...o, atUm: [x, h, z], support: { which: 1, node: ground, height: 0 } });
   }
   return { ops: out };

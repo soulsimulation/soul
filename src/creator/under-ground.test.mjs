@@ -1,0 +1,106 @@
+// soulsimulation/soulsimulation#9581: an edit that puts a thing wholly under the open ground says so, with the command
+// that stands it on the ground. The rule on its own (`underGround`) with a ground given as a function, the words, and
+// that the command they print is one the client takes; under-ground.world.test.mjs runs it all against a world.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { groundedOps } from './things.mjs';
+import { opsOf, requestOf } from './souls-god.mjs';
+import { NAMED_MOST, onFloor, underGround, withUnderGround } from './under-ground.mjs';
+
+const M = 1_000_000, Q = 2 ** 30;
+const BENCH = { geometry: { bounds_mm: [1600, 850, 600] } };
+const KINDS = { 'eden:bench': BENCH, 'eden:mark': { geometry: { bounds_mm: [2000, 0, 2000] } }, 'eden:deck': { geometry: { bounds_mm: [20_000, 100, 20_000] } }, 'eden:note': {} };
+const flat = () => 0;
+const rowsOn = (row) => (id) => (id === 't-1' ? { parent: 'g', kind: 'eden:bench', ...row } : undefined);
+const found = (ops, { lift = flat, row = {}, nodes = [], kinds = KINDS } = {}) => underGround(ops, { ground: 'g', lift, entryOf: (k) => kinds[k], rowOf: rowsOn(row), nodes: () => nodes });
+const place = (at, more = {}) => ({ op: 'place', name: 1, kind: 'eden:bench', in: 'g', at: at.map((v) => v * M), ...more });
+const move = (at, more = {}) => ({ op: 'move', node: 't-1', at: at.map((v) => v * M), ...more });
+
+test('a bench 3 m under the ground is named with its depth and its spot, placed or moved', () => {
+  assert.deepEqual(found([place([14, -3, 14])]), [{ name: 1, metres: 3, at: [14, 14] }]);
+  assert.deepEqual(found([move([14, -3, 14])]), [{ id: 't-1', metres: 3, at: [14, 14] }]);
+  assert.deepEqual(found([place([1, 0, 1]), place([2, -1.5, 2], { name: 2 })]), [{ name: 2, metres: 1.5, at: [2, 2] }], 'only the one under it');
+  // on a hill 40 m up a guessed height of 38 is as far under
+  assert.deepEqual(found([place([14, 38, 14])], { lift: () => 40 * M }), [{ name: 1, metres: 2, at: [14, 14] }]);
+});
+
+test('a thing any part of which can be seen is not named', () => {
+  assert.deepEqual(found([place([14, 0, 14])]), []);
+  assert.deepEqual(found([place([14, -0.4, 14])]), [], 'set 0.4 m into the ground, 0.45 m of it shows');
+  assert.deepEqual(found([place([14, -0.9, 14])]), [{ name: 1, metres: 0.9, at: [14, 14] }], 'its top 5 cm under');
+  assert.deepEqual(found([place([14, 0, 14], { kind: 'eden:mark' })]), [], 'a mark with no height, on the ground');
+  // a wide deck laid at its middle's height on a slope: its lower side shows; the same deck 3 m down does not
+  const slope = (x) => Math.round(x / 10);
+  assert.deepEqual(found([place([0, 0, 0], { kind: 'eden:deck' })], { lift: slope }), []);
+  assert.deepEqual(found([place([0, -0.5, 0], { kind: 'eden:deck' })], { lift: slope }), [], 'one side still out of the slope');
+  assert.deepEqual(found([place([0, -3, 0], { kind: 'eden:deck' })], { lift: slope }).length, 1);
+  // stood on end it reaches 0.8 m either side of its origin
+  const half = Math.SQRT1_2 * Q, onEnd = [Math.round(half), 0, 0, Math.round(half)];
+  assert.deepEqual(found([move([14, -0.7, 14], { orientation: onEnd })]), []);
+  assert.equal(found([move([14, -0.9, 14], { orientation: onEnd })]).length, 1);
+  assert.deepEqual(found([place([200, -3, 14])], { lift: (x) => (x > 100 * M ? null : 0) }), [], 'off the ground');
+});
+
+test('its shape is its own solids, scaled, before its kind\'s bounds; with neither, nothing is said', () => {
+  const mast = [[0, 0, 100, 100, 0, 0, 5000, 7, 0]];
+  assert.deepEqual(found([move([14, -3, 14])], { row: { fields: { 12: mast } } }), [], 'its mast stands 2 m out of the ground');
+  assert.equal(found([move([14, -3, 14])], { row: { fields: { 12: mast, 23: 500_000 } } }).length, 1, 'at half size it does not');
+  assert.deepEqual(found([place([14, -3, 14], { kind: 'eden:note' })]), []);
+  assert.deepEqual(found([place([14, -3, 14], { kind: 'eden:unknown' })]), []);
+});
+
+test('what stands in another thing, in a slot, or is drawn on the ground from its points is not judged', () => {
+  assert.deepEqual(found([place([1, -3, 1], { in: 'room-1' }), place([0, -3, 0], { slot: 2 }), place([0, -3, 0], { fields: { 11: [[0, 0], [1000, 0], [0, 1000]] } }), place([0, -3, 0], { fields: { 16: [[0, 0], [1000, 0]] } })]), []);
+  assert.deepEqual(found([move([1, -3, 1])], { row: { parent: 'room-1' } }), []);
+  assert.deepEqual(found([move([1, -3, 1]), { op: 'rows', node: 'g', field: 25, rows: [] }]), [], 'the ground itself is written in the same batch');
+});
+
+test('a thing on a floor under the ground is not named; beside it, over its ceiling or in its own rooms it is', () => {
+  // a house turned a quarter, 3 m down, a floor of 8 x 4 m in it
+  const quarter = [Math.round(Math.SQRT1_2 * Q), 0, Math.round(Math.SQRT1_2 * Q), 0], ring = [[-4000, -2000], [4000, -2000], [4000, 2000], [-4000, 2000]];
+  const nodes = [
+    { id: 'w', parent: null, fields: {} }, { id: 'g', parent: 'w', fields: {}, pose: { at: [0, 0, 0], orientation: [Q, 0, 0, 0] } },
+    { id: 'h', parent: 'g', fields: {}, pose: { at: [20 * M, -3 * M, 20 * M], orientation: quarter } },
+    { id: 'f', parent: 'h', fields: { 14: [[0, ring]] }, pose: { at: [0, 0, 0], orientation: [Q, 0, 0, 0] } },
+  ];
+  const at = (...p) => found([place(p)], { nodes });
+  assert.deepEqual(at(20, -3, 23.5), [], 'on the floor: turned, it runs 4 m along z');
+  assert.deepEqual(at(21, -2, 20), [], 'on its wall');
+  assert.equal(at(23.5, -3, 20).length, 1, 'beside it');
+  assert.equal(at(20, -4, 20).length, 1, 'under it');
+  assert.equal(onFloor(nodes, 'g', [20 * M, -3 * M, 20 * M], 'h'), false, 'the house is not on its own floor');
+  assert.equal(onFloor(nodes, 'g', [20 * M, -3 * M, 20 * M], null), true);
+});
+
+test('the warning gives the depth and a command the client takes, which stands the thing on the ground facing as it did', () => {
+  const id = `${'ab'.repeat(16)}-11433`;
+  const said = withUnderGround({ ok: true, names: { 1: id }, under_ground: [{ name: 1, id, metres: 3, at: [14, 14.25] }] });
+  assert.equal(said.ok, true);
+  const { fix } = said.under_ground[0];
+  assert.equal(said.warning, `3.0 m under the ground at 14,14.25, where nobody sees it; \`${fix}\` stands it there`);
+  assert.deepEqual(said.under_ground, [{ id, metres: 3, at: [14, 14.25], fix }]);
+  assert.match(fix, / god move [0-9a-f]{32}-11433 --at 14,14\.25$/);
+  const { req } = requestOf(fix.split(' god ')[1].split(' '));
+  assert.deepEqual(req.ops, [{ op: 'move', node: id, at: [14_000, 0, 14_250], on_ground: true }]);
+  const lift = () => 1_234_567, turned = [Q / 2, 0, Q / 2, 0];
+  const { ops } = groundedOps(req.ops, { ground: 'g', lift }, (n) => (n === id ? { parent: 'g', rot: turned } : undefined));
+  assert.deepEqual(ops, [{ op: 'move', node: id, at: [14_000, 0, 14_250], orientation: turned, atUm: [14 * M, 1_234_567, 14.25 * M], support: { which: 1, node: 'g', height: 0 } }]);
+  // with the seat it was given, and for a check, which placed nothing
+  assert.match(withUnderGround({ under_ground: [{ id, metres: 3, at: [1, 2] }] }, 'c_1').under_ground[0].fix, / --at 1,2 --creator c_1$/);
+  assert.equal(withUnderGround({ ok: true, under_ground: [{ name: 1, metres: 0.25, at: [1, 2] }] }).warning, '0.25 m under the ground at 1,2, where nobody sees it; --at 1,2 stands it there');
+  // many: counted in the words, the first ones listed
+  const many = withUnderGround({ under_ground: Array.from({ length: 40 }, (_, k) => ({ id: `${k}`, metres: 1, at: [k, 0] })) });
+  assert.equal(many.under_ground.length, NAMED_MOST);
+  assert.match(many.warning, /^40 things are under the ground/);
+  const plain = { ok: true, names: {} };
+  assert.equal(withUnderGround(plain), plain);
+});
+
+test('move --at x,z stands a thing on the ground, or on its room\'s floor; x,y,z is sent as before', () => {
+  assert.deepEqual(opsOf('move', ['t-1', '--at', '1,2,3']), [{ op: 'move', node: 't-1', at: [1000, 2000, 3000] }]);
+  const ops = opsOf('move', ['t-1', '--at', '1,3']), rot = [Q, 0, 0, 0], lift = (x) => (x > 50 * M ? null : 7);
+  assert.deepEqual(groundedOps(ops, { ground: 'g', lift }, () => ({ parent: 'room-1', rot })).ops, [{ op: 'move', node: 't-1', at: [1000, 0, 3000], orientation: rot }]);
+  assert.equal(groundedOps(opsOf('move', ['t-1', '--at', '60,3']), { ground: 'g', lift }, () => ({ parent: 'g', rot })).code, 'move.off-the-ground');
+  // turned by the move itself, its own facing is not kept
+  assert.equal(groundedOps([{ ...ops[0], yaw: 90_000 }], { ground: 'g', lift }, () => ({ parent: 'g', rot })).ops[0].orientation, undefined);
+});
