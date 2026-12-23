@@ -193,7 +193,7 @@ function alone(home, change) {
   if (!home) return change();
   let done;
   try { done = withHomeLock(home, 'schedule', () => ({ value: change() })); } catch (e) {
-    if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.code}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.lock}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
     throw e;
   }
   if (!done) throw new Refused('schedule-in-use', 'other commands are writing the schedule: nothing was changed, run the same command again');

@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { Refused } from './home.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
@@ -17,15 +18,18 @@ const remove = (dir) => {
   }
 };
 
+/** A home whose `locks` cannot be written, refused by name; `lock` is the system's code, by which a caller knows it. */
+const shut = (home, e) => Object.assign(new Refused('home-unreadable', `this home's folder \`locks\` cannot be written (${e.code}): make ${join(home, 'locks')} a folder you can write to, then run the same command again`), { lock: e.code });
+
 /** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. A home whose
- *  `locks` cannot be written throws the system's error with `lock: true`, for the caller to refuse by name. */
+ *  `locks` cannot be written is refused `home-unreadable`. */
 export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   const dir = join(home, 'locks', `${name}.lock`);
-  try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw Object.assign(e, { lock: true }); }
+  try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw shut(home, e); }
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
       if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
-      if (e.code !== 'EEXIST') throw Object.assign(e, { lock: true });
+      if (e.code !== 'EEXIST') throw shut(home, e);
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;
@@ -39,7 +43,7 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
       continue;
     }
     const token = randomUUID();
-    writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 });
+    try { writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 }); } catch (e) { remove(dir); throw shut(home, e); }
     return () => { if (holderOf(dir)?.token === token) remove(dir); };
   }
   return null;
