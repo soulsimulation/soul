@@ -2,7 +2,7 @@
 // stand-in for `startReady` that makes a socket listen (or says nothing); no daemon, no world.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,10 +149,15 @@ test('slots whose holders were killed are taken over: the gate is never left shu
     mkdirSync(join(home, 'locks', `start-${k}.lock`), { recursive: true });
     writeFileSync(join(home, 'locks', `start-${k}.lock`, 'holder.json'), JSON.stringify({ pid: Number(gone), token: 'x' }));
   }
-  const t0 = performance.now();
-  const said = await call(home, 's_free', { op: 'status' }, { startReady: async (h, soul) => { await listen(h, soul); return { ready: true }; } });
+  // Asked of the slot itself as the start happens, not of a clock (a slow Windows machine took 1062 ms): a gate left shut
+  // is waited for to the limit, and the start then goes ahead with no slot of its own.
+  let holder = null;
+  const said = await call(home, 's_free', { op: 'status' }, { startReady: async (h, soul) => {
+    holder = JSON.parse(readFileSync(join(home, 'locks', 'start-0.lock', 'holder.json'), 'utf8')).pid;
+    await listen(h, soul); return { ready: true };
+  } });
   assert.equal(said.ok, true);
-  assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)} ms`);
+  assert.equal(holder, process.pid, 'the first slot is this start\'s');
 });
 
 // soulsimulation/soulsimulation#8261: `quit` (op `stop`) on a home whose background process is already stopped starts

@@ -2,6 +2,7 @@
 // refused the guide's own lines (`R=$(mktemp …)`, `export HOME="$R/home"`, `cd "$R/soul" && git …`), so it built its own
 // folder, under the one that held its Soul's home.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ test('it makes one folder with two empty ones in it, and nothing else', () => {
 });
 
 test('every line is one plain command an app can read: a real path, nothing computed, one program', { skip: process.platform === 'win32' }, () => {
-  const r = make(['--in', dir]);
+  const r = make(['--in', dir], { env: {} });
   for (const { what, run } of r.lines) {
     assert.ok(!/[$`;&|"\n]|\bcd\b|\bexport\b/.test(run), `${what}: ${run}`);
     assert.match(run, /^(?:git|npm|node|env|rm) /, what);
@@ -33,6 +34,29 @@ test('every line is one plain command an app can read: a real path, nothing comp
   assert.ok(!/secret/.test(kit({ https_proxy: 'http://name:secret@proxy' })) && /^node /.test(kit({})));
   const odd = join(dir, 'a b\'s'); mkdirSync(odd);
   assert.ok(make(['--in', odd]).lines[0].run.includes(`'${join(odd, 'souls-rehearsal.').replaceAll('\'', '\'\\\'\'')}`), 'a space or a quote in the path is quoted');
+});
+
+test('the second Soul\'s lines carry the owner\'s proxy and its certificate; an address that may hold a login is named, not printed', { skip: process.platform === 'win32' }, () => {
+  const at = (env) => make(['--in', dir], { env }), second = (r) => r.lines.filter((l) => /souls\.mjs/.test(l.run)).map((l) => l.run);
+  const plain = at({ HTTPS_PROXY: 'http://proxy.example:3128', NO_PROXY: 'localhost,.example', NODE_EXTRA_CA_CERTS: join(dir, 'own ca.pem'), GH_TOKEN: 'secret' });
+  assert.equal(second(plain).length, 3); assert.equal(plain.proxy, undefined);
+  for (const l of second(plain)) assert.ok(l.includes(` BRAIN_MODE=fake NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://proxy.example:3128 NO_PROXY=localhost,.example 'NODE_EXTRA_CA_CERTS=${join(dir, 'own ca.pem')}' node `), l);
+  for (const l of plain.lines) assert.ok(!/secret/.test(l.run) && (/souls\.mjs/.test(l.run) || !/proxy\.example/.test(l.run)), l.run);
+  for (const v of ['http://name:secret@proxy.example:3128', 'name:secret@proxy.example', 'http://proxy.example/?key=secret']) {
+    const r = at({ HTTPS_PROXY: v, http_proxy: 'http://proxy.example:3128' });
+    assert.ok(!JSON.stringify(r).includes('secret')); assert.match(r.proxy, /name HTTPS_PROXY and do not print it/);
+    for (const l of second(r)) assert.ok(l.includes(' HTTPS_PROXY="$HTTPS_PROXY" http_proxy=http://proxy.example:3128 node '), l);
+    // Run by a shell that has it, such a line hands it on whole, and nothing else of that shell's.
+    const line = second(r)[0], shell = spawnSync('sh', ['-c', `${line.slice(0, line.indexOf(' node '))} env`], { encoding: 'utf8', env: { PATH: process.env.PATH, HTTPS_PROXY: v, GH_TOKEN: 'x' } });
+    const got = shell.stdout.split('\n');
+    assert.ok(got.includes(`HTTPS_PROXY=${v}`) && got.includes('NODE_USE_ENV_PROXY=1'), shell.stderr); assert.ok(!got.some((l) => l.startsWith('GH_TOKEN')));
+  }
+  for (const k of ['NO_PROXY', 'no_proxy', 'NODE_USE_ENV_PROXY']) {
+    const r = at({ HTTPS_PROXY: 'http://proxy.example:3128', [k]: 'name:secret@proxy.example' });
+    assert.ok(!JSON.stringify(r).includes('secret')); assert.ok(r.proxy.includes(`name ${k} and`), r.proxy);
+    for (const l of second(r)) assert.ok(l.includes(` ${k}="$${k}"`) && l.includes(' HTTPS_PROXY=http://proxy.example:3128'), l);
+  }
+  for (const l of second(at({}))) assert.match(l, / BRAIN_MODE=fake node /);
 });
 
 test('where /tmp cannot be used, the temporary folder the app gives its commands is', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {

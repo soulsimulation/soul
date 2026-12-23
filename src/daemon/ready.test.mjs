@@ -58,13 +58,15 @@ test('#4700: the first command waits for a daemon that takes 7 s to listen, and 
 });
 
 test('#4700: a daemon that ends as it starts is told at once, with its reason, not waited for', async () => {
-  const home = makeHome('bad', 'not-a-token'), t0 = performance.now();
+  const home = makeHome('bad', 'not-a-token');
   await assert.rejects(call(home, SOUL, { op: 'status' }, { pkg: PKG }), (e) => {
     assert.equal(e.code, 'daemon-not-started');
+    // Told by its end: one waited for to the limit is told `it said nothing in time`. No clock here: three processes are
+    // started one after the other, and on a slow Windows machine that alone took 6 s.
+    assert.match(e.message, /the daemon ended as it started \(\d+\)/);
     assert.match(e.message, /token-not-a-soul-token/);
     return true;
   });
-  assert.ok(performance.now() - t0 < 5000, `told after ${Math.round(performance.now() - t0)} ms`);
 });
 
 test('#4700: two first commands at once: one daemon starts, and both are answered by it', async () => {
