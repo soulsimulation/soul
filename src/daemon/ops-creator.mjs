@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
+import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
@@ -13,7 +14,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
+import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { noteIn, noteOf } from '../creator/receipt-note.mjs';
@@ -486,7 +487,9 @@ async function selectBatch(w) {
   const bad = [area, near].find((x) => x?.bad);
   if (bad) return { ok: false, code: 'select.flag', detail: `--${bad.bad} in metres` };
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
-  const acts = ['remove', 'by', 'replace', 'set', 'recolor'].filter((k) => w[k] !== undefined && w[k] !== false);
+  const lost = selectRefusal(w);
+  if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
+  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false);
   if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
   const { nodes, words } = exportOf(copy);
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
@@ -593,14 +596,14 @@ export async function creatorOp(req) {
     // nothing to the world (A4); without it the copy is brought current first
     case 'describe': return closing({ ok: true }, (rows) => {
       // Where each stands in its parent, mm, for placing by relation (#3694).
-      const poses = posesOf(copy);
+      const poses = posesOf(copy), clock = { courseAt: wire?.courseAt, now: worldNowOrReal() };
       // soulsimulation/soulsimulation#9461: a thing of the creator's own kind says which revision it is, short, as
       // `place` takes it back, and the newer one when there is one
       const p = pins(), facts = Object.keys(p.own).length ? revisionFacts(p) : null, said = new Map();
       const revision = (r) => { if (!facts || !isFull(r.entry) || !facts.own.has(r.entry)) return {}; if (!said.has(r.entry)) said.set(r.entry, revisionOf(r.entry, facts)); return said.get(r.entry); };
       return {
       // #5006 row 17: `name` only for a thing's own name (a title, a body's name), never its kind and counter
-      nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, ...revision(r), parent: r.parent, ...(r.titled ? { name: r.name } : {}), ...poses.get(r.id), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
+      nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, ...revision(r), parent: r.parent, ...(r.titled ? { name: r.name } : {}), ...poses.get(r.id), ...courseSpot(r, poses.get(r.id)?.at, clock), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
       kinds: Object.fromEntries(Object.entries({ ...p.boot, ...p.own }).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),
       };
     }, { now: req.now === true });

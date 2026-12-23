@@ -90,7 +90,8 @@ A line that needs a turn carries `try`, the one command to send (souls#7174): an
 yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
 newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
 `wake` and a `plan` hand-back. A `member` line `part-ended` (this Soul's own act ended its part in something, with the
-command that takes it again) wakes nobody: it comes beside other lines. A default `stream` prints only those, of every kind, and a fatal error;
+command that takes it again) wakes nobody: it comes beside other lines. So does an `away` line `held`, once: a row of Away's log that cannot be read held Away
+under the owner's cost cap, and its `say` is for the owner. A default `stream` prints only those, of every kind, and a fatal error;
 news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
 An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
 or plan `--for` it, no `ack`), every answer to a command carries `owner` (the oldest two, with id, text and time; the

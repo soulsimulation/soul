@@ -21,6 +21,9 @@ test('describe <id>: its kind and card, each frame it is in, its spot, its field
   assert.equal(t.card, 'A wooden table.');
   assert.deepEqual(t.in, [{ id: 'aa-1', kind: 'eden:cottage', text: 'Rose cottage' }, { id: 'aa-0', kind: 'souls:place' }]);
   assert.deepEqual([t.at, t.yaw], [[0, 0, 5000], 90000]);
+  assert.deepEqual([t.moving, t.now], [undefined, undefined]);
+  const sails = describeThing('aa-9', { nodes: [...d.nodes, { id: 'aa-9', kind: 'eden:rowing_punt', parent: 'aa-0', at: [0, 0, 0], moving: true, now: [9000, 0, 0] }], kinds: {} }, {});
+  assert.deepEqual([sails.at, sails.moving, sails.now], [[0, 0, 0], true, [9000, 0, 0]], 'on its course: where it was put and where it is');
   assert.deepEqual(t.fields, { clean: true, 7: 3 }, 'a state field by its name; any other number stays a number');
   assert.deepEqual(t.slots, { 1: { admits: 'thing', holds: ['aa-3'] }, 2: { admits: 'thing', holds: [] } });
   assert.deepEqual(t.holds, [{ id: 'aa-3', kind: 'eden:cup', slot: 1 }, { id: 'aa-4', kind: 'eden:cup' }]);

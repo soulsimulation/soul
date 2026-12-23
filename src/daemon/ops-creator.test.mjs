@@ -222,3 +222,18 @@ test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s 
   assert.deepEqual([part.ok, part.code, part.note], [false, 'state.value', words(99)]);
   assert.match(part.detail, /1 edits were made: the world's own words$/);
 });
+
+// soulsimulation/soulsimulation#9775: a ferry under way read as standing at the place it was put
+test('describe gives a thing on a course the place it was put, where it is now and that it moves', async () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return h; };
+  const scope = Buffer.from('scope'), pose = [7, new Map([[2, [2_000_000, 0, 0]]])], course = [80, new Map([[1, [[[2_000_000, 0, 0], 5]]], [2, 1]])];
+  const kid = (n, ...f) => put(new Map([[1, [scope, n]], [2, 'eden:rowing_punt'], [3, [scope, 1]], [6, new Map(f)], pose, [10, []]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, [kid(2, course), kid(3)].map((h) => Buffer.from(h, 'hex'))]]));
+  const copy = { roots: () => JSON.stringify({ 0: root }), record: (h) => held.get(h) };
+  bind({ closing: (a, more) => ({ ...a, ...more(rowsOf(copy)) }), copy, home: tmpdir(), seat: { world: 'local', grant: { actor: 'creator' } }, state: {},
+    wire: { courseAt: () => [9_000_000n, 0n, -4_000_000n, 600_000n, 0n, 0n] }, daemon: {} });
+  const { nodes } = await creatorOp({ op: 'describe' });
+  const [ferry, moored] = ['73636f7065-2', '73636f7065-3'].map((id) => nodes.find((n) => n.id === id));
+  assert.deepEqual([ferry.at, ferry.moving, ferry.now], [[2000, 0, 0], true, [9000, 0, -4000]]);
+  assert.deepEqual([moored.at, moored.moving, moored.now], [[2000, 0, 0], undefined, undefined]);
+});

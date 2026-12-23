@@ -50,7 +50,8 @@ export async function calendar(req) {
   }
   if (does === 'invite') return invite(req, items, view(rows));
   if (does !== 'add') return { ok: false, code: 'calendar-usage', detail: CALENDAR_USAGE };
-  const title = String(req.title ?? '').trim(), inMin = Number(req.in), forMin = Number(req.for_minutes);
+  // a length lost on the way (null: an older command's `--in 20m`) is none, never 0: 0 begins at once
+  const title = String(req.title ?? '').trim(), inMin = Number(req.in ?? NaN), forMin = Number(req.for_minutes);
   if (!title || !req.place || !Number.isFinite(inMin) || inMin < 0 || !(forMin > 0)) return { ok: false, code: 'calendar-usage', detail: CALENDAR_USAGE };
   if (!rows.has(String(req.place))) return closing({ ok: false, code: 'calendar.unknown-place', detail: `${req.place} is not an id this Soul's copy holds; find gives place ids`, did_you_mean: nearestIds(rows.values(), req.place) }, null, { now: true });
   if (!clock) return closing({ ok: false, code: 'calendar.no-clock', detail: 'the world has published no clock in this copy yet' }, null, { now: true });
