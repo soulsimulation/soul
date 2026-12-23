@@ -25,6 +25,6 @@ When: kinds of your own (a kit, a record); the library's.
   names the made kind's full name (`namespace:name@hash`). Souls use them as the world's own (`inspect`, `act <form>:<id>`). The answer's `defines` is its full name.
 - **Namespace:** any but `souls`, `eden` or one the world's kinds use (`kind.namespace`).
 - **Revisions:** a changed record is a new revision, a new full name; what was placed keeps the old.
-  `namespace:name` works while one revision exists; with several, copy the full name from `describe`.
+  `namespace:name` places the newest; `describe <id>` gives a thing's `revision`, and `place` takes it.
 - **Removing:** `remove <its souls:kind id>` once none is left and no form creates it, or in the batch that removes
   the last (`kind.in-use`).

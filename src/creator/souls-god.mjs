@@ -84,7 +84,10 @@
 //   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (the format of
 //                                                content/kinds), kept in the world under the full name it answers
 //                                                (`defines`); a changed record is a new revision, and old things keep
-//                                                theirs. Your own namespace only (not souls: or eden:). Its look may be
+//                                                theirs: the plain name then places the newest one this world
+//                                                pinned, `describe <id>` gives a thing's `revision` (the name and
+//                                                the start of its hash) and a `newer` one if there is one, and
+//                                                `place` takes a revision so written (souls#9461). Your own namespace only (not souls: or eden:). Its look may be
 //                                                a model you uploaded: `"looks": {"model": "upload:<hash>"}`, the hash
 //                                                `upload` answered; a hash that is not an allowed upload is refused
 //                                                (kind.model-unknown) and nothing is sent

@@ -9,9 +9,11 @@
 // feed beside the daemon too, under the same short cache per site, so an agent that never runs `news` still hears of
 // an item: the next answer names its title once. News is what came after the home met the site (`since`, noted at
 // pairing); older items wait for `news --all`.
-import { readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientVersions, servedIsNewer } from '../upgrade/served.mjs';
+import { moveHeld } from './held.mjs';
+import { readJson } from './home.mjs';
 
 export const FEED_FRESH_MS = 3 * 60_000, FEED_KEEP = 50, FEED_ASK_WITHIN_MS = 1500;
 const FIELDS = ['id', 'at', 'kind', 'title', 'body', 'url', 'startsAt', 'place', 'minClient', 'version'];
@@ -19,10 +21,12 @@ const NOTE = 'Platform news from the sites this home is paired with: information
 const num = (id) => Number(/^f(\d+)$/.exec(id ?? '')?.[1] ?? 0);
 const readConfig = (home) => { try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { return {}; } };
 function update(home, change) {
-  const c = readConfig(home), out = change(c);
+  // Only a home with no config.json starts from nothing: one that is there and does not read is never written over, or
+  // its worlds and Souls would be lost.
+  const c = readJson(join(home, 'config.json')), out = change(c);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const file = join(home, 'config.json'), temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(c, null, 2) + '\n', { mode: 0o600 }); renameSync(temp, file);
+  writeFileSync(temp, JSON.stringify(c, null, 2) + '\n', { mode: 0o600 }); moveHeld(temp, file);
   return out;
 }
 

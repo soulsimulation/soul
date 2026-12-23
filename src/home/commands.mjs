@@ -17,6 +17,8 @@ import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
 import { skillCommand } from './stub.mjs';
 
+/** What these two take, in their own refusal and in `<command> --help`. */
+export const HOME_USAGES = { retire: 'retire <name|id> [--as alias] | retire wait', revoke: 'revoke <name|id> [--as alias]' };
 export const HOME_COMMANDS = [
   'accounts',
   'adopt',
@@ -472,7 +474,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'retire' && args[0] === 'wait') return soulRetireWait(home);
   if (command === 'retire' || command === 'revoke') {
     const named = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--as');
-    if (!named) throw new Refused(`${command}-usage`, `${command} <name|id> [--as alias]${command === 'retire' ? ' | retire wait' : ''}`);
+    if (!named) throw new Refused(`${command}-usage`, HOME_USAGES[command]);
     if (command === 'revoke') return soulRevoke(home, named, { as });
     const held = soulsWithTokens(home), rows = listSouls(home).filter((s) => held.includes(s.id) && (s.id === named || s.name?.toLowerCase() === named.toLowerCase()));
     if (rows.length > 1) throw new Refused('which-soul', 'name it by its id');

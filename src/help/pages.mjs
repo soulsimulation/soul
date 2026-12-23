@@ -15,8 +15,8 @@ export const INDEXED = ['find', 'acts', 'talk', 'together', 'time', 'awake', 'me
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
 // souls#7916: refusals (named by acts and by every refusal's `help`), pictures (by find), looks (by account) and
 // creator (by talk) left the index to make room for the core's "Your part".
-// soulsimulation/soulsimulation#8663: `develop` (by safety) is for an owner who asks to change Souls itself; the core,
-// `help start` and every answer's `help` leave it out, so a play session never reads it (develop.test.mjs).
+// soulsimulation/soulsimulation#8663: `develop` (by safety) is for an owner who asks to change Souls itself; the
+// core has one line for that ask (#8664), `help start` and every answer's `help` none, so play never reads it (develop.test.mjs).
 export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard', 'develop'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
@@ -98,12 +98,46 @@ export const CODE_PAGES = {
 };
 
 /**
+ * soulsimulation/soulsimulation#9437: page → the commands it teaches, for every command `help` lists: the Help column
+ * of docs/commands.md, where `skill` is the core (a test holds the two to each other). `help <command>` and
+ * `<command> --help` name the page from it.
+ */
+const TEACHES = {
+  skill: ['ack', 'act', 'find', 'first', 'help', 'here', 'inspect', 'look', 'pending', 'stop'],
+  start: ['pair', 'start', 'upgrade'],
+  find: ['batch', 'catalog', 'context', 'query', 'resolve'],
+  acts: ['can', 'object', 'receipt', 'set-down'],
+  talk: ['conversations', 'converse', 'invite', 'now', 'say', 'shout', 'whisper'],
+  together: ['follow', 'give', 'join', 'leave', 'together'],
+  carry: ['carry'],
+  parts: ['part'],
+  time: ['calendar', 'rule', 'whatson'],
+  'director-turn': ['plan'],
+  director: ['cast', 'direct', 'next'],
+  awake: ['automation', 'listening', 'status', 'stream'],
+  away: ['away'],
+  'away-setup': ['default'],
+  harnesses: ['output'],
+  memory: ['history', 'memory', 'remember'],
+  pictures: ['map', 'moments', 'recordings', 'shoot', 'view', 'views'],
+  news: ['news'],
+  account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke', 'skill'],
+  upkeep: ['doctor', 'import', 'quit', 'version'],
+  creator: ['pray', 'prayers'],
+  develop: ['develop'],
+  safety: ['feedback', 'report'],
+};
+export const COMMAND_PAGES = new Map(Object.entries(TEACHES).flatMap(([page, commands]) => commands.map((c) => [c, page])));
+
+/**
  * The page an answer names in its `help` field (K04 rule 3), or undefined: a refusal whose code a page explains, or an
  * answer that opens a state the core does not teach. Never on a plain look, find, inspect or done act.
  */
 export function helpFor(answer, [command, sub] = []) {
   if (!answer || typeof answer !== 'object' || Array.isArray(answer) || answer.help !== undefined) return undefined;
   const code = answer.ok === false || answer.phase === 'refused' ? answer.code : undefined;
+  // soulsimulation/soulsimulation#9437: `help <command>`: the page that teaches it, beside a kind's how-to of that name too.
+  if (command === 'help' && COMMAND_PAGES.has(sub) && (code === 'help-topics' || answer.howto)) return `help ${COMMAND_PAGES.get(sub)}`;
   if (code !== undefined) return CODE_PAGES[code] ? `help ${CODE_PAGES[code]}` : undefined;
   if (answer.ok === false) return undefined;
   if (answer.aboard) return 'help acts';

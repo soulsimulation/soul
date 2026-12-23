@@ -42,7 +42,7 @@ const ISSUES = [
 const FIXTURE = {
   issues: ISSUES,
   timelines: {
-    [`${WORLD}#202`]: [{ event: 'commented', body: 'Claimed: I will take this.\nmore', created_at: '2026-12-15T10:00:00Z' }],
+    [`${WORLD}#202`]: [{ event: 'commented', body: 'Claimed: I will take this.\nmore', created_at: '2026-12-16T10:00:00Z' }],
     [`${WORLD}#203`]: [{ event: 'commented', body: 'Taking this', created_at: '2026-06-01T10:00:00Z' }, { event: 'commented', body: 'Nobody has claimed this, has anyone?', created_at: '2026-12-20T10:00:00Z' }],
     [`${SOUL}#204`]: [{ event: 'cross-referenced', source: { issue: { number: 250, state: 'open', pull_request: {} } } }, { event: 'cross-referenced', source: { issue: { number: 240, state: 'closed', pull_request: {} } } }],
   },
@@ -190,7 +190,7 @@ test('work: what the maintainers marked, without what is assigned, held, claimed
   const by = Object.fromEntries(a.work.map((w) => [w.number, w]));
   assert.deepEqual(Object.keys(by).map(Number).sort(), [201, 202, 203, 204], '205 is parked, 206 assigned');
   assert.equal(by[201].free, true);
-  assert.deepEqual([by[202].free, by[202].claimed], [false, '2026-12-15']);
+  assert.deepEqual([by[202].free, by[202].claimed], [false, '2026-12-16']);
   assert.equal(by[203].free, true, 'a claim of half a year ago has lapsed, and a comment that only mentions claiming is no claim');
   assert.deepEqual([by[204].free, by[204].pull], [false, 250]);
   assert.equal(a.free, 2);
@@ -236,6 +236,12 @@ test('an allowance used up is said once, with the way on; nothing is retried', a
     await assert.rejects(developCommand(['work'], { home, env: { SOULS_GITHUB_API: tight.url }, now: NOW }), (e) => e.code === 'develop-rate-limited' && /--gh/.test(e.message) && /owner's yes/.test(e.message));
     assert.equal(tight.requests.length, 2);
   } finally { await tight.close(); }
+});
+
+test('GitHub not reached: the refusal names the setting a proxy needs, whole in the 200 characters shown', async () => {
+  const gone = await fakeGitHub(FIXTURE);
+  await gone.close();
+  await assert.rejects(developCommand(['work'], { home, env: { SOULS_GITHUB_API: gone.url }, now: NOW }), (e) => e.code === 'develop-unreachable' && /proxy, set NODE_USE_ENV_PROXY=1/.test(e.message) && e.message.length <= 200);
 });
 
 test('the reader reads only: listed paths of the two repositories, a stand-in on loopback only, no write anywhere in the module', async () => {
@@ -289,6 +295,29 @@ test('text nobody can see is taken out: tag characters, variation selectors, fil
   assert.ok(words('😀'.repeat(200)).length <= 120);
   assert.ok(!/[\uD800-\uDBFF]…$/.test(words('😀'.repeat(200))), 'never cut inside a character');
   for (const size of [1e5, 1e6]) { const t = Date.now(); assert.ok(words(`${'\u0301'.repeat(size)}${tags('x').repeat(size)}`).length <= 120 && Date.now() - t < 500); }
+});
+
+test('a claim is live for a week after its claimant\'s last word on the issue, and nobody else\'s word keeps it', async () => {
+  const said = (body, day, id) => ({ event: 'commented', body, created_at: `2026-12-${day}T10:00:00Z`, ...(id ? { user: { id } } : {}) });
+  const hub2 = await fakeGitHub({ issues: [1, 2, 3, 4, 5].map((number) => ({ repo: WORLD, number, title: `Issue ${number}`, labels: ['help wanted'] })),
+    timelines: {
+      [`${WORLD}#1`]: [said('Claimed: mine', '01', 5), said('still on it, a test fails', '20', 5)], // the claimant spoke two days ago
+      [`${WORLD}#2`]: [said('Claimed: mine', '01', 5), said('any news?', '20', 6)], // someone else did
+      [`${WORLD}#3`]: [said('I would like to take this: the wording', '14')], // eight days ago, no name in the event
+      [`${WORLD}#4`]: [said('Claimed: mine', '01', 5), said('Claimed: I take it over', '18', 6)], // a second, live claim
+      [`${WORLD}#5`]: [said('I would like to take this: the wording of one refusal.', '21', 7)], // the guide's own line
+    } });
+  try {
+    const a = await developCommand(['work'], { home, env: { SOULS_GITHUB_API: hub2.url }, now: NOW });
+    const by = (n) => a.work.find((w) => w.number === n);
+    assert.deepEqual([by(1).free, by(1).claimed, by(1).lastWord], [false, '2026-12-01', '2026-12-20']);
+    assert.deepEqual([by(2).free, by(2).claimed], [true, undefined]);
+    assert.deepEqual([by(3).free, by(3).claimed], [true, undefined]);
+    assert.deepEqual([by(4).free, by(4).claimed, by(4).lastWord], [false, '2026-12-18', undefined]);
+    assert.deepEqual([by(5).free, by(5).claimed], [false, '2026-12-21'], 'the line `develop guide claim` gives is read as a claim');
+    assert.match(a.say, /in the last 7 days/);
+    assert.equal(hub2.requests.filter((r) => r.path.endsWith('/timeline')).length, 5, 'one read an issue, as before');
+  } finally { await hub2.close(); }
 });
 
 test('an issue is not called free when its record was not read to the end', async () => {
@@ -354,10 +383,10 @@ test('--gh reads through the owner\'s own program and sends nothing itself', asy
   await assert.rejects(run(['work', '--gh'], { run: () => ({ error: { code: 'ENOENT' } }) }), { code: 'develop-no-gh' });
 });
 
-test('an away turn does none of it, play never loads it, and help does not list it', async () => {
+test('an away turn does none of it, play never loads it, and help lists its one word', async () => {
   for (const k of ['SOULS_AWAY_TURN_ID', 'SOULS_AWAY_GENERATION']) await assert.rejects(developCommand(['work'], { home, env: { ...env, [k]: '1' } }), { code: 'develop-owner-only' });
   await assert.rejects(run(['nothing']), { code: 'develop-usage' });
-  assert.ok(!help(null, null, undefined).commands.includes('develop'));
+  assert.ok(help(null, null, undefined).commands.includes('develop'), 'the word is in help\'s list, where an agent looks for commands; its page stays out of the index');
   const probe = `import { registerHooks } from 'node:module';
 const seen = [];
 registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });
