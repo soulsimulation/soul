@@ -46,7 +46,7 @@
 //                         [--remove | --by dx,dz [--yaw r]]   what matches (at most 1000), or all of it removed or
 //                                                moved in one edit (metres); --in an id: what is under it; --in a
 //                                                named area ("park"): what stands inside it (#8368)
-//                         [--replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
+//                         [--replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
 //                                                souls#8147: each match replaced by the kind at its pose, parent and
 //                                                slot, set, or tinted: one edit, one undo, refused whole if one is
 //                                                refused; any change to over 128 matches is refused select.too-many,
@@ -573,7 +573,8 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.holds': 'what a replaced thing holds is removed with it: move it out first (move <id> --in <id>), or add --drop-contents to lose it',
   'select.replace-shape': 'a path or area is drawn by its points, not replaced: narrow with --kind, or remove it and place the new one',
   'select.nothing': 'nothing matches: describe, or widen the filters',
   'select.too-many': 'select fewer (narrow with --kind, --in, --area or --near): one select changes at most 128 things, and one edit holds at most 256 operations',
@@ -1174,7 +1175,7 @@ export function worldVerbOf(verb, words) {
     arrival: [],
   }[verb];
   if (verb === 'select') {
-    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
+    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
     for (const f of ['replace', 'recolor']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
     const sets = takeAll(args, '--set');
@@ -1185,6 +1186,7 @@ export function worldVerbOf(verb, words) {
       out.part = `part:${String(part).toLowerCase()}`;
     }
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
+    if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
   const bad = verb === 'select' ? selectRefusal(out) : null;
