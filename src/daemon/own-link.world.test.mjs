@@ -137,23 +137,24 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-/** `act wave` as the first command of a client that has no copy: the world's answers are held back for 1 s after it. */
-async function firstAct(s) {
+/** `act wave`, and `more` beside it, as the first commands of a client that has no copy: the world's answers are held back for 1 s after them. */
+async function firstAct(s, ...more) {
   proxy.hold();
-  const said = cli(SOULS, s.home, ['act', 'wave']);
+  const said = [['act', 'wave'], ...more].map((words) => cli(SOULS, s.home, words));
   await sleep(1000);
   proxy.release();
-  return said;
+  return more.length ? Promise.all(said) : said[0];
 }
 
-test('#9749: a new Soul whose first command is an act is born once, by the client\'s own join, with its name', { timeout: 120_000 }, async () => {
+test('#9749: a new Soul whose first commands are an act and words is born once, by the client\'s own join, with its name', { timeout: 120_000 }, async () => {
   const file = join(fresh.home, 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
   writeFileSync(file, JSON.stringify({ ...config, souls: { [fresh.id]: { name: 'Wren' } } }));
-  const said = await firstAct(fresh);
+  const [said, words] = await firstAct(fresh, ['say', 'hello, all']);
   assert.deepEqual([said.ok, said.code], [false, 'not-in-world'], JSON.stringify(said));
   assert.match(said.detail, /^not sent: act wave needs your Soul's body in the world\. Approved: your Soul is arriving\./);
   await until('a body', async () => (await cli(SOULS, fresh.home, ['status'])).body, 20_000);
-  assert.equal((await ask(fresh, { op: 'status' })).sent, 1, 'the join alone was sent');
+  assert.deepEqual([words.ok, words.sequence], [true, 2], `the words went after the join: ${JSON.stringify(words)}`);
+  assert.equal((await ask(fresh, { op: 'status' })).sent, 2, 'the join and the words, and no act');
   const named = async () => (await ask(b, { op: 'find', words: 'Wren', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Wren') ?? [];
   assert.equal((await until('its name in the world', async () => { const f = await named(); return f.length && f; }, 20_000)).length, 1);
   const again = await cli(SOULS, fresh.home, ['act', 'wave']);

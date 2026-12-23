@@ -130,6 +130,14 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
 const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
 
+/** soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act (`act "join <id>"`,
+ *  the join `whatson` names): refused as that command, said exactly, never a walk to a thing by those words. The world
+ *  has no part in it, so an act that waits for the first copy is held to it first. */
+export function notACommand(w) {
+  const said = String(w).trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
+  if (said !== first && !said.includes(':') && COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+}
+
 /**
  * C10 (#3414): the thin command's act words as candidates, best first. A word is an offered act, `<verb>:<id>` (a
  * verb with no namespace is the world's form: `sit:<id>` is `<ns>:sit` on that thing), a bare id (walk to it), or a
@@ -300,10 +308,7 @@ export function actsOf(words, { resolve = false } = {}) {
         }
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}), ...(b.bodiless ? { bodiless: true } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
-        // soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act
-        // (`act "join <id>"`, the join `whatson` names): that command, said exactly, never a walk to a thing by those words
-        const said = w.trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
-        if (COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+        notACommand(w);
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }

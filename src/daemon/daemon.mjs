@@ -249,7 +249,7 @@ import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -840,7 +840,7 @@ let downSince = null, dropRetry = false;
 // soulsimulation#9693: since when this client knows that its world is archived (`archived.mjs`), else null; and when its
 // address was last asked, and is asked next while this client is down (null: up). Archived, no socket is dialled, and an
 // act is refused by name instead of held.
-let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null;
+let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null, wasArchived = false; // `wasArchived`: told so, and not yet told that it is back
 const archivedWords = () => archivedSay({ name: shown.get(ME)?.name ?? null, creator: seat.grant.actor === 'creator' });
 const refuseHeld = () => { if (archived) for (const q of queued.splice(0)) refusedHere(q.sequence, ARCHIVED, q.world ?? q.sequence, archivedWords()); };
 function askIfArchived() {
@@ -852,6 +852,8 @@ function askIfArchived() {
     if (stopping || signedIn) return;
     if (is === true && !archived) {
       archived = { at: Date.now() };
+      wasArchived = true;
+      lostAt ??= Date.now(); // a client started in an archived world lost no socket: its owner is told all the same when the world is back
       cutWhy = ARCHIVED;
       dropRetry = false;
       log('the world is archived; its address is asked again now and then');
@@ -1029,7 +1031,9 @@ function current() {
   if (lostAt !== null) {
     const gap = Date.now() - lostAt;
     lostAt = null;
-    note({ kind: 'reconnected', gap_ms: gap, say: `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
+    note({ kind: 'reconnected', gap_ms: gap, say: wasArchived ? 'The world is back: it is no longer archived, and the client is connected to it again. Acts sent while it was archived were refused: send again what is still wanted.'
+      : `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
+    wasArchived = false;
   }
   attempt = refusals = 0;
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
@@ -1359,6 +1363,7 @@ async function firstCopy(acts) {
   while (actNeedsCopy(acts) && !stopping && performance.now() < until) await new Promise((ok) => setTimeout(ok, 25));
   return !actNeedsCopy(acts);
 }
+const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
 
 /** Where this Soul stands, in plain words, while it has no body here: null once it stands in the world. */
 function arrival() {
@@ -1635,8 +1640,11 @@ function connect() {
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
     dropRetry = refusals === 0;
-    archivedDue ??= downSince + askAfter();
-    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + askEvery(); askIfArchived(); }
+    // A client that has not signed in since it was started asks at its first failed dial: its world may have been archived
+    // while this computer was off, and an owner looks right after the start. Not archived, it goes on as one that lost its socket.
+    const atStart = archivedDue === null && signedInAt === 0;
+    archivedDue ??= downSince + (atStart ? 0 : askAfter());
+    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + (atStart ? askAfter() : askEvery()); askIfArchived(); }
   }
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
@@ -3296,8 +3304,10 @@ async function answer(req, conn = null) {
       let unlinked = null;
       if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      if (Array.isArray(req.acts) && !await firstCopy(req.acts)) {
-        return closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
+      if (Array.isArray(req.acts) && actNeedsCopy(req.acts)) {
+        for (const w of req.acts) notACommand(w);
+        if (req.acts.length > ACT_MOST) return { ok: false, code: 'act-ranked-list', detail: `one to ${ACT_MOST} verbs, best first` };
+        if (!await firstCopy(req.acts)) return noCopyYet();
       }
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
@@ -3394,6 +3404,7 @@ async function answer(req, conn = null) {
       if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
         return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
       }
+      if (!await firstCopy([])) return noCopyYet(); // any first intent makes the body: the client's own join, with its name, goes before
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3406,6 +3417,7 @@ async function answer(req, conn = null) {
     case 'say': case 'whisper': case 'lie': {
       const f = formOf(req);
       if (f.code) return { ok: false, code: f.code, detail: f.detail };
+      if (!await firstCopy([])) return noCopyYet();
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
@@ -3489,6 +3501,7 @@ async function answer(req, conn = null) {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
+      if (!await firstCopy([])) return noCopyYet();
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
@@ -3496,6 +3509,7 @@ async function answer(req, conn = null) {
     case 'wear': {
       const body = String(req.body ?? '');
       if (!/^[A-Za-z0-9_.:@-]{1,80}$/.test(body)) return { ok: false, code: 'wear-names-a-body', detail: 'wear <preset>' };
+      if (!await firstCopy([])) return noCopyYet();
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:wear'], { words: body, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:wear', basis: sequenceOf(basis) }, null, { now: true });
