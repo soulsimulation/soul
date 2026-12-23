@@ -64,8 +64,9 @@ export function suggestionFor(r) {
   // soulsimulation#8277: refused for naming no thing: the act on one, never nothing
   const named = namedTry(r, { nearest: nearestOffering });
   if (named !== undefined) return named;
-  // soulsimulation#8531: the thing is gone since it was seen: the same act on the nearest that offers it, or a find
-  const gone = goneTry(r, { nearest: nearestOffering });
+  // soulsimulation#8531: the thing is gone since it was seen: the same act on the nearest that offers it, or a find; one
+  // this Soul's copy still shows in a container closed to it: the container's own act
+  const gone = goneTry(r, { nearest: (word) => nearestOffering(word, { not: target, open: true }), shut: shutAct });
   if (gone !== undefined) return gone;
   if (!ID.test(target)) return null;
   const t = thingOf(target);
@@ -167,16 +168,44 @@ function stateTry(again) {
   return { act: `${fix.form}:${fix.this ?? c.this}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
 }
 
+/** The outermost container around thing `id` whose kind says it is closed (`closed`) and not to this Soul: its row and
+ *  entry, or null. Closed to the holders of a link (whoever opened it): not to one who holds it. */
+function shutAround(id) {
+  const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), seen = new Set([id]);
+  let out = null;
+  for (let row = rows.get(rows.get(id)?.parent); row && !seen.has(row.id); row = rows.get(row.parent)) {
+    seen.add(row.id);
+    const entry = kinds[row.entry ?? row.kind], to = entry?.closed?.audience;
+    if (to && !(to.rule === 'linked' && holdsLink(row, to.link, mine))) out = { row, entry };
+  }
+  return out;
+}
+
+/** The act of the container thing `id` is shut in (`shutAround`) by which this Soul comes to what is in it: one that puts
+ *  a thing out of it into the hand (a `search`), else one that shows what is in it (`sees`: an `open`, a `look_in`); the
+ *  first the rules pass now, else the first. Null: it is in none, or that has no such act (another Soul's locker). */
+function shutAct(id) {
+  const c = shutAround(id), t = c && thingOf(c.row.id);
+  if (!t?.ok) return null;
+  const mine = mineIn(rowsOf(copy)), link = c.entry.closed.audience.link;
+  const by = (does) => t.offers.filter((o) => { const f = c.entry.forms?.[o.form]; return f && mayBySelf(f, c.row, mine) && does(f); });
+  const takes = by((f) => f.effects?.some((e) => e.change === 'reparent' && e.into === 'actor_hand' && f.takes?.[e.what?.arg]?.select?.in === 'this'));
+  const sees = link ? by((f) => f.effects?.some((e) => e.change === 'link' && e.link === link && e.from === 'actor')) : [];
+  const offers = takes.length ? takes : sees, now = passing(offers) ?? (offers[0] && { act: offers[0].act, name: offers[0].name, checked: 'no' });
+  return now ? { ...now, in: c.row.name, sees: !takes.length } : null;
+}
+
 /** The nearest thing in the copy that offers act `word` (`sit`, `eat`), as `{act, name}`, or null: none offers it, or
- *  this Soul's body is not placed. Never a Soul's body, nor a thing in another's hand. */
-function nearestOffering(word) {
+ *  this Soul's body is not placed. Never a Soul's body, nor a thing in another's hand, nor `not`; with `open`, none in a
+ *  container closed to this Soul. */
+function nearestOffering(word, { not = null, open = false } = {}) {
   const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
   if (!from) return null;
   const near = [...rows.values()].filter((x) => x.soul === undefined && x.id !== me.id).map((x) => [from(x), x]).filter(([d]) => d !== undefined).sort((a, b) => a[0] - b[0]);
   const kinds = heldKinds();
   for (const [, x] of near) {
     const entry = kinds[x.entry ?? x.kind];
-    if (!entry || (x.kind === me.kind)) continue;
+    if (!entry || x.kind === me.kind || x.id === not || (open && shutAround(x.id))) continue;
     const o = thingOf(x.id).offers?.find((y) => y.name === word && y.act === `${word}:${x.id}`);
     if (o && !handsOn(x.id).taken) return { act: o.act, name: x.name };
   }

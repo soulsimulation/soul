@@ -210,3 +210,50 @@ test('soulsimulation#8122: the command printed is the step the world names: a ri
   const walk = said('eden:pick', 'out-of-reach', 'basket: eden:basket within 20 m is told only within reach; next: walk to it, then ask again');
   assert.deepEqual(walk, { next: 'walk to it, then ask again' }, 'its words alone: the walk itself comes as the refusal\'s own step (`next-step.mjs`), when there is one');
 });
+
+// A thing this Soul's copy still shows inside a closed container, refused `thing-missing`: the step was the same act on
+// the nearest that offers it, which could be that thing again.
+test('an act refused thing-missing on a thing in a closed container names the container\'s own act, never the thing again', () => {
+  const body = kindAt('body/humanoid.json'), loaf = kindAt('kitchen/bread_loaf.json'), stump = kindAt('containers/hollow_stump.json'), locker = kindAt('storage/lockers.json');
+  // a chest that shows what is in it to whoever opened it or looks in (as the world's is now; this kit's is its owner's)
+  const looks = (needs) => ({ who: 'anyone', starts: 'act', needs, steps: [], effects: [{ change: 'link', link: 'looker', from: 'actor', event: 'looked_inside' }] });
+  const chest = { ...kindAt('storage/chest.json'), links: { looker: { n: 1, from: 'body', most: 40, audience: { rule: 'everyone' } } }, closed: { audience: { rule: 'linked', link: 'looker' }, fields: [] },
+    forms: { close: { who: 'anyone', starts: 'act', needs: [], steps: [], effects: [{ change: 'unlink', link: 'looker', from: 'all', event: 'closed' }] }, open: looks([]), look_in: looks([]) } };
+  const kinds = Object.fromEntries([body, loaf, stump, chest, locker].map((e) => [e.kind, e]));
+  // the loaf (4) in `box` (3), another loaf (5) a little further off, on the floor or in that box too
+  const world = (box, { looker = [], second = 'floor', no = [] } = {}) => {
+    const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+    const link = (kind, ends) => [1, new Map([[1, kind], [2, ends.map(ref)]])];
+    const node = (n, kind, up, children = [], own = []) => put([[1, ref(n)], [2, kind], ...(up ? [[3, ref(up)], [7, new Map([[2, [n * 1e5, 0, 0]]])]] : []), [9, own], [10, children]]);
+    const other = (up) => node(5, loaf.kind, up);
+    const hall = node(9, 'eden:room', null, [node(1, body.kind, 9, [], [link('souls:body-of', [1, 101])]),
+      node(3, box.kind, 9, [node(4, loaf.kind, 3), ...(second === 'box' ? [other(3)] : [])], looker.map((n) => link('eden:looker', [3, n]))), ...(second === 'floor' ? [other(9)] : [])]);
+    const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
+      mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map((c) => ({ verdict: no.includes(c.verb.replace(/^.*:/, '')) ? 'no' : 'yes' })) };
+    bind(d); bindTogether(d); bindIntents(d);
+  };
+  const step = (verb = 'eden:take', target = id(4), args) => suggestionFor(refused(verb, target, 'thing-missing', args));
+  const said = (s) => [s.act, s.checked, s.then];
+  // one searched: its search, which puts the thing in the hand, so the act is not sent again
+  world(stump);
+  assert.deepEqual(said(step()), [`search:${id(3)}`, 'yes', undefined]);
+  assert.match(step().why, /is closed to you: search is its own act for what is in it/);
+  assert.equal(step('eden:pick_up', id(1), { thing: id(4) }).act, `search:${id(3)}`, 'named beside the act\'s own thing');
+  // hands the rules refuse it for: still its act, said to be one the rules refuse now
+  world(stump, { no: ['search'] });
+  assert.deepEqual(said(step()), [`search:${id(3)}`, 'no', undefined]);
+  // one opened: the act that shows what is in it and that the rules pass now, then the act again
+  world(chest);
+  assert.deepEqual(said(step()), [`open:${id(3)}`, 'yes', `take:${id(4)}`]);
+  assert.equal(step('eden:pick_up', id(1), { thing: id(4) }).then, `pick_up:${id(1)} thing=${id(4)}`);
+  world(chest, { no: ['open'] });
+  assert.equal(step().act, `look_in:${id(3)}`);
+  // open to this Soul already, or a thing in none: gone, and the nearest other
+  world(chest, { looker: [1] });
+  assert.equal(step().act, `take:${id(5)}`);
+  world(stump);
+  assert.equal(step('eden:take', id(77)).act, `take:${id(5)}`, 'never one in a closed container');
+  // no act of the container's lets it in, and no other loaf in the open: a find, never either loaf there
+  world(locker, { second: 'box' });
+  assert.deepEqual([step().act, step().command], [undefined, 'find take']);
+});

@@ -131,11 +131,22 @@ export function namedTry(r, { nearest }) {
  * soulsimulation/soulsimulation#8531: the next step after refused act `r` whose thing is not in the world (`thing-missing`:
  * gone since it was seen, a loaf quartered then asked to be bitten, or an id that never was): the same act on the nearest thing that offers
  * it (`nearest(word)`: `{act, name}` or null), else a find of it. `undefined`: another refusal.
+ *
+ * `shut(id)`: a thing the refused act named that the copy still shows in a container closed to this Soul: the container's own
+ * act on what is in it (`{act, name, in, sees, checked}`), or null. It comes first, with the act again after it where the
+ * container then shows what is in it (`sees`).
  */
-export function goneTry(r, { nearest }) {
+export function goneTry(r, { nearest, shut = () => null }) {
   if (r.answers.at(-1)?.reason !== 'thing-missing') return undefined;
   const word = String(r.verbs[0] ?? '').replace(/^.*:/, '');
   if (!word) return null;
+  const args = Object.entries(r.args ?? {}), target = String(r.target ?? '').split(' ')[0];
+  const shutIn = [target, ...args.map(([, v]) => v)].filter((v) => typeof v === 'string' && ID.test(v)).map((id) => shut(id)).find(Boolean);
+  if (shutIn) {
+    const again = args.every(([, v]) => typeof v === 'string' && /^\S+$/.test(v)) ? `${word}:${target}${args.map(([k, v]) => ` ${k}=${v}`).join('')}` : null;
+    return { act: shutIn.act, name: shutIn.name, checked: shutIn.checked, ...(shutIn.sees && again ? { then: again } : {}),
+      why: `the thing ${word} was asked of is in ${shutIn.in}, which is closed to you: ${shutIn.name} is its own act for what is in it` };
+  }
   const near = nearest(word);
   if (near) return { act: near.act, name: near.name, checked: 'unknown', why: `the thing ${word} was asked of is not in the world: the nearest that offers it` };
   return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
