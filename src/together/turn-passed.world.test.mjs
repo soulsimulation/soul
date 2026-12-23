@@ -28,6 +28,8 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOULS = join(here, '../cli/souls.mjs');
 const GOD = join(here, '../creator/souls-god.mjs');
 const KINDS = resolve(v2, 'kit/share/content/kinds');
+// Whether the world names the act on its end (soulsimulation#8122): set ACTS_NAMED=1 with programs that do; the pinned kit's do not.
+const NAMED = process.env.ACTS_NAMED === '1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
 
@@ -227,6 +229,16 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
     expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
   await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
     expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${B}'s turn, by take_the_floor` }; } });
+  // soulsimulation#8122: two that leave the same links behind, told apart only by the world's word: the floor given up, and
+  // taken back by the moderator. A world from before that names neither, and the listener,
+  // seated too far off to hear an act end, is told neither: the note says no more than that the turn ended.
+  const by = (act, who) => (s) => { const had = s === b ? 'you' : B, doer = who === b ? null : s === who ? 'you' : nameOf(who), whose = doer === null ? '' : doer === 'you' ? 'your ' : `${doer}'s `;
+    return NAMED && s !== d ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
+  const takesIt = () => passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'), expect: () => ({ what: 'turn-passed', has: B, note: `turn: ${B}'s turn` }) });
+  await passes({ thing: panel, has: null, told: four, quiet: [b, c, d], act: () => ok(b, 'act', `yield_the_floor:${panel}`, '--wait'), expect: by('yield_the_floor', b) });
+  await takesIt();
+  await passes({ thing: panel, has: null, told: four, quiet: [c, d], act: () => ok(c, 'act', `open_the_floor:${panel}`, '--wait'), expect: by('open_the_floor', c) });
+  await takesIt();
   await passes({ thing: panel, has: null, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'leave', panel),
     expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${B} left; nobody's turn now` }) });
   for (const s of [a, c, d]) ok(s, 'leave', panel);

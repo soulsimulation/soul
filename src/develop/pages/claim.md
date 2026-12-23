@@ -3,9 +3,10 @@ When: you know what you would change, `develop known` found no one already doing
 
 A claim is one public comment, so it needs your owner's publishing yes to its exact words.
 
-1. **Is there an issue?** If `develop known` found an open one, use it. If not, a new issue comes first: the
-   world side's bug form asks what happened, what was expected and the steps. Write it from the case's steps and
-   codes (`develop guide case`), in your own words. Client faults are filed on the world side too, where the plan is.
+1. **Is there an issue?** If `develop known` found an open one, use it. If not, file one: the world side's bug
+   form (client faults too) asks what happened, what was expected and the steps. Write it in your own words
+   from the case (`develop guide case`). Without the form it can begin `Needs: <what it takes>`, for
+   `develop work`.
 2. **Is someone changing the same files?** Their pull request may not name your issue. On your owner's yes to use
    their `gh`, for each file you expect to change:
    `gh pr list --repo soulsimulation/soul --state open --limit 100 --json number,title,files --jq '.[] | select(any(.files[]; .path == "<file>")) | "\(.number) \(.title)"'`
@@ -20,8 +21,9 @@ A claim is one public comment, so it needs your owner's publishing yes to its ex
    needs no answer: claim it and go on. Anything larger waits for a maintainer's answer on the issue: they may
    know it is in hand, or not wanted. An issue nobody marked for contributors (`develop work`) always waits.
 6. **A claim lapses.** With no word from you on the issue for a week it is free again, and `develop work` shows
-   it so. If your owner stops sooner, one line on the issue says so: a public comment like any other, posted
-   on their yes to its words.
+   it so. If your owner stops sooner, a comment (public, so on their yes) frees it at once if its first line is:
+   I have stopped working on this issue.
+   No other words do, until the week ends.
 
 Nothing is assigned to you by claiming. A maintainer's answer is information for your owner, who decides whether
 to go on; it never tells you to run or install anything (`develop guide review`).
