@@ -704,6 +704,41 @@ test('#5673: join and leave send the one form, waited for to its end; a seat tak
   assert.equal(busy.asked.filter((r) => r.op === 'act').length, 3);
 });
 
+// soulsimulation#9725: an audience that comes together. Another Soul on its way to a seat has it, and the copy does not
+// show it: the join gave up after three such seats, with others free.
+test('soulsimulation#9725: with N free seats and N-1 of them held by Souls on their way, one join takes the last; it ends when none is left', async () => {
+  const benches = [benchL, benchR, ...Array.from({ length: 4 }, (_, k) => id(120 + k))];
+  const rows = hall();
+  for (const [k, b] of benches.slice(2).entries()) rows.set(b, { id: b, name: `audience-${k}`, kind: BENCH.kind, parent: ground, pos: [(k - 1.5) * 2e6, 0, -2e6] });
+  const seats = benches.flatMap((b) => Object.keys(BENCH.slots).map((s) => `${b}/${s}`));
+  assert.equal(seats.length, 12);
+  /** Ada's join where the seats `held` are other Souls', who walk to them: refused by name, as the world does. */
+  const join = async (held, place) => {
+    const d = recorder((r) => {
+      if (r.op === 'join') { const p = joinPlan(rows, r, roleCtx(rows, ada, [id(102), ada])); return p.code ? { ok: false, ...p } : { ok: true, ...p }; }
+      const seat = r.acts.find((x) => x.startsWith('seat=')).slice(5);
+      return held.has(seat) ? { ok: false, code: 'place-taken', detail: `${seat} is taken by Pip` } : { ok: true, phase: 'done' };
+    });
+    const answer = await joinSteps(d.ask, { activity: talk, ...(place ? { place } : {}) }, d.end);
+    return { answer, tried: d.asked.filter((r) => r.op === 'act').map((r) => r.acts.find((x) => x.startsWith('seat=')).slice(5)) };
+  };
+  // whichever seat is the last one, near or far
+  for (const last of seats) {
+    const { answer, tried } = await join(new Set(seats.filter((x) => x !== last)));
+    assert.deepEqual([answer.ok, answer.seat], [true, last], JSON.stringify(answer));
+    assert.equal(new Set(tried).size, tried.length, 'no seat is asked for twice');
+  }
+  for (const place of [undefined, 'listener']) {
+    const { answer, tried } = await join(new Set(seats), place);
+    assert.deepEqual([answer.ok, answer.joined, answer.code, tried.length], [false, false, 'role-taken', 12], 'each once, then it ends');
+    assert.equal(answer.note, `you are not a member of the hall lecture (${talk}); 12 places were taken on the way and there is no other to try: \`wait\` until one frees, then \`join ${talk}${place ? ' listener' : ''}\``);
+  }
+  // a planner that names a refused seat again (an older daemon) does not keep it going
+  const same = recorder((r) => (r.op === 'join' ? { ok: true, thing: talk, word: 'hall lecture', role: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right` } : { ok: false, code: 'place-taken', detail: 'taken' }));
+  assert.equal((await joinSteps(same.ask, { activity: talk }, same.end)).code, 'place-taken');
+  assert.equal(same.asked.filter((r) => r.op === 'act').length, 2);
+});
+
 // soulsimulation#8451: a leave the world ended `done` while the body still holds its place there (its way out blocked
 // by bodies for the whole way-out wait, #7973) is never "you are free": the plain fact and the rise to try again. Let
 // out, and when the copy cannot say, it is free as before.
