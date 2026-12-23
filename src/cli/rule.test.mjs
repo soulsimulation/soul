@@ -130,14 +130,8 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   const all = Array.from({ length: MANY }, () => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'pipe' }));
   const ids = all.map((p) => new Promise((ok) => { let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out))); }));
   await Promise.all(all.map((p) => once(p.stderr, 'data')));
-  // the Soul's client reads the schedule meanwhile: on Windows a file being read is not replaced until the reader is done
-  const reader = spawn(process.execPath, ['--input-type=module', '-e', `import { readSchedule } from ${JSON.stringify(new URL('../schedule/schedule.mjs', import.meta.url).href)};
-    process.stderr.write('ready'); for (;;) readSchedule(${JSON.stringify(join(soulDir, 'memory/schedule.md'))});`], { stdio: ['ignore', 'ignore', 'pipe'] });
-  t.after(() => reader.kill());
-  await once(reader.stderr, 'data');
   for (const p of all) p.stdin.end('go\n');
   const said = await Promise.all(ids);
-  assert.equal(reader.exitCode, null, 'the reader read it every time'); reader.kill(); await once(reader, 'close');
   assert.deepEqual(said.flatMap((s) => s.refused), [], 'none refused: its name, the system\'s call, the ms it had waited');
   const added = said.flatMap((s) => s.ids).sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
   assert.equal(added.length, MANY * EACH);
@@ -151,4 +145,19 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   writeFileSync(join(home, 'locks'), '');
   assert.throws(() => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home, soulDir, stateFile }), (e) => e.code === 'home-unreadable' && /the schedule cannot be written: this home's folder `locks` cannot be \(EEXIST\); nothing was changed/.test(e.message));
   assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.length, added.length - 1);
+});
+
+// On Windows a file that something has open is not replaced until it is closed: a rule added while the Soul's client read
+// the schedule was refused at once (EPERM, rename). Elsewhere nothing is held, and this passes either way.
+test('soulsimulation#9707: a rule is added while another process has the schedule open for a moment', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'rule-held-')), at = { home, soulDir: join(home, 'souls/s_x'), stateFile: join(home, 'none.json') };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const add = () => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, at).added.id, first = add();
+  const file = JSON.stringify(join(at.soulDir, 'memory/schedule.md'));
+  const reader = spawn(process.execPath, ['-e', `const fs = require('fs'), f = fs.openSync(${file}, 'r'); process.stderr.write('open'); setTimeout(() => fs.closeSync(f), 200);`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const closed = once(reader, 'close');
+  await once(reader.stderr, 'data');
+  const second = add();
+  await closed;
+  assert.deepEqual(ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), [first, second]);
 });
