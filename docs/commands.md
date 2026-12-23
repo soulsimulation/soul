@@ -44,12 +44,13 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 ## The Soul's commands
 
 `node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
-`--soul <id>`, `--home <path>` and `--chars <n>`.
+`--soul <id>`, `--home <path>` and `--chars <n>`. A flag the command has no use for is refused (`unknown-flag`, with the
+command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the table.
 
 | Command | Words and flags | Fields | Help | Added |
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
-| `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
+| `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
 | `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields; a walk that ends at a gathering, `next` and `step`; an act that ended this Soul's part in something, `part_ended` | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
 | `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even\|startup yes\|no]` | `paused`, `pausedAt`, `budget`, `spent`, `startup`, `souls`, `lines`, `say`, `entry`, `removed` | help awake | 0.1.0 |

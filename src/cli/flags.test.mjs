@@ -32,7 +32,7 @@ test('the flags each command does read still parse, and those every command take
     ['stream', '--next', '--no-replay', '--heartbeat', '25m'], ['wake', 'budget', '3', '--day', '20'],
     ['carry', 'grip', 'ab-1', 'front', '--from', 'ab-2', '--out', 'ab-3'], ['carry', 'to', 'c-1', 'ab-1', 's-1', '--via', 'ab-2'],
     ['part', 'put', 'c-1', 'ab-1', 's-1', '--joins', 'a,b'], ['act', 'sit:ab-1', '--for', 'm1', '--wait'],
-    ['look', '--fresh', '--soul', 'Ada', '--now', 'resting'], ['whatson', '--hours', '2'], ['ack', 'm1', 'done', '--close', 'done', '--key', 'k1'],
+    ['look', '--fresh', '--soul', 'Ada', '--now', 'resting'], ['whatson', '--hours', '2'], ['ack', 'm1', 'done', '--close', 'done'], ['say', 'hi', '--key', 'k1'],
     ['join', 'ab-1', '--told'], ['join', 'ab-1', 'dj', '--told'],
   ];
   for (const words of ok) assert.equal(requestOf(words).refused, undefined, `${words.join(' ')}: ${requestOf(words).detail}`);

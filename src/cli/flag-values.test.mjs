@@ -11,7 +11,7 @@ const RIGHT = [
   ['find', 'bench', '--in', 'park', '--limit', '5'], ['find', 'lamp', '--state', 'lit', '--verb', 'light'], ['resolve', 'bench', '--limit', '3'], ['find', 'bench', '--ready', '--limit', '3'],
   ['context', 'bench', '--cursor', '10'], ['browse', 'a:1', '--kind', 'eden:bench', '--cursor', '2'], ['catalog', '--cursor', '2'], ['query', '[{"find":"library"}]', '--budget', '900'],
   ['history', '--at', 'park', '--since', 'd1', '--until', 'd2'], ['history', '--thing', 'a:1'], ['history', '--soul', 'Bo', '--as', 'Ada'], ['whatson', '--hours', '1.5'],
-  ['calendar', 'add', 'Dance', 'Bring a hat', '--place', 'p:1', '--in', '0', '--for', '30'], ['calendar', 'interest', 'e:1', '--for', 'm-1'], ['schedule', 'add', 'x', '--until', '9pm', '--missed', 'skip'], ['schedule', 'add', 'x', '--missed', 'late', '5m'],
+  ['calendar', 'add', 'Dance', 'Bring a hat', '--place', 'p:1', '--in', '0', '--for', '30'], ['schedule', 'add', 'x', '--until', '9pm', '--missed', 'skip'], ['schedule', 'add', 'x', '--missed', 'late', '5m'],
   ['first', '--for', 'm-1'], ['plan', 'walk:park', '--for', 'm-1'], ['carry', 'open', 'l:1', '1', '--to', 'b:1'], ['carry', 'offer', 'Bo', '--on', 'a:1'], ['carry', 'to', 'c:1', 'b:1', '--via', 'd:1', '--go', '12:00:00'],
   ['carry', 'grip', 'a:1', 'left', '--from', 'n', '--out', '1'], ['part', 'put', 'c:1', 'b:1', '1', '--joins', 'a,b'], ['pair', 'https://world.example', '--name', 'Ada'],
 ];
@@ -35,7 +35,7 @@ test('a flag with nothing after it, an empty value or another flag is refused wi
   const say = requestOf(['say', 'hello', '--to']);
   assert.deepEqual([say.refused, say.req], ['flag-value', undefined]);
   assert.match(say.detail, /^--to has no value after it; nothing was sent\. say "<words>" \[--to <name>\]/);
-  assert.match(requestOf(['look', '--at']).detail, /`look --help` shows the form/);
+  assert.match(requestOf(['events', '--since']).detail, /`events --help` shows the form/);
   assert.ok(requestOf(['schedule', 'add', 'x', '--missed', 'late']).refused, 'late, with no length');
   assert.ok(requestOf(['--soul']).refused, 'a flag alone is no `status`');
   for (const v of [[], [''], ['x'], ['5.5']]) assert.ok(requestOf(['wake', 'budget', '3', '--day', ...v]).refused, `wake budget 3 --day ${v}`);
@@ -44,7 +44,7 @@ test('a flag with nothing after it, an empty value or another flag is refused wi
 });
 
 test('with flags in front of it, a command keeps its own flags, and a refusal names the command', () => {
-  assert.match(requestOf(['--soul', 's_ada', 'look', '--at']).detail, /`look --help` shows the form/);
+  assert.match(requestOf(['--soul', 's_ada', 'events', '--since']).detail, /`events --help` shows the form/);
   assert.match(requestOf(['--key', 'k1', '--soul', 's_ada', 'say', 'hi', '--to']).detail, /say "<words>" \[--to <name>\]/);
   for (const words of [['find', 'bench', '--in', 'park'], ['browse', 'a:1', '--kind', 'eden:bench'], ['calendar', 'add', 'Dance', '--place', 'p:1', '--in', '20', '--for', '30']]) assert.deepEqual(requestOf(['--soul', 's_ada', ...words]), requestOf([...words, '--soul', 's_ada']), words[0]);
   assert.ok(requestOf(['--soul', 's_ada', 'calendar', 'add', 'Dance', '--place', 'p:1', '--in', '20m', '--for', '30']).refused);
