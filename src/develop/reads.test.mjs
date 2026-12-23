@@ -356,7 +356,7 @@ test('--gh reads through the owner\'s own program and sends nothing itself', asy
 
 test('an away turn does none of it, play never loads it, and help does not list it', async () => {
   for (const k of ['SOULS_AWAY_TURN_ID', 'SOULS_AWAY_GENERATION']) await assert.rejects(developCommand(['work'], { home, env: { ...env, [k]: '1' } }), { code: 'develop-owner-only' });
-  await assert.rejects(run([]), { code: 'develop-usage' });
+  await assert.rejects(run(['nothing']), { code: 'develop-usage' });
   assert.ok(!help(null, null, undefined).commands.includes('develop'));
   const probe = `import { registerHooks } from 'node:module';
 const seen = [];
