@@ -169,6 +169,7 @@ import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, stat
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
+import { entriesFrom } from '../brief/laid.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
 import { randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
@@ -2715,6 +2716,7 @@ async function readAge(req) {
   return ageNow();
 }
 
+entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
 /** The kind entries held in `<home>/kinds/` and the creator's own from the copy (#3697), the Soul's own body kind given
  *  its family's forms (E21, #2791). */
 function heldKinds() {

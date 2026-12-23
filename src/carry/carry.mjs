@@ -47,6 +47,7 @@
 // adds `each_accept_s` and `open_most_s`: each accept keeps it open that much more for the rest, never past the most.
 
 import { createHash } from 'node:crypto';
+import { laidSlot, middleOn } from '../brief/laid.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
@@ -334,7 +335,9 @@ const times = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], 
  * Where each node is in the world, µm ({pos, rot}), its pose composed with its parents', as the world composes it
  * (`sim::ground::scene::xform_to`): a thing in a slot stands from that slot's point, here its parent's entry's
  * (`slots`, numbered from 1). `rows`: the copy's rows; `slotOf(id)`: a node's slot number or null; `entryOf(row)`: a
- * row's kind entry. → a function of an id, null for a node the copy lacks.
+ * row's kind entry. → a function of an id, null for a node the copy lacks. A thing laid on an outline (a court,
+ * `../brief/laid.mjs`) has its slots there, and is given where it is, its outline's middle, with its node's own place
+ * as `frame` (`{pos, rot}`), from which its slots are read (`slotPoint`).
  */
 export function placer(rows, slotOf, entryOf) {
   const memo = new Map();
@@ -342,23 +345,26 @@ export function placer(rows, slotOf, entryOf) {
     if (memo.has(id)) return memo.get(id);
     const r = rows.get(id);
     if (!r) return null;
-    const up = r.parent ? place(r.parent) : null, n = r.parent ? slotOf(id) : null;
-    const s = n != null ? Object.values(entryOf(rows.get(r.parent))?.slots ?? {})[n - 1] : null;
-    const pos = (r.pos ?? [0, 0, 0]).map((c, k) => c + (Array.isArray(s?.at_mm) ? s.at_mm[k] * 1000 : 0)), rot = r.rot ?? [ONE, 0, 0, 0];
-    const out = up ? { pos: turn(up.rot, pos).map((c, k) => c + up.pos[k]), rot: times(up.rot, rot) } : { pos, rot };
+    const over = r.parent ? place(r.parent) : null, up = over?.frame ?? over, n = r.parent ? slotOf(id) : null, holder = n != null ? rows.get(r.parent) : null;
+    const s = holder ? Object.values(entryOf(holder)?.slots ?? {})[n - 1] : null, laid = holder && laidSlot(holder, n, entryOf(holder));
+    const pos = (r.pos ?? [0, 0, 0]).map((c, k) => c + (laid ? laid[k] : Array.isArray(s?.at_mm) ? s.at_mm[k] * 1000 : 0)), rot = r.rot ?? [ONE, 0, 0, 0];
+    const own = up ? { pos: turn(up.rot, pos).map((c, k) => c + up.pos[k]), rot: times(up.rot, rot) } : { pos, rot }, m = middleOn(r, entryOf(r));
+    const out = m ? { pos: turn(own.rot, [m[0], 0, m[1]]).map((c, k) => c + own.pos[k]), rot: own.rot, frame: own } : own;
     memo.set(id, out);
     return out;
   };
   return place;
 }
 
-/** A slot of a thing in the world, µm on the plan: its entry's slot (by name, or its number counting from 1). */
-export function slotPoint(at, entry, slot) {
+/** A slot of a thing in the world, µm on the plan: its entry's slot (by name, or its number counting from 1). `at`: the
+ *  thing's place (`placer`); `row`: its row, by which a thing laid on an outline has its slots there. */
+export function slotPoint(at, entry, slot, row = null) {
   const names = Object.keys(entry?.slots ?? {});
   const k = /^\d+$/.test(String(slot)) ? Number(slot) - 1 : names.indexOf(String(slot));
   const s = entry?.slots?.[names[k]];
   if (!s || !Array.isArray(s.at_mm)) return null;
-  const p = turn(at.rot ?? [ONE, 0, 0, 0], s.at_mm.map((c) => c * 1000)).map((c, i) => c + at.pos[i]);
+  const from = at.frame ?? at, local = (row && laidSlot(row, k + 1, entry)) ?? s.at_mm.map((c) => c * 1000);
+  const p = turn(from.rot ?? [ONE, 0, 0, 0], local).map((c, i) => c + from.pos[i]);
   return { n: k + 1, name: names[k], point: [p[0], p[2]], yaw: Number.isInteger(s.yaw_mdeg) ? s.yaw_mdeg : 0 };
 }
 

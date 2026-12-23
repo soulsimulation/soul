@@ -706,7 +706,7 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
     if (space === null && Math.hypot(p[0] - centre[0], p[2] - centre[2]) > within) continue;
     names.forEach(([name, s], k) => {
       if (s?.admits !== 'body' || (places.posture && s.posture !== places.posture) || taken.has(`${r.id}/${k + 1}`)) return;
-      const o = from ?? centre, sp = slotPoint(here, entryOf(r), name), q = sp ? [sp.point[0], 0, sp.point[1]] : p;
+      const o = from ?? centre, sp = slotPoint(here, entryOf(r), name, r), q = sp ? [sp.point[0], 0, sp.point[1]] : p;
       out.push({ node: r.id, slot: name, m: Math.hypot(q[0] - o[0], q[2] - o[2]) / 1e6 });
     });
   }
