@@ -77,7 +77,7 @@ export function suggestionFor(r) {
   const amount = amountTry(r, t.offers);
   if (amount !== undefined) return amount;
   const rowsNow = rowsOf(copy), mine = mineIn(rowsNow);
-  const member = memberTry(r, t.row, t.entry, { mine, plan: (place) => planNow(rowsNow, target, place) });
+  const member = memberTry(r, t.row, t.entry, { mine, plan: (place) => planNow(rowsNow, target, place), room: handsOn(target).room });
   if (member !== undefined) return member;
   // the thing the body's own act was on (`pick_up thing=<id>`), kept with the receipt
   const body = t.row.soul === ME, thing = body ? Object.values(r.args ?? {}).find((v) => typeof v === 'string' && ID.test(v)) : undefined;
