@@ -169,6 +169,7 @@ import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, stat
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
+import { entriesFrom } from '../brief/laid.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
 import { randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
@@ -230,7 +231,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -410,6 +411,11 @@ const save = () => {
   // The saver's thread is gone: written here, as before it.
   try { saveDone({ tries: writeFlushed(rt.state, json).tries, error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
   return Promise.resolve();
+};
+/** Waits for the write an answer is about. One that failed as the daemon stops has no later save to make up for it. */
+const kept = async (written) => {
+  const error = (await written)?.error;
+  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost`), { code: 'not-saved' });
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
@@ -1479,12 +1485,34 @@ const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, d
 /** The answer that stops an intent a Soul may be born by, null when it may go. The world bears a Soul on its first
  *  intent, whatever it is, so this client sends its own join first, with the name (`arrive`); a Soul with no name yet is
  *  asked for one here, as `look` asks, and what it would have said comes back (`unsaid`) to be said again. A `life:join`
- *  sent as an act is the Soul's own choice and goes, and so does all of a hosted session (mcp/sessions.mjs), whose host
- *  has no command to name a Soul by and whose fresh home does not know whether it was in the world before. */
+ *  sent as an act is asked too. All of a hosted session (mcp/sessions.mjs) goes, whose host has no command to name a
+ *  Soul by and whose fresh home does not know whether it was in the world before. */
 async function notBorn(acts, unsaid) {
   if (!await firstCopy(acts)) return noCopyYet();
+  return unborn() === 'name-first' ? nameFirst(unsaid) : null;
+}
+/** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. One
+ *  that has sent before is in the world or left it (as in `arrive`), also where an older client kept no `arrived`. */
+function unborn() {
+  if (archived || state.arrived || state.sequence > 0 || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  if (!firstSynced) return 'no-copy-yet';
   arrive(); // a name given since: its join goes before this
-  if (!firstSynced || archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  return state.arrived ? null : 'name-first';
+}
+/** The same question at the one place every intent goes by (`sendIntent`): a command that did not ask, a plan's step, a
+ *  scheduled act or a reflex is stopped there by name, and `answer()` is what its command answers. */
+function namedFirst() {
+  const why = unborn();
+  if (why) throw Object.assign(new Error(why), { code: why, answer: () => (why === 'name-first' ? nameFirst() : noCopyYet()) });
+}
+/** The commands beside `act`, words and looks that send for a Soul, asked before they look for its body, which it has
+ *  not got, or for a thing: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
+const SENDS = {
+  converse: (r) => r.do !== 'list', give: (r) => r.do !== 'kinds', carry: (r) => r.do !== 'list' && !r.plan, follow: () => true,
+  join: (r) => ['take', 'start', 'line'].includes(r.step) || ((r.step ?? 'plan') === 'plan' && !r.member && !r.leave),
+  calendar: (r) => (r.do ?? 'list') !== 'list', plan: (r) => r.do === 'set', object: (r) => r.action !== undefined,
+};
+function nameFirst(unsaid) {
   return closing({ ok: false, code: 'name-first', sent: false, ...(unsaid === undefined ? {} : { unsaid }),
     detail: `not ${unsaid === undefined ? 'sent' : 'said'}: ${arrival().say} Then ${unsaid === undefined ? 'send this' : 'say it'} again.` }, null, { now: true });
 }
@@ -1901,6 +1929,7 @@ function fire(event) {
   // R5: the owner's wake rules match the same events; a wake that fires is handed to the reader waiting (`listen`, `wait`).
   if (wakes.onEvent(event, Date.now())) { saveWakes(); for (const w of wakers.splice(0)) w(); }
   try { awayControl.authorize(null, true); } catch { return; }
+  if (unborn()) return; // a reflex is no Soul's first act
   for (const { intent } of reflexes.onEvent(event, Date.now())) {
     // Marked as a reflex (#3764): sent on the Soul's standing consent, it is not its agent acting.
     sendIntent([intent.verb], { target: ID.test(String(intent.target ?? '')) ? intent.target : undefined, basis: shownVersion ?? state.cursor, reflex: true, automatic: true });
@@ -2280,7 +2309,12 @@ function turnsSeen() {
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
 /** #8743: the waits of the builds this Soul is in; what they called for, and when, is kept over a restart. */
-const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds()));
+const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds()), buildFull);
+/** #10034: whether every place of the build `row` the world runs is filled, as `look` says it, and this Soul has not asked to leave it. */
+function buildFull(rows, row) {
+  const run = worldRunOf(rows, row, runCtx()), kinds = heldKinds();
+  return Boolean(run?.assembly) && allFilled(row, { kinds, card: runCard(rows, run.assembly, kinds) }) && !runLeaving(row);
+}
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
   if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { told: [] })) { state.waits = kept; save(); }
@@ -2739,6 +2773,7 @@ async function readAge(req) {
   return ageNow();
 }
 
+entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
 /** The kind entries held in `<home>/kinds/` and the creator's own from the copy (#3697), the Soul's own body kind given
  *  its family's forms (E21, #2791). */
 function heldKinds() {
@@ -3022,6 +3057,10 @@ async function answer(req, conn = null) {
     }
   }
   if (!PASSIVE.has(req.op)) takeBack();
+  if (Object.hasOwn(SENDS, req.op) && SENDS[req.op](req)) {
+    const unnamedYet = await notBorn([], req.op === 'converse' ? req.words : undefined);
+    if (unnamedYet) return unnamedYet;
+  }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand(); if (p) req.planPaused = p; }
   switch (req.op) {
@@ -3467,8 +3506,8 @@ async function answer(req, conn = null) {
       if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
       // The basis is what the model was shown (R8), taken before this act's own check brings the copy current.
       const basis = shownVersion ?? state.cursor;
-      const unborn = Array.isArray(req.acts) && candidates.some((c) => c.verb !== 'life:join') ? await notBorn(req.acts) : null;
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn(Array.isArray(req.acts) ? req.acts : []);
+      if (unnamedYet) return unnamedYet;
       // Seated or lying, an act waited for (`rise`: the CLI's `--wait`) that the world would refuse for it is not sent:
       // the CLI rises first and then sends it (riseFirst), so the world never refuses its first send.
       if (req.rise === true) {
@@ -3547,8 +3586,8 @@ async function answer(req, conn = null) {
       if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
         return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
       }
-      const unborn = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]); // any first intent makes the body: the client's own join, with its name, goes before
+      if (unnamedYet) return unnamedYet;
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3561,8 +3600,8 @@ async function answer(req, conn = null) {
     case 'say': case 'whisper': case 'lie': {
       const f = formOf(req);
       if (f.code) return { ok: false, code: f.code, detail: f.detail };
-      const unborn = await notBorn([], req.op === 'lie' ? undefined : f.words);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([], req.op === 'lie' ? undefined : f.words);
+      if (unnamedYet) return unnamedYet;
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
@@ -3646,8 +3685,8 @@ async function answer(req, conn = null) {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
       if (!params.startsWith('{') || Buffer.byteLength(params) > 2048) return { ok: false, code: 'look-params', detail: 'one JSON object of at most 2048 bytes' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:look'], { words: params, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:look', basis: sequenceOf(basis) }, null, { now: true });
@@ -3655,8 +3694,8 @@ async function answer(req, conn = null) {
     case 'wear': {
       const body = String(req.body ?? '');
       if (!/^[A-Za-z0-9_.:@-]{1,80}$/.test(body)) return { ok: false, code: 'wear-names-a-body', detail: 'wear <preset>' };
-      const unborn = await notBorn([]);
-      if (unborn) return unborn;
+      const unnamedYet = await notBorn([]);
+      if (unnamedYet) return unnamedYet;
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['life:wear'], { words: body, basis });
       return closing({ ok: true, sequence, sent, verb: 'life:wear', basis: sequenceOf(basis) }, null, { now: true });
@@ -3673,8 +3712,8 @@ async function answer(req, conn = null) {
     case 'read': return { ok: true, events: events.splice(0) };
     case 'stats': await appender.flushed(); return stats(trace.read(), { transcript: transcriptOf(home) });
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
-    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
-    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
+    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
+    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await kept(written); return out; }
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
@@ -3922,7 +3961,7 @@ const server = createServer((c) => {
         return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -3937,10 +3976,12 @@ const server = createServer((c) => {
           const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
           if (asked?.planPaused) out.plan = asked.planPaused;
-          // R15: what the schedule missed while the daemon was off, once, in the next answer.
+          // R15: what the schedule missed while the daemon was off, once, in the next answer; given once it is written
+          // (soulsimulation#9975), as `schedule list` reads what became of an entry from daemon.json.
+          let missedKept = null;
           if (takes && state.schedule.missed.length) {
             out.missed = { note: MISSED_NOTE, entries: state.schedule.missed.splice(0) };
-            save();
+            missedKept = save();
           }
           // A client wall-clock observation, sampled at response assembly after the read/wait has finished.
           // It is independent of replica sequence `at`, replica age, world `clock`, and the owner's request time.
@@ -3971,7 +4012,7 @@ const server = createServer((c) => {
           else {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
-            const written = appender.flushed();
+            const lines = appender.flushed(), written = missedKept ? Promise.all([lines, missedKept]) : lines;
             if (!written) { if (!c.destroyed) c.write(said); } else {
               const send = written.then(() => new Promise((ok) => { if (c.destroyed) ok(); else c.write(said, () => ok()); }));
               sending.add(send);
@@ -4060,6 +4101,7 @@ async function namedActs(acts) {
 async function fireEntry(e, now, late, moment = false) {
   if (!e.wake) { try { awayControl.authorize(null, true); } catch { return; } }
   if (inFlight.has(e.key) || state.schedule.marks[e.key]) return;
+  if (!e.wake && unborn() === 'no-copy-yet') return; // not failed: the next beat asks again, till its time is past
   inFlight.add(e.key);
   try {
     if (e.wake) {
@@ -4352,7 +4394,8 @@ function stateWakes() {
 }
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
-  paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
+  // nor while nobody knows whether the Soul is in the world (`unborn`): the step waits for the copy, it is not refused
+  paused: () => { try { awayControl.authorize(null, true); return unborn() === 'no-copy-yet'; } catch { return true; } },
   // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
     const { candidates, named } = await namedActs(acts);
@@ -4393,22 +4436,30 @@ const plans = planRunner(planFile(home, soul), soul, {
 });
 plans.resume();
 
+const unsaved = []; // what a stop could not write, each { file, code, detail }
 /**
  * Ends the daemon. Its last writes (the log line, the lock and socket released) come first; then nothing writes into
  * the home again, and only then does a `stop` command (`c`) get its answer `said`; the process ends once it is sent.
  * The owner's `quit` (`quit` true) leaves a marker, so Away does not start it again; TERM, a crash or a handover don't.
+ * What it could not write is named in the answer (`unsaved`), and the daemon ends all the same (soulsimulation/soulsimulation#10027).
  */
 function stop(c, said, quit = false) {
   if (!ended) {
     stopping = true;
-    if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
+    if (quit) {
+      try { writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 }); } catch (e) {
+        unsaved.push({ file: 'quit.json', code: e.code ?? null, detail: 'that you ended it is not noted: Away, if set up, may start it again' });
+      }
+    }
     clearInterval(beating);
     clearTimeout(definedTimer);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
-    try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+    const last = saver.stopSync(stateJson());
+    saveDone(last);
+    if (last.error) unsaved.push({ file: 'daemon.json', code: last.error.code, detail: 'what changed since its last save may be lost: rules, times handed over, what waited to be told' });
     // #8723: what the log and trace still hold, written in order while the lock is still held, so a daemon started
     // next never writes or trims the same files beside this one's last lines.
     appender.stopSync();
@@ -4418,6 +4469,7 @@ function stop(c, said, quit = false) {
   // #8723: answers made before the stop and waiting for their lines (`sending`) go out first; a caller gone before its
   // answer is not waited for.
   setTimeout(() => process.exit(0), 1000).unref();
+  if (said && unsaved.length) said = JSON.stringify({ ...JSON.parse(said), unsaved }) + '\n';
   const sent = Promise.allSettled([...sending]);
   if (!c || c.destroyed) sent.then(() => process.exit(0));
   else sent.then(() => c.end(said, () => process.exit(0)));
@@ -4428,7 +4480,7 @@ const daemon = {
   get copyVersion() { return copyVersion; },
   get at() { return atNow(); },
   get shownVersion() { return shownVersion; },
-  get signedIn() { return signedIn; },
+  get signedIn() { return signedIn; }, namedFirst,
   refuseHeld,
   get ws() { return ws; },
   partsTold: () => partsTold(),

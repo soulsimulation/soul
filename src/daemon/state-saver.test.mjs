@@ -2,7 +2,7 @@
 // waiting, the newest taking the waiting one's place), its gauge, and a stop that writes the newest state last.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,6 +39,15 @@ test('#8391: a stop writes the newest state last, whatever was handed over befor
   assert.equal(saver.save('{"n":"after"}\n'), null, 'nothing is handed over after a stop');
   await new Promise((ok) => setTimeout(ok, 300));
   assert.equal(readFileSync(file, 'utf8'), '{"n":"stop"}\n');
+});
+
+test('soulsimulation#10027: a stop whose own write fails tells everybody who waits, and gives the error back', async () => {
+  const file = join(dir, 'full.json'), saver = makeSaver(file);
+  const waiting = [saver.save('{"n":1}\n'), saver.save('{"n":2}\n')];
+  mkdirSync(`${file}.stop.tmp`); // where the stop writes: it cannot
+  const result = saver.stopSync('{"n":"stop"}\n');
+  assert.ok(result.error?.message, JSON.stringify(result));
+  assert.deepEqual(await Promise.all(waiting), [result, result]);
 });
 
 // The thread's fsync held longer than the stop waits: the write it closed renames nothing and leaves no file beside.

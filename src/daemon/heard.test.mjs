@@ -6,6 +6,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // C6_REPORT=1 prints the lag of each sentence, for the PR.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -90,6 +91,7 @@ before(async () => {
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws` } }, souls: { [A]: { name: 'Ada', world: 'local' } } })); // the one that speaks; B is named below, as its daemon runs
   const souls_ = Object.fromEntries(seats.map((s) => [s.soul, { local: { token: s.token } }]));
+  beenHere(home, B);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: souls_ }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   for (const s of seats) souls(s.soul, 'status'); // the first command starts each daemon

@@ -221,39 +221,34 @@ test('a client that begins again: nothing is told twice, and the minute and the 
 });
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
-/** The building as the world's records: the site, its build with this Soul and Bo (or this Soul alone) in it, and the build's field 162 (`wait`, or none). */
-function building(version, wait, entries, { alone = false, left = false } = {}) {
+/** The building as the world's records: the site with its first `filled` places filled, its build with this Soul and Bo (or this Soul alone, or `four`) in it, and the build's field 162 (`wait`, or none). */
+function building(version, wait, entries, { alone = false, left = false, filled = 0, four = false } = {}) {
   const records = new Map();
-  const put = (n, kind, parent, fields = [], children = [], links = []) => {
-    const bytes = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(parent ? [[3, [SCOPE, parent]]] : []), [5, new Map([[1, 1]])], [6, new Map(fields)], [7, new Map([[2, [n * 1_000_000, 0, 0]]])], ...(links.length ? [[9, links]] : []), [10, children]]));
+  const put = (n, kind, parent, fields = [], children = [], links = [], slot = 0) => {
+    const bytes = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(parent ? [[3, [SCOPE, parent]]] : []), ...(slot ? [[4, slot]] : []), [5, new Map([[1, 1]])], [6, new Map(fields)], [7, new Map([[2, [n * 1_000_000, 0, 0]]])], ...(links.length ? [[9, links]] : []), [10, children]]));
     const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(bytes).digest()]);
     records.set(hash.toString('hex'), bytes);
     return hash;
   };
   const bodyAt = (n, soul) => put(n, 'souls:body', 1, [], [], [[1, new Map([[1, 'souls:body-of'], [2, [[SCOPE, n], [SCOPE, soul]]]])]]);
   const member = (role, n, soul) => [role, [SCOPE, n], [SCOPE, soul], 0, [SCOPE, 200 + n]];
-  const build = put(3, entries.activity, 2, [[2, 2], [4, [...(left ? [] : [member('mars:front', 4, 90)]), ...(alone ? [] : [member('mars:back', 5, 91)])]], ...(wait === undefined ? [] : [[162, new Map(wait)]])]);
-  const root = put(1, 'eden:ground', null, [], [put(2, entries.site, 1, [], [build]), bodyAt(4, 90), bodyAt(5, 91), put(6, 'eden:crate', 1)]);
+  const build = put(3, entries.activity, 2, [[2, 2], [4, [...(left ? [] : [member('mars:front', 4, 90)]), ...(alone ? [] : [member('mars:back', 5, 91)]), ...(four ? [member('mars:side', 7, 92), member('mars:side', 8, 93)] : [])]], ...(wait === undefined ? [] : [[162, new Map(wait)]])]);
+  const root = put(1, 'eden:ground', null, [], [put(2, entries.site, 1, [], [build, ...Array.from({ length: filled }, (_, k) => put(20 + k, 'eden:crate', 2, [], [], [], k + 1))]), bodyAt(4, 90), bodyAt(5, 91), ...(four ? [bodyAt(7, 92), bodyAt(8, 93)] : []), put(6, 'eden:crate', 1)]);
   return { version, root: Uint8Array.from(root), records };
 }
 
-test('the real client: look and events carry the reason while the build waits, and its end; a world that writes none changes nothing', async (t) => {
-  const wire = await import(pathToFileURL(join(process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, 'replica.js')).href);
-  wire.initSync({ module: readFileSync(join(process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, 'replica_bg.wasm')) });
-  const kindsAt = fileURLToPath(new URL('../../kit/share/content/kinds/construction', import.meta.url)), read = (f) => JSON.parse(readFileSync(join(kindsAt, `${f}.json`), 'utf8'));
-  const carry = { ...read('carry'), state: { ...read('carry').state, member_steps: { default: 'assembly' } } }, plan = read('rack_bay'), entries = { activity: `${carry.kind}_activity`, site: plan.kind };
-  const roots = { now: building(1, undefined, entries) }, port = await gateway(t, wire, roots);
-
+/** A real client process of the Soul `n` of this scope, in a home of its own that knows `kinds`, signed in at the gateway on `port`. */
+function clientOf(t, port, kinds, n = 90) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), '8743-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
   for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
-  for (const [name, entry] of [['carry', carry], ['rack_bay', plan]]) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
+  for (const [name, entry] of Object.entries(kinds)) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
-  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${'2b'.repeat(16)}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${'2b'.repeat(16)}-${n}.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
   let child, gone;
   const start = () => { const out = openSync(rt.log, 'a', 0o600); child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
   closeSync(out); gone = new Promise((ok) => child.on('exit', ok)); };
   start();
-  const ask = (req) => request(rt.socket, req, 15_000);
+  const ask = (req) => request(rt.socket, req, 15_000), stop = async () => { await ask({ op: 'stop' }); await gone; };
   t.after(async () => { await ask({ op: 'stop' }).catch(() => child.kill()); await gone; await removeDir(root); });
   const until = async (what, f) => {
     for (const end = Date.now() + 30_000; ;) {
@@ -263,6 +258,21 @@ test('the real client: look and events carry the reason while the build waits, a
       await new Promise((ok) => setTimeout(ok, 50));
     }
   };
+  return { rt, ask, start, stop, until };
+}
+/** The wire's own library, and the kinds of a rack bay that the world builds with its members. */
+async function wired() {
+  const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+  const kindsAt = fileURLToPath(new URL('../../kit/share/content/kinds/construction', import.meta.url)), read = (f) => JSON.parse(readFileSync(join(kindsAt, `${f}.json`), 'utf8'));
+  const carry = { ...read('carry'), state: { ...read('carry').state, member_steps: { default: 'assembly' } } }, plan = read('rack_bay');
+  return { wire, carry, plan, entries: { activity: `${carry.kind}_activity`, site: plan.kind } };
+}
+
+test('the real client: look and events carry the reason while the build waits, and its end; a world that writes none changes nothing', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), roots = { now: building(1, undefined, entries) }, port = await gateway(t, wire, roots);
+
+  const { rt, ask, start, stop, until } = clientOf(t, port, { carry, rack_bay: plan });
   const look = () => ask({ op: 'look', fresh: true }), told = async () => (await ask({ op: 'events', since: 0 })).events.filter((e) => e.kind === 'build');
   const shows = (what, want) => until(what, async () => { const a = await look(), lines = a.in ?? []; return lines.length && want(lines) ? lines : null; });
 
@@ -299,7 +309,7 @@ test('the real client: look and events carry the reason while the build waits, a
   assert.deepEqual([(await told()).at(-1).thing, await next()], [CRATE, []], 'news, and no second turn in a minute');
   // the client begun again, its calls `ms` older
   const later = async (ms) => {
-    await ask({ op: 'stop' }); await gone;
+    await stop();
     const kept = JSON.parse(readFileSync(rt.state, 'utf8'));
     for (const c of kept.waits.told) c.at -= ms;
     writeFileSync(rt.state, JSON.stringify(kept)); start();
@@ -324,7 +334,7 @@ test('the real client: look and events carry the reason while the build waits, a
   assert.deepEqual([await next(), await next()], [['unnamed'], []]);
   await later(592_000);
   assert.deepEqual([await next(), await stream(20)], [[], ['unnamed']], 'the same wait, ten minutes after that call');
-  await ask({ op: 'stop' }); await gone; Object.assign(roots, { away: true, now: building(++version, [], entries) }); start();
+  await stop(); Object.assign(roots, { away: true, now: building(++version, [], entries) }); start();
   assert.deepEqual(await until('a read with the world out of reach', next), [], 'whether it waits still, the client cannot say');
   roots.away = false;
   await shows('going on once more', (l) => l.length === 1);
@@ -332,4 +342,62 @@ test('the real client: look and events carry the reason while the build waits, a
   roots.now = building(++version, rest, entries, { left: true });
   await until('left', async () => !(await look()).in?.length);
   assert.deepEqual(await next(), [], 'after a leave');
+});
+
+test('#10034: a build with every place filled is over: told once, at once, whatever wait stands, and not again after a restart', () => {
+  let full = false; const w = new BuildWaits(null, () => 'build', () => full), rows = rowsWith(body), t0 = 1_000_000;
+  w.notes(rows, mine, t0); w.handed(w.calls(rows, mine, t0), rows, t0, mine);
+  full = true; // a moment after a wait called, and the world has not taken its reason back
+  assert.deepEqual(w.notes(rows, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the build is done: all its places are filled, and you are still in it']]);
+  const [line, ...more] = w.calls(rows, mine, t0 + 1000);
+  assert.deepEqual([more, line.kind, line.what, line.try, needsTurn(line)], [[], 'member', 'over', `you are free to go: \`leave ${BUILD}\``, true]);
+  assert.equal(w.handed([line], rows, t0 + 1000, mine), true);
+  const later = t0 + 3_600_000, again = new BuildWaits(JSON.parse(JSON.stringify(w.kept(later))), () => 'build', () => full);
+  for (const x of [w, again]) assert.deepEqual([x.notes(rows, mine, later), x.calls(rows, mine, later)], [[], []]);
+  // nobody was given the line before the restart: it is told then
+  const unread = new BuildWaits(null, () => 'build', () => full); unread.notes(rowsWith(null), mine, t0);
+  const next = new BuildWaits(unread.kept(t0), () => 'build', () => full);
+  assert.deepEqual([next.notes(rowsWith(null), mine, t0).length, next.calls(rowsWith(null), mine, t0).length], [1, 1]);
+  // a build of others, however full, is none of this Soul's
+  const others = rowsWith(null, [{ role: 'mars:back', body: BO, soul: BO_SOUL }]), of = new BuildWaits(null, () => 'build', () => true);
+  assert.deepEqual([of.notes(others, mine, t0), of.calls(others, mine, t0)], [[], []]);
+});
+
+test('#10034: four real clients wait in one build: as its last place is filled each is told once, with its leave, also when it is started again', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), slots = Object.fromEntries(Object.entries(plan.slots).slice(0, 2));
+  const at = (version, filled, o) => building(version, undefined, entries, { four: true, filled, ...o }), world = { now: at(1, 1) };
+  const seats = [];
+  for (const n of [90, 91, 92, 93]) { // a gateway serves one client: four of them, of one world
+    const port = await gateway(t, wire, Object.defineProperty({}, 'now', { get: () => world.now }));
+    seats.push(clientOf(t, port, { carry, rack_bay: { ...plan, slots } }, n));
+  }
+  const inBuild = (c, want) => c.until('look', async () => (await c.ask({ op: 'look', fresh: true })).in?.some((l) => want.test(l)));
+  const ends = (lines) => lines.filter((l) => l.activity === BUILD).map((l) => [l.kind, l.what, l.try]), told = [['member', 'over', `you are free to go: \`leave ${BUILD}\``]];
+  const next = async (c) => ends((await c.ask({ op: 'next', listener: 'one', now: true })).lines);
+  await Promise.all(seats.map((c) => inBuild(c, /1 of 2 places filled.*hold `wait`/)));
+  assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'a place is empty: nothing');
+  // two hold a `next`, two a stream, as the last part goes in
+  const waits = seats.map((c, k) => (k < 2 ? c.ask({ op: 'next', listener: 'one', seconds: 12 }) : c.ask({ op: 'stream', stream: 'two', since: 0, kinds: ['member'], turns: true, seconds: 12 })));
+  for (const c of seats) await c.until('it listens', async () => { const s = await c.ask({ op: 'status' }); return s.listener; });
+  world.now = at(2, 2);
+  assert.deepEqual((await Promise.all(waits)).map((r) => ends(r.lines)), [told, told, told, told]);
+  await Promise.all(seats.map((c) => inBuild(c, /all places are filled, and you are still joined/)));
+  assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'once');
+  for (const c of seats) { await c.stop(); c.start(); }
+  await Promise.all(seats.map((c) => inBuild(c, /all places are filled/)));
+  assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'once, also after a restart');
+  assert.deepEqual((await seats[0].ask({ op: 'events', since: 0 })).events.filter((e) => e.kind === 'build'), []);
+});
+
+test('#10034: a member who has asked to leave is not told that the build is done', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), slots = Object.fromEntries(Object.entries(plan.slots).slice(0, 2));
+  const at = (version, filled) => building(version, undefined, entries, { filled }), roots = { now: at(1, 1) };
+  const c = clientOf(t, await gateway(t, wire, roots), { carry, rack_bay: { ...plan, slots } });
+  const line = (want) => c.until(`${want}`, async () => (await c.ask({ op: 'look', fresh: true })).in?.some((l) => want.test(l)));
+  await line(/1 of 2 places filled/);
+  await c.ask({ op: 'carry', do: 'leave', crew: BUILD });
+  await line(/leave asked/);
+  roots.now = at(2, 2);
+  await line(/2 of 2 places filled.*leave asked/);
+  assert.deepEqual((await c.ask({ op: 'next', listener: 'one', now: true })).lines.filter((l) => l.activity === BUILD), []);
 });

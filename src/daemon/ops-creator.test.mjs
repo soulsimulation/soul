@@ -346,6 +346,33 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   assert.equal(await edit(place(2, [14_000, 0, 14_000])), undefined, 'refused: nothing stands there');
 });
 
+test('soulsimulation/soulsimulation#9921: select --replace asks the kinds the world itself defines, too, for what a thing holds', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-replace-holds-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const pose = new Map([[2, [4_000_000, 0, 4_000_000]], [3, [1 << 30, 0, 0, 0]]]), postbox = 'gene:postbox@1220aa';   // in no file of the home
+  const box = put(new Map([[1, id(3)], [2, postbox], [3, id(2)], [6, new Map([[29, 5]])], [7, pose]]));
+  const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [10, [box]]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  const editsWaiting = new Map(), sent = [];
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({ [postbox]: { stock: { letters: { count: 'letters' } }, state: { letters: { n: 29, max: 200, default: 0 } } } }), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: text(9) } })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const select = (more = {}) => creatorOp({ op: 'edit', world: { verb: 'select', kind: 'postbox', replace: 'eden:crate@1220ee', ...more } });
+  const no = await select();
+  assert.deepEqual([no.ok, no.code, sent.length], [false, 'select.holds', 0]);
+  assert.match(no.detail, /holds 5 letters\. Nothing changed$/);
+  const on = await select({ dropContents: true });
+  assert.equal(on.ok, true, JSON.stringify(on));
+  assert.match(on.did, /^replaced 1 with eden:crate@1220ee: 1 selected; gone with them: .* holds 5 letters; not kept: state$/);
+  assert.equal(sent.length, 1);
+});
+
 test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-edit-says-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
