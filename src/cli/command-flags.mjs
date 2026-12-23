@@ -119,7 +119,7 @@ function otherForm(row, flag) {
 /** The refusal of `flag` by the command of `row`; `form` is the command's one short form, where it has one. */
 export function notAFlag(row, flag, form) {
   const own = FLAGS[row], other = otherForm(row, flag);
-  return { refused: 'unknown-flag', detail: `${flag}: ${own.includes(flag) || flag === '--soul' ? 'more than once in' : 'not a flag of'} ${row}; ${form ?? (own.length ? `its own: ${own.join(', ')}` : 'it has none of its own')}${other ? `. ${other}` : ''}` };
+  return { refused: 'unknown-flag', detail: `${flag}: ${own.includes(flag) || flag === '--soul' ? 'more than once in' : 'not a flag of'} ${row}; ${form ?? (own.length ? `its own: ${own.join(', ')}` : 'it has none of its own')}${other ? `; ${other}` : ''}` };
 }
 /** The first of `flags` the command of `row` has no use for, or undefined. */
 export const unusedOf = (row, flags) => flags.find((f) => f !== '--soul' && !(f === '--now' ? !NO_NOW.has(row) : FLAGS[row].includes(f)));

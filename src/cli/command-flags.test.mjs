@@ -14,11 +14,11 @@ const refusal = (words) => { const r = requestOf(words); assert.ok(r.refused ===
 
 test('a flag the command has no use for is refused by name with its own flags, and nothing is sent', () => {
   for (const [words, flag, says] of [
-    [['act', 'wave', '--to', 'bo'], '--to', /its own: --for, --wait, --key\. a gesture to somebody: say --to <name> --gesture <g> "<words>"$/],
+    [['act', 'wave', '--to', 'bo'], '--to', /its own: --for, --wait, --key; a gesture to somebody: say --to <name> --gesture <g> "<words>"$/],
     [['walk', '3,4', '--to', 'bo'], '--to', /not a flag of walk;/],
     [['rule', 'add', '09:00', 'act', 'wave', '--for', '5'], '--for', /how long an act lasts is a word of the act: for=<seconds>$/],
     [['schedule', 'add', '09:00', 'act', 'wave', '--for', '5'], '--for', /for=<seconds>$/],
-    [['follow', 'Bo', '--to', 'x'], '--to', /its own: --gap, --wait\. the name stands behind the command: follow <name>$/],
+    [['follow', 'Bo', '--to', 'x'], '--to', /its own: --gap, --wait; the name stands behind the command: follow <name>$/],
     [['whisper', 'Bo', 'hi', '--for', 'm-1'], '--for', /ack <message id> "<reply>" --close done$/],
     [['join', 'a:1', '--for', 'm-1'], '--for', /its own: --told, --wait-in-line, --wait/], [['look', '--limit', '5'], '--limit', /its own: --fresh$/], [['find', 'bench', '--at', 'park'], '--at', /its own: --kinds, --path, --in/],
     [['carry', 'lift', 'c:1', 'b:1', '--to', 'x'], '--to', /not a flag of carry;/], [['carry', 'open', 'l:1', '1', '--via', 'd:1'], '--via', /not a flag of carry open; its own: --to/],
