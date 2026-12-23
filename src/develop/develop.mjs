@@ -2,20 +2,38 @@
 // only when that command is typed (a dynamic import in ../cli/souls.mjs): play never carries it, no answer of play
 // names it, and `help` does not list it. The door is `help develop`, which the owner's ask opens.
 //
+//   develop                                                the steps, from something that felt wrong in play to a
+//                                                          change in Souls, and the four rules that hold at each
+//   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
 //   develop outgoing <file>...                             what is about to be published, checked here (./outgoing.mjs)
 //
 // Nothing here writes to GitHub, clones, builds or spends: those are the owner's own steps, each on its own yes.
 // An unattended turn is refused whole (`develop-owner-only`): working on Souls starts from the owner, in a chat.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Refused } from '../home/home.mjs';
 
-export const USAGE = 'develop known "<words>" | develop known --case <caseId> | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
+const here = dirname(fileURLToPath(import.meta.url));
+/** The steps that have a page, in the journey's order; `known`, `work` and `mine` are commands, taught by their answers. */
+export const STEPS = Object.freeze(['case', 'built', 'claim', 'rehearse', 'change', 'submit', 'review', 'release']);
+/** A page's text: `journey` (what `develop` alone prints) or a step's. */
+export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
+
+export const USAGE = 'develop | develop guide <step> | develop known "<words>" | develop known --case <caseId> | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
-/** `develop …`: `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */
+/** `develop …`: an answer, or `{text}` for a page. `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */
 export async function developCommand(args = [], { home = null, env = process.env, ...io } = {}) {
   if (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION) fail('develop-owner-only', 'working on Souls starts from your owner, in a chat; an away turn does none of it');
   const [verb, ...rest] = args;
+  // A page is text, printed as it is (as `help <topic>` prints its pages).
+  if (verb === undefined) return { text: pageText('journey') };
+  if (verb === 'guide') {
+    if (rest.length !== 1 || !STEPS.includes(rest[0])) fail('develop-usage', `develop guide <step>: ${STEPS.join(', ')}`);
+    return { text: pageText(rest[0]) };
+  }
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });
   fail('develop-usage', USAGE);
