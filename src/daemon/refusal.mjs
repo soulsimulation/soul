@@ -260,7 +260,9 @@ export function handsOnCrew(crew, all, me) {
  * body `me` and thing `target`: `free`, how many of the body's two hands hold nothing (a thing carried in two hands
  * fills both; a crew's load, the hands its grip takes, `handsOnLoad`); `taken`, whether another body has the target in
  * hand; `open(slot)`, whether slot `slot` of the target has room for a body (one seated there whose slot the copy does
- * not say counts as in it).
+ * not say counts as in it); `room(slot)`, the same as what the copy knows: `'free'`, `'taken'` (the bodies it places in
+ * the slot fill it), `'unknown'` (only with a body whose slot it does not say), or `undefined` where the kind has no
+ * such slot.
  */
 export function handsAt(rows, me, target, entryOf) {
   const all = [...rows.values()], up = rows.get(rows.get(target)?.parent), slots = entryOf(rows.get(target))?.slots ?? {};
@@ -270,6 +272,12 @@ export function handsAt(rows, me, target, entryOf) {
     open: (slot) => {
       const n = Object.keys(slots).indexOf(slot) + 1;
       return n > 0 && all.filter((x) => x.parent === target && isBody(x) && (x.slot === undefined || x.slot === n)).length < (slots[slot].most ?? 1);
+    },
+    room: (slot) => {
+      const n = Object.keys(slots).indexOf(slot) + 1, most = slots[slot]?.most ?? 1;
+      if (n < 1) return undefined;
+      const on = all.filter((x) => x.parent === target && isBody(x)), there = on.filter((x) => x.slot === n).length;
+      return there >= most ? 'taken' : there + on.filter((x) => x.slot === undefined).length >= most ? 'unknown' : 'free';
     },
   };
 }
@@ -377,10 +385,10 @@ export const mayBySelf = (form, row, mine) => { const link = linkOf(form); retur
  * form's `who: {link}`) on a thing with roles (`row`, its kind's `entry`), when no body of `mine` holds that link. The
  * link is a role: the join that takes it. It is not (whose turn it is): the thing's join for a Soul in none of its
  * roles, and nothing for a member, whose moment has not come. `plan(place)`: the join as the client would plan it now
- * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `open(slot)`: whether a slot of
- * the thing has room for a body now (`handsAt`). `undefined`: no such refusal.
+ * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `room(slot)`: what the copy
+ * knows of a slot of the thing now (`handsAt`). `undefined`: no such refusal.
  */
-export function memberTry(r, row, entry, { mine, plan, open = () => true }) {
+export function memberTry(r, row, entry, { mine, plan, room = () => 'free' }) {
   if (r?.answers?.at(-1)?.reason !== 'not-permitted') return undefined;
   const link = linkOf(entry?.forms?.[String(r.verbs?.[0] ?? '').replace(/^.*:/, '')]), roles = rolesOf(entry);
   if (link === null || !roles.length) return undefined;
@@ -390,11 +398,15 @@ export function memberTry(r, row, entry, { mine, plan, open = () => true }) {
   const any = plan(), one = role && any?.role !== link ? plan(link) : any;
   if (!one || one.code) return null;
   // soulsimulation/soulsimulation#8122: the join's own act (the role's enter) may need a place free that is not the
-  // role's own (a duet's seat needs the solo bench free too). One taken now on the copy (`open(slot)`), and the join
-  // would be refused: no join is named, and that no place is free is said.
+  // role's own (a duet's seat needs the solo bench free too). One taken now on the copy, and the join would be refused:
+  // no join is named, and that no place is free is said. Where the copy has a body in the thing and not its place, the
+  // place may be taken and the words say no more than that. A need naming a place the kind lacks (`room`: undefined) is
+  // the entry's fault and no taken place: the join is named as before, and the world answers.
   const enter = entry?.forms?.[roles.find((x) => x.role === one.role)?.enter];
-  const shut = (enter?.needs ?? []).filter((n) => n?.need === 'slot_free' && typeof n.slot === 'string').map((n) => n.slot).find((slot) => !open(slot));
+  const needed = (enter?.needs ?? []).filter((n) => n?.need === 'slot_free' && typeof n.slot === 'string').map((n) => n.slot);
+  const shut = needed.find((slot) => room(slot) === 'taken'), unsure = needed.find((slot) => room(slot) === 'unknown');
   if (shut) return { next: `no place at the ${one.word} is free to join now: its ${shut.replace(/_/g, ' ')} is taken` };
+  if (unsure) return { next: `its ${unsure.replace(/_/g, ' ')} may be taken, and a join at the ${one.word} needs it free: look at it first` };
   return { command: `join ${row.id}${one === any ? '' : ` ${link}`}`, name: 'join', checked: 'unknown', why: `only the ${role ? link : one.role} at the ${one.word} may: join first` };
 }
 
