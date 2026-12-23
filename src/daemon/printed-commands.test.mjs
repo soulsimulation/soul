@@ -103,11 +103,10 @@ const LOOSE = 'stands in a sentence: put it in backticks';
 /** Code that is no command to send, with why. */
 const NAMES = new Map([
   ['look set', 'a command by its name, in a sentence that says what it does'],
-  ['next --now', 'a command by its name, in a sentence that says what it does'],
+  ['next --now', 'the client reads the words after `next` itself (`souls.mjs`), where `--now` stands alone; the reader used here has another `--now`, with a line'],
   ['wait <n>m', 'a plan\'s step (the tool `soul_plan`), not a command'],
   ['wake "<note>"', 'a plan\'s step (the tool `soul_plan`), not a command'],
   ['away confirm <wakeId> --soul <id> --outcome "<what you checked or did>"', 'taken only in an away turn, which holds its wakes'],
-  ['find --category <category>', 'the catalogue\'s own `find` (`god catalog`), not the Soul\'s'],
 ]);
 
 test('soulsimulation#9215: every command written in code in the client\'s source is one it takes as printed', () => {
@@ -209,7 +208,7 @@ test('soulsimulation#9215: an act named to a role\'s holder, of any of the world
   assert.ok(read > 30 && asked.length >= 5, `${read} acts read, ${asked.length} that must be given a word`);
   assert.deepEqual(wrong, []);
   // the place offered in a line for an act of no role: its words are the kind's, so where they are read is said
-  assert.match(lineLine({ what: 'offered', thing: T, act: 'post_question' }).try, new RegExp(`\`act post_question:${T}\` now \\(\`inspect\` it for its words\\)`));
+  assert.match(lineLine({ what: 'offered', thing: T, act: 'post_question' }).try, new RegExp(`\`act post_question:${T}\` now \\(its words: \`inspect ${T}\`\\)`));
 });
 
 test('soulsimulation#9215: every command the skill and the help pages write in code works as written', () => {
@@ -218,9 +217,12 @@ test('soulsimulation#9215: every command the skill and the help pages write in c
   for (const [name, text] of texts) for (const c of inCode(text).filter((x) => COMMAND_WORDS.has(first(x)))) {
     read++;
     if (!c.includes(' ') || NAMES.has(c)) continue;
-    // a page writes usage: `[…]` may be left out, and ` ...` says the word before it may be said again
-    const why = wrongWith(c.replace(/'[^']*'|"[^"]*"| ?\[[^\]]*\]| \.\.\.(?= |$)/g, (m) => (/^['"]/.test(m) ? m : '')));
-    if (why) wrong.push(`${name}: ${c}: ${why}`);
+    // a page writes usage: `[…]` may be left out or said, and ` ...` says the word before it may be said again
+    const usage = (part) => c.replace(/'[^']*'|"[^"]*"| ?\[([^\]]*)\]| \.\.\.(?= |$)/g, (m, inside) => (/^['"]/.test(m) ? m : part(inside)));
+    for (const way of new Set([usage(() => ''), usage((inside) => (inside ? ` ${inside.replace(/ ?\.\.\.$/, '')}` : '').trimEnd())])) {
+      const why = wrongWith(way);
+      if (why) wrong.push(`${name}: ${c}: ${way === c ? '' : `as \`${way}\`: `}${why}`);
+    }
   }
   assert.ok(read > 400, `${read} commands read`);
   assert.deepEqual(wrong, []);
