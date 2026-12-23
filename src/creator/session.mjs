@@ -39,7 +39,11 @@ function save(home, s) {
 /** `change()`, a read and a save of the sessions, with no other command's between the two: edits sent at once lost each
  *  other's notes (soulsimulation/soulsimulation#9707). */
 function alone(home, change) {
-  const done = withHomeLock(home, 'builds', () => ({ value: change() }));
+  let done;
+  try { done = withHomeLock(home, 'builds', () => ({ value: change() })); } catch (e) {
+    if (e.lock) throw unusable(`cannot be written: this home's folder \`locks\` cannot be (${e.code})`, `; nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    throw e;
+  }
   if (!done) throw unusable('is in use by other commands', ': nothing was changed: run the same command again');
   return done.value;
 }

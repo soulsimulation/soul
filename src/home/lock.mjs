@@ -17,14 +17,15 @@ const remove = (dir) => {
   }
 };
 
-/** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. */
+/** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. A home whose
+ *  `locks` cannot be written throws the system's error with `lock: true`, for the caller to refuse by name. */
 export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   const dir = join(home, 'locks', `${name}.lock`);
-  mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 });
+  try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw Object.assign(e, { lock: true }); }
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
       if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
-      if (e.code !== 'EEXIST') throw e;
+      if (e.code !== 'EEXIST') throw Object.assign(e, { lock: true });
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;
