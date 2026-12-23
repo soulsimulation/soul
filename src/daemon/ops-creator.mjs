@@ -374,27 +374,30 @@ async function undoBuild(build, to, dry) {
   const onTop = (e) => stop('undo.not-the-build', `newer than what is left of build ${build} is another edit: ${words(e)}; ${sofar()}`, { on_top: words(e) });
   const unread = (a) => stop('undo.unread', `the world did not say which edits stand${a.why ? ` (${a.why})` : ''}, so no undo was sent${steps ? ` after ${steps}` : ''}`);
   const another = (e) => stop('undo.took-another', `an edit came between, and the undo took ${e ? words(e) : 'another edit'}, not a step of build ${build}`, e ? { took: words(e) } : {});
+  const noStep = () => stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand${steps ? ` now; ${sofar()}` : ''}`);
   if (to !== null) {
     const a = await standing((edits) => edits.some(isTo));
     if (a.never) return undoBuildOwn(build, to, dry);
     if (!a.edits) return unread(a);
     const at = a.edits.findIndex(isTo), after = a.edits.slice(0, Math.max(at, 0)), other = after.find((e) => !its(e));
-    if (at < 0) return stop('rewind.no-step', `build ${build} has no step ${to} among the edits that stand`);
+    if (at < 0) return noStep();
     if (other) return onTop(other);
     if (dry) return closing({ ok: true, dry: true, build, to, steps: after.length, would: after.map((e) => e.step).reverse() }, null, { now: true });
   }
   for (;;) {
-    const a = await standing((edits) => edits.length > 0), top = a.edits?.[0];
+    const a = await standing((edits) => (to !== null ? edits.some(isTo) : edits.length > 0)), top = a.edits?.[0];
     if (a.never && !last) return undoBuildOwn(build, to, dry);
     if (!a.edits) return unread(a);
     // the last undo did not say what it took, and the edit it meant still stands
     if (meant !== null && top?.first === meant) { steps--; return another(null); }
+    if (to !== null && !a.edits.some(isTo)) return noStep(); // undone on the page since: a rewind to it would go too far
     if (!top || !its(top)) {
-      if (to !== null ? top && isTo(top) : steps && !top) break;
+      if (to !== null ? isTo(top) : steps && !top) break;
       const left = await standing((edits) => edits.some(its));
-      if (left.edits?.some(its)) return onTop(top);
+      if (!left.edits) return unread(left);
+      if (left.edits.some(its)) return onTop(top);
       if (steps) break;
-      return stop('undo.not-the-build', `no step of build ${build} is among the edits that stand`);
+      return stop('undo.no-step', `no step of build ${build} is among the edits that stand`);
     }
     last = await editOnce({ op: 'undo' });
     if (!last.ok) return { ...last, ...sum() };
@@ -418,6 +421,7 @@ async function undoBuildOwn(build, to, dry) {
     if (after.some((e) => e.build !== build)) return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `an edit that is not build ${build}'s came after step ${to}: undo it first` }), null, { now: true });
     if (dry) return closing(own({ ok: true, dry: true, build, to, steps: after.length, would: after.map((e) => e.step) }), null, { now: true });
   }
+  if (!done.some((e) => e.build === build)) return closing(own({ ok: false, code: 'undo.no-step', sent: false, detail: `no step of build ${build} is among this daemon's edits` }), null, { now: true });
   if (newest()?.build !== build) {
     return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
   }

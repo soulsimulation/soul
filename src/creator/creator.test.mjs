@@ -486,7 +486,7 @@ test('a relation resolves on describe: beside, on a free slot, facing (#3694)', 
 test('undo and redo step the world\'s history, a build is undone whole, and a relation places beside (#3694)', async () => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
-  assert.equal((await god('undo', '--build', 'hut')).code, 'undo.not-the-build');
+  assert.equal((await god('undo', '--build', 'hut')).code, 'undo.no-step');
   // A build of two steps, then a thing beside the lamp that is no step.
   const room = await god('place', 'room', '--in', place.id, '--build', 'hut', '--step', 'shell');
   assert.equal(room.ok, true, JSON.stringify(room));
@@ -554,7 +554,7 @@ test('#9881: Undo pressed on the page takes a step of a build, and the edit from
   assert.deepEqual(await stand(well, walls, roof), [true, true, false]);
   const rest = await god('undo', '--build', 'shed');
   assert.deepEqual([await stand(well, walls), rest.ok, rest.steps], [[true, false], true, 1], JSON.stringify(rest));
-  assert.equal((await god('undo', '--build', 'shed')).code, 'undo.not-the-build');
+  assert.equal((await god('undo', '--build', 'shed')).code, 'undo.no-step');
   assert.deepEqual(await stand(well), [true]);
 });
 
