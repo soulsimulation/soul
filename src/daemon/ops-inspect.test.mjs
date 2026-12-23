@@ -136,7 +136,7 @@ test('soulsimulation#8122: a fill with no tap near names the nearest thing that 
   sent('eden:walk', id(4), 'receipt');
   const first = fill();
   assert.deepEqual([first.act, first.name, first.then, first.command], [`walk:${id(4)}`, 'walk', `fill:${id(3)}`, undefined]);
-  assert.match(first.why, new RegExp(`it needs a tap or sink or washbasin or rain collector near you: walk to ${id(4)}, the nearest \\(31 m\\), then send it again`));
+  assert.match(first.why, new RegExp(`it needs a tap or sink or washbasin or rain collector near you: walk to ${id(4)}, the nearest \\(31 m in a straight line\\), then send it again`));
   // asked again without going: the same thing, still the step
   assert.equal(fill().act, `walk:${id(4)}`);
   // a walk its own Soul stopped says nothing of the tap either; one that got there and did not help gives way to the next
@@ -145,7 +145,7 @@ test('soulsimulation#8122: a fill with no tap near names the nearest thing that 
   sent('eden:walk', id(4), 'receipt');
   const second = fill();
   assert.equal(second.act, `walk:${id(5)}`, 'another kind the form takes: the sink');
-  assert.match(second.why, /the next nearest \(48 m\)/);
+  assert.match(second.why, /the next nearest \(48 m in a straight line\)/);
   // no way to the sink: the far tap; then none is left, and the find says what is new
   sent('eden:walk', id(5), 'refused', 'souls:no-way');
   assert.equal(fill().act, `walk:${id(6)}`);
@@ -161,6 +161,13 @@ test('soulsimulation#8122: a fill with no tap near names the nearest thing that 
   assert.equal(fill().act, `walk:${id(5)}`);
   minute += 11;
   assert.equal(fill().act, `walk:${id(4)}`);
+  // an act at a thing that stands, and that does not walk back to it, is never sent to the bin: from there the planter is out of reach
+  const planter = kindAt('garden/planter.json'), bin = kindAt('garden/compost_bin.json');
+  Object.assign(kinds, { [planter.kind]: planter, [bin.kind]: bin });
+  world([node(8, planter.kind, 9, 1), node(2, bin.kind, 9, 30)]);
+  const fed = sent('eden:feed', id(8), 'refused', 'thing.none-selected');
+  fed.answers[0].detail = 'bin: no eden:compost_bin within 20 m; next: stand within 20 m of one';
+  assert.deepEqual([suggestionFor(fed).command, suggestionFor(fed).act], ['find compost bin', undefined]);
   // none in the copy at all: a find, as before
   world([stood[3]]);
   receipts.clear();

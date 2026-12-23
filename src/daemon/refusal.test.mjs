@@ -504,3 +504,11 @@ test('soulsimulation#8122: a walk that got nowhere counts as tried, by each reas
   for (const reason of ['walk.blocked', 'walk.stopped-short', 'walk.no-ground-there', 'walk.top-too-high', 'goal-unreachable', 'spot-none-free', 'spot-none-near']) assert.equal(after(reason), 'no way', reason);
   for (const reason of ['act.stopped', 'act.interrupted', 'act.timed-out', 'act.not-written']) assert.equal(after(reason), undefined, reason);
 });
+
+test('soulsimulation#8122: the thing missing near is walked to only for a thing in hand, or by an act that walks back to its own', () => {
+  const thing = `${'5'.repeat(32)}-5`, bin = `${'6'.repeat(32)}-6`, r = { verbs: ['eden:feed'], target: thing, answers: [{ answer: 'refused', reason: 'thing.none-selected', detail: 'bin: none' }] };
+  const by = (steps, inHand) => selectedTry(r, { forms: { feed: { takes: { bin: { select: { kind: 'eden:compost_bin', in: 'here' } } }, steps } } }, { nearest: () => ({ id: bin, metres: 30, take: null }), inHand });
+  const move = [{ step: 'move', move: 'slide' }], walks = [{ step: 'walk_to' }, ...move];
+  assert.deepEqual([by(move, true).act, by(walks, false).act, by(move, false).act, by(undefined, false).act], [`walk:${bin}`, `walk:${bin}`, undefined, undefined]);
+  assert.equal(by(move, false).command, 'find compost bin');
+});

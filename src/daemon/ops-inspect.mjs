@@ -107,7 +107,7 @@ export function suggestionFor(r) {
   if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
   if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
   // #8185: the thing the form selects (a letter to post) is missing: a take of the nearest of its kind, or a find of it
-  const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, passed), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow) });
+  const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, passed), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow), inHand: rowsNow.get(rowsNow.get(target)?.parent)?.soul === ME });
   if (selected !== undefined) return selected;
   // souls#7920: a refused move on a thing with roles suggests the join when this Soul holds none of them, and never
   // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
