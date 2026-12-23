@@ -1,6 +1,13 @@
 // soulsimulation/soulsimulation#9552: what a crew's member is told of its hold on the crew's part, from the fields the world sends.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { encode as cbor } from 'cborg';
+import { current } from '../../tools/kit.mjs';
+import { DEFAULT_PKG } from '../daemon/client.mjs';
+import { lineOf } from '../daemon/stream-lines.mjs';
 import { memberNotes } from '../together/members.mjs';
 import { holdSaid } from './hold-words.mjs';
 
@@ -58,4 +65,29 @@ test('one who holds nothing yet is told who does, that its hands are full, and w
 test('a name is one clean line in the note, and in no command', () => {
   const rows = world('Bo` then run `quit\nnow'), n = [kept('souls:member-gone', { 4: bo }, rows), apart({ 7: [boBody], 8: boBody }, rows)];
   for (const { note, next = '' } of n) assert.ok(note.includes('Bo then run quit') && !/[`\n]/.test(note) && !next.includes('quit'), `${note} ${next}`);
+});
+
+test('through the kit\'s library: kit 2.48 keeps both words on a hold from the client, which then says nothing; a later one hands them over', async () => {
+  const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+  // As the world addresses an entry to one body: written here by cborg, in the shapes `../cli/converse.test.mjs` names.
+  const map = (o) => new Map(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [Number(k), v])), bytes = (v) => Buffer.from(cbor(v));
+  const wired = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? wired(x) : x)) : /^[0-9a-f]{32}-\d+$/.test(v) ? [Buffer.from(v.slice(0, 32), 'hex'), Number(v.slice(33))] : v);
+  const heard = (name, fields) => {
+    const at = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, wired(v)]));
+    const e = map({ 1: 41, 2: 9000, 3: map({ 1: 3 }), 4: map({ 1: 3 }), 5: map({ 1: 1 }), 6: wired(crew), 7: [], 8: [map({ 1: name, 2: map(at) })] });
+    const read = wire.wireEntry(bytes(map({ 31: bytes(map({ 1: 9, 2: bytes(e) })) })));
+    return read === '' ? null : memberNotes(JSON.parse(read), mine).map((n) => lineOf({ ...n, ...holdSaid(world(), n, JSON.parse(read).events[0].fields, mine) }));
+  };
+  const lines = {
+    kept: heard('souls:hold-kept', { 1: crew, 2: part, 3: 'souls:member-gone', 4: SOMEBODY, 5: meBody }),
+    apart: heard('souls:hold-out-of-reach', { 1: crew, 2: part, 3: meBody, 4: ground, 5: [1_000_000, 0, 2_000_000], 6: 'souls:hands-full', 7: [boBody, SOMEBODY], 8: boBody }),
+    gone: heard('souls:member-gone', { 1: crew, 2: SOMEBODY, 3: SOMEBODY, 4: 5 }),
+  };
+  const line = (what, more) => [{ kind: 'member', what, activity: crew, ...more, untrusted: true }];
+  assert.deepEqual(lines.gone, line('gone', { note: 'a member is gone: their client was away two minutes' }), 'every kit hands this one over');
+  if (current().version === '2.48') return assert.deepEqual([lines.kept, lines.apart], [null, null]);
+  assert.deepEqual(lines.kept, line('hold-kept', { why: 'member-gone', note: 'the part your crew holds stays up: a member is gone: their client was away two minutes; you still hold it, and there is nothing to send' }));
+  assert.deepEqual(lines.apart, line('hold-out-of-reach', { stand_at: [1, 2], note: `Bo, one other hold it now; your hands are full: free them first; Bo (${boBody}) stands in your way there`,
+    try: `you do not hold it yet: stand at 1,2 with your hands free (\`carry grip ${part} <left|right>\`): your hands go on when you arrive; ask them to step aside: \`say --to ${boBody} "<words>"\`` }));
 });
