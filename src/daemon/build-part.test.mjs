@@ -1,0 +1,92 @@
+// soulsimulation/soulsimulation#10059: what a Soul in a build is told while the world forms a crew for each part. A small gateway serves a real
+// client process (the kit's replica library, no world program) a build with this Soul and Bo in it, and the crew that holds a beam.
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gateway } from '../../test/stand-in-gateway.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { encode } from '../history/day.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { DEFAULT_PKG, request } from './client.mjs';
+
+const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1'), PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const id = (n) => `${HEX}-${n}`, at = (n) => [SCOPE, n], map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
+const SITE = 2, BUILD = 3, ME = 4, BO = 5, CREW = 7, BEAM = 8;
+const construction = (f) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/construction/${f}.json`, import.meta.url), 'utf8'));
+const carry = construction('carry'), site = construction('rack_bay'), beam = construction('rack_beam'), activity = `${carry.kind}_activity`;
+carry.state = { ...carry.state, member_steps: { default: 'assembly' } }; // the world runs its steps
+
+/** The site with its build, this Soul and Bo in it (Bo not once `left`); with `crew`, the crew of both that holds the beam. */
+function building(version, { crew = false, left = false } = {}) {
+  const records = new Map();
+  const put = (n, kind, parent, fields = {}, children = [], links = []) => {
+    const bytes = encode(new Map([[1, at(n)], [2, kind], ...(parent ? [[3, at(parent)]] : []), [5, map({ 1: 1 })], [6, map(fields)], [7, map({ 2: [n * 1_000_000, 0, 0] })], ...(links.length ? [[9, links]] : []), [10, children]]));
+    const hash = Buffer.concat([Buffer.from([0x12, 32]), createHash('sha256').update(LABEL).update(bytes).digest()]);
+    records.set(hash.toString('hex'), bytes);
+    return hash;
+  };
+  const bodyAt = (n, soul) => put(n, 'souls:body', 1, {}, [], [[1, map({ 1: 'souls:body-of', 2: [at(n), at(soul)] })]]);
+  const members = (all) => ({ 2: 2, 4: [['mars:front', at(ME), at(90), 0, at(204)], ...(all ? [['mars:back', at(BO), at(91), 0, at(205)]] : [])] });
+  const root = put(1, 'eden:ground', null, {}, [put(SITE, site.kind, 1, {}, [put(BUILD, activity, SITE, members(!left))]), bodyAt(ME, 90), bodyAt(BO, 91),
+    ...(crew ? [put(CREW, activity, 1, { ...members(true), 158: at(BUILD) }, [put(BEAM, beam.kind, CREW)])] : [])]);
+  return { version, root: Uint8Array.from(root), records };
+}
+
+test('in a build, look names the part the Soul holds; a part\'s crew that ends is no Soul leaving the build, and does not say again that the world runs it', async (t) => {
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const roots = { now: building(1) }, port = await gateway(t, wire, roots);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), '10059-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
+  for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
+  for (const [name, entry] of Object.entries({ carry, rack_bay: site, rack_beam: beam })) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
+  const out = openSync(rt.log, 'a', 0o600);
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  closeSync(out);
+  const gone = new Promise((ok) => child.on('exit', ok)), ask = (op, o = {}) => request(rt.socket, { op, ...o }, 15_000);
+  t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
+  const until = async (what, f) => {
+    let last;
+    for (const end = Date.now() + 15_000; ;) {
+      const v = await Promise.resolve().then(f).catch((e) => { last = e; return null; });
+      if (v) return v;
+      assert.ok(child.exitCode === null && Date.now() < end, `${what}: ${last ?? ''} ${readFileSync(rt.log, 'utf8').slice(-1200)}`);
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  };
+  let seen;
+  const look = () => ask('look', { fresh: true }), shows = (what, want) => until(what, async () => { const a = seen = await look(); return want(a) ? a : null; }).catch((e) => { throw new Error(`${e.message} last look: ${JSON.stringify(seen)}`); });
+
+  const idle = await shows('in the build', (a) => a.in?.[0]?.includes('2 members'));
+  assert.deepEqual([idle.doing, idle.holding], ['standing', 'nothing']);
+  roots.now = building(2, { crew: true });
+  const busy = await shows('the beam in hand', (a) => a.doing !== 'standing');
+  assert.match(busy.doing, new RegExp(`^holding .+ \\(${id(BEAM)}\\) with .+, for .+$`));
+  assert.deepEqual(busy.holding.map((h) => [h.id, h.with.length]), [[id(BEAM), 1]]);
+  assert.equal((await ask('status', { cast: true })).cast.doing, busy.doing, 'cast and the owner\'s page say the same');
+
+  // An event of the world: `who` (a body) and activity `n`; as `events` shows it.
+  let sequence = 40;
+  const says = async (name, who, n) => {
+    const s = sequence++, entry = map({ 1: s, 2: Date.now() * 1000, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: at(who) }), 5: map({ 1: 1 }), 6: at(n), 7: [], 8: [map({ 1: name, 2: map({ 1: at(n) }) })] });
+    roots.push(encode(map({ 31: encode(map({ 1: 9, 2: encode(entry), 3: Buffer.from('') })) })));
+    return until(`${name} ${s}`, async () => (await ask('events', { since: 0 })).events.find((e) => e.sequence === s));
+  };
+  const part = await says('souls:activity-left', BO, CREW);
+  assert.deepEqual([part.what, part.parent_activity, part.next], ['left', id(BUILD), undefined]);
+  assert.match(part.note, /is done in the crew for this part, and still in the build$/);
+  assert.equal((await says('souls:activity-left', ME, CREW)).note, 'you are done in the crew for this part, and still in the build');
+  const end = await says('souls:activity-ended', BO, CREW);
+  assert.deepEqual([end.note, end.next], ['the crew for this part is over, not the build', undefined]);
+  // the build's own events keep the one command, and a Soul that left the build is said to have left
+  assert.match((await says('souls:activity-started', BO, BUILD)).next, /the world walks you to your place and runs the steps: hold `wait`$/);
+  roots.now = building(3, { crew: true, left: true });
+  await shows('Bo out of the build', (a) => a.in?.[0]?.includes('1 member'));
+  assert.match((await says('souls:activity-left', BO, CREW)).note, /left the carry$/);
+});

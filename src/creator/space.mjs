@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { standOn } from '../brief/laid.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -196,6 +197,23 @@ export function copySpace(nodes) {
     pointOf(id, [x, y, z]) {
       const n = byId.get(String(id)), mm = 1e-3 * ((n?.scale ?? 1_000_000) / 1_000_000);
       return inWorld(String(id), [x * mm, y * mm, z * mm]);
+    },
+    /** The things drawn over an outline (a court, a pitch, a garden plot) within `reach` m of `[x, z]`: `[{ id, name }]`.
+     *  Their nodes stand at the world's middle, so `gather` gives them as areas, not among its things. */
+    outlinedNear([x, z], reach) {
+      return nodes.filter((n) => {
+        if (!n.outline || n.line || /:(room|place)$/.test(plainKind(n.kind))) return false;
+        const o = outlineOf(n);
+        if (!o) return false;
+        const gap = (k, v) => Math.max(Math.min(...o.map((p) => p[k])) - v, v - Math.max(...o.map((p) => p[k])), 0);
+        return Math.hypot(gap(0, x), gap(1, z)) <= reach;
+      }).map((n) => ({ id: String(n.id), name: n.name }));
+    },
+    /** Where a Soul stands for `st` (`standsOf`) of thing `id`, on the world's plan: [x, z] m. On a thing drawn over an
+     *  outline, the point is there (`../brief/laid.mjs`), not round its node. */
+    standAt(id, entry, st) {
+      const n = byId.get(String(id)), on = n?.outline ? standOn({ pos: n.pos, fields: new Map([[11, n.outline]]) }, entry, st.at_mm, st.slots.length > 0) : null;
+      return on ? inWorld(String(id), on.map((c) => c / 1e6)) : this.pointOf(id, st.at_mm);
     },
     /** A point of the world's plan ([x, z] m) in `id`'s own frame, mm: [x, z]. */
     toLocal(id, [x, z]) {
@@ -519,11 +537,11 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
     if (t.soul || moving.has(String(t.id))) return [];
     const o = space.planOf(t.id), entry = o ? kindFacts(o.kind, kinds, entries).entry : null;
     return standsOf(entry).map((st) => {
-      const [x, z] = space.pointOf(t.id, st.at_mm), k = STAND_KEEP_M;
+      const [x, z] = space.standAt(t.id, entry, st), k = STAND_KEEP_M;
       return { id: String(t.id), name: t.name, stand: { point: st.point, slots: st.slots }, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] };
     });
   });
-  const around = (p) => { const g = space.gather(`${p[0]},${p[1]}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills(g.things)] }; };
+  const around = (p) => { const g = space.gather(`${p[0]},${p[1]}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills([...g.things, ...space.outlinedNear(p, GATHER_M)])] }; };
   const turn = (yaw) => yaw ?? self?.yaw ?? 0;
   const free = (input, p, yaw) => !blocking(input, p, sizeOf(half, turn(yaw))).filter((b) => keep || !b.stand).length;
   const nearest = (input, p) => { const r = freeOf({ ...input, point: p }, sizeOf(half, turn(null))); return r.at ? { at: r.at, distance: r.distance } : null; };
