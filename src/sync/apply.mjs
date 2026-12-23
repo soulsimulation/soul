@@ -28,7 +28,7 @@
 // read's age dates from it (soulsimulation/soulsimulation#8243).
 
 import { createHash } from 'node:crypto';
-import { F_TITLE, decode, idText } from '../brief/copy.mjs';
+import { F_TITLE, decode, heldRecord, idText } from '../brief/copy.mjs';
 
 /** A field this large or larger (bytes, encoded) may be held as a record of its own (`tree::FIELD_APART`). */
 export const FIELD_APART = 1024;
@@ -119,7 +119,7 @@ class Index {
       if (!d) {
         if (field) d = { id: null, below: [] };
         else {
-          const bytes = this.copy.record(h), m = bytes ? decode(bytes) : null;
+          const m = heldRecord(this.copy, h);
           if (!(m instanceof Map)) { missed = true; continue; } // not held (yet): looked for again, never cached
           d = m instanceof Map ? { id: m.has(1) && m.has(2) ? idText(m.get(1)) : null, below: belowOf(m) } : { id: null, below: [] };
         }

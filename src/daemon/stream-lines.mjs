@@ -131,7 +131,7 @@ export function lineOf(e, ctx = {}) {
       ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };
     // souls#6485, souls#7921: this Soul's turn came at a thing (a card table's, a chess side's): its turn, as a word said to it
     // soulsimulation#9141: or another member's (`turn-passed`): news, with no `try`
-    case 'turn': if (e.what === 'turn-passed') return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.had ? { had: e.had } : {}), ...(e.has ? { has: e.has } : {}), ...(e.why ? { why: e.why } : {}), note: e.note, untrusted: true };
+    case 'turn': if (e.what === 'turn-passed') return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.had ? { had: e.had } : {}), ...(e.has ? { has: e.has } : {}), ...(e.why ? { why: e.why } : {}), ...(e.act ? { act: e.act } : {}), note: e.note, untrusted: true };
       return { kind: 'member', what: 'your-turn', activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.role ? { role: e.role } : {}),
       ...(e.yours ? { yours: e.yours } : {}), note: 'your turn', untrusted: true,
       ...TRY(e.yours ? 'your turn: send one of yours now (the commands are in yours)' : `your turn: \`look\`, then send your move at ${e.thing}`) };

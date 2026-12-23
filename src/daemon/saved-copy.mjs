@@ -172,7 +172,7 @@ export class CopySaver {
 
   /** A records answer the copy took: its records noted by hash for the next write, and where its words came. */
   took(ask, answer) {
-    const asked = decode(ask).get(22), frame = decode(answer), got = frame.get(22);
+    const views = { views: true }, asked = decode(ask, views).get(22), frame = decode(answer, views), got = frame.get(22);
     if (!Array.isArray(asked) || !Array.isArray(got) || asked.length !== got.length) return;
     asked.forEach((h, k) => {
       const key = hex(h);

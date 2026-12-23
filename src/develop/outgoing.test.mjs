@@ -84,6 +84,25 @@ test('a log, a patch or a body that holds a diff is read on every line, not only
   assert.deepEqual(at(body, 1), ['an email address', 'this computer\'s account name', 'this computer\'s name']);
 });
 
+// soulsimulation/soulsimulation#8664: the guide asks for `git log --format=fuller`, and each entry starts with a hash.
+test('a log\'s own commit hashes pass; the same characters anywhere else, a key, a token of this home and a branch\'s name do not', () => {
+  const hash = '0a1b2c3d4e'.repeat(4), other = 'f9e8d7c6b5'.repeat(4);
+  const who = ['Author:     Sam S <sam@users.noreply.github.com>', 'AuthorDate: Tue Dec 22 17:57:00 2026 +0000', 'Commit:     Sam S <sam@users.noreply.github.com>', 'CommitDate: Tue Dec 22 17:57:00 2026 +0000', ''];
+  const log = [`commit ${hash} (HEAD -> help-names)`, ...who, '    One', '', `commit ${other}`, 'Merge: 0a1b2c3 f9e8d7c', ...who, '    Two', ''].join('\n');
+  assert.deepEqual(run([file('log.txt', log)]).found, []);
+  assert.deepEqual(run([file('log-crlf.txt', log.replaceAll('\n', '\r\n'))]).found, []);
+  // In a message, in prose, with nothing git writes after it, or not a commit's length: read as any long run is.
+  const run1 = 'a long hex or base64 run';
+  assert.deepEqual(at(run([file('l1.txt', log.replace('    One', `    see ${other}`))]), 7), [run1]);
+  assert.deepEqual(at(run([file('l2.txt', `commit ${hash}\n\nand on\n`)]), 1), [run1]);
+  assert.deepEqual(at(run([file('l3.txt', `the commit ${hash}\nAuthor: me\n`)]), 1), [run1]);
+  assert.deepEqual(at(run([file('l4.txt', `commit ${hash}ab12\nAuthor: me\n`)]), 1), [run1]);
+  assert.deepEqual(at(run([file('l5.txt', `commit ${KEY}\nAuthor: me\n`)]), 1), ['a key']);
+  assert.deepEqual(at(run([file('l6.txt', `commit ${hash} (robin/${KEY})\nAuthor: me\n`)]), 1), ['a key', 'this computer\'s account name']);
+  // A value this home keeps is found there too, whole or as a part.
+  for (const secret of [hash, hash.slice(4, 20)]) assert.deepEqual(findingsOf(log, { secrets: [secret] }).map((f) => [f.line, f.what]).slice(0, 1), [[1, 'a token or key of this home']]);
+});
+
 test('in a diff the file names, the removed and the context lines are read, and `++` hides nothing', () => {
   const diff = ['diff --git a/notes/robin.txt b/notes/robin.txt', 'new file mode 100644', '--- /dev/null', '+++ b/notes/robin.txt', '@@ -1,3 +1,6 @@',
     ' const old = "someone@real-company.com";', '-const gone = "/Users/robin/old";', `+++ token ${KEY}`,

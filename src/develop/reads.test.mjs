@@ -238,6 +238,12 @@ test('an allowance used up is said once, with the way on; nothing is retried', a
   } finally { await tight.close(); }
 });
 
+test('GitHub not reached: the refusal names the setting a proxy needs, whole in the 200 characters shown', async () => {
+  const gone = await fakeGitHub(FIXTURE);
+  await gone.close();
+  await assert.rejects(developCommand(['work'], { home, env: { SOULS_GITHUB_API: gone.url }, now: NOW }), (e) => e.code === 'develop-unreachable' && /proxy, set NODE_USE_ENV_PROXY=1/.test(e.message) && e.message.length <= 200);
+});
+
 test('the reader reads only: listed paths of the two repositories, a stand-in on loopback only, no write anywhere in the module', async () => {
   assert.equal(apiBase({}), 'https://api.github.com');
   for (const bad of ['https://example.org', 'http://example.org', 'http://127.0.0.1.example.org', 'https://127.0.0.1:1', 'nonsense']) assert.throws(() => apiBase({ SOULS_GITHUB_API: bad }), { code: 'develop-api' }, bad);
