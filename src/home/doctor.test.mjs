@@ -3,7 +3,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import { exportSoul, importSoul } from './commands.mjs';
 import { holding } from './holder.mjs';
 import { runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
+import { openMemoryFolder } from '../soul/memory-folder.mjs';
 import { LAST_GOOD, copiesSaid, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
 import { stopClient } from '../../tools/lib/stop-client.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -28,7 +29,7 @@ const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const bytes = (file) => readFileSync(file);
 
 function fixture(t, { worlds = { eden: EDEN }, souls = { [A]: { name: 'Mira', world: 'eden' } }, creds = { [A]: { eden: { token: token(A) } } } } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'k22-')), home = join(dir, '.souls');
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'k22-'))), home = join(dir, '.souls');
   t.after(() => removeDir(dir)); // a client it started may have only just ended, and still hold its folder (souls#6726)
   json(join(home, 'config.json'), { worlds, souls });
   json(join(home, 'credentials.json'), { souls: creds });
@@ -246,6 +247,48 @@ test('souls#6348: a damaged daemon.json is its own case; --fix keeps and removes
   // A Soul doctor did not repair is not started.
   const quiet = await doctorCommand(home, ['--fix'], { get: none, start: async () => assert.fail('started a Soul it did not repair') });
   assert.equal(quiet.healthy, true);
+});
+
+test('soulsimulation/soulsimulation#9898: doctor names a cut-off last memory line, and says what to do about a damaged one', async (t) => {
+  const { home } = fixture(t), dir = join(home, 'souls', A, 'memory', 'log'), log = join(dir, 'memory-events.jsonl');
+  const line = (n) => JSON.stringify({ version: 'eden-memory-folder/1', kind: 'event', value: { id: `ev:${n}`, type: 'gazetteer', at: '2026-12-01T10:00:00.000Z', places: [{ id: `place-${n}`, name: `Place ${n}`, goodFor: ['reading'] }] } });
+  const ask = () => doctorCommand(home, ['--fix'], { get: none, start: async () => assert.fail('nothing was repaired') });
+  put(log, `${line(1)}\n${line(2)}\n`);
+  assert.equal((await ask()).healthy, true);
+
+  const cut = `${line(1)}\n${line(2)}\n${line(3).slice(0, -40)}`; put(log, cut);
+  const [first] = (await ask()).problems;
+  assert.deepEqual([first.case, first.subject, first.repair], ['memory-cut', A, 'none']);
+  assert.match(first.say, /^The last line of Mira \(s_.*\)'s memory log \(.*memory-events\.jsonl\) was cut off as it was written/);
+  assert.match(first.fix, /^Nothing to do/);
+  assert.equal(bytes(log).toString(), cut, 'doctor changes nothing');
+
+  // The Soul's client sets it aside: no fault any more, and doctor says where the line is.
+  openMemoryFolder(join(home, 'souls', A), { logs: join('memory', 'log'), mayMend: () => true });
+  const after = await ask();
+  assert.equal(after.healthy, true);
+  assert.deepEqual(after.also.map((a) => [a.case, a.soul, a.files.length]), [['memory-line-kept', A, 1]]);
+  assert.equal(readFileSync(join(home, after.also[0].files[0]), 'utf8'), line(3).slice(0, -40));
+
+  const broken = `${line(1)}\n${line(2).slice(0, -20)}\n${line(3)}\n`; put(log, broken);
+  const [damaged] = (await ask()).problems;
+  assert.deepEqual([damaged.case, damaged.subject, damaged.repair, damaged.line], ['memory-damaged', A, 'owner', 2]);
+  assert.match(damaged.say, /^Line 2 of Mira .* is damaged, so the Soul remembers nothing and nothing new is recorded/);
+  assert.match(damaged.fix, /put the file back from a backup; or stop the Soul's client .*, keep a copy of the file, take line 2 out/);
+  assert.equal(bytes(log).toString(), broken);
+  put(log, `${line(1)}\n${line(3)}\n`);
+  assert.equal((await ask()).healthy, true, 'as doctor said: with the line taken out, the memory reads');
+
+  // Another version, and an event type and a field added to this one: whole lines, never to be taken out.
+  for (const [from, to] of [['eden-memory-folder/1', 'eden-memory-folder/2'], ['"gazetteer"', '"dream"'], ['"places"', '"weather":"rain","places"']]) {
+    assert.ok(line(2).includes(from));
+    put(log, `${line(1)}\n${line(2).replace(from, to)}\n${line(3)}\n`);
+    const [newer] = (await ask()).problems;
+    assert.match(newer.say, /^Line 2 .* of a form this client does not know.*A newer client may have written it/);
+    assert.match(newer.fix, /upgrade/); assert.doesNotMatch(newer.fix, /take line/);
+  }
+  put(log, `${line(1)}\n5\n${line(3)}\n`);
+  assert.match((await ask()).problems[0].say, /^Line 2 .* is damaged/, 'no record at all is no newer form');
 });
 
 test('souls#6346: a world in use with no history is named; --fix writes what the world names and keeps the old settings', async (t) => {

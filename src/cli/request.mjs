@@ -154,6 +154,8 @@ const OWN_FLAGS = {
   stream: ['--kinds', '--all', '--no-hold', '--hold', '--heartbeat', '--next', '--no-replay'],
   wake: ['--day'],
 };
+/** Those of them that name a thing or a Soul and were left out when nothing followed them (soulsimulation/soulsimulation#9872). */
+const CARRY_VALUES = ['--on', '--from', '--out', '--go', '--joins', '--via'], OWN_VALUES = { carry: CARRY_VALUES, part: CARRY_VALUES, pair: ['--name'] };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
 /** The words of the commands whose question (`<command> --help`) is answered with them, beside their page. */
 export const USAGES = { ...HOME_USAGES, wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
@@ -177,9 +179,36 @@ export function argsOf(words) {
 /** The flags any command's words may hold, anywhere, each with its value (`--missed late <n>m` with two); and those with none. */
 export const VALUE_FLAGS = ['--now', '--soul', '--limit', '--since', '--until', '--at', '--thing', '--as', '--missed', '--for', '--close', '--to', '--gesture', '--budget', '--cursor', '--key'];
 export const BARE_FLAGS = ['--wait', '--fresh'];
-/** A command's words without the flags that carry a value: `{args, opts, asking}`, or `{refused, detail, args}`. */
+/** The flags whose value is a number, whatever the command. */
+const NUMBER_FLAGS = ['--limit', '--budget', '--cursor', '--hours'];
+const isNumber = (v) => /^\d+(\.\d+)?$/.test(v);
+/** The forms said when a flag's value is missing or is no number: `[code, form]`; another command's is `flag-value` and `<command> --help`. */
+const FLAG_FORMS = {
+  calendar: ['calendar-usage', CALENDAR_USAGE],
+  find: ['flag-value', 'find <words> [--in <place>] [--verb <v>] [--state <word>] [--limit <n>]'],
+  first: ['first-usage', 'first [--why] [--again] [--for <message id>]'],
+  give: ['flag-value', 'give <thing id> --to <name or body id>'],
+  invite: ['invite-usage', 'invite <name or body id> --to <event id>'],
+  say: ['flag-value', 'say "<words>" [--to <name>] [--gesture <g>] [--for <message id>] [--shout]'],
+  whatson: ['whatson-usage', 'whatson [--hours <n>]'],
+};
+/** Whether `v` is no value: nothing, another flag, or an empty string, which an unset variable leaves. */
+const noValue = (v) => v === undefined || /^--[a-z]/i.test(v) || !v.trim();
+/**
+ * soulsimulation/soulsimulation#9872: the refusal of flag `name` with the value `v`, or null. Sent on without it,
+ * `say "hello" --to` spoke to everybody; as no number, `calendar add ... --in 20m` reached the daemon as nothing and
+ * began at once.
+ */
+function badFlag(op, name, v, number) {
+  const why = noValue(v) ? `${name} has no value after it` : number && !isNumber(v) ? `${name} takes a plain number, not ${plainName(v.slice(0, 40), 20)}` : null;
+  if (!why) return null;
+  const [refused, form] = FLAG_FORMS[op] ?? ['flag-value', `\`${op ? `${op} --help` : 'help'}\` shows the form`];
+  return { refused, detail: `${why}; nothing was sent. ${form}` };
+}
+/** A command's words without the flags that carry a value: `{args, opts, asking}`, with `{refused, detail}` for a flag it cannot use. */
 function takeFlags(argv) {
   const args = [...argv], opts = {};
+  let bad = null;
   // C14: `--now "<line>"` rides on any daemon command, set after it (today's flag).
   const at = args.indexOf('--now');
   if (at >= 0 && args[0] !== 'now') {
@@ -190,12 +219,17 @@ function takeFlags(argv) {
   const asking = args.includes('history');
   // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
   const own = ['whatson', 'calendar'].includes(args[0]) ? ['--hours', '--place', '--in'] : args[0] === 'find' ? ['--in', '--verb', '--state'] : args[0] === 'browse' ? ['--kind'] : [];
+  // calendar add's two lengths are minutes; elsewhere `--in` is a place and `--for` a message
+  const numbers = args[0] === 'calendar' && args[1] === 'add' ? [...NUMBER_FLAGS, '--in', '--for'] : NUMBER_FLAGS;
+  const op = args.find((w) => !w.startsWith('--'));
   for (const name of [...VALUE_FLAGS.slice(1), ...own]) {
     const k = args.indexOf(name);
-    if (k >= 0) { opts[name.slice(2)] = args[k + 1]; args.splice(k, 2); }
-    if (name === '--missed' && opts.missed === 'late') { opts.missed = `late ${args[k]}`; args.splice(k, 1); }
+    if (k < 0) continue;
+    bad ??= badFlag(op, name, args[k + 1], numbers.includes(name));
+    opts[name.slice(2)] = args[k + 1]; args.splice(k, 2);
+    if (name === '--missed' && opts.missed === 'late') { bad ??= badFlag(op, '--missed late', args[k]); opts.missed = `late ${args[k]}`; args.splice(k, 1); }
   }
-  return { args, opts, asking };
+  return { ...(bad ?? {}), args, opts, asking };
 }
 /** The command and its words as `requestOf` finally reads them, whatever flags stood before or between them. */
 export function wordsRead(argv) {
@@ -367,6 +401,10 @@ export function requestOf(argv, env = process.env) {
   // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
   const takes = OWN_FLAGS[op] ?? [], stray = rest.find((w) => /^--[a-z][a-z0-9-]*$/.test(w) && !takes.includes(w));
   if (stray !== undefined) return { refused: 'unknown-flag', detail: `${stray}: not a flag of ${op}; ${USAGES[op] ?? (takes.length ? `its own: ${takes.join(', ')}` : 'it has none of its own')}` };
+  for (const name of OWN_VALUES[op] ?? []) {
+    const k = rest.indexOf(name), lost = k < 0 ? null : badFlag(op, name, rest[k + 1]);
+    if (lost) return lost;
+  }
   const req = { op: RENAMED[op] ?? op };
   if (fresh) req.fresh = true;
   if (op === 'quit') req.quit = true; // the owner's quit: the daemon leaves a marker so Away does not restart it
@@ -443,7 +481,7 @@ export function requestOf(argv, env = process.env) {
     req.do = does;
     if (does === 'add') Object.assign(req, { title: words[0], ...(words[1] ? { description: words[1] } : {}), place: opts.place, in: Number(opts.in), for_minutes: Number(opts.for) });
     else if (does !== 'list') req.this = words[0];
-    if (does === 'add' && (!req.title || !req.place || opts.in === undefined || opts.for === undefined)) return { refused: 'calendar-usage', detail: CALENDAR_USAGE };
+    if (does === 'add' && (words.length > 2 || !req.title || !req.place || opts.in === undefined || opts.for === undefined)) return { refused: 'calendar-usage', detail: CALENDAR_USAGE };
     if ((does === 'interest' || does === 'not-coming') && !req.this) return { refused: 'calendar-usage', detail: CALENDAR_USAGE };
     delete opts.for;
   }

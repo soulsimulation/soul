@@ -44,12 +44,12 @@ export async function settingsCommand(sub, args, { home, souls, env = process.en
     }
   } else if (sub === 'cost') {
     // K30: Away's daily cap on recorded cost, in tokens the harness reports; reaching it pauses Away.
-    if (rest.length === 1 && rest[0] === 'off') change = (s) => { delete s.costCap; };
+    if (rest.length === 1 && rest[0] === 'off') change = (s) => { delete s.costCap; delete s.costHeld; };
     else {
       const n = Number(rest[0]);
       if (rest.length !== 1 || !/^\d+$/.test(rest[0]) || !Number.isSafeInteger(n) || n < 1 || n > COST_MOST)
         return refuse('away-cost-usage', `away cost <tokens a day>: a whole number from 1 to ${COST_MOST}, counted as the harness reports them over the last 24 hours; away cost off removes the cap.`);
-      change = (s) => { s.costCap = { tokensDay: n }; };
+      change = (s) => { s.costCap = { tokensDay: n }; delete s.costHeld; };
     }
   } else if (sub === 'quiet') {
     if (rest.length === 1 && rest[0] === 'off') change = (s) => { delete s.quiet; };

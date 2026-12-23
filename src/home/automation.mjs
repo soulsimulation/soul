@@ -19,7 +19,7 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf, soulsWithTokens } from './home.mjs';
 import { readState } from '../away/state.mjs';
 import { costCap, ownerBudget } from '../away/budget.mjs';
-import { readLog, turnTokens } from '../away/log.mjs';
+import { readRows, turnTokens, unreadCosts } from '../away/log.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
@@ -86,9 +86,10 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
 export async function automationView({ home, souls = soulsWithTokens(home), askSoul = ask(home), now = Date.now(), startup: startupOpts = {} }) {
   const settings = readAutomation(home), rows = readTurns(home), b = budgetOf(settings, rows, now);
   const awayState = readState(home), cap = ownerBudget(awayState, now);
-  let awayLog = [];
-  try { awayLog = readLog(home); } catch { /* unreadable: no tokens shown */ }
-  const cost = costCap(awayState, [...turnTokens(awayLog, now - DAY_MS).values()], now); // K30: Away's cost cap
+  let read = { rows: [], unread: [] };
+  try { read = readRows(home); } catch { /* unreadable: no tokens shown */ }
+  const awayLog = read.rows;
+  const cost = costCap(awayState, [...turnTokens(awayLog, now - DAY_MS).values()], now, unreadCosts(read)); // K30: Away's cost cap
   const away = { enabled: awayState.enabled === true, skip: awayState.skip ?? [], fallback: 'the fallback for a closed agent app',
     cap: { hour: cap.hour, day: cap.day, spentLastHour: cap.deliveredLastHour, spentLastDay: cap.deliveredLast24h, tokensDay: cost.tokensDay, tokensLastDay: cost.spentLastDay },
     quiet: awayState.quiet ?? null, resting: awayState.restingReason ?? cost.restingReason ?? cap.restingReason ?? null };
@@ -103,19 +104,20 @@ export async function automationView({ home, souls = soulsWithTokens(home), askS
   const budget = { hour: b.hour, day: b.day, ...(settings.budget.default ? { default: true } : {}), hourLeft: b.hourLeft, dayLeft: b.dayLeft,
     nextAt: iso(b.nextAt), spentLastHour: b.spentLastHour, spentLastDay: b.spentLastDay };
   const startup = await startupView(home, startupOpts);
-  return { ok: true, paused: settings.paused, pausedAt: iso(settings.pausedAt), budget, spent, away, startup, souls: each,
-    lines: linesOf({ paused: settings.paused, budget, spent, away, startup, souls: each }) };
+  const unread = settings.unread ? { unread: settings.unread } : {};
+  return { ok: true, paused: settings.paused, ...unread, pausedAt: iso(settings.pausedAt), budget, spent, away, startup, souls: each,
+    lines: linesOf({ paused: settings.paused, ...unread, budget, spent, away, startup, souls: each }) };
 }
 
 /** The view as plain lines for the owner. */
-export function linesOf({ paused, budget, spent, away, startup, souls }) {
+export function linesOf({ paused, unread, budget, spent, away, startup, souls }) {
   const on = (s) => s.turns.filter((t) => t.charged).slice(0, 3).map((t) => `${t.mode}: ${t.cause}`).join('; ');
   const lines = [
-    paused ? 'Automation is paused: nothing runs by itself; your messages still reach your Souls. automation resume starts it again.' : 'Automation is running. automation pause stops all of it at once.',
-    `Budget: ${budget.hour} turns an hour, ${budget.day} a day, for every Soul and Away together; your own messages are outside it. Spent ${budget.spentLastHour} in the last hour, ${budget.spentLastDay} in the last day${budget.nextAt ? `; the next is free at ${budget.nextAt}` : ''}. ` +
+    unread ? `Nothing runs by itself, and your pause, budget and shares are not known: ${unread}. Your messages still reach your Souls.` : paused ? 'Automation is paused: nothing runs by itself; your messages still reach your Souls. automation resume starts it again.' : 'Automation is running. automation pause stops all of it at once.',
+    `Budget: ${unread ? 'not known' : `${budget.hour} turns an hour, ${budget.day} a day`}, for every Soul and Away together; your own messages are outside it. Spent ${budget.spentLastHour} in the last hour, ${budget.spentLastDay} in the last day${budget.nextAt ? `; the next is free at ${budget.nextAt}` : ''}. ` +
       'Each Soul has a share of the day (below; automation share sets it); past it, a Soul takes only turns the others\' shares leave, and when turns are short the Soul with fewer goes first.',
     `Last day: ${spent.lastDay.live} live, ${spent.lastDay.away} Away, ${spent.lastDay.free} free (with your message, or found nothing)${on(spent) ? `; latest: ${on(spent)}` : ''}.`,
-    `Away (${away.fallback}): ${away.enabled ? `on, its own cap ${away.cap.hour} an hour and ${away.cap.day} a day inside the budget (spent ${away.cap.spentLastHour} and ${away.cap.spentLastDay})${away.cap.tokensDay !== null ? `, ${away.cap.tokensDay} tokens a day (spent ${away.cap.tokensLastDay})` : ''}${away.resting ? `, paused: ${away.resting}` : ''}` : 'off'}.`,
+    `Away (${away.fallback}): ${away.enabled ? `on, its own cap ${away.cap.hour} an hour and ${away.cap.day} a day inside the budget (spent ${away.cap.spentLastHour} and ${away.cap.spentLastDay})${away.cap.tokensDay !== null ? `, ${away.cap.tokensDay} tokens a day (spent ${away.cap.tokensLastDay})` : ''}${away.resting ? `, paused: ${away.resting}${away.resting === 'away-cost-unread' ? ' (a row of its log cannot be read and may hide what a turn spent; away status says until when)' : ''}` : ''}` : 'off'}.`,
   ];
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +

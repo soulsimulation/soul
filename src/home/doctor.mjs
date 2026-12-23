@@ -16,6 +16,11 @@
 //   state-damaged      a Soul's `runtime/daemon.json` that does not read as an object (cut short by a crash or a
 //                      power cut, souls#6348); --fix keeps it and removes it, and the Soul's client starts from an
 //                      empty state (the daemon sets such a file aside itself too, at its start)
+//   memory-cut         soulsimulation/soulsimulation#9898: the last line of a Soul's memory log was cut off as it was
+//                      written (a power cut, a full disk). Nothing to repair: the Soul's client sets the line aside
+//                      beside the log the next time it reads or writes its memory
+//   memory-damaged     a line before the last does not read, or the log cannot be opened: the client refuses the whole
+//                      memory and changes nothing. The owner's to mend; doctor names the line and the steps
 //   client-not-starting  after --fix repaired a Soul's dead lock or damaged state, its client was started (`status`)
 //                      and did not start; the log's last line says why. `healthy` is false while it is so
 //   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
@@ -30,6 +35,8 @@
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
 //   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/.souls/owner.md`, that runs
 //                      a command this client no longer answers
+//   memory-line-kept   soulsimulation/soulsimulation#9898, never a fault (in `also`): lines a Soul's client set aside from
+//                      its memory log, and where
 //   skill-earlier      souls#8099, never a fault (in `also`): an agent app's Souls skill that still runs `~/souls/soul.mjs`,
 //                      and `skill install`, which writes the current one over it
 //
@@ -52,6 +59,7 @@ import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
 import { earlierStubs } from './stub.mjs';
 import { fetchFresh } from './fetch.mjs';
 import { homedir as personFolder } from 'node:os';
+import { CUT_PIECE, openMemoryFolder } from '../soul/memory-folder.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -191,6 +199,31 @@ export function damagedStates(home) {
   });
 }
 
+// What the memory log's reader says of a line of a newer client: another version, or this version with an event type or a
+// field that was added to it since (`correction` and its `closes` were).
+const NEWER = /unsupported machine log|unknown public event type|unknown record field/;
+
+/**
+ * soulsimulation/soulsimulation#9898: each Soul folder's memory log as its client would find it, read only:
+ * `[{soul, state, line, why, kept}]`. `state` is `whole`, `cut` or `damaged` (`line`: which, when it is one line; `why`:
+ * `newer` for a line of a form this client does not know, else what refused); `kept`: the cut-off lines set aside.
+ */
+export function memoryLogs(home) {
+  let ids = [];
+  try { ids = readdirSync(join(home, 'souls')).filter((id) => SOUL_ID.test(id)); } catch { return []; }
+  return ids.flatMap((soul) => {
+    const dir = join(home, 'souls', soul), logs = join('memory', 'log');
+    let kept = [];
+    try { kept = readdirSync(join(dir, logs)).filter((n) => CUT_PIECE.test(n)); } catch { return []; }
+    try {
+      const { state } = openMemoryFolder(dir, { logs, look: true });
+      return state === 'none' ? [] : [{ soul, state, kept }];
+    } catch (e) {
+      return [{ soul, state: 'damaged', line: e.line ?? null, why: NEWER.test(e.message) ? 'newer' : e.code ?? e.message, kept }];
+    }
+  });
+}
+
 /** The version of a client file: `{version, served}` (served: false for a client of the earlier line), or null. */
 export function clientIn(file) {
   const t = readText(file);
@@ -267,8 +300,10 @@ export async function diagnose(home, options = {}) {
       say: `${config ? nameOf(config, soul) : soul}'s saved client state (runtime/daemon.json) is damaged, so its client cannot start from it.`,
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
+  const memories = memoryLogs(home);
+  for (const m of memories.filter((x) => x.state !== 'whole')) problems.push(memoryProblem(m, config ? nameOf(config, m.soul) : m.soul));
   problems.push(...clientProblems(home), ...credentialsRefused(home));
-  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options)];
+  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options), ...keptLines(memories, config)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
@@ -316,6 +351,31 @@ export async function diagnose(home, options = {}) {
   }
   return { problems, worlds: checked, also, ...(notes.length ? { notes } : {}) };
 }
+
+/** soulsimulation/soulsimulation#9898: what is wrong with a Soul's memory log, and what to do. Doctor changes none of it. */
+function memoryProblem({ soul, state, line, why }, who) {
+  const file = `.souls/souls/${soul}/memory/log/memory-events.jsonl`;
+  if (state === 'cut') {
+    return { case: 'memory-cut', subject: soul, repair: 'none',
+      say: `The last line of ${who}'s memory log (${file}) was cut off as it was written, as by a power cut or a full disk. Everything before it is whole.`,
+      fix: `Nothing to do: the next time the Soul reads or writes its memory (\`${CLI} memory\`, \`look\`), its client keeps that line in a file beside the log and goes on.` };
+  }
+  const stops = 'so the Soul remembers nothing and nothing new is recorded';
+  if (line === null) {
+    return { case: 'memory-damaged', subject: soul, repair: 'owner', say: `${who}'s memory log (${file}) cannot be opened (${why}), ${stops}.`,
+      fix: 'Doctor changes nothing here: your owner can see to what is named, or put the file back from a backup.' };
+  }
+  if (why === 'newer') {
+    return { case: 'memory-damaged', subject: soul, repair: 'owner', line, say: `Line ${line} of ${who}'s memory log (${file}) is of a form this client does not know, ${stops}. A newer client may have written it.`,
+      fix: `\`${CLI} upgrade\` brings the newest client. Doctor changes nothing here.` };
+  }
+  return { case: 'memory-damaged', subject: soul, repair: 'owner', line, say: `Line ${line} of ${who}'s memory log (${file}) is damaged, ${stops}. The file is as it was.`,
+    fix: `Doctor changes nothing here. Your owner can put the file back from a backup; or stop the Soul's client (\`${CLI} quit\`), keep a copy of the file, take line ${line} out of it, and run doctor again: a later line that leans on it is named next.` };
+}
+
+/** soulsimulation/soulsimulation#9898: the cut-off lines kept beside a memory log, never a fault. */
+const keptLines = (memories, config) => memories.filter((m) => m.kept.length).map(({ soul, kept }) => ({ case: 'memory-line-kept', soul, files: kept.map((n) => `souls/${soul}/memory/log/${n}`),
+  say: `${kept.length === 1 ? 'A line' : `${kept.length} lines`} of ${config ? nameOf(config, soul) : soul}'s memory ${kept.length === 1 ? 'was' : 'were'} cut off while being written and ${kept.length === 1 ? 'is' : 'are'} kept in .souls/souls/${soul}/memory/log/ (${kept.join(', ')}); the memory goes on without ${kept.length === 1 ? 'it' : 'them'}.` }));
 
 /** souls#6570: the older homes to name (`home-elsewhere`), read only; none when the client that ran names no home of its own. */
 async function elsewhere(home, { own, list, platform } = {}) {

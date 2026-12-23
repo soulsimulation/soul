@@ -296,10 +296,12 @@ import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
-import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
-import { putPrivate } from '../home/held.mjs';
+import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
+import { takeAll, takeOpt, usage } from './flags.mjs';
+import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -494,6 +496,7 @@ export const FIX = {
   'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
   'held.no-edit': 'only an edit is held: select with --remove or --by',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
+  'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
   'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
@@ -617,9 +620,6 @@ export const FIX = {
   'prayer.not-found': 'prayers --all lists the ids of this world\'s prayers',
 };
 
-const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
-const takeOpt = (args, name) => { const k = args.indexOf(name); if (k < 0) return undefined; const v = args[k + 1]; args.splice(k, 2); return v; };
-const takeAll = (args, name) => { const out = []; for (let v; (v = takeOpt(args, name)) !== undefined;) out.push(v); return out; };
 /** Metres as the world's whole mm. */
 const mmOf = (m) => Math.round(Number(m) * 1000);
 /** The world's mm as metres, for printing. */
@@ -1122,7 +1122,7 @@ export function aboutOps(words) {
   const how = 'about <id> [--title \'<t>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] | --set \'{"title":"..","aliases":[".."],"uses":[".."],"what":".."}\' | --clear';
   const clear = args.indexOf('--clear');
   if (clear >= 0) args.splice(clear, 1);
-  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), use = takeAll(args, '--use'), what = takeOpt(args, '--what');
+  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), use = takeAll(args, '--use'), what = takeOpt(args, '--what', { empty: true });
   if (args.length !== 1 || [clear >= 0, set !== undefined, title !== undefined || alias.length > 0 || use.length > 0 || what !== undefined].filter(Boolean).length !== 1) throw usage(how);
   const id = node(args[0]);
   const setTo = (field, value) => ({ op: 'set', node: id, field, value });
@@ -1188,6 +1188,8 @@ export function worldVerbOf(verb, words) {
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
+  const bad = verb === 'select' ? selectRefusal(out) : null;
+  if (bad) throw usage(bad);
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
     for (const f of ['--pause', '--resume']) { const k = args.indexOf(f); if (k >= 0) { args.splice(k, 1); out.pause = true; } }
@@ -1442,8 +1444,7 @@ const alongOf = (args) => { const k = args.findIndex((w, i) => w === '--along' &
 export function relationOf(words, spacing) {
   const args = [...words], r = {};
   for (const k of RELATIONS) { const v = takeOpt(args, k); if (v !== undefined) r[k.slice(2)] = v; }
-  const a = alongOf(args);
-  if (a !== undefined) r.along = args.splice(a, 2)[1];
+  if (alongOf(args) !== undefined) r.along = takeOpt(args, '--along');
   const b = args.indexOf('--between');
   if (b >= 0) r.between = args.splice(b, 3).slice(1);
   if (spacing !== undefined) r.step = spacing;
@@ -1524,8 +1525,8 @@ export function resolve(req, relation, world) {
     turned = ops;
   }
   if (relation.facing !== undefined) {
-    // it would be put back to where it last was (soulsimulation/soulsimulation#9775)
-    if (self?.moving && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
+    // it would be put back to where it last was (soulsimulation/soulsimulation#9775); a thing on a course goes on by it
+    if (self?.moving && !self.now && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
     for (const o of turned) {
       const here = o.at ?? self?.at;
@@ -1544,8 +1545,8 @@ export function resolve(req, relation, world) {
   }
   if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
   // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
-  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => n?.moving && n.at);
-  const moving = by.length ? { moving: by.map((n) => `${n.id} is moving: this is by where it last was, ${n.at.map(metres).join(',')} in ${n.parent}`) } : null;
+  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => (n?.moving || n?.now) && n.at);
+  const moving = by.length ? { moving: by.map((n) => `${n.id} is ${n.moving ? 'moving' : 'away'}: this is by where it ${n.now ? 'was put' : 'last was'}, ${n.at.map(metres).join(',')} in ${n.parent}${n.now ? `; it is at ${n.now.map(metres).join(',')} now` : ''}`) } : null;
   if (!solved) return { ...req, ops, ...(moving ? { chose: moving } : {}) };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open
   // ground it is x,z, as `--at` takes it: the height is the ground's. A thing moved and not turned keeps its facing.
@@ -1748,9 +1749,25 @@ export const helperLine = (h, claim) => `give the helper this line: ${commandPre
 /** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, world, expires_at}}`. */
 export const HELPERS = 'helpers.json';
 const HELPER_SEAT = /^c_[0-9a-f]{32}-\d+$/;
+/** None when there is no file. One that is there and does not read is refused, never taken as none
+ *  (soulsimulation/soulsimulation#9871): a helper would build under no claim, and the next write would drop the others. */
 export function helpersOf(home) {
-  try { return JSON.parse(readFileSync(join(home, HELPERS), 'utf8')) ?? {}; } catch { return {}; }
+  const kept = readClaims(home, HELPERS) ?? {};
+  if (!Object.values(kept).every((h) => typeof h?.claim === 'string')) throw claimsUnread(HELPERS);
+  return kept;
 }
+/** `file` (helpers.json, or an older helper's helper.json) as an object; undefined when there is none, else refused. */
+function readClaims(home, file) {
+  let text, kept;
+  try { text = readHeld(join(home, file)); } catch (e) { if (e.code === 'ENOENT') return undefined; throw claimsUnread(file, e); }
+  try { kept = JSON.parse(text); } catch { /* damaged */ }
+  if (!kept || typeof kept !== 'object' || Array.isArray(kept)) throw claimsUnread(file);
+  return kept;
+}
+/** Short: a refusal is cut at 200 characters. A helper lasts 12 hours at most, so after that its seat builds nowhere. */
+const claimsUnread = (file, e) => new Refused('home-unreadable', e
+  ? `${file} cannot be read (${e.code}), so whose claim is whose is not known; nothing was sent: ${isHeld(e) ? 'run the same command again, or make it a file you can read' : 'make it a file you can read'}`
+  : `${file} is damaged, so whose claim is whose is not known; nothing was sent: put back a copy, or remove it 12 hours after the last helper was made`);
 
 /** credentials.json read whole: a file that does not parse is refused, never written over. */
 function credentialsOf(home) {
@@ -1774,6 +1791,7 @@ function withSeats(home, fn) {
 export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
   mustKeep(home); // the helper's token is given once
+  helpersOf(home); // and its claim is kept beside the others'
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });
@@ -1790,8 +1808,9 @@ export async function mintHelper(home, creator, minutes, claim) {
   if (!HELPER_SEAT.test(id)) throw Object.assign(new Error('the gateway named the helper in a shape that is not a creator seat'), { code: 'helper-seat-malformed' });
   withSeats(home, (creds, helpers) => {
     if (Object.hasOwn(creds.souls ?? {}, id) || Object.hasOwn(helpers, id)) throw Object.assign(new Error(`this home already holds seat ${id}`), { code: 'helper-seat-taken' });
-    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
+    // its claim first: a seat with a token and no claim beside it would build anywhere
     putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, world: seat.world, expires_at } });
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
   });
   return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
@@ -1830,9 +1849,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
  * its own (`helpers/<claim>/`, named by SOULS_HOME) still says it in its helper.json.
  */
 export function helperClaim(home, creator) {
-  const kept = helpersOf(home)[creator]?.claim;
-  if (kept) return kept;
-  try { return JSON.parse(readFileSync(join(home, 'helper.json'), 'utf8')).claim; } catch { return undefined; }
+  return helpersOf(home)[creator]?.claim ?? readClaims(home, 'helper.json')?.claim;
 }
 
 /** The god's seats: every creator seat of this home but its helpers', which only `--creator` names (souls#6581). */
@@ -2265,7 +2282,7 @@ if (isMain(import.meta.url)) {
     if (asked.thing !== undefined) {
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
       const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsIn(join(home, 'kinds')));
-      if (Array.isArray(said.at)) said.at = said.at.map(metres); // printed in metres, as every position (#4700)
+      for (const k of ['at', 'now']) if (Array.isArray(said[k])) said[k] = said[k].map(metres); // printed in metres, as every position (#4700)
       // souls#6455: its place path, as `search` prints it (the copy's `find`, by its id)
       if (said.ok !== false) { const p = (await ask({ op: 'find', words: asked.thing, path: true, limit: 1, kinds: true }, 15_000)).found?.[0]; if (p?.id === said.id && p.path) said.path = p.path; }
       out(withFix(said));
@@ -2290,7 +2307,9 @@ if (isMain(import.meta.url)) {
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
-      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
+      // the world has answered: a list that cannot be read now keeps its seats until the next look, and the answer stands
+      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null })
+        .catch((e) => { if (e.code !== 'home-unreadable') throw e; return []; });
       if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
     }
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
@@ -2298,7 +2317,7 @@ if (isMain(import.meta.url)) {
     // souls#6464: a move into another parent gives the thing a new id, said plainly
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
-    if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
+    if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(answer.build === undefined ? went() : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {

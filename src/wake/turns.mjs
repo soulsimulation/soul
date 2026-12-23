@@ -10,7 +10,8 @@
 // - A delivery that holds an owner's message is free: listed with `charged: false`. So is a turn that found nothing
 //   (a time limit reached): counted and shown, never charged.
 // - Over the budget, items wait. Paused, nothing automatic runs: no item handed but the owner's messages, no
-//   scheduled act, no reflex, no Away turn.
+//   scheduled act, no reflex, no Away turn. An automation.json that is there and cannot be read counts as paused
+//   (soulsimulation/soulsimulation#9871), and no change is written over it.
 // - Away keeps its own cap inside this budget (../away/budget.mjs): raising this one never raises what runs unattended.
 // - Only the owner changes it: an unattended turn is refused.
 //
@@ -30,7 +31,8 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../match/match.mjs';
-import { withHomeLock } from '../home/lock.mjs';
+import { putPrivate, readHeld } from '../home/held.mjs';
+import { unwritable, withHomeLock } from '../home/lock.mjs';
 
 /** Named levels, turns an hour. */
 export const LEVELS = { quiet: 4, normal: 12, lively: 60 };
@@ -44,27 +46,49 @@ const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 const settingsFile = (home) => join(home, 'automation.json');
 const listFile = (home, older = false) => join(home, older ? 'turns.1.jsonl' : 'turns.jsonl');
 
-/** The owner's settings, defaults filled in. A file that cannot be read is the defaults, never a lifted limit. */
-export function readAutomation(home) {
-  let s = {};
-  try { s = JSON.parse(readFileSync(settingsFile(home), 'utf8')) ?? {}; } catch { /* none yet: the defaults */ }
+/** What is wrong with an automation.json that is there and gives no settings (`e`: the refused read; none, its text),
+ *  and what to do. Short: a refusal is cut at 200 characters. */
+const unreadOf = (e) => (e ? `automation.json cannot be read (${e.code}): run the same command again; refused again, this computer's rules likely block it: tell your owner`
+  : 'automation.json is damaged: your owner can put back a copy, or remove it (nothing is paused then) and set the budget, shares and pause again');
+
+/**
+ * The owner's settings, defaults filled in; only a missing file is the defaults. One that is there and does not read
+ * (held by another program, not the reader's to open, or damaged) may hold a pause, so it counts as paused, and
+ * `unread` says why. `read`: the daemon asks twice a second and never waits for a held file; a change does.
+ */
+export function readAutomation(home, read = (file) => readFileSync(file, 'utf8')) {
+  let s = {}, unread = null;
+  try {
+    const text = read(settingsFile(home));
+    try { s = JSON.parse(text); } catch { s = null; }
+    if (!s || typeof s !== 'object' || Array.isArray(s) || !['undefined', 'boolean'].includes(typeof s.paused)) { s = {}; unread = unreadOf(); }
+  } catch (e) { if (e.code !== 'ENOENT') unread = unreadOf(e); }
+  if (unread) s = { paused: true };
   const n = (v, most, d) => (Number.isSafeInteger(v) && v >= 0 && v <= most ? v : d);
   const hour = n(s.budget?.hour, HOUR_MOST, HOUR_DEFAULT), day = n(s.budget?.day, DAY_MOST, DAY_DEFAULT);
   const shares = Object.fromEntries(Object.entries(s.shares && typeof s.shares === 'object' ? s.shares : {})
     .filter(([id, v]) => SOUL_ID.test(id) && n(v, DAY_MOST, null) !== null));
-  return { budget: { hour, day, ...(s.budget ? {} : { default: true }) }, paused: s.paused === true, pausedAt: s.paused === true ? s.pausedAt ?? null : null, shares };
+  return { budget: { hour, day, ...(s.budget ? {} : { default: true }) }, paused: s.paused === true, pausedAt: s.paused === true ? s.pausedAt ?? null : null, shares,
+    ...(unread ? { unread } : {}) };
 }
 
-function writeAutomation(home, change) {
-  const s = readAutomation(home), next = { budget: { hour: s.budget.hour, day: s.budget.day }, paused: s.paused, pausedAt: s.pausedAt, shares: { ...s.shares } };
+/** The settings a change starts from: refused when the file is there and does not read, for the change would drop what it holds. */
+function settingsToChange(home) {
+  const s = readAutomation(home, readHeld);
+  if (s.unread) throw new Refused('automation-unread', `nothing was changed. ${s.unread}`);
+  return s;
+}
+
+function writeAutomation(home, s, change) {
+  const next = { budget: { hour: s.budget.hour, day: s.budget.day }, paused: s.paused, pausedAt: s.pausedAt, shares: { ...s.shares } };
   if (s.budget.default) delete next.budget;
   change(next);
   if (!Object.keys(next.shares).length) delete next.shares;
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  const tmp = `${settingsFile(home)}.${randomUUID()}.tmp`;
-  writeFileSync(tmp, JSON.stringify(next) + '\n', { mode: 0o600 });
-  renameSync(tmp, settingsFile(home));
-  return readAutomation(home);
+  try { putPrivate(settingsFile(home), next); } catch (e) {
+    throw new Refused('automation-unread', `nothing was changed. ${unwritable(home, home, 'automation.json', e)}`);
+  }
+  return readAutomation(home, readHeld);
 }
 
 /** `{hour, day}` as `automation budget` and `wake budget` take them: a level or a number an hour, `--day <n>`. */
@@ -85,16 +109,17 @@ export function parseTurnBudget({ hour, day }, current = { hour: HOUR_DEFAULT, d
  */
 export function setAutomation(home, { hour, day, paused, share }, { unattended = false, now = Date.now() } = {}) {
   if (unattended) throw new Refused('automation-owner-only', 'the budget, shares and pause are the owner\'s; an unattended turn cannot change them');
+  const was = settingsToChange(home);
   if (share !== undefined) {
     if (!SOUL_ID.test(share?.soul ?? '')) throw new Refused('not-a-soul-id', String(share?.soul).slice(0, 40));
     if (share.n !== null && !(Number.isSafeInteger(share.n) && share.n >= 0)) throw new Refused('share-not-a-count', 'a share is a whole number of turns a day, or even');
-    const s = readAutomation(home), others = Object.entries(s.shares).filter(([id]) => id !== share.soul).reduce((n, [, v]) => n + v, 0);
-    if (share.n !== null && others + share.n > s.budget.day) {
-      throw new Refused('share-over-day', `the shares set would come to ${others + share.n} turns a day, more than the day's ${s.budget.day}: a share divides the budget, it never adds to it`);
+    const others = Object.entries(was.shares).filter(([id]) => id !== share.soul).reduce((n, [, v]) => n + v, 0);
+    if (share.n !== null && others + share.n > was.budget.day) {
+      throw new Refused('share-over-day', `the shares set would come to ${others + share.n} turns a day, more than the day's ${was.budget.day}: a share divides the budget, it never adds to it`);
     }
   }
-  return writeAutomation(home, (s) => {
-    if (hour !== undefined || day !== undefined) s.budget = parseTurnBudget({ hour, day }, readAutomation(home).budget);
+  return writeAutomation(home, was, (s) => {
+    if (hour !== undefined || day !== undefined) s.budget = parseTurnBudget({ hour, day }, was.budget);
     if (paused !== undefined) { s.paused = paused === true; s.pausedAt = paused ? now : null; }
     if (share !== undefined) { if (share.n === null) delete s.shares[share.soul]; else s.shares[share.soul] = share.n; }
   });
@@ -254,6 +279,8 @@ export class HomeTurns {
     return this.read;
   }
   paused(now = Date.now()) { return this.now(now).settings.paused; }
+  /** Why it counts as paused when the owner's settings cannot be read, else undefined. */
+  unread(now = Date.now()) { return this.now(now).settings.unread; }
   budget(now) { const { settings, rows } = this.now(now); return budgetOf(settings, rows, now); }
   /** K59: whether this Soul's charged delivery gives way to another's share now (null: it does not). */
   givesWay(now) { return givesWay(this.soul, this.now(now), now); }

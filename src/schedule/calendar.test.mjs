@@ -2,12 +2,16 @@
 // their kind's entry gives, and name the blank notice `calendar add` posts on.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { freeRoles, joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
 import { blankAt, calendarItems, calendarList, comingWakes, comingWords, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, startsWindow, startWakes, whatsOn, worldDue, worldTimeOf } from './world.mjs';
+import { requestOf } from '../cli/request.mjs';
+import { bind, calendar } from '../daemon/ops-calendar.mjs';
 import { brief } from '../brief/brief.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 import { NextQueue } from '../daemon/next-queue.mjs';
@@ -590,4 +594,28 @@ test('#8522: look, pending and whatson say an event ended and offer nothing at i
   // Ended over an hour ago, or on now: not said to have ended
   assert.equal(endedAt(afterDance({ start: -70 }).items, view).size, 0, 'long over');
   assert.equal(endedAt(afterDance({ start: -7, length: 10 }).items, view).size, 0, 'on now');
+});
+
+// soulsimulation/soulsimulation#9872: `--in 20m` is no number, becomes null on its way to the daemon, and was read there as 0
+// minutes: the event was posted as starting now.
+test('#9872: calendar add starts in the minutes given; a length lost on the way posts nothing, and `--in 20m` is refused before it is sent', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'calendar-add-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, 'kinds')); writeFileSync(join(home, 'kinds', 'entry.json'), JSON.stringify(entry));
+  const now = Date.now(), here = copyOf([{ n: 1, kind: 'souls:world', fields: [[66, now * 1000], [67, now * 1000], [68, [1, 1]]] }, { n: 3, kind: 'eden:room', parent: 1 }, { n: 24, kind: 'eden:calendar_entry', parent: 3 }]);
+  const sent = [], started = () => Math.round((Number(/^start=(\d+)$/.exec(sent.at(-1).acts[2])[1]) / 1000 - now) / 60_000);
+  bind({ copy: here, home, ME: text(100), state: {}, closing: async (a) => a, answer: async (req) => { sent.push(req); return { ok: true }; } });
+  const add = (over) => JSON.parse(JSON.stringify({ op: 'calendar', do: 'add', title: 'Dance', place: text(3), in: 20, for_minutes: 30, ...over })); // as it goes to the daemon
+  assert.equal((await calendar(add({}))).ok, true);
+  assert.equal(started(), 20);
+  assert.equal((await calendar(add({ in: 0 }))).ok, true, 'now, said as 0');
+  assert.equal(started(), 0);
+  sent.length = 0;
+  for (const lost of [{ in: Number('20m') }, { in: undefined }, { for_minutes: Number('1h') }]) {
+    const out = await calendar(add(lost));
+    assert.deepEqual([out.ok, out.code, sent.length], [false, 'calendar-usage', 0], sent.length ? `posted, starting in ${started()} minutes` : JSON.stringify(out));
+  }
+  const words = (over) => requestOf(['calendar', 'add', 'Dance', '--place', text(3), '--in', '20', '--for', '30'].map((w, k) => over[k] ?? w));
+  assert.deepEqual(words({}).req, { op: 'calendar', do: 'add', title: 'Dance', place: text(3), in: 20, for_minutes: 30 });
+  for (const over of [{ 6: '20m' }, { 6: 'soon' }, { 6: '' }, { 6: '-5' }, { 8: '1h' }]) assert.equal(words(over).refused, 'calendar-usage', JSON.stringify(over));
 });
