@@ -47,7 +47,7 @@
 // adds `each_accept_s` and `open_most_s`: each accept keeps it open that much more for the rest, never past the most.
 
 import { createHash } from 'node:crypto';
-import { laidSlot, middleOn } from '../brief/laid.mjs';
+import { laidSlot, middleOn, onOutline } from '../brief/laid.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
@@ -365,7 +365,8 @@ export function slotPoint(at, entry, slot, row = null) {
   if (!s || !Array.isArray(s.at_mm)) return null;
   const from = at.frame ?? at, local = (row && laidSlot(row, k + 1, entry)) ?? s.at_mm.map((c) => c * 1000);
   const p = turn(from.rot ?? [ONE, 0, 0, 0], local).map((c, i) => c + from.pos[i]);
-  return { n: k + 1, name: names[k], point: [p[0], p[2]], yaw: Number.isInteger(s.yaw_mdeg) ? s.yaw_mdeg : 0 };
+  const quarter = row && onOutline(row, entry)?.turned ? 90_000 : 0;
+  return { n: k + 1, name: names[k], point: [p[0], p[2]], yaw: (Number.isInteger(s.yaw_mdeg) ? s.yaw_mdeg : 0) + quarter };
 }
 
 /** How near a free slot's place a lying part's foot (its origin) must be for `part raise` to raise it into the slot,
@@ -386,7 +387,7 @@ export function raiseSlot(ctx, part) {
     const taken = new Set((ctx.seated?.(bay) ?? []).map((p) => p.slot));
     for (const [name, slot] of Object.entries(entry.slots)) {
       if (!(slot.kinds ?? []).some((k) => String(k).split('@')[0] === kind)) continue;
-      const s = slotPoint(b, entry, name);
+      const s = slotPoint(b, entry, name, ctx.rowOf?.(bay));
       if (!s || taken.has(s.n)) continue;
       const d = Math.hypot(s.point[0] - at.pos[0], s.point[1] - at.pos[2]);
       // turned as the slot within 15 degrees (worldd's bound too): its own x, its base line, along the bay's
@@ -458,7 +459,8 @@ const heading = (w, h) => {
 /**
  * The intents a `carry` or `part` request sends, in order, or a refusal by name. `ctx`: `ns` (the world's form
  * namespace), `ground` (the open ground's id), `kinds` (the held entries), `me` (this Soul's body id), `placeOf(id)`
- * (a node's place in the world, {pos, rot} µm, or null), `kindOf(id)` (a node's entry kind), `parentOf(id)` (the node
+ * (a node's place in the world, {pos, rot} µm, or null), `rowOf(id)` (its row: a thing laid on an outline has its slots
+ * there), `kindOf(id)` (a node's entry kind), `parentOf(id)` (the node
  * it is in, for `grip --out`), and `crewMiddle(crew)`
  * (where a crew's load is now, µm on the plan, or null).
  */
@@ -723,7 +725,7 @@ function intentsOf(req, ctx) {
       if (!id(req.part)) return usage;
       const params = { 1: req.part };
       if (req.into !== undefined) {
-        const at = id(req.into) && placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot);
+        const at = id(req.into) && placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot, ctx.rowOf?.(req.into));
         if (!s) return no('part-slot-unknown', `${req.into} has no slot ${req.slot ?? '(none named)'} in its entry here`);
         Object.assign(params, { 4: req.into, 5: s.n });
       } else {
@@ -754,7 +756,7 @@ function intentsOf(req, ctx) {
     }
     if (req.do !== 'put') return usage;
     if (id(req.into)) {
-      const at = placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot);
+      const at = placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot, ctx.rowOf?.(req.into));
       if (!s) return no('part-slot-unknown', `${req.into} has no slot ${req.slot ?? '(none named)'} in its entry here`);
       // `--joins a,b`: the parts it is joined to, when its kind's default is not the one wanted.
       const joins = req.joins === undefined ? null : String(req.joins).split(',').filter(Boolean);
@@ -787,7 +789,7 @@ function intentsOf(req, ctx) {
     // Soul near reads which load the crew is for (#5377: two frames on one stand are otherwise the same distance off).
     case 'goal': {
       if (!id(req.crew) || !id(req.into)) return usage;
-      const at = placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot);
+      const at = placeOf(req.into), s = at && slotPoint(at, kinds[kindOf(req.into)], req.slot, ctx.rowOf?.(req.into));
       if (!s) return no('part-slot-unknown', `${req.into} has no slot ${req.slot ?? '(none named)'} in its entry here`);
       return [{ verb: 'carry:goal', target: req.crew, params: { 1: req.into, 2: s.n, ...(id(req.load) ? { 3: req.load } : {}) } }];
     }
@@ -873,7 +875,7 @@ function intentsOf(req, ctx) {
         const at = placeOf(req.where);
         if (!at) return no('carry-thing-unseen', `${req.where} is not in the copy`);
         if (req.slot !== undefined) {
-          const s = slotPoint(at, kinds[kindOf(req.where)], req.slot);
+          const s = slotPoint(at, kinds[kindOf(req.where)], req.slot, ctx.rowOf?.(req.where));
           if (!s) return no('part-slot-unknown', `${req.where} has no slot ${req.slot} in its entry here`);
           dest = s.point;
         } else dest = [at.pos[0], at.pos[2]];
@@ -888,7 +890,7 @@ function intentsOf(req, ctx) {
         // or a frame's face on z), its front and back at their ends of that line, each as far from the middle as it is
         // now: so the part goes in square, not turned by however its carriers happened to stand. A side keeps its place
         // along and across the line, beside its grip.
-        const at = placeOf(req.where), s = slotPoint(at, kinds[kindOf(req.where)], req.slot);
+        const at = placeOf(req.where), s = slotPoint(at, kinds[kindOf(req.where)], req.slot, ctx.rowOf?.(req.where));
         const q = times(at.rot ?? [ONE, 0, 0, 0], yawQuat(s.yaw)), flat = (v) => { const f = Math.hypot(v[0], v[2]) || 1; return [v[0] / f, v[2] / f]; };
         const sz = flat(turn(q, [0, 0, M])), sx = flat(turn(q, [M, 0, 0])), dot = (a, b) => a[0] * b[0] + a[1] * b[1];
         // The crew's line now, from its back to its front (`ctx.crewEnds`: their ids and places); without it, z.
@@ -1171,6 +1173,24 @@ export function crewsIn(rows) {
   const all = [...rows.values()];
   return all.filter((r) => isCrew(r.kind)).map((r) => ({ id: r.id, on: r.parent, holds: all.filter((c) => c.parent === r.id).map((c) => ({ id: c.id, name: c.name, kind: c.kind })) }));
 }
+
+/**
+ * What this Soul (`mine`) does in the crew a world formed for one part of a build, null in none: `{part: {id, name, kind}, with, site, up}`. `site`:
+ * the name of what is built. The part hangs in the crew, not in the body's own hands, so without this a Soul at work reads as standing idle
+ * (soulsimulation/soulsimulation#10059). `up`: the part stands in the build and the crew is there to hold it.
+ */
+export function crewWork(rows, mine, nameOf = (id) => rows.get(id)?.name ?? id) {
+  const isMine = (m) => mine.includes(m.body) || mine.includes(m.soul), own = [...rows.values()].filter((r) => r.memberActivity && isCrew(r.kind) && r.members?.some(isMine));
+  if (!own.length) return null; // asked at every change of the copy: what a crew holds is looked for in this Soul's own alone
+  for (const crew of own) {
+    const site = rows.get(rows.get(crew.memberActivity)?.parent), stands = rows.get(crew.parent), held = [...rows.values()].find((r) => r.parent === crew.id);
+    const up = !held && Boolean(site) && stands?.parent === site.id, part = up ? stands : held;
+    if (part) return { part: { id: part.id, name: part.name, kind: part.kind }, with: crew.members.filter((m) => !isMine(m)).map((m) => nameOf(m.body)), site: site?.name ?? null, up };
+  }
+  return null;
+}
+/** The same as `look`'s `doing`: "holding joist 1 4 (<id>) with Bo, for rack bay". */
+export const crewWorkText = (w) => `${w.up ? 'in the crew that holds up' : 'holding'} ${w.part.name ?? 'a part'} (${w.part.id})${w.with.length ? ` with ${w.with.join(', ')}` : ''}${w.site ? `, for ${w.site}` : ''}`;
 
 // Group work, as an agent finds and joins it: who needs hands near this Soul, an open crew offer accepted by its
 // offerer's name, and what each step's answer says to do next. Plain facts from the copy and the kind entries; the

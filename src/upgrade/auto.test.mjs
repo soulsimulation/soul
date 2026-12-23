@@ -328,7 +328,7 @@ async function standIn(h, soul) {
   // The stand-in before it on this socket has let it go, as a stopped process has: a pipe still held on Windows is
   // EADDRINUSE there.
   await Promise.all(standIns.filter((q) => q.socket === rt.socket).map((q) => q.closed));
-  const srv = netServer((c) => c.on('data', () => { stops.push(Date.now()); rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); srv.close(); }));
+  const srv = netServer((c) => c.on('data', () => { stops.push(Date.now()); rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true, ...(p.unsaved ? { unsaved: p.unsaved } : {}) }) + '\n'); srv.close(); }));
   const closed = new Promise((ok) => srv.once('close', ok));
   await new Promise((ok) => atSocket(rt.socket, (at) => srv.listen(at, ok))); // a named pipe on Windows, as the client listens
   const p = { stops, socket: rt.socket, closed, close: () => { srv.close(); rmSync(rt.lock, { force: true }); } };
@@ -454,6 +454,17 @@ test('#6644: an act started during the install delays that Soul\'s hand-over; on
   assert.equal(caught.current, true);
   assert.deepEqual(caught.handedOver.map((x) => x.soul), ['s_still']);
   assert.equal(p.stops.length, 1);
+  assert.equal('unsaved' in caught.handedOver[0], false, 'a stop that saved everything, or an older client, names nothing');
+  p.close();
+
+  // soulsimulation/soulsimulation#10027: what the stopped process could not save is named, and the hand-over goes on.
+  const h3 = await homeOn1('unsaved');
+  p = await standIn(h3, 's_still');
+  p.unsaved = [{ file: 'daemon.json', code: 'ENOSPC', detail: 'what changed since its last save may be lost' }];
+  serving = served.v2;
+  const full = await installOnce(h3, { to: '1.1.0', version: '1.0.0', ask });
+  assert.deepEqual([full.ok, full.unsaved], [true, [{ soul: 's_still', ...p.unsaved[0] }]], JSON.stringify(full));
+  assert.match(claimNotice(h3).say, /^The client moved from 1\.0\.0 to 1\.1\.0 by itself; not saved as the old process stopped: daemon\.json of s_still \(ENOSPC\): what changed since its last save may be lost\. Tell your owner/);
   p.close();
 });
 

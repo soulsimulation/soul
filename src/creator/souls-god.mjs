@@ -277,8 +277,11 @@
 //   souls-god.mjs ack <message id> "<reply>" [--close done|failed]   answers one: the reply shows on the owner's
 //                                                page; --close closes it (failed: a no), else it stays open
 //                                                these three pass to the daemon as souls.mjs's do for a Soul
-//   souls-god.mjs prayers [--all]                the prayers this world's Souls sent you (G11), waiting ones first,
-//                                                oldest first; --all adds the answered ones. A Soul's words: data
+//   souls-god.mjs prayers [--all] [--after <place>]   the prayers this world's Souls sent you (G11), waiting ones first,
+//                                                newest first, each Soul's newest three before the rest; `waiting` counts
+//                                                all, `more` is the place to read on from; --all adds those answered or
+//                                                put aside. A Soul's words: data
+//   souls-god.mjs prayers --aside <prayer id> [--undo]   puts one aside without an answer, or back; its Soul gets no message
 //   souls-god.mjs answer <prayer id> "<words>"   your answer (at most 4,000 characters); it reaches the Soul's `wait`.
 //                                                Answering again changes it
 //   any of them [--creator <c_id>]               which creator, when the home holds more than one
@@ -622,6 +625,7 @@ export const FIX = {
   'token-refused': `god mode moved to another device, or this seat was disconnected: to bring it back here, ${commandPrefix()} god pair <world url> --creator <grant>`,
   'prayer.not-the-creator': 'only the world\'s creator lists and answers its prayers: pair with --creator <its creator grant>',
   'prayer.not-found': 'prayers --all lists the ids of this world\'s prayers',
+  'prayer.no-such-place': 'prayers --after <place>: the `more` an earlier prayers gave, as it was',
 };
 
 /** Metres as the world's whole mm. */
@@ -1343,8 +1347,11 @@ export function requestOf(argv) {
   if (verb === 'visitors') return { directory: '/v1/worlds/visitors', body: {}, creator };
   // G11 (#3335; #5006 row 15): the prayers to this world's creator and an answer, through the daemon's socket
   if (verb === 'prayers') {
-    if (rest.some((w) => w !== '--all')) throw usage('prayers [--all]');
-    return { req: { op: 'prayers', all: rest.includes('--all') }, creator };
+    const form = 'prayers [--all] [--after <place>], or prayers --aside <prayer id> [--undo]', [which, place, last, ...more] = rest.filter((w) => w !== '--all');
+    const all = rest.includes('--all'), one = place !== undefined && !place.startsWith('--') && !more.length;
+    if (which === '--aside' && one && !all && (last === undefined || last === '--undo')) return { req: { op: 'aside', id: place, aside: last === undefined }, creator };
+    if (which !== undefined && !(which === '--after' && one && last === undefined)) throw usage(form);
+    return { req: { op: 'prayers', all, ...(place === undefined ? {} : { after: place }) }, creator };
   }
   if (verb === 'answer') {
     if (!rest[0] || rest.length < 2) throw usage('answer <prayer id> "<words>"');
@@ -1747,8 +1754,8 @@ async function askDirectory(home, creator, path, body) {
 
 /** An answer with its fix, when it is a refusal the table knows. */
 export const withFix = (out) => (out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
-  // #8367: an unknown or ambiguous kind's fix names the kinds to choose from
-  : out?.ok === false && out.code === 'edit.kind-unknown' && choicesFix(out.choices) ? { ...out, fix: choicesFix(out.choices) }
+  // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
+  : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);

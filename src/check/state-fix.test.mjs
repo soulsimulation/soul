@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { SEEN_HELD, canOf, judge, sift } from './check.mjs';
+import { SEEN_FIELDS, SEEN_HELD, canOf, judge, sift } from './check.mjs';
 import { stateNeedsOnly } from './state-fix.mjs';
 import { stoppedWords } from './words.mjs';
 
@@ -18,7 +18,13 @@ const entry = (path) => JSON.parse(readFileSync(join(kit, 'share/content/kinds',
 const CHECKERS = entry('games/checkers_table.json'), BLANK = entry('wood_carving/wooden_blank.json'), LINEN = entry('fibre/camp_linen.json');
 const FISH = entry('food/camp_fish.json'), GRILL = entry('food/camp_grill.json');
 const LANTERN = entry('lights/oil_lantern.json'), STATION = entry('lights/lantern_oil_station.json'), PIANO = entry('rest/piano.json');
-const CARDS = entry('games/card_table.json'), HAND = entry('games/table_hand.json'), CADDY = entry('food/tea_caddy.json');
+// soulsimulation/soulsimulation#9938: what is done in a round asks that somebody holds the turn, not for a field `phase`: read so
+// here also from a kit whose card table is older.
+const inRound = (e) => {
+  for (const f of ['play_card', 'play_fourth_card', 'take_the_pile']) e.forms[f].needs = e.forms[f].needs.map((n) => (n.field === 'phase' ? { need: 'linked', link: 'turn', says: n.says } : n));
+  return e;
+};
+const CARDS = inRound(entry('games/card_table.json')), HAND = entry('games/table_hand.json'), CADDY = entry('food/tea_caddy.json');
 const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL, CARDS, HAND, CADDY].map((e) => [e.kind, e]));
 
 /** R2's verdict on `form` of thing t1 (kind `e`, `fields`, `links`), with `more` other things in the copy. */
@@ -96,30 +102,63 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   const fields = { phase: 'playing', pile: 1, cards: 51 };
   // soulsimulation/soulsimulation#8925: a player plays from the table hand it holds, so this one holds one with cards
   const held = { me: { hands: { left: null, right: 'h1' } }, things: { h1: { kind: HAND.kind, fields: { cards: 5 }, links: {} } } };
-  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me'], turn: [], top: [], winner: [] }, ...held });
+  // A kind made from it asks for the pile alone, so the chain to its state is what is tried here.
+  const PILE = { ...CARDS, kind: 'test:pile_table', forms: { ...CARDS.forms, take_the_pile: { ...CARDS.forms.take_the_pile, needs: CARDS.forms.take_the_pile.needs.filter((n) => n.need !== 'linked') } } };
+  kinds[PILE.kind] = PILE;
+  const v = ask(PILE, 'take_the_pile', { fields, links: { player: ['me'], turn: [], top: [], winner: [] }, ...held });
   assert.deepEqual([v.verdict, v.reason, v.detail.field], ['no', 'field_differs', 'pile']);
   // deal clears the pile, so four cards, not the three the pile lacks now
   assert.deepEqual(v.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal' } });
   assert.match(v.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal\)$/);
   // another Soul holds the turn: theirs to play, as before, and no deal is named
-  const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
+  const theirs = ask(PILE, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
   // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, so it
   // sits in first (soulsimulation/soulsimulation#9220: sitting in takes a Soul with or without a hand): three steps
   // (sit_in, deal, play_card), each read on what the one before leaves.
   const nobody = { player: [], turn: [], top: [], winner: [] };
-  const kept = ask(CARDS, 'take_the_pile', { fields, links: nobody, ...held });
+  const kept = ask(PILE, 'take_the_pile', { fields, links: nobody, ...held });
   assert.deepEqual(kept.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
   assert.match(kept.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
   // One with no hand is told to sit in first too; the hand it then draws is not in the chain, which ends at two steps
   // before the act: play_card's own refusal (no_cards) names it.
-  for (const me of [{}, { hands: { left: null, right: null } }]) assert.deepEqual(ask(CARDS, 'take_the_pile', { fields, links: nobody, me }).fix, kept.fix);
+  for (const me of [{}, { hands: { left: null, right: null } }]) assert.deepEqual(ask(PILE, 'take_the_pile', { fields, links: nobody, me }).fix, kept.fix);
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
-  const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
+  const others = ask(PILE, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
   assert.deepEqual([others.fix, others.final], [null, undefined]);
   // a link the copy does not state: nothing is said of who holds it
-  const unsaid = ask(CARDS, 'take_the_pile', { fields, links: { turn: [] } });
+  const unsaid = ask(PILE, 'take_the_pile', { fields, links: { turn: [] } });
   assert.deepEqual([unsaid.fix, unsaid.final], [null, undefined]);
+});
+
+test('#10005: an act of a round with no round on says deal first, and names deal; a link told to some stays unknown', () => {
+  const held = { me: { hands: { left: null, right: 'h1' } }, things: { h1: { kind: HAND.kind, fields: { cards: 5 }, links: {} } } };
+  const none = { player: ['me', 'other'], turn: [], top: [], winner: [] };
+  // before anybody has dealt, and after a win
+  for (const [when, fields, links] of [['before a deal', {}, none], ['after a win', { pile: 4, cards: 38 }, { ...none, winner: ['other'] }]]) {
+    for (const form of ['play_card', 'play_fourth_card', 'take_the_pile']) {
+      const v = ask(CARDS, form, { fields, links, ...held });
+      assert.deepEqual([v.verdict, v.reason, v.fix?.form], ['no', 'not_linked', 'deal'], `${when}: ${form}`);
+      assert.equal(v.words, 'it has no turn yet: no round is on: deal first; next: deal', `${when}: ${form}`);
+      assert.equal(sift([{ verb: form, this: 't1', form }], [v], true).keep.length, 0, 'not sent');
+      assert.equal(sift([{ verb: form, this: 't1', form }], [v], false).keep.length, 1, 'sent from a copy that is not current');
+    }
+  }
+  const play = (K, links, more = {}) => judge(r.rules_decide, { verb: 'play_card', this: 't1', form: 'play_card' }, { kinds: { ...kinds, [K.kind]: K }, state: { actor: 'me', nodes: { me: held.me, t1: { kind: K.kind, fields: {}, links }, ...held.things } }, asker: { sees: [] }, seen: SEEN_HELD, ...more });
+  // a round is on: the act goes to the world
+  assert.notEqual(play(CARDS, { ...none, turn: ['me'] }).verdict, 'no');
+  // told to some, not stated by the copy, or an act of this Soul's own (its deal) not answered yet: unknown, so sent
+  const secret = { ...CARDS, links: { ...CARDS.links, turn: { ...CARDS.links.turn, audience: { rule: 'members' } } } };
+  const { turn: _, ...unsaid } = none;
+  for (const [why, v] of [['told to some', play(secret, none)], ['not stated', play(CARDS, unsaid)], ['own act', play(CARDS, none, { unsettled: true })], ['fields alone', play(CARDS, none, { seen: SEEN_FIELDS })]]) assert.equal(v.verdict, 'unknown', why);
+});
+
+test('#10005: a creator\'s kind whose act needs its owner is not refused here, though the copy states no owner', () => {
+  const told = { n: 1, from: 'soul', most: 1, audience: { rule: 'everyone' } }, form = (link) => ({ who: 'anyone', starts: 'act', needs: [{ need: 'linked', link }], steps: [], effects: [{ change: 'set', field: 'loud', to: true }] });
+  const K = { format: CADDY.format, kind: 'test:stall', owner: CADDY.owner, state: { loud: { n: 1, type: 'flag', default: false, audience: { rule: 'everyone' } } }, links: { owner: told, keeper: { ...told, n: 2 }, guest: { ...told, n: 3 } }, forms: { trade: form('owner'), greet: form('keeper') } };
+  const of = (name) => judge(r.rules_decide, { verb: name, this: 't1', form: name }, { kinds: { [K.kind]: K }, state: { actor: 'me', nodes: { me: {}, t1: { kind: K.kind, fields: {}, links: { owner: [], keeper: [], guest: ['other'] } } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.deepEqual([of('trade').verdict, of('trade').why], ['unknown', 'not-seen:not_linked'], 'sent: the world knows its owner');
+  assert.deepEqual([of('greet').verdict, of('greet').reason], ['no', 'not_linked'], 'any other link told to everyone is refused as before');
 });
 
 test('a chain of state needs ends at two steps: a state three steps away names no fix', () => {

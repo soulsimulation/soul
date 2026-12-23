@@ -55,6 +55,8 @@ function made({ filled = [], braced, loose = [], crews = [], held = null }) {
   const wanted = wantedNear(rows, [{ row: asm, entry: plan, card }], { metres, entryOf: (r) => kinds[r?.kind], kinds });
   return { rows, slotOf, metres, lines: toJoinLines([], wanted, { nameOf: (k) => rows.get(k)?.name ?? k }), wanted };
 }
+/** The line of place `p` in `look <assembly id>`: by its name, never by a number, as the plan may put its places in another order. */
+const lineAt = (look, p) => look.places[names.indexOf(p)];
 const front = { role: 'mars:front', body: me, soul: id(102) }, back = { role: 'mars:back', body: bo, soul: id(103) };
 const ofKind = (rows, w) => [...rows.values()].filter((r) => r.kind === KIND[w] && r.parent === ground).map((r) => r.id);
 
@@ -120,11 +122,12 @@ test('E303.1, E303.3: in the middle, a braced frame\'s holder is told so; no loo
   assert.equal(all.places.length, 26);
   assert.equal(all.filled, '16 of 26 places filled');
   assert.equal(all.status, undefined);
-  assert.equal(all.places[0], `frame_1: frame_1 part (${id(200)}), braced: it stands without its holders`);
-  assert.equal(all.places[3], `beam_1_low_l: beam_1_low_l part (${id(203)})`, 'a beam rests: nothing said of braces');
-  assert.equal(all.places[16], 'joist_2_1: a two by four, 2 hands, can be filled now');
-  assert.equal(all.places[24], 'sheet_2_2: a plywood sheet, 2 hands, waits on joist_2_3, joist_2_4, joist_2_5');
-  assert.equal(all.places[25], `stair: a stair flight, 2 hands, can be filled now; being brought by Cy's crew (${id(400)})`);
+  assert.deepEqual(all.places.map((l) => l.split(':')[0]), names);
+  assert.equal(lineAt(all, 'frame_1'), `frame_1: frame_1 part (${id(200)}), braced: it stands without its holders`);
+  assert.equal(lineAt(all, 'beam_1_low_l'), `beam_1_low_l: beam_1_low_l part (${id(203)})`, 'a beam rests: nothing said of braces');
+  assert.equal(lineAt(all, 'joist_2_1'), 'joist_2_1: a two by four, 2 hands, can be filled now');
+  assert.equal(lineAt(all, 'sheet_2_2'), 'sheet_2_2: a plywood sheet, 2 hands, waits on joist_2_3, joist_2_4, joist_2_5');
+  assert.equal(lineAt(all, 'stair'), `stair: a stair flight, 2 hands, can be filled now; being brought by Cy's crew (${id(400)})`);
 });
 
 test('E303.3: late, a finished assembly says built, and look <id> lists every part in its place', () => {
@@ -139,7 +142,18 @@ test('E303.3: late, a finished assembly says built, and look <id> lists every pa
   assert.ok(all.places.every((l, k) => l.startsWith(`${names[k]}: ${names[k]} part (`)), 'each place by what fills it');
   // A frame the world does not list braced is said to stand only while held.
   const one = made({ filled: names, braced: ['frame_1', 'frame_2'] });
-  assert.equal(assemblyLook(one.rows, one.rows.get(row), plan, { slotOf: one.slotOf, kinds }).places[2], `frame_3: frame_3 part (${id(202)}), not braced: it stands only while held`);
+  assert.equal(lineAt(assemblyLook(one.rows, one.rows.get(row), plan, { slotOf: one.slotOf, kinds }), 'frame_3'), `frame_3: frame_3 part (${id(200 + names.indexOf('frame_3'))}), not braced: it stands only while held`);
+});
+
+test('#10056: from the empty plan to the full one, the next place in its order can be filled, and no place that waits is offered', () => {
+  const loose = Object.keys(KIND).flatMap((w, k) => [2, 3, 4].map((x) => [w, x, k]));
+  names.forEach((next, k) => {
+    const { rows, slotOf, wanted } = made({ filled: names.slice(0, k), loose }), all = assemblyLook(rows, rows.get(row), plan, { slotOf, kinds });
+    assert.match(lineAt(all, next), /, can be filled now$/, `after ${k} places`);
+    const offered = wanted[0].places.map((p) => p.slot);
+    assert.ok(offered.length > 0, `after ${k} places`);
+    for (const p of offered) assert.match(lineAt(all, p), /, can be filled now$/, `${p} after ${k} places`);
+  });
 });
 
 test('E303.1: two assemblies near: each count line fits the budget; a part in another assembly or in hands is not loose', () => {

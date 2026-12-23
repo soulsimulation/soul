@@ -209,8 +209,18 @@ test('A2 an active daemon is stopped and its final cursor/sequence bytes move, w
   await new Promise((ok) => atSocket(rt.socket, (path) => s.listen(path, ok)));
   t.after(() => s.close());
   const to = join(dir, 'moved');
-  await exportSoul(home, A, to);
+  assert.deepEqual(await exportSoul(home, A, to), { ok: true, exported: true, soul: A });
   assert.deepEqual(read(join(to, 'souls', A, 'runtime', 'daemon.json')), final);
+});
+
+test('soulsimulation#10027: a Soul whose process could not save as it stopped moves all the same, and the answer says what was not saved', async (t) => {
+  const { dir, home } = fixture(t, [A]), rt = runtimeOf(home, A);
+  json(rt.lock, { pid: process.pid });
+  const unsaved = [{ file: 'daemon.json', code: 'ENOSPC', detail: 'what changed since its last save may be lost' }];
+  const s = socketServer((c) => c.once('data', () => { rmSync(rt.lock); s.close(); c.end(`${JSON.stringify({ ok: true, unsaved })}\n`); }));
+  await new Promise((ok) => atSocket(rt.socket, (path) => s.listen(path, ok)));
+  t.after(() => s.close());
+  assert.deepEqual(await exportSoul(home, A, join(dir, 'moved')), { ok: true, exported: true, soul: A, unsaved });
 });
 
 test('A2 concurrent exports at the stale-lock boundary move once and put the token in exactly one transit folder', async (t) => {
