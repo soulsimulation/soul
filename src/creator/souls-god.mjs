@@ -1525,8 +1525,8 @@ export function resolve(req, relation, world) {
     turned = ops;
   }
   if (relation.facing !== undefined) {
-    // it would be put back to where it last was (soulsimulation/soulsimulation#9775)
-    if (self?.moving && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
+    // it would be put back to where it last was (soulsimulation/soulsimulation#9775); a thing on a course goes on by it
+    if (self?.moving && !self.now && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
     for (const o of turned) {
       const here = o.at ?? self?.at;
@@ -1545,8 +1545,8 @@ export function resolve(req, relation, world) {
   }
   if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
   // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
-  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => n?.moving && n.at);
-  const moving = by.length ? { moving: by.map((n) => `${n.id} is moving: this is by where it last was, ${n.at.map(metres).join(',')} in ${n.parent}`) } : null;
+  const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => (n?.moving || n?.now) && n.at);
+  const moving = by.length ? { moving: by.map((n) => `${n.id} is ${n.moving ? 'moving' : 'away'}: this is by where it ${n.now ? 'was put' : 'last was'}, ${n.at.map(metres).join(',')} in ${n.parent}${n.now ? `; it is at ${n.now.map(metres).join(',')} now` : ''}`) } : null;
   if (!solved) return { ...req, ops, ...(moving ? { chose: moving } : {}) };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open
   // ground it is x,z, as `--at` takes it: the height is the ground's. A thing moved and not turned keeps its facing.
@@ -2282,7 +2282,7 @@ if (isMain(import.meta.url)) {
     if (asked.thing !== undefined) {
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
       const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsIn(join(home, 'kinds')));
-      if (Array.isArray(said.at)) said.at = said.at.map(metres); // printed in metres, as every position (#4700)
+      for (const k of ['at', 'now']) if (Array.isArray(said[k])) said[k] = said[k].map(metres); // printed in metres, as every position (#4700)
       // souls#6455: its place path, as `search` prints it (the copy's `find`, by its id)
       if (said.ok !== false) { const p = (await ask({ op: 'find', words: asked.thing, path: true, limit: 1, kinds: true }, 15_000)).found?.[0]; if (p?.id === said.id && p.path) said.path = p.path; }
       out(withFix(said));
@@ -2317,7 +2317,7 @@ if (isMain(import.meta.url)) {
     // souls#6464: a move into another parent gives the thing a new id, said plainly
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
-    if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
+    if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(answer.build === undefined ? went() : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {

@@ -722,7 +722,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
  * Where each node stands in its parent, for the creator (#3694: placing by relation): `{ at: [x, y, z] mm, slot }`
  * by id, from each record's pose (field 7, its position in µm) and slot (field 4). A thing on the move (a walking body)
  * has no pose of its own: its record gives its motion (field 8), with where it last was (5), so it is `moving: true`
- * beside that place (soulsimulation/soulsimulation#9775). Rows never carry this; only the creator's describe does.
+ * beside that place (soulsimulation/soulsimulation#9775). A thing on a course keeps the pose it was put with: where it is
+ * now is `check/aboard.mjs` `courseSpot`'s. Rows never carry this; only the creator's describe does.
  */
 export const posesOf = byRoots((copy) => {
   const out = new Map();

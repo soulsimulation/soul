@@ -343,4 +343,9 @@ test('beside what moves is beside where it last was, and the answer says so; bes
     assert.throws(() => placed(true, 'move', 't-2', '--facing', way), (e) => e.code === 'relation-moving' && /under way/.test(e.message));
   }
   assert.ok(placed(true, 'move', 't-2', '--at', '1,0,1', '--facing', 'n').ops[0].at, 'to a place of its own it goes');
+  // a thing on a course: by the place it was put, with where it is now; turning it leaves it on its course
+  const sails = (more, ...w) => { const r = requestOf(w); return resolve(r.req, r.relation, { ...WORLD, nodes: WORLD.nodes.map((n) => (n.id === 't-2' ? { ...n, ...more } : n)) }); };
+  assert.deepEqual(sails({ moving: true, now: [40_000, 0, -7500] }, ...words), { ...walks, chose: { moving: ['t-2 is moving: this is by where it was put, 5,0,5 in g-1; it is at 40,0,-7.5 now'] } });
+  assert.deepEqual(sails({ now: [40_000, 0, -7500] }, ...words).chose.moving, ['t-2 is away: this is by where it was put, 5,0,5 in g-1; it is at 40,0,-7.5 now']);
+  assert.ok(sails({ moving: true, now: [40_000, 0, -7500] }, 'move', 't-2', '--facing', 'n').ops[0].at);
 });
