@@ -192,22 +192,27 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
 });
 
 // The client's radii are a copy of the world's (`Size::radius_mm`), and no answer of the world names one. Its ground does:
-// a body may stand no nearer a wall than its radius and the margin. 15 mm outside that it stands where it was sent; 15 mm
-// inside, the world stands it elsewhere (its next places are 0.1 m off). So a class changed in the world fails here.
+// a body may stand no nearer a wall than its radius and the margin. Sent 15 mm outside that it stands there; sent 15 mm
+// inside, the world moves its goal to its next place, 0.1 m off. Each walk comes from 4 m out, and a walk may stop up to
+// 50 mm short, so one that kept its goal ends within 50 mm of it and one that was moved 100 mm or more. A class whose
+// radius changes in the world fails here, and so does one the world does not know (its catalogue is refused).
 test('each class of the client\'s table has the radius the world gives it: how near a wall it may stand', { timeout: 300_000 }, async () => {
   const cy = souls[2], x = WALL[0], face = WALL[1] + 0.1, off = {};
   for (const size of CLASSES) {
-    assert.notEqual((await cy('act', `walk:${x},${face + 4}`, 'gait=run', '--wait')).ok, false);
-    assert.notEqual((await cy('wear', size)).ok, false);
-    await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: cy.body })).includes(HASH(size)));
     off[size] = [];
     for (const more of [15, -15]) {
-      const z = face + (RADIUS[size] + MARGIN + more) / 1000;
-      const went = await cy('act', `walk:${x},${z}`, '--wait');
+      const out = await cy('act', `walk:${x},${face + 4}`, 'gait=run', '--wait');
+      assert.equal(out.phase, 'done', JSON.stringify(out));
+      if (more > 0) {
+        assert.notEqual((await cy('wear', size)).ok, false);
+        await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: cy.body })).includes(HASH(size)));
+      }
+      const mm = RADIUS[size] + MARGIN + more, z = face + mm / 1000, went = await cy('act', `walk:${x},${z}`, '--wait');
+      assert.equal(went.phase, 'done', JSON.stringify(went));
       const at = await nodeAt(cy.body);
       off[size].push(Math.round(Math.hypot(at[0] - x, at[2] - z) * 1000));
-      console.log(`${size}: sent ${RADIUS[size] + MARGIN + more} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off; ${went.phase ?? went.code}`);
+      console.log(`${size}: sent ${mm} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off`);
     }
   }
-  for (const size of CLASSES) assert.ok(off[size][0] < 5 && off[size][1] > 10, `${size}: 15 mm outside its room it stood ${off[size][0]} mm off, 15 mm inside ${off[size][1]} mm off: ${JSON.stringify(off)}`);
+  for (const size of CLASSES) assert.ok(off[size][0] <= 50 && off[size][1] >= 90, `${size}: is its radius ${RADIUS[size]} mm in the world? 15 mm outside its room it stood ${off[size][0]} mm off, 15 mm inside ${off[size][1]} mm off: ${JSON.stringify(off)}`);
 });
