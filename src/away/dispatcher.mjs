@@ -6,11 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { clientOf, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { jobLoaded, launchError } from './install.mjs';
 import { lock, readState, writeState, withControl } from './state.mjs';
-import { costCap, ownerBudget } from './budget.mjs';
+import { aheadOf, costCap, ownerBudget } from './budget.mjs';
 import { settingsView } from './settings.mjs';
-import { droppedLogRows, logWake, plainRow, readRows, tokenSummary, turnTokens, unreadCosts } from './log.mjs';
-/** K30: Away's cost cap from its own log: the turns of the last day and what each harness reported. */
-export const costOf = (state, read, now) => costCap(state, [...turnTokens(read.rows, now - 86_400_000).values()], now, unreadCosts(read));
+import { costOf, droppedLogRows, logWake, plainRow, readRows, tokenSummary, unreadCosts } from './log.mjs';
 import { chargeTurn, readAutomation } from '../wake/turns.mjs';
 /** Only Souls holding a token can be served. Off and status ask running daemons alone, and never start one. The owner's
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
@@ -142,13 +140,17 @@ export async function dispatch(options) {
   // K29: the owner paused automation: Away starts no turn, for wakes or messages.
   if (readAutomation(o.home).paused) return { ok: true, reason: 'automation-paused' };
   // K30: Away's daily cost cap reached: Away is paused, owner messages too, until the day's spending ages out.
-  const cost = costOf(state, readRows(o.home), o.now());
+  const now = o.now(), read = readRows(o.home), cost = costOf(state, read, now), hiding = unreadCosts(read), ahead = aheadOf(state, hiding, now);
   // soulsimulation/soulsimulation#9897: held by a row nobody can read. Kept with the state, so each Soul's client tells
   // the owner at the chat's next `look` or `next` (daemon/away.mjs `heldNews`), without being asked.
-  if (cost.restingReason === 'away-cost-unread' && state.costHeld?.until !== cost.nextAt) {
+  // A row dated ahead of the clock counts from now on, whatever time it gives.
+  const held = cost.restingReason === 'away-cost-unread' && state.costHeld?.until !== cost.nextAt;
+  if (held || ahead.length) {
     await withControl(o.home, () => {
       const current = readState(o.home); if (current.generation !== state.generation) return;
-      writeState(o.home, { ...current, costHeld: { since: o.now(), until: cost.nextAt } });
+      const seen = Object.entries(current.costSeen ?? {}).filter(([key]) => hiding.some((r) => r.key === key));
+      writeState(o.home, { ...current, ...(ahead.length ? { costSeen: Object.fromEntries([...seen, ...ahead.map((r) => [r.key, now])]) } : {}),
+        ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
     });
   }
   if (cost.over) return { ok: true, reason: cost.restingReason, nextAt: cost.nextAt };
