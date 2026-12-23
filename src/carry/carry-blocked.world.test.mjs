@@ -114,7 +114,15 @@ test('a carry the world stops at a thing in its way gives the take as its next s
   const crew = /carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bodies[1]).next)?.[1];
   assert.equal(bo('carry', 'accept').ok, true);
   await sleep(1000);
-  assert.equal(ada('carry', 'lift', crew, part).ok, true);
+  // lifted, each carrier first at its grip where the world says one is not (the refusal's own step, as crew-far follows it)
+  let lifted = ada('carry', 'lift', crew, part);
+  for (let steps = 0; lifted.phase === 'refused' && steps < 4; steps++) {
+    const mine = lifted.try?.act, told = /"Please (walk) ([-\d.,]+):/.exec(lifted.try?.command ?? '');
+    assert.ok(mine || told, `a refused lift gives its next step: ${JSON.stringify(lifted)}`);
+    assert.equal((mine ? ada('act', mine, '--wait') : bo('act', `${told[1]}:${told[2]}`, '--wait')).phase, 'done');
+    lifted = ada('carry', 'lift', crew, part);
+  }
+  assert.equal(lifted.ok, true, JSON.stringify(lifted));
   await sleep(1000);
 
   // west along the line the rack frame stands on, 4 m off: the bent meets it
