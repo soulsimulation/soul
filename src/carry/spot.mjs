@@ -11,6 +11,7 @@
 // (`kinds`): `content/kinds/construction/loading_spot.json`. A bay is taken while a thing on the ground has its middle
 // inside the bay's footprint; a load another crew is carrying there takes it only once it is set down.
 
+import { laidSlot, onOutline } from '../brief/laid.mjs';
 import { SIDE_REACH, turn } from './carry.mjs';
 
 const M = 1_000_000;
@@ -44,14 +45,22 @@ export function sideSpot(at, load, side, n) {
 
 /**
  * The bays of a spot that take `kind`, each with its footprint in the world: `{n, name, point: [x, z] µm, axis: [x, z]
- * (its long side, a unit), half: [along, across] µm}`. `at`: the spot's place ({pos, rot}).
+ * (its long side, a unit), half: [along, across] µm}`. `at`: the spot's place (`placer`); `row`: its row, by which a spot
+ * laid on an outline (a garden plot, `../brief/laid.mjs`) has its bays there, stretched and turned as it is.
  */
-export function baysOf(at, entry, kind) {
-  const rot = at.rot ?? [ONE, 0, 0, 0];
+export function baysOf(at, entry, kind, row = null) {
+  const from = at.frame ?? at, rot = from.rot ?? [ONE, 0, 0, 0], laid = row && onOutline(row, entry);
   return Object.entries(entry?.slots ?? {}).map(([name, s], k) => ({ name, s, n: k + 1 }))
     .filter(({ s }) => Array.isArray(s.fits_mm) && Array.isArray(s.at_mm) && (!s.kinds?.length || s.kinds.includes(kind)))
     .map(({ name, s, n }) => {
-      const p = turn(rot, s.at_mm.map((c) => c * 1000)).map((c, i) => c + at.pos[i]);
+      const p = turn(rot, (laid && laidSlot(row, n, entry)) ?? s.at_mm.map((c) => c * 1000)).map((c, i) => c + from.pos[i]);
+      if (laid) {
+        // Its two half sides, each laid as the outline lays the entry: the longer is its length.
+        const own = yawQuat(Number.isInteger(s.yaw_mdeg) ? s.yaw_mdeg : 0);
+        const sides = [[s.fits_mm[0] / 2, 0, 0], [0, 0, s.fits_mm[2] / 2]].map((h) => { const v = laid.lay(turn(own, h)); return turn(rot, [v[0] - laid.middle[0], 0, v[2] - laid.middle[1]]); })
+          .map((v) => [v[0], v[2]]).sort((a, b) => Math.hypot(...b) - Math.hypot(...a));
+        return { n, name, point: [p[0], p[2]], axis: unit(sides[0]), half: sides.map((v) => Math.hypot(...v)) };
+      }
       const q = times(rot, yawQuat(Number.isInteger(s.yaw_mdeg) ? s.yaw_mdeg : 0)), [fx, , fz] = s.fits_mm;
       const v = turn(q, fz >= fx ? [0, 0, M] : [M, 0, 0]);
       return { n, name, point: [p[0], p[2]], axis: unit([v[0], v[2]]), half: [Math.max(fx, fz) * 500, Math.min(fx, fz) * 500] };
@@ -78,7 +87,7 @@ export function toSpot(req, ctx, spot) {
   if (!held || !mid) return no('carry-crew-unseen', `${req.crew} holds nothing the copy places: lift the load first`);
   const kind = kindOf(held), entry = kinds[kind] ?? null, need = crewOf(entry), have = ctx.crewSize?.(req.crew);
   if (Number.isInteger(have) && have < need) return no('carry-crew-too-small', `${have} carrying ${kind}; it takes ${need}: offer the crew to ${need - have} more`);
-  const at = placeOf(spot), bays = at ? baysOf(at, kinds[kindOf(spot)], kind) : [];
+  const at = placeOf(spot), bays = at ? baysOf(at, kinds[kindOf(spot)], kind, ctx.rowOf?.(spot)) : [];
   if (!bays.length) return no('carry-spot-wrong-load', `no bay of ${spot} takes ${kind}`);
   // Its length and width on the plan, as it lies along its long side, against each bay's.
   const b = entry?.geometry?.bounds_mm, plan = Array.isArray(b) ? [Math.max(b[0], b[2]) * 500, Math.min(b[0], b[2]) * 500] : [0, 0];

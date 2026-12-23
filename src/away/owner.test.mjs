@@ -162,7 +162,7 @@ test('every form that is the owner\'s is refused to a claimed away turn, by the 
     [`${words.join(' ')} (command line)`, code, () => run(AWAY, CLI, words)],
     [`${words.join(' ')} (tool server)`, code, async () => (await runFast(words, { home, env: { ...base, ...AWAY }, slow: async (w) => run(AWAY, CLI, w) })).answer]]);
   // And with a flag in front, each in turn: what it makes of the words, no form runs.
-  const behind = /owner-only$|^fresh-usage$/; // (`--fresh` goes on a read alone)
+  const behind = /owner-only$|^fresh-usage$|^unknown-flag$/; // (`--fresh` goes on a read alone, and a flag the command has no use for is refused before it is asked whose it is)
   THEIRS.forEach(([words, code], k) => {
     for (const flag of [FLAGS[k % FLAGS.length], ['--limit', '5'], ['--soul', SOUL]]) {
       const typed = [...flag, ...words], want = refusedAway(words, AWAY) ? code : behind;

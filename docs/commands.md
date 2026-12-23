@@ -44,12 +44,13 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 ## The Soul's commands
 
 `node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
-`--soul <id>`, `--home <path>` and `--chars <n>`.
+`--soul <id>`, `--home <path>` and `--chars <n>`. A flag the command has no use for is refused (`unknown-flag`, with the
+command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the table.
 
 | Command | Words and flags | Fields | Help | Added |
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
-| `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
+| `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
 | `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields; a walk that ends at a gathering, `next` and `step`; an act that ended this Soul's part in something, `part_ended` | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
 | `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even\|startup yes\|no]` | `paused`, `pausedAt`, `budget`, `spent`, `startup`, `souls`, `lines`, `say`, `entry`, `removed` | help awake | 0.1.0 |
@@ -199,7 +200,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `pair` | `pair <world url> --creator <grant> [--force] [--wait [--within <s>]]`; with `--wait`, pair then start in one call (exit 2: the same call again), connected, `next` the first build; a home that is already the world's creator answers `step` `here` | `step`, `link`, `resumed`, `next`, `say`, `connected`, `world`, `code` | skills/creator.md | 0.1.0 |
 | `pending` | `pending` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |
 | `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
-| `prayers` | `prayers [--all]` | `prayers`, `note` | skills/creator.md | 0.1.0 |
+| `prayers` | `prayers [--all] [--after <place>]` \| `prayers --aside <prayer id> [--undo]` | `prayers`, `waiting`, `more`, `handled`, `more_handled`, `note`; `--aside`: `prayer` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |

@@ -92,7 +92,7 @@ export async function carry(req, newer = false) {
   // soulsimulation/soulsimulation#9114: a larger body holds a standing part from farther out; a standard one waits for nothing
   const sized = req.do === 'grip' && ['left', 'right'].includes(req.end), more = sized ? await (sizes ??= bodySizes(seat.gateway)).more(rows.get(me)) : 0;
   const unread = sized && req.from === undefined && !sizes.knows(rows.get(me)) ? { body_size: SIZE_UNREAD } : {};
-  const intents = carryIntents(req, { ns: NS, ground, kinds, me, more, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
+  const intents = carryIntents(req, { ns: NS, ground, kinds, me, more, placeOf: at, kindOf, rowOf: (id) => rows.get(id), parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
   if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail }, null, { age });
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
   // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).

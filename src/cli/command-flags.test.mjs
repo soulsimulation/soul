@@ -1,0 +1,103 @@
+// soulsimulation/soulsimulation#10029: a flag a command had no use for was left out and the rest sent: `act wave --to bo` waved at nobody in
+// particular. The table of ./command-flags.mjs says which command uses which; any other is refused, and every form the client prints goes through.
+import { strict as assert } from 'node:assert';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { KEYED } from '../daemon/intents.mjs';
+import { FLAGS, rowOf } from './command-flags.mjs';
+import { BARE_FLAGS, LOCAL, OPS, VALUE_FLAGS, requestOf } from './request.mjs';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const refusal = (words) => { const r = requestOf(words); assert.ok(r.refused === undefined || (r.req === undefined && r.local === undefined), words.join(' ')); return r; };
+
+test('a flag the command has no use for is refused by name with its own flags, and nothing is sent', () => {
+  for (const [words, flag, says] of [
+    [['act', 'wave', '--to', 'bo'], '--to', /its own: --for, --wait, --key; a gesture to somebody: say --to <name> --gesture <g> "<words>"$/],
+    [['walk', '3,4', '--to', 'bo'], '--to', /not a flag of walk;/],
+    [['rule', 'add', '09:00', 'act', 'wave', '--for', '5'], '--for', /how long an act lasts is a word of the act: for=<seconds>$/],
+    [['schedule', 'add', '09:00', 'act', 'wave', '--for', '5'], '--for', /for=<seconds>$/],
+    [['follow', 'Bo', '--to', 'x'], '--to', /its own: --gap, --wait; the name stands behind the command: follow <name>$/],
+    [['whisper', 'Bo', 'hi', '--for', 'm-1'], '--for', /ack <message id> "<reply>" --close done$/],
+    [['join', 'a:1', '--for', 'm-1'], '--for', /its own: --told, --wait-in-line, --wait/], [['look', '--limit', '5'], '--limit', /its own: --fresh$/], [['find', 'bench', '--at', 'park'], '--at', /its own: --kinds, --path, --in/],
+    [['carry', 'lift', 'c:1', 'b:1', '--to', 'x'], '--to', /not a flag of carry;/], [['carry', 'open', 'l:1', '1', '--via', 'd:1'], '--via', /not a flag of carry open; its own: --to/],
+    [['calendar', 'interest', 'e:1', '--for', '30'], '--for', /not a flag of calendar;/], [['rule', 'remove', 's1', '--until', '9pm'], '--until', /not a flag of rule;/],
+    [['rule', 'add', 'act-ended', 'wake', 'look', '--until', '9pm'], '--until', /not a flag of a wake on an event;/],
+    [['plan', 'walk:park', '--now', 'Off to the park'], '--now', /send now "<line>" by itself$/], [['digest', '--limit', '3'], '--limit', /its own: --since/], [['--limit', '5'], '--limit', /not a flag of status;/],
+    [['reflex', 'list', '--hours', '3'], '--hours', /not a flag of reflex;/], [['reflex', '--max', '3'], '--max', /not a flag of reflex;/], [['reflex', 'remove', 'r1', '--yes'], '--yes', /not a flag of reflex;/],
+    [['plan', '--for', 'm-1'], '--for', /not a flag of plan; with no step after it/], [['plan', '--ends', '5m'], '--ends', /not a flag of plan; with no step after it/], [['wake', 'list', '--day', '5'], '--day', /not a flag of wake;/],
+    [['say', 'hi', '--to', 'Bo', '--to', 'Ada'], '--to', /^--to: more than once in say;/], [['look', '--at'], '--at', /not a flag of look;/],
+  ]) {
+    const r = refusal(words);
+    assert.equal(r.refused, 'unknown-flag', `${words.join(' ')}: ${JSON.stringify(r)}`);
+    assert.ok(r.detail.startsWith(`${flag}: `) && r.detail.length <= 200, r.detail);
+    assert.match(r.detail, says);
+  }
+  assert.deepEqual(requestOf(['batch', '[{"look":["--limit","5"]}]']).req.reads, [{ op: 'look', refused: 'unknown-flag' }]);
+});
+
+test('every command has its row, and every shared flag outside it is refused', () => {
+  const commands = new Set(Object.keys(FLAGS).map((row) => row.split(' ')[0]));
+  for (const op of [...OPS, ...LOCAL]) assert.ok(commands.has(op) || ['automation', 'away'].includes(op), `${op} has no row`); // (those two read their own words)
+  for (const [row, own] of Object.entries(FLAGS)) { const op = { walk: 'act', shout: 'say' }[row] ?? row.split(' ')[0]; assert.equal(own.includes('--key'), KEYED.has(op), `${row}: the daemon's list of what takes a key`); }
+  let refused = 0;
+  for (const [row, own] of Object.entries(FLAGS)) for (const flag of [...VALUE_FLAGS, ...BARE_FLAGS]) {
+    if (own.includes(flag) || ['--soul', '--now', '--fresh'].includes(flag)) continue; // (`--fresh` has its own refusal, fresh-usage)
+    const words = [...row.split(' '), ...(row === 'walk' ? ['3,4'] : []), flag, ...(BARE_FLAGS.includes(flag) ? [] : ['5'])];
+    assert.equal(refusal(words).refused, 'unknown-flag', words.join(' '));
+    refused++;
+  }
+  assert.ok(refused > 700, `${refused}`);
+});
+
+test('reflex add keeps its hours and its most times, wherever they stand', () => {
+  for (const words of [['add', 'accept', 'souls:give', 's_bo', '--hours', '3', '--max', '4', '--yes'], ['--hours', '3', '--max', '4', 'add', 'accept', 'souls:give', 's_bo', '--yes']]) {
+    const { req } = requestOf(['reflex', ...words], {});
+    assert.deepEqual([req?.rule.expires, req?.rule.max], [10_800, 4], words.join(' '));
+  }
+  assert.equal(requestOf(['plan', 'walk:park', '--for', 'm-1', '--ends', '5m']).req.for, 'm-1');
+});
+
+test('a word too many after give, and a number after listen, are refused', () => {
+  for (const words of [['give', 'a:1', 'b:2', '--to', 'Bo'], ['give', 'a:1', '--to', 'Bo', 'Jones'], ['give', 'accept', 'o:1', 'now']]) assert.equal(refusal(words).refused, 'give-usage', words.join(' '));
+  assert.equal(refusal(['listen', '5']).refused, 'listen-usage');
+  assert.deepEqual([requestOf(['listen']).req, requestOf(['listen', '--follow']).req.follow, requestOf(['give', 'a:1', '--to', 'Bo']).req.to], [{ op: 'listen' }, true, 'Bo']);
+});
+
+/** Every file a Soul or its owner reads a form in: the guide, its pages, the command list, and the client's own answers. */
+function printed() {
+  const under = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(join(dir, e.name)) : [join(dir, e.name)]));
+  return [...under('skill'), ...under('docs'), ...under('src')].filter((f) => /\.(md|mjs)$/.test(f) && !/\.test\.mjs$|^src[\\/]creator[\\/]|creator[^\\/]*\.md$/.test(f));
+}
+/** The commands with a flag in `text`: `[words up to the flag, flag]` for each, a form cut where its code span, string or alternative ends. */
+function* forms(text) {
+  for (const line of text.split('\n')) for (const m of line.matchAll(/(?<=[`'"]|\| )([a-z][a-z-]*) [^`\n]*/g)) {
+    if (!rowOf([m[1]])) continue;
+    const form = m[0].replaceAll('\\|', '|').split(/ \| (?=[a-z-]+(?: |$))|[;:.,)] |(?<=[^\\ (\[])['"](?=[,;)\]]|$)/)[0];
+    const words = form.split(/[\s[\]()]+/).filter(Boolean);
+    for (const [k, w] of words.entries()) for (const flag of w.match(/(?<![\w-])--[a-z][a-z-]*/g) ?? []) yield [words.slice(0, k), flag, form];
+  }
+}
+/** What `file` prints: a program without its comments, the command list without the creator's verbs (their client reads its own words). */
+function textOf(file) {
+  const text = readFileSync(join(ROOT, file), 'utf8').replaceAll('\r\n', '\n');
+  return file.endsWith('.mjs') ? text.replace(/^\s*(\/\/|\/\*|\*).*$|\s\/\/ .*$/gm, '') : text.split("\n## The creator's verbs")[0];
+}
+test('every form with a flag that the guide, its pages, the command list and the client\'s answers print goes through', () => {
+  const seen = new Map();
+  for (const file of printed()) for (const [words, flag, form] of forms(textOf(file))) {
+    const [op, second = ''] = words;
+    for (const sub of second.split('|')) seen.set(`${rowOf([op, sub])} ${flag}`, `${file}: ${form}`);
+  }
+  const lost = [], other = ['look --out', 'give --page']; // `look ladder` reads its own words (../help/ladders.mjs), and "give the world page as --page" is a sentence
+  for (const [pair, where] of seen) {
+    if (other.includes(pair)) continue;
+    const words = pair.split(' '), flag = words.pop();
+    if (words[0] === 'walk') words.push('3,4');
+    const r = requestOf([...words, flag, ...(BARE_FLAGS.includes(flag) ? [] : ['5'])]);
+    if (['unknown-flag', 'fresh-usage'].includes(r.refused)) lost.push(`${pair}: ${r.detail} (${where})`);
+  }
+  assert.deepEqual(lost, []);
+  assert.ok(seen.size > 90, `${seen.size} forms`);
+});

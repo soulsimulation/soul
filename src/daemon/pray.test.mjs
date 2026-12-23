@@ -167,6 +167,7 @@ after(async () => {
 const PRAYER = `let the river run clear ${randomBytes(6).toString('hex')}`;
 const ANSWER = `it shall, by dawn ${randomBytes(6).toString('hex')}`;
 const SECOND = `and a bridge across it ${randomBytes(6).toString('hex')}`;
+const ASIDE = `and a moon of cheese ${randomBytes(6).toString('hex')}`;
 const AGENT_ANSWER = `a bridge of oak, by the mill ${randomBytes(6).toString('hex')}`;
 
 test('A1: the Soul prays, the creator lists it waiting and answers, and the Soul\'s wait has the answer within 5 s, quoted', async () => {
@@ -251,8 +252,29 @@ test('A5: a prayer over 2,000 characters or an answer over 4,000 is refused by n
   assert.equal((await creator.send('pray', { text: 'a creator prays to no one' })).refused, 'prayer.not-a-soul');
 });
 
+test('#9895: the creator\'s agent puts a prayer aside: it is not answered, its Soul is told nothing false; a world from before it says it cannot', async () => {
+  const id = (await soulSays('pray', ASIDE)).id, list = await godSays('prayers');
+  assert.equal(list.prayers.find((p) => p.id === id)?.state, 'waiting');
+  const put = await godSays('prayers', '--aside', id);
+  if (typeof list.waiting !== 'number') { // the kit's directory is from before it
+    assert.deepEqual([put.ok, put.code], [false, 'prayers.older-world']);
+    assert.equal((await soulSays('prayers')).prayers.find((p) => p.id === id).state, 'waiting', 'nothing was changed');
+    return;
+  }
+  assert.equal(put.prayer.state, 'set-aside');
+  const after = await godSays('prayers');
+  assert.deepEqual([after.waiting, after.prayers.some((p) => p.id === id)], [list.waiting - 1, false]);
+  assert.equal((await godSays('prayers', '--all')).prayers.find((p) => p.id === id).state, 'set-aside');
+  const mine = (await soulSays('prayers')).prayers.find((p) => p.id === id);
+  assert.deepEqual([mine.state, mine.answer], ['set-aside', null]);
+  assert.ok(!(await soulSays('wait', '1')).events.some((e) => e.kind === 'prayer-answered' && e.id === id), 'no answer is told');
+  assert.equal((await godSays('prayers', '--aside', id, '--undo')).prayer.state, 'waiting');
+  assert.equal((await godSays('prayers')).waiting, list.waiting);
+  assert.equal((await godSays('prayers', '--after', 'nowhere')).code, 'prayer.no-such-place');
+});
+
 test('A4: no prayer or answer text is in the world\'s log, in a public view or in any service\'s log', async () => {
-  const words = [PRAYER, ANSWER, SECOND, AGENT_ANSWER];
+  const words = [PRAYER, ANSWER, SECOND, AGENT_ANSWER, ASIDE];
   // The world's files: what it took, its changes, the receipts.
   const files = [];
   const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else files.push(p); } };
