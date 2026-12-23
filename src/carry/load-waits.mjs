@@ -16,7 +16,7 @@ export const WAIT_FRESH_MS = 120_000;
 /** One that has gone this far, mm, stands somewhere else. */
 const MOVED_MM = 500;
 /** Another's word for a reader: one line, short, with no mark that closes a command's quotes or is not seen. */
-const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
+export const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
 
 /** Field 5's bodies, null for one kept from a member (the world's `souls:somebody`). */
 function bodiesOf(v) {

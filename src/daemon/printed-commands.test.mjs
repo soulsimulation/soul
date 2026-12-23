@@ -14,6 +14,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadWaitNote } from '../carry/load-waits.mjs';
+import { memberWaitNote } from '../carry/leave-waits.mjs';
 import { offersOf } from '../check/offers.mjs';
 import { COMMAND_WORDS, requestOf } from '../cli/souls.mjs';
 import { PAGES, pageText } from '../help/pages.mjs';
@@ -147,6 +148,7 @@ const SAMPLES = {
   followed: [{ what: 'began', who: WHO }],
   activity: [{ what: 'ended', ...untold }, { what: 'ended', ...untold, next: `it is over: \`leave ${T}\`` }, { what: 'not-released', ...untold, over: true, why: 'field_differs' }, { what: 'ended', ...untold, over: true },
     { what: 'hold-out-of-reach', ...untold, stand_at: [1, 2], next: `stand at 1,2 with your hands free (\`carry grip ${T} <left|right>\`)` },
+    ...[{ body: WHO }, { body: T }, {}].flatMap((x) => [[T], []].map((leaving) => memberWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }]]), { activity: T, why: 'laydown.no-room', words: 'no room', tested: null, body: null, thing: null, leaving, ...x }, [T]))),
     ...[[WHO], [T], []].map((bodies) => loadWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }], [T, { id: T, members: [{}, {}] }]]), { activity: T, load: T, rule: 'edit.would-bury', bodies }))],
   lead: ['started', 'stopped', 'showed'].map((what) => ({ what, thing: T, role: 'speaker' })),
   turn: [{ what: 'your-turn', thing: T }, { what: 'your-turn', thing: T, yours: actsText(['play_card'], T) }, { what: 'turn-passed', thing: T, note: 'turn: Bo left; Cy\'s turn' }],
