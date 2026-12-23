@@ -8,7 +8,8 @@
 // - `--gh`, on the owner's yes: the same reads through their own signed-in `gh` (`gh api --method GET <path>`). The
 //   client starts that program and reads its answer; it never sees, asks for or keeps the token.
 // - `SOULS_GITHUB_API` names a stand-in for tests, accepted only on this computer's loopback address.
-// - What comes back is other people's text. `words` makes a title one short line; nothing longer is passed on.
+// - What comes back is other people's text. `words` cuts it, takes out control characters and the marks that hide
+//   or reorder text, and makes it one short line; nothing longer is passed on, and no pattern runs over more of it.
 import { spawnSync } from 'node:child_process';
 import { Refused } from '../home/home.mjs';
 
@@ -32,12 +33,24 @@ export function apiBase(env = process.env) {
   return u.origin;
 }
 
-/** Another person's text as one short line: control characters and line breaks become spaces. */
-export const words = (s, most = 120) => { const t = String(s ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
+/** The most of another person's text that any pattern here is run over. */
+export const TEXT_MOST = 2000;
+// Control characters (C0 and C1, which hold a terminal's escape and its one-byte CSI), line and paragraph
+// separators, and the marks that reorder or hide text (bidi embeddings, overrides and isolates, zero-width marks).
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/**
+ * Another person's text as one short line of plain characters: cut to TEXT_MOST before any pattern runs over it,
+ * every character of UNSAFE made a space, runs of spaces made one, then cut to `most`. Each pattern is a single
+ * character class, so the work is linear in the text's length.
+ */
+export const words = (s, most = 120) => {
+  const t = String(s ?? '').slice(0, TEXT_MOST).replace(UNSAFE, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > most ? `${t.slice(0, most - 1)}…` : t;
+};
 /** A page of GitHub built from a repository and a number, never from a link an answer carried. */
 export const pageOf = (repo, number, pull) => `${SITE}/${repo}/${pull ? 'pull' : 'issues'}/${number}`;
 /** The repository an item of a search belongs to, or null when it is not one of ours. */
-export const repoOf = (item) => { const r = /\/repos\/([^/]+\/[^/]+)$/.exec(item?.repository_url ?? '')?.[1]; return Object.values(REPOS).includes(r) ? r : null; };
+export const repoOf = (item) => { const url = String(item?.repository_url ?? '').slice(0, 200), at = url.lastIndexOf('/repos/'), r = at < 0 ? null : url.slice(at + 7); return Object.values(REPOS).includes(r) ? r : null; };
 
 /**
  * A reader: `get(path, query)` gives the parsed answer, or null for a 404. `used` counts the reads and says what is
