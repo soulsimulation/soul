@@ -1371,11 +1371,12 @@ const noCopyYet = () => closing({ ok: false, code: 'no-copy-yet', sent: false, d
 /** The answer that stops an intent a Soul may be born by, null when it may go. The world bears a Soul on its first
  *  intent, whatever it is, so this client sends its own join first, with the name (`arrive`); a Soul with no name yet is
  *  asked for one here, as `look` asks, and what it would have said comes back (`unsaid`) to be said again. A `life:join`
- *  sent as an act is the Soul's own choice and goes. */
+ *  sent as an act is the Soul's own choice and goes, and so does all of a hosted session (mcp/sessions.mjs), whose host
+ *  has no command to name a Soul by and whose fresh home does not know whether it was in the world before. */
 async function notBorn(acts, unsaid) {
   if (!await firstCopy(acts)) return noCopyYet();
   arrive(); // a name given since: its join goes before this
-  if (!firstSynced || archived || state.arrived || seat.grant.actor === 'creator' || hasBody()) return null;
+  if (!firstSynced || archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
   return closing({ ok: false, code: 'name-first', sent: false, ...(unsaid === undefined ? {} : { unsaid }),
     detail: `not ${unsaid === undefined ? 'sent' : 'said'}: ${arrival().say} Then ${unsaid === undefined ? 'send this' : 'say it'} again.` }, null, { now: true });
 }

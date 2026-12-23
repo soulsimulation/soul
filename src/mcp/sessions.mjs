@@ -78,7 +78,8 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
     writeFileSync(credentials, JSON.stringify({ souls: { [soul]: { [slug]: { token } } } }), { mode: 0o600 });
     chmodSync(credentials, 0o600);
     const rt = runtimeOf(dir, soul);
-    const child = spawn(process.execPath, [DAEMON, '--home', dir, '--soul', soul, '--pkg', pkg], { cwd: rt.dir, stdio: 'ignore', env: { PATH: process.env.PATH ?? '', ...proxySettings() } });
+    const child = spawn(process.execPath, [DAEMON, '--home', dir, '--soul', soul, '--pkg', pkg], { cwd: rt.dir, stdio: 'ignore',
+      env: { PATH: process.env.PATH ?? '', SOULS_HOSTED: '1', ...proxySettings() } }); // hosted: no command here names a Soul
     let ended = false;
     child.on('exit', () => { ended = true; });
     const s = { key, dir, soul, rt, child, busy: 0, last: Date.now(), logAt: 0, acts: new Map(), rss: null, refused: false };
