@@ -5,6 +5,7 @@
 // made public again, the same press ends with its receipt. Run from v2/ after `cargo build -p gatewayd -p worldd
 // --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -61,6 +62,7 @@ function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  beenHere(home, id);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   return home;

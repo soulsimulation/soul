@@ -26,12 +26,16 @@ const running = [];
 const SLOW_MS = 3000;
 
 // Loaded before the daemon (and any thread it starts): an fsync of daemon.json's new copy takes SLOW_FSYNC_MS, as
-// one behind a load test's writes did. Each such hold adds a line to SLOW_FSYNC_HOLDS as it begins.
+// one behind a load test's writes did. Each such hold adds a line to SLOW_FSYNC_HOLDS as it begins. With FULL_AT_STOP
+// the disk is full for the two files a stop writes: its last daemon.json and the owner's quit marker.
 const STUB = `data:text/javascript,${encodeURIComponent(`
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const slow = Number(process.env.SLOW_FSYNC_MS), holds = process.env.SLOW_FSYNC_HOLDS, open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
-fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
+const full = (path) => { if (process.env.FULL_AT_STOP && /(daemon\\.json\\.stop\\.tmp|quit\\.json)$/.test(String(path))) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+const writeFile = fs.writeFileSync;
+fs.writeFileSync = (path, ...rest) => { full(path); return writeFile(path, ...rest); };
+fs.openSync = (path, ...rest) => { full(path); const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
 fs.fsyncSync = (fd) => {
   if (held.has(fd)) { fs.appendFileSync(holds, 'held\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); }
   return fsync(fd);
@@ -44,14 +48,17 @@ after(async () => {
   await removeDir(dir);
 });
 
-async function start(name) {
+/** Starts a daemon in a home of its own; `prepare(home, rt)` writes what it finds there first. → its files, with the `first` answer. */
+async function start(name, prepare = () => {}, slow = SLOW_MS, env = {}) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: 'ws://127.0.0.1:1/v2/ws' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5f'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
-  const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
+  const rt = runtimeOf(home, SOUL);
+  prepare(home, rt);
+  const out = openSync(rt.log, 'a', 0o600);
   const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
-    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name) } });
+    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(slow), SLOW_FSYNC_HOLDS: holdsOf(name), ...env } });
   closeSync(out);
   // soulsimulation/soulsimulation#8757: a daemon that ended before it listened was asked for 60 s, and the failure said
   // only that its log was empty. Its end fails the start at once, with its exit code; a start that runs out of time
@@ -63,7 +70,7 @@ async function start(name) {
   const log = () => (existsSync(rt.log) ? readFileSync(rt.log, 'utf8').slice(-800) : '');
   for (const until = Date.now() + 60_000; ;) {
     const s = await request(rt.socket, { op: 'status' }, 10_000).catch((e) => { met = e.code ?? e.message; return null; });
-    if (s?.ok) return rt;
+    if (s?.ok) return Object.assign(rt, { first: s, child });
     assert.equal(ended, null, `the daemon ended as it started, ${JSON.stringify(ended)}: ${log()}`);
     assert.ok(Date.now() < until, `the daemon answers its status within 60 s (still running; its last request met ${met}): ${log()}`);
     await new Promise((ok) => setTimeout(ok, 100));
@@ -108,6 +115,37 @@ test('#8391: a save held 3 s by the disk holds no other command; a rule change a
   for (const until = Date.now() + 4 * SLOW_MS; existsSync(rt.socket) && Date.now() < until;) await new Promise((ok) => setTimeout(ok, 100));
   assert.match(saved(rt), /test:stall-2/, 'the stop saved the newest state');
   assert.ok(!existsSync(`${rt.state}.tmp`) && !existsSync(`${rt.state}.stop.tmp`), 'no file left beside daemon.json');
+});
+
+test('soulsimulation#9975: the answer that says what was missed is given once the schedule\'s list, read from the file, says so too', async () => {
+  const now = Date.now();
+  const rt = await start('missed', (home, { state }) => {
+    const memory = join(home, 'souls', SOUL, 'memory');
+    mkdirSync(memory, { recursive: true });
+    writeFileSync(join(memory, 'schedule.md'), `- s1 · ${new Date(now - 3_600_000).toISOString()} · act wave\n`);
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, JSON.stringify({ schedule: { beat: now - 7_200_000 } })); // off for two hours
+  }, SLOW_MS / 2); // two writes one behind the other, well within the start's own wait
+  const file = JSON.parse(saved(rt)).schedule.marks ?? {};
+  assert.deepEqual(rt.first.missed?.entries.map((e) => e.id), ['s1'], JSON.stringify(rt.first));
+  assert.deepEqual(Object.values(file).map((m) => m.missed), [true], 'the file had it when the answer came');
+});
+
+test('soulsimulation#10027: a stop whose last writes fail answers all who wait, says what it could not save, and ends', async () => {
+  const rt = await start('full', () => {}, SLOW_MS / 2, { FULL_AT_STOP: '1' });
+  const add = (n) => request(rt.socket, { op: 'wake', do: 'add', rule: { when: { event: `test:full-${n}` }, why: 'Added as it stops' } }, 15_000).catch((e) => e);
+  const before = holds('full'), adding = [add(1)];
+  for (const until = Date.now() + 15_000; holds('full') === before;) { assert.ok(Date.now() < until, 'the first add is being written'); await new Promise((ok) => setTimeout(ok, 10)); }
+  adding.push(add(2)); // waits behind the first
+  await request(rt.socket, { op: 'status' }, 15_000);
+  const ended = new Promise((ok) => (rt.child.exitCode === null ? rt.child.once('exit', ok) : ok(rt.child.exitCode)));
+  const said = await request(rt.socket, { op: 'stop', quit: true }, 15_000).catch((e) => e);
+  assert.equal(said.ok, true, `the stop answers: ${said.code} ${said.message}`);
+  assert.deepEqual(said.unsaved?.map((u) => [u.file, u.code]), [['quit.json', 'ENOSPC'], ['daemon.json', 'ENOSPC']]);
+  for (const a of await Promise.all(adding)) assert.equal(a.code, 'not-saved', `never answered as saved: ${JSON.stringify(a)} ${a.message}`);
+  assert.equal(await ended, 0);
+  running.splice(running.indexOf(rt), 1);
+  assert.ok(!existsSync(`${rt.state}.stop.tmp`), 'no file left beside daemon.json');
 });
 
 test('#8391: a command the daemon does not answer in time names how to read what became of it', async () => {

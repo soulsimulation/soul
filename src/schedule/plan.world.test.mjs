@@ -6,6 +6,7 @@
 // `cargo build -p gatewayd -p worldd --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg (or WORLDD,
 // GATEWAYD and SOULS_REPLICA_PKG naming a build).
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
@@ -82,6 +83,7 @@ before(async () => {
   for (const [h, id, token] of [[godHome, `c_${creatorScope}-1`, godToken], [home, SOUL, soulToken]]) {
     mkdirSync(join(h, 'kinds'), { recursive: true });
     writeFileSync(join(h, 'config.json'), config);
+    beenHere(h, id);
     writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
     chmodSync(join(h, 'credentials.json'), 0o600);
   }

@@ -34,6 +34,9 @@ const TAKE_DOWN = {
 };
 /** The world's word that a take-down has nothing left that it may take out: it is over, and its members may go. No wait. */
 export const PARTS_OUT = 'member.parts-out';
+/** soulsimulation/soulsimulation#10034: this client's own word for a build with every place filled, which the world writes nowhere: it is over too. */
+const ALL_FILLED = 'build.all-filled';
+const isOver = (wait) => wait?.name === PARTS_OUT || wait?.name === ALL_FILLED;
 const UNSAID = 'the world does not say what would clear it';
 
 /**
@@ -80,7 +83,7 @@ export function waitLine(rows, row, mine, word = 'build') {
 
 /** What says why the build `row` waits, or that it is over, as a note; `act`: there is something to try. */
 function waitNote(rows, row, mine, act, word) {
-  if (row.wait.name === PARTS_OUT) return { kind: 'build', what: 'over', activity: row.id, note: `the ${word} is over: nothing is left that it may take out`, act: true };
+  if (isOver(row.wait)) return { kind: 'build', what: 'over', activity: row.id, note: row.wait.name === PARTS_OUT ? `the ${word} is over: nothing is left that it may take out` : `the ${word} is done: all its places are filled, and you are still in it`, act: true };
   const w = waitWords(rows, row.wait, mine, word);
   return { kind: 'build', what: 'waiting', activity: row.id, why: w.why, ...(word === 'build' ? {} : { work: word }), note: `the ${word} is waiting: ${w.waits}; ${w.clears}`,
     ...(w.body ? { body: w.body, who: nameIn(rows, w.body, mine) } : {}), ...(w.thing ? { thing: w.thing } : {}), ...(w.loose ? { loose: true } : {}), ...(act ? { act: true } : {}) };
@@ -108,12 +111,22 @@ function partOf(rows, id) {
  * wait where the world states what is in the way calls; one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
  */
 export class BuildWaits {
-  /** `word`: a row's work as a member calls it (`build`, `take-down`). */
-  constructor(saved = null, word = () => 'build') {
+  /** `word`: a row's work as a member calls it (`build`, `take-down`). `full(rows, row)`: whether every place of the build is filled and this
+   *  Soul has not asked to leave it. */
+  constructor(saved = null, word = () => 'build', full = () => false) {
     this.word = word;
+    this.full = full;
     this.now = new Map(); // build → its wait: the causes said (cause → when), since when it is gone, its part
     this.told = Array.isArray(saved?.told) ? saved.told : []; // the calls: [{build, cause, part, at}]
   }
+
+  /** The row of work this Soul is in as it hears of it: full, it is over, whatever wait the world wrote last. */
+  #row(rows, at, mine) {
+    const row = withWait(rows, at, mine);
+    return row && joinedBuild(row, mine) && this.full(rows, at) ? { ...row, wait: { name: ALL_FILLED } } : row;
+  }
+  /** Whether the end of `build` was told: once, whatever comes after it. */
+  #endTold(build) { return this.told.some((t) => t.build === build && t.over); }
 
   /**
    * The notes for `events` at `now`: a wait once as it begins, once more for each other reason it has, however often the world words it anew, and
@@ -128,16 +141,17 @@ export class BuildWaits {
       // a crew of work this Soul is in is heard of as that work's
       if (!at.members || (at.memberActivity && rows.has(at.memberActivity))) continue;
       if (!joinedBuild(at, mine)) { this.now.delete(at.id); continue; }
-      const row = withWait(rows, at, mine);
+      const row = this.#row(rows, at, mine);
       let w = this.now.get(row.id);
       if (!row.wait) { if (w && gone(w)) end(row.id, w); continue; }
       const cause = causeOf(row.wait);
       if (w && w.gone !== null && gone(w)) { end(row.id, w); w = undefined; }
       if (!w) w = { said: new Map(), gone: null, part: null };
       this.now.set(row.id, w);
-      Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part, over: row.wait.name === PARTS_OUT });
+      Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part, over: isOver(row.wait) });
       if (w.said.has(cause) || (!w.over && [...w.said.values()].filter((at) => now - at < 60_000).length >= SAID_A_MINUTE)) continue;
       w.said.set(cause, now);
+      if (w.over && this.#endTold(row.id)) continue; // before a restart
       out.push(waitNote(rows, row, mine, row.wait.tested !== undefined, this.word(row)));
     }
     return out;
@@ -146,21 +160,21 @@ export class BuildWaits {
   /** The lines that call a listener now, each in the words of this moment. Nothing is marked: `handed` does that. */
   calls(rows, mine, now) {
     return [...this.now].flatMap(([id, w]) => {
-      const row = withWait(rows, rows.get(id), mine);
-      const over = row?.wait?.name === PARTS_OUT;
+      const row = this.#row(rows, rows.get(id), mine);
+      const over = isOver(row?.wait);
       if ((row?.wait?.tested === undefined && !over) || !joinedBuild(row, mine)) return [];
       // its end is told once, at once, whatever else called before it
-      const quiet = over ? this.told.some((t) => t.build === id && t.over) : this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now);
+      const quiet = over ? this.#endTold(id) : this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now);
       return quiet ? [] : [buildLine(waitNote(rows, row, mine, true, this.word(row)))];
     });
   }
 
   /** The `lines` a listener was given: those of waits have called, for the cause and the part of now. Whether there was one. */
   handed(lines, rows, now, mine = []) {
-    const at = (id) => waitOn(rows, rows.get(id), mine);
+    const at = (id) => this.#row(rows, rows.get(id), mine)?.wait;
     const waits = lines.filter((l) => l.kind === 'member' && (l.what === 'waiting' || l.what === 'over') && this.now.has(l.activity) && at(l.activity));
     for (const { activity: id } of waits) {
-      this.told.push({ build: id, cause: causeOf(at(id)), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(at(id).name === PARTS_OUT ? { over: true } : {}) });
+      this.told.push({ build: id, cause: causeOf(at(id)), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(isOver(at(id)) ? { over: true } : {}) });
     }
     return waits.length > 0;
   }

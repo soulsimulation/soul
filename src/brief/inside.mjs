@@ -10,6 +10,8 @@
 // kept by its id and reused while its pose, its parents' poses and the places are the same, so a moving body costs
 // its own test and a few outlines (the places are kept in a grid of GRID_MM cells by their boxes), not the world's.
 
+import { middleOn, placeIn } from './laid.mjs';
+
 const ONE = 2 ** 30;
 /** A place's grid cell, mm; a place covering more than WIDE_CELLS cells is tested by its box for every row instead. */
 export const GRID_MM = 16_000, WIDE_CELLS = 256;
@@ -54,7 +56,7 @@ export function fromRing(pts, x, z) {
 
 // Kept from the last read, by id, checked by value before each use (so any set of rows, a copy's or one `find` named
 // differently, reads right; reuse only saves the work). `frames`: id -> {up, pos, rot, level, f}; `held`: id -> {f,
-// self, list}; `geo`: place id -> {f, own, g}; `all`: the places' geometries.
+// self, x, z, list}; `geo`: place id -> {f, own, g}; `all`: the places' geometries.
 let kept = { frames: new Map(), held: new Map(), geo: new Map(), all: new Set() };
 const DONE = new WeakMap();
 let serial = 0;
@@ -75,7 +77,7 @@ export function insideOf(rows) {
     if (has) return has.f;
     const r = rows.get(id);
     if (!r || depth > 64) return null;
-    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = r.pos, rot = r.rot, level = r.level;
+    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = placeIn(rows, r), rot = r.rot, level = r.level;
     const old = was.frames.get(id);
     if (old && old.up === up && old.level === level && same(old.pos, pos) && same(old.rot, rot)) { frames.set(id, old); return old.f; }
     const p = pos ?? [0, 0, 0], q = rot ?? [ONE, 0, 0, 0];
@@ -105,6 +107,12 @@ export function insideOf(rows) {
     if ((cx1 - cx0 + 1) * (cz1 - cz0 + 1) > WIDE_CELLS) { wide.push(g); continue; }
     for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) { const k = `${cx},${cz}`; (grid.get(k) ?? grid.set(k, []).get(k)).push(g); }
   }
+  /** Where a row is, [x, z] mm in the world's frame: a thing laid on an outline (a court) at its outline's middle. */
+  const spots = new Map();
+  const spotOf = (r, f) => {
+    if (!spots.has(r.id)) { const m = middleOn(r), p = m ? turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]) : f.pos; spots.set(r.id, [p[0] / 1000, p[2] / 1000]); }
+    return spots.get(r.id);
+  };
   /** The storey a row stands on (its nearest floor's level) and whether `building` is above it. */
   const under = (r, building) => {
     let level, n = 0;
@@ -130,12 +138,12 @@ export function insideOf(rows) {
     const self = places.get(r.id), f = frameOf(r.id);
     if (!f) continue;
     // A place's own point is its box's middle (it stands at the ground's origin); it is held only by larger places.
-    const x = self ? (self.box[0] + self.box[2]) / 2 : f.pos[0] / 1000, z = self ? (self.box[1] + self.box[3]) / 2 : f.pos[2] / 1000;
+    const [x, z] = self ? [(self.box[0] + self.box[2]) / 2, (self.box[1] + self.box[3]) / 2] : spotOf(r, f);
     const old = was.held.get(r.id);
-    if (old && old.f === f && old.self === self && !inChanged(x, z)) { held.set(r.id, old); continue; }
+    if (old && old.f === f && old.self === self && old.x === x && old.z === z && !inChanged(x, z)) { held.set(r.id, old); continue; }
     const near = grid.get(`${Math.floor(x / GRID_MM)},${Math.floor(z / GRID_MM)}`) ?? NONE;
     const list = [...near, ...wide].filter((g) => holdsRow(g, r, x, z) && (!self || g.area > self.area)).sort(nearer);
-    held.set(r.id, { f, self, list: list.length ? list : NONE });
+    held.set(r.id, { f, self, x, z, list: list.length ? list : NONE });
   }
   kept = { frames, held, geo, all };
   let holds = null;
@@ -149,8 +157,8 @@ export function insideOf(rows) {
     },
     /** The row's point in the world's frame, `[x, z]` mm (a place's: its box's middle), or null. */
     point: (id) => {
-      const g = places.get(id), f = frames.get(id)?.f;
-      return g ? [(g.box[0] + g.box[2]) / 2, (g.box[1] + g.box[3]) / 2] : f ? [f.pos[0] / 1000, f.pos[2] / 1000] : null;
+      const g = places.get(id), r = rows.get(id), f = frames.get(id)?.f;
+      return g ? [(g.box[0] + g.box[2]) / 2, (g.box[1] + g.box[3]) / 2] : f && r ? spotOf(r, f) : null;
     },
   };
   DONE.set(rows, out);

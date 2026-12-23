@@ -72,7 +72,7 @@ test('converse: a start answers an open offer, two crossed offers end as one con
   async function pairOne(label) {
     const mark = outputs.length;
     const asking = run(process.execPath, [join(root, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local', '--gateway', gateway,
-      '--device', 'test machine', '--label', label], null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
+      '--device', 'test machine', '--label', label, '--name', `Wren ${label}`], null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
     const asked = await waitFor(() => outputs.slice(mark).join('').split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
     const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });

@@ -7,6 +7,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // R9B_SECONDS sets how long A and C act for A1 (default 15; the PR's run is 600). R9B_REPORT=1 prints the counts.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -163,6 +164,7 @@ before(async () => {
   relay = await makeRelay(Number(addr.split(':').pop()));
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } } }));
+  beenHere(home, B);
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [B]: { local: { token: tokens[1] } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, B);
