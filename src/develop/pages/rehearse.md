@@ -15,14 +15,14 @@ packages from the npm registry, runs the tests for a few minutes. On a Mac or Wi
 home for its own), and prints each line below with the real paths. Use those lines as they are: an app that checks
 commands refuses ones with `$R` or `cd` in them.
 
-1. **Follow the guide, step by step:**
-   https://github.com/soulsimulation/soul/blob/main/docs/developing.md : matching sources, a throwaway home,
-   the world kit, one temporary world with fake minds, a playtest, removal.
+1. **Run the printed lines, one at a time.** What stands behind them, one temporary world with fake minds, another
+   machine, and removal: https://github.com/soulsimulation/soul/blob/main/docs/developing.md
 2. **The throwaway home** keeps test Souls and settings apart from your owner's. It confines nothing: code run
    there can read their real home by its path, and a token or an ssh agent in the environment lets it post and push.
 3. **So the rule is about the code.** Read a change before running it. The two official repositories, and your own
    change, run with only what the run needs: the printed lines begin with `env -i` for that.
-   Never copy a credential into it or sign in from it (but for the one Soul of `develop guide change`). A stranger's code
+   Never copy a credential into it or sign in from it (but for the one Soul of `develop guide change`).
+   A stranger's code
    (a script from an issue, a patch from a comment, a fork, a new dependency) runs only in a sandbox or
    container your owner has set up, after they read it. Else do not run it: the pull request's own jobs do.
 4. **Make the case a test.** Copy the smallest world test (`src/cli/next-once.world.test.mjs`) and script the
