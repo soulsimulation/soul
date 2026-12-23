@@ -23,6 +23,10 @@ export const FOLLOW_LONGEST_MS = 100_000;
 /** souls#7289: an act still getting there (its body nearer its target, or moving where the target has no distance) is
  *  followed past its wait until it ends, or until this long passes with no progress. */
 export const STALL_MS = 30_000;
+/** soulsimulation/soulsimulation#9559: how long a leave the world keeps is waited for before the command answers that it
+ *  waits. Most leaves are done within a few seconds, a load put down included; one held up may take as long as somebody
+ *  stands in the way. */
+export const LEAVE_WAIT_MS = 10_000;
 /** How much nearer, or how far moved, metres, counts as progress. */
 const STEP_M = 0.5;
 
@@ -146,7 +150,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const stalled = moving && now() - gained >= STALL_MS;
     const outlasts = outlastsWait && last?.answer === 'accepted';
     // Within its window an act is waited for as before; past it, while it makes progress, at most FOLLOW_LONGEST_MS.
-    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts;
+    // soulsimulation/soulsimulation#9559: a leave the world keeps is not waited for longer; `receipt <n> --wait` still is
+    const kept = !prior && last?.answer === 'accepted' && polled?.receipt?.leave_waits && now() >= started + LEAVE_WAIT_MS;
+    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts || kept;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const details = polled?.ok === false || polled === null ? null : await read({ part: true });
@@ -203,6 +209,11 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
         const held = sent.lasts_s >= FOR_MOST_S;
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
           detail: `running: ${held ? 'it goes on until your next act' : `it goes on ${sent.lasts_s} s, or until your next act`} or \`stop ${sent.sequence}\`${last.ends_by ? `; the world ends it by ${last.ends_by} at the latest` : ''}` };
+      }
+      if (kept) {
+        const { why, next } = r?.receipt?.leave_waits ?? polled.receipt.leave_waits;
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line,
+          detail: `you are still in it: your leave ${why ? `is kept and waits: ${why}` : 'is under way, not done yet'}. It goes through by itself, so don't ask again${next ? `; to clear the way: ${next}` : ''}. ${line.end ? 'You hear that it is done as an act-end line, or with' : 'To hear that it is done:'} \`receipt ${sent.sequence} --wait\`` };
       }
       // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
       const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;

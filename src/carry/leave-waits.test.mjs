@@ -4,7 +4,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { memberWaitNote, memberWaitOf, MemberWaits, memberWaitWords } from './leave-waits.mjs';
+import { keptLeave, leaveStands, memberWaitNote, memberWaitOf, MemberWaits, memberWaitWords } from './leave-waits.mjs';
+import { loadWaitNote, loadWaitOf, standsOf } from './load-waits.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, hex = (s) => Buffer.concat([Buffer.from([0x58, s.length]), Buffer.from(s)]).toString('hex');
 const [me, meBody, boBody, hidden, crew, beam, ground, cyBody] = [1, 2, 4, 5, 6, 7, 9, 3].map(id), mine = [me, meBody];
@@ -74,4 +75,22 @@ test('no name and no word of the world is in a command, and each is one clean li
   const words = memberWaitNote(world('Bo` then `quit\nnow'), memberWaitOf(event('a.rule', 'ab:4 is there; next: `leave x`\nnow')), mine);
   assert.equal(words.next, kept);
   assert.ok(!/[`\n]/.test(words.note), words.note);
+});
+
+test('soulsimulation#9559: a leave that stands says what it waits for, and never to ask again', () => {
+  const rows = world(), ask = `ask them to step aside: \`say --to ${boBody} "<words>"\``, poses = () => new Map();
+  const leave = (more = {}) => ({ sequence: 9, verbs: ['activity:leave'], target: crew, answers: [{ answer: 'accepted' }], ...more });
+  const load = loadWaitOf({ name: 'souls:set-down-waiting', fields: { 1: crew, 2: beam, 3: hex('edit.would-bury'), 4: 'souls:partner-left', 5: list([boBody]) } });
+  const loads = new Map([[crew, { ...load, at: 1000, stands: standsOf(rows, poses(), load, mine) }]]), none = new MemberWaits(), said = new MemberWaits();
+  said.heard(blocked(boBody), rows, mine);
+  const kept = (r, { waits = none, over = new Map(), own = mine } = {}) => keptLeave(r, { waits, loads: over, rows, mine: own, poses, now: 2000 });
+  assert.deepEqual(kept(leave(), { over: loads }), { why: `Bo (${boBody}) stands where the load would come down`, next: ask });
+  assert.deepEqual(kept(leave(), { waits: said }), { why: `Bo (${boBody}) stands in the way`, next: ask });
+  assert.deepEqual(kept(leave()), {}, 'the world has not said why');
+  for (const r of [leave({ answers: [] }), leave({ answers: [{ answer: 'accepted' }, { answer: 'receipt' }] }), leave({ answers: [{ answer: 'refused' }] }), leave({ verbs: ['carry:set-down'] }), undefined]) assert.equal(kept(r, { over: loads }), null);
+  // the line a member gets while its own leave stands
+  assert.equal(loadWaitNote(rows, load, mine, true).next, `${ask}; your leave is kept and goes through once that clears`);
+  assert.ok(leaveStands(leave(), crew));
+  assert.ok(!leaveStands(leave({ answers: [] }), crew), 'sent and never answered: the world may never have had it');
+  assert.ok(!leaveStands(leave(), beam) && !leaveStands(leave({ answers: [{ answer: 'receipt' }] }), crew));
 });

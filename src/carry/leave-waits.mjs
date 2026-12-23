@@ -6,7 +6,7 @@
 import { idsOf, leaveOf } from '../together/members.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 import { textOf } from '../daemon/stuck.mjs';
-import { shown } from './load-waits.mjs';
+import { LEAVE_KEPT, loadWaitWords, shown, stillWhy } from './load-waits.mjs';
 
 export const MEMBER_WAITS = 'souls:member-waiting';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -25,8 +25,9 @@ export function memberWaitOf(ev) {
 export const holdsMyLeave = (w, mine) => w.leaving.some((b) => mine.includes(b));
 
 /** What wait `w` is, in words: `why`, naming only what this Soul's copy holds, and what to do (`next`; null: nothing).
- *  Another stands in `next` by its id alone, and the world's words are in `why` only: neither is part of a command. */
-export function memberWaitWords(rows, w, mine = []) {
+ *  Another stands in `next` by its id alone, and the world's words are in `why` only: neither is part of a command.
+ *  `asked`: for the leave's own answer, which says itself that the leave stands: `next` is what clears the way. */
+export function memberWaitWords(rows, w, mine = [], asked = false) {
   const own = w.body !== null && mine.includes(w.body), known = own ? null : rows.get(w.body), thing = rows.get(w.thing);
   const named = (r, or) => `${shown(r.name) || or} (${r.id})`;
   const why = own ? 'you stand in the way'
@@ -35,8 +36,27 @@ export function memberWaitWords(rows, w, mine = []) {
         : thing ? `${named(thing, 'a thing')} is in the way`
           : shown(readableDetail(w.words, rows.values()), 300) || `the world refuses its next step (${shown(w.why, 60)})`;
   const ask = own ? 'step out of the way' : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
-  const kept = holdsMyLeave(w, mine) ? `your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`${leaveOf(null, w.activity)}\`` : null;
+  if (asked) return { why, next: ask };
+  const kept = holdsMyLeave(w, mine) ? `${LEAVE_KEPT}; if it runs out of time first, leave again: \`${leaveOf(null, w.activity)}\`` : null;
   return { why, next: ask && kept ? `${ask}; ${kept}` : ask ?? kept };
+}
+
+const LEAVE = 'activity:leave';
+
+/** Whether receipt `r` is a leave of activity `id` that the world has said stands (`accepted`) and has not ended: one
+ *  sent and never answered may never have reached it. */
+export const leaveStands = (r, id) => Boolean(r?.verbs?.includes(LEAVE)) && String(r.target ?? '').split(/\s+/)[0] === id
+  && r.answers?.at(-1)?.answer === 'accepted';
+
+/** soulsimulation/soulsimulation#9559: what receipt `r`, a leave the world keeps (its last answer `accepted`: it stands,
+ *  and its receipt comes once this Soul has left), waits for: `{why?, next?}`, empty when the world has not said why.
+ *  Null for any other act or answer. `waits`: the `MemberWaits`; `loads`: activity → load wait; `poses` gives the places. */
+export function keptLeave(r, { waits, loads, rows, mine, poses, now = Date.now() }) {
+  const id = String(r?.target ?? '').split(/\s+/)[0];
+  if (!leaveStands(r, id)) return null;
+  const w = waits.holds(id, rows, mine) ? waits.now.get(id) : null, l = loads.get(id);
+  const said = w && holdsMyLeave(w, mine) ? memberWaitWords(rows, w, mine, true) : l && stillWhy(rows, poses(), l, mine, now) ? loadWaitWords(rows, l, mine, true) : {};
+  return { ...(said.why ? { why: said.why } : {}), ...(said.next ? { next: said.next } : {}) };
 }
 
 /** What a member is told of wait `w`, as a note for `next`, `stream` and `events`. */

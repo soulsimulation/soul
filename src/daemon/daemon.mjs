@@ -203,7 +203,7 @@ import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
-import { isMemberWait, MemberWaits } from '../carry/leave-waits.mjs';
+import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
@@ -1956,7 +1956,7 @@ function onEntry(e, raw = null) {
     loadWaits.delete(w.activity);
     if (!stillWaits(rows, w, own)) continue;
     const poses = posesOf(copy), now = Date.now(), told = new Set(was && stillWhy(rows, poses, was, own, now) ? was.told : []), said = w.bodies.length ? w.bodies : [w.rule];
-    if (said.some((x) => !told.has(x))) note({ ...loadWaitNote(rows, w, own), sequence: e.sequence });
+    if (said.some((x) => !told.has(x))) note({ ...loadWaitNote(rows, w, own, [...receipts.values()].some((r) => leaveStands(r, w.activity))), sequence: e.sequence });
     loadWaits.set(w.activity, { ...w, at: now, stands: standsOf(rows, poses, w, own), told: new Set([...told, ...said]) });
     if (loadWaits.size > 32) loadWaits.delete(loadWaits.keys().next().value);
   }
@@ -3494,6 +3494,9 @@ async function answer(req, conn = null) {
         const w = wayWaitsSeen.findLast((x) => x.sequence > after && x.sequence < end);
         if (w) got.receipt.way_waits = w.words;
       }
+      // soulsimulation/soulsimulation#9559: a leave the world keeps says so, and what it waits for when the world said why
+      const kept = keptLeave(r, { waits: memberWaits, loads: loadWaits, rows: rowsOf(copy), mine: mineIn(rowsOf(copy)), poses: () => posesOf(copy) });
+      if (kept) got.receipt.leave_waits = kept;
       // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop and whether this
       // Soul is still on it, from the copy (a quiet read too: a rider's wait reads it)
       const stood = r.answers.at(-1)?.answer === 'refused' ? r.answers.at(-1).stand : null;
