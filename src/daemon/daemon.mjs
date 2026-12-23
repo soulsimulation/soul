@@ -249,7 +249,7 @@ import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -1358,9 +1358,9 @@ function arrive() {
 /** soulsimulation/soulsimulation#9749: whether an act must wait for the first copy. Until it is here nobody knows whether
  *  the Soul has a body: a new Soul would be born by that act, with no name, as the client's own join (`arrive`) goes
  *  only first; and a bare word (`wave`) cannot be read as the act of the body it is. A Soul that has been in the world
- *  before still has an act that names its thing held, and a world known to be archived answers as it does. */
+ *  before still has an act that names its thing held, a thing's id alone among them (a walk to it), and a world known to be archived answers as it does. */
 const actNeedsCopy = (acts) => !firstSynced && !archived && seat.grant.actor !== 'creator' && !hasBody()
-  && (!state.arrived || acts.some((w) => !/[:=]/.test(String(w))));
+  && (!state.arrived || readOnTheCopy(acts));
 async function firstCopy(acts) {
   const until = performance.now() + FIRST_COPY_MS;
   while (actNeedsCopy(acts) && !stopping && performance.now() < until) await new Promise((ok) => setTimeout(ok, 25));
