@@ -66,7 +66,7 @@ const printed = ({ n: _n, ...l }, soul) => JSON.stringify({ v: 1, ...l, soul, cl
 /**
  * K47: which of a `next` read's handed lines fit `chars` as printed (the daemon's choice, daemon/next-queue.mjs
  * `cutToFit`): the owner's messages first, then the rest in the order handed (the queue's oldest first), while they
- * fit with room for the `cut` line; the first is kept even alone over it (its text is cut when printed, `fitLines`).
+ * fit with room for the `cut` line; the first is kept even alone over it (an owner's message: cut when printed, `fitLines`; another's words: in pieces, `pieceOf`).
  * Returns `{ kept, cut, left }`: `cut` the lines to hand again, `left` their counts by kind (null when none).
  */
 export function pickLines(lines, chars, soul) {
@@ -82,6 +82,28 @@ export function pickLines(lines, chars, soul) {
   const cut = ordered.slice(k), left = {};
   for (const l of cut) left[l.kind] = (left[l.kind] ?? 0) + 1;
   return { kept: ordered.slice(0, k), cut, left: cut.length ? left : null };
+}
+
+const REST = 'the next `next` hands the rest of these words, then what else waits';
+/** soulsimulation#9773: another's words that are over `chars` even alone: `{ line, left }`, the longest start of them that
+ *  fits, as a line that says so (`part`, `rest`), and the words left for the next read. Null for any other line. */
+export function pieceOf(l, chars, soul) {
+  if (l.kind === 'mail' || typeof l.words !== 'string' || printed(l, soul) <= chars) return null;
+  const { try: _t, ...rest } = l, all = [...l.words], part = l.part ?? 1;
+  const line = (n) => ({ ...rest, words: all.slice(0, n).join(''), part, rest: REST });
+  let lo = 1, hi = all.length - 1;
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (printed(line(mid), soul) <= chars) lo = mid; else hi = mid - 1; }
+  return all.length > 1 ? { line: line(lo), left: all.slice(lo).join('') } : null;
+}
+
+/** soulsimulation#9773: the lines of words in an answer, each `[id, words]`: a `next` or `turn` item, an event, a kept word. */
+const wordsIn = (v) => [...(v?.items ?? []), ...(v?.events ?? []), ...(v?.inbox?.items ?? [])].filter((l) => l && l.words !== undefined && !l.rest)
+  .map((l) => [String(l.qid ?? l.sequence ?? l.id), l.words]);
+/** The ids of the lines of words in `given` (a daemon's answer) that `shown` (what is printed of it) has whole: what its
+ *  reader tells the daemon (`told`), so that words cut away are handed again. */
+export function shownWhole(given, shown) {
+  const seen = new Map(wordsIn(shown));
+  return wordsIn(given).filter(([id, words]) => seen.has(id) && seen.get(id) === words).map(([id]) => id);
 }
 
 /**

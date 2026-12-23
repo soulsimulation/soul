@@ -75,7 +75,7 @@ test('souls#7210: the owner\'s prompt carries their unserved words and the lines
   const lines = await hookAnswer('prompt', { souls: souls(), ask: kept.ask });
   assert.match(lines.context, /Oriel: hello/);
   assert.match(lines.context, /"rule":"noon"/);
-  assert.deepEqual(kept.asked.map(([, op]) => op), ['status', 'turn']);
+  assert.deepEqual(kept.asked.map(([, op]) => op), ['status', 'turn', 'told'], 'and the client is told what was shown whole');
   // what the reads handed once is said, not lost: what was heard, a reflex that fired, a restart recovered
   for (const said of ['Oriel: hello there', '"reflexes":["r1"]', '"recovered"']) assert.ok(lines.context.includes(said), said);
   const empty = asker({ [A]: { status: { ok: true, connected: true, waiting: { items: 1, wakes: 0 } }, turn: { ok: true, items: [{ kind: 'heard', text: 'x' }], changed: { names: [] } } } });

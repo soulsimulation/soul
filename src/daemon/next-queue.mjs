@@ -19,7 +19,7 @@
 //
 // Wakes are not here: the wake budget (../wake/wake.mjs) keeps its own handed and taken, and `next` asks it beside.
 
-import { pickLines } from '../cli/fit.mjs';
+import { pickLines, pieceOf } from '../cli/fit.mjs';
 
 export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 /** souls#8006: how long a line said in a gathering this Soul is in waits for more before it wakes a listener: at most
@@ -84,8 +84,11 @@ export class NextQueue {
     return before - this.items.length;
   }
 
-  /** soulsimulation#9773: which lines said to this Soul the items `qids` are, just handed. */
-  saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => i.said); }
+  /** soulsimulation#9773: which lines said to this Soul the items `qids` are, just handed: `[qid, said]`. */
+  saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => [i.id, i.said]); }
+
+  /** soulsimulation#9773: of the line `id` a reader was handed only the start: the `rest` waits, as its part `part`. */
+  keepRest(id, rest, part) { this.unhand([id]); const i = this.items.find((x) => x.id === id); if (i) i.line = { ...i.line, words: rest, part }; }
 
   /** soulsimulation#9773: the waiting line `said.sequence`, or the first of `key`, was handed another way: it goes. Returns it. */
   dropSaid({ sequence = null, key = null }) {
@@ -202,7 +205,13 @@ export class NextQueue {
  */
 export function cutToFit(lines, chars, soul, { queue, wakes }) {
   const picked = pickLines(lines, chars, soul);
-  if (!picked.cut.length) return { lines, left: null, wakesBack: 0 };
+  // soulsimulation#9773: words too long for the budget alone come in pieces, each read the next one; none is cut away.
+  const piece = picked.kept.length === 1 && picked.kept[0].qid ? pieceOf(picked.kept[0], chars, soul) : null;
+  if (piece) {
+    queue.keepRest(piece.line.qid, piece.left, piece.line.part + 1);
+    Object.assign(picked, { kept: [piece.line], left: null });
+  }
+  if (!picked.cut.length) return { lines: picked.kept, left: null, wakesBack: 0 };
   queue.unhand(picked.cut.map((l) => l.qid).filter(Boolean));
   const wakesBack = wakes?.unhand(picked.cut.map((l) => l.wakeId).filter(Boolean)) ?? 0;
   return { lines: picked.kept, left: picked.left, wakesBack };

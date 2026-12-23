@@ -12,6 +12,7 @@ import { gateway } from '../../test/stand-in-gateway.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { encode } from '../history/day.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { hookAnswer } from '../wake/hooks.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
@@ -198,4 +199,95 @@ test('the same words said twice are two lines, and a loss is told though its wor
   c.frame([{ id: 'i_six', kind: 'whisper', speaker: `${HEX}.5`, words: six.words, saidAt: 0, untrusted: true }].slice(1), { overflow: 2, expired: 0 }, 'some');
   await c.until('the loss', () => c.roots.told.some((f) => f.inboxAck?.lossId === 'some'));
   assert.deepEqual(await c.reads.next(), [[six.words], 1], 'a wake for the loss stays');
+});
+
+/** A command of the client's, as an agent runs it: what it printed. */
+const command = (home, ...words) => new Promise((ok) => {
+  const out = [], p = spawn(process.execPath, [fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), ...words], { stdio: ['ignore', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: home, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' } });
+  p.stdout.on('data', (d) => out.push(d)); p.on('close', () => ok(Buffer.concat(out).toString('utf8')));
+});
+const hook = (c, event) => hookAnswer(event, { souls: [{ id: 's_wren', name: 'Wren', listening: 'yes' }], ask: (_soul, req) => c.ask(req.op, req) }).then((a) => a?.context ?? '');
+/** `n` whispers of `size` characters, live and kept. */
+async function whispers(c, n, size, from = 0) {
+  const lines = Array.from({ length: n }, (_, k) => c.line(`Wren, number ${from + k + 1}: `.padEnd(size, 'x'), { whisper: true }));
+  for (const l of lines) { await l.live(); await l.kept(); }
+  return lines.map((l) => l.words);
+}
+/** Of `lines`, those `text` has whole; the others are in the next `pending`, once each, and then nothing is left. */
+async function restIn(c, lines, text, what) {
+  const whole = lines.filter((w) => text.includes(`"words":${JSON.stringify(w)}`)), cut = lines.filter((w) => !whole.includes(w));
+  assert.deepEqual((await c.reads.pending())[0].sort(), [...cut].sort(), `${what}: what it cut waits, and only that`);
+  assert.deepEqual(await c.rest(), [], `${what}: and then nothing`);
+  return whole.length;
+}
+
+test('words cut out of what a reader shows were not handed: the chat\'s hooks', async (t) => {
+  const c = await client(t);
+  assert.equal(await restIn(c, await whispers(c, 6, 120), await hook(c, 'prompt'), 'a prompt') < 6, true, 'some were cut');
+  assert.equal(await restIn(c, await whispers(c, 20, 480, 10), await hook(c, 'start'), 'a chat\'s start'), 0, 'the whole read was cut');
+  assert.equal(await restIn(c, await whispers(c, 2, 100, 40), await hook(c, 'start'), 'a short read'), 2);
+});
+
+test('words cut out of what a reader shows were not handed: `turn`, and a command with a character budget', async (t) => {
+  const c = await client(t);
+  assert.ok(await restIn(c, await whispers(c, 12, 700), await command(c.home, 'turn'), 'turn') < 12);
+  assert.ok(await restIn(c, await whispers(c, 6, 200, 20), await command(c.home, 'pending', '--chars', '1200'), 'pending') < 6);
+  assert.ok(await restIn(c, await whispers(c, 6, 200, 30), await command(c.home, 'wait', '0', '--chars', '1200'), 'wait') < 6);
+});
+
+test('a line longer than the budget of `next` comes in pieces that say so, and none of it is lost', async (t) => {
+  const c = await client(t), [long, short] = [...await whispers(c, 1, 900), ...await whispers(c, 1, 40, 1)], got = [];
+  for (let k = 0; k < 40; k++) {
+    const text = await command(c.home, 'next', '--now', '--chars', '500');
+    assert.ok(text.length <= 500, `${text.length} characters`);
+    const lines = text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(lines.filter((l) => l.kind === 'wake' || l.cut), [], text);
+    got.push(...lines.filter((l) => l.words));
+    if (k === 0) await c.again(); // a new start between two pieces
+    if (!lines.length) break;
+  }
+  const parts = got.filter((l) => l.part);
+  assert.ok(parts.length > 1);
+  assert.deepEqual([parts.map((l) => l.words).join(''), parts.map((l) => l.part), parts.map((l) => Boolean(l.rest))], [long, parts.map((_, k) => k + 1), parts.map((_, k) => k < parts.length - 1)]);
+  assert.deepEqual(got.filter((l) => !l.part).map((l) => l.words), [short]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a reader that ends before it says what it showed: the words are told again, and wake again', async (t) => {
+  const c = await client(t), [words] = await whispers(c, 1, 60), woken = async () => (await c.ask('away', { do: 'snapshot' })).pending.some((w) => w.rule === 'kept-inbox');
+  assert.deepEqual((await c.ask('turn', { tell: true })).items.map((l) => l.words), [words]);
+  assert.equal(await woken(), false, 'not while its word may come');
+  await c.until('the wake comes back', woken);
+  assert.deepEqual((await c.reads.pending())[0], [words]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a line handed is not told again after a new start of the client', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const by of ['wait', 'pending', 'stream', 'turn']) {
+    const l = c.line(`Wren, once ${++k}`, { whisper: true });
+    await c.streamsFromHere();
+    await l.live(); await c.ask('look');
+    assert.deepEqual((await c.reads[by]())[0], [l.words], by);
+    await c.again();
+    assert.deepEqual(await c.reads.next(), [[], 0], `${by}, then a new start`);
+  }
+  for (const by of ['wait', 'pending']) { // the kept copy shown, its live one waiting
+    const l = c.line(`Wren, kept ${++k}`, { whisper: true });
+    await l.kept(); await l.live(); await c.ask('look');
+    assert.ok((await c.reads[by]())[0].includes(l.words), by);
+    await c.again();
+    assert.deepEqual((await c.reads.next())[0], [], `${by}, then a new start`);
+  }
+});
+
+test('kept words the owner\'s agent was shown are done with at its next command, however many wakes the hour has left', async (t) => {
+  const c = await client(t);
+  for (let k = 1; k <= 7; k++) {
+    const l = c.line(`Wren, kept only ${k}`, { whisper: true });
+    await l.kept();
+    assert.deepEqual((await c.reads.pending())[0], [l.words]);
+    assert.deepEqual(await c.rest(), [], `line ${k}`);
+  }
 });

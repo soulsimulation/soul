@@ -1,0 +1,32 @@
+# A trial of one world test on hosted Linux. Publishes nothing. Not for main.
+name: trial-body
+on:
+  push:
+    branches: [trial/9515-told-once]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - run: node tools/test.mjs src/daemon/told-once.test.mjs src/wake/hooks.test.mjs src/cli/stream.test.mjs src/wake/relay.test.mjs src/daemon/daemon.test.mjs src/daemon/stall.test.mjs
+      - name: the same tests on the code before
+        if: always()
+        run: |
+          git fetch -q --depth 1 origin d81458b69c985330f03e65d2b0f0d93e2cdcfcf6
+          for f in $(git diff --name-only d81458b69c985330f03e65d2b0f0d93e2cdcfcf6 HEAD -- src | grep -v '\.test\.mjs$'); do git checkout -q d81458b69c985330f03e65d2b0f0d93e2cdcfcf6 -- "$f"; done
+          git status --short
+          node tools/test.mjs src/daemon/told-once.test.mjs || true

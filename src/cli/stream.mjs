@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
-import { cutLine } from './fit.mjs';
+import { cutLine, shownWhole } from './fit.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -147,7 +147,7 @@ export const NEXT_READ_S = 45;
  * alone: the others are still listened for, and the delivery starts with one `listener` line naming what was dropped.
  * Only a run left with no Soul ends, 4, saying who holds them.
  */
-export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), readS = NEXT_READ_S,
+export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, readS = NEXT_READ_S,
   patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
   const done = new AbortController();
@@ -161,7 +161,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
       const got = await Promise.race([
-        ask({ op: 'next', listener, start, now, seconds, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}) }, seconds * 1000 + patienceMs)
+        ask({ op: 'next', listener, start, now, seconds, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
           .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) })),
         ended.then(() => null)]);
       if (got === null) return null;
@@ -203,5 +203,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
   if (!first) return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
   for (const l of first.lines ?? [first.error]) line(first.soul, l);
+  // soulsimulation#9773: of several Souls that had lines at once, one's are printed: the words of the others wait on
+  if (tell === true) await Promise.all(results.filter((r) => r.lines).map((r) => souls.find((s) => s.soul === r.soul).ask({ op: 'told', whole: r === first ? shownWhole({ items: r.lines }, { items: r.lines }) : [] }, patienceMs).catch(() => null)));
   return first.code;
 }
