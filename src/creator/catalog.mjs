@@ -29,6 +29,8 @@ import { noteOf } from './receipt-note.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
 const STOP = new Set('a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over'.split(' '));
+/** Before `the`, these say where a thing goes, not what it is (`a bench in the shade`). */
+const WHERE = new Set(['in', 'by', 'near', 'under', 'beside']);
 const words = (s) => String(s ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const singular = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|xes|ses)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 const said = (e, key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
@@ -148,16 +150,23 @@ function ranked(entries, q, { category, has }) {
 /** The scene that best fits `intent` among `scenes` (`scenesHere` rows), as `recommend` gives it, or null. */
 export function sceneFor(scenes, intent) {
   const qw = words(intent).filter((w) => !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w));
-  // Each word with the ones said right beside it, no small word between: `coat rack`, `bay window`
-  const order = words(intent), beside = (w) => order.flatMap((x, i) => (x === w ? [order[i - 1], order[i + 1]] : [])).filter((x) => x && !STOP.has(x));
+  // The words that say what is wanted, each with those said right beside it, no small word between (`coat rack`, `bay
+  // window`); what follows `in the`, `by the` or `near the`, up to the next small word, says where, and is left out
+  const order = words(intent), asked = [];
+  let where = false;
+  for (const [i, w] of order.entries()) {
+    if (STOP.has(w)) where = w === 'the' && WHERE.has(order[i - 1]);
+    else if (!where) asked.push({ w, beside: [order[i - 1], order[i + 1]].filter((x) => x && !STOP.has(x)) });
+  }
   const scored = scenes.filter((s) => !s.hidden_by).map((s) => {
     const name = s.name, toks = name.split('-'), line = String(s.what ?? '').toLowerCase(), lwords = new Set(words(line).map(singular));
     let score = 0;
-    // A build is one plan, with one use: a word of its name or line counts where every word beside it is its own too, so
-    // `a rack` and `pallet rack` are the rack bay, and `a coat rack` or `a bay window` is something else
-    const own = (w) => [w, singular(w)].some((v) => toks.includes(v) || lwords.has(v)), build = / to build\b/.test(line);
+    // A build is one plan, with one use: a word of its name or its line's first sentence counts where every word beside it
+    // is its own too, so `a rack` and `pallet rack` are the rack bay, and `a coat rack` or `a bay window` is something else
+    const build = / to build\b/.test(line), first = new Set(words(line.split('. ')[0]).map(singular));
+    const own = (w) => [w, singular(w)].some((v) => toks.includes(v) || first.has(v));
     for (const w of qw) {
-      if (build && !(own(w) && beside(w).every(own))) continue;
+      if (build && !asked.some((a) => a.w === w && [w, ...a.beside].every(own))) continue;
       let best = 0;
       for (const [v, wgt] of [[w, 1], [singular(w), 0.95]]) {
         const c = toks.includes(v) ? 40 : v.length >= 3 && name.includes(v) ? 14 : lwords.has(v) ? 8 : v.length >= 4 && line.includes(v) ? 2 : 0;

@@ -92,11 +92,14 @@ test('soulsimulation/soulsimulation#10032: an agent that has read only its guide
   }
 });
 
-test('a scene to build is offered for the words an owner uses for it, by its own name and line; one of its words beside a word that is not its own is something else', () => {
+test('a scene to build is offered for the words an owner uses for it, by its own name and line; one of its words beside a word that is not its own is something else, and so is one that says where', () => {
   const offered = (q) => sceneFor(scenesHere(null), q)?.name;
   for (const q of ['build a rack', 'a rack to build', 'rack bay', 'pallet rack', 'build shelves together', 'racks', 'a rack for our things']) assert.equal(offered(q), 'rack-bay', q);
+  assert.equal(offered('a bench in the shade'), 'park-corner');
+  assert.equal(offered('a rack in the yard'), 'rack-bay', 'what is wanted counts, wherever it goes');
   for (const q of ['a timber shade', 'build a shade together', 'a shade to build']) assert.equal(offered(q), 'timber-shade', q);
-  for (const q of ['a coat rack', 'a bike rack', 'build a wine rack', 'a bay window', 'a lamp shade', 'shade trees']) assert.ok(!BUILDS.includes(offered(q)), q);
+  for (const q of ['a coat rack', 'a bike rack', 'build a wine rack', 'a bay window', 'a lamp shade', 'shade trees',
+    'a bench in the shade', 'a house by the bay', 'flat ground for a football match', 'a table near the rack bay']) assert.ok(!BUILDS.includes(offered(q)), q);
 });
 
 /** A daemon whose open ground is `height(x, z)` m, `null` off it: it answers `space` with the heights asked for, too. */
