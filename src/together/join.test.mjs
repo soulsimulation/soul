@@ -21,7 +21,7 @@ const commandIn = (line) => {
 };
 import { slotsCard } from './members.mjs';
 import { lagging } from './line.mjs';
-import { ARRIVE_M, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, buildAt, buildOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -1550,10 +1550,10 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
   const open = openNear(rows, { served, kinds: wk, mine, metres, entryOf: ek, slotOf: () => null });
   assert.deepEqual(open.map((a) => a.id), [crew]);
   assert.deepEqual(toJoinLines(open, [], { nameOf: (k) => rows.get(k)?.name ?? k }),
-    [`rack bay's carry (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
+    [`rack bay's build (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
   // the plan is one join at the world's first free place: no walk, no start
   assert.deepEqual(joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }),
-    { activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true });
+    { activity: crew, word: 'build', role: 'souls:any', place: 'any', world_run: true });
   assert.equal(joinPlan(rows, { activity: crew, place: 'back' }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }).role, 'mars:back');
   // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
   assert.deepEqual(openNear(rows, { served, kinds: without, mine, metres, entryOf: entryWithout }), []);
@@ -1576,6 +1576,109 @@ test('souls#6498 A2: join on an activity the world runs sends one join, waited f
   const no = recorder((r) => (r.step === 'plan' ? plan : { ok: false, code: 'activity-full', detail: 'full' }));
   assert.deepEqual(await joinSteps(no.ask, { activity: crew }, no.end), { ok: false, code: 'activity-full', detail: 'full', joined: false, note: `not joined: carry (${crew}) is as it was` });
   assert.equal(no.asked.length, 2, 'refused: no retry');
+});
+
+// soulsimulation/soulsimulation#10042: an assembly whose entry names a build among its children, and nobody has opened it
+const plans = (() => {
+  const at = (f) => JSON.parse(readFileSync(join(ROOT, `${f}.json`), 'utf8'));
+  return { ...kinds, ...Object.fromEntries(['construction/deck_single', 'carpentry/shade_site', 'carpentry/timber_bent', 'construction/rack_upright_12ft'].map(at).map((e) => [e.kind, e])) };
+})();
+const planOf = (kind) => {
+  const site = id(20), ek = (r) => (r ? plans[r.entry ?? r.kind] : null), names = Object.keys(plans[kind].slots);
+  const rows = rowsOf([[site, { id: site, name: 'the plan', kind, parent: ground, pos: [6e6, 0, 5e6] }]]);
+  const build = (n, members = []) => rows.set(id(n), { id: id(n), name: `carry ${n}`, kind: 'mars:carry_activity', parent: site, started: false, members });
+  const ctx = () => ({ served, kinds: plans, mine, me, at: atOf(rows), entryOf: ek });
+  const open = () => openNear(rows, { served, kinds: plans, mine, metres: metresOf(rows), entryOf: ek, slotOf: (k) => rows.get(k)?.slot ?? null });
+  const fill = () => names.forEach((_, k) => rows.set(id(40 + k), { id: id(40 + k), kind: 'mars:two_by_four', name: 'part', parent: site, slot: k + 1 }));
+  return { site, rows, build, ctx, open, fill, places: names.length };
+};
+
+test('#10042: a plan whose entry names a build is offered by its own id while nobody builds it, whatever its kind', () => {
+  for (const kind of ['mars:deck_single', 'mars:shade_site']) {
+    const w = planOf(kind), lines = () => toJoinLines(w.open(), [], { nameOf: (k) => k });
+    assert.deepEqual(lines(), [`the plan (${w.site}, 5 m, 0 of ${w.places} places filled): ${NOBODY_BUILDS}: \`join ${w.site}\``], kind);
+    assert.deepEqual(joinPlan(w.rows, { activity: w.site }, w.ctx()),
+      { opens: w.site, name: 'the plan', word: 'build', role: 'souls:any', place: 'any', world_run: true, starts_with: 2 });
+    assert.equal(joinPlan(w.rows, { activity: w.site, place: 'roof' }, w.ctx()).code, 'role-unknown');
+    assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).code, 'not-joined');
+    // one is open: its line and its join, and the plan's id means it
+    w.build(30, [{ role: 'mars:front', body: ada, soul: id(102) }]);
+    assert.equal(lines().length, 1);
+    assert.match(lines()[0], new RegExp(`^the plan's build \\(${id(30)}, .*: \`join ${id(30)}\`$`));
+    const plan = joinPlan(w.rows, { activity: w.site }, w.ctx());
+    assert.deepEqual([plan.activity, plan.word, plan.world_run, plan.opens], [id(30), 'build', true, undefined]);
+    // in it: the plan's id joins no second time, and leaves it
+    w.build(30, [{ role: 'mars:back', body: me, soul: id(99) }]);
+    assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).code, 'already-member');
+    assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).leave, id(30));
+  }
+});
+
+test('#10042: two builds opened on one plan at the same moment are one to every Soul; a full plan and a kind with no build open none', () => {
+  const w = planOf('mars:deck_single');
+  w.build(31); w.build(30); w.build(100);
+  assert.deepEqual(w.open().map((a) => a.id), [id(30)], 'the one opened first');
+  assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).activity, id(30));
+  w.build(31, [{ role: 'mars:front', body: ada, soul: id(102) }]);
+  assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).activity, id(31), 'the one with somebody in it');
+  // `look <plan>` shows that same one, wherever the empty one stands among the rows; to a member, the one it is in
+  const shown = (mine) => buildAt(w.rows, w.rows.get(w.site), mine, w.ctx())?.id;
+  assert.equal(shown([me]), id(31));
+  w.build(30, [{ role: 'mars:front', body: me, soul: id(99) }]); w.build(31, [{ role: 'mars:front', body: ada, soul: id(102) }, { role: 'mars:back', body: id(103), soul: id(104) }]);
+  assert.deepEqual([shown([me]), shown([ada]), shown([id(105)])], [id(30), id(31), id(31)]);
+  // an activity whose moves the world gives, on the plan: no build, so the plan's id still opens one
+  const other = planOf('mars:deck_single'), ctx = other.ctx();
+  ctx.kinds = { ...ctx.kinds, 'mars:sweep': { state: { member_steps: { default: 'moves' } } } };
+  other.rows.set(id(32), { id: id(32), kind: 'mars:sweep_activity', parent: other.site, started: true, members: [] });
+  assert.equal(buildAt(other.rows, other.rows.get(other.site), mine, ctx), null);
+  assert.equal(joinPlan(other.rows, { activity: other.site }, ctx).opens, other.site);
+  const full = planOf('mars:shade_site'); full.fill();
+  assert.deepEqual(full.open(), []);
+  assert.equal(joinPlan(full.rows, { activity: full.site }, full.ctx()).code, 'assembly-built');
+  // a part that names a crew's activity among its children, but has no places for things, is no plan
+  const none = planOf('mars:deck_single');
+  assert.equal(buildOf(none.rows.get(bay), none.ctx()), null, 'the rack bay names no build');
+  assert.equal(buildOf({ kind: 'mars:rack_upright_12ft' }, none.ctx()), null);
+  // a Soul in something else opens nothing
+  none.rows.set(dance, { id: dance, kind: `${DANCE}_activity`, parent: ground, started: true, members: [{ role: 'eden:lead', body: me, soul: id(99) }] });
+  assert.equal(joinPlan(none.rows, { activity: none.site }, none.ctx()).code, 'join-already-in');
+  // asked of every row by `look`: the rows are walked only for a plan, never once for each row
+  let walks = 0; const values = none.rows.values.bind(none.rows);
+  none.rows.values = () => { walks++; return values(); };
+  for (const r of [...values()]) if (r.id !== none.site) opensBuild(none.rows, r, none.ctx());
+  const before = walks; opensBuild(none.rows, none.rows.get(none.site), none.ctx());
+  assert.deepEqual([before, walks > 0], [0, true]);
+});
+
+test('#10042: join on such a plan opens its build and joins it, in one command', async () => {
+  const site = id(20), opens = { ok: true, opens: site, name: 'the plan', word: 'build', role: 'souls:any', place: 'any', world_run: true, starts_with: 2 };
+  const joins = { ok: true, activity: crew, word: 'build', role: 'souls:any', place: 'any', world_run: true }, done = { ok: true, phase: 'done', sequence: 5 };
+  const run = async (say, seen) => {
+    let k = 0; const d = recorder((r) => (r.step === 'plan' ? seen[Math.min(k++, seen.length - 1)] : say(r)));
+    return { a: await joinSteps(d.ask, { activity: site }, d.end, { sleep: async () => {} }), sent: d.asked.filter((r) => r.step !== 'plan').map((r) => [r.step ?? r.op, r.activity]) };
+  };
+  // the copy holds the new build a moment later
+  const first = await run(() => done, [opens, opens, joins]);
+  assert.deepEqual(first.sent, [['open', site], ['take', crew]]);
+  assert.deepEqual([first.a.ok, first.a.joined, first.a.opened, first.a.next], [true, crew, true, WORLD_RUN_NEXT]);
+  assert.match(first.a.note, new RegExp(`it starts once 2 have joined\\. Others come in with \`join ${site}\`; a build that has not started may end after a minute, and the same command opens it again$`));
+  // refused because another opened it first: that one is joined, and nothing is said of opening
+  const refused = { ok: false, code: 'child-most', detail: 'one already' };
+  const second = await run((r) => (r.step === 'open' ? refused : done), [opens, joins]);
+  assert.deepEqual([second.a.ok, second.a.joined, second.a.opened, second.a.note], [true, crew, undefined, undefined]);
+  // refused with none open: the world's refusal, and nothing joined
+  const none = await run(() => refused, [opens]);
+  assert.deepEqual(none.sent, [['open', site]]);
+  assert.deepEqual([none.a.ok, none.a.joined, none.a.code, none.a.next], [false, false, 'child-most', `\`look\`, then \`join ${site}\` once more`]);
+  // the build ended between the plan and the join: the same command is the next step; joined by its own id, it is not
+  const gone = { ok: false, code: 'activity-missing', detail: 'gone' };
+  const late = await run(() => gone, [joins]);
+  assert.deepEqual([late.a.joined, late.a.code, late.a.next], [false, 'activity-missing', `\`join ${site}\` once more: it joins the build open now, or opens one`]);
+  // opened and not yet in the copy: the same command again
+  assert.deepEqual((await run(() => done, [opens])).a.next, `\`join ${site}\` once more`);
+  // not answered yet: never called joined
+  const slow = await run(() => ({ ok: true, stillRunning: true, sequence: 9 }), [opens]);
+  assert.deepEqual([slow.a.joined, slow.a.pending], [false, true]);
 });
 
 test('soulsimulation#9233: far from a build the world runs, one command walks to the place the refusal names and joins once more', async () => {
@@ -1643,7 +1746,7 @@ test('souls#6498: in an activity the world runs, it is the one this Soul is in, 
     assert.equal(worldRunIn(rows, mine, ctx)?.row.id, crew);
     // `leave` with no id leaves the build, not its crew: one thing, not a choice of two
     const plan = joinPlan(rows, { leave: true }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ctx.entryOf });
-    assert.deepEqual(plan, { leave: crew, word: 'carry', send: { op: 'carry', do: 'leave', crew }, world_run: true });
+    assert.deepEqual(plan, { leave: crew, word: 'build', send: { op: 'carry', do: 'leave', crew }, world_run: true });
     // a join elsewhere is refused naming the build, not the crew
     rows.set(dance, { id: dance, kind: `${DANCE}_activity`, parent: ground, started: true, members: [{ role: 'eden:lead', body: bo, soul: id(103) }] });
     const busy = joinPlan(rows, { activity: dance }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ctx.entryOf });
@@ -1663,7 +1766,7 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   rows.get(crew).started = true;
   const run = worldRunIn(rows, mine, ctx);
   assert.equal(worldRunLine(rows, run, { mine, filled: '2 of 6 places filled' }),
-    `you are in rack bay's carry (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
+    `you are in rack bay's build (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
   assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
