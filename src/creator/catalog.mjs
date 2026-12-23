@@ -159,6 +159,8 @@ export function sceneFor(scenes, intent) {
       }
       score += best;
     }
+    // a build is asked for by its whole name: `a coat rack` or `a bay window` is no rack bay
+    if (/ to build, /.test(line) && !toks.every((t) => qw.some((w) => w === t || singular(w) === t))) score = 0;
     return { s, score };
   }).filter((h) => h.score >= 12).sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
   const s = scored[0]?.s;
