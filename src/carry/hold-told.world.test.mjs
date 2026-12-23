@@ -109,9 +109,11 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   const frame = ada('find', 'rack upright').found.find((f) => f.name === 'rack frame 1')?.id;
   const bay = ada('find', 'site-bay').found.find((f) => f.kind === 'mars:rack_bay')?.id;
   assert.ok(frame && bay, 'the frame and the bay');
-  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) assert.equal(soul('carry', 'grip', frame, end).ok, true);
+  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) { const a = soul('carry', 'grip', frame, end); assert.equal(a.ok, true, JSON.stringify(a)); }
   const crew = /carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bodies[1]).next)?.[1];
-  assert.equal(bo('carry', 'accept').ok, true);
+  // the offer is open to him once his client has it, a moment after the one who made it is answered
+  const accepted = await waitFor(() => { const a = bo('carry', 'accept'); return a.code !== 'carry-no-offer' && a; });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
   await sleep(1000);
   // each step of the crew, a refusal's own next step followed as in crew-far.world.test.mjs
   const step = (...args) => {

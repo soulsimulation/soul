@@ -180,7 +180,9 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
   await sleep(1000);
   const stood = [await nodeAt(ada.body), await nodeAt(bo.body)];
   assert.equal((await ada('carry', 'offer', bo.body, '--on', frame.id)).ok, true);
-  assert.equal((await bo('carry', 'accept')).ok, true);
+  // the offer is open to him once his client has it, a moment after the one who made it is answered
+  const accepted = await waitFor(async () => { const a = await bo('carry', 'accept'); return a.code !== 'carry-no-offer' && a; });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
   await sleep(5000); // the world steps a holder to its place in under a second a metre
   for (const [k, [soul, who]] of [[ada, 'standard'], [bo, 'large']].entries()) {
     const now = await nodeAt(soul.body), far = (a, b) => Math.hypot(a[0] - b[0], a.at(-1) - b.at(-1));
