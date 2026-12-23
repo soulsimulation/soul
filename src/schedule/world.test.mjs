@@ -243,9 +243,14 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     timing.keys = { pub: pub.key, shop: opens.key };
     await call(home, SOUL, { op: 'status' }, { pkg: PKG, within: 30_000, ms: 30_000 });
     await waitFor(async () => (await ask({ op: 'status' })).connected);
-    // The daemon is connected before its first save: until then there is no state file to read.
-    await waitFor(() => existsSync(rt.state) && JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.targets?.[pub.key]);
-    const prior = JSON.parse(readFileSync(rt.state, 'utf8')).schedule.targets[pub.key];
+    // The daemon is connected before its first save, and may save a plan made before it held the world's mapping: read
+    // the deadline once it is the one the served mapping gives, here and after the restart. A deadline that had only
+    // changed was once a later one of the old mapping (16 Dec), not yet the new one.
+    const planned = (clock) => waitFor(() => {
+      const t = existsSync(rt.state) && JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.targets?.[pub.key];
+      return t && t.realMs === realDeadline(clock, target) ? t : null;
+    });
+    const prior = await planned(w.clock);
     await kill(w.p);
     w = await serve('2/1');
     await waitFor(async () => {
@@ -258,7 +263,7 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     for (const [field, value] of fixture.fields) assert.deepEqual(rootRecord(after).get(6).get(field), value, `field ${field} survives restart`);
     // The status shows the new rate as soon as the daemon holds it; its state file has the occurrence moved to the new
     // mapping only once the daemon next saves (the beat's save): read the file then, not at once (a race, 1 in 8 runs).
-    const current = await waitFor(() => { const t = JSON.parse(readFileSync(rt.state, 'utf8')).schedule.targets[pub.key]; return t.realMs !== prior.realMs ? t : null; });
+    const current = await planned(w.clock);
     assert.equal(current.worldUs, prior.worldUs);
     assert.ok(current.realMs < prior.realMs, 'rate two advances the real deadline');
     const answers = [];
