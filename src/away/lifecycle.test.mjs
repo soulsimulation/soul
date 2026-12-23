@@ -50,6 +50,17 @@ test('three spawned agents that exit unsuccessfully stop even owner-message retr
   assert.equal(rows.filter((r) => r.event === 'failed' && r.outcome === 'agent-turn-failed').length, 3);
   assert.equal(rows.at(-1).event, 'resting');
 });
+test('turns started while the clock stood ahead count as started when that is seen, and age out within a day', async (t) => {
+  const f = fixture(t), H = 3_600_000, month = 31 * 24 * H; let time = month; const o = { ...f, now: () => time, run: async () => ({ ok: true }) }; await setMode(o, true);
+  for (let i = 0; i < 4; i++) { time += 1000; assert.equal((await dispatch(o)).reason, 'completed'); }
+  time = 24 * H; // the clock is right again
+  const held = await dispatch({ ...o, run: () => assert.fail('fifth wake turn') });
+  assert.deepEqual([held.reason, held.budget.nextAt], ['wake-budget-exhausted', time + H]);
+  time += H; assert.equal((await dispatch(o)).reason, 'completed', 'an hour on, not a month');
+  assert.equal(readState(f.home).delivered.length, 5);
+  time += 23 * H; assert.equal((await dispatch(o)).reason, 'completed');
+  assert.equal(readState(f.home).delivered.length, 2, 'a day on they are gone');
+});
 test('a successful subprocess resets consecutive agent failures', async (t) => {
   const f = fixture(t); await setMode(f, true);
   writeState(f.home, { ...readState(f.home), failedStarts: 2 });

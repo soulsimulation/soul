@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { clientOf, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { jobLoaded, launchError } from './install.mjs';
 import { lock, readState, writeState, withControl } from './state.mjs';
-import { aheadOf, costCap, ownerBudget } from './budget.mjs';
+import { aheadOf, costCap, ownerBudget, startedAt } from './budget.mjs';
 import { settingsView } from './settings.mjs';
 import { costOf, droppedLogRows, logWake, plainRow, readRows, tokenSummary, unreadCosts } from './log.mjs';
 import { chargeTurn, readAutomation } from '../wake/turns.mjs';
@@ -143,14 +143,15 @@ export async function dispatch(options) {
   const now = o.now(), read = readRows(o.home), cost = costOf(state, read, now), hiding = unreadCosts(read), ahead = aheadOf(state, hiding, now);
   // soulsimulation/soulsimulation#9897: held by a row nobody can read. Kept with the state, so each Soul's client tells
   // the owner at the chat's next `look` or `next` (daemon/away.mjs `heldNews`), without being asked.
-  // A row dated ahead of the clock counts from now on, whatever time it gives.
+  // What is dated ahead of the clock, such a row or a turn started, counts from now on, whatever time it gives.
   const held = cost.restingReason === 'away-cost-unread' && state.costHeld?.until !== cost.nextAt;
-  if (held || ahead.length) {
+  const early = (state.delivered ?? []).some((t) => t > now);
+  if (held || ahead.length || early) {
     await withControl(o.home, () => {
       const current = readState(o.home); if (current.generation !== state.generation) return;
       const seen = Object.entries(current.costSeen ?? {}).filter(([key]) => hiding.some((r) => r.key === key));
       writeState(o.home, { ...current, ...(ahead.length ? { costSeen: Object.fromEntries([...seen, ...ahead.map((r) => [r.key, now])]) } : {}),
-        ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
+        ...(early ? { delivered: startedAt(current.delivered, now) } : {}), ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
     });
   }
   if (cost.over) return { ok: true, reason: cost.restingReason, nextAt: cost.nextAt };

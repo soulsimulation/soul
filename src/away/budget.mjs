@@ -38,8 +38,10 @@ export function costCap(state, turns, now, unread = []) {
   return { tokensDay: cap, spentLastDay: day.reduce((n, t) => n + total(t), 0), unreported: day.filter((t) => !Number.isFinite(t.tokens?.total)).length,
     over: over || hidden.length > 0, nextAt, restingReason: over ? 'away-cost-cap' : hidden.length ? 'away-cost-unread' : null, ...(hidden.length ? { unread: hidden.length } : {}) };
 }
+/** When wake turns were started: one ahead of the clock counts as started now (the dispatcher keeps it so in the state). */
+export const startedAt = (delivered, now) => (delivered ?? []).map((t) => Math.min(t, now));
 export function ownerBudget(state, now) {
-  const delivered = (state.delivered ?? []).filter((t) => now - t < 86_400_000), recent = delivered.filter((t) => now - t < 3_600_000);
+  const delivered = startedAt(state.delivered, now).filter((t) => now - t < 86_400_000), recent = delivered.filter((t) => now - t < 3_600_000);
   const hour = state.budget?.hour ?? OWNER_HOUR, day = state.budget?.day ?? OWNER_DAY;
   const overHour = recent.length >= hour, overDay = delivered.length >= day;
   // A budget of 0 holds every wake: it is free again an hour or a day on, and then held again.
