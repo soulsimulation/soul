@@ -169,6 +169,19 @@ test('#9749: a Soul in the world whose client starts with no copy has its first 
   const said = await firstAct(moved);
   assert.equal(said.sent, true, JSON.stringify(said));
   assert.ok(!(await ended(moved, said.sequence)).some((x) => x.answer === 'refused'));
+  // and once more from such a home: a thing's id alone is held at once and goes, as `walk:<id>` does
+  await ask(moved, { op: 'stop' });
+  await until('the client gone', () => ask(moved, { op: 'status' }).then(() => false, () => true));
+  const third = homeFor('third', fresh.id, JSON.parse(readFileSync(join(fresh.home, 'credentials.json'), 'utf8')).souls[fresh.id].local.token, `127.0.0.1:${proxy.port}`);
+  // it has been in the world, as its own notes say, and holds no copy
+  writeFileSync(third.rt.state, readFileSync(moved.rt.state));
+  proxy.hold();
+  let walks;
+  try {
+    walks = [await cli(SOULS, third.home, ['act', `walk:${table}`]), await cli(SOULS, third.home, ['act', table])];
+    for (const w of walks) assert.deepEqual([w.ok, w.sent, w.code], [true, false, undefined], `held: ${JSON.stringify(w)}`);
+  } finally { proxy.release(); }
+  assert.ok(!(await ended(third, walks[1].sequence)).some((x) => x.answer === 'refused'));
 });
 
 test('#8259: a Soul that leaves its side and takes it again at once has both acts sent', { timeout: 120_000 }, async () => {

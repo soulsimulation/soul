@@ -30,6 +30,18 @@ export function bind(d) {
 const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
 
+/** Whether `acts` can be read only on the copy: a bare word (`wave`) is an act of the body it is. An act that names its
+ *  thing is read as it is, and so is a thing's id alone, a walk to it (`actsOf`), first or after another walk; after
+ *  any other act an id is that act's own argument, whose name the copy knows. */
+export const readOnTheCopy = (acts) => {
+  let walks = true;
+  return acts.map(String).some((w) => {
+    if (ID.test(w)) return !walks;
+    walks &&= /^walk:/.test(w);
+    return !/[:=]/.test(w);
+  });
+};
+
 /** The intent a say, a whisper or a lie makes: its verb, target and words, or a refusal by name. */
 export function formOf(req) {
   if (req.op === 'lie') {

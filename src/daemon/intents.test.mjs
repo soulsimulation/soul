@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
 import { actWords, offersOf } from '../check/offers.mjs';
-import { actsOf, bind, gestureOf, isNamespace, towardOf } from './intents.mjs';
+import { actsOf, bind, gestureOf, isNamespace, readOnTheCopy, towardOf } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
 
@@ -71,6 +71,12 @@ test('soulsimulation#9749: acts of a body the Soul does not have, with their arg
 
 // soulsimulation/soulsimulation#9748: `look` names Souls up to 25 m away, and `say --to` then turned to each. A turn reaches
 // 20 m; beyond that the world makes it on the same floor, at most 60 m away, and refused the rest, which nobody had asked for.
+test('a thing\'s id alone is a walk to it, so it needs the copy no more than `walk:<id>` does; an id that another act takes does', () => {
+  const [a, b] = [7, 8].map((n) => `${'ab'.repeat(16)}-${n}`);
+  for (const acts of [[a], [`walk:${a}`], [a, b], [`walk:${a}`, b], [a, 'gait=run'], [`sit:${a}`, `walk:${b}`], ['life:join'], []]) assert.equal(readOnTheCopy(acts), false, acts.join(' '));
+  for (const acts of [['wave'], ['point', a], [a, 'wave'], [`play_card:${a}`, b], [`play_card:${a}`, b, `walk:${b}`]]) assert.equal(readOnTheCopy(acts), true, acts.join(' '));
+});
+
 test('soulsimulation#9748: say --to makes the turn wherever the world does, and none it refuses; a gesture asked for is always made', () => {
   const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
