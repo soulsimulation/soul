@@ -239,11 +239,14 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
-/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
+/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
+ *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
+ *  ended since). */
 async function turnedWhat(op, frame) {
+  const left = frame?.get(2)?.get(8), note = left instanceof Uint8Array ? { note: new TextDecoder().decode(left) } : {};
   const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
-  return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
+  return { ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...note };
 }
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
