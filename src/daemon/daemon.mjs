@@ -1468,19 +1468,17 @@ function unborn() {
   return state.arrived ? null : 'name-first';
 }
 /** The same question at the one place every intent goes by (`sendIntent`): a command that did not ask, a plan's step, a
- *  scheduled act or a reflex is stopped there by name, and `answer` is what its command answers. */
+ *  scheduled act or a reflex is stopped there by name, and `answer()` is what its command answers. */
 function namedFirst() {
   const why = unborn();
-  if (!why) return;
-  const answer = why === 'name-first' ? nameFirst() : noCopyYet();
-  throw Object.assign(new Error(answer.detail), { code: answer.code, answer });
+  if (why) throw Object.assign(new Error(why), { code: why, answer: () => (why === 'name-first' ? nameFirst() : noCopyYet()) });
 }
 /** The commands beside `act`, words and looks that send for a Soul, asked before they look for its body, which it has
- *  not got: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
+ *  not got, or for a thing: not their reads (a list, a plan of a carry, a step of `join` that reads the copy). */
 const SENDS = {
   converse: (r) => r.do !== 'list', give: (r) => r.do !== 'kinds', carry: (r) => r.do !== 'list' && !r.plan, follow: () => true,
   join: (r) => ['take', 'start', 'line'].includes(r.step) || ((r.step ?? 'plan') === 'plan' && !r.member && !r.leave),
-  calendar: (r) => (r.do ?? 'list') !== 'list', plan: (r) => r.do === 'set',
+  calendar: (r) => (r.do ?? 'list') !== 'list', plan: (r) => r.do === 'set', object: (r) => r.action !== undefined,
 };
 function nameFirst(unsaid) {
   return closing({ ok: false, code: 'name-first', sent: false, ...(unsaid === undefined ? {} : { unsaid }),
@@ -3924,7 +3922,7 @@ const server = createServer((c) => {
         return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => e.answer ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.

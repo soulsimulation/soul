@@ -38,7 +38,7 @@ let a, b, fresh, unnamed, proxy, table, party, notice, nameless;
 /** Every command that sends an intent for a Soul, as it is typed: the first of any of them would bear it. */
 const WAYS = () => [['act', 'life:join'], ['act', `walk:${table}`], ['object', table, 'play_dark'], ['say', 'hello'], ['say', '--shout', 'hello'], ['whisper', b.body, 'hello'],
   ['lie', table], ['set-down', table], ['wear', 'red'], ['look', 'set', 'punk'], ['converse', 'start', b.body, 'hello'], ['give', table, '--to', b.body],
-  ['together', 'offer', 'party', b.body], ['carry', 'offer', b.body], ['join', party], ['join', table], ['follow', b.body], ['calendar', 'interest', notice], ['plan', `walk:${table}`]];
+  ['together', 'offer', 'party', b.body], ['carry', 'offer', b.body], ['join', party], ['join', table], ['follow', b.body], ['calendar', 'interest', notice], ['plan', `act walk:${table}`]];
 const WAYS_MOST = 24;
 
 function run(path, args, ready) {
