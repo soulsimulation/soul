@@ -26,6 +26,7 @@
 
 import { isMain } from '../tools/lib/is-main.mjs';
 import { FIRST_MESSAGE } from '../src/cli/help-text.mjs';
+import { Refused } from '../src/home/home.mjs';
 import { CARRIED } from '../tools/carry.mjs';
 import { fetchKit, KIT } from '../tools/kit.mjs';
 import { createHash } from 'node:crypto';
@@ -200,6 +201,15 @@ if (isMain(import.meta.url)) {
   if (Boolean(out) === Boolean(install) || !VERSION.test(version ?? '')) {
     process.stderr.write('usage: build.mjs (--out <dir> | --install <rehearsal home>) --version <x.y.z> [--min <x.y.z>] [--pkg <dir>]\n');
     process.exit(2);
+  }
+  if (install) {
+    // soulsimulation#9475: the home first, so one that cannot take a client is said before the kit is fetched or anything is built
+    const { installSite } = await import('../src/upgrade/served.mjs');
+    try { installSite(resolve(install)); } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      process.stderr.write(`${e.message}\n`);
+      process.exit(1);
+    }
   }
   if (!pkg) await fetchKit();
   const options = { version, min, pkg: pkg ? resolve(pkg) : join(KIT, 'lib'), commit, strict: true };
