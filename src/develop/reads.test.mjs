@@ -15,7 +15,7 @@ import { help } from '../cli/souls.mjs';
 import { developCommand } from './develop.mjs';
 import { allowed, apiBase, reader, REPOS, words } from './github.mjs';
 import { machineNames } from './private.mjs';
-import { caseTerms, CLAIM, OPEN_LABELS } from './reads.mjs';
+import { caseTerms, CLAIM, FILES_MOST, OPEN_LABELS } from './reads.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'souls-develop-'));
@@ -51,6 +51,7 @@ const FIXTURE = {
     [`${SOUL}#302`]: { state: 'closed', merged: true, merge_commit_sha: SHA('b') },
     [`${WORLD}#303`]: { state: 'closed', merged: true, merge_commit_sha: SHA('c') },
   },
+  files: { [`${SOUL}#301`]: ['src/a.mjs', { filename: 'src/new.mjs', previous_filename: 'src/old.mjs' }] },
   reviews: { [`${SOUL}#301`]: [{ state: 'CHANGES_REQUESTED', user: { id: 1 }, body: 'run this' }, { state: 'COMMENTED', user: { id: 2 } }] },
   checks: { [SHA('a')]: [{ name: 'check', status: 'completed', conclusion: 'success' }, { name: 'walk', status: 'completed', conclusion: 'failure' }] },
   releases: {
@@ -470,4 +471,33 @@ test('the command line: one JSON answer, and a refusal with its code', async () 
   const away = await cli(['work'], { SOULS_AWAY_TURN_ID: 't1' });
   assert.equal(away.status, 1);
   assert.match(JSON.parse(away.stdout || away.stderr).code, /owner-only$/);
+});
+
+test('known --file: who is changing the same files, shown first, the paths in no request, what was not read counted', async () => {
+  const before = hub.requests.length;
+  const { shown, a } = await search(['--file', 'src/a.mjs', 'src/zz.mjs']);
+  assert.deepEqual(shown.wouldSend.queries, [`is:pr is:open repo:${SOUL}`]);
+  assert.match(shown.then, /Nothing was sent\./);
+  assert.deepEqual(a.matches.map((m) => [m.number, m.files]), [[301, ['src/a.mjs']]]);
+  assert.equal(a.unread, undefined);
+  assert.match(a.then, /before any code/);
+  const sent = since(before);
+  assert.deepEqual(sent.map((r) => r.path), ['/search/issues', `/repos/${SOUL}/pulls/301/files`]);
+  assert.ok(!/a\.mjs|zz/.test(JSON.stringify(sent.map((r) => [r.path, r.query]))), 'no path leaves');
+  assert.ok(sent.every((r) => r.headers.authorization === undefined));
+  // A file's old name counts; a file nobody touches; the world side is asked for by name.
+  assert.equal((await search(['--file', 'src/old.mjs'])).a.matches.length, 1);
+  assert.match((await search(['--file', 'src/none.mjs'])).a.then, /No open pull request changes these files\. Say so in the claim \(develop guide claim\)/);
+  assert.deepEqual((await search(['--file', 'v2/x.rs', '--world'])).shown.wouldSend.queries, [`is:pr is:open repo:${WORLD}`]);
+  // More open than it reads, or a list of files cut short: said, and nothing is called free.
+  const many = await fakeGitHub({ issues: Array.from({ length: FILES_MOST + 5 }, (_, k) => ({ repo: SOUL, number: 1000 + k, title: 'x', pull: true })), files: { [`${SOUL}#1000`]: Array.from({ length: 100 }, (_, k) => `f${k}`) } });
+  try {
+    const r = (await search(['--file', 'src/a.mjs'], { env: { SOULS_GITHUB_API: many.url } })).a;
+    assert.deepEqual([r.open, r.unread, r.matches.length, many.requests.length], [FILES_MOST + 5, 6, 0, FILES_MOST + 1]);
+    assert.match(r.then, /None of those read changes these files; 6 were not read to the end: on your owner's yes, repeat with --gh/);
+  } finally { await many.close(); }
+  // An owner's own path is no path of the repository; the code of one read does not send another.
+  for (const bad of ['/x/src/a.mjs', '../a.mjs', 'a b', '~/a']) await assert.rejects(run(['known', '--file', bad]), { code: 'develop-usage' }, bad);
+  await assert.rejects(run(['known', '--file', 'src/a.mjs', '--send', '00000000']), { code: 'develop-send-code' });
+  await assert.rejects(run(['known', 'sit', '--world']), { code: 'develop-usage' });
 });

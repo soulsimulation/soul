@@ -173,8 +173,26 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
 
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
 test('the guide says what comes first, what "fix and test" covers, who else is on the files, and whose name a commit carries', () => {
-  assert.match(journey, /"fix and test it" is\s+that yes for a clone, an install and the tests in a temporary folder, no more/);
-  assert.match(journey, /The claim comes before the work\. Look at `change` and `submit` before you start\./);
-  assert.match(pages.claim, /`gh pr list --repo soulsimulation\/soul --state open [^`]*files[^`]*<file>/);
+  assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder\s+\("fix and test it" is that yes, and no more\)/);
+  assert.match(journey, /The claim comes before the work: no code is changed without one\./);
+  assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /ask, and invent\s+nothing[^]*`nobody@example\.invalid`/);
+});
+
+// soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
+// proved it by its own arithmetic. Each of these is on the page it stands on when it is about to do that.
+test('the claim, the fault seen again, and the change tried in the same world are said where they are needed', () => {
+  for (const step of ['rehearse', 'change']) assert.match(pages[step].split('\n\n')[0], /No claim yet: `develop guide claim` first\./, step);
+  assert.match(pages.submit.split('\n\n')[0], /no claim from their account yet: that\s+comes first \(`develop guide claim`\)/);
+  assert.ok(pages.rehearse.indexOf('once more in the world where it went wrong') < pages.rehearse.indexOf('compute yes'), 'the way that installs nothing comes first');
+  assert.match(pages.rehearse, /\*\*changes files in it\*\*/);
+  // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
+  const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
+  assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
+  assert.match(pages.change, /Or in a world\s+your owner made \(ask: "Did you make this world\?"\), as a second Soul from the throwaway home, never their own home or\s+Soul/);
+  assert.match(pages.change, /`node src\/cli\/souls\.mjs --home "\$R\/home\/\.souls" pair <world> --name <Name>`/);
+  assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
+  assert.match(pages.change, /write "not tried in a world"/);
+  assert.ok(!/--install/.test(all), 'no page installs a change into a home');
+  assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });

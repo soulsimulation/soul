@@ -21,7 +21,7 @@ export const STEPS = Object.freeze(['case', 'built', 'claim', 'rehearse', 'chang
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 
-export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
+export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `develop …`: an answer, or `{text}` for a page. `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */

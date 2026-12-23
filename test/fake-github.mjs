@@ -39,10 +39,10 @@ function search(issues, q) {
 
 /**
  * Starts the stand-in. The fixture: `issues` (each `{repo, number, title, …}`), and by `<repo>#<number>`: `timelines`,
- * `pulls`, `reviews`; `checks` by commit; `releases` by repo; `holds` by `<repo> <sha>`: the tags that hold the commit.
+ * `pulls`, `reviews`, `files`; `checks` by commit; `releases` by repo; `holds` by `<repo> <sha>`: the tags that hold the commit.
  * `limit`: how many reads it answers before it says the hour's allowance is used up.
  */
-export async function fakeGitHub({ issues = [], timelines = {}, pulls = {}, reviews = {}, checks = {}, releases = {}, holds = {}, limit = 5000, user = null } = {}) {
+export async function fakeGitHub({ issues = [], timelines = {}, pulls = {}, reviews = {}, files = {}, checks = {}, releases = {}, holds = {}, limit = 5000, user = null } = {}) {
   const requests = [];
   const server = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -57,6 +57,7 @@ export async function fakeGitHub({ issues = [], timelines = {}, pulls = {}, revi
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/.exec(u.pathname))) return send(200, (timelines[`${m[1]}#${m[2]}`] ?? []).slice(0, Number(u.searchParams.get('per_page') ?? 30)));
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(u.pathname))) { const p = pulls[`${m[1]}#${m[2]}`]; return p ? send(200, p) : send(404, { message: 'Not Found' }); }
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/reviews$/.exec(u.pathname))) return send(200, reviews[`${m[1]}#${m[2]}`] ?? []);
+    if ((m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/.exec(u.pathname))) return send(200, (files[`${m[1]}#${m[2]}`] ?? []).map((filename) => (typeof filename === 'string' ? { filename } : filename)));
     if ((m = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/check-runs$/.exec(u.pathname))) return send(200, { check_runs: checks[m[1]] ?? [] });
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/releases$/.exec(u.pathname))) return send(200, releases[m[1]] ?? []);
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/compare\/([0-9a-f]{40})\.\.\.(.+)$/.exec(u.pathname))) return send(200, { behind_by: (holds[`${m[1]} ${m[2]}`] ?? []).includes(m[3]) ? 0 : 3 });

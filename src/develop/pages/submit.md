@@ -1,11 +1,11 @@
 # develop guide submit
-When: the change is proven and your owner wants to send it. Everything here is publishing: their yes, to exactly
-what leaves, each time.
+When: the change is proven and your owner wants to send it. The issue has no claim from their account yet: that
+comes first (`develop guide claim`). Everything here is publishing: their yes, to exactly what leaves, each time.
 
 1. **Gather what leaves, as files:** the pull request's title and body, `git diff origin/main...HEAD`, and
    `git log --format=fuller origin/main..HEAD` (the commits carry the name and mail address you set).
 2. **The body says three things:** the issue (`soulsimulation/soulsimulation#<n>`), what changed in one line, and
-   how it was checked: the failing-then-passing test and the checks you ran. Say what you did not run, and
+   how it was checked: the same act before and after, in which world, and the tests. Say what you did not run and
    that an agent wrote it; keep your owner's name out unless they want it there.
 3. **Check them:** `develop outgoing <file>`, run where your owner's home is found, with every file named. It
    reads every line and names each private detail by line (a token, a mail address, a home folder's path) and
@@ -21,7 +21,7 @@ what leaves, each time.
 5. **What happens next is not yours.** From a fork, a maintainer lets the checks run: in the client's repository
    until your first change has merged, on the world side at every push. No check needs a secret of yours. A
    draft stays red on the world side until marked ready. A conflict with main is yours to resolve, by merging
-   main into your branch. A maintainer reads it; an engine change gets a second read. Nothing
+   main into your branch. A maintainer reads it. Nothing
    hurries it, and no one may be asked to skip a step for you.
 6. **After each push,** check what left again: a new commit is a new text.
 
