@@ -303,7 +303,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
 // soulsimulation/soulsimulation#9564: somebody whose fault is that they could not join a world has no Soul, so no trace
 // to build a case from. The guide's first step, and the refusal it meets, say how to go on, and nothing is made up.
 test('with no Soul in the home, the case step and its refusal lead on to `develop known`', () => {
-  assert.match(pages.case, /No Soul here \(`which-soul`\)/);
+  assert.match(pages.case, /No Soul here \(answers say `which-soul`\)/);
   assert.match(pages.case, /`develop known "<code>"`/);
   const home = mkdtempSync(join(tmpdir(), 'souls-no-soul-'));
   after(() => rmSync(home, { recursive: true, force: true }));
