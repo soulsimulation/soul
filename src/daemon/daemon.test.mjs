@@ -162,17 +162,19 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-test('soulsimulation#9749: before the first copy has come, a bare act is held as it is, and the answer says the client is still getting the world', async () => {
+test('soulsimulation#9749: with no copy of the world within 5 s, a new Soul\'s act is not sent, and the answer says why', async () => {
   const other = join(dir, 'no-copy-yet');
   mkdirSync(other, { recursive: true });
   for (const f of ['config.json', 'credentials.json']) writeFileSync(join(other, f), readFileSync(join(home, f)), { mode: 0o600 });
   relay.refuse = true;
   try {
-    const r = await call(other, SOUL, { op: 'act', acts: ['sit'] });
-    outputs.push(JSON.stringify(r));
-    assert.deepEqual([r.ok, r.sent], [true, false], JSON.stringify(r));
-    assert.match(r.note, /^The client is still getting the world/);
-    assert.equal((await call(other, SOUL, { op: 'status' })).queued, 1);
+    for (const acts of [['sit'], ['life:join']]) {
+      const r = await call(other, SOUL, { op: 'act', acts }, { ms: 20_000 });
+      outputs.push(JSON.stringify(r));
+      assert.deepEqual([r.ok, r.sent, r.code], [false, false, 'no-copy-yet'], JSON.stringify(r));
+      assert.equal(r.detail, 'not sent: the client is still getting the world. Run it again in a few seconds.');
+    }
+    assert.equal((await call(other, SOUL, { op: 'status' })).queued, 0);
   } finally {
     await request(runtimeOf(other, SOUL).socket, { op: 'stop' }).catch(() => {});
     relay.refuse = false;

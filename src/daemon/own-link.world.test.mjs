@@ -3,6 +3,8 @@
 // once, the leave not answered yet (a proxy holds what the gateway sends): both acts go. A side another Soul holds
 // stops the act here, and the same act goes once the other Soul's unlink has come. What is offered to use is not held to
 // this: a notice this Soul has posted is not offered to it again while an act of its own goes on (a follow).
+// soulsimulation#9749: an act sent before the first copy has come waits for it: a new Soul is born by the client's own
+// join, with its name, and a Soul in the world has its act done.
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
@@ -29,7 +31,7 @@ const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
 const procs = [], daemons = [];
-let a, b, proxy, table, party, notice;
+let a, b, fresh, proxy, table, party, notice;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -100,7 +102,7 @@ before(async () => {
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(join(KINDS, from)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '3', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
@@ -112,6 +114,7 @@ before(async () => {
   a = homeFor('a', idOf(tokens[0]), tokens[0], `127.0.0.1:${proxy.port}`);
   b = homeFor('b', idOf(tokens[1]), tokens[1], m[1]);
   const god = homeFor('god', `c_${creator}`, godToken, m[1]);
+  fresh = homeFor('fresh', idOf(tokens[2]), tokens[2], `127.0.0.1:${proxy.port}`);
   for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
   for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
   for (const s of [a, b]) {
@@ -132,6 +135,39 @@ after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
   proxy?.close();
   await stopThenRemove(procs, dir);
+});
+
+/** `act wave` as the first command of a client that has no copy: the world's answers are held back for 1 s after it. */
+async function firstAct(s) {
+  proxy.hold();
+  const said = cli(SOULS, s.home, ['act', 'wave']);
+  await sleep(1000);
+  proxy.release();
+  return said;
+}
+
+test('#9749: a new Soul whose first command is an act is born once, by the client\'s own join, with its name', { timeout: 120_000 }, async () => {
+  const file = join(fresh.home, 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...config, souls: { [fresh.id]: { name: 'Wren' } } }));
+  const said = await firstAct(fresh);
+  assert.deepEqual([said.ok, said.code], [false, 'not-in-world'], JSON.stringify(said));
+  assert.match(said.detail, /^not sent: act wave needs your Soul's body in the world\. Approved: your Soul is arriving\./);
+  await until('a body', async () => (await cli(SOULS, fresh.home, ['status'])).body, 20_000);
+  assert.equal((await ask(fresh, { op: 'status' })).sent, 1, 'the join alone was sent');
+  const named = async () => (await ask(b, { op: 'find', words: 'Wren', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Wren') ?? [];
+  assert.equal((await until('its name in the world', async () => { const f = await named(); return f.length && f; }, 20_000)).length, 1);
+  const again = await cli(SOULS, fresh.home, ['act', 'wave']);
+  assert.equal(again.sent, true, JSON.stringify(again));
+});
+
+test('#9749: a Soul in the world whose client starts with no copy has its first act done', { timeout: 120_000 }, async () => {
+  await ask(fresh, { op: 'stop' });
+  await until('the client gone', () => ask(fresh, { op: 'status' }).then(() => false, () => true));
+  // the same Soul from a home that has never held the world
+  const moved = homeFor('moved', fresh.id, JSON.parse(readFileSync(join(fresh.home, 'credentials.json'), 'utf8')).souls[fresh.id].local.token, `127.0.0.1:${proxy.port}`);
+  const said = await firstAct(moved);
+  assert.equal(said.sent, true, JSON.stringify(said));
+  assert.ok(!(await ended(moved, said.sequence)).some((x) => x.answer === 'refused'));
 });
 
 test('#8259: a Soul that leaves its side and takes it again at once has both acts sent', { timeout: 120_000 }, async () => {

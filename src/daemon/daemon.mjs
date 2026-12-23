@@ -1334,6 +1334,7 @@ function givenName() {
 }
 const hasBody = () => [...rowsOf(copy).values()].some((r) => r.soul === ME);
 let firstSynced = false;
+const FIRST_COPY_MS = 5000; // what an act waits for the first copy (`firstCopy`)
 
 /** A Soul newly paired stands in the world without being told to (C3 births a body only on a Soul's first intent):
  *  once the copy is synced, a Soul seat with no body linked to it in the copy that has never sent an intent sends
@@ -1349,6 +1350,18 @@ function arrive() {
   state.arrival = sendIntent(['life:join'], { words: name }).sequence;
   log(`arrived: life:join sent as ${JSON.stringify(name)}: the Soul had no body in the world`);
   save();
+}
+
+/** soulsimulation/soulsimulation#9749: whether an act must wait for the first copy. Until it is here nobody knows whether
+ *  the Soul has a body: a new Soul would be born by that act, with no name, as the client's own join (`arrive`) goes
+ *  only first; and a bare word (`wave`) cannot be read as the act of the body it is. A Soul that has been in the world
+ *  before still has an act that names its thing held, and a world known to be archived answers as it does. */
+const actNeedsCopy = (acts) => !firstSynced && !archived && seat.grant.actor !== 'creator' && !hasBody()
+  && (!state.arrived || acts.some((w) => !/[:=]/.test(String(w))));
+async function firstCopy(acts) {
+  const until = performance.now() + FIRST_COPY_MS;
+  while (actNeedsCopy(acts) && !stopping && performance.now() < until) await new Promise((ok) => setTimeout(ok, 25));
+  return !actNeedsCopy(acts);
 }
 
 /** Where this Soul stands, in plain words, while it has no body here: null once it stands in the world. */
@@ -3287,6 +3300,9 @@ async function answer(req, conn = null) {
       let unlinked = null;
       if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
+      if (Array.isArray(req.acts) && !await firstCopy(req.acts)) {
+        return closing({ ok: false, code: 'no-copy-yet', sent: false, detail: 'not sent: the client is still getting the world. Run it again in a few seconds.' }, null, { now: true });
+      }
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
       const { candidates: acts, named } = Array.isArray(req.acts) ? await namedActs(req.acts) : { candidates: null, named: null };
@@ -3370,8 +3386,6 @@ async function answer(req, conn = null) {
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
       const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
-      // soulsimulation#9749: before the first copy nobody here knows whether the Soul has a body: held or sent as it is
-      if (!firstSynced && keep.some((c) => c.bodiless)) out.note = 'The client is still getting the world, so it cannot say yet whether your Soul\'s body does this. The world answers it: `receipt` reads the answer.';
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
     case 'set-down': {
