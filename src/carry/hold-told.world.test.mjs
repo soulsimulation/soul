@@ -1,7 +1,9 @@
 // soulsimulation/soulsimulation#9552 on a real local world: two Souls seat a rack frame in an empty bay, where it stands only while
 // held, and the client of one goes. The other is told that its mate is gone and, by a world and a library that know the
 // word, that the part stays up and there is nothing to send. With a kit from before the engine's change (2.48) nothing
-// is said of the hold: no line and no error.
+// is said of the hold: no line and no error. soulsimulation/soulsimulation#9915: the client comes back, and the other is told
+// that too; and two whose leaves wait for a third in their part's way are each told who it is. Those two are skipped by
+// name with a kit that does not know their words.
 // Run as hold.world.test.mjs is run (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG
 // naming a build). Fake minds; its own folder under the OS temp dir.
 
@@ -72,42 +74,43 @@ function seated(facts) {
   return facts;
 }
 
-after(async () => {
-  for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
-  await stopThenRemove(procs, dir);
-});
-
-test('a Soul left holding a part alone, its mate gone, is told so, and that the part stays up where the kit has the word', { timeout: 300_000 }, async () => {
-  await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
-  const facts = join(dir, 'testworld-s1-t0.facts.json');
+/** A world of its own in `<dir>/<tag>` with a Soul for each of `names`: the first two seat the frame in the bay and both
+ *  hold it there. `{ crew, bodies, souls }`, a Soul being its command line with what `wait` told it (`heard`). */
+async function bothHold(tag, names) {
+  const at = join(dir, tag);
+  mkdirSync(at);
+  await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', at]);
+  const facts = join(at, 'testworld-s1-t0.facts.json');
   writeFileSync(facts, JSON.stringify(seated(JSON.parse(readFileSync(facts, 'utf8')))));
-  const folder = join(dir, 'world'), entries = join(dir, 'entries');
+  const folder = join(at, 'world'), entries = join(at, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), entryText(from));
-  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '2', '--at', '34,-10', '--entries', entries]);
+  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', String(names.length), '--at', '34,-10', '--entries', entries]);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /, { WORLDD_GONE_AFTER_MS: '1500' });
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
-  const [ada, bo] = tokens.map((t, k) => {
-    const id = `s_${t.split('.')[0].slice('soul-'.length)}`, home = homeFor(`h${k}`, id, t, `ws://${m[1]}/v2/ws`), rt = runtimeOf(home, id), heard = [];
+  const souls = tokens.map((t, k) => {
+    const id = `s_${t.split('.')[0].slice('soul-'.length)}`, home = homeFor(join(tag, names[k]), id, t, `ws://${m[1]}/v2/ws`), rt = runtimeOf(home, id), heard = [];
     daemons.push(rt);
     const cli = (...args) => {
       const r = spawnSync(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
       const last = r.stdout.trim().split('\n').at(-1);
-      console.log(`${k ? 'bo' : 'ada'}$ souls ${args.join(' ')}\n${last.slice(0, 900)}`);
+      console.log(`${names[k]}$ souls ${args.join(' ')}\n${last.slice(0, 900)}`);
       return JSON.parse(last);
     };
     // everything `wait` hands over about its crew, kept: a line is handed over once
     const lines = async () => {
       const got = await request(rt.socket, { op: 'wait', seconds: 1 });
-      JSON.stringify(got, (_, v) => { if (typeof v?.what === 'string') { heard.push(v); console.log(`${k ? 'bo' : 'ada'} told ${JSON.stringify(v)}`); } return v; });
+      JSON.stringify(got, (_, v) => { if (typeof v?.what === 'string') { heard.push(v); console.log(`${names[k]} told ${JSON.stringify(v)}`); } return v; });
     };
     return Object.assign(cli, { rt, lines, heard });
   });
-  ada('status'); bo('status');
-  for (const s of [ada, bo]) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
-  ada('act', 'life:join'); bo('act', 'life:join');
-  const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
+  const [ada, bo] = souls;
+  for (const s of souls) s('status');
+  for (const s of souls) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
+  for (const s of souls) s('act', 'life:join');
+  const bodies = [];
+  for (const s of souls) bodies.push(await waitFor(() => s('status').body));
   const frame = ada('find', 'rack upright').found.find((f) => f.name === 'rack frame 1')?.id;
   const bay = ada('find', 'site-bay').found.find((f) => f.kind === 'mars:rack_bay')?.id;
   assert.ok(frame && bay, 'the frame and the bay');
@@ -133,7 +136,20 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   step('carry', 'to', crew, bay, 'upright_b');
   step('part', 'put', crew, bay, 'upright_b');
   await sleep(1000);
-  // both hold it in its bay; the client of one goes (this world counts it gone after 1.5 s, not two minutes)
+  return { crew, bodies, souls };
+}
+
+/** Why a case is skipped: the kit's library does not know `word`, so its world does not send it yet; else false. */
+const lacks = (word) => !readFileSync(join(PKG, 'replica_bg.wasm')).includes(word) && `this kit does not know ${word}: nothing is tested here`;
+
+after(async () => {
+  for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
+  await stopThenRemove(procs, dir);
+});
+
+test('a Soul left holding a part alone, its mate gone, is told so, and that the part stays up where the kit has the word', { timeout: 300_000 }, async (t) => {
+  const { crew, souls: [ada, bo] } = await bothHold('gone', ['ada', 'bo']);
+  // the client of one goes (this world counts it gone after 1.5 s, not two minutes)
   const has = (what) => ada.heard.find((l) => l.what === what);
   await ada.lines();
   assert.equal(has('gone') ?? has('hold-kept'), undefined, 'both are there');
@@ -145,4 +161,41 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   assert.deepEqual(said('gone'), [`body 2 was taken out of the carry: ${away}`]);
   assert.deepEqual(said('hold-kept'), knows ? [`the part your crew holds stays up: body 2 is gone: ${away}; you still hold it, and there is nothing to send`] : []);
   assert.equal(ada('status').connected, true, 'the client goes on');
+
+  await t.test('its mate\'s client comes back: it reads that too, once', { skip: lacks('souls:member-back') }, async () => {
+    const before = ada.heard.length;
+    bo('status');
+    await waitFor(async () => { await ada.lines(); return said('hold-kept').length > 1; }, 40_000);
+    for (let k = 0; k < 3; k++) await ada.lines();
+    assert.deepEqual(ada.heard.slice(before).map((l) => [l.what, l.activity, l.note]), [['hold-kept', crew, 'the part your crew holds stays up: body 2 is back, holds nothing yet and may join the crew again; you still hold it, and there is nothing to send']]);
+  });
+});
+
+test('two leaves wait for a third Soul in the way of their part: each is told who and what to do, once; one is taken back, and the other is told again', { skip: lacks('souls:member-waiting'), timeout: 300_000 }, async () => {
+  const { crew, bodies, souls: [ada, bo, cy] } = await bothHold('leaves', ['ada', 'bo', 'cy']);
+  // Cy stands 1.5 m in front of the part, which the two lay down that way
+  const walks = (s, to) => { const got = s('act', `walk:${to}`, '--wait'); assert.equal(got.phase, 'done', JSON.stringify(got)); };
+  walks(cy, '34,-17.05');
+  const lower = ada('part', 'lower', crew, '34,-14');
+  assert.equal(lower.ok, true, JSON.stringify(lower));
+  const [hers, his] = [ada, bo].map((s) => { const got = s('leave', crew); assert.equal(got.ok, true, JSON.stringify(got)); return got.sequence; });
+  const both = async () => { await ada.lines(); await bo.lines(); }, waits = (s) => s.heard.filter((l) => l.what === 'leave-waits').map((l) => [l.activity, l.note, l.next]);
+  const wait = [crew, `your leave waits: body 3 (${bodies[2]}) stands in the way`,
+    `ask them to step aside: \`say --to ${bodies[2]} "<words>"\`; your leave is kept and goes through once that clears; if it runs out of time first, leave again: \`leave ${crew}\``];
+  await waitFor(async () => { await both(); return waits(ada).length && waits(bo).length; }, 40_000);
+  // Cy stays: in these seconds the world gives the part up and stops it where it leans, for the same Soul in the way
+  for (const until = Date.now() + 20_000; Date.now() < until;) await both();
+  assert.deepEqual([waits(ada), waits(bo)], [[wait], [wait]], 'each once');
+
+  const back = bo('stop', String(his));
+  assert.equal(back.ok, true, JSON.stringify(back));
+  await waitFor(async () => { await both(); return waits(ada).length > 1; }, 20_000);
+  // what her line says to do can be done, and ends it
+  const asked = ada('say', '--to', bodies[2], 'please step aside');
+  assert.equal(asked.ok, true, JSON.stringify(asked));
+  walks(cy, '38,-17.05');
+  const left = ada('receipt', String(hers), '--wait');
+  assert.equal(left.phase, 'done', JSON.stringify(left));
+  await both();
+  assert.deepEqual([waits(ada), waits(bo)], [[wait, wait], [wait]], 'she is told again what hers waits for, and he, who stays, nothing of a leave');
 });
