@@ -3321,6 +3321,8 @@ async function answer(req, conn = null) {
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
       const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
+      // soulsimulation#9749: before the first copy nobody here knows whether the Soul has a body: held or sent as it is
+      if (!firstSynced && keep.some((c) => c.bodiless)) out.note = 'The client is still getting the world, so it cannot say yet whether your Soul\'s body does this. The world answers it: `receipt` reads the answer.';
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
     case 'set-down': {
@@ -4239,7 +4241,7 @@ const readyChoices = (verb, words) => {
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, arrivalNow: arrival, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
