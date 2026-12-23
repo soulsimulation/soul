@@ -415,7 +415,7 @@ const save = () => {
 /** Waits for the write an answer is about. One that failed as the daemon stops has no later save to make up for it. */
 const kept = async (written) => {
   const error = (await written)?.error;
-  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost. ${error.code === 'ENOSPC' ? 'Make room on the disk' : 'See that the disk can be written'}, then add the rule again`), { code: 'not-saved' });
+  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost. ${error.code === 'ENOSPC' ? 'Make room on the disk' : 'See that the disk can be written'}, then give the same command again`), { code: 'not-saved' });
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read

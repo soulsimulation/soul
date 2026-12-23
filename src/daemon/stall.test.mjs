@@ -142,7 +142,7 @@ test('soulsimulation#10027: a stop whose last writes fail answers all who wait, 
   const said = await request(rt.socket, { op: 'stop', quit: true }, 15_000).catch((e) => e);
   assert.equal(said.ok, true, `the stop answers: ${said.code} ${said.message}`);
   assert.deepEqual(said.unsaved?.map((u) => [u.file, u.code]), [['quit.json', 'ENOSPC'], ['daemon.json', 'ENOSPC']]);
-  for (const a of await Promise.all(adding)) { assert.equal(a.code, 'not-saved', `never answered as saved: ${JSON.stringify(a)} ${a.message}`); assert.match(a.detail, /Make room on the disk, then add the rule again$/); }
+  for (const a of await Promise.all(adding)) { assert.equal(a.code, 'not-saved', `never answered as saved: ${JSON.stringify(a)} ${a.message}`); assert.match(a.detail, /Make room on the disk, then give the same command again$/); }
   assert.equal(await ended, 0);
   running.splice(running.indexOf(rt), 1);
   assert.ok(!existsSync(`${rt.state}.stop.tmp`), 'no file left beside daemon.json');
