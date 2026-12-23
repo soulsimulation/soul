@@ -17,7 +17,7 @@ https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#t
    `creator.md` in your Souls home has them. In mid-walk: `act walk:<x>,<z>` without `--wait`, then the act.
    Keep the answers. It does not fail: the cause may be the place.
    Your owner made the world? Its client writes it to a file (`god export <file>`), and
-   `run.sh --copy <file> --at <x>,<z>` opens that, Souls arriving at x, z metres. What is private is not in it.
+   `run.sh --copy <file>` opens that (`--at <x>,<z>`: Souls arrive there). Private things are left out: its line `from`.
 3. **Change it** (`develop guide change`): uncommitted is fine, the copy runs what is on disk.
 4. **The same acts again, in a copy with the change**, from the changed checkout; both at once: `--port 7500` for one.
    Say both answers in the pull request, with the `copy` lines. The same answer twice: the change is wrong, or not
