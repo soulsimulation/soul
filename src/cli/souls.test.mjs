@@ -87,7 +87,7 @@ before(async () => {
   const [, addr] = await run(GATEWAYD, ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   mkdirSync(home, { recursive: true });
   served = await serve(objects(dayActs));
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws`, history: served.base } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws`, history: served.base } }, souls: { [A]: { name: 'Ada', world: 'local' }, [B]: { name: 'Bo', world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [A]: { local: { token: a.token } }, [B]: { local: { token: b.token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rtA = runtimeOf(home, A);
@@ -292,7 +292,7 @@ test('R16: history by thing, place and Soul through the daemon, each named from 
   assert.equal(lamp.about, LAMP_B_NAME, 'a name is looked up in the copy');
   assert.equal(lamp.found, 1440);
   assert.deepEqual(lamp.span, { from: 'd1 00:00', to: 'd2 00:00' });
-  assert.equal(lamp.lines[0], 'd1 23:59 body 4 r2:switched');
+  assert.equal(lamp.lines[0], 'd1 23:59 Bo r2:switched');
   assert.equal(lamp.more, 1435);
   assert.equal(typeof lamp.at, 'number');
   const room = await ask(['--at', ROOM]);

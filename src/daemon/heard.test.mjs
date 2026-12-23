@@ -88,7 +88,7 @@ before(async () => {
   await waitFor(() => { try { return statSync(world).isSocket(); } catch { return false; } });
   const [, addr] = await run(GATEWAYD, ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws` } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws` } }, souls: { [A]: { name: 'Ada', world: 'local' } } })); // the one that speaks; B is named below, as its daemon runs
   const souls_ = Object.fromEntries(seats.map((s) => [s.soul, { local: { token: s.token } }]));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: souls_ }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);

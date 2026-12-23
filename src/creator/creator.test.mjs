@@ -135,7 +135,7 @@ before(async () => {
   chmodSync(join(home, 'credentials.json'), 0o600);
   writeFileSync(join(home, 'kinds', 'local.kinds'), KINDS);
   mkdirSync(soulHome, { recursive: true });
-  writeFileSync(join(soulHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } } }));
+  writeFileSync(join(soulHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${relay.port}/v2/ws` } }, souls: { s_bell: { name: 'Bell', world: 'local' } } }));
   writeFileSync(join(soulHome, 'credentials.json'), JSON.stringify({ souls: { s_bell: { local: { token: soulToken } } } }), { mode: 0o600 });
   chmodSync(join(soulHome, 'credentials.json'), 0o600);
 });

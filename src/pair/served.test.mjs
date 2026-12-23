@@ -145,7 +145,7 @@ test('A2: pairing to worldd serve writes the history it advertises, and history 
   await waitFor(() => existsSync(join(world, 'views/world.json')));
   // Pairing writes the history address from the world's advert, with no hand edit.
   const home = join(dir, '.souls');
-  const paired = await pair({ home, directory, world: 'eden', gateway, device: 'd', label: 'r16b', unit: 1, sleep: async () => {} });
+  const paired = await pair({ home, directory, world: 'eden', gateway, device: 'd', label: 'r16b', name: 'Wren', unit: 1, sleep: async () => {} });
   const history = `${directory}/w/eden/history/`;
   assert.equal(paired.history, history);
   assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds.eden.history, history);
