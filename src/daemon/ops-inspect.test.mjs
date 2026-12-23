@@ -257,3 +257,40 @@ test('an act refused thing-missing on a thing in a closed container names the co
   world(locker, { second: 'box' });
   assert.deepEqual([step().act, step().command], [undefined, 'find take']);
 });
+
+// soulsimulation/soulsimulation#10067: two suggestions that did not work, found by a sweep of every Eden act.
+/** A room with this Soul's body (1) and `things`: `[n, entry, the number of what it is in (9 the room, 1 its hand), its children]`. */
+function roomOf(things, verdict = { verdict: 'yes' }) {
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const body = kindAt('body/humanoid.json'), kinds = { [body.kind]: body, ...Object.fromEntries(things.map(([, e]) => [e.kind, e])) };
+  const within = (p) => things.filter(([, , at]) => at === p).map(([n, e]) => node(n, e.kind, p, within(n)));
+  const node = (n, kind, up, children, own = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(up)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, own], [10, children]]);
+  const me = node(1, body.kind, 9, within(1), [[1, new Map([[1, 'souls:body-of'], [2, [1, 101].map(ref)]])]]);
+  const hall = node(9, 'eden:room', undefined, [me, ...within(9)]);
+  const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
+    mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => verdict) };
+  bind(d); bindTogether(d); bindIntents(d);
+}
+
+test('a sip from an empty cup names the take of the pitcher before its pour, unless one is in the hand', () => {
+  const cup = kindAt('kitchen/cup.json'), pitcher = kindAt('water/pitcher.json');
+  const empty = { verdict: 'no', reason: 'field_differs', words: 'its water is 0', fix: { from: 'forms', form: 'pour', this: id(4), args: { into: id(3) } } };
+  const step = (things) => { roomOf(things, empty); const s = suggestionFor(refused('eden:sip', id(3), 'field_differs')); return s && [s.act, s.then]; };
+  const pour = (n) => `pour:${id(n)} into=${id(3)}`;
+  assert.deepEqual(step([[3, cup, 1], [4, pitcher, 9]]), [`take:${id(4)}`, pour(4)]);
+  assert.deepEqual(step([[3, cup, 1], [4, pitcher, 1]]), [pour(4), `sip:${id(3)}`]);
+  assert.deepEqual(step([[3, cup, 1], [4, pitcher, 9], [5, pitcher, 1]]), [pour(5), `sip:${id(3)}`], 'the one it holds, not the other');
+  assert.equal(step([[3, cup, 1], [5, cup, 1], [4, pitcher, 9]]), null, 'no hand free: the world\'s words stand');
+});
+
+test('a put_back with nothing in hand names the pick_up of one, never a find of the one that is there already', () => {
+  const stand = kindAt('music/bass_stand.json'), guitar = kindAt('music/bass_guitar.json');
+  const step = (things) => { roomOf(things); return suggestionFor({ ...refused('eden:put_back', id(3)), answers: [{ answer: 'refused', reason: 'thing.none-selected', detail: 'bass_guitar: no eden:bass_guitar in hand; next: take one first' }] }); };
+  const near = step([[3, stand, 9], [4, guitar, 9]]);
+  assert.deepEqual([near.act, near.then], [`pick_up ${id(4)}`, `put_back:${id(3)}`]);
+  const there = step([[3, stand, 9], [4, guitar, 3]]);
+  assert.deepEqual([there.act, there.command, there.next], [undefined, undefined, 'choose another act']);
+  assert.ok(there.why.includes(id(4)), there.why);
+  assert.equal(step([[3, stand, 9], [4, guitar, 3], [5, guitar, 9]]).act, `pick_up ${id(5)}`, 'the one that is not in it');
+  assert.equal(step([[3, stand, 9]]).command, 'find bass guitar');
+});

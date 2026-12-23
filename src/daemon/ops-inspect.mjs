@@ -15,7 +15,7 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry, walkedFor } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, walkedFor } from './refusal.mjs';
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
@@ -110,7 +110,7 @@ export function suggestionFor(r) {
   if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
   if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
   // #8185: the thing the form selects (a letter to post) is missing: a take of the nearest of its kind, or a find of it
-  const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, passed), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow), inHand: rowsNow.get(rowsNow.get(target)?.parent)?.soul === ME });
+  const selected = selectedTry(r, t.entry, { nearest: (kinds, passed) => nearestOfKinds(kinds, target, passed), walked: (kinds) => walkedOfKinds(r, kinds, rowsNow), inside: (kinds) => [...rowsNow.values()].find((x) => x.parent === target && ofKinds(kinds, x))?.id, inHand: rowsNow.get(rowsNow.get(target)?.parent)?.soul === ME });
   if (selected !== undefined) return selected;
   // souls#7920: a refused move on a thing with roles suggests the join when this Soul holds none of them, and never
   // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
@@ -164,9 +164,24 @@ function stateTry(again) {
   const why = typeof v.words === 'string' ? v.words : undefined;
   // another Soul's role: the act again once they have; else the fix on its thing, with the arguments it names
   if (fix.by) return { act: again, name: c.verb.replace(/^.*:/, ''), checked: 'unknown', ...(why ? { why } : {}) };
-  const args = Object.entries(fix.args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : x}`).join('');
-  return { act: `${fix.form}:${fix.this ?? c.this}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
+  // soulsimulation/soulsimulation#10067: another thing's act that only its holder may start (a pitcher's `pour`): on one
+  // in this Soul's hand, else the take of it first; none where no hand may take it, and the world's words stand
+  const there = fix.this && fix.this !== c.this ? thingOf(fix.this) : null, args = given(fix.args);
+  let on = fix.this ?? c.this;
+  if (there?.ok && there.entry?.forms?.[fix.form]?.who === 'holder') {
+    const rows = [...rowsOf(copy).values()], me = rows.find((x) => x.soul === ME)?.id, kind = String(there.row.entry ?? there.row.kind).split('@')[0];
+    const held = rows.find((x) => x.parent === me && ofKinds([kind], x)), hands = handsOn(on);
+    if (held) on = held.id;
+    else {
+      const take = hands.taken ? null : intoHand(on, there.entry, there.offers, hands.free);
+      return take && { ...take, checked: 'unknown', then: `${fix.form}:${on}${args}`, why: `only whoever holds it may ${fix.form}: take it first, then ${fix.form}, then ${again}` };
+    }
+  }
+  return { act: `${fix.form}:${on}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
 }
+
+/** A fix's arguments as an act's command writes them. */
+const given = (args) => Object.entries(args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : x}`).join('');
 
 /** The outermost container around thing `id` whose kind says it is closed (`closed`) and not to this Soul: its row and
  *  entry, or null. Closed to the holders of a link (whoever opened it): not to one who holds it. */
@@ -226,20 +241,21 @@ const ofKinds = (kinds, x) => [x?.kind, x?.entry].some((k) => kinds.includes(Str
 const walkedOfKinds = (r, kinds, rows) => new Map([...walkedFor(r, receipts?.values() ?? [])].filter(([id]) => ofKinds(kinds, rows.get(id))));
 
 /** The nearest thing in the copy of one of `kinds` other than `not` and those `passed`, and not one in a body's hand (this
- *  Soul's, or another's), how far it is (`metres`), with its take (`takeOf`: null when it offers none or no hand is free);
- *  null when there is none or this Soul's body is not placed. */
+ *  Soul's, or another's) nor in or on `not` itself (a take of it there only undoes the putting back that was refused),
+ *  how far it is (`metres`), with the act that puts it in the hand (`intoHand`: null for none, or no hand free); null
+ *  when there is none or this Soul's body is not placed. */
 function nearestOfKinds(kinds, not, passed = new Map()) {
   const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
   if (!from) return null;
   let best = null;
   for (const x of rows.values()) {
     const up = rows.get(x.parent), held = x.parent === me.id || up?.soul != null || String(up?.kind ?? '').split('@')[0].endsWith(':body');
-    const d = x.id !== not && x.id !== me.id && !passed.has(x.id) && !held && ofKinds(kinds, x) ? from(x) : undefined;
+    const d = x.id !== not && x.parent !== not && x.id !== me.id && !passed.has(x.id) && !held && ofKinds(kinds, x) ? from(x) : undefined;
     if (d !== undefined && (!best || d < best.d)) best = { id: x.id, d };
   }
   if (!best) return null;
   const seen = thingOf(best.id);
-  return { id: best.id, metres: best.d, take: (seen.ok && takeOf(seen.entry, seen.offers, handsOn(best.id).free)) || null };
+  return { id: best.id, metres: best.d, take: seen.ok ? intoHand(best.id, seen.entry, seen.offers, handsOn(best.id).free) : null };
 }
 /** `handsAt` for this Soul's body and thing `id`, on the copy as it is. */
 function handsOn(id) {
