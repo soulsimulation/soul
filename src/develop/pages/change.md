@@ -16,7 +16,7 @@ When: the fault fails in a test of yours on main. Still inside the rehearsal fol
      refused, `node tools/test.mjs --no-socket` runs the tests that open none: a partial run, said as such.
      Leaving a sandbox is your owner's decision. Say in the pull request what you ran;
    - the world side: the checks CONTRIBUTING.md lists for what you touched; before pushing a `v2/` change,
-     `v2/tools/ci.sh quick`. Its first build took 8 to 10 min and 4 GB, its tests far more
+     `v2/tools/ci.sh quick`. A first local world took 7 to 10 min and 4 GB, its tests far more
      (`docs/developing.md`): your owner's compute yes names that.
 5. **Update what describes it.** A changed command or field: `docs/commands.md`. Changed help: its page, within
    the size limits of `src/help/README.md`. On the world side, the doc that describes the behaviour, and a line
