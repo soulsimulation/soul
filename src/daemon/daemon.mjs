@@ -238,6 +238,7 @@ import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshK
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
+import { answerNext, stepTry } from './next-step.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
@@ -761,7 +762,7 @@ function receiptAnswered(e) {
     ...(e.expected_ms !== undefined ? { expected_by: new Date(at.getTime() + e.expected_ms).toISOString() } : {}),
     left_s: Math.round((e.expected_ms ?? e.left_ms) / 1000) } : {};
   if (r) {
-    const got = { answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() };
+    const got = { answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.step ? { step: e.step } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() };
     if (sentWords.has(e)) sentWords.set(got, sentWords.get(e));
     r.answers.push(got);
   }
@@ -1503,7 +1504,9 @@ function connect() {
       const detail = said && !left ? readableDetail(said, rowsOf(copy).values()) : '';
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
       const stand = answerStand(c, bytes);
-      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...left, ...edit };
+      // soulsimulation/soulsimulation#9480: and its next step (field 10), the same way
+      const step = answerNext(c, bytes);
+      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...(step ? { step } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values()));
       note(answered);
@@ -3490,7 +3493,9 @@ async function answer(req, conn = null) {
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
       // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
-      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
+      // soulsimulation/soulsimulation#9480: so is a step the world gives as a fact; the words are read only without one
+      const told = r.answers.at(-1)?.answer === 'refused' ? stepTry(r, { me: [...rowsOf(copy).values()].find((x) => x.soul === ME)?.id ?? null }) : undefined;
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : told ?? tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
@@ -3548,7 +3553,7 @@ async function answer(req, conn = null) {
           return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
-        const wait = refused && !away && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
+        const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
         const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
