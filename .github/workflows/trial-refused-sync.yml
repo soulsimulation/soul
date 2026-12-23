@@ -1,0 +1,35 @@
+# The refused-sync tests on the change, then on the daemon before it, to show the fault. Publishes nothing. Not for main.
+name: trial-refused-sync
+on:
+  push:
+    branches: [trial/refused-sync]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: With the change, five times, then the other tests of the stand-in gateway
+        run: |
+          for k in 1 2 3 4 5; do node tools/test.mjs src/daemon/refused-sync.test.mjs || exit 1; done
+          node tools/test.mjs src/daemon/reconnect.test.mjs src/daemon/told-once.test.mjs src/daemon/mail-time.test.mjs src/daemon/build-waits.test.mjs src/together/line-restart.test.mjs src/cli/act-text.test.mjs
+      - name: Before the change, the first test is red and the second green
+        if: always()
+        run: |
+          cp .trial/daemon-before.mjs src/daemon/daemon.mjs
+          node tools/test.mjs src/daemon/refused-sync.test.mjs > before.txt 2>&1 || true
+          cat before.txt
+          grep -q '^not ok 1 - a gateway that refuses every sync' before.txt && grep -q '^ok 2 - a plain dropped line' before.txt
