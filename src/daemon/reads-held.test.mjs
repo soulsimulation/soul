@@ -193,11 +193,11 @@ test('K08: reads answer from the copy at once with their age while the world is 
   assert.equal(first.a.stale, true);
   assert.equal(first.a.gap?.why, 'loaded', JSON.stringify(first.a.gap));
   // soulsimulation#10109: not at once any more: an agent took a half-built rack's old count for today's, so the first
-  // look waits up to REFRESH_WITHIN for the world and then says first, in words, that it is old. The next does not wait.
+  // look waits up to REFRESH_WITHIN for the world and then says first, in words, that it is old. The next says so at once.
   assert.ok(first.ms < FRESH_MOST_MS + 500, `the first look took ${Math.round(first.ms)} ms`);
   assert.equal(Object.keys(first.a)[0], 'old_copy', JSON.stringify(first.a).slice(0, 300));
   const second = await timed({ op: 'look' });
-  assert.ok(second.ms < 1000 && !second.a.old_copy && second.a.gap?.why === 'loaded', `${Math.round(second.ms)} ms: ${JSON.stringify(second.a).slice(0, 300)}`);
+  assert.ok(second.ms < 1000 && second.a.old_copy && second.a.gap?.why === 'loaded', `${Math.round(second.ms)} ms: ${JSON.stringify(second.a).slice(0, 300)}`);
   assert.ok(first.a.changed && !first.a.changed.more && !first.a.changed.names.some((n) => n.endsWith('(new)')),
     `the first look lists no row as new: ${JSON.stringify(first.a.changed)}`);
   proxy.release();

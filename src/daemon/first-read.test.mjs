@@ -43,7 +43,7 @@ test('the first read after a start waits for the world, at most two seconds, and
   const root = realpathSync(mkdtempSync(join(tmpdir(), '10109-'))), home = join(root, '.souls'), soul = 's_wren', rt = runtimeOf(home, soul);
   for (const d of [join(home, 'kinds'), join(home, 'souls', soul, 'memory'), dirname(rt.state)]) mkdirSync(d, { recursive: true });
   for (const [name, entry] of Object.entries({ rack_bay: site, rack_beam: beam })) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/v2/ws` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${HEX}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
   let child, gone;
   const ask = (op, o = {}) => request(rt.socket, { op, ...o }, 15_000);
@@ -57,7 +57,7 @@ test('the first read after a start waits for the world, at most two seconds, and
   };
   const start = () => {
     const out = openSync(rt.log, 'a', 0o600);
-    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_ARCHIVED_ASK_MS: '100' } });
     closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
   };
   const stop = async () => { await ask('stop'); await gone; };
@@ -85,17 +85,46 @@ test('the first read after a start waits for the world, at most two seconds, and
     const { a, ms } = await until(what, () => timed(op, o));
     assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms`);
     assert.equal(Object.keys(a)[0], 'old_copy', `${what}: ${JSON.stringify(a).slice(0, 300)}`);
-    assert.match(a.old_copy, /^Old: the world has not answered .* This is how it was \d+ seconds? ago/, what);
+    assert.match(a.old_copy, /^Old: the world has not answered .* how it was \d+ seconds? ago.*`look --fresh` asks again/, what);
+    assert.equal(JSON.stringify(a).split('old_copy').length, 2, `${what}: said once`);
     assert.deepEqual([a.stale, a.gap.why], [true, 'loaded'], what);
     assert.ok(Buffer.byteLength(JSON.stringify(a)) <= 2000 || op === 'batch', `${what}: inside look's bound`);
-    // only the first: the next answers at once, marked as before
+    // only the first waits: the next answers at once, and says it too, as the world has still not confirmed the copy
     const next = await timed('look', { this: id(SITE) });
-    assert.ok(next.ms < 1000 && !next.a.old_copy && next.a.gap.why === 'loaded', `${what}, then look: ${Math.round(next.ms)} ms`);
+    assert.ok(next.ms < 1000 && Object.keys(next.a)[0] === 'old_copy' && next.a.gap.why === 'loaded', `${what}, then look: ${Math.round(next.ms)} ms, ${JSON.stringify(next.a).slice(0, 200)}`);
   }
+
+  // Archived meanwhile: the words are the archive's, and do not say to ask again.
+  roots.archived = true;
+  const kept = await until('archived', async () => { const a = await ask('look'); return a.gap?.why === 'world-archived' && a; });
+  assert.match(kept.old_copy, /^Old: this world is archived: .* how it was \d+ seconds? ago/);
+  assert.ok(!kept.old_copy.includes('--fresh'), kept.old_copy);
+
+  // The login refused: said at once, for no wait would help.
+  await stop();
+  Object.assign(roots, { away: false, archived: false, outcome: 'token.refused' });
+  start();
+  const refused = await until('refused', () => timed('look', { this: id(SITE) }));
+  assert.match(refused.a.old_copy, /^Old: the world refused this client's login: .* how it was \d+ seconds? ago/);
+  assert.ok(refused.ms < 1500 && !refused.a.old_copy.includes('--fresh'), `${Math.round(refused.ms)} ms: ${refused.a.old_copy}`);
+
+  // The world answers: no read says it any more.
+  await stop();
+  roots.outcome = null;
+  start();
+  const back = await until('back', () => ask('look', { this: id(SITE) }));
+  assert.deepEqual([filled(back), back.old_copy, back.stale], ['3', undefined, undefined], JSON.stringify(back));
 });
 
 test('the age of an old copy in words', () => {
-  const said = (ms) => /it was (.*), and much/.exec(oldCopyWords(ms))[1];
+  const said = (ms) => /how it was (.*), and much/.exec(oldCopyWords(ms))[1];
   assert.deepEqual([0, 1000, 45_000, 120_000, 3 * 3_600_000, 3 * 86_400_000].map(said), ['1 second ago', '1 second ago', '45 seconds ago', '2 minutes ago', '3 hours ago', '3 days ago']);
   assert.equal(said(null), 'at some time before that');
+  // each state in its own words; `look --fresh` only where the world may answer it
+  const by = (why) => oldCopyWords(60_000, why), first = (why) => /^Old: (.*?)\. What follows is how it was 60 seconds ago/.exec(by(why))[1];
+  assert.deepEqual(['not-connected', 'syncing', 'behind'].map(first), Array(3).fill('the world has not answered since this client started'));
+  assert.match(by('not-connected'), /`look --fresh` asks again\.$/);
+  const own = { 'token-refused': /refused this client's login/, 'client-too-old': /only a newer client/, replaced: /another client of this Soul/, 'world-archived': /is archived/ };
+  for (const [why, words] of Object.entries(own)) { assert.match(first(why), words); assert.ok(!by(why).includes('--fresh'), why); }
+  assert.match(by('client-too-old'), /Run `upgrade`\.$/);
 });

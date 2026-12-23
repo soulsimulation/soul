@@ -193,7 +193,7 @@ import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './ne
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
-import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
+import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
@@ -2787,24 +2787,26 @@ async function ageAfter({ now = false, newer = false } = {}) {
  * changes still come at the copy's age.
  *
  * soulsimulation#10109: the first read of a start whose copy is the one kept from before it waits for the world to
- * confirm that copy, at most REFRESH_WITHIN (one asked meanwhile waits with it). A world that has not answered by then
- * leaves the kept copy to answer, and the answer says so first, in words (`old_copy`). No later read waits for it.
+ * confirm that copy, at most REFRESH_WITHIN (one asked meanwhile waits with it); no later read waits for that. Until
+ * the world has confirmed it, every read says first, in words, that the copy is old, how old, and why (`old_copy`).
  */
 async function readAge(req) {
   if (firstRead) { firstRead = false; if (loadedCopy && confirmedAt === null) firstWait = worldAnswers(); }
-  if (firstWait) {
-    await firstWait;
-    firstWait = null;
-    if (confirmedAt === null) return { old_copy: oldCopyWords(heldSince < startedAt ? performance.now() - heldSince : null), ...ageNow() };
+  let waited = false;
+  if (firstWait) { await firstWait; firstWait = null; waited = confirmedAt === null; }
+  let age;
+  if (!waited && (req?.fresh === true || !ownHeld())) age = await ageAfter();
+  else {
+    if (!syncing && ws && signedIn) refresh();
+    age = ageNow();
   }
-  if (req?.fresh === true || !ownHeld()) return ageAfter();
-  if (!syncing && ws && signedIn) refresh();
-  return ageNow();
+  if (!loadedCopy || confirmedAt !== null) return age;
+  return { old_copy: oldCopyWords(heldSince < startedAt ? performance.now() - heldSince : null, archived ? ARCHIVED : cutWhy), ...age };
 }
 
-/** Ends when the world has confirmed the copy, will not (archived, or another client holds this Soul), or REFRESH_WITHIN is over. */
+/** Ends when the world has confirmed the copy, will not soon (`NO_USE_WAITING`), or REFRESH_WITHIN is over. */
 async function worldAnswers() {
-  for (const end = performance.now() + REFRESH_WITHIN; confirmedAt === null && !archived && cutWhy !== 'replaced' && performance.now() < end;) await sleep(20);
+  for (const end = performance.now() + REFRESH_WITHIN; confirmedAt === null && !archived && !NO_USE_WAITING.has(cutWhy) && performance.now() < end;) await sleep(20);
 }
 
 entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
@@ -3685,7 +3687,7 @@ async function answer(req, conn = null) {
       for (const r of reads) {
         const read = r && BATCH_READS.has(r.op) && (r.op !== 'converse' || r.do === 'list');
         if (!read) { results.push({ op: r?.op ?? null, ok: false, code: 'batch-reads-only', detail: `a batch runs reads only: ${[...BATCH_READS].join(', ')}` }); continue; }
-        const { at: _a, changed: _c, ...one } = await answer(r);
+        const { old_copy: _o, at: _a, changed: _c, ...one } = await answer(r); // each said once, for the whole batch
         results.push({ op: r.op, ...one });
       }
       return closing({ ok: true, results }, null, { age: { ...(batchOld ? { old_copy: batchOld } : {}), ...ageNow() } });
