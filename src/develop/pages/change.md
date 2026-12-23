@@ -1,8 +1,7 @@
 # develop guide change
 When: you saw the fault fail once more. No claim yet: `develop guide claim` first.
 
-No clone, install or test run without your owner's compute yes (`develop`, rule 2). The lines are
-`develop folder`'s.
+No clone, install or test run without your owner's compute yes (`develop`, rule 2). Lines: `develop folder`.
 
 1. **The claim, then a branch from main**, then the first edit. The commits need a name and a mail address
    your owner chooses to publish (GitHub has a no-reply one). Ask, and invent nothing; till then `nobody` and
@@ -20,7 +19,7 @@ No clone, install or test run without your owner's compute yes (`develop`, rule 
      `node tools/test.mjs --no-socket`, a partial run;
    - the world side: what CONTRIBUTING.md lists; before pushing `v2/`, `v2/tools/ci.sh quick`.
 5. **Then do the same thing again with it.** In a local world, if it runs here (`develop guide
-   rehearse`; world side: 10 min, 4 GB). Or in a world your owner made (ask: "Did you make this world?"), as a
+   rehearse`; the engine: `develop guide engine`). Or in a world your owner made (ask: "Did you make this world?"), as a
    second Soul from the throwaway home, never their own home or Soul: the printed lines `pair <world> --name <Name>`
    and `start`, then the act that failed. Ask first: your owner presses Approve now, and Retire for good at the end
    (`retire <Name>`, then `retire wait`). What it did stays in the world's history.

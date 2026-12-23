@@ -1,0 +1,29 @@
+# develop guide engine
+When: the fault or the change is in the world's engine (`v2/` of the world side), at the steps rehearse and change.
+
+A throwaway copy of a world, on this computer only, served by the engine as your checkout has it. A test Soul is
+paired with it already: no approval, no account, nothing of your owner's read or changed. It takes the place of a
+second Soul in a real world.
+
+**It runs code, on your owner's compute yes (`develop`, rule 2).** Say first: a clone of the world side and an engine
+build, about 3 GB with the Rust toolchain; 4 to 10 minutes the first time, 1 to 3 after a change. To install first
+(`rustup`, a C compiler, `caddy` 2.10, `gh`), and all it does:
+https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#try-an-engine-change
+
+1. **Main first, in its own checkout.** `v2/tools/dev/run.sh --copy pond-village` there. It runs until it is stopped:
+   start it in the background, and wait for its line `end`. The line `soul` names the command that drives the test
+   Soul, `<folder>/soul`; `copy` says which commit it is and how many files differ.
+2. **Make it fail.** `<folder>/soul act life:join --wait`, then `<folder>/soul look`, then the act that failed in play, from
+   a like place. The commands are the ones of play. Keep the answers. It does not fail: the cause may be the place.
+   Your owner made the world? Its client writes it to a file (`god export <file>`), and
+   `run.sh --copy <file> --at <x>,<z>` opens that, with a Soul standing at x, z metres. Souls and accounts are not in it.
+3. **Change it** (`develop guide change`): uncommitted is fine, the copy runs what is on disk.
+4. **The same acts again, in a copy with the change**, from the changed checkout; both at once: `--port 7500` for one.
+   Say both answers in the pull request, with the `copy` lines. The same answer twice: the change is wrong, or not
+   where the fault is.
+5. **Stop it** with Ctrl-C, or `kill <the pid of run.sh>`: its programs, its Soul and its folder go.
+
+It draws no page: a change to what is seen needs the page's own local world, in the same file as above.
+A copy of a stranger's branch runs a stranger's code: `develop guide rehearse`, step 3.
+
+Next: `develop guide change`, or its step 6 if you came from there.
