@@ -89,6 +89,15 @@ test('the four rules are on the first page, and the steps that publish or run sa
   assert.ok(!/\b(?:coordinator|lane|merge:ready)\b/i.test(all), 'nothing of the maintainers\' own working arrangements');
 });
 
+test('the repository\'s CONTRIBUTING.md points and does not copy: its files are here, its commands are real', () => {
+  const page = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8');
+  for (const m of page.matchAll(/\]\((?!https?:)([^)#]+)\)/g)) assert.ok(existsSync(join(root, m[1])), `${m[1]} is in the repository`);
+  for (const m of page.matchAll(/https?:\/\/[^\s)]+/g)) assert.match(m[0], /^https:\/\/github\.com\/soulsimulation\/(?:soul|soulsimulation)(?:\/|$)/, m[0]);
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts;
+  for (const m of page.matchAll(/npm (?:run )?([a-z]+)/g)) assert.ok(scripts[m[1]], `npm run ${m[1]} is a script`);
+  assert.ok(page.includes('`help develop`') && page.includes('[AGENTS.md](AGENTS.md)') && Buffer.byteLength(page) < 2500);
+});
+
 test('play reads none of it: no help page but help develop names the guide', () => {
   const naming = PAGES.filter((p) => p !== 'develop' && /`develop(?: [^`]*)?`/.test(helpPage(p)));
   assert.deepEqual(naming, []);
