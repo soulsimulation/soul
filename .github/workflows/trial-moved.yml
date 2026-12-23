@@ -1,0 +1,33 @@
+# A trial on hosted Windows: what a path's real name reads as while its file is replaced. Publishes nothing. Not for main.
+name: trial-moved
+on:
+  push:
+    branches: [trial/8757-moved]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - shell: bash
+        run: |
+          cat > moved.mjs <<'JS'
+          import { spawn } from 'node:child_process';
+          import { mkdtempSync, openSync, closeSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          const [, me, role, dir] = process.argv, file = (d) => join(d, 'eden.mjs'), until = Date.now() + 60_000;
+          if (role === 'write') { let n = 0, no = 0; while (Date.now() < until) { const t = join(dir, `eden.mjs.${process.pid}.tmp`); writeFileSync(t, 'x'.repeat(900_000)); try { renameSync(t, file(dir)); n++; } catch { no++; } } console.log(`replaced ${n} times, ${no} refused`); }
+          else if (role === 'hold') { while (Date.now() < until) { try { const f = openSync(file(dir), 'r'); const t = Date.now() + 3; while (Date.now() < t); closeSync(f); } catch {} } }
+          else {
+            const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'moved-'))); writeFileSync(file(d), 'x');
+            for (const r of ['write', 'hold', 'hold']) spawn(process.execPath, [me, r, d], { stdio: 'inherit' });
+            const said = {}; let n = 0;
+            while (Date.now() < until) { n++; let at; try { at = realpathSync.native(file(d)); } catch (e) { at = `throws ${e.code}`; } if (at !== file(d)) { const k = at.replace(/[0-9A-F]{16,}/g, '<number>').replace(d, '<dir>').replace(/\.\d+\.tmp/, '.<pid>.tmp'); said[k] = (said[k] ?? 0) + 1; } if (n % 500 === 0) await new Promise((ok) => setImmediate(ok)); }
+            console.log(`asked ${n} times; not the file's own path:`, said);
+          }
+          JS
+          node moved.mjs
