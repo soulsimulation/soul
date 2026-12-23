@@ -260,7 +260,7 @@ import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
-import { followNotes } from '../together/follow.mjs';
+import { followNotes, followSaid } from '../together/follow.mjs';
 import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, linesOf, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
@@ -654,7 +654,12 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns, nameOf: namesNow });
+/** #10059: those ids name (one, or a list) by the copy's names, `you` for this Soul; null when one is not known here. */
+function namesNow(ids) {
+  const rows = rowsOf(copy), mine = mineIn(rows), names = [ids].flat().map((id) => nameIn(rows, id, mine));
+  return names.length && !names.includes(UNKNOWN_HERE) ? names.join(', ') : null;
+}
 /** Whether the world runs activity `id` for this Soul: the build it is in, a crew of that build, or one the copy does not
  *  hold yet while it is in a build. */
 const worldRuns = (id) => { const rows = rowsOf(copy), run = worldRunIn(rows, mineIn(rows), runCtx()); return Boolean(run) && (run.row.id === id || activityParents.get(id) === run.row.id || !rows.has(id)); };
@@ -2108,7 +2113,7 @@ function onEntry(e, raw = null) {
   // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
-    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...followSaid(n, namesNow), sequence: e.sequence });
   }
   // soulsimulation/soulsimulation#9143: this Soul's place in a line for a full role, the role offered to it, its lost turn
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended' || ev.name === LINE_PLACE || ev.name === LINE_TAKE)) {
@@ -2755,7 +2760,8 @@ function groupWork(rows, metres) {
     const best = from ? loads.map((r) => ({ r, d: from(r) })).filter((x) => x.d <= 6).sort((a, b) => a.d - b.d)[0] : null;
     return best?.r.name ?? null;
   };
-  return workLines({ crews: crewsIn(rows), rows, mine, offers: openCrewOffers(logged, rows, mine), nameOf: (id) => nameIn(rows, id, mine),
+  // #10059: a build the world runs is joined by its line in `to_join`, or is done: nobody is told to ask a member for a place
+  return workLines({ crews: crewsIn(rows).filter((c) => !worldRunOf(rows, rows.get(c.id), runCtx())?.assembly), rows, mine, offers: openCrewOffers(logged, rows, mine), nameOf: (id) => nameIn(rows, id, mine),
     metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), needs: (id) => crewNeeds(entryOf(id)), nearest });
 }
 

@@ -1560,6 +1560,16 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
   assert.equal(joinPlan(rows, { activity: crew }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'carry-holding');
 });
 
+test('soulsimulation#10059: a build with every place filled is not listed as one to join; one place short, it is', () => {
+  const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null), places = Object.keys(wk['mars:rack_bay'].slots).length;
+  const listed = (filled) => {
+    const parts = Array.from({ length: filled }, (_, k) => [id(500 + k), { id: id(500 + k), name: `part ${k + 1}`, kind: 'mars:rack_beam', parent: bay }]);
+    const rows = rowsOf([buildRow(), ...parts]);
+    return openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek, slotOf: (k) => { const n = parts.findIndex(([p]) => p === k); return n < 0 ? null : n + 1; } }).map((a) => a.build?.filled);
+  };
+  assert.deepEqual([listed(places - 1), listed(places)], [[`${places - 1} of ${places} places filled`], []]);
+});
+
 test('souls#6498 A1: an activity whose entry says moves is listed with no member wherever it is', () => {
   const rows = rowsOf([buildRow([], ground, [8e6, 0, 0])]), wk = runs('moves'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
   const lines = toJoinLines(openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek }), [], { nameOf: (k) => k });
