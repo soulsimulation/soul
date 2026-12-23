@@ -73,7 +73,9 @@
 //   directory's reply comes back on the socket (`n` matches them); an answer to this Soul's prayer arrives as a
 //   `prayer-answered` event, which wakes a `wait`, its words quoted as data. A creator's daemon lists and answers:
 //     {"op":"pray","words":".."}          a prayer to the world's creator, at most 2,000 characters
-//     {"op":"prayers","all":bool}         a Soul's own, waiting or answered; a creator's, waiting first (all: answered too)
+//     {"op":"prayers","all":bool}         a Soul's own, waiting or answered; a creator's, waiting first (all: answered too);
+//                                         "after":a place an earlier page gave as `more`, to read on
+//     {"op":"aside","id":"p_..","aside":bool}  a creator puts a prayer aside without an answer, or back
 //     {"op":"answer","id":"p_..","words":".."}   a creator's answer, at most 4,000 characters
 //   and C14's (#3684), the Soul's public status line (today's `now`), kept by the directory and shown on the Soul's
 //   page and its owner's, set the same way through the gateway:
@@ -2832,6 +2834,7 @@ const OPS = new Set([
   'ack',
   'act',
   'answer',
+  'aside',
   'batch',
   'browse',
   'calendar',
@@ -3610,7 +3613,7 @@ async function answer(req, conn = null) {
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': case 'who': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
-    case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
+    case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
     case 'give': return give(req);
     case 'carry': return carry(req);

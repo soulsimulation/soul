@@ -24,7 +24,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `trace` | `trace [n]`: the creator's last commands (the process keeps 200, across restarts), each with its time, verb, result and refusal | has |
 | `request <clientRef>` | each edit is answered once with its `sequence` and, on a refusal, its code, op and fix | retired: one answer per edit |
 | `listen`, `ack` | `listen [<seconds>] [--follow]`, `pending`, `ack <message id> "<reply>" [--close done\|failed]`: the owner's messages from God Mode's command box | has |
-| `prayers`, `answer` | `prayers [--all]`, `answer <prayer id> "<words>"` | has |
+| `prayers`, `answer` | `prayers [--all] [--after <place>]`, `prayers --aside <prayer id>`, `answer <prayer id> "<words>"` | has |
 | `flags`, `flag` | gated off on soul.game (`godFeature("flags")`) | retired: not offered today |
 
 ## Reading the world
