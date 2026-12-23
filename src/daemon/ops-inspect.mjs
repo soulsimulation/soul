@@ -289,7 +289,7 @@ export async function historyAnswer(req) {
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
-  const get = async (key) => { const r = await fetchFresh(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const get = async (key) => { const r = await fetchFresh(new URL(key, base), {}, { keep: true }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });
   return { ...a, at: daemon.at };
 }

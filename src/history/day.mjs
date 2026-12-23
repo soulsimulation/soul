@@ -142,7 +142,7 @@ export async function serve(files) {
 
 /** `get` over HTTP, as the daemon's: the bytes, or null for a file the history does not have. */
 export const getter = (base) => async (key) => {
-  const r = await fetchFresh(new URL(key, base));
+  const r = await fetchFresh(new URL(key, base), {}, { keep: true });
   return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 };
 
