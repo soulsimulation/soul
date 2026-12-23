@@ -162,10 +162,11 @@ function buildsOpen(rows, ctx) {
 }
 /** Whether every place of an assembly is filled, by the rows' own slots. */
 const isFull = (rows, row, { kinds, entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) => assemblyLook(rows, row, entryOf(row), { slotOf, kinds })?.status === 'built';
-/** The build `join <assembly id>` would open now: none is open there and a place is empty. → its entry kind, or null */
-export function opensBuild(rows, row, ctx, open = buildsOpen(rows, ctx)) {
+/** The build `join <assembly id>` would open now: none is open there and a place is empty. `open`: `buildsOpen`'s, read
+ *  (every row) only for an assembly that names a build. → its entry kind, or null */
+export function opensBuild(rows, row, ctx, open = null) {
   const kind = buildOf(row, ctx);
-  return kind && !open.has(row.id) && !isFull(rows, row, ctx) ? kind : null;
+  return kind && !(open ?? buildsOpen(rows, ctx)).has(row.id) && !isFull(rows, row, ctx) ? kind : null;
 }
 /** What `look` says of an assembly nobody is building, before its `join`. */
 export const NOBODY_BUILDS = 'nobody is building it yet: your join begins the build, and the world walks, carries and fits with all who join';
@@ -1809,12 +1810,12 @@ async function openBuild(ask, asked, plan, end, { tries = 50, sleep }) {
     const now = await ask(asked);
     if (now?.ok === true && now.activity) {
       const n = plan.starts_with;
-      return { plan: now, mine: p?.ok === true, ...moved, note: `nobody was building it, so your join opened the build${n ? `: it starts once ${n} have joined` : ''}. Others come in with \`join ${plan.opens}\`` };
+      return { plan: now, mine: p?.ok === true, ...moved, note: `nobody was building it, so your join opened the build${n ? `: it starts once ${n} have joined` : ''}. Others come in with \`join ${plan.opens}\`; a build that has not started may end after a minute, and the same command opens it again` };
     }
     if (now?.ok === false) return { answer: { ...now, joined: false } };
   }
   if (p?.ok === true) return { answer: { ok: false, code: 'build-unseen', joined: false, ...moved, detail: `the build of ${what} is opened, but this copy does not hold it yet`, next: `\`join ${plan.opens}\` once more` } };
-  return { answer: { ...p, ok: false, joined: false, ...moved, note: `no build opened: ${what} is as it was`, ...farNext(p, walked, plan.opens) } };
+  return { answer: { ...p, ok: false, joined: false, ...moved, note: `no build opened: ${what} is as it was`, next: `\`look\`, then \`join ${plan.opens}\` once more`, ...farNext(p, walked, plan.opens) } };
 }
 
 /**
@@ -1852,7 +1853,9 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     // a join the world has not answered yet is not a membership: said as asked, never joined
     if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, ...first, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
     return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, ...first, ...(opened?.mine ? { note: opened.note } : {}), next: WORLD_RUN_NEXT }
-      : { ...j, ok: false, joined: false, ...first, note: `not joined: ${plan.word} (${plan.activity}) is as it was`, ...farNext(j, walked, plan.activity) };
+      : { ...j, ok: false, joined: false, ...first, note: `not joined: ${plan.word} (${plan.activity}) is as it was`,
+        // #10042: asked by its assembly's id, and the build ended before this Soul was in it: the same command again
+        ...(req.activity !== plan.activity && /^activity-(missing|expired)$/.test(j?.code ?? j?.reason ?? '') ? { note: 'not joined: that build has ended', next: `\`join ${req.activity}\` once more: it joins the build open now, or opens one` } : {}), ...farNext(j, walked, plan.activity) };
   }
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {

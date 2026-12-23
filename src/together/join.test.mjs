@@ -21,7 +21,7 @@ const commandIn = (line) => {
 };
 import { slotsCard } from './members.mjs';
 import { lagging } from './line.mjs';
-import { ARRIVE_M, buildOf, NOBODY_BUILDS, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, buildOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -1631,6 +1631,12 @@ test('#10042: two builds opened on one plan at the same moment are one to every 
   // a Soul in something else opens nothing
   none.rows.set(dance, { id: dance, kind: `${DANCE}_activity`, parent: ground, started: true, members: [{ role: 'eden:lead', body: me, soul: id(99) }] });
   assert.equal(joinPlan(none.rows, { activity: none.site }, none.ctx()).code, 'join-already-in');
+  // asked of every row by `look`: the rows are walked only for a plan, never once for each row
+  let walks = 0; const values = none.rows.values.bind(none.rows);
+  none.rows.values = () => { walks++; return values(); };
+  for (const r of [...values()]) if (r.id !== none.site) opensBuild(none.rows, r, none.ctx());
+  const before = walks; opensBuild(none.rows, none.rows.get(none.site), none.ctx());
+  assert.deepEqual([before, walks > 0], [0, true]);
 });
 
 test('#10042: join on such a plan opens its build and joins it, in one command', async () => {
@@ -1644,7 +1650,7 @@ test('#10042: join on such a plan opens its build and joins it, in one command',
   const first = await run(() => done, [opens, opens, joins]);
   assert.deepEqual(first.sent, [['open', site], ['take', crew]]);
   assert.deepEqual([first.a.ok, first.a.joined, first.a.opened, first.a.next], [true, crew, true, WORLD_RUN_NEXT]);
-  assert.match(first.a.note, new RegExp(`it starts once 2 have joined\\. Others come in with \`join ${site}\``));
+  assert.match(first.a.note, new RegExp(`it starts once 2 have joined\\. Others come in with \`join ${site}\`; a build that has not started may end after a minute, and the same command opens it again$`));
   // refused because another opened it first: that one is joined, and nothing is said of opening
   const refused = { ok: false, code: 'child-most', detail: 'one already' };
   const second = await run((r) => (r.step === 'open' ? refused : done), [opens, joins]);
@@ -1652,7 +1658,11 @@ test('#10042: join on such a plan opens its build and joins it, in one command',
   // refused with none open: the world's refusal, and nothing joined
   const none = await run(() => refused, [opens]);
   assert.deepEqual(none.sent, [['open', site]]);
-  assert.deepEqual([none.a.ok, none.a.joined, none.a.code], [false, false, 'child-most']);
+  assert.deepEqual([none.a.ok, none.a.joined, none.a.code, none.a.next], [false, false, 'child-most', `\`look\`, then \`join ${site}\` once more`]);
+  // the build ended between the plan and the join: the same command is the next step; joined by its own id, it is not
+  const gone = { ok: false, code: 'activity-missing', detail: 'gone' };
+  const late = await run(() => gone, [joins]);
+  assert.deepEqual([late.a.joined, late.a.code, late.a.next], [false, 'activity-missing', `\`join ${site}\` once more: it joins the build open now, or opens one`]);
   // opened and not yet in the copy: the same command again
   assert.deepEqual((await run(() => done, [opens])).a.next, `\`join ${site}\` once more`);
   // not answered yet: never called joined
