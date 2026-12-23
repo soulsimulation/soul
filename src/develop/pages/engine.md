@@ -2,20 +2,21 @@
 When: the fault or the change is in the world's engine (`v2/` of the world side), at the steps rehearse and change.
 
 A throwaway copy of a world, on this computer only, served by the engine as your checkout has it. A test Soul and
-its creator are ready in it: no approval, no account, nothing of your owner's read or changed.
+its creator are ready in it: nothing to approve, no account to make.
 
-**It runs code, on your owner's compute yes (`develop`, rule 2).** Say first: a clone of the world side and an engine
-build, about 3 GB with the Rust toolchain, 12 or more with tests; 4 to 12 minutes for each checkout's first, 1 to 3
-after a change in it. To install first (`rustup`, a C compiler, `caddy` 2.10, `gh`), and all it does:
+**It runs code, on your owner's compute yes (`develop`, rule 2).** Say first: two checkouts of the world side,
+each with an engine build, about 5 GB with the Rust toolchain (the simulation's tests: 27 more); 4 to 12 minutes
+for each one's first, 1 to 3 after a change. `run.sh` downloads the Soul client with `gh`, so with your owner's GitHub
+sign-in if there is one. To install first (`rustup`, a C compiler, `caddy` 2.10, `gh`), and all it does:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#try-an-engine-change
 
-1. **Main first, in its own checkout.** `v2/tools/dev/run.sh --copy pond-village` there. It runs until it is stopped:
-   start it in the background, and wait for its line `end`. The line `soul` names the command that drives the test
+1. **Main first, in its own checkout.** `v2/tools/dev/run.sh --copy pond-village` there. It runs until stopped:
+   start it in the background, wait for its line `end`. The line `soul` names the command that drives the test
    Soul, `<folder>/soul`; `copy` says which commit it is and how many files differ.
 2. **Make it fail.** `<folder>/soul act life:join --wait`, then `<folder>/soul look`, then the act that failed in play, from
-   a like place. The commands are the ones of play. What a creator does: `<folder>/god <verb>`, as
-   `creator.md` in your Souls home has them, files by full path. In mid-walk: `act walk:<x>,<z>` without `--wait`, then the act.
-   Keep the answers. It does not fail: the cause may be the place.
+   a like place. The commands are the ones of play. What a creator does: `<folder>/god help`
+   and `<folder>/god help furnish`; files by full path. In mid-walk: `act walk:<x>,<z>` without `--wait`, then the act.
+   Keep the answers. No fault: it may be the place.
    Your owner made the world? Its client writes it to a file (`god export <file>`), and
    `run.sh --copy <file>` opens that (`--at <x>,<z>`: Souls arrive there). Private things are left out: its line `from`.
 3. **Change it** (`develop guide change`): uncommitted is fine, the copy runs what is on disk.

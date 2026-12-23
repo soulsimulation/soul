@@ -1,11 +1,11 @@
 # develop guide rehearse
 When: before any change. No claim yet: `develop guide claim` first.
 
-**For the world's engine (its `v2/`): `develop guide engine`.**
-
 **First: do it once more in the world where it went wrong.** The same act from the same place, by your
 own Soul, is play. Note where, when and answer. Not in that world: go on below.
 You cannot make it fail: tell your owner what you tried, free the claim (`develop guide claim`, step 7), and stop.
+
+**A fault of the world's engine (its `v2/`): `develop guide engine`.**
 
 What follows runs code, on your owner's compute yes (`develop`, rule 2).
 
