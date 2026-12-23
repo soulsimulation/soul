@@ -65,6 +65,21 @@ test('one in an agent\'s hand is kept for its turn, and is not handed once more 
   assert.equal(mail.over('m_1'), true);
 });
 
+test('one given again long after its time by this reckoning: the reckoning was wrong, and starts again from it', () => {
+  const { mail, run } = clocks();
+  mail.given('m_0', T0 + 7200); // the directory's clock was two hours ahead, and was put right
+  mail.given('m_1', T0); run(OPEN_MOST_S - 1);
+  assert.equal(mail.over('m_1'), false); run(1);
+  assert.equal(mail.over('m_1'), true);
+});
+
+/** Put before the client's own code: its clocks, moved by what the file `CLOCKS` says (`{ wall, steady }`, ms). */
+const MOVED = `data:text/javascript,${encodeURIComponent(`import { readFileSync } from 'node:fs';
+let by = { wall: 0, steady: 0 };
+setInterval(() => { try { by = JSON.parse(readFileSync(process.env.CLOCKS, 'utf8')); } catch {} }, 20).unref();
+const now = Date.now, steady = performance.now.bind(performance);
+Date.now = () => now() + by.wall; performance.now = () => steady() + by.steady;`)}`;
+
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 
@@ -92,14 +107,15 @@ async function client(t) {
   };
   const start = async () => {
     const out = openSync(rt.log, 'a', 0o600);
-    child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+    child = spawn(process.execPath, ['--import', MOVED, fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', CLOCKS: join(root, 'clocks.json') } });
     closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
     await until('signed in', async () => (await ask('status')).connected);
   };
   await start();
   t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
   let given = 0;
-  return { ask, until, roots, logText, again: async () => { await ask('stop'); await gone; await start(); },
+  const clocksTo = (by) => writeFileSync(join(root, 'clocks.json'), JSON.stringify(by));
+  return { ask, until, roots, logText, clocksTo, again: async () => { await ask('stop'); await gone; await start(); },
     put: async (id, at) => { roots.tell({ mail: { id, text: `words of ${id}`, at } }); given++; await until(`given ${id}`, () => logText().split(/message m_\w+$/m).length > given); },
     /** The messages the next read hands, by each way in. */
     next: async () => (await ask('next', { listener: 'l_1', start: true, take: true, now: true, seconds: 0 })).lines.filter((l) => l.kind === 'mail').map((l) => l.id),
@@ -126,11 +142,37 @@ test('an owner who sends it again is heard once: the old one is let go, said in 
 
 test('one let go that the gateway gives again is open again, and can be answered', async (t) => {
   const c = await client(t);
-  await c.put('m_1', T0); await c.put('m_2', T0 + OPEN_MOST_S);
+  await c.put('m_1', T0); await c.put('m_2', T0 + OPEN_MOST_S + 60);
   assert.deepEqual(await c.open(), ['m_2']);
-  await c.put('m_1', T0 + OPEN_MOST_S); // open at the directory after all
+  await c.put('m_1', T0); // open at the directory after all
+  await new Promise((ok) => setTimeout(ok, 2500)); // over the next beats too
   assert.deepEqual(await c.open(), ['m_2', 'm_1']);
   assert.equal((await c.ask('ack', { id: 'm_1', reply: 'here', close: 'done' })).ok, true);
+});
+
+test('a clock set 40 minutes on and a new connection: one the gateway gives again at once is kept', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  c.clocksTo({ wall: 40 * 60_000, steady: 0 });
+  // as the gateway gives it: at once, before the client's first sync is answered
+  c.roots.signedIn = () => c.roots.tell({ mail: { id: 'm_1', text: 'words of m_1', at: T0 } });
+  c.roots.cut();
+  await c.until('signed in anew', async () => c.logText().split('signed in: ').length > 2 && (await c.ask('status')).connected);
+  c.clocksTo({ wall: 40 * 60_000, steady: 11_000 }); // past the time the gateway has to give it
+  await new Promise((ok) => setTimeout(ok, 2500)); // two beats
+  assert.deepEqual((await c.ask('listen', { seconds: 0 })).mail.map((m) => m.id), ['m_1'], c.logText().slice(-800));
+  assert.doesNotMatch(c.logText(), /let go/);
+});
+
+test('a computer that slept 40 minutes: one the gateway does not give at the new sign-in is let go', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  c.clocksTo({ wall: 40 * 60_000, steady: 0 });
+  c.roots.cut();
+  await c.until('signed in anew', async () => c.logText().split('signed in: ').length > 2 && (await c.ask('status')).connected);
+  c.clocksTo({ wall: 40 * 60_000, steady: 11_000 });
+  await c.until('let go', () => /message m_1 let go/.test(c.logText()));
+  assert.deepEqual((await c.ask('listen', { seconds: 0 })).mail, []);
 });
 
 test('one the agent has begun to read stays open; after a restart only what the gateway gives is handed', async (t) => {

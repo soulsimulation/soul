@@ -1125,7 +1125,6 @@ function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
-  mailTime.signedIn();
   sayListening();
   tellRead();
   // #4977: a `wait` under way is told the connection is back, and how long it was gone.
@@ -1597,6 +1596,7 @@ function connect() {
         // #8243: and so may the newest entry seen (a world restarted from an older seal counts again); APPLY: nothing is
         // applied until a sync on the new socket has compared the copy, and nothing heard before is replayed
         keeper.signedIn();
+        mailTime.signedIn(); // here, not once the first sync is over: the gateway gives what is open before that
         if (a !== 'stream.resumed') actsTold.forget(); // soulsimulation#8122: for the same reason; a stream that resumed goes on with the same entries
         again = 0;
         refreshKinds();

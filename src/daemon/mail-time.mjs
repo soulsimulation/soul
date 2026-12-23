@@ -17,6 +17,9 @@ export const GIVEN_WITHIN_MS = 10_000;
 /** A message a reader was handed is its agent's for the turn, until just before the queue would hand it once more. */
 export const IN_HAND_MS = HAND_AGAIN_MS - 5000;
 
+/** One given this long after its time is no message on its way as it closed. */
+const WRONG_BY_S = 60;
+
 export class MailTime {
   #newest = null; // { at, s }: the directory's latest `at`, and the steady clock then
   #got = new Map(); // id → { at, wall, asked }: put at, first heard at (this machine's clock), the last sign-in that gave it
@@ -28,7 +31,9 @@ export class MailTime {
   /** The gateway gave message `id`, put at `at` (the directory's clock, seconds): new, or given again. */
   given(id, at) {
     if (!Number.isFinite(at)) return;
-    if (!(this.reached() >= at)) this.#newest = { at, s: this.steady() };
+    // One given is open at the directory. One that looks long over shows that the reckoning is wrong (the directory's
+    // clock was ahead once, and was put right): it starts again from this one.
+    if (!(this.reached() >= at) || this.reached() - at >= OPEN_MOST_S + WRONG_BY_S) this.#newest = { at, s: this.steady() };
     this.#got.set(id, { at, wall: this.#got.get(id)?.wall ?? this.wall(), asked: this.#asked });
   }
   handed(id) { this.#handed.set(id, this.steady()); }
