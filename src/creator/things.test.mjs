@@ -157,7 +157,7 @@ test('#9921: select --replace refuses a thing that holds something, keeps whose 
     { id: 'full', kind: 'eden:chest@1', parent: 'g', fields: { 143: soul, 144: 2 }, pose: at(0) },
     { id: 'bag', kind: 'eden:bag@1', parent: 'full', fields: {}, pose: at(0) },
     { id: 'r1', kind: 'eden:ring@1', parent: 'bag', fields: {}, pose: at(0) }, { id: 'r2', kind: 'eden:ring@1', parent: 'full', fields: {}, pose: at(0) },
-    { id: 'empty', kind: 'eden:chest@1', parent: 'g', fields: { 4: { map: [[21, { id: 'w1' }]] }, 30: 1, 101: 'the old one', 143: 'owner:god' }, pose: at(2_000_000) },
+    { id: 'empty', kind: 'eden:chest@1', parent: 'g', fields: { 4: { map: [[21, { id: 'w1' }]] }, 30: 1, 101: 'the old one', 143: 'owner:god', 145: [['tint:whole', 255]] }, pose: at(2_000_000) },
     { id: 'post', kind: 'eden:postbox@1', parent: 'g', fields: { 29: 5 }, pose: at(4_000_000) },
     { id: 'shelf', kind: 'eden:bookshelf@1', parent: 'g', fields: { 28: 40 }, pose: at(6_000_000) },
   ];
@@ -170,7 +170,7 @@ test('#9921: select --replace refuses a thing that holds something, keeps whose 
   assert.equal(on.also, '; gone with them: full (eden:chest) holds 1 eden:bag, 2 eden:ring');
   // an empty one is replaced as before; what goes is said
   const bare = replaceOps(park, ['empty'], 'eden:crate', { entries });
-  assert.deepEqual([bare.ops[1].fields, bare.also], [{ 143: 'owner:god' }, '; not kept: titles (--keep-title keeps them), other names and uses, state']);
+  assert.deepEqual([bare.ops[1].fields, bare.also], [{ 143: 'owner:god' }, '; not kept: titles (--keep-title keeps them), other names and uses, state, colour']);
   assert.equal(replaceOps(park, ['shelf'], 'eden:crate', { entries }).ops.length, 2, 'the books it is placed with are nobody\'s');
   // the flag goes with --replace alone
   assert.deepEqual(requestOf(['select', '--kind', 'chest', '--replace', 'eden:crate', '--drop-contents']).req.world, { verb: 'select', dropContents: true, replace: 'eden:crate', kind: 'chest' });

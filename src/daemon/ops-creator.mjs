@@ -503,7 +503,7 @@ async function selectBatch(w) {
   let out;
   if (w.remove) out = { ops: removeOps(nodes, ids), says: `removed ${rows.length} (and what was in them)` };
   else if (w.by !== undefined) out = await moveBatch({ by: w.by, yaw: w.yaw, refs: ids });
-  else if (w.replace !== undefined) out = replaceOps(nodes, ids, String(w.replace), { keepTitle: w.keepTitle === true, dropContents: w.dropContents === true, words: words ?? {}, entries: kindsIn(join(home, 'kinds')) });
+  else if (w.replace !== undefined) out = replaceOps(nodes, ids, String(w.replace), { keepTitle: w.keepTitle === true, dropContents: w.dropContents === true, words: words ?? {}, entries: heldKinds() });
   else if (w.recolor !== undefined) out = recolorOps(nodes, ids, w.recolor, w.part);
   else {
     out = setOps(ids, w.set);

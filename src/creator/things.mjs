@@ -420,6 +420,7 @@ export function replaceOps(nodes, ids, kind, { keepTitle = false, dropContents =
     if (had.includes(F_TITLE) && !(F_TITLE in fields)) lost.add(keepTitle ? 'titles' : 'titles (--keep-title keeps them)');
     if (had.some((f) => F_NAMES.includes(f))) lost.add('other names and uses');
     if (had.some((f) => f >= STATE_FIRST && f <= STATE_LAST)) lost.add('state');
+    if (had.includes(F_TINT)) lost.add('colour');
     if (F_MARKS.some((f) => n.fields?.[f] !== undefined && !(f in fields))) lost.add('owner marks');
     ops.push({ op: 'remove', node: id }, {
       op: 'place', name: ++name, kind, in: n.parent, atUm: n.pose.at.map(um), orientation: n.pose.orientation.map(um),
@@ -442,7 +443,7 @@ function holdsOf(nodes, n, entries) {
     more = false;
     for (const x of nodes) if (!under.has(x.id) && under.has(x.parent)) { under.add(x.id); kinds.set(plainKind(x), (kinds.get(plainKind(x)) ?? 0) + 1); more = true; }
   }
-  const out = [...kinds].map(([k, c]) => `${c} ${k}`), e = entries[plainKind(n)];
+  const out = [...kinds].map(([k, c]) => `${c} ${k}`), e = entries[String(n.kind)] ?? entries[plainKind(n)];   // a kind the world defines is known by its full name
   for (const name of new Set(Object.values(e?.stock ?? {}).map((s) => s?.count))) {
     const s = e.state?.[name], has = Number(n.fields?.[s?.n] ?? 0);
     if (has > (s?.default ?? 0)) out.push(`${has} ${name}`);
