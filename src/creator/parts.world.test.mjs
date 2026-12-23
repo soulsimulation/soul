@@ -198,7 +198,7 @@ test('#6450: a part of a thing is found in it, walked to, moved and removed with
   const walked = cli(SOULS, soulHome, ['act', end.part.id, '--wait']);
   assert.equal(walked.phase ?? walked.final ?? walked.result, 'done', JSON.stringify(walked));
   const body = cli(SOULS, soulHome, ['status']).body, bodyId = typeof body === 'string' ? body : body.id;
-  const stood = await waitFor(() => { const p = spot(bodyId); return Math.hypot(p[0] - 20, p[2] - 12.85) <= 1 ? p : null; }, 10_000);
+  const stood = await waitFor(() => { const p = spot(bodyId); return p && Math.hypot(p[0] - 20, p[2] - 12.85) <= 1 ? p : null; }, 10_000);
   console.log(`the Soul stands at ${stood} m, by the window end`);
   // A counter's own stand point; a bookcase's left shelf, --at in the bookcase's frame.
   const bar = cli(GOD, godHome, ['label', 'bar', '--on', counter, '--alias', 'the bar']);
