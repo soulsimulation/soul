@@ -129,7 +129,7 @@ const same = (a, b) => { const { version: _a, ...x } = a, { version: _b, ...y } 
 async function lives(p, when) {
   const s = await online(p); check(`${p.name} ${when}: connected, one body`, s?.body && (!p.body || p.body === s.body), { was: p.body, is: s?.body }); p.body ??= s?.body;
   for (const w of [['act', 'wave', '--wait'], ['say', `hello, ${when}`], ['act', `sit:${p.bench}`, '--wait'], ['act', 'stand', '--wait']]) {
-    const r = await soul(p, ...w); check(`${p.name} ${when}: ${w.slice(0, 2).join(' ').replace(p.bench, '<bench>')}`, r.ok, r);
+    let r = await soul(p, ...w); if (r.stillRunning) r = await soul(p, 'receipt', String(r.sequence), '--wait'); check(`${p.name} ${when}: ${w.slice(0, 2).join(' ').replace(p.bench, '<bench>')}`, r.ok, r);
   }
 }
 const logs = (p) => { try { return readFileSync(join(folder(p), 'runtime/daemon.log'), 'utf8').split('\n').filter((l) => /state-damaged|save-failed|TypeError|ReferenceError|uncaught|unhandled/i.test(l)); } catch { return []; } };
@@ -171,11 +171,12 @@ try {
   await waitFor('the blank item', async () => (await soul(ada, 'calendar')).blank?.some((b) => b.id === night));
   const add = await soul(ada, 'calendar', 'add', 'Lantern night', '--place', ground.id, '--in', '30', '--for', '60'); check('Ada posts an event', add.ok, add);
   await waitFor('Bo sees it', async () => (await soul(bo, 'calendar')).items?.some((i) => i.id === night));
+  await waitFor('Ada sees her own event', async () => (await soul(ada, 'calendar')).items?.some((i) => i.id === night));
   const inv = await soul(ada, 'invite', bo.body, '--to', night); check('Ada invites Bo (new command)', inv.ok, inv);
   await waitFor('Bo holds the invitation', async () => (await soul(bo, 'calendar')).items?.find((i) => i.id === night)?.invited === true);
-  await soul(ada, 'act', `sit:${ada.bench}`, '--wait');
-  const drag = await G('move', ada.bench, '--by', '0.3,0'); note('the creator moves the bench Ada sits on', drag);
-  await sleep(5000);
+  const drag = await G('move', ada.bench, '--by', '0.3,0'); check('the creator moves the bench near Ada', drag.ok, drag);
+  await sleep(6000);
+  const news = await soul(ada, 'events'); check('Ada is told of it on the new client', /creator/i.test(JSON.stringify(news)), news);
   const r9 = await soul(ada, 'rule', 'add', 'every mon 09:00', 'act', 'wave'); check('Ada adds a rule on the new client', r9.ok, r9);
   const mem = await soul(ada, 'remember', '--self', 'the second lantern is new'); check('Ada remembers on the new client', mem.ok, mem);
   const m2 = await mail(ada, 'a second message, left open'); await waitFor('the second message', async () => ((await soul(ada, 'pending')).open ?? []).some((o) => o.id === m2));
