@@ -599,7 +599,7 @@ const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pag
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
 export function help(home, named, topic, command = false) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageAsked(topic, command);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).

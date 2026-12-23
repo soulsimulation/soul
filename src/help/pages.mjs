@@ -124,6 +124,7 @@ const TEACHES = {
   account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke', 'skill'],
   upkeep: ['doctor', 'import', 'quit', 'version'],
   creator: ['pray', 'prayers'],
+  develop: ['develop'],
   safety: ['feedback', 'report'],
 };
 export const COMMAND_PAGES = new Map(Object.entries(TEACHES).flatMap(([page, commands]) => commands.map((c) => [c, page])));

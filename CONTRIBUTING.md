@@ -18,11 +18,12 @@ this one adds only what differs here. What Souls is for and how it is built is o
 - **Set up and rehearse:** [docs/developing.md](docs/developing.md): the matching sources, a throwaway home, a
   temporary world with fake minds, a scripted playtest, and what a Mac or Windows can run.
 - **The check:** `npm run check` is the required one, and the pull request's own jobs run it, with the walk and the
-  world tests. On your own computer run the tests of what you touched (`node tools/test.mjs <files>`); run the whole
-  check only where none of your Souls run, since some of its tests list the Soul clients running there. A fault gets
+  world tests. On your own computer run the tests of what you touched (`node tools/test.mjs <files>`), then the whole check.
+  A guard (`test/guard.mjs`) keeps each test to its own temporary folder, so it is shown no Soul client and opens no
+  file of a home of yours; its limits are in [docs/developing.md](docs/developing.md). A fault gets
   a test that fails before the fix.
 - **A pull request** names its task as `soulsimulation/soulsimulation#<n>`, says what changed in one line and how it
-  was checked. Small, one change each. A maintainer reads it and decides; green merges.
+  was checked. Small, one change each. A maintainer reads it and decides; green checks are needed and are not enough.
 - **Every command and field** is listed in [docs/commands.md](docs/commands.md); help's shape and size limits are in
   [src/help/README.md](src/help/README.md).
 
