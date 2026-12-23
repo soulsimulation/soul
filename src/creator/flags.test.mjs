@@ -2,7 +2,7 @@
 // `select --kind eden:bench --in --remove` would have removed every bench in the world.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { requestOf } from './souls-god.mjs';
+import { VERBS, requestOf } from './souls-god.mjs';
 import { selectOf, selectRefusal } from './things.mjs';
 
 const refused = (words, says = /./) => assert.throws(() => requestOf(words), (e) => e.code === 'usage' && says.test(e.message) && e.message.length <= 200, words.join(' '));
@@ -73,4 +73,43 @@ test('every creator command: a flag with nothing after it, or an empty value, is
   }
   assert.ok(held > 90, `${held} flags`);
   assert.equal(requestOf(['about', 'a:1', '--what', '']).req.ops[0].value, false, 'an empty description clears it, as before');
+});
+
+/** The changing commands RIGHT leaves out, or gives in one form only. */
+const MORE = [
+  ['remove', 'a:1'], ['undo'], ['redo'], ['stop'], ['quit'], ['move', 'a:1', '--at', '1,2'], ['place', 'eden:bench', '--in', 'g', '--stocked', '2'], ['set', 'a:1', 'lit', 'true'], ['stock', 'a:1', '2'], ['recolor', 'a:1', '#8b5a2b'],
+  ['batch', '[{"op":"remove","node":"a:1"}]'], ['select', '--kind', 'eden:bench', '--remove'], ['strike', '1,2'], ['time', '12:00'], ['time', '--pause'], ['sky', '--sun', '12'], ['ground', '--palette', 'sand'], ['arrival', 'a:1'], ['arrival', '--clear'],
+  ['expand', '300'], ['furnish', 'a:1', '--style', 'plain'], ['own', 'a:1', 'god', '--private'], ['access', 'a:1', 'public'], ['build', 'release', 'k1'], ['build', 'district', 'd1', '--file', 'plan.json'], ['build', 'rewind', 'shed', '--to', 'roof', '--dry'],
+  ['reshape', 'yard', '--rect', '0,0,4,4'], ['held', 'cancel', '1'], ['import', 'w.json'], ['upload', 'x.png'], ['uploads', 'remove', `1220${'a'.repeat(64)}`], ['apply-batch', 'x.json'], ['pair', 'https://world.example', '--force'], ['define', 'x.json'], ['define-kit', 'x.json'], ['define-activity', 'x.json'],
+];
+const NO_FILE = new Set(['define', 'define-kit', 'define-activity']); // the file is read here, so only the refusal is asked
+const READS = ['catalog', 'clear', 'describe', 'export', 'find', 'free', 'help', 'history', 'layers', 'listen', 'look', 'map', 'names', 'pending', 'prayers', 'recommend', 'search', 'start', 'status', 'taxonomy', 'trace', 'visitors', 'where', 'who', 'zone-suggest', 'check', 'secret']; // `secret` is off
+const WORDS = ['ack', 'announce', 'answer', 'welcome']; // their last words are said as they are
+
+test('#9873: every creator command that changes something refuses a word or a flag it does not know, and nothing is sent', () => {
+  const seen = new Set(), refused = (words) => assert.throws(() => requestOf(words), { code: 'usage' }, words.join(' '));
+  for (const words of [...RIGHT, ...MORE]) {
+    seen.add(words[0]);
+    if (WORDS.includes(words[0])) continue;
+    if (!NO_FILE.has(words[0])) assert.doesNotThrow(() => requestOf(words), words.join(' '));
+    refused([...words, '--stray']);
+    refused([words[0], '--stray', ...words.slice(1)]);
+    // `move --by` takes any number of ids, `time` an hour beside its switch
+    if (!(words[0] === 'move' && words.includes('--by')) && !(words[0] === 'time' && words[1].startsWith('--'))) refused([...words, 'stray']);
+  }
+  assert.deepEqual(VERBS.filter((v) => !seen.has(v) && !READS.includes(v) && !WORDS.includes(v)), [], 'a new command: put it in the table');
+});
+
+test('#9873: the refusal names the word and the form', () => {
+  refused(['remove', 'a:1', 'b:1'], /^b:1: not a word it knows.*select <filter> --remove/);
+  refused(['move', 'a:1', 'b:1', '--at', '1,2'], /move <id> <id> --by/);
+  refused(['move', 'a:1', '--by', '1,0', '--turn', '2'], /^--turn: /);
+});
+
+test('#9873: --yaw on a place or a move says what turns a thing, and that command is sent', () => {
+  const says = /^--yaw: .*nothing was sent\. `--facing <id\|n\|e\|s\|w>` turns it/;
+  for (const words of [['place', 'eden:bench', '--in', 'g', '--at', '1,2'], ['place', 'eden:bench', '--beside', 'a:1'], ['move', 'a:1', '--at', '1,2'], ['move', 'a:1', '--in', 'g'], ['move', 'a:1']]) refused([...words, '--yaw', '1.5'], says);
+  assert.equal(requestOf(['place', 'eden:bench', '--in', 'g', '--at', '1,2', '--facing', 'n']).relation.facing, 'n');
+  assert.equal(requestOf(['move', 'a:1', '--facing', 'n']).relation.facing, 'n');
+  assert.deepEqual(requestOf(['move', 'a:1', '--by', '0,0', '--yaw', '1.5']).req.world, { verb: 'move', by: '0,0', yaw: '1.5', refs: ['a:1'] });
 });
