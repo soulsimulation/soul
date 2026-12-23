@@ -199,7 +199,9 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
 test('each class of the client\'s table has the radius the world gives it: how near a wall it may stand', { timeout: 1_500_000 }, async () => {
   const cy = souls[2], x = WALL[0], face = WALL[1] + 0.1, off = {};
   let asks = 0, missed = 0;
+  const every = Array.from({ length: 10 }, () => ({}));
   for (let round = 0; round < 10; round++) for (const size of CLASSES) {
+    const off = every[round];
     off[size] = [];
     for (const more of [15, -15]) {
       const out = await cy('act', `walk:${x},${face + 4}`, 'gait=run', '--wait');
@@ -210,20 +212,15 @@ test('each class of the client\'s table has the radius the world gives it: how n
       }
       const mm = RADIUS[size] + MARGIN + more, z = face + mm / 1000, went = await cy('act', `walk:${x},${z}`, '--wait');
       assert.equal(went.phase, 'done', JSON.stringify(went));
-      let at = await nodeAt(cy.body);
       asks++;
-      if (!at) {
-        missed++;
-        const one = lastNodes.find((x) => x.id === cy.body), ids = new Set(lastNodes.map((x) => x.id));
-        console.log(`MISSED ${round} ${size} ${more}: node ${JSON.stringify(one ?? null)}; ${lastNodes.length} nodes, before ${beforeNodes.length}; gone ${JSON.stringify(beforeNodes.filter((x) => !ids.has(x.id)).map((x) => [x.id, x.kind, x.parent]))}`);
-        console.log(`MISSED walk ${JSON.stringify(went).slice(0, 3000)}`);
-        for (const wait of [0, 100, 400, 1500]) { await sleep(wait); at = await nodeAt(cy.body); console.log(`MISSED again +${wait}: ${JSON.stringify(lastNodes.find((x) => x.id === cy.body) ?? null)}`); }
-        if (!at) continue;
-      }
+      let reads = 0;
+      const at = await waitFor(() => { reads++; return nodeAt(cy.body); });
+      if (reads > 1) { missed++; console.log(`MISSED ${round} ${size} ${more}: read ${reads} times`); }
       off[size].push(Math.round(Math.hypot(at[0] - x, at[2] - z) * 1000));
       console.log(`${size}: sent ${mm} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off`);
     }
   }
   console.log(`ASKED ${asks}, MISSED ${missed}`);
-  for (const size of CLASSES) assert.ok(off[size][0] <= 50 && off[size][1] >= 90, `${size}: is its radius ${RADIUS[size]} mm in the world? 15 mm outside its room it stood ${off[size][0]} mm off, 15 mm inside ${off[size][1]} mm off: ${JSON.stringify(off)}`);
+  assert.ok(every.length === 10);
+  for (const off of every) for (const size of CLASSES) assert.ok(off[size][0] <= 50 && off[size][1] >= 90, `${size}: is its radius ${RADIUS[size]} mm in the world? 15 mm outside its room it stood ${off[size][0]} mm off, 15 mm inside ${off[size][1]} mm off: ${JSON.stringify(off)}`);
 });
