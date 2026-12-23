@@ -89,6 +89,8 @@ export const LEAVE_KEPT = 'your leave is kept and goes through once that clears'
 export const IN_LOADS_WAY = 'in-loads-way';
 /** How far past where it stands a step clear of a load is, µm: a load goes down at most about its own length beside. */
 const CLEAR_UM = 2_000_000;
+/** It has gone that far when it is this near the end of that walk, µm: the walk is told to a tenth of a metre. */
+const THERE_UM = 200_000;
 /** A load further off than this, µm, is not where the copy has it: no walk is worked out from it. */
 const NEAR_UM = 5_000_000;
 
@@ -97,7 +99,7 @@ const NEAR_UM = 5_000_000;
  * on at the load's end, told nothing, and the other could not let go for over a minute. So a Soul (`mine`) so named is
  * told, with a walk that takes it clear: straight away from the load, in metres. `at(id)`: a node's `[x, y, z]` µm in
  * the zone's frame, or null. Null when `w` does not name it, for a member (told by `loadWaitNote`), and for one told
- * already that has not moved since. `told`: activity → what it was told of and where it stood, kept by the caller.
+ * already until it has gone that far. `told`: activity → what it was told of and where it stood, kept by the caller.
  */
 export function inLoadsWay(rows, at, w, mine, told) {
   const body = w.bodies.find((b) => b && mine.includes(b)), was = told.get(w.activity);
@@ -113,10 +115,11 @@ export function inLoadsWay(rows, at, w, mine, told) {
     next: to ? `step clear of it: \`walk ${to[0]},${to[1]}\`` : 'step clear of it' };
 }
 
-/** Whether what `inLoadsWay` told of (`t`) still holds: the crew has the load, and this body stands where it did. */
+/** Whether what `inLoadsWay` told of (`t`) still holds: the crew has the load, and this body has not gone the two metres
+ *  it was told to. The world names the same body for the same reason once, so one that went half a metre keeps its line. */
 export function stillInLoadsWay(rows, at, t) {
   const p = t && rows.get(t.load)?.parent === t.activity ? at(t.body) : null;
-  return Boolean(p && t.at) && Math.hypot(p[0] - t.at[0], p[2] - t.at[2]) <= MOVED_MM * 1000;
+  return Boolean(p && t.at) && Math.hypot(p[0] - t.at[0], p[2] - t.at[2]) < CLEAR_UM - THERE_UM;
 }
 
 /** What a refused act's receipt `r` says of `waits` (activity → wait): a leave or a set-down that ran out of time while

@@ -68,8 +68,11 @@ test('soulsimulation#10083: one who let go and stands in the way is told once, w
   assert.equal(inLoadsWay(rows, at, w, mine, told), null, 'said once while it stands there');
   assert.ok(stillInLoadsWay(rows, at, told.get(crew)));
   places.set(meBody, [3_000_000, 0, 4_600_000]);
-  assert.ok(!stillInLoadsWay(rows, at, told.get(crew)), 'it has moved: the line is taken back');
-  assert.equal(inLoadsWay(rows, at, w, mine, told).next, 'step clear of it: `walk 3,6.6`', 'still in the way there: told anew');
+  assert.ok(stillInLoadsWay(rows, at, told.get(crew)), 'half a metre on: the line stays, as the world says it once');
+  assert.equal(inLoadsWay(rows, at, w, mine, told), null);
+  places.set(meBody, [3_000_000, 0, 5_950_000]);
+  assert.ok(!stillInLoadsWay(rows, at, told.get(crew)), 'as far as it was told to go: the line is taken back');
+  assert.equal(inLoadsWay(rows, at, w, mine, told).next, 'step clear of it: `walk 3,8`', 'named there again: told anew');
   assert.ok(!stillInLoadsWay(world([boBody], ground), at, told.get(crew)), 'the load is down');
   // a load the copy has nowhere near, or a body with no place: no walk is made up
   places.set(load, [90_000_000, 0, 0]);

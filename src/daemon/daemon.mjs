@@ -672,7 +672,7 @@ const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ s
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
   queue.drop((l) => {
-    if (l.what === IN_LOADS_WAY) { const rows = rowsOf(copy); return !stillInLoadsWay(rows, (id) => placeOf(rows, id)?.pos ?? null, loadsWay.get(l.activity)); } // it has moved, or the load is down
+    if (l.what === IN_LOADS_WAY) { const rows = rowsOf(copy); return !stillInLoadsWay(rows, (id) => placeOf(rows, id)?.pos ?? null, loadsWay.get(l.activity)); } // it has gone as far as it was told to, or the load is down
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     // soulsimulation#9545: a leave or a crew's work that waits no more
     if (isMemberWait(l.what)) { const rows = rowsOf(copy); return !memberWaits.holds(l.activity, rows, mineIn(rows)); }
