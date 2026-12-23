@@ -18,10 +18,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
@@ -270,6 +270,9 @@ export function actsOf(words, { resolve = false } = {}) {
           if (e.code === 'act-word-ambiguous' && list.length > 1) { aside ??= e; out.push({ verb: `${NS}:${f}` }); continue; }
           throw e.code === 'act-word-unknown' ? resolvable(e) : e;
         }
+        // soulsimulation/soulsimulation#9749: an act of a body the Soul does not have yet: said so, with how to come in
+        const away = b.bodiless && list.length === 1 ? arrivalNow?.() : null;
+        if (away) throw Object.assign(new Error(`not sent: act ${w} needs your Soul's body in the world. ${away.say}`), { code: 'not-in-world' });
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
         // soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act

@@ -44,6 +44,21 @@ test('soulsimulation#8277: a bare word several things offer stays in a list besi
   assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });
 
+// soulsimulation/soulsimulation#9749: a Soul with no body yet that ran `act wave` first sent the bare word, and the world
+// answered `form-not-offered: nothing here offers wave`. It is told that it is not in the world yet, and how to come in.
+test('soulsimulation#9749: a bare act of a Soul with no body in the world is not sent, and says how to come in; an act on a thing goes', () => {
+  const say = 'Your Soul is not in the world. Run: act life:join, to come in.', chair = `${'ab'.repeat(16)}-2`;
+  const world = (arrivalNow) => bind({ NS: 'eden', ME: `${'ab'.repeat(16)}-101`, arrivalNow, heldKinds: () => ({}), copy: { roots: () => JSON.stringify({}), record: () => undefined }, findRows: () => [], findOne: () => null });
+  world(() => ({ in_world: false, say }));
+  assert.throws(() => actsOf(['wave']), (e) => e.code === 'not-in-world' && e.message === `not sent: act wave needs your Soul's body in the world. ${say}`);
+  assert.deepEqual(actsOf(['life:join']).map((c) => c.verb), ['life:join']);
+  assert.deepEqual(actsOf([`sit:${chair}`]).map((c) => [c.verb, c.this]), [['eden:sit', chair]]);
+  assert.deepEqual(actsOf(['wave', `sit:${chair}`]).map((c) => c.verb), ['eden:wave', 'eden:sit'], 'a list goes on to what can be done');
+  // the client says the Soul is in the world, but its copy does not show the body yet: the world judges, as before
+  world(() => null);
+  assert.deepEqual(actsOf(['wave']).map((c) => c.verb), ['eden:wave']);
+});
+
 // soulsimulation/soulsimulation#8359: a command of this client sent as one act with its words (`act "say hello"`,
 // `act wait 5m`) is refused as a command, its try that command exactly as it works, never a walk to a thing by those words.
 test('soulsimulation/soulsimulation#8359: a command sent as an act, with its words, is refused with that exact command to send', () => {
