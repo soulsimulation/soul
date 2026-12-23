@@ -468,6 +468,15 @@ export function turnsNow(row, entry) {
     .map((r) => ({ role: r.role, held: holdersOf(row, r.role), acts: r.acts ?? [] }));
 }
 
+/** Whose turn it is at a thing, as a join asks it for `role`: `mine`; the roles whose turn it is now; `held` when every
+ *  side is; and, when nobody holds the role whose turn it is, this Soul's own move that takes the game on
+ *  (`takes_on`: the command `printed(form)` writes, soulsimulation#9535). */
+export function turnAnswer(row, entry, role, mine, { later, printed } = {}) {
+  const now = turnsNow(row, entry), mineNow = now.some((t) => t.role === role && t.held.some((b) => mine.includes(b)));
+  const move = now.length && now.every((t) => !t.held.length) ? movesNow(row, entry, mine, { later }).find((m) => m.role === role) : undefined;
+  return { mine: mineNow, now: now.map((t) => t.role), ...(row && sidesHeld(row, entry) ? { held: true } : {}), ...(move ? { takes_on: printed(move.form) } : {}) };
+}
+
 /** souls#7921: whether every role of a thing that has a turn is held in the copy (each side of a game is someone's). */
 export function sidesHeld(row, entry) {
   const sides = rolesOf(entry).filter((r) => r.turn);
@@ -1587,6 +1596,9 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
       else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
       // souls#7916: a turn's own step replaces the gathering's one
       if (!plan.waits_for?.length) joined.step = 'turn';
+      // soulsimulation#9535: nobody holds the role whose turn it is: a move of this one's may take the game on (`movesNow`)
+      if (!plan.waits_for?.length && t.mine !== true && t.takes_on) Object.assign(joined, { step: 'move', move: t.takes_on, turn: `it is the ${andList(t.now)}'s turn and nobody is there: a move of yours takes it on`,
+        next: `you are the ${plan.role}: nobody holds the ${andList(t.now)}, whose turn it is, and a move of yours takes it on: \`${t.takes_on}\`; after it, you are woken when your turn comes` });
     }
   }
   // #8373: a role with moves of its own and no turn: the first move open now is its step, else it is woken with one

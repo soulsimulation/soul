@@ -2021,6 +2021,25 @@ test('soulsimulation#9535: with nobody in the place whose turn it is, a member i
   assert.equal(open(field('end_a', { end_b: me })).size, 0);
 });
 
+test('soulsimulation#9535: a Soul that joins with nobody in the place whose turn it is is told the move that takes the game on', async () => {
+  const { joinedAnswer, turnAnswer } = await import('./join.mjs');
+  const kit = entryAt('play/frisbee.json'), disc = id(98);
+  const frisbee = { ...kit, roles: Object.fromEntries(Object.entries(kit.roles).map(([k, r]) => [k, k === 'now' ? r : { ...r, turn: { field: 'disc' } }])) };
+  const at = (holders) => { const { rows } = thingAt(frisbee, disc, { linked: Object.fromEntries(Object.entries(holders).map(([k, v]) => [`eden:${k}`, [v]])) }), row = rows.get(disc); row.fields = new Map([[28, 'eden:end_a']]); return row; };
+  const acts = Object.keys(frisbee.forms).filter((k) => frisbee.forms[k].who?.link === 'end_b' || k.endsWith('at_end_b_from_end_a'));
+  const plan = { thing: disc, word: 'frisbee', role: 'end_b', acts, turn: { begins: [] } };
+  const joined = (row) => joinedAnswer(async (r) => ({ ok: true, ...(r.step === 'turn' ? turnAnswer(row, frisbee, r.role, [me], { printed: (f) => `act ${f}:${disc}` }) : {}) }), {}, plan);
+  // the player with the disc has left, another is there
+  const gone = await joined(at({ end_b: me, corner: bo }));
+  assert.deepEqual([gone.step, gone.move], ['move', `act fetch_at_end_b_from_end_a:${disc}`]);
+  assert.match(gone.next, /nobody holds the end_a, whose turn it is, and a move of yours takes it on: `act fetch_at_end_b_from_end_a:/);
+  assert.doesNotMatch(`${gone.next} ${gone.turn}`, /not your turn|wakes you and says/);
+  // somebody holds the turn: as before
+  const playing = await joined(at({ end_a: ada, end_b: me }));
+  assert.deepEqual([playing.step, playing.move], ['turn', undefined]);
+  assert.match(playing.next, /it is not your turn: end your turn/);
+});
+
 test('soulsimulation#9215: every line that names a move carries the arguments it needs, as inspect prints them, at a band, a talk and a chess board', async () => {
   const { actsText, asksOf, joinedAnswer, rolesOf } = await import('./join.mjs');
   const { moveNotes } = await import('./members.mjs');
