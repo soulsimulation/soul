@@ -11,10 +11,23 @@ export function quietUntil(quiet, now) {
   if (end.getTime() <= now) end.setDate(end.getDate() + 1);
   return end.getTime();
 }
-/** When an unread row counts as written: its own time, or for one ahead of the clock when it was first seen. */
-const writtenAt = (state, r, now) => { const seen = state.costSeen?.[r.key]; return Math.min(r.at, seen <= now ? seen : now); };
-/** The rows of `unread` whose time lies ahead of the clock and that have not been seen before: to be kept in `costSeen`. */
-export const aheadOf = (state, unread, now) => unread.filter((r) => r.at > now && !(state.costSeen?.[r.key] <= now));
+const CLOCK_STEP = 60_000;
+/** When the spending `r` (`{key, at}`: a turn, or a row nobody can read) counts from: as kept at a look of the job (`costSeen`), else its row's own time; never ahead of the clock. */
+export const countsFrom = (state, r, now) => Math.min(Number.isFinite(state.costSeen?.[r.key]) ? state.costSeen[r.key] : r.at, now);
+/**
+ * soulsimulation/soulsimulation#10035: what the state keeps of `spending`, all the log holds, at a look of the job: when each counts from
+ * (`costSeen`, by its key), and this look by the clock and by how long the computer is up (`up`: `{ms, boot}`; null: not known).
+ * Spending dated ahead of the clock counts from now, once. A clock that was set, on or back, since the last look (it and the
+ * uptime went on by different lengths) moves the time of all that was kept with it, so what was spent keeps its age: the
+ * cap is neither free again early nor held for longer. After a restart of the computer (another `boot`) nobody knows, and the clock is believed.
+ * The time of a row nobody can read (`text`) is a guess that later rows may better: kept only if it lies ahead.
+ */
+export function keptSpending(state, spending, now, up = null) {
+  const was = state.clock, apart = up && was?.boot === up.boot ? (now - was.at) - (up.ms - was.ms) : 0, step = Math.abs(apart) > CLOCK_STEP ? apart : 0;
+  const from = (r) => (Number.isFinite(state.costSeen?.[r.key]) ? state.costSeen[r.key] + step : r.at);
+  const kept = spending.filter((r) => r.text === undefined || r.at > now || Number.isFinite(state.costSeen?.[r.key]));
+  return { costSeen: Object.fromEntries(kept.map((r) => [r.key, Math.min(from(r), now)])), clock: up ? { at: now, ...up } : undefined };
+}
 /**
  * K30 (#6081): Away's daily cap on recorded cost, in tokens (`away cost <n>`; unset, none). `turns` are the away turns
  * of the last 24 hours with what their harness reported, `{at, tokens}` (../away/log.mjs `turnTokens`). A turn whose
@@ -22,9 +35,9 @@ export const aheadOf = (state, unread, now) => unread.filter((r) => r.at > now &
  * alone. A turn's cost is known only once it ends, so one turn can pass the cap; the next does not start. Over it,
  * Away is paused, owner messages too, until enough of the day's spending is more than 24 hours old (`nextAt`).
  * soulsimulation/soulsimulation#9897: `unread` are the log's rows that cannot be read and may hide what a turn spent,
- * `{at, key}`. Nobody knows how much, so under a cap one holds Away as a reached cap does, until it is a day old. One
- * whose time lies ahead of the clock (the clock was wrong then, or was set back since) counts from when it was first
- * seen (`costSeen` in the state, by the row's key), so none holds Away for more than a day.
+ * `{at, key}`. Nobody knows how much, so under a cap one holds Away as a reached cap does, until it is a day old. Such
+ * a row, or a turn, dated ahead of the clock (the clock was wrong then, or was set back since) counts from when it was
+ * first seen (`keptSpending`), so none holds Away for more than a day, and none is left out of the day it was spent in.
  */
 export function costCap(state, turns, now, unread = []) {
   const cap = Number.isSafeInteger(state.costCap?.tokensDay) ? state.costCap.tokensDay : null;
@@ -33,7 +46,7 @@ export function costCap(state, turns, now, unread = []) {
   let spent = day.reduce((n, t) => n + total(t), 0), nextAt = null;
   const over = cap !== null && spent >= cap;
   if (over) for (const t of day) { spent -= total(t); if (spent < cap) { nextAt = t.at + 86_400_000; break; } }
-  const hidden = cap === null ? [] : unread.map((r) => writtenAt(state, r, now)).filter((at) => now - at < 86_400_000);
+  const hidden = cap === null ? [] : unread.map((r) => countsFrom(state, r, now)).filter((at) => now - at < 86_400_000);
   if (hidden.length) nextAt = Math.max(nextAt ?? 0, ...hidden.map((at) => at + 86_400_000));
   return { tokensDay: cap, spentLastDay: day.reduce((n, t) => n + total(t), 0), unreported: day.filter((t) => !Number.isFinite(t.tokens?.total)).length,
     over: over || hidden.length > 0, nextAt, restingReason: over ? 'away-cost-cap' : hidden.length ? 'away-cost-unread' : null, ...(hidden.length ? { unread: hidden.length } : {}) };
