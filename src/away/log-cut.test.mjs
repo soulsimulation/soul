@@ -117,6 +117,19 @@ test('a row or a file dated ahead of the clock holds Away for a day from when it
   }
 });
 
+test('two rows dated ahead, the second seen later than the first: each keeps its own time, and Away starts again', async (t) => {
+  const month = 31 * 24 * H, x = await fixture(t, { cap: 1000 });
+  /** A turn's row written under a clock 31 days ahead and cut off; then the clock is right again. */
+  const ahead = (id) => { x.tick(month); logWake(x.home, wake(id), 'completed', { soul: 's_a', now: x.at(), outcome: 'done' }); x.cut(25); x.tick(-month); };
+  const from = x.at();
+  ahead('w_a'); assert.equal((await x.turn(1)).nextAt, from + 24 * H);
+  x.tick(5 * H); ahead('w_b');
+  for (let i = 0; i < 6; i++) { assert.deepEqual([(await x.turn(1)).nextAt, i], [from + 29 * H, i], 'no look moves it on'); x.tick(4 * H - 1); }
+  assert.equal((await x.turn(1)).reason, 'away-cost-unread');
+  x.tick(6);
+  assert.equal((await x.turn(1)).reason, 'completed');
+});
+
 test('a cut row that can hide no spending holds nothing: one written before a turn, or of a turn another row counts', async (t) => {
   const x = await fixture(t, { cap: 1000 });
   logWake(x.home, wake('w_q'), 'queued', { soul: 's_a', now: x.at(), outcome: 'waiting for review' }); x.cut(10);
