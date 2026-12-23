@@ -190,7 +190,8 @@ test('A2: pairing to worldd serve writes the history it advertises, and history 
   assert.equal(got.ok, true);
   assert.ok(got.span, 'the answer states its span');
   // The lines from the Soul's own history, where no event of the world's stands among them.
-  const own = await souls(home, ['history', '--soul', paired.soul, '--since', String(beforeActs)]);
+  const own = await souls(home, ['history', '--soul', 'me', '--since', String(beforeActs)]);
+  assert.equal(own.ok, true, JSON.stringify(own));
   assert.equal(own.lines.filter((l) => l.includes('move-ended')).length, sent.length, `each walk on its own line: ${JSON.stringify(own.lines)}`);
   assert.ok(Buffer.byteLength(JSON.stringify(got)) <= 600);
   // Compact history keeps only four kind counts and five newest lines. Ask for the boot interval separately so
