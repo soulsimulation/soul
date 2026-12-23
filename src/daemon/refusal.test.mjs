@@ -421,3 +421,16 @@ test('soulsimulation#8122: full hands give the set-down of a thing held, then th
   assert.equal(fullHandsTry(r('no_free_hand', 'your hands are on the load; next: activity:leave'), { held: [H] }), null, 'the world names another way');
   assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
 });
+
+// soulsimulation/soulsimulation#8122: an act that points to a join names it only when the join's own act finds its
+// places free now; else it says that none is. A piano played solo: the bench is taken, and a duet's seat needs it free.
+test('a join is named only when the places its own act needs are free now', () => {
+  const piano = kindAt('rest/piano.json'), row = rowAt({ 'eden:player': ['ada'] });
+  const asked = { mine: ['me'], plan: planOf(['primo', 'secondo']) };
+  const free = memberTry(refused('eden:play_on', 'not-permitted'), row, piano, { ...asked, open: () => true });
+  assert.equal(free.command, `join ${row.id}`);
+  const taken = memberTry(refused('eden:play_on', 'not-permitted'), row, piano, { ...asked, open: (slot) => slot !== 'bench' });
+  assert.deepEqual(taken, { next: 'no place at the table is free to join now: its bench is taken' });
+  // a place the join's act does not need changes nothing
+  assert.equal(memberTry(refused('eden:play_on', 'not-permitted'), row, piano, { ...asked, open: (slot) => slot !== 'bass' }).command, `join ${row.id}`);
+});

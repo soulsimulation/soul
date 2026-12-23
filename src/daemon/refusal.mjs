@@ -377,9 +377,10 @@ export const mayBySelf = (form, row, mine) => { const link = linkOf(form); retur
  * form's `who: {link}`) on a thing with roles (`row`, its kind's `entry`), when no body of `mine` holds that link. The
  * link is a role: the join that takes it. It is not (whose turn it is): the thing's join for a Soul in none of its
  * roles, and nothing for a member, whose moment has not come. `plan(place)`: the join as the client would plan it now
- * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `undefined`: no such refusal.
+ * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `open(slot)`: whether a slot of
+ * the thing has room for a body now (`handsAt`). `undefined`: no such refusal.
  */
-export function memberTry(r, row, entry, { mine, plan }) {
+export function memberTry(r, row, entry, { mine, plan, open = () => true }) {
   if (r?.answers?.at(-1)?.reason !== 'not-permitted') return undefined;
   const link = linkOf(entry?.forms?.[String(r.verbs?.[0] ?? '').replace(/^.*:/, '')]), roles = rolesOf(entry);
   if (link === null || !roles.length) return undefined;
@@ -388,6 +389,12 @@ export function memberTry(r, row, entry, { mine, plan }) {
   if (!role && roles.some((x) => holdsLink(row, x.role, mine))) return null;
   const any = plan(), one = role && any?.role !== link ? plan(link) : any;
   if (!one || one.code) return null;
+  // soulsimulation/soulsimulation#8122: the join's own act (the role's enter) may need a place free that is not the
+  // role's own (a duet's seat needs the solo bench free too). One taken now on the copy (`open(slot)`), and the join
+  // would be refused: no join is named, and that no place is free is said.
+  const enter = entry?.forms?.[roles.find((x) => x.role === one.role)?.enter];
+  const shut = (enter?.needs ?? []).filter((n) => n?.need === 'slot_free' && typeof n.slot === 'string').map((n) => n.slot).find((slot) => !open(slot));
+  if (shut) return { next: `no place at the ${one.word} is free to join now: its ${shut.replace(/_/g, ' ')} is taken` };
   return { command: `join ${row.id}${one === any ? '' : ` ${link}`}`, name: 'join', checked: 'unknown', why: `only the ${role ? link : one.role} at the ${one.word} may: join first` };
 }
 
