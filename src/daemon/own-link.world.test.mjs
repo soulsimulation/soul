@@ -4,7 +4,8 @@
 // stops the act here, and the same act goes once the other Soul's unlink has come. What is offered to use is not held to
 // this: a notice this Soul has posted is not offered to it again while an act of its own goes on (a follow).
 // soulsimulation#9749: an act sent before the first copy has come waits for it: a new Soul is born by the client's own
-// join, with its name, and a Soul in the world has its act done.
+// join, with its name, and a Soul in the world has its act done. With no name yet nothing of its is sent: it is asked
+// for one, and its words come back.
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
@@ -31,7 +32,7 @@ const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
 const procs = [], daemons = [];
-let a, b, fresh, proxy, table, party, notice;
+let a, b, fresh, unnamed, proxy, table, party, notice;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -102,7 +103,7 @@ before(async () => {
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(join(KINDS, from)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '3', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '4', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
@@ -115,6 +116,7 @@ before(async () => {
   b = homeFor('b', idOf(tokens[1]), tokens[1], m[1]);
   const god = homeFor('god', `c_${creator}`, godToken, m[1]);
   fresh = homeFor('fresh', idOf(tokens[2]), tokens[2], `127.0.0.1:${proxy.port}`);
+  unnamed = homeFor('unnamed', idOf(tokens[3]), tokens[3], m[1]);
   for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
   for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
   for (const s of [a, b]) {
@@ -159,6 +161,25 @@ test('#9749: a new Soul whose first commands are an act and words is born once, 
   assert.equal((await until('its name in the world', async () => { const f = await named(); return f.length && f; }, 20_000)).length, 1);
   const again = await cli(SOULS, fresh.home, ['act', 'wave']);
   assert.equal(again.sent, true, JSON.stringify(again));
+});
+
+test('a Soul with no name yet is not born by its first words or act: a name is asked for, the words come back, and said again they go after its join', { timeout: 120_000 }, async () => {
+  const first = await cli(SOULS, unnamed.home, ['say', 'hello, is anybody here?']);
+  assert.deepEqual([first.ok, first.code, first.sent, first.unsaid], [false, 'name-first', false, 'hello, is anybody here?'], JSON.stringify(first));
+  assert.match(first.detail, /^not said: .*needs a name first\. .*profile name "<Name>"\. It arrives at once\. Then say it again\.$/);
+  for (const req of [{ op: 'act', acts: [`walk:${table}`] }, { op: 'wear', body: 'red' }, { op: 'look-set', params: '{}' }, { op: 'set-down', this: table }]) {
+    const r = await ask(unnamed, req);
+    assert.deepEqual([r.ok, r.code, r.sent, 'unsaid' in r], [false, 'name-first', false, false], JSON.stringify(r));
+  }
+  const before = await ask(unnamed, { op: 'status' });
+  assert.deepEqual([before.sent, before.body ?? null], [0, null], 'nothing went, and it has no body');
+  const file = join(unnamed.home, 'config.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), souls: { [unnamed.id]: { name: 'Rook' } } }));
+  const words = await ask(unnamed, { op: 'say', words: first.unsaid });
+  assert.deepEqual([words.ok, words.sequence], [true, 2], `after its own join: ${JSON.stringify(words)}`);
+  assert.ok(!(await ended(unnamed, 2)).some((x) => x.answer === 'refused'));
+  const rooks = await until('its name in the world', async () => { const f = (await ask(b, { op: 'find', words: 'Rook', limit: 5, kinds: true })).found?.filter((r) => r.name === 'Rook'); return f?.length && f; }, 20_000);
+  assert.equal(rooks.length, 1);
 });
 
 test('#9749: a Soul in the world whose client starts with no copy has its first act done', { timeout: 120_000 }, async () => {
