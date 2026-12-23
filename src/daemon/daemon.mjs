@@ -3361,7 +3361,7 @@ async function answer(req, conn = null) {
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
       const toward = t?.to ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
-        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
+        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : t.unmade ? { why: t.unmade } : {}) }) } : null;
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was

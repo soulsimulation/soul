@@ -1,7 +1,9 @@
 // What an act becomes (part of the resident daemon, daemon.mjs, moved here by #6098): an act's words as forms and
 // targets, the ranked list sent as one intent, and `--key` (#3706): a command sent again with the same key is one write.
 
+import { whereOf } from '../brief/brief.mjs';
 import { rowsOf } from '../brief/copy.mjs';
+import { metresFrom } from './reads.mjs';
 import { moveForm } from './moves.mjs';
 import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
@@ -58,6 +60,18 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   return { code, detail: want ? `no Soul called ${want} in the copy: find "${want}" or look; ${usage}` : usage };
 }
 
+/** How far a turn towards a Soul reaches, metres (the world's look move); beyond it the world makes it only at what is in
+ *  sight, which the copy does not tell. */
+export const TURN_REACH_M = 20;
+/** soulsimulation/soulsimulation#9748: why the turn the client adds by itself would not come about, or null: the two are
+ *  farther apart than it reaches and one of them is not on the open ground, so walls are likely between them. */
+function outOfTurn(byId, me, them) {
+  const m = metresFrom(byId, me.id, { placed: true })?.(them);
+  if (!(m > TURN_REACH_M)) return null;
+  const ground = groundIn?.(byId) ?? null, outside = (id) => ground !== null && whereOf(byId, id)?.room?.id === ground;
+  return outside(me.id) && outside(them.id) ? null : `they are ${Math.round(m)} m away and not both in the open: a turn reaches ${TURN_REACH_M} m`;
+}
+
 /**
  * C26 (#3689): what `say --to <name|id> [--gesture <g>]` does toward that Soul after the words: the Soul named in the
  * copy (its body's id, its Soul's id, or its name, any case, but not the speaker), then the speaker's own body's form
@@ -65,9 +79,10 @@ export function soulNamed(w, code, usage, ambiguous = code) {
  * gaze's `look_at`. A refusal by name when the name or the gesture is not known: then nothing is sent.
  * souls#8059: `say --gesture <g>` with no `--to` is made to whoever is near: the body's own form `<g>`, toward no one
  * (`{verb, target}`, no `to`); a gesture only made toward someone (`point`) still asks for `--to`.
+ * soulsimulation#9748: a gaze that would not reach is not made (`{to, unmade}`, why); a gesture asked for always is.
  */
 export function towardOf(req) {
-  const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+  const byId = rowsOf(copy), rows = [...byId.values()], me = rows.find((r) => r.id === ME || r.soul === ME);
   if (req.to === undefined) return gestureOf(me, req.gesture);
   const named = soulNamed(req.to, 'say-to-unknown', 'say --to <name or body id> "<words>"', 'say-to-ambiguous');
   if (named.code) return named;
@@ -84,6 +99,8 @@ export function towardOf(req) {
   }
   const to = { id: them.id, name: them.name };
   if (!form || !me) return { to };
+  const unmade = g === null && them.kind ? outOfTurn(byId, me, them) : null;
+  if (unmade) return { to, unmade };
   return { to, verb: `${NS}:${form}`, target: me.id, ...(takes(form).includes(arg) ? { args: `${arg}=${them.id}` } : {}) };
 }
 
