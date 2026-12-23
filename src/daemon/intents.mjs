@@ -168,7 +168,7 @@ export function actsOf(words, { resolve = false } = {}) {
       list.splice(i, 1, `${quoted[1]}:${quoted[2]}`, ...params);
       i--; continue;
     }
-    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=(.*)$/.exec(w);
+    const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }
     if (out.length && (ID.test(w) || arg)) {
@@ -279,8 +279,12 @@ export function actsOf(words, { resolve = false } = {}) {
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
-        throw resolvable(needsAnId('walk', w.trim(), wrongCtx()));
-      } else out.push({ verb: w });
+        throw resolvable(unreadArg(w, out.length) ?? needsAnId('walk', w.trim(), wrongCtx()));
+      } else {
+        const e = unreadArg(w, out.length);
+        if (e) throw e;
+        out.push({ verb: w });
+      }
     }
   }
   attach();
@@ -298,6 +302,21 @@ export function actsOf(words, { resolve = false } = {}) {
     for (const [n, v] of Object.entries(d)) if (!(n in (c.args ?? {}))) (c.args ??= {})[n] = v;
   }
   return out;
+}
+
+/**
+ * soulsimulation#9724: a word that is written as an argument (`<name>=<value>`) and is read as none, refused with the
+ * reason, never as a walk to its words: its name is no argument's name, or no act comes before it (`acts`: how many do).
+ * Null for any other word.
+ */
+function unreadArg(w, acts) {
+  const m = /^([^=:]{1,60})=/.exec(w), name = m?.[1].trim();
+  if (!name) return null;
+  const plain = /^[A-Za-z0-9_]+$/.test(m[1]);
+  if (plain && acts) return null;
+  const why = !plain ? `an argument is <name>=<value> in one word, its name of letters, digits and _ with no space beside it, and "${m[1].replace(/\s+/g, ' ')}" is no such name`
+    : `${name}= is an argument, and no act comes before it: send the act first, \`act <act>:<id> ${name}=<value>\``;
+  return Object.assign(new Error(`${why}. Nothing was sent`), { code: 'act-arg-unread' });
 }
 
 /**
