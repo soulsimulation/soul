@@ -3,18 +3,28 @@
 // them back). A session is the creator's own record, kept in the home (`builds.json`): its brief, its steps in order,
 // the step it is on, and each edit sent under it with its answer. While a session is open, every edit the creator sends
 // carries its name and current step without repeating them. Nothing here is sent to the world but those edits.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { heldNote, moveHeld, readHeld } from '../home/held.mjs';
+import { Refused } from '../home/home.mjs';
 
 const NAME = /^[a-z][a-z0-9_-]{0,55}$/;
 const fileOf = (home) => join(home, 'builds.json');
 const fail = (code, detail) => ({ ok: false, code, detail });
 
+/** The home's sessions, none when there is no file. One that is there and does not read (on Windows, while another
+ *  program has it open; or damaged) is refused `home-unreadable`, never taken as none: the next save would write that
+ *  over every session kept. */
 export function readSessions(home) {
-  try { const s = JSON.parse(readFileSync(fileOf(home), 'utf8')); if (s && typeof s.builds === 'object') return s; } catch { /* none yet */ }
-  return { current: null, builds: {} };
+  let s;
+  try { s = JSON.parse(readHeld(fileOf(home))); } catch (e) {
+    if (e.code === 'ENOENT') return { current: null, builds: {} };
+    if (e.code) throw new Refused('home-unreadable', `builds.json cannot be read${heldNote(e) || ` (${e.code})`}`);
+  }
+  if (!s?.builds || typeof s.builds !== 'object') throw new Refused('home-unreadable', 'builds.json is damaged: nothing was changed; move it out of the home, and the next build start makes a new one');
+  return s;
 }
-function save(home, s) { writeFileSync(`${fileOf(home)}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 }); renameSync(`${fileOf(home)}.tmp`, fileOf(home)); }
+function save(home, s) { writeFileSync(`${fileOf(home)}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 }); moveHeld(`${fileOf(home)}.tmp`, fileOf(home)); }
 
 /** A session's view: its steps in order, each with its status (done, open, waiting) and its edits sent and refused. */
 export function viewOf(name, b) {
@@ -66,9 +76,16 @@ export function inSession(home, req) {
   return b && !b.closed ? { ...req, build: s.current, step: b.step } : req;
 }
 
-/** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). */
+/** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). The world has
+ *  answered by now, so a file that cannot be read or written never takes that answer's place: `{ not_recorded }` says
+ *  so beside it, else `{}`. */
 export function recordEdit(home, req, answer, now = Date.now()) {
-  if (!req || req.op !== 'edit' || req.build === undefined) return;
+  if (!req || req.op !== 'edit' || req.build === undefined) return {};
+  try { keepEdit(home, req, answer, now); return {}; } catch (e) {
+    return { not_recorded: `the edit was sent and this is its answer, but \`build show ${req.build}\` will not list it: ${e instanceof Refused ? e.message : `builds.json cannot be written (${e.code ?? e.message})`}` };
+  }
+}
+function keepEdit(home, req, answer, now) {
   const s = readSessions(home), b = s.builds[req.build];
   if (!b || b.closed) return;
   (b.edits[req.step] ??= []).push({ at: new Date(now).toISOString(), ok: answer?.ok === true, ...(answer?.sequence !== undefined ? { sequence: answer.sequence } : {}), ...(answer?.ok === false && answer.code ? { code: answer.code } : {}) });
