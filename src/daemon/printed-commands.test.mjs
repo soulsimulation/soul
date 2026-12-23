@@ -69,7 +69,7 @@ const first = (command) => /^[a-z][a-z-]*(?=\s|$)/.exec(command)?.[0];
 /** A command line's words as a shell reads them. */
 const shellWords = (s) => [...s.matchAll(/(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+/g)].map((m) => m[0].replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, (_, a, b) => a ?? b));
 /** `command` with each word left to the agent filled: `<a|b>` and `a|b` by the first choice, `<word>` by `value`. */
-const filled = (command, value) => command.replace(/<([^<>|]+)((?:\|[^<>|]+)+)>/g, '$1').replace(/<[^<>]+>/g, value).replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
+const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i % 2 === 0 ? p : p.includes('|') ? p.split('|')[0] : value)).join('').replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
 
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
 function wrongWith(command, values = ['ab-7', '7', 'sit']) {
