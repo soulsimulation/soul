@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const HEAP = new URL('./heap.mjs', import.meta.url).href, DAEMON = fileURLToPath(new URL('./daemon.mjs', import.meta.url));
 const node = (...args) => spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH ?? '' } });
 
-// a process that keeps the same things and makes garbage as fast as it can: the most its heap reached, over what it keeps
+// a process that keeps the same things and makes garbage that lives a while, so only a whole collection takes it: the most its heap reached, over what it keeps
 const reached = (limited) => {
   const r = node('--expose-gc', '--input-type=module', '-e', `
     import { limitHeapGrowth } from ${JSON.stringify(HEAP)};
@@ -14,7 +14,7 @@ const reached = (limited) => {
     const some = (n) => Array.from({ length: n }, (_, i) => ({ id: 'x' + i, at: [i, i + 1, i + 2], pose: { p: i * 1.5 } }));
     const used = () => process.memoryUsage().heapUsed, kept = some(200_000), lately = [];
     gc(); gc(); const held = used(); let most = 0;
-    for (let k = 0; k < 3000; k++) { lately.push(some(2_000)); if (lately.length > 6) lately.shift(); most = Math.max(most, used()); await new Promise((ok) => setImmediate(ok)); }
+    for (let k = 0; k < 8000; k++) { lately[k % 100] = some(1_000); most = Math.max(most, used()); await new Promise((ok) => setImmediate(ok)); }
     console.log(kept.length && most / held);`);
   assert.equal(r.status, 0, r.stderr);
   return Number(r.stdout);
