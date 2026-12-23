@@ -132,7 +132,7 @@ the list of running programs, ten tests fail for that alone: three in `served/fo
 unchanged main too before you call it the sandbox's.
 
 A guard (`test/guard.mjs`) keeps every test to its own temporary folder: a test is shown no Soul client of a home
-outside it, and a call of Node's file functions that names a path in such a home, to open, make or change it, is refused (the run fails and names the test). Its stated limits: a call on a folder above such a home that goes down by itself (a recursive copy, listing or removal) is not caught, a question whether a file is there is answered, a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
+outside it, and a call of Node's file functions that names a path in such a home, to open, make or change it, is refused (the run fails and names the test). Its stated limits: a call on a folder above such a home that goes down by itself (a recursive copy, listing or removal) is not caught, a question whether a file is there is answered, a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Four more ways are not seen: a hard link that is there already, `cp` with `dereference` over a folder that holds a link out, a database opened with `node:sqlite`, and a socket by its path. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
 change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md)).
 
 ## 5. What keeps it apart, and how to check

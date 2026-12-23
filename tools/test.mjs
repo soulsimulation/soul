@@ -201,16 +201,25 @@ mkdirSync(env.HOME);
 env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
+// What is said from here on goes where the results went (stdout): on stderr it came out some 200 lines before the end of a
+// job's log, and the job looked red for no reason (soulsimulation/soul#525). The last line names every reason for a red end.
+const why = r.status === 0 ? [] : [`node --test ended with ${r.signal ? `signal ${r.signal}` : `status ${r.status}`}${r.error ? ` (${r.error.code ?? r.error.message})` : ''}; with no \`not ok\` or \`✖\` above, no test failed and the run itself did`];
 if (known && r.status) console.log(`\n${known}`);
 if (partial) console.log(`\n${partial}`); // again after the results: the end of a long output is what gets read
 const now = look();
 const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
 if (moved.length) {
-  console.error(`the run changed the real home's ~/.souls (${moved.join(', ')}): a test started the client without a HOME of its own (test/home.mjs)`);
+  why.push('the real home changed');
+  console.log(`the run changed the real home's ~/.souls (${moved.join(', ')}): a test started the client without a HOME of its own (test/home.mjs)`);
   process.exitCode = 1;
 }
 if (existsSync(caught)) {
-  console.error(`a test opened a Souls home outside its temporary folder (test/guard.mjs):\n${[...new Set(readFileSync(caught, 'utf8').trim().split('\n'))].join('\n')}`);
+  why.push('a test opened a Souls home outside its temporary folder');
+  console.log(`a test opened a Souls home outside its temporary folder (test/guard.mjs):\n${[...new Set(readFileSync(caught, 'utf8').trim().split('\n'))].join('\n')}`);
   process.exitCode = 1;
 }
-rmSync(guardDir, { recursive: true, force: true });
+try { rmSync(guardDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) {
+  why.push(`the run's own folder could not be removed (${e.code ?? e.message})`);
+  process.exitCode = 1;
+}
+if (why.length) console.log(`\nThis run is red: ${why.join('; ')}.`);
