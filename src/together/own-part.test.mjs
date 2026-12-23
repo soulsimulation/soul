@@ -69,10 +69,13 @@ test('soulsimulation#9254: a tally with only a top is no next step, and no one i
 test('soulsimulation#9298: who played the fourth card is told to take the pile, and nobody else is', () => {
   const CARDS = JSON.parse(readFileSync(join(import.meta.dirname, '../../kit/share/content/kinds/games/card_table.json'), 'utf8'));
   const n = (k) => CARDS.state[k].n;
-  const at = (pile, links, { phase = 'eden:playing', applies = (_, k) => (k === 'draw_a_hand' ? false : null) } = {}) => ownNext(thing(CARDS.kind, { [n('phase')]: phase, [n('pile')]: pile, [n('cards')]: 32 },
-    { 'eden:player': [me, other], ...links }), CARDS, 'player', { mine, applies });
+  const at = (pile, links, { phase = 'eden:playing', applies, holding = ['eden:table_hand'] } = {}) => ownNext(thing(CARDS.kind, { [n('phase')]: phase, [n('pile')]: pile, [n('cards')]: 32 },
+    { 'eden:player': [me, other], ...links }), CARDS, 'player', { mine, applies, holding });
   const played = { 'eden:turn': [me], 'eden:top': [me] };
   assert.equal(at(4, played), 'take_the_pile');
+  assert.equal(at(4, played, { holding: [] }), 'take_the_pile', 'its last card played: the pile before another hand');
+  assert.equal(at(1, { 'eden:turn': [other], 'eden:top': [me] }), null, 'a hand is held: never told to draw a second, which the world refuses');
+  assert.equal(at(1, { 'eden:turn': [other], 'eden:top': [other] }, { holding: [] }), 'draw_a_hand', 'with none held it is');
   const near = { id: hall, word: 'card table', mine: 'player', talk: ['Ada', 'Bo'], own: `act take_the_pile:${hall}` };
   assert.deepEqual(arrivedNext({ near }), { next: `you are the player at the card table (${hall}): your next step, when you are ready for it: \`act take_the_pile:${hall}\``, step: 'own' });
   assert.equal(at(4, { 'eden:turn': [other], 'eden:top': [other] }), null, 'the pile is another\'s');

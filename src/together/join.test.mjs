@@ -2168,7 +2168,7 @@ test('soulsimulation#9143: a full join names --wait-in-line as its next step; wi
 const BAND_9497 = entryAt('music/band.json');
 const leaderFirst = { ...BAND_9497, slots: Object.fromEntries(['at_the_stand', 'in_front', 'beside'].map((s) => [s, BAND_9497.slots[s]])) };
 test('soulsimulation#9497: a band\'s player is sent to a place its join lists, wherever the leader\'s place is among the band\'s', async () => {
-  const { movesNow } = await import('./join.mjs');
+  const { leftAnswer, movesNow } = await import('./join.mjs');
   for (const entry of [leaderFirst, BAND_9497]) {
     const tid = id(96), n = (slot) => Object.keys(entry.slots).indexOf(slot) + 1;
     const join9497 = (place, held = {}) => {
@@ -2191,6 +2191,14 @@ test('soulsimulation#9497: a band\'s player is sent to a place its join lists, w
     assert.equal(join9497('player', both).open.find((r) => r.role === 'player').room, 1);
     // a player who walked off to an instrument is a player still, and its place is the next one's
     assert.deepEqual(player({ linked: { 'eden:player': [ada] } }).act, [`join_player:${tid}`, 'place=in_front']);
+    // the player's leave moves no body: left, with the place it stands in named; one who walked off is just free. The
+    // leader's puts the body out, so a leader still in its place was kept there
+    const leaving = (role, slot) => { const { rows, ctx } = thingAt(entry, tid, { linked: { [`eden:${role}`]: [me] }, standing: [[me, n(slot)]] }); return joinPlan(rows, { activity: tid, leave: true }, ctx()); };
+    const left = leftAnswer({ ok: true, in: true }, leaving('player', 'in_front'));
+    assert.deepEqual([left.ok, left.left, left.stands_in], [true, tid, tid]);
+    assert.match(left.next, /^you are free, and still stand in a place of the band, .*: `act rise`, then `look`$/);
+    assert.deepEqual(leftAnswer({ ok: true, in: false }, leaving('player', 'in_front')), { ok: true, left: tid, role: 'player', next: 'you are free: `look`' });
+    assert.equal(leftAnswer({ ok: true, in: true }, leaving('leader', 'at_the_stand')).code, 'still-in-place');
     // the leader alone is told of its own move: a player's places are not the leader's to wait for
     const alone = thingAt(entry, tid, { linked: { 'eden:leader': [me] }, standing: [[me, n('at_the_stand')]] });
     assert.deepEqual(movesNow(alone.rows.get(tid), entry, mine).map((m) => m.form), movesNow(alone.rows.get(tid), { ...entry, forms: { ...entry.forms, join_player: { ...entry.forms.join_player, takes: { place: { type: 'slot', select: { in: 'this' } } } } } }, mine).map((m) => m.form));

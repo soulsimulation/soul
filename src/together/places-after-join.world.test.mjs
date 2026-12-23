@@ -188,7 +188,13 @@ for (const [entry, title, spot, side] of [[LEADER_FIRST, 'Leader first', '8,0,-1
     assert.equal(next.form, 'join_player');
     const led = cli(SOULS, b.home, ['join', id, 'leader']);
     assert.deepEqual([led.ok, led.role], [true, 'leader'], JSON.stringify(led));
-    for (const s of [a, b]) assert.equal(cli(SOULS, s.home, ['leave', id]).ok, true);
+    // the player's leave moves no body: it has left, is told where it stands, and the step it is told frees the place
+    const left = cli(SOULS, a.home, ['leave', id]);
+    assert.deepEqual([left.ok, left.left, left.stands_in], [true, id, id], JSON.stringify(left));
+    assert.match(left.next, /`act rise`/);
+    assert.equal(cli(SOULS, a.home, ['act', 'rise', '--wait']).ok, true);
+    await waitFor(async () => (await request(a.rt.socket, { op: 'join', step: 'in', activity: id })).in === false, 20_000);
+    assert.equal(cli(SOULS, b.home, ['leave', id]).ok, true);
   });
 }
 

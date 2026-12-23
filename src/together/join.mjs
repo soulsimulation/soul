@@ -536,7 +536,8 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  * the first of the role's own, in its entry's order, that is open now and takes the thing on (a talk's next slide, a
  * toast's glass raised, a tune counted in); null when there is none. From the entry's facts alone:
  * - open: its needs on the thing hold on the copy (`state`, a count's `at_least` and `at_most` too, `linked`,
- *   `unlinked`), and the client's own check does not refuse it (`applies(id, form)`);
+ *   `unlinked`), those on what this Soul has in hand hold too (`holding`, the kinds there; a second hand of cards is
+ *   not drawn), and the client's own check does not refuse it (`applies(id, form)`);
  * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
  *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
  *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
@@ -548,14 +549,16 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  * A role with a turn is told its turn in its own words (`turnText`). A thing whose calendar item starts later (`later(id)`)
  * has none before it, as in `movesNow`.
  */
-export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false } = {}) {
+export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false, holding = null } = {}) {
   const r = rolesOf(entry).find((x) => x.role === role);
   if (!row || !r || r.turn || later(row.id)) return null;
   // every field of the entry, a count and a text too (`stateOf` reads what words name): as held, else its default
   const st = { ...Object.fromEntries(Object.entries(entry.state ?? {}).map(([k, d]) => { const v = fieldAt(row.fields, d.n) ?? d.default; return [k, typeof v === 'bigint' ? Number(v) : v]; })),
     ...stateOf(row, { fields: stateDefsOf(entry).fields }) };
   const forms = entry.forms ?? {}, holdsLink = (link) => typeof link === 'string' && !entry.roles?.[link] && holdersOf(row, link).some((b) => mine.includes(b));
-  const own = Object.keys(forms).filter((k) => r.acts?.includes(k) || (k !== r.exit && forms[k].starts !== 'timer' && typeof forms[k].who === 'object' && holdsLink(forms[k].who?.link)));
+  // only this Soul can send the acts of a link it holds now: those come before its role's
+  const own = [...Object.keys(forms).filter((k) => forms[k].starts !== 'timer' && typeof forms[k].who === 'object' && holdsLink(forms[k].who?.link)), ...Object.keys(forms).filter((k) => r.acts?.includes(k))];
+  const inHand = (n) => n.need !== 'hand' || !holding || ((n.holds === undefined || holding.includes(n.holds)) && (n.holds_none === undefined || !holding.includes(n.holds_none)));
   const has = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
   const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
   const holds = (n) => {
@@ -574,7 +577,7 @@ export function ownNext(row, entry, role, { mine = [], applies = () => null, lat
     const needs = (forms[k].needs ?? []).filter(thingNeed), effects = forms[k].effects ?? [];
     const on = effects.some((e) => (e.change === 'set' && (typeof e.by === 'number' ? usesUp(e, needs) : needs.some((n) => n.field === e.field) && (!back(e.to) || effects.some((x) => x.change === 'create'))))
       || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link)));
-    if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || applies(row.id, k) === false || mustWords(entry, k)) continue;
+    if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || !(forms[k].needs ?? []).every(inHand) || applies(row.id, k) === false || mustWords(entry, k)) continue;
     return k;
   }
   return null;
@@ -1129,7 +1132,9 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
     // souls#6714: the role's leave is always taken: an exit need on the thing's state the role's own form meets (the
     // music off) is read at send time, as a part's `while` is, and that form is sent first when it does not hold.
     const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
-    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
+    // soulsimulation#9497: an exit form that moves no body (a band's player's) leaves this Soul standing where it is
+    const stands = !(entryOf(row).forms[held.exit].effects ?? []).some((e) => e?.change === 'reparent' && e.what === 'actor');
+    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}), ...(stands ? { stands } : {}) };
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
@@ -1379,9 +1384,12 @@ export const RESERVED_TRIES = 5, RESERVED_WAIT_MS = 1000;
  * thing (`in`, the daemon's `join` step `in`). Let out: free. Still in it: the world took the leave of the role but kept
  * the body where it stands, its way out blocked for the whole wait (worldd's way-out bound, #7973), so it is never told
  * it is free: the plain fact, and the rise that steps it out once a way is open. An unknown answer is as before.
+ * A role whose leave moves no body (`stands`, soulsimulation#9497: a band's player) is left all the same: nothing was
+ * blocked, and it is told that it stands in the place still and how to step out for the next one.
  */
 export function leftAnswer(inPlace, plan) {
   if (inPlace?.ok !== true || inPlace.in !== true) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
+  if (plan.stands) return { ok: true, left: plan.thing, role: plan.role, stands_in: plan.thing, next: `you are free, and still stand in a place of the ${plan.word}, which nobody else can take until you step out: \`act rise\`, then \`look\`` };
   return { ok: false, code: 'still-in-place', left: false, left_role: plan.role, held: plan.thing,
     note: `you gave up the ${plan.role} at the ${plan.word} (${plan.thing}), but you still hold its place: the way out was blocked, so the world kept you standing there`,
     next: 'once a way is open: `act rise`, then `look`' };
