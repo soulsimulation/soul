@@ -1,5 +1,5 @@
 /** W5 local memory preparation. No HTTP, identity, model, CLI or queue runner. */
-import {appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
+import {appendFileSync, closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync} from 'node:fs';
 import {basename, relative, resolve, join} from 'node:path';
 import {createHash} from 'node:crypto';
 
@@ -17,7 +17,8 @@ const fail = message => {throw new Error(`memory: ${message}`);};
 const id = value => typeof value === 'string' && ID.test(value) ? value : fail('invalid stable ID');
 const text = (value, max = 1000) => typeof value === 'string' && value.trim() && value.length <= max && !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(value) ? value : fail('invalid bounded text');
 const keys = (value, allowed) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown record field');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid record');
+  if (Object.keys(value).some(k => !allowed.includes(k))) fail('unknown record field');
 };
 const list = (value, max) => Array.isArray(value) && value.length <= max ? value : fail('invalid bounded list');
 const instant = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value ? value : fail('invalid UTC instant');
@@ -149,7 +150,12 @@ const byHand = (existing, next) => {
 /** The count `olderNote` writes, which changes by itself: nobody's words. */
 const OLDER = /^\(\d+ older [a-z ]+ (?:is|are) in the log only; memory <query> searches them\.\)$/;
 const olderNote = (n, noun) => n ? `(${n} older ${noun} ${n === 1 ? 'is' : 'are'} in the log only; memory <query> searches them.)\n` : '';
-export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = null, personFiles = true, journalAfter = null, budgets = null} = {}) {
+/** What is left of a last line that was cut off is kept beside the log under this name: where the cut is, and its hash. */
+export const CUT_PIECE = /^memory-events\.cut-\d+-[0-9a-f]{16}\.txt$/;
+/** `mayMend`: the caller holds the log to itself (asked again just before the change), so a last line cut off by a
+ *  crash or a full disk may be set aside. Without it such a log is refused. `look`: read the log as an open would and
+ *  write nothing; gives `{state: 'none' | 'whole' | 'cut'}`, and throws (with `line`) what an open would. */
+export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = null, personFiles = true, journalAfter = null, budgets = null, mayMend = null, look = false} = {}) {
   const root = resolve(directory), memory = join(root, 'memory'), logs = join(root, logFolder);
   const safe = path => {
     // Check every existing ancestor, including root, before any read or write.
@@ -161,8 +167,9 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     }
     return path;
   };
-  safe(root); mkdirSync(root, {recursive: true, mode: 0o700});
-  for (const p of [memory, logs, ...(personFiles ? [join(memory, 'people')] : []), join(memory, 'journal')]) {safe(p); mkdirSync(p, {recursive: true, mode: 0o700});}
+  if (look && !existsSync(join(logs, 'memory-events.jsonl'))) return {state: 'none'};
+  safe(root); if (!look) mkdirSync(root, {recursive: true, mode: 0o700});
+  if (!look) for (const p of [memory, logs, ...(personFiles ? [join(memory, 'people')] : []), join(memory, 'journal')]) {safe(p); mkdirSync(p, {recursive: true, mode: 0o700});}
   const log = safe(join(logs, 'memory-events.jsonl'));
   let logBytes = existsSync(log) ? lstatSync(log).size : 0;
   const fresh = () => {safe(log); if ((existsSync(log) ? lstatSync(log).size : 0) !== logBytes) fail('another writer changed the machine log; reopen');};
@@ -341,18 +348,47 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     logBytes += Buffer.byteLength(encoded + '\n');
     seen.set(key, encoded); apply(record); render(); return {applied: true};
   };
+  const parsed = line => {try {return JSON.parse(line);} catch {return undefined;}};
+  /** The cut piece goes into a file of its own first, on disk before the log is touched; then the log ends with its last whole line. */
+  const mend = (bytes, whole, cut) => {
+    const piece = bytes.subarray(whole), there = Buffer.alloc(piece.length);
+    if (cut) {
+      const kept = safe(join(logs, `memory-events.cut-${whole}-${createHash('sha256').update(piece).digest('hex').slice(0, 16)}.txt`)), temporary = safe(`${kept}.tmp`);
+      const fd = openSync(temporary, 'w', 0o600); try {writeFileSync(fd, piece); fsyncSync(fd);} finally {closeSync(fd);}
+      renameSync(temporary, kept);
+      try {const dir = openSync(logs, 'r'); try {fsyncSync(dir);} finally {closeSync(dir);}} catch { /* not every system flushes a folder */ }
+    }
+    const fd = openSync(safe(log), 'r+');
+    try {
+      // Cut only what was read: a log somebody mended or wrote to meanwhile is left as it is.
+      if (fstatSync(fd).size !== bytes.length || readSync(fd, there, 0, there.length, whole) !== piece.length || !there.equals(piece) || !mayMend()) fail('another writer changed the machine log; reopen');
+      if (cut) ftruncateSync(fd, whole); else writeSync(fd, '\n', bytes.length);
+      fsyncSync(fd);
+    } finally {closeSync(fd);}
+    logBytes = cut ? whole : bytes.length + 1;
+  };
   if (existsSync(log)) {
-    const raw = readFileSync(safe(log), 'utf8');
-    // A torn last record must be reviewed, never silently discarded or repaired.
-    if (raw && !raw.endsWith('\n')) fail('incomplete machine log; preserve for review');
-    for (const line of raw.split('\n').filter(Boolean)) {
+    const bytes = readFileSync(safe(log)), whole = bytes.lastIndexOf(10) + 1, end = bytes.toString('utf8', whole);
+    // The last line has no end: the write was cut off. A record cut anywhere is no JSON, so one that reads lacks only its end.
+    const cut = end !== '' && parsed(end) === undefined;
+    if (end !== '' && !mayMend && !look) fail('incomplete machine log; preserve for review');
+    const load = line => {
       if (Buffer.byteLength(line) > MAX_RECORD + 100) fail('machine log record too large');
-      const r = JSON.parse(line); keys(r, ['version', 'kind', 'value']); if (r.version !== VERSION || !['event', 'remember'].includes(r.kind)) fail('unsupported machine log');
+      const r = parsed(line); if (r === undefined) fail('a machine log line does not read');
+      keys(r, ['version', 'kind', 'value']); if (r.version !== VERSION || !['event', 'remember'].includes(r.kind)) fail('unsupported machine log');
       const normalized = r.kind === 'event' ? validateEvent(r.value) : validateRemember(r.value);
       const record = {version: VERSION, kind: r.kind, value: normalized}, encoded = canonical(record);
-      if (seen.has(normalized.id)) {if (seen.get(normalized.id) !== encoded) fail('conflicting machine log ID'); continue;}
+      if (seen.has(normalized.id)) {if (seen.get(normalized.id) !== encoded) fail('conflicting machine log ID'); return;}
       admit(record); seen.set(normalized.id, encoded); apply(record);
-    }
+    };
+    // A damaged line before the end is refused, and nothing is changed: only the last line can be one a crash cut off.
+    const lines = bytes.toString('utf8', 0, whole).split('\n');
+    if (!cut) lines[lines.length - 1] = end;
+    lines.forEach((line, i) => {
+      if (line) try {load(line);} catch (error) {throw Object.assign(error, {line: i + 1});}
+    });
+    if (look) return {state: cut ? 'cut' : 'whole'};
+    if (end !== '') mend(bytes, whole, cut);
   }
   preflight(); render();
   const recentReceiptEvidence=()=>recentOutcomes.map(e=>({receiptId:e.receiptId,at:e.at,act:e.act,phase:e.phase,summary:e.summary,placeId:e.placeId??null,untrusted:e.untrusted,confirmedEncounters:e.met.map(p=>({id:p.id,name:p.name,where:p.where})),producedIds:e.produced.map(p=>p.id),learnedSources:e.learned.map(f=>({source:f.source,provenance:f.provenance,untrusted:f.untrusted}))}));

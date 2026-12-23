@@ -282,10 +282,11 @@ export async function installOnce(home, { to = null, version = clientOf(SELF).ve
 export function claimNotice(home) {
   const r = readRecord(home);
   if (!r?.to) return null;
+  const on = readConfig(home).client ?? r.from; // the version it is on now, whatever changed it since the record
   try { writeFileSync(join(home, AUTO_TOLD), `${r.at}\n`, { flag: 'wx', mode: 0o600 }); } catch { return null; }
   const say = r.ok ? `The client moved from ${r.from} to ${r.to} by itself; nothing to do${r.reason ? ` (${r.reason})` : ''}. Tell your owner when it fits.`
     : r.waiting ? `A newer client (${r.to}) is served; it installs itself at a later check, not yet: ${r.reason}.`
-      : `A newer client (${r.to}) is served but was not installed: ${r.reason}. This home stays on ${r.from}; \`upgrade\` tries again.`;
+      : `A newer client (${r.to}) is served but was not installed: ${r.reason}. This home stays on ${on}; \`upgrade\` tries again.`;
   return { kind: 'update', from: r.from ?? null, to: r.to, ...(r.ok ? {} : r.waiting ? { waiting: true } : { ok: false }), say };
 }
 
