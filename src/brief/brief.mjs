@@ -262,7 +262,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const size = () => Buffer.byteLength(JSON.stringify(out));
   // Fill the room by name while the brief stays under its budget, with room kept for saying what was left out.
   const reserve = 200;
-  let shown = 0, unsaid = 0;
+  let shown = 0;
   const show = (t) => {
     out.here.push(shownAs(t));
     if (t.text) { out.quoted = quoted; out.note = QUOTED_NOTE; quoted.push({ of: t.name, words: t.text.map((s) => s.slice(0, 80)) }); }
@@ -270,8 +270,9 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const unshow = (t) => { out.here.pop(); if (t.text) quoted.pop(); };
   // The nearest HERE_KEPT things keep their lines: where they do not fit, the farthest of what is offered gives way
   // first: each thing to join said shorter, then the named places around, then all to join but one line and those of
-  // KEPT_LINE.
-  const first = things.slice(0, HERE_KEPT);
+  // KEPT_LINE. What is no longer offered is named in `left`: `find` gives a table or a court by its name, not by
+  // "something to join", which lists activities only.
+  const first = things.slice(0, HERE_KEPT), unsaid = [];
   first.forEach(show);
   const over = () => size() > most - reserve, make = () => first.length > 0 && over();
   if (make() && out.to_join) {
@@ -283,8 +284,8 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   while (make() && out.to_join?.length > 1) {
     const last = out.to_join.findLastIndex((l) => !KEPT_LINE.test(l));
     if (last < 0) break;
-    out.to_join.splice(last, 1);
-    unsaid++;
+    unsaid.unshift(out.to_join.splice(last, 1)[0].split(' (')[0].slice(0, 60));
+    out.left = [`${unsaid.length} more to join near, find ${unsaid.length === 1 ? 'it' : 'them'} by name: ${unsaid.join('; ')}`];
   }
   first.reverse().forEach(unshow);
   delete out.quoted;
@@ -300,7 +301,6 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   delete out.changed;
   out.changed = changed;
   if (things.length > shown) out.left.push(`${things.length - shown} more things in ${room.name}: find them by name`);
-  if (unsaid) out.left.push(`${unsaid} more to join near: \`find something to join\``);
   if (eventsMore > 0) out.left.push(`${eventsMore} more ${eventsMore === 1 ? 'event' : 'events'} on now or starting soon: \`whatson\` lists every one`);
   if (changes.length > CHANGED_SHOWN) out.left.push(`${changes.length - CHANGED_SHOWN} more changes not named`);
   out.left.push('the world beyond these places: search it with find');

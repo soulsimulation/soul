@@ -59,6 +59,8 @@ const cli = (path, home, args) => {
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 900)}`);
   return JSON.parse(last);
 };
+/** Whether `s`'s own copy holds thing `id` with its places, so it can join there: `look` names only the nearest it has room for. */
+const knows = async (s, id) => { const p = await request(s.rt.socket, { op: 'join', step: 'plan', activity: id }); return p.ok || p.code !== 'activity-missing'; };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -113,7 +115,7 @@ const placed = async (kind, at, title) => {
   const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
   assert.equal(cli(GOD, god.home, ['place', kind, '--in', ground.id, '--at', at, '--title', title]).ok, true);
   const id = await waitFor(() => cli(GOD, god.home, ['describe']).nodes.find((x) => x.name === title)?.id);
-  for (const s of [a, b]) await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(id)), 20_000);
+  for (const s of [a, b]) await waitFor(() => knows(s, id), 20_000);
   return id;
 };
 const stateOf = (s, id) => cli(SOULS, s.home, ['inspect', id]).state ?? {};
@@ -172,7 +174,7 @@ test('souls#7922: a dancer is told nobody is at the deck and how to take it; a S
 test('souls#7922: a listener is told the lectern is nobody\'s and how to take it; a Soul told to give the talk takes the lectern', async () => {
   const lecture = await placed('eden:hall_lecture', '-8,0,8', 'Talk');
   assert.equal(cli(GOD, god.home, ['place', 'eden:bench', '--in', cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground/.test(n.kind)).id, '--at', '-8,0,5', '--title', 'Bench']).ok, true);
-  await waitFor(() => cli(SOULS, b.home, ['look']).to_join?.some((l) => l.includes(lecture) && l.includes('listener')), 20_000);
+  await waitFor(async () => (await request(b.rt.socket, { op: 'join', step: 'plan', activity: lecture, place: 'listener' })).ok, 20_000);
   const listener = await waitFor(() => { const j = cli(SOULS, b.home, ['join', lecture]); return j.ok ? j : null; }, 20_000);
   assert.equal(listener.role, 'listener');
   assert.ok(listener.lead?.includes(`\`leave ${lecture}\`, then \`join ${lecture} speaker\``), JSON.stringify(listener));

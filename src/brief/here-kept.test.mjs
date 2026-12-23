@@ -70,7 +70,7 @@ test('what this Soul is in is never left out, with activities listed before it: 
   for (const most of [1850, 1500, 1300]) {
     const b = brief(rows, { me: ME, metres, heard, work: ['Bo offers you a place in a carry crew near rack frame 1 (c1): carry accept Bo'], toJoin: [...dances, own, toJoin[1]], most });
     assert.ok(b.to_join.includes(own), `${most}: ${JSON.stringify(b.to_join)}`);
-    if (b.to_join.length < 4) assert.ok(b.left.includes(`${4 - b.to_join.length} more to join near: \`find something to join\``));
+    if (b.to_join.length < 4) assert.match(b.left[0], new RegExp(`^${4 - b.to_join.length} more to join near, find (it|them) by name: `));
   }
 });
 
@@ -89,7 +89,8 @@ test('the farthest gives way first; what is no longer said is counted, with how 
   const rows = world({ courts: false }), b = brief(rows, { me: ME, metres: metresFrom(rows, ME, { placed: true }), toJoin: lines, most: 1100 });
   assert.ok(b.here.length >= HERE_KEPT, `${b.here.length}`);
   assert.ok(b.to_join.length < 4 && b.to_join[0].includes('"p1"'));
-  assert.ok(b.left.includes(`${4 - b.to_join.length} more to join near: \`find something to join\``), JSON.stringify(b.left));
+  const gone = [1, 2, 3, 4].slice(b.to_join.length).map((n) => `the piano "p${n}"`);
+  assert.equal(b.left[0], `${gone.length} more to join near, find ${gone.length === 1 ? 'it' : 'them'} by name: ${gone.join('; ')}`);
   assert.ok(bytes(b) <= 1100, `${bytes(b)}`);
 });
 
