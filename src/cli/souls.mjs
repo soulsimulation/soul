@@ -1276,7 +1276,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
       if (asked.wait && req.op === 'carry') answer = await goOn(answer, ended);
-      if (asked.wait && req.op === 'carry') answer = await putFromAdmitted(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false }));
+      if (asked.wait && req.op === 'carry') answer = await putFromAdmitted(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false }), (r) => ask(r, ms));
       // soulsimulation/soulsimulation#8997: a grip on a thing that moved while this Soul walked to it walks on to it.
       // Each walk on ends on an owner's new message as the first walk does (the act goes on, the answer says so), and
       // nothing walks on after one.

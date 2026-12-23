@@ -236,7 +236,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail, standTry } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
@@ -738,6 +738,18 @@ function stopOf(stand) {
   const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME);
   return receiptStand(stand, { body, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: worldNowOrReal() });
 }
+/**
+ * soulsimulation/soulsimulation#8122: a refusal's words as the world sent them (`sentDetail`: full ids, no names), kept
+ * beside the answer that shows them with names, never in it: this daemon's readers of those words (the next step, a
+ * wait, a place) are given these. `asSent`: a receipt as those readers take it; an answer with none kept has no words.
+ */
+const sentWords = new WeakMap();
+const sentOf = (a) => (a ? sentWords.get(a) : undefined);
+// The receipt itself stands behind the one it is read through: what it keeps out of its printed form (the command as
+// it was sent, its arguments) is read as before.
+const asSent = (r) => Object.create(r, { answers: { value: r.answers.map((a) => ({ ...a, detail: sentOf(a) })), enumerable: true } });
+/** A next step's own words (`next`, `why`), with the names of what they speak of put back, for the person reading. */
+const tryNamed = (t, rows) => (t ? Object.fromEntries(Object.entries(t).map(([k, v]) => [k, (k === 'next' || k === 'why') && typeof v === 'string' ? namedAgain(v, rows.values()) : v])) : t);
 function receiptAnswered(e) {
   inviteAnswered(e.sequence, e.answer);
   const r = receipts.get(e.sequence);
@@ -748,9 +760,13 @@ function receiptAnswered(e) {
   const ends = e.left_ms !== undefined ? { ends_by: new Date(at.getTime() + e.left_ms).toISOString(),
     ...(e.expected_ms !== undefined ? { expected_by: new Date(at.getTime() + e.expected_ms).toISOString() } : {}),
     left_s: Math.round((e.expected_ms ?? e.left_ms) / 1000) } : {};
-  if (r) r.answers.push({ answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() });
+  if (r) {
+    const got = { answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() };
+    if (sentWords.has(e)) sentWords.set(got, sentWords.get(e));
+    r.answers.push(got);
+  }
   // #5377: a carry stopped by what its load met: the first clear point the world named, for the take's next (`nextStep`)
-  const blocked = r && e.reason === 'souls:carry-blocked' ? blockedNext(e.detail) : null;
+  const blocked = r && e.reason === 'souls:carry-blocked' ? blockedNext(sentWords.get(e)) : null;
   if (blocked?.via.length) { state.vias = Object.fromEntries([...Object.entries(state.vias ?? {}), [blocked.crew, blocked.via[0]]].slice(-8)); save(); }
   const order = r && ORDERS.has(r.verbs[0]) && e.answer === 1;
   // R5: an act of this Soul's that ends (not words, not a progress answer) is the client's `client:act-ended`, which a
@@ -1489,6 +1505,7 @@ function connect() {
       const stand = answerStand(c, bytes);
       const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
+      if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values()));
       note(answered);
       keyAnswered(answered);
       if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
@@ -3431,6 +3448,9 @@ async function answer(req, conn = null) {
       const which = req.sequence !== undefined ? Number(req.sequence) : [...receipts.keys()].at(-1);
       const r = receipts.get(which);
       if (!r) return { ok: false, code: 'receipt-not-found', detail: which === undefined ? 'no intent sent since the daemon started' : `no intent ${which} among the last ${RECEIPTS_KEPT} this daemon sent`, ...ageNow() };
+      // soulsimulation/soulsimulation#8122: its last answer's words as the world sent them, for a command's own reader
+      // of them (a carry's next point): asked for by itself, so the words with no names are in no answer a person reads
+      if (req.words === 'sent') return { ok: true, sequence: r.sequence, sent: sentOf(r.answers.at(-1)) ?? '' };
       // D1: `act --wait` asks `quiet` while it waits, so what changed is kept for its last answer, not spent on a poll.
       const got = { ok: true, receipt: { ...r, going: going.includes(r.sequence) }, ...(r.runLeave ? leaveStatus(r) : {}) };
       // soulsimulation/soulsimulation#8853: a sit the world holds while a body stands still in its way says so, and who
@@ -3466,7 +3486,7 @@ async function answer(req, conn = null) {
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
       // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
-      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : suggestionFor(r);
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : tryNamed(suggestionFor(asSent(r)), rowsOf(copy));
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
@@ -3520,11 +3540,11 @@ async function answer(req, conn = null) {
         const last = r.answers.at(-1), verb = String(r.verbs[0] ?? '').replace(/^.*:/, '');
         const away = refused && last?.reason === 'boarding-frame-away' ? (() => {
           const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal() });
-          const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(last.detail ?? ''))?.[1]) || null);
+          const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(sentOf(last) ?? ''))?.[1]) || null);
           return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
-        const wait = refused && !away && last?.reason === 'field_differs' && one.length === 1 ? waitTry(last.detail, `${verb}:${one[0]}`) : null;
+        const wait = refused && !away && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
         const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
