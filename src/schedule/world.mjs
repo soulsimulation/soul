@@ -320,29 +320,30 @@ export const JOIN_AHEAD_MIN = 15;
  * the command to send until then. A place this Soul holds where something is on comes before all of these.
  * #8450: a programme's next part is such an event too (the band's one part was never offered its join), and a join
  * names the roles there by their own commands (`rolesText`): a plain join takes the place the thing chooses.
+ * soulsimulation#9215: a command with words beside it is in backticks, so what to send is what stands in them.
  */
 export function nextOf(out) {
   const rows = [...(out.programmes ?? []).flatMap(programmeRows), ...out.on];
   // a place this Soul holds where something is on comes first: another join would take it out of that place (souls#8012)
   const there = rows.find((x) => x.joined && x.phase === 'on');
-  if (there) return `look   (you are at ${there.place} already; to go: leave ${there.placeId})`;
+  if (there) return `\`look\` (you are at ${there.place} already; to go: \`leave ${there.placeId}\`)`;
   const now = rows.find((r) => r.phase === 'on' && r.join);
   const far = (r) => (r.walk ? `; ${walkText(r)}` : '');
-  if (now) return now.roles?.length || now.walk ? `${now.join}   (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
+  if (now) return now.roles?.length || now.walk ? `\`${now.join}\` (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
-  if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
+  if (held && !r) return `\`look\` (you are at ${held.place} already; to go: \`leave ${held.placeId}\`)`;
   // #8621: interest is offered only while an event not over is shown; one that ended (`out.ended`) has none to come to
   if (!r && !rows.some((x) => x.phase === 'on' || x.phase === 'soon')) {
     const h = out.hours ?? 3;
-    return `calendar   (nothing is on or coming in the next ${h} ${h === 1 ? 'hour' : 'hours'}; it lists every event posted)`;
+    return `\`calendar\` (nothing is on or coming in the next ${h} ${h === 1 ? 'hour' : 'hours'}; it lists every event posted)`;
   }
-  if (!r) return 'calendar interest <id>   (say you will come)';
+  if (!r) return '`calendar interest <id>` (say you will come; <id>: an event above)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
-  if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}${far(r)}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;
+  if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `\`${r.join}\` (it starts ${minutes}${far(r)}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;
   // a join refused before the start may still be refused at it (a lecture with no speaker yet): a try, not a promise
-  const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ?? `try \`${r.joinAtStart}\` when it starts`}`;
-  return r.youAreComing ? `wait   (you said you will come; ${then})` : `calendar interest ${r.id}   (say you will come; ${then})`;
+  const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ? `\`${r.join}\`` : `try \`${r.joinAtStart}\` when it starts`}`;
+  return r.youAreComing ? `\`wait\` (you said you will come; ${then})` : `\`calendar interest ${r.id}\` (say you will come; ${then})`;
 }
 
 /** #8450: the roles with a free place at an event's thing, each by the command that takes it: `or by role: \`join <id>
