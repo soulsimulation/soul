@@ -4,10 +4,14 @@
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
 //   … --part=1/2                     the first of two parts of what the other words choose: every second file, from the first
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
+//   … --no-socket                    a partial run, not the check: only the tests that open no local socket, start no
+//                                    program and list no process or home; what runs where a sandbox refuses sockets
+//                                    (the run says so at once when it meets one)
 //   node tools/test.mjs --list       prints the files the other words would run, and the ones set aside, with why
 //                                    (on Windows, also the WINDOWS files)
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
@@ -46,6 +50,43 @@ function tests(dir = ROOT) {
     return e.isDirectory() ? tests(p) : /\.test\.(mjs|ts)$/.test(e.name) ? [relative(ROOT, p).split(sep).join('/')] : [];
   }).sort();
 }
+/**
+ * A test that opens a local socket or starts a program (a client's background process, a stand-in server, the command
+ * line itself): by what it names. Wide on purpose: where sockets are refused, a test wrongly kept would hang.
+ * It also leaves out every test that names a command which lists this computer's processes or homes (`doctor`,
+ * `daemons`, `reap`, the home commands): a partial run on a contributor's own computer stays inside its own folders.
+ */
+const SOCKET = /createServer|\.listen\(|node:(?:net|http|https|dgram|child_process)|\bspawn(?:Sync)?\(|\bexecFile(?:Sync)?\(|\bfork\(|stand-in-gateway|fake-github|test\/home\.mjs|daemon|\.server\b|\bdoctor\b|\breap\b|homeCommand|elsewhere\.mjs|homedir\(|\bprocesses\b|\bps\b/;
+/** The shared test helpers (`test/…`) a test imports: one that listens makes the test one that does. */
+const helpersOf = (text) => [...text.matchAll(/from\s+['"](?:\.\.?\/)+(test\/[\w./-]+\.mjs)['"]/g)].map((m) => join(ROOT, m[1])).filter((h) => existsSync(h));
+const opening = new Map(); // read once a file: `--list` asks about each many times
+const opensSocket = (f) => {
+  if (!opening.has(f)) {
+    const text = readFileSync(join(ROOT, f), 'utf8');
+    opening.set(f, startsWorld(f) || SOCKET.test(text) || helpersOf(text).some((h) => SOCKET.test(readFileSync(h, 'utf8'))));
+  }
+  return opening.get(f);
+};
+/**
+ * Why this machine cannot open a local socket, or null when it can: a TCP listener on the loopback address and a
+ * Unix socket in the temporary folder (on Windows a named pipe), the two kinds the client and its tests use. A sandbox an agent runs in often
+ * refuses both, and the tests that need one then wait for minutes and say nothing (soulsimulation/soulsimulation#8664).
+ */
+function socketsRefused() {
+  if (process.env.SOULS_TEST_SOCKETS === 'refused') return Promise.resolve('listening on 127.0.0.1: EPERM (said so by SOULS_TEST_SOCKETS, for this message\'s own test)');
+  const tryOne = (where, what) => new Promise((done) => {
+    const s = createServer();
+    s.once('error', (e) => done(`${what}: ${e.code ?? e.message}`));
+    s.listen(where, () => s.close(() => done(null)));
+  });
+  // By path: a socket file in the temporary folder, and on Windows a named pipe, where a listener by file path is
+  // refused (EACCES) on a machine whose sockets work.
+  const byPath = process.platform === 'win32'
+    ? tryOne(`\\\\.\\pipe\\souls-probe-${process.pid}`, 'a named pipe')
+    : tryOne(join(tmpdir(), `souls-probe-${process.pid}.sock`), 'a Unix socket in the temporary folder');
+  return Promise.all([tryOne({ port: 0, host: '127.0.0.1' }, 'listening on 127.0.0.1'), byPath])
+    .then((found) => found.filter(Boolean).join('; ') || null);
+}
 const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
 
 // souls#7299: the client runs on the Node its package.json names. On an older one (Node 20) ten tests fail, each with
@@ -58,7 +99,7 @@ if (least && (major < Number(least[1]) || (major === Number(least[1]) && minor <
 }
 
 const args = process.argv.slice(2);
-const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
+const walk = args.includes('--walk'), noSocket = args.includes('--no-socket'), noWorld = args.includes('--no-world') || noSocket;
 const named = args.filter((a) => !a.startsWith('--'));
 const all = tests().filter((f) => !WALK.includes(f));
 // soulsimulation/soulsimulation#8449: on a machine the kit has no world programs for, and none named (WORLDD), the tests
@@ -67,15 +108,31 @@ const noPrograms = (kit) => (process.env.WORLDD ? null : noProgramsWhy(kit));
 const [, part, parts] = args.map((a) => /^--part=(\d+)\/(\d+)$/.exec(a)).find(Boolean) ?? [];
 if (args.some((a) => a.startsWith('--part')) && !(Number(part) >= 1 && Number(part) <= Number(parts))) { console.error('--part=<k>/<n>: the k-th of n parts'); process.exit(1); }
 const inPart = (_, i) => !parts || i % Number(parts) === Number(part) - 1;
-const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f))));
+const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f)) && !(noSocket && opensSocket(f))));
 const choose = (none) => chosen(none).filter(inPart);
-const worldWhy = (none) => (noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
+const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? 'opens a local socket or starts a program' : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (chosen(noPrograms(current())).includes(f) ? 'in another part' : worldWhy(noPrograms(current())))}`);
+  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (chosen(noPrograms(current())).includes(f) ? 'in another part' : worldWhy(noPrograms(current()), f))}`);
   process.exit(0);
 }
+// soulsimulation/soulsimulation#8664: said at once, before anything is fetched or started, where local sockets are refused.
+const refused = await socketsRefused();
+const namedOpenNone = named.length > 0 && named.every((f) => { try { return !opensSocket(f); } catch { return false; } }); // a named file that opens none runs anywhere
+if (refused && !noSocket && !namedOpenNone) {
+  const free = all.filter((f) => !aside(f) && !opensSocket(f)).length;
+  console.error(`This machine refuses local sockets (${refused}), as a sandbox an agent runs in often does. Most of these tests start the client's background process or a local server, and would wait for minutes and then fail.
+Next, in this order:
+  1. node tools/test.mjs --no-socket    a partial run, not the check: the ${free} test files that open none, a few seconds;
+  2. open the pull request and say in it exactly which of these you ran: its own jobs run every test;
+  3. only if the whole check is needed here: ask your owner whether to allow this sandbox local sockets (they stay on this machine). Leaving a sandbox is your owner's decision, not yours, and the whole check does not belong on a computer where their own Souls run.`);
+  process.exit(1);
+}
+// A partial run is never a job's check: no workflow may pass on it.
+if (noSocket && process.env.CI) { console.error('--no-socket is a partial run for a machine that refuses local sockets; a job runs the check itself'); process.exit(1); }
+const partial = noSocket && !named.length ? `--no-socket is a partial run, not the check: ${files.length} test files run, that open no local socket and list no process or home; ${all.length - files.length} set aside for the pull request's jobs (--list --no-socket names each). Say so where you report it.` : null;
+if (partial) console.log(partial);
 // soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
 // names the pin it came from) is fetched again: kit 2.1 left in a checkout after the pin moved to 2.2 failed
 // join.test.mjs and scenes.test.mjs on a dance hall and roles the old library lacks. A local kit (SOULS_KIT, which
@@ -115,6 +172,7 @@ env.SOULS_TEST_ROOT = tmpdir();
 env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
+if (partial) console.log(`\n${partial}`); // again after the results: the end of a long output is what gets read
 const now = look();
 const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
 if (moved.length) {

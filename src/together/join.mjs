@@ -400,7 +400,7 @@ export function rolesOf(entry) {
   for (const o of out) {
     if (!o.turn) continue;
     const asks = (o.acts ?? []).flatMap((k) => (entry.forms[k]?.needs ?? []).filter((n) => n?.need === 'state' && 'is' in n));
-    const begins = forms.filter(([, f]) => f?.who === 'anyone' && f?.starts !== 'timer' && (f.effects ?? []).some((e) => e?.change === 'set' && asks.some((n) => n.field === e.field && n.is === e.to))).map(([k]) => k);
+    const begins = forms.filter(([, f]) => f?.who === 'anyone' && f?.starts !== 'timer' && (f.effects ?? []).some((e) => e?.change === 'set' && asks.some((n) => n.field === e.field && n.is === e.to))).map(([k]) => [k, mustWords(entry, k)].filter(Boolean).join(' '));
     if (begins.length) o.turn = { ...o.turn, begins };
   }
   // A part that runs only while a field holds (a dancer's, while the music plays): the other role whose enter form
@@ -616,9 +616,12 @@ export function turnText(t, thing) {
   if (t.mine) return `your turn: send one of yours now${t.acts?.length ? ` (${t.acts.join(', ')})` : ''}`;
   const whose = t.now?.length ? `it is the ${andList(t.now)}'s turn` : 'it is not your turn yet';
   // nobody's turn: what begins them, when the entry has one (any member sends it once every side is held)
-  const begin = !t.now?.length && t.begins?.length ? `; nobody's turn until ${t.begins.map((k) => `\`act ${k}:${thing}\``).join(' or ')} is sent, by any player once every side is held` : '';
+  const begin = !t.now?.length && t.begins?.length ? `; nobody's turn until ${t.begins.map((b) => `\`${beginAct(b, thing)}\``).join(' or ')} is sent, by any player once every side is held` : '';
   return `${whose}${begin}: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`;
 }
+
+/** soulsimulation#9215: what begins the turns (`begins`: a form, then the words it must be given) as the command to send. */
+const beginAct = (b, thing) => { const [form, ...words] = b.split(' '); return ['act', `${form}:${thing}`, ...words].join(' '); };
 
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
 const holdersOf = (row, role) => Object.entries(row?.linked ?? {}).filter(([k]) => local(k) === role).flatMap(([, v]) => v);
@@ -1310,13 +1313,26 @@ export function awakeText({ listen, page = null, word = 'it' }) {
 /** Whether `status`'s `listener` says nothing listens for this Soul and its owner did not say no (souls#7912). */
 export const unheard = (listener) => Boolean(listener) && !listener.next && !(listener.streams > 0) && listener.answer !== 'no';
 
+/**
+ * soulsimulation#9215: where an agent reads what to write for a word of act `form` that its printed command names by
+ * its type alone (`from=<count>`, a chess square; `slide=<text>`, a title and lines): the kind's own how-to, `help
+ * chess table`. Null when each word shows its choices or says itself what it is (`words=<text>`, an id).
+ */
+export function valuesHelp(entry, form) {
+  const takes = entry?.forms?.[form]?.takes ?? {};
+  const bare = mustWords(entry, form).split(' ').some((w) => { const [, n, t] = /^(\w+)=<([^|>]*)>$/.exec(w) ?? []; return n && n !== 'words' && t !== 'id' && t === takes[n]?.type; });
+  return bare && Object.keys(entry.howtos ?? {}).length ? `help ${local(plainKind(entry.kind)).replace(/_/g, ' ')}` : null;
+}
+/** What `valuesHelp` names, in words after a command: ` (\`help chess table\` says what to write)`. */
+export const valuesText = (help) => (help ? ` (\`${help}\` says what to write)` : '');
+
 /** soulsimulation#9215: what each of `acts` must be given, for those that must (`mustWords`): {call_tune: 'tune=<…>'}. */
-export const asksOf = (entry, acts) => Object.fromEntries((acts ?? []).map((k) => [k, mustWords(entry, k)]).filter(([, w]) => w));
+export const asksOf = (entry, acts) => Object.fromEntries((acts ?? []).map((k) => [k, mustWords(entry, k) + valuesText(valuesHelp(entry, k))]).filter(([, w]) => w));
 
 /** souls#6488: the acts only a role's holder sends there (a speaker's slides, a player's moves, a leader's tune),
- *  its leave apart: `yours to send here: show_slide, clear_slide (\`act <verb>:<id>\`, \`inspect <id>\` for each
- *  one's words)`. The rehearsal's speaker heard only "hold `wait`" and found its slides by inspect four minutes on. */
-export const actsText = (acts, thing, asks = {}) => (acts?.length ? `yours to send here: ${acts.map((k) => (asks[k] ? `${k} ${asks[k]}` : k)).join(', ')} (\`act <verb>:${thing}\`, \`inspect ${thing}\` for each one's words)` : '');
+ *  its leave apart, each with the words it must be given (`asks`): `yours to send here: show_slide slide=<text>,
+ *  clear_slide (\`act <verb>:<id>\`)`. The rehearsal's speaker heard only "hold `wait`" and found its slides by inspect four minutes on. */
+export const actsText = (acts, thing, asks = {}) => (acts?.length ? `yours to send here: ${acts.map((k) => (asks[k] ? `${k} ${asks[k]}` : k)).join(', ')} (\`act <verb>:${thing}\`)` : '');
 
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
  *  without it. */
@@ -1541,7 +1557,7 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
       const begin = plan.turn.begins?.[0];
       if (t.mine === true && !plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is your turn: send one of yours (the commands are in yours); after it, the others move and you are woken when your turn comes again`;
       // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
-      else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
+      else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`${beginAct(begin, plan.thing)}\`; then you are woken when your turn comes`;
       else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
       // souls#7916: a turn's own step replaces the gathering's one
       if (!plan.waits_for?.length) joined.step = 'turn';

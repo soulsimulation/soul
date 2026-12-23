@@ -143,7 +143,7 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   assert.equal(block.next.title, 'Second talk');
   assert.equal(block.next.place, 'South lectern');
   const on = cli(SOULS, soulHome, ['whatson']);
-  assert.equal(on.next, `join ${ids.n}   (it is on now; or by role: \`join ${ids.n} speaker\`)`, 'the first command is the join of the part on now, with its free roles (#8450)');
+  assert.equal(on.next, `\`join ${ids.n}\` (it is on now; or by role: \`join ${ids.n} speaker\`)`, 'the first command is the join of the part on now, with its free roles (#8450)');
   assert.ok(Buffer.byteLength(JSON.stringify(on)) < 700, `${Buffer.byteLength(JSON.stringify(on))} bytes`);
   const listed = cli(SOULS, soulHome, ['calendar']);
   assert.deepEqual(listed.items.map((i) => i.title), ['Morning talks'], 'calendar lists the programme once, its parts under it');
@@ -175,7 +175,7 @@ test('souls#8136: an event two minutes off at a chess table gives its join as th
   assert.equal(joined.ok, true, JSON.stringify(joined));
   const after = await waitFor(() => { const r = cli(SOULS, soulHome, ['whatson']).on.find((x) => x.title === 'A short game'); return r?.joined ? r : null; }, 20_000);
   assert.deepEqual([after.phase, after.join], ['soon', undefined], 'joined before it starts; its row gives no second join');
-  assert.match(cli(SOULS, soulHome, ['whatson']).next, /^look   \(you are at East table already; to go: leave /);
+  assert.match(cli(SOULS, soulHome, ['whatson']).next, /^`look` \(you are at East table already; to go: `leave /);
 });
 
 test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its start, through the wake queue', async () => {
