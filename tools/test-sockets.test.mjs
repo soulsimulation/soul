@@ -3,7 +3,8 @@
 // old behaviour: no word for four minutes, then failures that did not say why.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -59,4 +60,27 @@ test('a file named by hand that cannot pass here is said, with why, before the r
   const said = r.stdout.split(`${file} is set aside when it is not named, and may fail here whatever you changed: `);
   assert.equal(said.length, 3, r.stdout.slice(0, 400) + r.stderr.slice(0, 400));
   assert.match(said[0], /^[^✔✖]*$/, 'before the first result');
+});
+
+// soulsimulation/soul#525: a Windows job ended red with 0 failed tests, its reason some 200 lines above the end.
+test('a run that ends red with no failed test says why in its last line, with the results', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-red-')), { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const red = (name, text) => {
+    const file = join(dir, `${name}.test.mjs`);
+    writeFileSync(file, `import { test } from 'node:test'; import { appendFileSync } from 'node:fs'; test('fine', () => { ${text} });`);
+    return spawnSync(process.execPath, [join(root, 'tools/test.mjs'), file, '--no-socket'], { encoding: 'utf8', cwd: root, env: { ...env, CI: '' }, timeout: 60_000 });
+  };
+  try {
+    const last = (r) => r.stdout.trimEnd().split('\n').at(-1);
+    const caught = red('caught', "appendFileSync(process.env.SOULS_TEST_GUARD, 'x: readFile there\\n');");
+    assert.equal(caught.status, 1); assert.match(caught.stdout, /fail 0/);
+    assert.equal(last(caught), 'This run is red: a test opened a Souls home outside its temporary folder.');
+    if (process.platform !== 'win32') {
+      const ended = red('ended', "process.kill(process.ppid, 'SIGKILL');");
+      assert.equal(ended.status, 1);
+      assert.match(last(ended), /^This run is red: node --test ended with signal SIGKILL; .*no test failed and the run itself did\.$/);
+    }
+    const fine = red('fine', '');
+    assert.equal(fine.status, 0, fine.stdout); assert.ok(!fine.stdout.includes('This run is red'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

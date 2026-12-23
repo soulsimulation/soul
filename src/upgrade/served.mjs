@@ -485,6 +485,24 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
     return await bundleStep({ home, version, within });
   } finally { dropInstallLock(home); }
 }
+/**
+ * The skill's file back in a home that lost it (`help skill` sends there), from a trusted world that serves the client in
+ * use, checked as an install checks it. What the answer says of it: `skillBack`, its version, or `skillMissing`, why not.
+ */
+async function skillBack(home, cfg, have, answers) {
+  const file = join(home, 'bin', 'skill.md'), next = join(home, 'bin', '.skill.md.next');
+  if (existsSync(file)) return {};
+  const from = answers.find((a) => a?.soulClient?.version === have && a.soulClient.skill && trustedWorld(cfg, a.site));
+  if (!from) return { skillMissing: `no world of this home serves client ${have} and its skill now; the next client \`upgrade\` installs brings it` };
+  try {
+    const bytes = (await fetchChecked(from.site, from.soulClient, ['skill.md']))['skill.md'];
+    mkdirSync(join(home, 'bin'), { recursive: true, mode: 0o700 });
+    writeFileSync(next, bytes);
+    replaceFile(next, file, { aside: true });
+    updateConfig(home, (x) => { x.skillSha256 = sha256(bytes); });
+    return { skillBack: from.soulClient.skill.version };
+  } catch (e) { rmSync(next, { force: true }); return { skillMissing: String(e.message ?? e).slice(0, 200) }; }
+}
 async function bundleStep({ home, version, within, still = null }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site) return { current: true, version: have, note: 'no site yet: pair a Soul first' };
@@ -500,10 +518,10 @@ async function bundleStep({ home, version, within, still = null }) {
   // the version the owner passed over (`skippedClient`) is taken all the same.
   if (!c || !servedIsNewer(home, c.version, have) || (c.version === cfg.skippedClient && !under)) {
     await libFor(home, have).catch(() => null);
-    const refreshed = refreshCopies(home), served = c?.version ?? answers[0].soulClient.version;
+    const skill = await skillBack(home, cfg, have, answers), refreshed = refreshCopies(home), served = c?.version ?? answers[0].soulClient.version;
     // souls#7088: a served client older than the one in use (same line) is refused, with the line saying why.
     const back = X_Y_Z.test(served ?? '') && X_Y_Z.test(have ?? '') && !offLine(home) && newer(have, served) ? { refused: 'upgrade.older-served', say: olderServed(have, served) } : {};
-    return { current: true, version: have, served, ...back, ...held, ...(refreshed.length ? { refreshed } : {}) };
+    return { current: true, version: have, served, ...back, ...held, ...skill, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(w.from, c));
   return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), ...held, handedOver: await handOver(home, { still }) };
