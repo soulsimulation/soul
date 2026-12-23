@@ -365,7 +365,7 @@ export function sendIntent(ranked, { target, words, args, params, basis, expiry,
   if (ranked[0] === 'life:join') joinsOf.add(sequence);
   if (moveForm(ranked[0])) movesOf.set(sequence, moveForm(ranked[0]));
   if (daemon.signedIn) { send(bytes, sequence, ranked.length); awayControl.sent(authority, sequence, ranked); }
-  else queued.push({ bytes, sequence, ranked: ranked.length, verbs: ranked, build, authority, automatic });
+  else { queued.push({ bytes, sequence, ranked: ranked.length, verbs: ranked, build, authority, automatic }); setImmediate(() => daemon.refuseHeld?.()); }
   return { sequence, sent };
 }
 
