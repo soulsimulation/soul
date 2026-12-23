@@ -98,6 +98,19 @@ test('a thing with no outline is answered as before, and no entry is asked for',
   } finally { entriesFrom(() => KINDS); }
 });
 
+test('the entries are asked for once in one go, and again in the next', async () => {
+  let asked = 0;
+  entriesFrom(() => { asked++; return KINDS; });
+  try {
+    const rows = world(row('Ada', 'souls:body', 'court', { at: [0, 0, 0], slot: 1 })), pass = () => { const from = metresFrom(rows, 'Ada', { placed: true }); for (const r of rows.values()) from(r); };
+    pass(); pass();
+    assert.equal(asked, 1);
+    await null;
+    pass();
+    assert.equal(asked, 2);
+  } finally { entriesFrom(() => KINDS); }
+});
+
 test('an outline that is none, or an entry with no footprint, lays nothing', () => {
   const kind = KINDS['eden:tennis_court'];
   for (const outline of [undefined, [], COURT.slice(0, 2), rect(0, 0, 0, 5000), [[0, 0], [1], [2, 2]]]) assert.equal(onOutline(row('x', kind.kind, null, { outline })[1], kind), null);

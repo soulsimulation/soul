@@ -11,10 +11,11 @@ const F_OUTLINE = 11;
 const field = (r, n) => r?.fields?.get?.(n) ?? r?.fields?.get?.(BigInt(n));
 const um = (mm) => Number(mm) * 1000;
 
-let entries = () => ({});
-/** Names where this process's entries by kind are read (the daemon's `heldKinds`); asked only at a thing on an outline. */
-export const entriesFrom = (read) => { entries = read; };
-const heldEntry = (r) => entries()?.[r.entry ?? r.kind];
+let entries = () => ({}), once = null;
+/** Names where this process's entries by kind are read (the daemon's `heldKinds`); asked only at a thing on an outline,
+ *  and once for all that is read in one go: each asking looks at the kinds folder. */
+export const entriesFrom = (read) => { entries = read; once = null; };
+const heldEntry = (r) => (once ??= (queueMicrotask(() => { once = null; }), entries()))?.[r.entry ?? r.kind];
 
 /** The outline of `r` with `entry`'s footprint on it: `{ middle: [x, z], lay(at_mm) }`, µm in the thing's own frame, or
  *  null: no outline of three points, no footprint, or either of no width. */
