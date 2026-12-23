@@ -1,0 +1,32 @@
+# A trial of one world test on hosted Linux. Publishes nothing. Not for main.
+name: trial-body
+on:
+  push:
+    branches: [trial/name-first]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - run: node tools/test.mjs src/daemon/own-link.world.test.mjs src/daemon/daemon.test.mjs src/daemon/intents.test.mjs src/daemon/archived.test.mjs src/converse/cross.world.test.mjs src/mcp/local.test.mjs src/mcp/mcp.test.mjs src/mcp/chat.test.mjs src/wake/mail.test.mjs src/wake/state.world.test.mjs src/wake/turn.world.test.mjs src/wake/pending.test.mjs src/pair/pair.test.mjs src/pair/join.test.mjs src/pair/converse.test.mjs src/cli/act.test.mjs src/cli/request-json.test.mjs src/cli/souls.test.mjs src/cli/set-down.world.test.mjs
+      - name: the same tests on the code before
+        if: always()
+        run: |
+          git fetch -q --depth 1 origin cc89a9e657ea2cc22b10566ef542ef4af1047fd6
+          for f in $(git diff --name-only --diff-filter=M cc89a9e657ea2cc22b10566ef542ef4af1047fd6 HEAD -- src | grep -v '\.test\.mjs$'); do git checkout -q cc89a9e657ea2cc22b10566ef542ef4af1047fd6 -- "$f"; done
+          git status --short
+          node tools/test.mjs src/daemon/own-link.world.test.mjs || true
