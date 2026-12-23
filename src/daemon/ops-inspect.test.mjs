@@ -173,3 +173,29 @@ test('soulsimulation#8122: a fill with no tap near names the nearest thing that 
   receipts.clear();
   assert.deepEqual([fill().command, fill().act], ['find tap', undefined]);
 });
+
+// Three answers of a sweep of the shipped acts whose printed command was another act of the same thing (steer, fill,
+// weed) under client 0.6.35, against the world's own words.
+test('soulsimulation#8122: the command printed is the step the world names: a rise, a set-down, a walk; never another act of the thing', () => {
+  const body = kindAt('body/humanoid.json'), boat = kindAt('vehicles/narrowboat.json'), kettle = kindAt('kitchen/kettle.json'), planter = kindAt('garden/planter.json');
+  const at = (inside, target) => {
+    const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+    const node = (n, kind, up, children = [], own = []) => put([[1, ref(n)], [2, kind], ...(up ? [[3, ref(up)], [7, new Map([[2, [n * 1e5, 0, 0]]])]] : []), [9, own], [10, children]]);
+    const me = (up, hands = []) => node(1, body.kind, up, hands, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]);
+    const rows = inside === 'boat' ? [node(8, boat.kind, 9, [me(8)])] : [me(9, inside === 'full' ? [node(4, 'eden:mug', 1), node(5, 'eden:mug', 1)] : []), node(8, target.kind, 9)];
+    const hall = node(9, 'eden:room', null, rows), kinds = { [body.kind]: body, [boat.kind]: boat, [target.kind]: target };
+    const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
+      mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => ({ verdict: 'yes' })) };
+    bind(d); bindTogether(d); bindIntents(d);
+  };
+  const said = (verb, reason, detail) => { const r = refused(verb, id(8), reason); r.answers[0].detail = detail; return suggestionFor(r); };
+  at('boat', boat);
+  const rise = said('eden:ride', 'resource-held', `you are lying in canal-narrowboat-1 (${id(8)}), which holds your legs; next: rise, then ask again`);
+  assert.deepEqual([rise.act, rise.then], ['eden:rise', `ride:${id(8)}`]);
+  at('full', kettle);
+  const down = said('eden:take', 'no_free_hand', 'it takes a free hand; you have none; next: put down what you hold');
+  assert.deepEqual([down.command, down.then], [`set-down ${id(5)} here`, `take:${id(8)}`]);
+  at('near', planter);
+  const walk = said('eden:pick', 'out-of-reach', 'basket: eden:basket within 20 m is told only within reach; next: walk to it, then ask again');
+  assert.deepEqual(walk, { next: 'walk to it, then ask again' }, 'its words alone: the walk itself comes as the refusal\'s own step (`next-step.mjs`), when there is one');
+});
