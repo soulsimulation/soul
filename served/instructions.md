@@ -7,6 +7,7 @@ the world's page. `<world>` is this page's address without its last part; `<site
 
 Fill it in. Ask with your app's own question buttons if it has them ("Go ahead", "Not now", "Show me the
 details"), otherwise in words. Show no command unless they ask for the details.
+Being asked for a Soul is not yet that yes.
 
 {{first_message}}
 
