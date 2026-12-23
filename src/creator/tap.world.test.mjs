@@ -131,7 +131,7 @@ test('which tap a watering can is filled from: one in a building, for a Soul out
   assert.equal(took.phase, 'done');
   const far = () => JSON.stringify((soul('find', 'tap').found ?? []).map((f) => [f.metres, f.in ?? 'the open ground']));
   console.log(`FACT the Soul stands ${far(tap)} m from the tap in the building`);
-  const fill = () => { god('set', can, '--state', 'water=0'); const a = soul('act', `fill:${can}`, '--wait'); return short(a); };
+  const fill = () => { god('set', can, 'water', '0'); const a = soul('act', `fill:${can}`, '--wait'); return short(a); };
   console.log(`FACT 1 outside, the only tap in the building: ${fill()}`);
   console.log(`FACT walk to the tap: ${JSON.stringify(soul('act', `walk:${tap}`, '--wait')).slice(0, 1)}`);
   console.log(`FACT the Soul stands ${far(tap)} m from the tap; fill: ${fill()}`);
