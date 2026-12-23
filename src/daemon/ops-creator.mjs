@@ -310,7 +310,7 @@ async function editOnce(req) {
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
     if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
-  } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
+  } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
