@@ -85,6 +85,40 @@ export function loadWaitNote(rows, w, mine = [], asked = false) {
 /** What a leave that stands comes to by itself. */
 export const LEAVE_KEPT = 'your leave is kept and goes through once that clears';
 
+/** The line a Soul outside the crew is told when it stands where that crew's load has to come down. */
+export const IN_LOADS_WAY = 'in-loads-way';
+/** How far past where it stands a step clear of a load is, µm: a load goes down at most about its own length beside. */
+const CLEAR_UM = 2_000_000;
+/** A load further off than this, µm, is not where the copy has it: no walk is worked out from it. */
+const NEAR_UM = 5_000_000;
+
+/**
+ * soulsimulation/soulsimulation#10083: wait `w` can name a body that is not in the crew. The one who let go first stood
+ * on at the load's end, told nothing, and the other could not let go for over a minute. So a Soul (`mine`) so named is
+ * told, with a walk that takes it clear: straight away from the load, in metres. `at(id)`: a node's `[x, y, z]` µm in
+ * the zone's frame, or null. Null when `w` does not name it, for a member (told by `loadWaitNote`), and for one told
+ * already that has not moved since. `told`: activity → what it was told of and where it stood, kept by the caller.
+ */
+export function inLoadsWay(rows, at, w, mine, told) {
+  const body = w.bodies.find((b) => b && mine.includes(b)), was = told.get(w.activity);
+  if (!body || rows.get(w.load)?.parent !== w.activity || stillWaits(rows, w, mine)) return null;
+  if (stillInLoadsWay(rows, at, was)) return null;
+  const me = at(body), load = at(w.load), d = me && load ? [me[0] - load[0], me[2] - load[2]] : [0, 0], len = Math.hypot(...d);
+  told.delete(w.activity);
+  told.set(w.activity, { activity: w.activity, load: w.load, body, at: me });
+  if (told.size > 32) told.delete(told.keys().next().value);
+  const to = len > 0 && len <= NEAR_UM ? [me[0] + (d[0] / len) * CLEAR_UM, me[2] + (d[1] / len) * CLEAR_UM].map((v) => Math.round(v / 1e5) / 10) : null;
+  return { kind: 'activity', what: IN_LOADS_WAY, activity: w.activity, load: w.load,
+    note: `${w.rule === 'edit.would-cut-off' ? 'you would be shut in' : 'you stand'} where ${shown(rows.get(w.load)?.name) || 'a load'} (${w.load}) has to come down: whoever holds it last cannot let go until you have moved`,
+    next: to ? `step clear of it: \`walk ${to[0]},${to[1]}\`` : 'step clear of it' };
+}
+
+/** Whether what `inLoadsWay` told of (`t`) still holds: the crew has the load, and this body stands where it did. */
+export function stillInLoadsWay(rows, at, t) {
+  const p = t && rows.get(t.load)?.parent === t.activity ? at(t.body) : null;
+  return Boolean(p && t.at) && Math.hypot(p[0] - t.at[0], p[2] - t.at[2]) <= MOVED_MM * 1000;
+}
+
 /** What a refused act's receipt `r` says of `waits` (activity → wait): a leave or a set-down that ran out of time while
  *  its crew's load could not come down, what it still waited for and what to do. Null for any other act or refusal, and
  *  once that wait is no longer why ([`stillWhy`]). `poses` gives the copy's places. */
