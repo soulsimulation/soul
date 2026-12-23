@@ -73,7 +73,7 @@ const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i 
 
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
 function wrongWith(command, values = ['ab-7', '7', 'sit']) {
-  if (/[();&]|\.\.\./.test(command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'|<[^<>]*>/g, ''))) return 'has a remark in it that a shell reads as the command\'s: put the command alone in backticks';
+  if (/[();&]|\.\.\./.test(command.split(/"(?:[^"\\]|\\.)*"|'[^']*'|<[^<>]*>/).join(''))) return 'has a remark in it that a shell reads as the command\'s: put the command alone in backticks';
   if (/\bundefined\b|\bnull\b|\[object/.test(command)) return 'has a value that was not there';
   for (const way of command.split(/ \| |, or /)) {
     if (!COMMAND_WORDS.has(first(way))) return `\`${way}\` is no command: a choice is written <a|b>`;
