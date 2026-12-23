@@ -2186,8 +2186,9 @@ if (isMain(import.meta.url)) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
-              const r = resolve({ op: 'edit', ops: [{ op: 'place', name: 1, kind: self.kind, in: into }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
-              ({ in: into, at, on_ground } = r.ops[0]);
+              // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
+              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
+              ({ in: into = self.parent, at, on_ground } = r.ops[0]);
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }

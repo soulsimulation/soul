@@ -110,10 +110,26 @@ function facingOf(byId, id) {
   }
   return unit(q);
 }
-/** The turn `n` needs in `into` to face as it does now, or none for one that needs none (an unturned place). */
-function keptTurn(nodes, n, into) {
+/** Whether the world lays a loose thing of this kind down itself (a rack frame; the world's `rest_as_kinds`): raised about
+ *  a `foot` at its origin, its height its longest side, and carried along it. It does so only for one placed upright. */
+function laidDown(entry) {
+  const b = entry?.geometry?.bounds_mm, points = entry?.points ?? {}, foot = points.foot?.at_mm;
+  if (!Array.isArray(b) || b.length !== 3 || b[1] < b[0] || b[1] < b[2] || !Array.isArray(foot) || foot.some((c) => c !== 0)) return false;
+  const grips = Object.values(points).filter((p) => p?.role === 'grip' && Array.isArray(p.at_mm)).map((p) => p.at_mm);
+  const [x, y, z] = [0, 1, 2].map((k) => (grips.length ? Math.max(...grips.map((g) => g[k])) - Math.min(...grips.map((g) => g[k])) : 0));
+  return y > 0 && (y >= Math.max(x, z) || !(entry.state?.carry_crew || entry.state?.hold_crew));
+}
+/** The turn `n` needs in `into` to face as it does now, or none for one that needs none (an unturned place). One of
+ *  a kind the world lays down itself is given only a turn about the upright, the one that points its top the way it
+ *  points now when it lies: the world lays its top along that turn's +x, its middle over the spot. */
+function keptTurn(nodes, n, into, entry) {
   const byId = new Map(nodes.map((x) => [x.id, x]));
-  const q = signed(qmul(conj(facingOf(byId, into)), facingOf(byId, n.id)).map((c) => Math.round(c * Q) || 0));
+  let q = qmul(conj(facingOf(byId, into)), facingOf(byId, n.id));
+  if (laidDown(entry)) {
+    const [w, x, y, z] = q, top = [2 * (x * y - w * z), 2 * (y * z + w * x)];
+    q = quatOfYaw(Math.hypot(...top) > 1e-3 ? Math.atan2(-top[1], top[0]) : 2 * Math.atan2(y, w)).map((c) => c / Q);
+  }
+  q = signed(q.map((c) => Math.round(c * Q) || 0));
   return Math.max(...q.slice(1).map(Math.abs)) <= 4 ? {} : { orientation: q };
 }
 
@@ -141,6 +157,6 @@ export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entri
     const b = batchValue(v, SAME, world.words ?? {});
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
-  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into))), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
 }

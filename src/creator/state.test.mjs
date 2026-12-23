@@ -103,6 +103,14 @@ test('soulsimulation/soulsimulation#9791: move --in keeps the way the thing face
   near(turned('c-3', 'r-2'), yaw(135), 'its slot\'s turn with it');
   near(turned('c-4', 'g-1'), file.nodes.at(-1).pose.orientation, 'lying on its back');
   assert.equal(turned('c-2', 'g-1').orientation, undefined, 'one that is not turned is sent as before');
+  // a rack frame: the world lays one placed upright on its side, its top along its turn's +x, and keeps a lying one as it is sent
+  const grip = (y) => ({ role: 'grip', at_mm: [0, y, 0] });
+  const entries = { 'eden:frame': { kind: 'eden:frame', geometry: { bounds_mm: [1219, 2438, 76] }, points: { foot: { at_mm: [0, 0, 0] }, a: grip(319), b: grip(2307) }, state: { hold_crew: {} } } };
+  const c = Math.cos(Math.PI / 9) / 2, s = Math.sin(Math.PI / 9) / 2; // turned 40 degrees, then laid down (sim's `Load::resting`)
+  const lying = { ...node('f-1', 'r-1', { orientation: [c + s, -c - s, s - c, s - c].map((v) => String(Math.round(v * Q))) }), kind: 'eden:frame' };
+  const frame = (n, into) => reparentOps({ node: n.id, into, at: [0, 0, 0] }, { nodes: [...file.nodes, n] }, entries).ops[1];
+  near(frame(lying, 'r-2'), yaw(130), 'its top points as it did, and the world lays it down');
+  near(frame({ ...lying, pose: { at, orientation: yaw(40) } }, 'r-2'), yaw(130), 'one that stands');
   assert.deepEqual([turned('c-1', 'r-2', { yaw: 0 }).yaw, turned('c-1', 'r-2', { yaw: 0 }).orientation], [0, undefined], 'a turn given is the turn');
 });
 

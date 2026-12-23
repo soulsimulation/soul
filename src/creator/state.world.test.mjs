@@ -18,7 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { indexOf, worldPose } from './named.mjs';
+import { indexOf, rot, worldPose } from './named.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +34,7 @@ const dir = mkdtempSync(join(tmpdir(), 'souls-6464-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
 const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['lights-candle.json', 'lights/candle.json'], ['signage-postbox.json', 'signage/postbox.json'],
-  ['signage-letter.json', 'signage/letter.json'], ['furniture-table.json', 'furniture/table.json']];
+  ['signage-letter.json', 'signage/letter.json'], ['furniture-table.json', 'furniture/table.json'], ['construction-rack_upright.json', 'construction/rack_upright.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -136,6 +136,18 @@ test('A2: a postbox placed --stocked holds letters, and the seeded Soul collects
   assert.ok(frames.includes(bodyId), 'the letter is the Soul\'s, in its hand');
 });
 
+/** Where a thing is in the world (µm) and which way it faces, whatever its parents' turns. */
+const posed = (id) => {
+  const file = join(dir, 'posed.souls.json');
+  assert.equal(cli(GOD, godHome, ['export', file]).ok, true);
+  return worldPose(indexOf(JSON.parse(readFileSync(file, 'utf8'))), id);
+};
+const same = (q, was) => assert.ok(Math.abs(was.reduce((sum, c, k) => sum + c * q[k], 0)) > 0.999999, `facing as it did: ${q} for ${was}`);
+const roomsOf = (nodes) => {
+  const floors = new Set(nodes.filter((n) => /:floor/.test(n.kind)).map((n) => n.id));
+  return nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
+};
+
 test('A3: a table moved --in another room is one table there, with its title, aliases, description and state, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
@@ -143,12 +155,6 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const rooms = nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
   // The first room that takes a table at its middle (metres in the room)
   let table, from;
-  /** Which way a thing faces in the world, whatever its parents' turns. */
-  const facing = (id) => {
-    const file = join(dir, `facing-${id}.souls.json`);
-    assert.equal(cli(GOD, godHome, ['export', file]).ok, true);
-    return worldPose(indexOf(JSON.parse(readFileSync(file, 'utf8'))), id).q;
-  };
   for (const r of rooms) {
     const a = cli(GOD, godHome, ['place', 'eden:table', '--in', r.id, '--at', '0,0,0', '--facing', 'e', '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
     if (a.ok) { [table, from] = [placed(a), r]; break; }
@@ -156,7 +162,7 @@ test('A3: a table moved --in another room is one table there, with its title, al
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
-  const faced = facing(table);
+  const faced = posed(table).q;
 
   // Into another room, at its middle: refused whole (nothing changes) or done whole
   let moved, to;
@@ -172,8 +178,7 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const now = moved.moved.now;
   const there = cli(GOD, godHome, ['describe', now]);
   assert.equal(there.in[0].id, to.id, 'in the other room');
-  const faces = facing(now);
-  assert.ok(Math.abs(faced.reduce((sum, c, k) => sum + c * faces[k], 0)) > 0.999999, `facing as it did: ${faces} for ${faced}`);
+  same(posed(now).q, faced);
   for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
@@ -183,4 +188,26 @@ test('A3: a table moved --in another room is one table there, with its title, al
     const row = await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).find((r) => r.id === now), 20_000);
     assert.equal(row.name, 'oak table');
   }
+});
+
+test('soulsimulation/soulsimulation#9791: a table moved --in a room with no --at faces as it did', () => {
+  const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
+  const table = placed(cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', '20,0,8', '--facing', 'e'])), was = posed(table).q;
+  let moved;
+  for (const r of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', table, '--in', r.id]); if (moved.ok) break; }
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  same(posed(moved.moved.now).q, was);
+});
+
+test('soulsimulation/soulsimulation#9791: a rack frame moved --in a room lies there as it lay, its middle over the spot and on the floor', () => {
+  const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
+  const frame = placed(cli(GOD, godHome, ['place', 'mars:rack_upright', '--in', ground.id, '--at', '26,0,8', '--facing', 'e'])), was = posed(frame).q;
+  assert.ok(Math.abs(rot(was, [0, 1, 0])[1]) < 0.01, 'the world laid it down');
+  let moved, room;
+  for (room of roomsOf(nodes)) { moved = cli(GOD, godHome, ['move', frame, '--in', room.id, '--at', '0,0,0']); if (moved.ok) break; }
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  const now = posed(moved.moved.now), up = rot(now.q, [0, 1_219_000, 0]), middle = now.at.map((c, k) => c + up[k]), spot = posed(room.id).at;
+  const off = middle.map((c, k) => Math.round((c - spot[k]) / 1000));
+  assert.ok(Math.abs(off[0]) <= 2 && Math.abs(off[2]) <= 2 && Math.abs(off[1] - 38) <= 2, `its middle is off the spot by ${off} mm; half its thickness is 38 mm`);
+  same(now.q, was);
 });
