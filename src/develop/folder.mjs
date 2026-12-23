@@ -1,0 +1,64 @@
+// `develop folder [--in <folder>]` (soulsimulation/soulsimulation#8641): the one folder a rehearsal lives in, and every
+// line of it written out with that folder's real path. An app that runs an agent on a list of allowed commands cannot
+// read a line with a computed part (`$R`, `export`, `$(...)`, `cd … && git …`) and refuses it: a fresh agent met that on
+// the guide's own lines. It makes the folder with two empty ones in it, and nothing else; the lines are the owner's to allow.
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { Refused } from '../home/home.mjs';
+
+const REPO = 'https://github.com/soulsimulation/soul.git';
+const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
+/**
+ * The nearest Souls home in `dir` or a folder above it, or null: what a client run there would take for its own
+ * (../home/home.mjs findHome). `person` is a folder whose own `.souls` does not count: on Windows the temporary folder
+ * lies in the person's own folder, and the tests are kept from that home already (test/guard.mjs).
+ */
+export function homeAbove(dir, person = null) {
+  for (let at = real(dir); ; at = dirname(at)) {
+    if (at !== person && existsSync(join(at, '.souls'))) return join(at, '.souls');
+    if (dirname(at) === at) return null;
+  }
+}
+/** A word as a shell takes it whole: plain as it is, else in single quotes. */
+const word = (w) => (/^[\w./:@=,+-]+$/.test(w) ? w : `'${w.replaceAll('\'', '\'\\\'\'')}'`);
+
+export function folder(args, { env = process.env, platform = process.platform, node = process.execPath, temp = tmpdir() } = {}) {
+  const inside = args[0] === '--in' && args.length === 2 ? args[1] : null;
+  if (args.length && !inside) throw new Refused('develop-usage', 'develop folder [--in <folder>]');
+  // `/tmp` and not TMPDIR: short (a world's socket path has a limit), and in no one's folder.
+  const usual = platform === 'win32' ? temp : '/tmp', place = resolve(inside ?? usual);
+  const person = platform === 'win32' && !inside ? real(userInfo().homedir ?? homedir()) : null;
+  const another = inside ? `without --in it is made in ${usual}` : 'name another with --in <folder>';
+  if (!existsSync(place) || !statSync(place).isDirectory()) throw new Refused('develop-folder-place', `${place} is not a folder; ${another}`);
+  const home = homeAbove(place, person);
+  if (home) throw new Refused('develop-folder-place', `${place} lies under a folder that holds a Souls home (${home}): a client started there would take it for its own; ${another}`);
+  let R;
+  try { R = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(R, d)); } catch (e) {
+    throw new Refused('develop-folder-place', `${place} cannot be written here (${e.code ?? e.message}); ask your owner to allow it, or ${another}, outside every folder that holds a .souls`);
+  }
+  const at = (...p) => word(join(R, ...p)), soul = at('soul');
+  // Only what a run needs: no token, no ssh agent of the shell it is typed in.
+  const clean = ['env', '-i', `PATH=${[...new Set([dirname(node), '/usr/bin', '/bin'])].join(delimiter)}`, `HOME=${join(R, 'home')}`, `SOULS_HOME=${join(R, 'home', '.souls')}`, `TMPDIR=${join(R, 'tmp')}`, 'BRAIN_MODE=fake', 'node'].map(word).join(' ');
+  const proxy = Object.keys(env).some((k) => /^https?_proxy$/i.test(k) && env[k]) ? 'env NODE_USE_ENV_PROXY=1 ' : '';
+  const client = `${clean} ${at('soul', 'src', 'cli', 'souls.mjs')}`;
+  return {
+    ok: true, folder: R, made: 'this folder with two empty ones in it, home and tmp; nothing is fetched or run',
+    yes: 'each line below waits for your owner\'s compute yes: the clone (about 14 MB), the install and the kit (about 90 MB), files changed in this folder, the tests',
+    lines: [
+      ['clone main', `git clone --depth 1 --branch main ${REPO} ${soul}`],
+      ['install', `npm --prefix ${soul} --cache ${at('npm')} install --ignore-scripts`],
+      ['the world kit', `${proxy}node ${at('soul', 'tools', 'kit.mjs')} fetch`],
+      ['a branch', `git -C ${soul} switch -c <short-name>`],
+      ['a name for the commits', `git -C ${soul} config user.name nobody`],
+      ['and an address', `git -C ${soul} config user.email nobody@example.invalid`],
+      ['tests by name', `${clean} ${at('soul', 'tools', 'test.mjs')} <files>`],
+      ['the whole check', `${clean} ${at('soul', 'tools', 'test.mjs')} --no-world`],
+      ['a second Soul: ask for it', `${client} pair <world> --name <Name>`],
+      ['start it, once approved', `${client} start`],
+      ['anything else it does, `quit` last', `${client} <command>`],
+      ['take it all down', `rm -rf ${word(R)}`],
+    ].map(([what, run]) => ({ what, run })),
+    say: 'Run each line as it is written, one at a time: the paths are written out so that an app that checks commands can read them.',
+  };
+}

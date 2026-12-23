@@ -98,7 +98,7 @@ test('the runner refuses a temporary folder under a Souls home\'s own folder, na
     const go = () => spawnSync(process.execPath, [RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp } });
     const r = go();
     assert.equal(r.status, 1); assert.equal(r.stdout, '');
-    assert.ok(r.stderr.includes(join(realpathSync.native(chat), '.souls'))); assert.match(r.stderr, /mktemp -d \/tmp\/souls-rehearsal\.XXXXXX/);
+    assert.ok(r.stderr.includes(join(realpathSync.native(chat), '.souls'))); assert.match(r.stderr, /`develop folder` makes a rehearsal folder elsewhere/);
     rmSync(join(chat, '.souls'), { recursive: true });
     assert.equal(go().status, 0, 'no home above it: as before');
   } finally { rmSync(chat, { recursive: true, force: true }); }

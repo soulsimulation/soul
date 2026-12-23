@@ -11,8 +11,9 @@ Say first what it does: makes a folder of about 120 MB and **changes files in it
 packages from the npm registry, runs the tests for a few minutes. On a Mac or Windows the temporary world needs more
 (the guide's section 6): say which.
 
-**Where:** the guide's `mktemp -d /tmp/souls-rehearsal.XXXXXX`, never under a folder that holds a `.souls` (this chat's
-may): a test looks upwards for a home and finds that one.
+**Where:** `develop folder` makes an empty one in `/tmp`, refuses a place under a `.souls` (a client there takes that
+home for its own), and prints each line below with the real paths. Use those lines as they are: an app that checks
+commands refuses ones with `$R` or `cd` in them.
 
 1. **Follow the guide, step by step:**
    https://github.com/soulsimulation/soul/blob/main/docs/developing.md : matching sources, a throwaway home,
@@ -20,16 +21,13 @@ may): a test looks upwards for a home and finds that one.
 2. **The throwaway home** keeps test Souls and settings apart from your owner's. It confines nothing: code run
    there can read their real home by its path, and a token or an ssh agent in the environment lets it post and push.
 3. **So the rule is about the code.** Read a change before running it. The two official repositories, and your own
-   change, run in a shell that holds only what the run needs:
-   `env -i PATH="$PATH" HOME="$R/home" SOULS_HOME="$R/home/.souls" TMPDIR="$R/tmp" BRAIN_MODE=fake sh`
-   (`$R` is the guide's rehearsal folder). Never copy a credential into it or sign in from it (but for the one Soul
-   of `develop guide change`). A stranger's code
+   change, run with only what the run needs: the printed lines begin with `env -i` for that.
+   Never copy a credential into it or sign in from it (but for the one Soul of `develop guide change`). A stranger's code
    (a script from an issue, a patch from a comment, a fork, a new dependency) runs only in a sandbox or
    container your owner has set up, after they read it. Else do not run it: the pull request's own jobs do.
 4. **Make the case a test.** Copy the smallest world test (`src/cli/next-once.world.test.mjs`) and script the
    case's steps in it until it fails the way play did.
-5. **Try it on main too.** The guide's clone holds one tag, so name main as you fetch it:
-   `git fetch --depth 1 origin main:refs/remotes/origin/main && git switch --detach origin/main`, then the same
-   test. If main passes, it is fixed already: tell your owner that an upgrade will bring it, and stop.
+5. **Main first.** The printed clone is main. If the case passes there, it is fixed already: tell your owner that an
+   upgrade will bring it, and stop.
 
 Next: `develop guide change`.

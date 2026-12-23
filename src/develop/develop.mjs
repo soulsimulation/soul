@@ -6,6 +6,7 @@
 //                                                          change in Souls, and the four rules that hold at each
 //   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
+//   develop folder [--in <folder>]                         the rehearsal's folder, and its lines written out (./folder.mjs)
 //   develop outgoing <file>...                             what is about to be published, checked here (./outgoing.mjs)
 //
 // Nothing here writes to GitHub, clones, builds or spends: those are the owner's own steps, each on its own yes.
@@ -21,7 +22,7 @@ export const STEPS = Object.freeze(['case', 'built', 'claim', 'rehearse', 'chang
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 
-export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
+export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop folder [--in <folder>] | develop outgoing <file>...';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `develop …`: an answer, or `{text}` for a page. `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */
@@ -35,6 +36,7 @@ export async function developCommand(args = [], { home = null, env = process.env
     return { text: pageText(rest[0]) };
   }
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
+  if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });
   fail('develop-usage', USAGE);
 }

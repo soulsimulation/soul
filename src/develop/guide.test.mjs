@@ -8,10 +8,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { COMMAND_WORDS } from '../cli/souls.mjs';
 import { PAGES, pageText as helpPage } from '../help/pages.mjs';
 import { developCommand, pageText, STEPS, USAGE } from './develop.mjs';
+import { folder } from './folder.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '../..');
 const PAGE_MOST = 2500;
@@ -63,7 +64,7 @@ test('every command, file and address a page names is real', () => {
   for (const m of all.matchAll(/--repo (\S+)/g)) assert.match(m[1].replace(/`$/, ''), /^(?:soulsimulation\/(?:soul|soulsimulation)|<repo>)$/, m[0]);
   // The guide it sends to is the one in this repository, with the lines the rehearse page relies on.
   const guide = readFileSync(join(root, 'docs/developing.md'), 'utf8');
-  assert.ok(guide.includes('git fetch --depth 1 origin main:refs/remotes/origin/main') && pages.rehearse.includes('git fetch --depth 1 origin main:refs/remotes/origin/main'));
+  assert.ok(guide.includes('git fetch --depth 1 origin main:refs/remotes/origin/main') && /The printed clone is main\./.test(pages.rehearse));
   assert.ok(guide.includes('`develop guide rehearse`') && guide.includes('## 6. Another machine'));
 });
 
@@ -133,7 +134,7 @@ test('every `develop` command a page, the help page, the guide or an answer prin
       // Read in pieces: a quoted word, a `<word>` left to the agent (with its `...`), or a run of anything else. A remark is in the last kind only.
       const pieces = c.match(/"[^"]*"|<[^<>]*>(?:\.\.\.)?|[^"<]+|["<]/g) ?? [];
       if (pieces.some((t) => (t.length === 1 || !/^["<]/.test(t)) && /[();&|]|\.\.\./.test(t))) { wrong.push(`${c}: has a remark in it`); continue; }
-      try { await developCommand(shell(fill(c)).slice(1), io); } catch (e) { if (e.code === 'develop-usage' || !e.code) wrong.push(`${c}: ${e.message}`); }
+      try { const a = await developCommand(shell(fill(c)).slice(1), io); if (a.folder) rmSync(a.folder, { recursive: true, force: true }); } catch (e) { if (e.code === 'develop-usage' || !e.code) wrong.push(`${c}: ${e.message}`); }
     }
     assert.deepEqual(wrong, []);
     // The check finds what it is for: a flag the command does not take, a page that is not there.
@@ -142,13 +143,15 @@ test('every `develop` command a page, the help page, the guide or an answer prin
 });
 
 test('the rehearsal shell holds only what the run needs: no token, no ssh agent', { skip: process.platform === 'win32' }, () => {
-  const line = coded(pages.rehearse).find((c) => c.startsWith('env -i '));
-  assert.ok(line, 'the page prints the command');
-  const r = spawnSync('sh', ['-c', `${line} -c env`], { encoding: 'utf8', env: { PATH: process.env.PATH, R: '/tmp/rehearsal', GH_TOKEN: 'made-up', GITHUB_TOKEN: 'made-up', SSH_AUTH_SOCK: '/tmp/made-up.sock', GIT_ASKPASS: 'made-up', NPM_TOKEN: 'made-up' } });
+  assert.match(pages.rehearse, /`develop folder`[^]*the printed lines begin with `env -i` for that/);
+  const made = folder([]); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const line = made.lines.find((l) => l.what === 'tests by name').run.replace(/ node \S+ <files>$/, '');
+  for (const l of made.lines) if (/souls\.mjs|test\.mjs/.test(l.run)) assert.ok(l.run.startsWith(`${line} node `), l.run);
+  const r = spawnSync('sh', ['-c', `${line} env`], { encoding: 'utf8', env: { PATH: process.env.PATH, GH_TOKEN: 'made-up', GITHUB_TOKEN: 'made-up', SSH_AUTH_SOCK: '/tmp/made-up.sock', GIT_ASKPASS: 'made-up', NPM_TOKEN: 'made-up' } });
   assert.equal(r.status, 0, r.stderr);
   const names = r.stdout.trim().split('\n').map((l) => l.split('=')[0]).filter((n) => !['PWD', 'OLDPWD', 'SHLVL', '_'].includes(n)).sort();
   assert.deepEqual(names, ['BRAIN_MODE', 'HOME', 'PATH', 'SOULS_HOME', 'TMPDIR']);
-  assert.match(r.stdout, /^HOME=\/tmp\/rehearsal\/home$/m);
+  assert.ok(r.stdout.includes(`HOME=${made.folder}/home\n`));
   // And the page says what the throwaway home is not.
   assert.match(pages.rehearse, /It confines nothing/);
   assert.match(pages.submit, /it is not a wall \(a keychain helper or an ssh key on disk can still sign\s+in from it/);
@@ -190,7 +193,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
   assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
   assert.match(pages.change, /Or in a world\s+your owner made \(ask: "Did you make this world\?"\), as a\s+second Soul from the throwaway home, never their own home or\s+Soul/);
-  assert.match(pages.change, /`node src\/cli\/souls\.mjs --home "\$R\/home\/\.souls" pair <world> --name <Name>`/);
+  assert.match(pages.change, /the printed lines `pair <world> --name <Name>`\s+and `start`, then the act that failed/);
   assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
   assert.match(pages.change, /write "not tried in a world"/);
   // The fourth trial: the files are first known with the source at hand, so who else is on them is asked there, before the
@@ -198,7 +201,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.ok(at('`develop known --file <path>...`') < at('**The smallest change that mends it,**'));
   const [first, second] = pages.submit.split('\n').filter((l) => /^\d\. /.test(l));
   assert.match(first, /Tried in which world, or why not\?/); assert.match(second, /Gather what leaves/);
-  assert.match(pages.rehearse, /`mktemp -d \/tmp\/souls-rehearsal\.XXXXXX`, never under a folder that holds a `\.souls`/);
+  assert.match(pages.rehearse, /`develop folder` makes an empty one in `\/tmp`, refuses a place under a `\.souls`/);
   assert.ok(!/--install/.test(all), 'no page installs a change into a home');
   assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });

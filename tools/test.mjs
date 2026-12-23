@@ -14,8 +14,9 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir, userInfo } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { homeAbove } from '../src/develop/folder.mjs';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
@@ -109,12 +110,11 @@ if (!up.startsWith('..') && !isAbsolute(up)) {
 // A client a test starts in the temporary folder looks for its home there and in the folders above (src/home/home.mjs
 // findHome): one of them holding a `.souls` is a home no test made. A newcomer's rehearsal folder inside their chat's folder
 // reached their own Soul's home so (soulsimulation/soulsimulation#8641); test/guard.mjs stops each read, this says it first.
-for (let dir = onDisk(tmpdir()); ; dir = dirname(dir)) {
-  if (existsSync(join(dir, '.souls'))) {
-    console.error(`the temporary folder (${tmpdir()}) lies under a folder that holds a Souls home (${join(dir, '.souls')}), and a test would find that home. Move the whole rehearsal folder out, or make a new one: R=$(mktemp -d /tmp/souls-rehearsal.XXXXXX), with TMPDIR="$R/tmp" (docs/developing.md, section 3)`);
-    process.exit(1);
-  }
-  if (dirname(dir) === dir) break;
+// The person's own `~/.souls` above it (Windows keeps its temporary folder in theirs) is not refused: the guard knows it.
+const above = homeAbove(tmpdir(), onDisk(person));
+if (above) {
+  console.error(`the temporary folder (${tmpdir()}) lies under a folder that holds a Souls home (${above}), and a test would find that home. \`develop folder\` makes a rehearsal folder elsewhere and prints its lines (docs/developing.md, section 3)`);
+  process.exit(1);
 }
 
 const args = process.argv.slice(2);
@@ -170,7 +170,8 @@ const none = noPrograms(kit);
 files = choose(none);
 if (none && !noWorld && !walk && !named.length) console.log(`${all.filter((f) => !aside(f) && startsWorld(f)).length} tests that start a world program are set aside: ${none}`);
 // A file named by hand runs whatever it is; what it cannot pass on is said, or its tests only say "timed out".
-const cannot = named.map((f) => [f, aside(relative(ROOT, resolve(f)).split(sep).join('/')) ?? (none && existsSync(f) && startsWorld(relative(ROOT, resolve(f))) ? `starts a world program, and ${none}` : null)]).filter(([, why]) => why);
+const cannot = named.map((f) => [f, relative(ROOT, resolve(f)).split(sep).join('/')]).filter(([, at]) => all.includes(at))
+  .map(([f, at]) => [f, aside(at) ?? (none && startsWorld(at) ? `starts a world program, and ${none}` : null)]).filter(([, why]) => why);
 const known = cannot.map(([f, why]) => `${f} is set aside when it is not named, and may fail here whatever you changed: ${why}`).join('\n');
 if (known) console.log(known);
 const env = { ...process.env, SOULS_REPLICA_PKG: join(KIT, 'lib') };
@@ -200,7 +201,7 @@ mkdirSync(env.HOME);
 env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
-if (known) console.log(`\n${known}`);
+if (known && r.status) console.log(`\n${known}`);
 if (partial) console.log(`\n${partial}`); // again after the results: the end of a long output is what gets read
 const now = look();
 const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
