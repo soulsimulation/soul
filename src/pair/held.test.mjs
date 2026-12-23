@@ -29,7 +29,7 @@ const [name, file, code, first, most] = process.env.HELD.split(' '), real = fs[n
 let calls = 0;
 fs[name] = function (...args) {
   const on = name === 'renameSync' ? args[1] : args[0];
-  if (basename(String(on)) === file && ++calls > Number(first) && calls <= Number(first) + Number(most)) throw Object.assign(new Error(code + ': held by the test'), { code, syscall: name });
+  if (basename(String(on)) === file && ++calls > Number(first) && calls <= Number(first) + Number(most)) throw Object.assign(new Error(code + ': held by the test'), { code, syscall: name, ...(name === 'renameSync' ? { path: String(args[0]), dest: String(args[1]) } : { path: String(on) }) });
   return real.apply(this, args);
 };
 syncBuiltinESMExports();
@@ -150,6 +150,10 @@ test('a home file that stays held as the token arrives ends no request: the dire
   const r = await cli(home, ['start'], `renameSync credentials.json EPERM 0 ${ALWAYS}`);
   assert.deepEqual([r.status, r.last.code], [1, 'home-unreadable'], r.all);
   assert.match(JSON.stringify(r.last), /run the same command again/);
+  // which file, and what a second refusal of it means: this computer's rules may keep the client from it for good
+  assert.match(r.last.detail, /^home-unreadable: credentials\.json could not be read or written/);
+  assert.match(r.last.detail, /Refused again: this computer's rules likely block it; tell your owner$/);
+  assert.ok(!r.all.includes(dir), 'no path of this computer is printed');
   assert.ok(!r.all.includes(request.secret) && !r.all.includes(token), 'no secret and no token is printed');
   assert.equal(requestIn(home).secret, request.secret);
 });

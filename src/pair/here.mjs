@@ -30,10 +30,10 @@
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
-import { heldNote, moveHeld, readHeld, removeHeld, whileHeld } from '../home/held.mjs';
+import { heldNote, isHeld, moveHeld, readHeld, removeHeld, whileHeld } from '../home/held.mjs';
 import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -87,6 +87,19 @@ export function waitingIn(home, file = FILE) {
     throw unkept('read', e);
   }
   try { return JSON.parse(text); } catch { return null; }
+}
+
+/**
+ * A file of this home that could not be read or written as the answer arrived: the request stays kept, and the same
+ * command waits for it again. Named by its file name alone (`credentials.json`, never a path of this computer). A file
+ * still held after every try may be one this computer's rules keep from the client (a sandbox, an agent's file rules):
+ * so a second refusal of it is said to need its owner, never a third run. Short enough for a refusal's 200 characters.
+ */
+function homeUnkept(e) {
+  const file = e.path ? basename(String(e.path)).replace(/(\.\d+)?\.tmp$/, '') : 'a file of this home';
+  return new Refused('home-unreadable', isHeld(e)
+    ? `${file} could not be read or written (${e.code}). Held a moment: run the same command again. Refused again: this computer's rules likely block it; tell your owner`
+    : `${file} could not be read or written (${e.code}): run the same command again`);
 }
 
 /** A pairing file that could not be read or written just now. `kept`: the request, if there is one, is as it was. */
@@ -276,7 +289,7 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
     if (!(e instanceof Refused || e.code)) throw e;
     // Only the directory's answer ends a request. A file of this home that could not be read or written is no answer:
     // the request stays kept, and the same command waits for it again.
-    if (e.syscall) throw new Refused('home-unreadable', `a file of this home could not be read or written${heldNote(e) || ` (${e.code}): run the same command again`}`);
+    if (e.syscall) throw homeUnkept(e);
     if (e.kept || e.code === 'home-unreadable') throw e;
     removeHeld(join(home, file));
     // #6345: a start stopped between keeping the token and removing the request polls it again, and the directory,
