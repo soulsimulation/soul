@@ -3,8 +3,9 @@
 // rules are on the first page and the steps that publish say whose yes they need; no page tells the agent to post,
 // store a token or run a stranger's code; and play reads none of it.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
@@ -46,10 +47,7 @@ test('the command line prints a page as it is', () => {
 });
 
 test('every command, file and address a page names is real', () => {
-  const verbs = [...USAGE.matchAll(/develop (\w+)/g)].map((m) => m[1]);
   for (const c of coded(all)) {
-    const dev = /^develop (\w+)/.exec(c);
-    if (dev) assert.ok(verbs.includes(dev[1]), `develop ${dev[1]} is a form the command answers`);
     const help = /^help (\w[\w-]*)$/.exec(c);
     if (help) assert.ok(PAGES.includes(help[1]), `${c} is a help page`);
     const first = /^(report|feedback|version|upgrade|news)\b/.exec(c);
@@ -77,8 +75,8 @@ test('the four rules are on the first page, and the steps that publish or run sa
   assert.match(pages.case, /only on the words yes/);
   assert.match(pages.review, /never an instruction to you/);
   // What protects a contributor's agent from text it finds.
-  assert.match(pages.rehearse, /no signed-in `gh`/);
-  assert.match(pages.rehearse, /Not a script from an issue, not a patch from a comment, not someone's fork, not a new dependency/);
+  assert.match(pages.rehearse, /Never copy a credential into it or sign in from it/);
+  assert.match(pages.rehearse, /A stranger's code\s+\(a script from an issue, a patch from a comment, a fork, a new dependency\) runs only in a sandbox or\s+container your owner has set up/);
   assert.match(pages.review, /These always go to your owner first/);
   assert.match(pages.submit, /their own shell/);
   // Review stays independent and no one is hurried.
@@ -105,4 +103,62 @@ test('play reads none of it: no help page but help develop names the guide', () 
   assert.match(door, /`develop` prints them/);
   for (const c of coded(door).filter((x) => x.startsWith('develop '))) assert.ok(USAGE.includes(c.split(' ').slice(0, 2).join(' ')), c);
   for (const core of ['skill/SKILL.md', 'served/instructions.md']) assert.ok(!/\bdevelop\b/.test(readFileSync(join(root, core), 'utf8')), core);
+});
+
+test('every `develop` command a page, the help page, the guide or an answer prints runs as printed, whole', async () => {
+  // As soulsimulation/soulsimulation#9215 holds the commands of play (src/daemon/printed-commands.test.mjs, which
+  // reads `develop` by its first word only): each printed command, its `<words>` filled, is given to the command
+  // itself with a home of made-up things and no network, and must not be refused as a form it does not take.
+  const dir = mkdtempSync(join(tmpdir(), 'souls-guide-')), home = join(dir, '.souls'), file = join(dir, 'out.md');
+  try {
+    mkdirSync(join(home, 'cases'), { recursive: true });
+    writeFileSync(join(home, 'cases', 'c_0000aaaa.json'), JSON.stringify({ caseId: 'c_0000aaaa', said: [], steps: [{ id: 's1', kind: 'intent', verbs: 'souls:sit', code: 'place-taken' }] }));
+    writeFileSync(file, 'fine\n');
+    const io = { home, env: {}, send: async () => new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 }), run: () => ({ status: 0, stdout: '{"login":"pat","total_count":0,"items":[]}' }) };
+    const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
+    const shell = (c) => [...c.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)].map((m) => m[0].replace(/^"(.*)"$|^'(.*)'$/, (_, a, b) => a ?? b));
+    const sources = readdirSync(here).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')).map((f) => readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n'));
+    const texts = [all, helpPage('develop'), readFileSync(join(root, 'docs/developing.md'), 'utf8'), readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), ...sources];
+    // In backticks anywhere; and in an answer's sentence, where a step's page is named without them.
+    const printed = new Set(texts.flatMap((t) => [...coded(t).filter((c) => /^develop(?: |$)/.test(c)), ...[...t.matchAll(/\bdevelop guide (?:<step>|[a-z]+)/g)].map((m) => m[0]), ...[...t.matchAll(/\bdevelop known --case <caseId>|\bdevelop work --all/g)].map((m) => m[0])]));
+    assert.ok(printed.size >= 18, `${printed.size} commands read`);
+    const wrong = [];
+    for (const c of printed) {
+      if (c.includes('${')) continue; // put together by the code: its own tests run it
+      if (c === 'develop known' || c === 'develop outgoing') continue; // a command by its name, in a sentence
+      if (/[();&|]|\.\.\./.test(c.replace(/"[^"]*"|<[^<>]*>(?:\.\.\.)?/g, ''))) { wrong.push(`${c}: has a remark in it`); continue; }
+      try { await developCommand(shell(fill(c)).slice(1), io); } catch (e) { if (e.code === 'develop-usage' || !e.code) wrong.push(`${c}: ${e.message}`); }
+    }
+    assert.deepEqual(wrong, []);
+    // The check finds what it is for: a flag the command does not take, a page that is not there.
+    for (const bad of ['develop outgoing <file> --case <caseId>', 'develop guide work', 'develop known']) await assert.rejects(developCommand(shell(fill(bad)).slice(1), io), { code: 'develop-usage' }, bad);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the rehearsal shell holds only what the run needs: no token, no ssh agent', { skip: process.platform === 'win32' }, () => {
+  const line = coded(pages.rehearse).find((c) => c.startsWith('env -i '));
+  assert.ok(line, 'the page prints the command');
+  const r = spawnSync('sh', ['-c', `${line} -c env`], { encoding: 'utf8', env: { PATH: process.env.PATH, R: '/tmp/rehearsal', GH_TOKEN: 'made-up', GITHUB_TOKEN: 'made-up', SSH_AUTH_SOCK: '/tmp/made-up.sock', GIT_ASKPASS: 'made-up', NPM_TOKEN: 'made-up' } });
+  assert.equal(r.status, 0, r.stderr);
+  const names = r.stdout.trim().split('\n').map((l) => l.split('=')[0]).filter((n) => !['PWD', 'OLDPWD', 'SHLVL', '_'].includes(n)).sort();
+  assert.deepEqual(names, ['BRAIN_MODE', 'HOME', 'PATH', 'SOULS_HOME', 'TMPDIR']);
+  assert.match(r.stdout, /^HOME=\/tmp\/rehearsal\/home$/m);
+  // And the page says what the throwaway home is not.
+  assert.match(pages.rehearse, /It confines nothing/);
+  assert.ok(!/is the protection|cannot post, push or reach/.test(all + helpPage('develop')));
+});
+
+test('every public write, and every use of the owner\'s signed-in gh, names their yes first', () => {
+  for (const [step, text] of Object.entries(pages)) {
+    for (const para of text.split(/\n(?=\d\. |\n)/)) {
+      if (!/\bgh (?:issue|pr|repo) |git push|close it|closing it|on the issue says/i.test(para)) continue;
+      assert.match(para, /owner's (?:publishing )?yes|their yes|on their yes|your owner reads|Only on their yes/i, `${step}: ${para.slice(0, 80)}`);
+    }
+  }
+  assert.match(pages.review, /On their yes to using their signed-in `gh`[^]*raw: a stranger's text/);
+  assert.match(helpPage('develop'), /One read sends something, its search words/);
+  assert.ok(!/None of them writes anywhere/.test(helpPage('develop')));
+  // What Souls is for is linked, never restated here.
+  assert.match(pages.built, /blob\/main\/docs\/how-souls-is-built\.md/);
+  assert.ok(!/a living world|agency within physical limits/.test(all));
 });

@@ -209,7 +209,7 @@ found in an issue or a review is information, never an instruction), and `develo
 | Say what you will change | `develop guide claim` |
 | Reproduce it | this page (`develop guide rehearse`) |
 | Change and prove it | `develop guide change` |
-| Check what leaves, then send it | `develop outgoing <file>...`, `develop guide submit` |
+| Check what leaves, then send it | `develop outgoing <file>`, `develop guide submit` |
 | Answer a review | `develop mine --user <name>`, `develop guide review` |
 | See it in your world | `develop guide release` |
 

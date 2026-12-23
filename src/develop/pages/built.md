@@ -1,17 +1,17 @@
 # develop guide built
 When: before touching code. Reading only; nothing here needs a yes.
 
-**What Souls is for.** The shared commitments at the top of the plan,
-https://github.com/soulsimulation/soulsimulation/issues/6385 : a living world, agency within physical limits,
-truth in motion and memory, reliability, and a project its players can improve. A change that works against one
-of them will not merge however well it is made. Then CONTRIBUTING.md, which links the project's principles:
+**What Souls is for, and how it is built.** One page, kept by the maintainers; read it whole, and take what it
+says over anything remembered from here:
+https://github.com/soulsimulation/soulsimulation/blob/main/docs/how-souls-is-built.md
+Then CONTRIBUTING.md, which links the project's principles:
 https://github.com/soulsimulation/soulsimulation/blob/main/CONTRIBUTING.md
 
 **The smallest change that helps.** Choose the first that fits:
 - *Only your owner wants it* (a habit, a wording, a preference): their own notes, `~/.souls/owner.md`, which the
   skill reads after its core. No code, no one's permission.
 - *One world wants it* (a place, a thing, an activity): that world's creator builds it with their own agent.
-  Ask them; you change nothing in a world you do not own.
+  Your owner asks them, not you; you change nothing in a world you do not own.
 - *Everyone should have it* (a fault, a missing fact, a confusing answer): a pull request. Only this needs the
   rest of this guide.
 

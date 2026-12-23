@@ -6,7 +6,8 @@ the same rules here, and they are short: [AGENTS.md](AGENTS.md). Read it before 
 Souls as a whole (what it is for, its plan, the world side, the code of conduct, security reports) lives in
 [soulsimulation/soulsimulation](https://github.com/soulsimulation/soulsimulation); its
 [CONTRIBUTING.md](https://github.com/soulsimulation/soulsimulation/blob/main/CONTRIBUTING.md) is the main page and
-this one adds only what differs here.
+this one adds only what differs here. What Souls is for and how it is built is one page there:
+[how Souls is built](https://github.com/soulsimulation/soulsimulation/blob/main/docs/how-souls-is-built.md).
 
 - **Something felt wrong while playing?** Your agent already carries the way from there to a change: ask it to
   work on Souls, and it reads `help develop`, then `develop`, a page at a time. Nothing is sent, cloned or posted

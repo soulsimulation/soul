@@ -1,11 +1,17 @@
 // soulsimulation/soulsimulation#8641: three reads that save a contributor's agent many requests (./github.mjs):
 //
-//   develop known "<words>" | --case <caseId>  [--words-yes] [--gh]
-//     is it known already: open and closed issues and pull requests of both repositories that match. The words go to
-//     GitHub's search, so the answer shows the exact queries (`sent`). Words holding a private detail are refused
-//     (`develop-private`); words taken from what the player said in a kept case are refused (`develop-owner-words`)
-//     until the owner said yes to sending them (`--words-yes`). `--case` searches by a kept case's refusal codes and
-//     act names only, which are the client's public vocabulary: none of the player's words.
+//   develop known "<words>" | --case <caseId>  [--words-yes] [--gh]  [--send <code>]
+//     is it known already: open and closed issues and pull requests of both repositories that match. A search's
+//     words leave this computer, so it is two steps. The first sends nothing: it prints the exact queries it would
+//     send and where (`wouldSend`), what it left out of them and why (`leftOut`), and the command that sends them.
+//     The second is the same command with `--send <code>`, the code being the start of the queries' hash: other
+//     words, another code, nothing sent. What may be in a search is decided by the one rule in ./private.mjs, read
+//     strictly: a word that is this computer's account or host, one of this home's Souls or worlds, or any Soul or
+//     world id is left out and counted; a file path or a private detail in what remains refuses the search
+//     (`develop-private`); words the player said in a kept case (four in a row, or any two of them) refuse it
+//     (`develop-owner-words`) until the owner said yes to sending them (`--words-yes`). `--case` searches by a kept
+//     case's refusal codes and the names of the common acts (`souls:`) only, under the same rule: none of the
+//     player's words, and no act a world named itself.
 //   develop work [--all] [--gh]
 //     open work an outside contributor may take: issues the maintainers marked (OPEN_LABELS), not assigned, not held,
 //     with no claim in the last three weeks and no open pull request. `--all` adds unassigned issues nobody marked,
@@ -14,12 +20,11 @@
 //     the state of one's own issues and pull requests: checks, reviews, merged, and the release a merge is in.
 //
 // All three only read. Each answer says how many reads it used.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { Refused } from '../home/home.mjs';
 import { homeSecrets } from '../feedback/feedback.mjs';
-import { foundWords, tidy } from '../feedback/tidy.mjs';
-import { inRepos, itemOf, reader, REPOS, UNTRUSTED } from './github.mjs';
+import { inRepos, itemOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
+import { homeNames, kept, lineFindings, machineNames } from './private.mjs';
 
 /** The labels by which maintainers mark work an outside contributor may take: GitHub's own two. */
 export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
@@ -29,7 +34,7 @@ export const HELD = /^(?:status:(?:blocked|parked|in-progress|duplicate)|agent:c
 export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|working on (?:this|it)\b)/i;
 export const CLAIM_DAYS = 21;
 export const KNOWN_MOST = 120;
-const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3;
+const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `args` as flags (those in `valued` take the next word) and the words left. */
@@ -45,75 +50,106 @@ export function parse(args, valued = [], plain = []) {
   return { flags, rest };
 }
 
-/** The cases kept in this home (`report case keep`), read whole; none when there is no home. */
-export const kept = (home) => {
-  const dir = home && join(home, 'cases');
-  if (!dir || !existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => /^c_[0-9a-f]{8}\.json$/.test(f)).flatMap((f) => { try { return [JSON.parse(readFileSync(join(dir, f), 'utf8'))]; } catch { return []; } });
-};
-const wordsOf = (s) => String(s).toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
-/** Whether `text` repeats `run` words in a row of something the player said in a kept case of this home. */
-export function ownerWords(home, text, run = 3) {
-  const mine = wordsOf(text);
-  if (mine.length < run) return false;
-  const grams = new Set(); for (let k = 0; k + run <= mine.length; k++) grams.add(mine.slice(k, k + run).join(' '));
-  return kept(home).some((c) => (c.said ?? []).some((p) => { const w = wordsOf(p.text); for (let k = 0; k + run <= w.length; k++) if (grams.has(w.slice(k, k + run).join(' '))) return true; return false; }));
-}
-
-/** A kept case's public vocabulary: its refusal codes first, then its act and command names. None of the player's words. */
-export function caseTerms(home, caseId) {
+/** Names of commands and filler words a case's steps carry, which find nothing. */
+const NO_TERM = new Set(['act', 'acts', 'an', 'a', 'the', 'or', 'and', 'of', 'to', 'look', 'find', 'next', 'status', 'pending', 'help', 'inspect', 'say', 'stream', 'report']);
+/**
+ * A kept case's vocabulary to search by: its refusal codes first, then the names of the acts asked for. None of the
+ * player's words. A step's acts are written `sit or stand`, or `an act` when the trace kept no name. An act with a
+ * prefix other than `souls:` is a kind some world made up itself, which may be a private world's: it is left out
+ * (`leave` is told so).
+ */
+export function caseTerms(home, caseId, leave = () => {}) {
   if (!/^c_[0-9a-f]{8}$/.test(caseId ?? '')) fail('develop-usage', '--case takes a kept case\'s id (report case list)');
   const c = kept(home).find((x) => x.caseId === caseId);
   if (!c) fail('develop-no-case', 'no such kept case in this home: report case list');
-  const name = /^[a-z][a-z0-9:_-]{1,59}$/;
-  const codes = [...new Set((c.steps ?? []).map((s) => s.code).filter((x) => name.test(x ?? '')))];
-  const acts = [...new Set((c.steps ?? []).flatMap((s) => String(s.verbs ?? s.op ?? '').split(/[\s,]+/)).map((v) => v.replace(/^[a-z]+:/, '')).filter((x) => name.test(x)))];
+  const name = /^[a-z][a-z0-9_-]{2,59}$/;
+  const codes = [...new Set((c.steps ?? []).map((s) => s.code).filter((x) => name.test(x ?? '') && !NO_TERM.has(x)))];
+  const acts = new Set();
+  for (const v of (c.steps ?? []).flatMap((s) => String(s.verbs ?? '').slice(0, 200).split(/[\s,]+/))) {
+    const at = v.indexOf(':'), act = at < 0 ? v : v.slice(at + 1);
+    if (!name.test(act) || NO_TERM.has(act)) continue;
+    if (at >= 0 && v.slice(0, at) !== 'souls') { leave(['an act a world named itself']); continue; }
+    acts.add(act);
+  }
   return [...codes, ...acts].slice(0, 3);
 }
 
-/** `develop known …` */
-export async function known(args, { home = null, ...io } = {}) {
-  const { flags, rest } = parse(args, ['--case'], ['--words-yes', '--gh']);
-  let queries;
-  if (flags.case !== undefined) {
-    if (rest.length) fail('develop-usage', 'either words or --case, not both');
-    queries = caseTerms(home, flags.case).map((t) => `"${t}"`);
-    if (!queries.length) fail('develop-no-terms', 'that case holds no refusal code or act name to search by; search by your own words about it');
-  } else {
-    const text = rest.join(' ').trim();
-    if (!text) fail('develop-usage', 'develop known "<a refusal\'s code, an act\'s name, or a few words>" | develop known --case <caseId>');
-    if (text.length > KNOWN_MOST) fail('develop-usage', `at most ${KNOWN_MOST} characters: a code, a name or a few words find more than a sentence does`);
-    const t = tidy(text, { secrets: home ? homeSecrets(home) : [] });
-    if (Object.keys(t.found).length) fail('develop-private', `these words hold ${foundWords(t.found)}; a search sends its words to GitHub, so nothing was sent`);
-    if (/\b(?:repo|org|user|author|in|is|label):/i.test(text)) fail('develop-usage', 'plain words only: the client adds the two repositories itself');
-    if (!flags['words-yes'] && ownerWords(home, text)) fail('develop-owner-words', 'these are words your owner said, from a kept case; a search sends them to GitHub. Search by the refusal\'s code or the act\'s name (develop known --case <caseId>), or ask your owner whether these exact words may be sent and repeat with --words-yes');
-    queries = [text];
+const codeOf = (queries) => createHash('sha256').update(queries.join('\n')).digest('hex').slice(0, 8);
+const quoted = (a) => (/^[\w./:=-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`);
+
+/**
+ * What a search would send, from the words given: the queries, what was left out of them (kinds and counts, never
+ * the words), by the rule of ./private.mjs read strictly. Refuses where what remains is private or the owner's.
+ */
+export function searchWords(home, { text = null, caseId = null, wordsYes = false, names = machineNames(), secrets = home ? homeSecrets(home) : [] } = {}) {
+  const rule = { secrets, names: [...names, ...homeNames(home)], strict: true }, cases = kept(home);
+  const leftOut = {};
+  const leave = (found) => { for (const what of found) leftOut[what] = (leftOut[what] ?? 0) + 1; };
+  // Kinds that are left out word by word. Any other finding, or one of these that is still there once the words
+  // are put together again (a name of two words), refuses the whole search.
+  const droppable = (what) => /^(?:this computer's (?:account )?name|one of this home's|a Soul's or a world's id)/.test(what);
+  let terms;
+  if (caseId !== null) {
+    terms = caseTerms(home, caseId, leave).filter((t) => { const found = lineFindings(t, rule); leave(found); return !found.length; }).map((t) => `"${t}"`);
+    if (!terms.length) fail('develop-no-terms', 'that case holds no refusal code or act name that may be searched by; search by your own words about it');
+    return { queries: terms, leftOut };
   }
+  if (text.length > KNOWN_MOST) fail('develop-usage', `at most ${KNOWN_MOST} characters: a code, a name or a few words find more than a sentence does`);
+  if (/[\p{Cc}\p{Cf}]/u.test(text)) fail('develop-usage', 'plain visible words only');
+  if (text.includes(':')) fail('develop-usage', 'plain words only, with no colon: an act\'s name without its prefix (`sit`, not `souls:sit`), and no search qualifier (`repo:`, `author:`); the client adds the two repositories itself');
+  const keptWords = text.split(/\s+/).filter(Boolean).filter((w) => { const found = lineFindings(w, rule).filter(droppable); leave(found); return !found.length; });
+  const rest = keptWords.join(' ');
+  if (!rest) fail('develop-no-terms', `every word was left out (${Object.keys(leftOut).join(', ')}); search by the refusal's code or the act's name`);
+  const found = lineFindings(rest, { ...rule, cases });
+  const privately = found.filter((w) => !w.startsWith('words your owner said'));
+  if (privately.length) fail('develop-private', `these words hold ${privately.join(', ')}; a search sends its words to GitHub, so nothing was sent`);
+  if (found.length && !wordsYes) fail('develop-owner-words', `these hold ${found[0]}; a search sends them to GitHub, so nothing was sent. Search by the refusal's code or the act's name (develop known --case <caseId>), or ask your owner whether these exact words may be sent and repeat with --words-yes`);
+  return { queries: [rest], leftOut };
+}
+
+/** `develop known …` */
+export async function known(args, { home = null, names, ...io } = {}) {
+  const { flags, rest } = parse(args, ['--case', '--send'], ['--words-yes', '--gh']);
+  const text = rest.join(' ').trim();
+  if (flags.case !== undefined && text) fail('develop-usage', 'either words or --case, not both');
+  if (flags.case === undefined && !text) fail('develop-usage', 'develop known "<a refusal\'s code, an act\'s name, or a few words>" | develop known --case <caseId>');
+  const { queries: bare, leftOut } = searchWords(home, { text: flags.case === undefined ? text : null, caseId: flags.case ?? null, wordsYes: Boolean(flags['words-yes']), ...(names ? { names } : {}) });
+  const queries = bare.map((q) => inRepos(q)), code = codeOf(queries);
+  const to = flags.gh ? 'GitHub\'s search (api.github.com), through your owner\'s own gh' : 'GitHub\'s public search (api.github.com), with no account';
+  const left = Object.keys(leftOut).length ? { leftOut } : {};
+  if (flags.send === undefined) {
+    const again = ['develop', 'known', ...args.map(quoted), '--send', code].join(' ');
+    return { ok: true, sent: false, wouldSend: { to, queries }, ...left, send: again,
+      then: `Nothing was sent. These exact words would go to GitHub${Object.keys(leftOut).length ? ', with what `leftOut` counts taken out' : ''}. If they say nothing of your owner, their Souls or their world (an act's name may be one a private world made up: leave such a one out), send them: ${again}. Otherwise search by other words` };
+  }
+  if (flags.send !== code) fail('develop-send-code', 'that code is not these words\': run the command without --send, read what would be sent, and use the code it prints');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
   const seen = new Map();
   let total = 0;
   for (const q of queries) {
-    const b = await get('/search/issues', { q: inRepos(q), per_page: '10' });
+    const b = await get('/search/issues', { q, per_page: '10' });
     total += b?.total_count ?? 0;
     for (const raw of b?.items ?? []) { const it = itemOf(raw); if (it && !seen.has(it.url)) seen.set(it.url, it); }
   }
   const matches = [...seen.values()].slice(0, 15);
-  return { ok: true, sent: { to: used.through === 'no account' ? 'GitHub\'s public search, with no account' : 'GitHub\'s search, through your owner\'s gh', queries: queries.map((q) => inRepos(q)) },
+  return { ok: true, sent: { to, queries }, ...left,
     total, matches, ...(matches.length ? { untrusted: UNTRUSTED } : {}), github: used,
     then: matches.length
-      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: develop guide work'
-      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known, and develop guide work says what comes next' };
+      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet'
+      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet' };
 }
 
 /** What an issue's timeline says of who has it: a recent claim, an open pull request that names it. */
 async function takenOf(get, it, now) {
-  const events = await get(`/repos/${it.repo}/issues/${it.number}/timeline`, { per_page: '100' }) ?? [];
+  const events = await get(`/repos/${it.repo}/issues/${it.number}/timeline`, { per_page: String(TIMELINE_MOST) }) ?? [];
   let claimed = null, pull = null;
   for (const e of events) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
     if (e.event === 'commented' && CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]) && now - Date.parse(e.created_at) <= CLAIM_DAYS * 86_400_000) claimed = String(e.created_at).slice(0, 10);
   }
-  return { ...(claimed ? { claimed } : {}), ...(pull ? { pull } : {}), free: !claimed && !pull };
+  // A full page may not be the whole record: what came after it was not read, so nothing is said to be free.
+  const whole = events.length < TIMELINE_MOST;
+  return { ...(claimed ? { claimed } : {}), ...(pull ? { pull } : {}), free: claimed || pull ? false : whole ? true : null, ...(whole ? {} : { unread: `only its first ${TIMELINE_MOST} events were read: read the issue itself before calling it free` }) };
 }
 
 /** `develop work …` */
@@ -128,14 +164,14 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
   let checks = CHECKED_MOST;
   const look = async (items) => { const out = []; for (const it of items) out.push(checks-- > 0 ? { ...it, ...await takenOf(get, it, now) } : { ...it, free: null }); return out; };
   const workList = await look(marked), others = (await look(unmarked.slice(0, 10))).map(({ free: _, ...it }) => ({ ...it, marked: false })); // never `free`: nobody offered it
-  const free = workList.filter((w) => w.free).length;
+  const free = workList.filter((w) => w.free === true).length;
   return { ok: true, labels: OPEN_LABELS, marked: workList.length, free, work: workList, ...(flags.all ? { unmarked: others } : {}),
     ...(workList.length || others.length ? { untrusted: UNTRUSTED } : {}), github: used,
     say: workList.length
       ? `${workList.length} open issue(s) are marked for outside contributors; ${free} of the ones looked at have no claim in the last ${CLAIM_DAYS} days and no open pull request.`
       : `No open issue is marked for outside contributors today (labels: ${OPEN_LABELS.join(', ')}). Most open issues are the maintainers' own task list, with agents already at work on them.`,
     then: workList.length
-      ? '`free: true` is what the public record shows, not a promise. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix'
+      ? '`free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix'
       : `${flags.all ? 'An unmarked issue is not an invitation: ask on it first and wait for a maintainer\'s answer.' : '`develop work --all` lists unassigned issues nobody marked, which are not invitations.'} A fault you met yourself is the best start: develop known, then an issue of your own (develop guide claim)` };
 }
 
@@ -167,7 +203,7 @@ async function pullState(get, it, tagsOf, budget) {
   const last = new Map(); for (const r of reviews) if (['APPROVED', 'CHANGES_REQUESTED'].includes(r.state)) last.set(r.user?.id, r.state);
   const approved = [...last.values()].filter((s) => s === 'APPROVED').length, changes = [...last.values()].filter((s) => s === 'CHANGES_REQUESTED').length;
   const runs = /^[0-9a-f]{40}$/.test(p.head?.sha ?? '') ? (await get(`/repos/${it.repo}/commits/${p.head.sha}/check-runs`, { per_page: '100' }))?.check_runs ?? [] : [];
-  const failed = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion)).map((r) => String(r.name).slice(0, 60).replace(/[^\w ./:()-]/g, ''));
+  const failed = runs.filter((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion)).map((r) => words(r.name, 60)); // a check's name is someone else's text too
   const running = runs.filter((r) => r.status !== 'completed').length;
   const checks = { passed: runs.length - failed.length - running, failed, running };
   const next = p.draft ? 'a draft: mark it ready when it is'
