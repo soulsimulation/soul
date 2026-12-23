@@ -7,7 +7,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { takeHomeLock } from '../home/lock.mjs';
-import { inSession, readSessions, recordEdit, sessionAct } from './session.mjs';
+import { runRecolor } from './recolor.mjs';
+import { askInSession, inSession, readSessions, recordEdit, sessionAct } from './session.mjs';
+import { runKindWords, runLayer } from './souls-god.mjs';
 
 test('a session: started with its steps, edits carry it and are counted per step, moved on, shown, closed', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'r8e-')); t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -108,6 +110,38 @@ test('an answer that is no edit is not noted, and an edit held for later is not 
   release();
   recordEdit(home, req, list); recordEdit(home, req, check); recordEdit(home, req, { ok: true, sequence: 4 });
   assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, 1);
+});
+
+// soulsimulation/soulsimulation#9772: a command that sends its own edits sent them outside the open build, so
+// `undo --build` was refused while one of them was the newest edit.
+test('every edit a command sends goes in the open build and is noted: its main request, an import, and those it makes itself', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-all-')), sent = [];
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let seq = 0, answer = () => ({ ok: true, sequence: ++seq });
+  const { ask, missed } = askInSession(home, async (req) => { sent.push(req); return req.op === 'fields' ? { ok: true, id: 'aa-1', fields: {}, words: {} } : answer(req); });
+  const all = async () => {
+    sent.length = 0;
+    await ask({ op: 'import', file: 'x.json' }, undefined, { main: true });
+    await runRecolor({ node: 'aa-2', rgb: 1, part: 'tint:whole' }, ask);
+    await runKindWords({ kind: 'eden:bench', words: ['pew'] }, ask);
+    await runLayer({ act: 'zone', name: 'yard', use: 'park', outline: [[0, 0], [1, 0], [1, 1]] }, ask);
+    await ask({ op: 'edit', check: true, ops: [] });
+    return sent.filter((r) => r.op !== 'fields').map((r) => [r.op, r.build, r.step]);
+  };
+  const none = ['import', 'edit', 'edit', 'edit', 'edit'].map((op) => [op, undefined, undefined]);
+  assert.deepEqual(await all(), none, 'with no build open, as they are');
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
+  assert.deepEqual(await all(), [...none.slice(0, 4).map(([op]) => [op, 'shed', 'walls']), none[4]], 'a check is no edit');
+  const step = () => { const { edits, refused } = sessionAct(home, { act: 'show' }).steps[0]; return [edits, refused]; };
+  assert.deepEqual(step(), [4, 0]);
+  answer = () => ({ ok: false, code: 'furnish.no-rooms', sent: false });
+  await ask({ op: 'edit', ops: [] });
+  assert.deepEqual(step(), [4, 0], 'asked again until it can go: not noted');
+  await ask({ op: 'edit', ops: [] }, undefined, { main: true });
+  answer = () => ({ ok: false, code: 'edit.stale', sequence: 99 });
+  await ask({ op: 'edit', ops: [] });
+  assert.deepEqual(step(), [6, 2]);
+  assert.deepEqual(missed(), {});
 });
 
 // soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
