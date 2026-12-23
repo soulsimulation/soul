@@ -21,7 +21,7 @@ const commandIn = (line) => {
 };
 import { slotsCard } from './members.mjs';
 import { lagging } from './line.mjs';
-import { ARRIVE_M, buildOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, buildAt, buildOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -1621,6 +1621,11 @@ test('#10042: two builds opened on one plan at the same moment are one to every 
   assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).activity, id(30));
   w.build(31, [{ role: 'mars:front', body: ada, soul: id(102) }]);
   assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).activity, id(31), 'the one with somebody in it');
+  // `look <plan>` shows that same one, wherever the empty one stands among the rows; to a member, the one it is in
+  const shown = (mine) => buildAt(w.rows, w.rows.get(w.site), mine, w.ctx())?.id;
+  assert.equal(shown([me]), id(31));
+  w.build(30, [{ role: 'mars:front', body: me, soul: id(99) }]); w.build(31, [{ role: 'mars:front', body: ada, soul: id(102) }, { role: 'mars:back', body: id(103), soul: id(104) }]);
+  assert.deepEqual([shown([me]), shown([ada]), shown([id(105)])], [id(30), id(31), id(31)]);
   const full = planOf('mars:shade_site'); full.fill();
   assert.deepEqual(full.open(), []);
   assert.equal(joinPlan(full.rows, { activity: full.site }, full.ctx()).code, 'assembly-built');

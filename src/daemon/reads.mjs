@@ -19,6 +19,7 @@
 import { byName } from '../brief/brief.mjs';
 import { askable, chainOf, find, inOf, isKindRow, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
+import { middleOn, placeIn } from '../brief/laid.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
 /** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
@@ -64,10 +65,10 @@ export function placeOf(rows, id, memo = new Map()) {
   const r = rows.get(id);
   if (!r) return null;
   const up = r.parent ? placeOf(rows, r.parent, memo) : null;
-  const pos = r.pos ?? [0, 0, 0], rot = r.rot ?? [ONE, 0, 0, 0];
+  const own = placeIn(rows, r), pos = own ?? [0, 0, 0], rot = r.rot ?? [ONE, 0, 0, 0];
   // `posed`: it or a node above it stands somewhere off its parent's origin. A place drawn as an area alone (Eden's
   // zones, paths and named places) sits at the ground's origin, so it has no distance: never `1 m` from a Soul there.
-  const posed = Boolean(r.pos?.some((c) => c !== 0)) || Boolean(up?.posed);
+  const posed = Boolean(own?.some((c) => c !== 0)) || Boolean(up?.posed);
   const out = up ? { pos: turn(up.rot, pos).map((c, k) => c + up.pos[k]), rot: times(up.rot, rot), posed } : { pos, rot, posed };
   memo.set(id, out);
   return out;
@@ -86,18 +87,24 @@ function anchorOf(rows, near, me) {
  */
 export function spotOf(rows, id, memo = new Map()) {
   const f = placeOf(rows, id, memo), ring = rows.get(id)?.outline;
-  if (!f || !Array.isArray(ring) || ring.length < 3) return f?.pos;
+  if (!f || !Array.isArray(ring) || ring.length < 3) return measuredAt(rows.get(id), f)?.pos;
   const pts = ring.map(([x, z]) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [p[0] + f.pos[0], p[2] + f.pos[2]]; });
   const [x, z] = middleOf(pts), at = [x, f.pos[1], z];
   // The outline itself (x, z µm, the world's frame), so "by" measures to its nearest edge (`find.mjs` `fromSpot`)
   return Object.defineProperty(at, 'ring', { value: pts });
 }
+/** The place row `r`'s distance is measured to, from what `placeOf` gave (`f`): a thing laid on an outline (a court) at its outline's middle
+ *  (`laid.mjs` `middleOn`), any other as it is. */
+const measuredAt = (r, f) => {
+  const m = f && middleOn(r);
+  return m ? { ...f, pos: turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]), posed: true } : f;
+};
 /** How far each row is from node `id`, metres (`row => metres`), or null when the copy lacks it. `placed`: `find`'s
  *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there). */
 export function metresFrom(rows, id, { placed = false } = {}, memo = new Map()) {
-  const at = id ? placeOf(rows, id, memo)?.pos : null;
+  const at = id ? measuredAt(rows.get(id), placeOf(rows, id, memo))?.pos : null;
   if (!at) return null;
-  return (r) => { const o = placeOf(rows, r.id, memo), p = o && (o.posed || !placed) ? o.pos : null; return p ? Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6 : undefined; };
+  return (r) => { const o = measuredAt(rows.get(r.id), placeOf(rows, r.id, memo)), p = o && (o.posed || !placed) ? o.pos : null; return p ? Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6 : undefined; };
 }
 /** The ids within `metres` of the anchor, by distance; `{error}` when the anchor is not in the copy. */
 function around(rows, q, me) {

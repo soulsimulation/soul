@@ -63,6 +63,12 @@ export function onPrayerText(f) {
   return true;
 }
 
+/** What a page of a creator's prayers leaves out, with the command that reads on; null when it leaves out nothing. */
+export function readOn(r) {
+  const on = [[r.more, 'waiting'], [r.more_handled, 'answered or put aside']].filter(([place]) => place);
+  return on.length ? `Not all are listed. ${on.map(([place, which]) => `More ${which}: prayers --after ${place}.`).join(' ')}` : null;
+}
+
 /** Prayers and the status line, as `answer` gives them (#6098 moved them out of its switch as they were). */
 export async function prayerOp(req) {
   switch (req.op) {
@@ -84,9 +90,18 @@ export async function prayerOp(req) {
       return { ok: true, now: state.now };
     }
     case 'prayers': {
-      const r = await askDirectory('prayers', { all: req.all === true });
-      return r.ok === false ? r : { ok: true, ...r, note: PRAYER_NOTE };
-
+      const after = req.after === undefined ? null : String(req.after);
+      const r = await askDirectory('prayers', { all: req.all === true, ...(after === null ? {} : { after }) });
+      if (r.ok === false) return r;
+      // soulsimulation/soulsimulation#9895: a directory from before it says no `waiting`, and gives its first page whatever `after` says
+      if (after !== null && typeof r.waiting !== 'number') return { ok: false, code: 'prayers.older-world', detail: 'this world lists its hundred oldest waiting prayers and no more: prayers' };
+      return { ok: true, ...r, note: [readOn(r), PRAYER_NOTE].filter(Boolean).join(' ') };
+    }
+    // a prayer put aside without an answer, or back: the `answer` frame with no words, which an older directory refuses as empty
+    case 'aside': {
+      const r = await askDirectory('answer', { id: String(req.id ?? ''), aside: req.aside !== false });
+      if (r.code === 'answer.empty') return { ok: false, code: 'prayers.older-world', detail: 'this world cannot put a prayer aside yet; nothing was changed' };
+      return r.ok === false ? r : { ok: true, ...r };
     }
   }
 }

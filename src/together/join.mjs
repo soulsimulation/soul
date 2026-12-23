@@ -160,6 +160,12 @@ function buildsOpen(rows, ctx) {
   }
   return out;
 }
+/** The activity the world runs on the assembly `row` that this Soul is shown and sent to: the one it is in, else the one
+ *  `buildsOpen` sends every Soul to, else any other. Null when there is none. */
+export function buildAt(rows, row, mine, ctx) {
+  const on = [...rows.values()].filter((r) => worldRunOf(rows, r, ctx)?.assembly === row);
+  return on.find((r) => holdsMe(r, mine)) ?? buildsOpen(rows, ctx).get(row.id) ?? on[0] ?? null;
+}
 /** Whether every place of an assembly is filled, by the rows' own slots. */
 const isFull = (rows, row, { kinds, entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) => assemblyLook(rows, row, entryOf(row), { slotOf, kinds })?.status === 'built';
 /** The build `join <assembly id>` would open now: none is open there and a place is empty. `open`: `buildsOpen`'s, read
@@ -171,13 +177,16 @@ export function opensBuild(rows, row, ctx, open = null) {
 /** What `look` says of an assembly nobody is building, before its `join`. */
 export const NOBODY_BUILDS = 'nobody is building it yet: your join begins the build, and the world walks, carries and fits with all who join';
 
-/** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave.
- * A moves activity can also be attached to a full assembly. Its steps do not depend on those places. */
+/** Whether the build `row` that the world runs has filled every place of its assembly, by that assembly's card (`assemblyLook`): for `look`, and
+ * for the line that tells each member so. A moves activity can also be attached to a full assembly: its steps do not depend on those places.
+ * soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out. */
+export const allFilled = (row, { kinds, card }) => card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds);
+
+/** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave. */
 export function worldRunNext(row, { kinds, card, leaving = null }) {
   if (leaving !== null) return leavePending(leaving);
-  // soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out
   if (row.wait?.name === PARTS_OUT) return `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${row.id}\``;
-  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds)) {
+  if (allFilled(row, { kinds, card })) {
     return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
   }
   return WORLD_RUN_NEXT;
@@ -303,7 +312,7 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
   if (row && !row.members && rolesOf(entryOf(row)).length) return rolePlan(rows, { ...req, skip: undefined }, { mine, me, at, entryOf, applies, skip: Array.isArray(req.skip) ? req.skip : [] });
   // #10042: an assembly's id stands for its build, to join and to leave
   if (row && !row.members && buildOf(row, { kinds, entryOf })) {
-    const ctx = { kinds, entryOf }, held = [...rows.values()].find((r) => holdsMe(r, mine) && worldRunOf(rows, r, ctx)?.assembly === row), open = held ?? buildsOpen(rows, ctx).get(id);
+    const ctx = { kinds, entryOf }, open = buildAt(rows, row, mine, ctx);
     if (open) return joinPlan(rows, { ...req, activity: open.id }, { served, mine, me, at, entryOf, kinds, applies });
     if (req.leave) return no('not-joined', `nobody is building ${row.name ?? id}: \`look\``);
     return openPlan(rows, row, req, { served, mine, kinds, entryOf });
@@ -774,7 +783,7 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
     if (space === null && Math.hypot(p[0] - centre[0], p[2] - centre[2]) > within) continue;
     names.forEach(([name, s], k) => {
       if (s?.admits !== 'body' || (places.posture && s.posture !== places.posture) || taken.has(`${r.id}/${k + 1}`)) return;
-      const o = from ?? centre, sp = slotPoint(here, entryOf(r), name), q = sp ? [sp.point[0], 0, sp.point[1]] : p;
+      const o = from ?? centre, sp = slotPoint(here, entryOf(r), name, r), q = sp ? [sp.point[0], 0, sp.point[1]] : p;
       out.push({ node: r.id, slot: name, m: Math.hypot(q[0] - o[0], q[2] - o[2]) / 1e6 });
     });
   }

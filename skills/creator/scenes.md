@@ -9,6 +9,9 @@ When: working places in one verb, saving your own, staged hours, events.
   a street. n copies spread along the path, each facing it (`both`: n a side), in one call. Over 256 operations it
   goes as several edits, all checked first; the answer says how many (one `undo` each). A refusal names the `copy`.
   Streets: `market-stall`, `park-corner`, `picnic-lawn`; `town-square` stands alone.
+- To build: `rack-bay` (a plan and its 13 parts, loose), `timber-shade` (a plan and 5). On flat ground only: on
+  a slope the plan's places hang over the ground or lie under it, and no answer says so. Place these scenes, not the
+  plan's kind alone, which brings no parts.
 - `node ~/.souls/soul.mjs god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with
   what is on them, as your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
 - `node ~/.souls/soul.mjs god time <HH:MM>` or `time live`: the hour the page shows the sky at, for a staged scene

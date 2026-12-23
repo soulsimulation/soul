@@ -109,7 +109,7 @@ test('A1 to A4: paired while the gateway runs, the Soul joins, acts and leaves, 
   mkdirSync(folder);
   const home = join(folder, '.souls');
   const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
-    '--gateway', gateway, '--device', 'test machine', '--label', 'test agent'],
+    '--gateway', gateway, '--device', 'test machine', '--label', 'test agent', '--name', 'Wren'],
   null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
   const asked = await waitFor(() => outputs.map((o) => o.split('\n')).flat().map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
   const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' },

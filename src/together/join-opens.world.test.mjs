@@ -52,9 +52,9 @@ async function waitFor(f, ms = 30_000) {
 }
 const cli = (path, home, args) => {
   const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
-  const last = r.stdout.trim().split('\n').at(-1);
-  console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
-  return JSON.parse(last);
+  const last = r.stdout.trim().split('\n').at(-1), said = JSON.parse(last);
+  console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${(said.build ? JSON.stringify(said.build) : last).slice(0, 600)}`);
+  return said;
 };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');

@@ -69,7 +69,7 @@ const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => 
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, ...(id.startsWith('s_') ? { souls: { [id]: { name: `Wren ${name}`, world: 'local' } } } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   for (const [to, from] of entries()) cpSync(from, join(home, 'kinds', to));
@@ -291,5 +291,21 @@ test('#8149 A2: each new scene placed, and the cottage; a seeded Soul uses one t
     act(k, id);
     act(k, `sit:${id}`);
     leave(k);
+  }
+});
+
+test('soulsimulation/soulsimulation#10032: a rack bay and a timber shade to build go down by name, the plan and every part loose on the ground; one undo takes one back', async () => {
+  for (const [name, size, near, count] of [['rack-bay', '18x14', '60,95', 14], ['timber-shade', '4x6', '60,95', 6]]) {
+    assert.ok(cli(GOD, godHome, ['scene', 'list']).scenes.some((s) => s.name === name && s.things === count), `scene list names ${name}`);
+    const a = cli(GOD, godHome, ['scene', 'place', name, '--at', freeNear(size, near).join(',')]);
+    assert.equal(a.ok, true, JSON.stringify(a));
+    assert.equal(a.placed, count);
+    const ids = Object.values(a.things);
+    const t = await waitFor(() => { const x = things(); return ids.every((id) => x.has(id)) ? x : null; });
+    assert.equal(new Set(ids).size, count);
+    for (const [part, id] of Object.entries(a.things)) assert.deepEqual([t.get(id).parent, t.get(id).slot ?? null], [ground, null], `${name}: ${part} lies on the open ground, in no place yet`);
+    const undone = cli(GOD, godHome, ['undo']);
+    assert.equal(undone.ok, true, JSON.stringify(undone));
+    await waitFor(() => { const x = things(); return ids.every((id) => !x.has(id)) ? x : null; });
   }
 });

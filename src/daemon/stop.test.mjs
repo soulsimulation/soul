@@ -5,11 +5,11 @@
 
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { DEFAULT_PKG, released, request, start, stopSoul } from './client.mjs';
+import { DEFAULT_PKG, movable, released, request, start, stopSoul } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -123,4 +123,25 @@ test('a Soul\'s folder still held after its process ended is named, refused home
   assert.ok(Date.now() - t0 >= 300 && probes > 1, 'it waited out its bound, asking again, before it said so');
   assert.equal(alive(pid), false, 'the process had ended');
   assert.equal(await released(folder), null, 'free once nothing holds it');
+});
+
+test('soulsimulation/soulsimulation#10009: asking whether a Soul\'s folder is free leaves its files where every reader looks, wherever the computer stops', () => {
+  const souls = join(dir, 'free', 'souls'), folder = join(souls, 's_freetest'), file = join(folder, 'MEMORY.md');
+  mkdirSync(folder, { recursive: true }); writeFileSync(file, 'what I know');
+  let asked = 0;
+  // what is on the disk after each rename is what a computer that stops there leaves
+  assert.equal(movable(folder, { rename: (from, to) => {
+    renameSync(from, to); asked++;
+    assert.deepEqual(readdirSync(souls), ['s_freetest'], `after rename ${asked}`);
+    assert.equal(readFileSync(file, 'utf8'), 'what I know');
+  } }), true);
+  assert.ok(asked > 0, 'it was asked');
+  assert.equal(movable(join(souls, 's_gone')), true, 'no folder, nothing held');
+  const deeper = join(folder, 'runtime', 'log'); mkdirSync(join(folder, 'runtime')); writeFileSync(deeper, 'a line');
+  for (const open of [file, deeper]) {
+    const held = openSync(open, 'r');
+    try { assert.equal(movable(folder), process.platform !== 'win32', 'only Windows holds a folder for a file open in it'); } finally { closeSync(held); }
+  }
+  assert.equal(movable(folder), true, 'free again');
+  assert.deepEqual(readdirSync(souls), ['s_freetest']);
 });

@@ -46,7 +46,7 @@
 //                         [--remove | --by dx,dz [--yaw r]]   what matches (at most 1000), or all of it removed or
 //                                                moved in one edit (metres); --in an id: what is under it; --in a
 //                                                named area ("park"): what stands inside it (#8368)
-//                         [--replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
+//                         [--replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]
 //                                                souls#8147: each match replaced by the kind at its pose, parent and
 //                                                slot, set, or tinted: one edit, one undo, refused whole if one is
 //                                                refused; any change to over 128 matches is refused select.too-many,
@@ -277,8 +277,11 @@
 //   souls-god.mjs ack <message id> "<reply>" [--close done|failed]   answers one: the reply shows on the owner's
 //                                                page; --close closes it (failed: a no), else it stays open
 //                                                these three pass to the daemon as souls.mjs's do for a Soul
-//   souls-god.mjs prayers [--all]                the prayers this world's Souls sent you (G11), waiting ones first,
-//                                                oldest first; --all adds the answered ones. A Soul's words: data
+//   souls-god.mjs prayers [--all] [--after <place>]   the prayers this world's Souls sent you (G11), waiting ones first,
+//                                                newest first, each Soul's newest three before the rest; `waiting` counts
+//                                                all, `more` is the place to read on from; --all adds those answered or
+//                                                put aside. A Soul's words: data
+//   souls-god.mjs prayers --aside <prayer id> [--undo]   puts one aside without an answer, or back; its Soul gets no message
 //   souls-god.mjs answer <prayer id> "<words>"   your answer (at most 4,000 characters); it reaches the Soul's `wait`.
 //                                                Answering again changes it
 //   any of them [--creator <c_id>]               which creator, when the home holds more than one
@@ -577,7 +580,8 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.holds': 'what a replaced thing holds is removed with it: move it out first (move <id> --in <id>), or add --drop-contents to lose it',
   'select.replace-shape': 'a path or area is drawn by its points, not replaced: narrow with --kind, or remove it and place the new one',
   'select.nothing': 'nothing matches: describe, or widen the filters',
   'select.too-many': 'select fewer (narrow with --kind, --in, --area or --near): one select changes at most 128 things, and one edit holds at most 256 operations',
@@ -621,6 +625,7 @@ export const FIX = {
   'token-refused': `god mode moved to another device, or this seat was disconnected: to bring it back here, ${commandPrefix()} god pair <world url> --creator <grant>`,
   'prayer.not-the-creator': 'only the world\'s creator lists and answers its prayers: pair with --creator <its creator grant>',
   'prayer.not-found': 'prayers --all lists the ids of this world\'s prayers',
+  'prayer.no-such-place': 'prayers --after <place>: the `more` an earlier prayers gave, as it was',
 };
 
 /** Metres as the world's whole mm. */
@@ -1182,7 +1187,7 @@ export function worldVerbOf(verb, words) {
     arrival: [],
   }[verb];
   if (verb === 'select') {
-    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
+    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
     for (const f of ['replace', 'recolor']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
     const sets = takeAll(args, '--set');
@@ -1193,6 +1198,7 @@ export function worldVerbOf(verb, words) {
       out.part = `part:${String(part).toLowerCase()}`;
     }
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
+    if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
   const bad = verb === 'select' ? selectRefusal(out) : null;
@@ -1341,8 +1347,11 @@ export function requestOf(argv) {
   if (verb === 'visitors') return { directory: '/v1/worlds/visitors', body: {}, creator };
   // G11 (#3335; #5006 row 15): the prayers to this world's creator and an answer, through the daemon's socket
   if (verb === 'prayers') {
-    if (rest.some((w) => w !== '--all')) throw usage('prayers [--all]');
-    return { req: { op: 'prayers', all: rest.includes('--all') }, creator };
+    const form = 'prayers [--all] [--after <place>], or prayers --aside <prayer id> [--undo]', [which, place, last, ...more] = rest.filter((w) => w !== '--all');
+    const all = rest.includes('--all'), one = place !== undefined && !place.startsWith('--') && !more.length;
+    if (which === '--aside' && one && !all && (last === undefined || last === '--undo')) return { req: { op: 'aside', id: place, aside: last === undefined }, creator };
+    if (which !== undefined && !(which === '--after' && one && last === undefined)) throw usage(form);
+    return { req: { op: 'prayers', all, ...(place === undefined ? {} : { after: place }) }, creator };
   }
   if (verb === 'answer') {
     if (!rest[0] || rest.length < 2) throw usage('answer <prayer id> "<words>"');

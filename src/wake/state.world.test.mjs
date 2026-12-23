@@ -4,6 +4,7 @@
 // the lamp. The world is `worldd gateway-link --creator` (G1b, its toggles world: a lamp beside the body) behind the
 // real gateway (`gatewayd`, I1), as plan.world.test.mjs has it. WORLDD, GATEWAYD and SOULS_REPLICA_PKG name a build.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
@@ -86,6 +87,7 @@ before(async () => {
   for (const [h, id, token] of [[godHome, `c_${creatorScope}-1`, godToken], [home, SOUL, soulToken]]) {
     mkdirSync(join(h, 'kinds'), { recursive: true });
     writeFileSync(join(h, 'config.json'), config);
+    beenHere(h, id);
     writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
     chmodSync(join(h, 'credentials.json'), 0o600);
   }
