@@ -1,0 +1,22 @@
+# Trial only (soulsimulation/soulsimulation#9461): a fork of a world in which a creator defined two revisions of a kind.
+name: trial-9461
+on:
+  push:
+    branches: [trial/9461-fork]
+permissions:
+  contents: read
+jobs:
+  fork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund > /dev/null && node tools/kit.mjs fetch | tail -1
+      - name: The fork
+        run: |
+          b=$(dirname "$(find "$PWD/kit" -name worldd -type f | head -1)")
+          WORLDD="$b/worldd" GATEWAYD="$b/gatewayd" TESTWORLD="$b/testworld" SOULS_REPLICA_PKG="$PWD/kit/lib" node --test --test-reporter=spec src/creator/fork-revisions.world.test.mjs
