@@ -147,7 +147,7 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
   const listening = each.filter((s) => s.listener.attached).map((s) => s.id);
   // souls#6437: the memory the home's processes hold in all, of those that answered with it.
   const held = each.filter((s) => s.rssBytes !== null), memory = { bytes: held.reduce((n, s) => n + s.rssBytes, 0), processes: held.length };
-  return { ok: true, memory, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
+  return { ok: true, memory, paused: settings.paused, ...(settings.unread ? { unread: settings.unread } : {}), budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
     listener: { attached: listening.length > 0, souls: listening }, unattended: unattendedOf(each), souls: each };
 }
 
@@ -157,7 +157,7 @@ export function castLines(view, now, homeClient = null) {
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const alone = u.souls ? `UNATTENDED: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${span(now - Date.parse(u.since))} ago` : 'never listened to'} | ` : '';
   const home = `${alone}${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
-    ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.paused ? 'paused' : 'running'}` +
+    ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.unread ? `stopped: ${view.unread}` : view.paused ? 'paused' : 'running'}` +
     ` | memory ${Math.round(view.memory.bytes / 1048576)} MB in ${view.memory.processes} process${view.memory.processes === 1 ? '' : 'es'}`;
   const answer = { ok: true, home, souls: [] };
   const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;

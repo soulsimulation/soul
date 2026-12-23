@@ -296,10 +296,10 @@ import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
-import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
-import { putPrivate } from '../home/held.mjs';
+import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -1748,9 +1748,25 @@ export const helperLine = (h, claim) => `give the helper this line: ${commandPre
 /** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, world, expires_at}}`. */
 export const HELPERS = 'helpers.json';
 const HELPER_SEAT = /^c_[0-9a-f]{32}-\d+$/;
+/** None when there is no file. One that is there and does not read is refused, never taken as none
+ *  (soulsimulation/soulsimulation#9871): a helper would build under no claim, and the next write would drop the others. */
 export function helpersOf(home) {
-  try { return JSON.parse(readFileSync(join(home, HELPERS), 'utf8')) ?? {}; } catch { return {}; }
+  const kept = readClaims(home, HELPERS) ?? {};
+  if (!Object.values(kept).every((h) => typeof h?.claim === 'string')) throw claimsUnread(HELPERS);
+  return kept;
 }
+/** `file` (helpers.json, or an older helper's helper.json) as an object; undefined when there is none, else refused. */
+function readClaims(home, file) {
+  let text, kept;
+  try { text = readHeld(join(home, file)); } catch (e) { if (e.code === 'ENOENT') return undefined; throw claimsUnread(file, e); }
+  try { kept = JSON.parse(text); } catch { /* damaged */ }
+  if (!kept || typeof kept !== 'object' || Array.isArray(kept)) throw claimsUnread(file);
+  return kept;
+}
+/** Short: a refusal is cut at 200 characters. A helper lasts 12 hours at most, so after that its seat builds nowhere. */
+const claimsUnread = (file, e) => new Refused('home-unreadable', e
+  ? `${file} cannot be read (${e.code}), so whose claim is whose is not known; nothing was sent: ${isHeld(e) ? 'run the same command again, or make it a file you can read' : 'make it a file you can read'}`
+  : `${file} is damaged, so whose claim is whose is not known; nothing was sent: put back a copy, or remove it 12 hours after the last helper was made`);
 
 /** credentials.json read whole: a file that does not parse is refused, never written over. */
 function credentialsOf(home) {
@@ -1774,6 +1790,7 @@ function withSeats(home, fn) {
 export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
   mustKeep(home); // the helper's token is given once
+  helpersOf(home); // and its claim is kept beside the others'
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });
@@ -1790,8 +1807,9 @@ export async function mintHelper(home, creator, minutes, claim) {
   if (!HELPER_SEAT.test(id)) throw Object.assign(new Error('the gateway named the helper in a shape that is not a creator seat'), { code: 'helper-seat-malformed' });
   withSeats(home, (creds, helpers) => {
     if (Object.hasOwn(creds.souls ?? {}, id) || Object.hasOwn(helpers, id)) throw Object.assign(new Error(`this home already holds seat ${id}`), { code: 'helper-seat-taken' });
-    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
+    // its claim first: a seat with a token and no claim beside it would build anywhere
     putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, world: seat.world, expires_at } });
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
   });
   return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
@@ -1830,9 +1848,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
  * its own (`helpers/<claim>/`, named by SOULS_HOME) still says it in its helper.json.
  */
 export function helperClaim(home, creator) {
-  const kept = helpersOf(home)[creator]?.claim;
-  if (kept) return kept;
-  try { return JSON.parse(readFileSync(join(home, 'helper.json'), 'utf8')).claim; } catch { return undefined; }
+  return helpersOf(home)[creator]?.claim ?? readClaims(home, 'helper.json')?.claim;
 }
 
 /** The god's seats: every creator seat of this home but its helpers', which only `--creator` names (souls#6581). */
@@ -2290,7 +2306,9 @@ if (isMain(import.meta.url)) {
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
-      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
+      // the world has answered: a list that cannot be read now keeps its seats until the next look, and the answer stands
+      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null })
+        .catch((e) => { if (e.code !== 'home-unreadable') throw e; return []; });
       if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
     }
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops

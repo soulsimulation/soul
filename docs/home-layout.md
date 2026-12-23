@@ -65,7 +65,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `upgrade/skill-edited.md` | the owner's edited skill, kept before an install writes the new one over it | `upgrade/served.mjs` | owner | yes | as `bin/skill.md` |
 | `config.last-good.json` | a copy of `config.json` as it last read whole, never one that lost a world a Soul holds a login for; `doctor --fix` puts it back over a damaged `config.json` | `home/doctor.mjs` | owner | no | as `config.json` |
 | `doctor/<when>/<file>` | everything a `doctor --fix` replaced or removed, kept first: `config.json`, `config.damaged.json`, `<id>.daemon.lock`, `eden.mjs` | `home/doctor.mjs` | owner | no | as the file kept |
-| `automation.json` | the owner's turn budget (`budget.hour`, `budget.day`) and whether automation is paused | `wake/turns.mjs` | owner | no | none |
+| `automation.json` | the owner's turn budget (`budget.hour`, `budget.day`), each Soul's share the owner set (`shares`), and whether automation is paused; one that is there and cannot be read counts as paused and is never written over | `wake/turns.mjs` | owner | no | none |
 | `turns.jsonl` | one row per turn the client caused: when, cause, Souls, live or away, charged or not | `wake/turns.mjs` | owner | no | none |
 | `turns.1.jsonl` | the turn list before its last rotation (512 KB) | `wake/turns.mjs` | owner | no | as `turns.jsonl` |
 | `upgrade/refused.json` | each Soul whose crossing was refused for good (`world-unplaced`, `not-yours`, `declined`...), with the code and when; a bare `upgrade` asks for it again at most once a day, and a crossing that succeeds takes it out | `upgrade/upgrade.mjs` | client | yes | none |
