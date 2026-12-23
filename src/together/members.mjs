@@ -149,28 +149,30 @@ export function actThatPassed(e, before, after) {
   return after.holder !== null && to.length === 1 && toActor(to[0], floor) ? { act: to[0].name, by: after.holder } : null;
 }
 
-/** soulsimulation#8122: the acts the world told of (`endedAct`), kept until the copy that turns are read from holds them. */
+/**
+ * soulsimulation#8122: the ends of others' acts the world told of (`endedAct`) since the turns were last read. An end is
+ * written after what its act changed, so the ends heard by a reading are those of the acts it shows; one that comes later
+ * still is dropped at the next, and never taken for a later pass.
+ */
 export class ActsTold {
   names = false; // whether this world names acts: one from before the fields never does
-  acts = []; // { act, thing, who, seq }, oldest first
-  /** An act heard in entry `seq`; `kept`: at a thing whose turn this Soul follows. */
-  heard(a, seq, kept) { this.names = true; if (kept) this.acts.push({ ...a, seq }); }
-  /** The acts at `thing` in a copy at `version` (the version after an entry is its sequence and one); undefined in a
-   *  world that names none. One heard before the copy holds it is not counted yet: it passed no turn read there. */
-  at(thing, version) { return this.names ? this.acts.filter((a) => a.thing === thing && a.seq < version) : undefined; }
-  /** The turns of a copy at `version` were read: the acts in it have said what they had to. */
-  read(version) { this.acts = this.acts.filter((a) => a.seq >= version); }
+  ends = []; // {act, thing, who}, oldest first; act and thing null for an act the world does not name
+  heard(end) { this.names ||= end.act !== null; this.ends.push(end); }
+  /** The ends that can bear on `thing`: those at it and the unnamed; undefined in a world that names no act. */
+  at(thing) { return this.names ? this.ends.filter((a) => a.act === null || a.thing === thing) : undefined; }
+  read() { this.ends = []; }
 }
 
 /**
- * soulsimulation#8122: the act that passed a turn, as the world told it: of the acts done at the thing since its last
- * reading (`heard`, `[{act, who}]`, `who` the body), the one whose form gives or ends the turn; null when none was told
- * or more than one, as the links do not say which of them did what. → `{act}`, or `{act, by}` when another than the one
- * who had the turn did it. A world names no act that touches what it keeps from some, so an unnamed one is never guessed.
+ * soulsimulation#8122: the act that passed a turn, as the world told it: of the ends heard since the last reading
+ * (`ActsTold.at`), the one act whose form gives or ends the turn. Null when none was told or more than one, and when a
+ * member's act ended unnamed beside it, as that one may have passed the turn. → `{act}`, or `{act, by}` when another than
+ * the one who had the turn did it.
  */
 export function actTold(e, before, heard) {
-  const passed = heard.filter((h) => passesFloor(e, h.act));
-  return before.holder === null || passed.length !== 1 ? null : { act: passed[0].act, ...(passed[0].who === before.holder ? {} : { by: passed[0].who }) };
+  const passed = heard.filter((h) => h.act !== null && passesFloor(e, h.act));
+  if (before.holder === null || passed.length !== 1 || heard.some((h) => h.act === null && before.members.has(h.who))) return null;
+  return { act: passed[0].act, ...(passed[0].who === before.holder ? {} : { by: passed[0].who }) };
 }
 
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor

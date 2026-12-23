@@ -326,11 +326,15 @@ test('soulsimulation#8122: where the world names the act that ended, the note sa
   assert.deepEqual(told(...go, [did('drop', bo), did('take', cy)]).slice(0, 2), ['ended', undefined], 'two that pass it: which did what is not said');
   assert.deepEqual(told({ go: [bo] }, { go: [cy], last: [bo] }, []).slice(0, 2), ['ended', undefined], 'a world that names acts named none: not worked out from the links');
   assert.equal(actTold(E, { holder: null }, [did('take', cy)]), null, 'a turn that begins ended nothing');
-  // kept until the copy holds them: one heard first is not taken for what passed a turn read before it
+  const kept = (who) => ({ act: null, thing: null, who });
+  assert.deepEqual(told(...go, [did('lay', bo), kept(cy)]).slice(0, 2), ['ended', undefined], 'a member did something the world does not name: it may be that');
+  assert.deepEqual(told(...go, [did('lay', bo), kept(id(99))]).slice(0, 2), ['act', 'lay'], 'one of no member is nothing here');
+  // the ends of one reading: those at the thing, and the unnamed; none is kept for the next
   const acts = new ActsTold();
-  assert.equal(acts.at(thing, 9), undefined, 'a world that has named none');
-  acts.heard({ act: 'lay', thing, who: bo }, 8, true); acts.heard({ act: 'take', thing, who: cy }, 9, true); acts.heard({ act: 'lay', thing: cy, who: bo }, 9, false);
-  assert.deepEqual(acts.at(thing, 9).map((a) => a.act), ['lay']);
-  acts.read(9);
-  assert.deepEqual([acts.at(thing, 9), acts.at(thing, 10).map((a) => a.act)], [[], ['take']]);
+  acts.heard(kept(bo));
+  assert.equal(acts.at(thing), undefined, 'a world that has named none: the links are read');
+  for (const [act, at] of [['lay', thing], ['take', cy]]) acts.heard({ ...did(act, bo), thing: at });
+  assert.deepEqual(acts.at(thing).map((a) => a.act), [null, 'lay']);
+  acts.read();
+  assert.deepEqual(acts.at(thing), []);
 });

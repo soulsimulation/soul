@@ -44,6 +44,7 @@ test('soulsimulation#8122: an act\'s end names the act, its thing and who did it
   const b = hexOf, body = 'cd:1', thing = 'cd:30';
   const end = (fields) => endedAct({ name: 'souls:act-ended', fields: { 1: body, 2: b('done'), ...fields } });
   assert.deepEqual(end({ 12: b('eden:play_card'), 13: thing }), { act: 'play_card', thing, who: body });
-  assert.equal(end({}), null, 'an act that touches what is kept from some, or a world from before the fields');
+  assert.deepEqual(end({}), { act: null, thing: null, who: body }, 'an act that touches what is kept from some, or a world from before the fields');
+  assert.equal(end({ 2: b('left') }), null, 'an act not done changed nothing');
   assert.equal(endedAct({ name: 'souls:move-ended', fields: { 1: body, 12: b('eden:play_card'), 13: thing } }), null);
 });
