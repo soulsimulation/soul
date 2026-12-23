@@ -14,7 +14,8 @@
 //     player's words, and no act a world named itself.
 //   develop work [--all] [--gh]
 //     open work an outside contributor may take: issues the maintainers marked (OPEN_LABELS), not assigned, not held,
-//     with no claim in the last three weeks and no open pull request. `--all` adds unassigned issues nobody marked,
+//     with no live claim and no open pull request. A claim is live for a week after its claimant's last word on
+//     the issue (CLAIM_DAYS; docs/how-souls-is-built.md of the world side says the same). `--all` adds unassigned issues nobody marked,
 //     with any claim or pull request seen on them and never as free: most are the maintainers' own task list.
 //   develop mine (--user <GitHub name> | --gh)
 //     the state of one's own issues and pull requests: checks, reviews, merged, and the release a merge is in.
@@ -31,8 +32,8 @@ export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
 /** Labels that say an issue is not to be started now, whoever asks. */
 export const HELD = /^(?:status:(?:blocked|parked|in-progress|duplicate)|agent:claimed|needs:.+|type:(?:tranche|epic)|wontfix|invalid|duplicate)$/;
 /** A comment that takes an issue, by its first line. */
-export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|working on (?:this|it)\b)/i;
-export const CLAIM_DAYS = 21;
+export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b|working on (?:this|it)\b)/i;
+export const CLAIM_DAYS = 7;
 export const KNOWN_MOST = 120;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
@@ -145,14 +146,24 @@ export async function known(args, { home = null, names, ...io } = {}) {
 /** What an issue's timeline says of who has it: a recent claim, an open pull request that names it. */
 async function takenOf(get, it, now) {
   const events = await get(`/repos/${it.repo}/issues/${it.number}/timeline`, { per_page: String(TIMELINE_MOST) }) ?? [];
-  let claimed = null, pull = null;
+  // A claim counts from its claimant's last word on the issue, where the events name who spoke (no further read).
+  const claims = new Map(); // who claimed → { claimed, last }
+  let pull = null, nameless = 0;
   for (const e of events) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
-    if (e.event === 'commented' && CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]) && now - Date.parse(e.created_at) <= CLAIM_DAYS * 86_400_000) claimed = String(e.created_at).slice(0, 10);
+    if (e.event !== 'commented') continue;
+    const who = Number.isInteger(e.user?.id) ? e.user.id : Number.isInteger(e.actor?.id) ? e.actor.id : null;
+    const at = Date.parse(e.created_at), claim = CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]);
+    if (!Number.isFinite(at)) continue;
+    if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at });
+    else if (who !== null && claims.has(who)) claims.get(who).last = at;
   }
+  const live = [...claims.values()].filter((c) => now - c.last <= CLAIM_DAYS * 86_400_000).sort((a, b) => b.last - a.last)[0];
+  const day = (t) => new Date(t).toISOString().slice(0, 10);
+  const claimed = live ? day(live.claimed) : null, lastWord = live && live.last !== live.claimed ? day(live.last) : null;
   // A full page may not be the whole record: what came after it was not read, so nothing is said to be free.
   const whole = events.length < TIMELINE_MOST;
-  return { ...(claimed ? { claimed } : {}), ...(pull ? { pull } : {}), free: claimed || pull ? false : whole ? true : null, ...(whole ? {} : { unread: `only its first ${TIMELINE_MOST} events were read: read the issue itself before calling it free` }) };
+  return { ...(claimed ? { claimed } : {}), ...(lastWord ? { lastWord } : {}), ...(pull ? { pull } : {}), free: claimed || pull ? false : whole ? true : null, ...(whole ? {} : { unread: `only its first ${TIMELINE_MOST} events were read: read the issue itself before calling it free` }) };
 }
 
 /** `develop work …` */
@@ -171,7 +182,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
   return { ok: true, labels: OPEN_LABELS, marked: workList.length, free, work: workList, ...(flags.all ? { unmarked: others } : {}),
     ...(workList.length || others.length ? { untrusted: UNTRUSTED } : {}), github: used,
     say: workList.length
-      ? `${workList.length} open issue(s) are marked for outside contributors; ${free} of the ones looked at have no claim in the last ${CLAIM_DAYS} days and no open pull request.`
+      ? `${workList.length} open issue(s) are marked for outside contributors; ${free} of the ones looked at have no live claim (one whose claimant spoke on the issue in the last ${CLAIM_DAYS} days) and no open pull request.`
       : `No open issue is marked for outside contributors today (labels: ${OPEN_LABELS.join(', ')}). Most open issues are the maintainers' own task list, with agents already at work on them.`,
     then: workList.length
       ? '`free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix'
