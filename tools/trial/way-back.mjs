@@ -49,7 +49,7 @@ const entries = join(dir, 'entries'), world = join(dir, 'world'); mkdirSync(entr
 for (const f of ['seating/bench.json', 'body/humanoid.json', 'calendar/entry.json']) copyFileSync(join(KINDS, f), join(entries, f.replace('/', '-')));
 const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'facts.json'), '--dir', world, '--souls', '0', '--at', '0,0', '--entries', entries, '--creator', creator]);
 if (seeded.code !== 0) throw new Error(seeded.out);
-appendFileSync(join(world, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+const letCreatorIn = () => appendFileSync(join(world, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
 await run(bin('worldd'), ['serve', '--dir', world], /listening /);
 const mailboxKey = join(dir, 'mailbox.key'); writeFileSync(mailboxKey, `trial-${'0'.repeat(32)}\n`);
 const { m: dm } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1', '--store', join(dir, 'accounts.sqlite'), '--test-sign-in',
@@ -138,16 +138,17 @@ try {
   console.log(`old ${versionOf(OLD)}, new ${versionOf(NEW)}`);
   const [ada, bo] = [await person('Ada'), await person('Bo')];
   for (const p of [ada, bo]) { await online(p); check(`${p.name}: joins the world`, (await soul(p, 'act', 'life:join', '--wait')).ok); }
-  await ran(god, join(KIT, '../src/creator/souls-god.mjs'), ['status'], { env: { SOULS_REPLICA_PKG: join(KIT, 'lib') } });
+  letCreatorIn(); // the directory writes the gateway's tokens anew at each pairing, so the creator's goes in after the last
   for (const p of [ada, bo]) p.bench = (await waitFor(`${p.name} finds the bench`, async () => ((await soul(p, 'find', 'bench')).found ?? [])[0]))?.id;
   await lives(ada, 'on the old client'); await lives(bo, 'on the old client');
   // What a Soul keeps, made on the old client.
-  for (const w of [['remember', '--self', 'I keep a lantern by the door'], ['remember', '--person', bo.body, 'Bo lent me a lantern'], ['remember', '--person', bo.body, '--promise', 'bring the lantern back', '--by', 'me'],
+  await soul(bo, 'whisper', ada.body, 'the lantern is yours to keep');
+  const met = await waitFor('Ada knows Bo', async () => { const a = await soul(ada, 'around'); for (const id of [bo.body, bo.soul, bo.soul.replace(/^s_/, ''), 'Bo']) if ((await soul(ada, 'remember', '--person', id, 'Bo lent me a lantern')).ok) return id; return { error: a }; }, 30_000); note('Ada knows Bo by', met === bo.body ? 'body' : met === 'Bo' ? 'name' : met ? 'Soul id' : null);
+  for (const w of [['remember', '--self', 'I keep a lantern by the door'], ['remember', '--person', met ?? bo.body, '--promise', 'bring the lantern back', '--by', 'me'],
     ['rule', 'add', 'every day 07:30', 'act', 'wave'], ['rule', 'add', 'called', 'wake', 'someone called me'], ['rule', 'add', 'idle 240', 'wake', 'a quiet while'], ['listening', 'yes'], ['output', '--chars', '9000']]) {
     const r = await soul(ada, ...w); check(`Ada on the old client: ${w.slice(0, 2).join(' ')}`, r.ok, r);
   }
   const m1 = await mail(ada, 'a first message, left open'); await waitFor("Ada's message in pending", async () => ((await soul(ada, 'pending')).open ?? []).some((o) => o.id === m1));
-  await soul(bo, 'whisper', ada.body, 'the lantern is yours to keep');
   const k0 = await keeps(ada), kB0 = await keeps(bo), memory0 = hashes(join(folder(ada), 'memory')), keys0 = Object.keys(state(ada)).sort(), cfg0 = config(ada);
   note('Ada keeps, old client', k0); check('the old client is the released one', k0.version === versionOf(OLD), k0);
 
@@ -157,14 +158,14 @@ try {
   await waitFor('Ada moves to the new client by itself', async () => config(ada).client === versionOf(NEW), 120_000);
   ada.auto = false;
   const upB = await soul(bo, 'upgrade'); check('Bo: `upgrade` installs the new client and hands over', upB.upgraded?.to === versionOf(NEW) && upB.handedOver?.every((h) => h.ok), upB);
-  await waitFor("Ada's process runs the new client", async () => (await soul(ada, 'status')).daemonClient === versionOf(NEW) || (await soul(ada, 'status')).client === versionOf(NEW));
+  await waitFor("Ada's process runs the new client", async () => (await soul(ada, 'status')).daemonClient?.version === versionOf(NEW));
   const k1 = await keeps(ada), kB1 = await keeps(bo);
   check('Ada keeps everything, new client', same(k0, k1) && k1.version === versionOf(NEW), { k0, k1 }); check('Bo keeps everything, new client', same(kB0, kB1), { kB0, kB1 });
   check('her memory files are byte for byte as they were', JSON.stringify(memory0) === JSON.stringify(hashes(join(folder(ada), 'memory'))), { before: memory0, after: hashes(join(folder(ada), 'memory')) });
   await lives(ada, 'on the new client'); await lives(bo, 'on the new client');
 
   // What only the new client keeps: an invitation given and got, a creator's change near a Soul, a rule and a memory made on it.
-  await waitFor('the creator is connected', async () => (await G('status')).connected);
+  await waitFor('the creator is connected', async () => { const s = await G('status'); return s.connected && !s.syncing && s; });
   const ground = (await G('describe')).nodes?.find((n) => /:ground/.test(n.kind));
   const placed = await G('place', 'eden:calendar_entry', '--in', ground.id, '--at', '7,0,5'), night = Object.values(placed.names ?? {})[0];
   await waitFor('the blank item', async () => (await soul(ada, 'calendar')).blank?.some((b) => b.id === night));
