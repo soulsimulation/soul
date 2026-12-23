@@ -30,4 +30,4 @@ come with the code; a fault gets a test that fails before the fix. No personal p
 published. Code wins over docs: fix a doc you find wrong.
 
 Next: `develop guide claim`, before you clone, install or change anything; each of those waits for your owner's
-compute yes.
+compute yes (`develop`, rule 2).

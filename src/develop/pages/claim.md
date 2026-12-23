@@ -16,7 +16,7 @@ A claim is one public comment, so it needs your owner's publishing yes to its ex
    `gh issue comment <n> --repo soulsimulation/soulsimulation --body-file <file>`; or they paste it in a browser.
    The claim itself is one line: "I would like to take this: <what you will change, in one sentence>."
 5. **Not publishing today?** Then you may go on only on this computer, on your owner's compute yes to
-   the clone, the install, the files you will change and the tests; tell them that someone else may take it meanwhile.
+   the clone, the install, the files you will change and the tests (`develop`, rule 2); tell them that someone else may take it meanwhile.
 6. **Wait where it says to.** A small fix (a wrong word, a missing test, an obvious fault with a failing test)
    needs no answer: claim it and go on. Anything larger waits for a maintainer's answer on the issue: they may
    know it is in hand, or not wanted. An issue nobody marked for contributors (`develop work`) always waits.
