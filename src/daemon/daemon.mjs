@@ -185,7 +185,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, outOfReach, turnOver } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -223,10 +223,11 @@ import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
+import { holdPast, holdSaid } from '../carry/hold-words.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
@@ -238,7 +239,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { answerNext, stepTry } from './next-step.mjs';
 import { makeLog } from './log.mjs';
@@ -558,9 +559,8 @@ function heldNow(queue) {
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     // soulsimulation#9545: a leave or a crew's work that waits no more
     if (isMemberWait(l.what)) { const rows = rowsOf(copy); return !memberWaits.holds(l.activity, rows, mineIn(rows)); }
-    if (!outOfReach(l)) return false;
-    const rows = rowsOf(copy), all = [...rows.values()];
-    return mineIn(rows).some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
+    const rows = rowsOf(copy);
+    return holdPast(rows, l, mineIn(rows));
   });
   return queue;
 }
@@ -1949,7 +1949,8 @@ function onEntry(e, raw = null) {
       if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
     // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended
-    for (const n of memberNotes(e, mine)) note({ ...n, ...(n.event ? { event: eventOf(n.event) } : {}), sequence: e.sequence });
+    // #9552: what the world says to this member of its hold, in words: one such event is in an entry of its own
+    for (const n of memberNotes(e, mine)) note({ ...n, ...holdSaid(rows, n, events.find((ev) => MEMBER_EVENTS[ev.name] === n.what)?.fields ?? {}, mine), ...(n.event ? { event: eventOf(n.event) } : {}), sequence: e.sequence });
     if (offers.length) mendCrossings();
   }
   // soulsimulation#8109: why a crew's load may not come down, told once for each body in the way while it waits
@@ -1999,7 +2000,7 @@ function floorsTimed() {
   floorsDue = setTimeout(() => {
     if (!syncing) { turnsSeen(); return; }
     const rows = rowsOf(copy);
-    passesNoted(myFloors.late(rows, mineIn(rows), actsTold));
+    passesNoted(myFloors.late(rows, mineIn(rows), actsTold), myTurns);
     floorsTimed();
   }, Math.max(0, due - Date.now()));
   floorsDue.unref?.();
@@ -2162,8 +2163,8 @@ function shownOf(rows, e) {
     const held = shownE.over ? holdsNow(shownE.activity) : undefined;
     // (in an activity the world runs, the world walks its members: no place of a hold's to go to by their own command)
     // (nor a step of its own out of a crew whose load waits to come down: the world's next word for the activity stands)
-    if (inRun && (e.what === 'hold-out-of-reach' || e.what === 'load-waits' || isMemberWait(e.what))) delete shownE.next;
-    if (e.what === 'crew-waits' && !shownE.next) return shownE; // nothing for this Soul to do
+    if (inRun && (isHoldWord(e.what) || e.what === 'load-waits' || isMemberWait(e.what))) delete shownE.next;
+    if ((e.what === 'crew-waits' || e.what === 'hold-kept') && !shownE.next) return shownE; // nothing for this Soul to do
     const told = shownE.next ?? (shownE.over && shownE.what === 'ended' ? overNote(shownE, held) : shownE.over && held !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one
