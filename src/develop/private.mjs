@@ -4,9 +4,10 @@
 // (LINE_MOST) is a finding by itself, so nothing unread is ever passed as found clean. It finds:
 //   - the private details `feedback` and `report` already know (../feedback/tidy.mjs): this home's own tokens, key
 //     shapes, mail addresses, phone numbers, home folder paths, IP addresses, local URLs, URL queries, long runs;
-//   - this computer's own account name, host name and home folder, on the line as written;
+//   - this computer's own account name, host name and home folder, on the line as written, with or without
+//     accents, the account name also glued to another word;
 //   - words the player said in a kept case of this home: OWNER_RUN or more in a row, across line breaks too;
-//   - under `strict` (a search's words) also: this home's own Souls and worlds by name, any Soul or world id by its
+//   - under `strict` (a search's words) also: this home's own Souls and worlds by id, own name and display name, any Soul or world id by its
 //     shape, any file path, and two or more of a kept case's own words anywhere, in any order. A draft the owner
 //     reads may name a world or a public id; a search may not.
 // Stand-ins every reader knows are not private: a loopback address (its own characters only: a path or a query
@@ -41,37 +42,66 @@ function standIns(line) {
   if (!out.includes('/home/')) return out;
   return out.split(/([\s"'`()<>,;]+)/).map((t) => (GITHUB_FILE.test(t) ? t.replaceAll('/home/', '/h0me/') : t.replace(RELATIVE_HOME, '$1/h0me/'))).join('');
 }
-/** A Soul's or a world's id, by its shape. */
-const ID = /(?<![\p{L}\p{N}_])(?:s_[0-9a-z]{4,}(?:-\d+)?|[0-9a-f]{32}-\d+)(?![\p{L}\p{N}_])/iu;
+/** A Soul's or a world's id, by its shape; a local id may hold `_` and `-`. */
+const ID = /(?<![\p{L}\p{N}_])(?:s_[0-9a-z][0-9a-z_-]{3,}|[0-9a-f]{32}-\d+)(?![\p{L}\p{N}_])/iu;
 /** A file path: from a root, a home, a drive or a volume. */
 const PATH = /(?:^|[\s"'(=])(?:~\/|\/(?!\/)[\w.-]+\/|[A-Za-z]:\\)/;
-const whole = (name) => new RegExp(`(?<![\\p{L}\\p{N}_-])${escape(name)}(?![\\p{L}\\p{N}_-])`, 'iu');
+/** Text with its accents taken off, so a name is found written with or without them. */
+const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '');
+/** A name as a word of its own (`_`, `-` and `.` beside it do not hide it); words between it may be spaced any way. */
+const whole = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${plain(name).trim().split(/\s+/).map(escape).join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
+/** A name of five letters or more is found glued to the start or the end of another word too (`<name>backup`). */
+const glued = (name) => (plain(name).length >= 5 ? new RegExp(`(?<![\\p{L}\\p{N}])${escape(plain(name))}|${escape(plain(name))}(?![\\p{L}\\p{N}])`, 'iu') : whole(name));
 
-/** This computer's own names, as whole words: its account, its host, its home folder. */
+/** This computer's own names: its account, its host, its home folder. */
 export function machineNames({ user = userInfo(), host = hostname() } = {}) {
   const names = [];
-  if (user?.homedir && user.homedir.length > 3) names.push(['this computer\'s home folder', new RegExp(escape(user.homedir), 'i')]);
-  if (user?.username && user.username.length >= 3 && !['root', 'user', 'runner', 'admin', 'ubuntu', 'node'].includes(user.username)) names.push(['this computer\'s account name', whole(user.username)]);
+  if (user?.homedir && user.homedir.length > 3) names.push(['this computer\'s home folder', new RegExp(escape(plain(user.homedir)), 'i')]);
+  if (user?.username && user.username.length >= 3 && !['root', 'user', 'runner', 'admin', 'ubuntu', 'node'].includes(user.username)) names.push(['this computer\'s account name', glued(user.username)]);
   const short = String(host ?? '').split('.')[0];
   if (short.length >= 4 && short !== 'localhost') names.push(['this computer\'s name', whole(short)]);
   return names;
 }
 
-/** This home's own Souls and worlds, as whole words: the names of its `souls/` folders and of the worlds its
- *  settings list (config.json; no credential is read for this). */
+/**
+ * This home's own Souls and worlds, as whole words, from what the home already keeps in the open: the names of its
+ * `souls/` folders, and in its settings (config.json) each Soul's id and own name and each world's key, address
+ * and display name. No credential file is opened for this.
+ */
 export function homeNames(home) {
-  const names = [];
+  const names = [], seen = new Set();
+  const add = (what, n) => { const k = typeof n === 'string' ? plain(n).trim().toLowerCase() : ''; if (k.length >= 3 && !seen.has(`${what} ${k}`)) { seen.add(`${what} ${k}`); names.push([what, whole(n)]); } };
   if (!home) return names;
-  try { for (const id of readdirSync(join(home, 'souls'))) if (id.length >= 3) names.push(['one of this home\'s Souls', whole(id)]); } catch { /* no Souls here */ }
-  try {
-    const worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {};
-    for (const [key, w] of Object.entries(worlds)) {
-      const called = new Set([key]);
-      try { const u = new URL(w?.url); called.add(u.hostname); const last = u.pathname.split('/').filter(Boolean).at(-1); if (last) called.add(last); } catch { /* no address */ }
-      for (const n of called) if (n.length >= 3 && !['soul.game', 'www', 'localhost'].includes(n)) names.push(['one of this home\'s worlds', whole(n)]);
-    }
-  } catch { /* no settings here */ }
+  try { for (const id of readdirSync(join(home, 'souls'))) add('one of this home\'s Souls', id); } catch { /* no Souls here */ }
+  let config = {};
+  try { config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) ?? {}; } catch { /* no settings here */ }
+  for (const [id, soul] of Object.entries(config.souls ?? {})) { add('one of this home\'s Souls', id); add('one of this home\'s Souls', soul?.name); }
+  for (const [key, w] of Object.entries(config.worlds ?? {})) {
+    const called = new Set([key, w?.name]);
+    try { const u = new URL(w?.url); called.add(u.hostname); const last = u.pathname.split('/').filter(Boolean).at(-1); if (last) called.add(last); } catch { /* no address */ }
+    for (const n of called) if (!['soul.game', 'www', 'localhost'].includes(n)) add('one of this home\'s worlds', n);
+  }
   return names;
+}
+
+/** `text`, accents off, with every name of several words in `names` taken out, and what was taken: `{text, left}`
+ *  (`left`: a kind for each). A name of one word is found word by word, so that the whole word goes. */
+export function withoutNames(text, names) {
+  const left = [];
+  let out = plain(String(text).replace(INVISIBLE, ''));
+  for (const [what, re] of names) if (re.source.includes('\\s+')) out = out.replace(new RegExp(re.source, `${re.flags.replace('g', '')}g`), () => { left.push(what); return ' '; });
+  return { text: out, left };
+}
+
+/** Where a text names something of `names` (this home's Souls and worlds): `{line, what}`, for a reader to look at. */
+export function namedIn(text, names) {
+  const found = [];
+  String(text).split(/\r?\n/).forEach((raw, k) => {
+    if (raw.length > LINE_MOST) return;
+    const seen = plain(raw.replace(INVISIBLE, ''));
+    for (const what of new Set(names.filter(([, re]) => re.test(seen)).map(([w]) => w))) found.push({ line: k + 1, what });
+  });
+  return found;
 }
 
 /** The cases kept in this home (`report case keep`), read whole; none when there is no home. */
@@ -118,7 +148,8 @@ export function lineFindings(raw, { secrets = [], names = [], cases = [], strict
   if (String(raw).length > LINE_MOST) return [`a line too long to read (over ${LINE_MOST} characters): not checked`];
   const seen = String(raw).replace(INVISIBLE, ''), line = strict ? seen : standIns(seen);
   const found = Object.keys(tidy(line, { secrets }).found).map((kind) => WORDS[kind]);
-  for (const [what, re] of names) if (re.test(seen) && !found.includes(what)) found.push(what);
+  const bare = plain(seen);
+  for (const [what, re] of names) if (re.test(bare) && !found.includes(what)) found.push(what);
   if (strict && ID.test(seen)) found.push('a Soul\'s or a world\'s id');
   if (strict && PATH.test(seen)) found.push('a file path');
   if (strict && cases.length) {

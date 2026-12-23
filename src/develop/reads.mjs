@@ -6,8 +6,8 @@
 //     send and where (`wouldSend`), what it left out of them and why (`leftOut`), and the command that sends them.
 //     The second is the same command with `--send <code>`, the code being the start of the queries' hash: other
 //     words, another code, nothing sent. What may be in a search is decided by the one rule in ./private.mjs, read
-//     strictly: a word that is this computer's account or host, one of this home's Souls or worlds, or any Soul or
-//     world id is left out and counted; a file path or a private detail in what remains refuses the search
+//     strictly: this computer's account or host, this home's Souls and worlds (ids, own names, display names), and any
+//     Soul or world id are left out and counted; a file path or a private detail in what remains refuses the search
 //     (`develop-private`); words the player said in a kept case (four in a row, or any two of them) refuse it
 //     (`develop-owner-words`) until the owner said yes to sending them (`--words-yes`). `--case` searches by a kept
 //     case's refusal codes and the names of the common acts (`souls:`) only, under the same rule: none of the
@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { Refused } from '../home/home.mjs';
 import { homeSecrets } from '../feedback/feedback.mjs';
 import { inRepos, itemOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
-import { homeNames, kept, lineFindings, machineNames } from './private.mjs';
+import { homeNames, kept, lineFindings, machineNames, withoutNames } from './private.mjs';
 
 /** The labels by which maintainers mark work an outside contributor may take: GitHub's own two. */
 export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
@@ -97,7 +97,10 @@ export function searchWords(home, { text = null, caseId = null, wordsYes = false
   if (text.length > KNOWN_MOST) fail('develop-usage', `at most ${KNOWN_MOST} characters: a code, a name or a few words find more than a sentence does`);
   if (/[\p{Cc}\p{Cf}]/u.test(text)) fail('develop-usage', 'plain visible words only');
   if (text.includes(':')) fail('develop-usage', 'plain words only, with no colon: an act\'s name without its prefix (`sit`, not `souls:sit`), and no search qualifier (`repo:`, `author:`); the client adds the two repositories itself');
-  const keptWords = text.split(/\s+/).filter(Boolean).filter((w) => { const found = lineFindings(w, rule).filter(droppable); leave(found); return !found.length; });
+  // Names first, whole (a world's display name may be two words), then word by word.
+  const named = withoutNames(text, rule.names);
+  leave(named.left);
+  const keptWords = named.text.split(/\s+/).filter(Boolean).filter((w) => { const found = lineFindings(w, rule).filter(droppable); leave(found); return !found.length; });
   const rest = keptWords.join(' ');
   if (!rest) fail('develop-no-terms', `every word was left out (${Object.keys(leftOut).join(', ')}); search by the refusal's code or the act's name`);
   const found = lineFindings(rest, { ...rule, cases });

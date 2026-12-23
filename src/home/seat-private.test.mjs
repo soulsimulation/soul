@@ -7,6 +7,7 @@
 // Line endings differ by checkout on Windows: nothing here compares bytes of a checked-in file. The command socket is
 // a named pipe there: the client's own `call` reaches it, never a path.
 
+import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

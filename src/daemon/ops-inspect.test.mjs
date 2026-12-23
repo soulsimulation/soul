@@ -86,3 +86,21 @@ test('a set-down in a place past the reach walks to its middle on this Soul\'s s
   assert.deepEqual([tryIn(undefined, [1]), tryIn(0, [1]), tryIn(1, [0]), tryIn(1)], [null, null, null, null], 'another storey');
   assert.equal(tryIn(1, []), there, 'a place of every storey');
 });
+
+test('soulsimulation#8122: a refusal whose words name the next step gives that step, never another offer; another offer says it is one', () => {
+  const said = (verb, reason, detail) => ({ sequence: 1, verbs: [verb], target: id(3), answers: [{ answer: 'refused', reason, detail }] });
+  // a taken seat: the world says to wait or ask for another place; the chair's `pull_out` answers nothing of it
+  roomWith(kindAt('seating/chair.json'));
+  assert.deepEqual(suggestionFor(said('eden:sit', 'place.none-free', 'seat; next: wait until one is free, or ask for another place')), { next: 'wait until one is free, or ask for another place' });
+  // full hands at a shelf: put something down, never the shelf's `put_back`
+  roomWith(kindAt('storage/bookshelf.json'));
+  // (nothing in hand in this copy: the world's words stand; with a thing held, its set-down: `fullHandsTry`)
+  assert.deepEqual(suggestionFor(said('eden:take', 'no_free_hand', 'it takes a free hand; you have none; next: put down what you hold')), { next: 'put down what you hold' });
+  // words that name no step: another offer of the thing is still given, and says what it is
+  roomWith(kindAt('seating/chair.json'));
+  const other = suggestionFor(said('eden:sit', 'place-unknown', 'Ada'));
+  assert.equal(other.other, true, JSON.stringify(other));
+  assert.equal(other.then, undefined, 'no "then": it is not a way to the act refused');
+  assert.match(other.why, /another act there; it does not make sit possible/);
+  assert.notEqual(other.name, 'sit');
+});

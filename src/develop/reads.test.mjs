@@ -124,7 +124,7 @@ test('known sends nothing that identifies: private details and the owner\'s word
   const SOULID = `s_${'0f'.repeat(16)}`;
   mkdirSync(join(home, 'cases'), { recursive: true });
   mkdirSync(join(home, 'souls', 'mira-quill'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { 'harbor-nine': { url: 'https://worlds.example.org/w/harbor-nine' } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ souls: { 'mira-quill': { name: 'Mirabel' }, s_old_one: { name: 'Bench' } }, worlds: { 'harbor-nine': { url: 'https://worlds.example.org/w/harbor-nine', name: 'Saltmarsh Commons' } } }));
   writeFileSync(join(home, 'cases', 'c_0000aaaa.json'), JSON.stringify({ caseId: 'c_0000aaaa', said: [{ id: 'p1', text: 'finding a chair took three attempts, that felt clumsy' }, { id: 'p2', text: 'my sister Anna visits on Friday evening' }],
     steps: [{ id: 's1', kind: 'command', op: 'find', code: 'find-no-match' }, { id: 's2', kind: 'intent', verbs: 'souls:sit or souls:stand', code: 'place-taken' }, { id: 's3', kind: 'intent', verbs: 'an act', cause: 'accepted-first' }] }));
   writeFileSync(join(home, 'cases', 'c_0000cccc.json'), JSON.stringify({ caseId: 'c_0000cccc', said: [], steps: [{ id: 's1', kind: 'intent', verbs: 'an act' }, { id: 's2', kind: 'intent', verbs: 'harbor:ring or mira-quill or souls:wave' }] }));
@@ -152,6 +152,16 @@ test('known sends nothing that identifies: private details and the owner\'s word
   const sentShown = await run(['known', `${SOULID}-3 cannot sit patricia tidepool mira-quill in Harbor-Nine`, '--send', shown.send.split(' ').at(-1)], { names });
   assert.deepEqual(since(n).map((r) => r.query.q), [`cannot sit in repo:${SOUL} repo:${WORLD}`]);
   assert.ok(sentShown.leftOut);
+  // This home's Souls by their own names and its worlds by their display names (two words, spaced any way, with or
+  // without accents), as the home's settings keep them; the account name glued to another word; an id with _ or -.
+  const byName = await run(['known', 'Mirabel cannot sit in saltmarsh   commons or SALTMARSH Comm\u00f3ns patriciabackup my_patricia s_old-one_2 chair'], { names });
+  assert.deepEqual(byName.wouldSend.queries, [`cannot sit in or chair repo:${SOUL} repo:${WORLD}`]);
+  assert.deepEqual(byName.leftOut, { 'this computer\'s account name': 2, 'one of this home\'s Souls': 1, 'one of this home\'s worlds': 2, 'a Soul\'s or a world\'s id': 1 });
+  // A Soul named as an ordinary word: left out and said so, and the rest of the search still goes.
+  const ordinary = await run(['known', 'the bench refused place-taken'], { names });
+  assert.deepEqual(ordinary.wouldSend.queries, [`the refused place-taken repo:${SOUL} repo:${WORLD}`]);
+  assert.deepEqual(ordinary.leftOut, { 'one of this home\'s Souls': 1 });
+  assert.equal(since(n).length, 1, 'only the one search sent above');
   // The owner's yes to their exact words is still shown first.
   const { shown: yes } = await search(['a chair took three attempts', '--words-yes'], { names });
   assert.deepEqual(yes.wouldSend.queries, [`a chair took three attempts repo:${SOUL} repo:${WORLD}`]);

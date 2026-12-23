@@ -516,7 +516,7 @@ test('A1, A2: can answers from the local check; a walk to a named thing and a si
       rest: { who: 'anyone', starts: 'act', needs: [], steps: [], effects: [] } } }));
   const refusedHere = souls(home, ['act', `carrier:stop:${room}`, '--wait']);
   assert.deepEqual([refusedHere.ok, refusedHere.phase], [false, 'refused'], JSON.stringify(refusedHere));
-  assert.deepEqual(refusedHere.try, { act: `rest:${room}`, name: 'rest', checked: 'yes' }, JSON.stringify(refusedHere.try));
+  assert.deepEqual(refusedHere.try, { act: `rest:${room}`, name: 'rest', checked: 'yes', other: true, why: 'another act there; it does not make stop possible' }, JSON.stringify(refusedHere.try));
   assert.deepEqual(souls(home, ['receipt', String(refusedHere.sequence)]).receipt.try, refusedHere.try, 'the receipt names it too');
   rmSync(join(home, 'kinds'), { recursive: true });
 
