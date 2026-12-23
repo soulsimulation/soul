@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Four worlds at a time, for 15 minutes: starts the seeded Souls and stops at the first test.
+K=$PWD/kit; export SOULS_REPLICA_PKG=$K/lib
+P=$(dirname "$(find "$K" -name worldd -type f | head -1)"); export WORLDD=$P/worldd GATEWAYD=$P/gatewayd TESTWORLD=$P/testworld
+export HOME=$(mktemp -d)
+node --test --test-name-pattern='^A4:' src/creator/scenes.world.test.mjs > /tmp/first 2>&1 || { cut -c1-400 /tmp/first | tail -60; exit 1; }
 red=0; all=0; end=$((SECONDS + 900))
 while [ $SECONDS -lt $end ]; do
   pids=()
