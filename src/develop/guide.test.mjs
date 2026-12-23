@@ -210,3 +210,20 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.ok(!/--install/.test(all), 'no page installs a change into a home');
   assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });
+
+// soulsimulation/soulsimulation#9564: somebody whose fault is that they could not join a world has no Soul, so no trace
+// to build a case from. The guide's first step, and the refusal it meets, say how to go on, and nothing is made up.
+test('with no Soul in the home, the case step and its refusal lead on to `develop known`', () => {
+  assert.match(pages.case, /No Soul here \(`which-soul`\)/);
+  assert.match(pages.case, /`develop known "<code>"`/);
+  const home = mkdtempSync(join(tmpdir(), 'souls-no-soul-'));
+  after(() => rmSync(home, { recursive: true, force: true }));
+  const r = spawnSync(process.execPath, [join(root, 'src/cli/souls.mjs'), 'report', 'case', 'draft', '--last', '30m'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, SOULS_HOME: join(home, '.souls'), BRAIN_MODE: 'fake' } });
+  const last = JSON.parse(r.stdout.trim().split('\n').filter((l) => l.startsWith('{')).at(-1) ?? r.stderr.trim().split('\n').filter((l) => l.startsWith('{')).at(-1));
+  assert.equal(last.code, 'which-soul', r.stdout + r.stderr);
+  assert.match(last.detail, /none lives here/);
+  assert.match(last.detail, /develop known "<code>"/);
+  assert.match(last.detail, /develop guide case/);
+  assert.ok(Buffer.byteLength(last.detail) <= 200, `the detail is ${Buffer.byteLength(last.detail)} bytes`);
+  assert.ok(!existsSync(join(home, '.souls', 'cases')) || !readdirSync(join(home, '.souls', 'cases')).length, 'no case is made up');
+});
