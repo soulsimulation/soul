@@ -202,6 +202,29 @@ test('work: what the maintainers marked, without what is assigned, held, claimed
   assert.ok(CLAIM.test('Claimed for the December shift') && CLAIM.test("I'll take this") && !CLAIM.test('Is this claimed?'));
 });
 
+test('work says what an issue says it needs, cut and cleaned, and nothing where it has no such line', async () => {
+  const marked = (number, body) => ({ repo: WORLD, number, title: `Issue ${number}`, labels: ['help wanted'], body });
+  const hub2 = await fakeGitHub({ issues: [
+    marked(1, 'In the client\'s repository.\n\n**Needs:** Node 22.18 or later. No Rust, no world.\n\nNeeds: a second line is not read'),
+    marked(2, 'needs: Rust\u202e and\u001b[31m 4 GB of disk\r\nmore'),
+    marked(3, 'This needs: a look. It says nothing of tools.'),
+    marked(4, `Needs: ${'x'.repeat(500)}`),
+    marked(5, `${'y'.repeat(3000)}\nNeeds: Rust`),
+    marked(6, 'Needs:\n\nnothing on its own line'),
+  ] });
+  try {
+    const a = await developCommand(['work'], { home, env: { SOULS_GITHUB_API: hub2.url }, now: NOW });
+    const needs = Object.fromEntries(a.work.map((w) => [w.number, w.needs]));
+    assert.equal(needs[1], 'Node 22.18 or later. No Rust, no world.');
+    assert.equal(needs[2], 'Rust and [31m 4 GB of disk');
+    assert.equal(needs[4].length, 200);
+    for (const n of [3, 5, 6]) assert.equal(needs[n], undefined, `issue ${n}`);
+    assert.match(a.then, /`needs` is what the issue says must be installed/);
+    assert.match(a.untrusted, /`needs`/);
+    assert.equal(hub2.requests.filter((r) => r.path === '/search/issues').length, 1, 'no read more');
+  } finally { await hub2.close(); }
+});
+
 test('work with nothing marked says so plainly, and an unmarked issue is not an invitation', async () => {
   const bare = await fakeGitHub({ issues: ISSUES.filter((i) => !(i.labels ?? []).some((l) => OPEN_LABELS.includes(l))) });
   try {
