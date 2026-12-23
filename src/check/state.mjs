@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { allFields, childrenOf, decode, entryKind, idText, plainKind } from '../brief/copy.mjs';
+import { allFields, childrenOf, decode, entryKind, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
 const BODY_OF = 'souls:body-of', OWNS = 'souls:owns';
@@ -29,9 +29,12 @@ export function kindsIn(dir, body) {
       if (e?.format === 'souls-entry/1' && typeof e.kind === 'string') kinds[e.kind] = e;
     } catch { /* not an entry */ }
   }
-  const families = Object.values(kinds).filter((e) => e.owner === 'family');
-  if (body && !kinds[body] && families.length === 1) kinds[body] = { ...families[0], kind: body };
-  return kinds;
+  return withBody(kinds, body);
+}
+/** `kinds` with the family entry for `body` where it has none of its own (`kindsIn`); `kinds` itself is not changed. */
+export function withBody(kinds, body) {
+  const families = body && !kinds[body] ? Object.values(kinds).filter((e) => e.owner === 'family') : [];
+  return families.length === 1 ? { ...kinds, [body]: { ...families[0], kind: body } } : kinds;
 }
 
 /**
@@ -125,7 +128,7 @@ export function stateOf(copy, kinds, me, memo = null) {
   const seen = memo ? new Map() : null;
   // A record decoded once per walk: a node's first child is read to tell its chunks (souls#6675), then walked; one
   // the memo holds was a node's.
-  const decoded = new Map(), readM = (h) => { if (!decoded.has(h)) { const b = copy.record(h); decoded.set(h, b ? decode(b) : null); } return decoded.get(h); };
+  const decoded = new Map(), readM = (h) => { if (!decoded.has(h)) decoded.set(h, heldRecord(copy, h)); return decoded.get(h); };
   const todo = Object.values(JSON.parse(copy.roots()));
   while (todo.length) {
     const h = todo.pop();

@@ -3,7 +3,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
+import { ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
@@ -133,7 +133,7 @@ function withChoices(v, ops) {
 const checkOn = (ops, claim) => withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())), ops);
 /** #3700: a node's owner and access marks (replica `who_may::F_OWNER` 143, `F_ACCESS` 144), when it carries either. */
 function marksOf(row) {
-  const pairs = JSON.parse(row.own).find(([k]) => Number(k) === 6)?.[1] ?? [];
+  const pairs = ownFields(row);
   const get = (n) => pairs.find(([k]) => Number(k) === n)?.[1];
   const owner = get(143), access = get(144);
   if (owner === undefined && access === undefined) return {};
@@ -565,12 +565,12 @@ export async function creatorOp(req) {
       return closing({ ...v, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
-      // #3701: a node's fields from its record in the copy (`own` holds the record but its children).
+      // #3701: a node's fields from its record in the copy (`ownFields`).
       return closing({ ok: true }, (rows) => {
         const all = [...rows.values()], roots = all.filter((r) => r.parent === null);
         const row = req.node !== undefined ? rows.get(String(req.node)) : roots.length === 1 ? roots[0] : undefined;
         if (!row) return { ok: false, code: req.node !== undefined ? 'edit.node-missing' : 'which-root', detail: req.node !== undefined ? `${req.node} is not in the copy` : `${roots.length} roots: name one with node` };
-        const pairs = JSON.parse(row.own).find(([k]) => Number(k) === 6)?.[1] ?? [];
+        const pairs = ownFields(row);
         // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
         return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.words } : {}) };
       }, { now: true });
