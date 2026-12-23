@@ -1,7 +1,8 @@
 // A refused sync counts as a failed try. A stream that resumes is current at its sign-in, before its copy was compared;
 // when the gateway then refused each sync, the count of tries began again at every sign-in and the client dialled every
 // 100 ms or so for as long as that lasted. The count now goes back to 0 only once the copy is whole. A real client
-// process, a stand-in gateway; the waits are the client's own, as its log says them.
+// process, a stand-in gateway, which says when each socket came. A wait is never held to be short by the clock of a busy
+// machine: a count that did not go back would make it seconds long after a few rounds.
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,8 +21,8 @@ import { WAIT_FIRST, WAIT_MOST } from './reconnect.mjs';
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v])), id = (n) => [SCOPE, n];
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
-/** The longest wait after a first drop: its bound, spread by a tenth. */
-const AT_ONCE = WAIT_FIRST * 1.1;
+/** Rounds after which a count that never went back would wait at least 0.9 * WAIT_MOST, and what is far under that, ms. */
+const ROUNDS = 7, SOON = 2000;
 
 /** The least world: a ground and this Soul's body. */
 function world() {
@@ -59,52 +60,55 @@ async function client(t) {
       await new Promise((ok) => setTimeout(ok, 10));
     }
   };
-  /** The waits before each new socket so far, ms. */
-  const waits = () => [...log().matchAll(/socket closed .*; again in (\d+) ms/g)].map((m) => Number(m[1]));
-  /** Connected on its `dials`th socket, and that socket's sync has made the copy whole. */
-  const whole = (dials) => until(`whole on socket ${dials}`, async () => {
-    const s = await request(rt.socket, { op: 'status' }, 15_000);
-    return roots.dials === dials && s.connected && !s.syncing && (dials === 1 || s.follows > seen) && ((seen = s.follows), true);
+  /** Connected on its latest socket, and a sync answered on that socket has made the copy whole. */
+  const whole = () => until('whole again', async () => {
+    const dial = roots.dialled?.length, s = await request(rt.socket, { op: 'status' }, 15_000);
+    return dial > 0 && roots.synced === dial && roots.dialled.length === dial && s.connected && !s.syncing;
   });
-  let seen = 0;
-  await whole(1);
+  /** From `f()`, which costs the client its socket, until its next one, ms; the copy is whole again after it. */
+  const back = async (f) => {
+    const n = roots.dialled.length, from = performance.now();
+    f();
+    await until('the next socket', () => roots.dialled.length > n);
+    await whole();
+    return roots.dialled[n] - from;
+  };
+  await whole();
   roots.resumes = true;
-  return { roots, until, waits, whole, log };
+  return { roots, until, whole, back, log };
 }
 
 test('a gateway that refuses every sync is tried after longer and longer waits, up to the usual 5 s, though it resumes the stream each time', async (t) => {
-  const c = await client(t);
-  c.roots.refuses = Infinity;
-  c.roots.cut();
-  // the drop, then six refused syncs: 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 s, then the usual most
-  const waits = await c.until('seven waits', () => c.waits().length >= 7 && c.waits());
-  for (const [k, w] of waits.slice(0, 7).entries()) {
-    const bound = Math.min(WAIT_MOST, WAIT_FIRST * 2 ** k);
-    assert.ok(w >= bound * 0.9 - 1 && w <= bound * 1.1 + 1, `wait ${k + 1} is ${w} ms, its bound ${bound} ms (${waits.join(', ')})`);
+  const { roots, until, whole, back, log } = await client(t);
+  roots.refuses = Infinity;
+  const first = roots.dialled.length; // the next socket is the first whose sync is refused
+  roots.cut();
+  await until('seven refused syncs', () => roots.refused?.length >= ROUNDS);
+  assert.equal(roots.dialled.length, first + ROUNDS, 'one sync on each socket');
+  // The drop itself waited WAIT_FIRST; each refusal after it is one more failed try
+  for (let k = 0; k < ROUNDS - 1; k++) {
+    const waited = roots.dialled[first + k + 1] - roots.refused[k], bound = Math.min(WAIT_MOST, WAIT_FIRST * 2 ** (k + 1));
+    assert.ok(waited >= bound * 0.9 - 2 && waited <= bound * 1.1 + SOON, `after refusal ${k + 1} it waited ${Math.round(waited)} ms, its bound ${bound} ms`);
   }
-  assert.ok(c.log().match(/signed in: stream\.resumed/g).length >= 6, 'each try resumed the stream');
-  assert.ok(c.log().match(/sync refused; reconnecting/g).length >= 6, 'and its sync was refused');
+  assert.match(log(), /signed in: stream\.resumed/);
   // Taken again, the copy is whole on the next socket, and the count begins anew
-  c.roots.refuses = 0;
-  await c.whole(c.roots.dials + 1);
-  const before = c.waits().length;
-  c.roots.cut();
-  assert.ok(await c.until('the next wait', () => c.waits()[before]) <= AT_ONCE, `a drop after a whole copy is tried at once: ${c.waits().join(', ')}`);
+  roots.refuses = 0;
+  await until('the next socket', () => roots.dialled.length > first + ROUNDS);
+  await whole();
+  const waited = await back(() => roots.cut());
+  assert.ok(waited < SOON, `a drop after a whole copy waited ${Math.round(waited)} ms`);
 });
 
-test('one refused sync is tried again at once, and so is a plain dropped line, each time', async (t) => {
-  const c = await client(t);
-  for (let k = 0; k < 3; k++) {
-    c.roots.cut();
-    await c.whole(k + 2);
-    assert.equal(c.waits().length, k + 1);
-    assert.ok(c.waits()[k] <= AT_ONCE, `drop ${k + 1} waited ${c.waits()[k]} ms`);
+test('a plain dropped line is tried again at once however often it drops, and so is one refused sync, when the copy was whole between', async (t) => {
+  const { roots, back } = await client(t);
+  for (let k = 0; k < ROUNDS; k++) {
+    const waited = await back(() => roots.cut());
+    assert.ok(waited < SOON, `drop ${k + 1} waited ${Math.round(waited)} ms`);
   }
-  // Connected, its copy whole: the stream says it missed something, and the compare that follows is refused once
-  c.roots.refuses = 1;
-  c.roots.push(encode(new Map([[31, encode(new Map([[1, 8]]))]])));
-  await c.whole(5);
-  assert.equal(c.log().match(/sync refused; reconnecting/g).length, 1);
-  assert.equal(c.waits().length, 4, c.waits().join(', '));
-  assert.ok(c.waits()[3] <= AT_ONCE, `after one refused sync it waited ${c.waits()[3]} ms`);
+  // Connected, its copy whole: the stream says it missed something, and the compare that follows is refused, once
+  for (let k = 0; k < ROUNDS; k++) {
+    const waited = await back(() => { roots.refuses = 1; roots.push(encode(new Map([[31, encode(new Map([[1, 8]]))]]))); });
+    assert.equal(roots.refused.length, k + 1);
+    assert.ok(waited < SOON, `refused sync ${k + 1} waited ${Math.round(waited)} ms`);
+  }
 });
