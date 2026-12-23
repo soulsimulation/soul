@@ -95,22 +95,13 @@ before(async () => {
   // The first command starts each daemon; both are current before the measures start.
   souls(['status']);
   souls(['status'], { soul: B });
-  // Each daemon sends its Soul into the world under its name once it is current: an entry of the world's log that is no act
-  // of these tests. Both have arrived, in the copy the commands read too, before what changed is counted.
   for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
-  for (let k = 0; k < 12; k++) {
-    const row = {};
-    for (const [n, rt] of [['A', rtA], ['B', rtB]]) {
-      const s = await request(rt.socket, { op: 'status' }), f = {};
-      for (const w of ['Bo', 'Ada']) f[w] = (await request(rt.socket, { op: 'find', words: w })).found?.map((x) => [x.id, x.name, x.kind]);
-      const d = JSON.parse(readFileSync(rt.state, 'utf8'));
-      row[n] = { in_world: s.in_world, say: s.say?.slice(0, 60), cursor: s.cursor, sequence: s.sequence, at: s.at, arrival: d.arrival, arrived: d.arrived, unanswered: d.unanswered, find: f, me: (await request(rt.socket, { op: 'inspect', this: rt === rtA ? A_ID : B_ID })).name,
-        receipt: d.arrival ? await request(rt.socket, { op: 'receipt', sequence: d.arrival }) : null };
-    }
-    console.log('PROBE ' + JSON.stringify(row));
-    await sleep(k < 6 ? 50 : 500);
-  }
-  for (const rt of [rtA, rtB]) console.log('PROBELOG ' + JSON.stringify(readFileSync(rt.log, 'utf8').split('\n').slice(0, 40)));
+  // Each daemon, once current, sends its Soul into the world under its name: an entry of the world's log that is no act of
+  // these tests. Both are in A's copy, each found by the other's daemon and A's no older than B's, before changes are counted.
+  await waitFor(async () => {
+    const [b, a] = [await request(rtB.socket, { op: 'find', words: 'Ada' }), await request(rtA.socket, { op: 'find', words: 'Bo' })];
+    return [[a, 'Bo'], [b, 'Ada']].every(([r, n]) => r.found?.some((f) => f.name === n)) && a.at >= b.at;
+  });
   times.status.length = 0;
 });
 
