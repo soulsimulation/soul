@@ -41,6 +41,7 @@ import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 import { notStartedSinceBoot, startupOf } from './startup.mjs';
 import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
 import { earlierStubs } from './stub.mjs';
+import { fetchFresh } from './fetch.mjs';
 import { homedir as personFolder } from 'node:os';
 
 export const LAST_GOOD = 'config.last-good.json';
@@ -205,7 +206,7 @@ async function answers(w, get, within) {
  * does it), `owner` (it waits for the owner's yes or their step) or `none`. Reads only; asks each world's address once.
  */
 export async function diagnose(home, options = {}) {
-  const { get = fetch, within = 1500, platform } = options;
+  const { get = fetchFresh, within = 1500, platform } = options;
   const problems = [], notes = unchecked(home, platform);
   const { config, damage } = readConfig(home);
   if (damage) {
@@ -347,7 +348,7 @@ async function historyProblems(config, used, get) {
  * old settings under `doctor/<when>/` as doctor's repairs do. `upgrade` runs it after its Souls come across. Gives
  * what it wrote: `[{world, history}]`.
  */
-export async function fillHistory(home, { get = fetch } = {}) {
+export async function fillHistory(home, { get = fetchFresh } = {}) {
   const { config } = readConfig(home);
   if (!config) return [];
   const { problems } = await historyProblems(config, usedWorlds(config, logins(home).held), get);

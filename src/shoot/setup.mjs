@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { fetchFresh } from '../home/fetch.mjs';
 import { findPlaywright, globalNodeModules, homeLib, playwrightRoots } from './shoot.mjs';
 
 /**
@@ -136,10 +137,10 @@ async function capped(r, most) {
 }
 
 /** The driver, fetched, checked against `pin` and unpacked into the home's `bin/lib/node_modules/<name>`; writes nothing until all is checked. */
-export async function installDriver(home, { pin = PIN, get = fetch } = {}) {
+export async function installDriver(home, { pin = PIN, get = fetchFresh } = {}) {
   let body;
   try {
-    const r = await get(pin.url);
+    const r = await get(pin.url, {}, { most: pin.bytes });
     if (!r.ok) throw new Error(`the registry answered ${r.status}`);
     body = await capped(r, pin.bytes);
   } catch (e) { throw fail('driver-fetch', `the helper program could not be fetched (${String(e.message).split('\n')[0].slice(0, 120)}); nothing was installed`); }
@@ -176,7 +177,7 @@ export function installBrowser(home, { run = spawnSync } = {}) {
 }
 
 /** `recordings setup [--yes [--browser]]`: what pictures need; with `--yes`, the missing piece installed into the home. */
-export async function setupCommand(home, args = [], { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, find, get = fetch, run = spawnSync, pin = PIN } = {}) {
+export async function setupCommand(home, args = [], { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, find, get = fetchFresh, run = spawnSync, pin = PIN } = {}) {
   const unknown = args.filter((a) => a !== '--yes' && a !== '--browser');
   if (unknown.length || (args.includes('--browser') && !args.includes('--yes'))) throw fail('usage', USAGE);
   const look = () => state(home, { env, cwd, platform, exists, pin, ...(find ? { find } : {}) });

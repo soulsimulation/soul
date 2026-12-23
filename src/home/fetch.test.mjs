@@ -5,10 +5,13 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { addressOf } from '../account/account.mjs';
 import { getter } from '../history/day.mjs';
 import { fetchFresh } from './fetch.mjs';
@@ -80,6 +83,134 @@ for (const [what, ask] of callers) {
     assert.equal(new Set(came).size, history ? 1 : came.length, JSON.stringify(came));
   });
 }
+
+// Node's fetch, asked with `connection: close`, ends the whole process with `assert(!this.paused)` when the other side
+// closes behind a large answer it has paused (nodejs/undici#5360). Seen on Node 22.23.5 and 24.22.3; not on 22.18.0,
+// 25.9.0 and 26.13.1, where this test proves nothing: there the second half alone says something.
+test('a large answer whose connection closes behind it, read late or never, does not end the process', async () => {
+  const run = (how) => new Promise((ok) => {
+    const p = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { createServer } from 'node:net';
+      import { fetchFresh } from ${JSON.stringify(new URL('./fetch.mjs', import.meta.url).href)};
+      const body = Buffer.alloc(65536, 97);
+      const s = createServer((c) => { c.on('error', () => {}); c.once('data', () => { c.write('HTTP/1.1 200 OK\\r\\ncontent-length: 65536\\r\\nconnection: close\\r\\n\\r\\n'); c.write(body); c.end(); }); });
+      await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+      const url = 'http://127.0.0.1:' + s.address().port + '/', ask = ${how};
+      const never = await ask(url), late = await ask(url);
+      await new Promise((ok) => setTimeout(ok, 100));
+      console.log('alive', never.status, (await late.arrayBuffer()).byteLength);
+      process.exit(0);`], { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME } });
+    let out = ''; p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
+    p.on('close', (code) => ok({ code, out }));
+  });
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if ((major === 22 && minor === 23) || (major === 24 && minor === 22)) {
+    const nodes = await run("(u) => fetch(u, { headers: { connection: 'close' } })");
+    assert.match(nodes.out, /this\.paused/, 'the fault this is here for');
+    assert.notEqual(nodes.code, 0);
+  }
+  const ours = await run('fetchFresh');
+  assert.deepEqual([ours.code, ours.out.trim()], [0, 'alive 200 65536']);
+});
+
+/** A server of this process's, whose `answer(req, res, body)` is given each request with its body read. */
+async function serving(t, answer) {
+  const came = [], server = createServer((req, res) => {
+    let body = ''; req.on('data', (d) => { body += d; }); req.on('end', () => { came.push({ method: req.method, url: req.url, headers: req.headers, body }); answer(req, res, body); });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return { came, base: `http://127.0.0.1:${server.address().port}` };
+}
+
+test('a redirect is followed, refused or handed over as fetch does; a login never goes on to another origin', async (t) => {
+  const other = await serving(t, (req, res) => res.end('other'));
+  const s = await serving(t, (req, res) => {
+    const to = { '/a': '/b', '/away': `${other.base}/x`, '/round': '/round' }[req.url.split('?')[0]], status = Number(new URL(req.url, 'http://x').searchParams.get('s') ?? 302);
+    if (to) { res.writeHead(status, { location: to }); return res.end(); }
+    res.end(`${req.method} ${req.headers['content-type'] ?? '-'}`);
+  });
+  const post = { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer t' }, body: '{}' };
+  for (const ask of [fetch, fetchFresh]) { // Node's own is the measure
+    s.came.length = other.came.length = 0;
+    assert.equal(await (await ask(`${s.base}/a`)).text(), 'GET -');
+    assert.equal(await (await ask(`${s.base}/a`, post)).text(), 'GET -');
+    assert.equal(await (await ask(`${s.base}/a?s=307`, post)).text(), 'POST application/json');
+    assert.equal(s.came.at(-1).body, '{}');
+    assert.equal(await (await ask(`${s.base}/away`, post)).text(), 'other');
+    assert.equal(other.came[0].headers.authorization, undefined);
+    assert.deepEqual([(await ask(`${s.base}/a`, { redirect: 'manual' })).status, (await ask(`${s.base}/a`, { redirect: 'manual' })).headers.get('location')], [302, '/b']);
+    await assert.rejects(ask(`${s.base}/a`, { redirect: 'error' }), { name: 'TypeError', message: 'fetch failed' });
+    await assert.rejects(ask(`${s.base}/round`), (e) => e.cause?.message === 'redirect count exceeded');
+  }
+});
+
+test('a packed answer is asked for and unpacked; an answer with no body has none', async (t) => {
+  const text = JSON.stringify({ long: 'x'.repeat(200_000) }), pack = { gzip: gzipSync, deflate: deflateSync, br: brotliCompressSync };
+  const s = await serving(t, (req, res) => {
+    const how = req.url.slice(1);
+    if (how === '304' || how === '204') { res.writeHead(Number(how), { etag: '"a"' }); return res.end(); }
+    res.writeHead(200, how === 'plain' ? {} : { 'content-encoding': how }); res.end(how === 'plain' ? text : pack[how](text));
+  });
+  for (const how of ['gzip', 'deflate', 'br', 'plain']) assert.equal(await (await fetchFresh(`${s.base}/${how}`)).text(), text, how);
+  assert.equal(s.came[0].headers['accept-encoding'], 'gzip, deflate, br');
+  for (const status of [304, 204]) {
+    const r = await fetchFresh(`${s.base}/${status}`, { headers: { 'if-none-match': '"a"' } });
+    assert.deepEqual([r.status, r.headers.get('etag'), await r.text()], [status, '"a"', '']);
+  }
+  assert.equal((await fetchFresh(`${s.base}/plain`, {}, { most: 1000 })).headers.get('content-encoding'), null);
+  assert.equal((await (await fetchFresh(`${s.base}/plain`, {}, { most: 1000 })).arrayBuffer()).byteLength, 1001, 'cut one byte past the most');
+  assert.equal(s.came.at(-1).headers['accept-encoding'], 'identity');
+});
+
+test('a time limit ends a request that is not answered and one whose answer stops half way; a cut answer is a failure', async (t) => {
+  const s = await serving(t, (req, res) => {
+    if (req.url === '/none') return;
+    res.writeHead(200, { 'content-length': 1000 }); res.write('x'.repeat(400));
+    if (req.url === '/cut') setTimeout(() => res.destroy(), 20);
+  });
+  for (const path of ['/none', '/half']) {
+    const from = Date.now();
+    await assert.rejects(fetchFresh(s.base + path, { signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' }, path);
+    assert.ok(Date.now() - from < 5000);
+  }
+  await assert.rejects(fetchFresh(`${s.base}/cut`), (e) => e.message === 'fetch failed' && e.cause?.code === 'ECONNRESET');
+  const own = new AbortController(); own.abort(new Error('the caller\'s own'));
+  await assert.rejects(fetchFresh(`${s.base}/none`, { signal: own.signal }), { message: 'the caller\'s own' });
+});
+
+test('a proxy named in the environment is used where Node\'s own requests use it', async (t) => {
+  const proxy = await serving(t, (req, res) => res.end(`by the proxy: ${req.url}`));
+  const run = (env) => new Promise((ok) => {
+    const p = spawn(process.execPath, ['--input-type=module', '-e', `
+      import http from 'node:http';
+      import { fetchFresh } from ${JSON.stringify(new URL('./fetch.mjs', import.meta.url).href)};
+      const said = await fetchFresh('http://world.invalid/x').then((r) => r.text(), (e) => e.cause?.code ?? e.message);
+      console.log(JSON.stringify({ can: !!http.globalAgent.options.proxyEnv, said }));`], { stdio: ['ignore', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: TEST_HOME, HTTP_PROXY: proxy.base, ...env } });
+    let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out)));
+  });
+  const on = await run({ NODE_USE_ENV_PROXY: '1' });
+  if (on.can) assert.equal(on.said, 'by the proxy: http://world.invalid/x'); // Node 22.21 or newer
+  assert.notEqual((await run({})).said, 'by the proxy: http://world.invalid/x', 'not without the owner\'s word');
+});
+
+// Every request of the client's own process goes through fetchFresh. The rest name why not.
+const PLAIN = {
+  'account/photo.mjs': 'a page\'s code, run by the browser', 'home/automation-page.mjs': 'a page\'s code', 'home/dashboard-app.mjs': 'a page\'s code',
+  'home/log-app.mjs': 'a page\'s code', 'shoot/clip.mjs': 'a page\'s code',
+  'daemon/ops-creator.mjs': 'a HEAD: no body', 'shoot/moments.mjs': 'a HEAD: no body',
+  'home/cast-up.mjs': 'a local world\'s approval, a short answer', 'home/commands.mjs': 'whether the home\'s own page answers, a short answer',
+  'mcp/oauth.mjs': 'a login\'s token, a short answer', 'shoot/shoot.mjs': 'a picture sent, a short answer',
+};
+test('every request of the client goes through fetchFresh, but for those named here', () => {
+  const src = join(fileURLToPath(import.meta.url), '../..'), found = [];
+  for (const f of readdirSync(src, { recursive: true }).map((n) => n.split(sep).join('/'))) {
+    if (!f.endsWith('.mjs') || f.endsWith('.test.mjs') || f === 'home/fetch.mjs') continue;
+    const code = readFileSync(join(src, f), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    if (/(?<![.\w'"`/-])fetch(?=\(|\s*[,;)}]|\s*$)/m.test(code)) found.push(f);
+  }
+  assert.deepEqual(found.sort(), Object.keys(PLAIN).sort());
+});
 
 // A request that failed is never sent again: the site may have acted on it before the connection was lost. It is told
 // with the reason.
