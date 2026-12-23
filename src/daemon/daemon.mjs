@@ -1278,6 +1278,7 @@ function onText(text, sock) {
     return;
   }
   mail.set(m.id, m);
+  if (closedMail.get(m.id) === 'expired') closedMail.delete(m.id); // open there after all: an act's end does not call it closed
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
   note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });

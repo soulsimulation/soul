@@ -124,6 +124,15 @@ test('an owner who sends it again is heard once: the old one is let go, said in 
   assert.ok(!reads(c).includes('m_1'), JSON.stringify(c.roots.told));
 });
 
+test('one let go that the gateway gives again is open again, and can be answered', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await c.put('m_2', T0 + OPEN_MOST_S);
+  assert.deepEqual(await c.open(), ['m_2']);
+  await c.put('m_1', T0 + OPEN_MOST_S); // open at the directory after all
+  assert.deepEqual(await c.open(), ['m_2', 'm_1']);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'here', close: 'done' })).ok, true);
+});
+
 test('one the agent has begun to read stays open; after a restart only what the gateway gives is handed', async (t) => {
   const c = await client(t);
   await c.put('m_1', T0);
