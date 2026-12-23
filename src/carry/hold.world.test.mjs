@@ -8,7 +8,7 @@
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -54,12 +54,14 @@ async function waitFor(f, ms = 30_000) {
     await sleep(100);
   }
 }
-const cli = (path, home, args) => {
-  const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
-  const last = r.stdout.trim().split('\n').at(-1);
-  console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 700)}`);
-  return JSON.parse(last);
-};
+// Never a blocking call: the world's front (`frontOf`) answers from this process.
+const cli = (path, home, args) => new Promise((ok) => {
+  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8', maxBuffer: 64 << 20 }, (_, stdout) => {
+    const last = stdout.trim().split('\n').at(-1);
+    console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 700)}`);
+    ok(JSON.parse(last));
+  });
+});
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
@@ -129,49 +131,49 @@ test('a holder of a part standing on the ground walks straight to where its entr
   });
   daemons.push(runtimeOf(godHome, `c_${creator}`));
   god = (...args) => cli(GOD, godHome, args);
-  for (const one of [...souls, god]) one('status');
+  for (const one of [...souls, god]) await one('status');
   for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
-  for (const one of souls) { one('act', 'life:join'); one.body = await waitFor(() => one('status').body); }
-  const soul = souls[0], body = soul.body, nodes = () => god('describe').nodes;
-  nodeAt = (n) => nodes().find((x) => x.id === n)?.at;
-  partAt = (kind, x) => nodes().find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
+  for (const one of souls) { await one('act', 'life:join'); one.body = await waitFor(async () => (await one('status')).body); }
+  const soul = souls[0], body = soul.body, nodes = async () => (await god('describe')).nodes;
+  nodeAt = async (n) => (await nodes()).find((x) => x.id === n)?.at;
+  partAt = async (kind, x) => (await nodes()).find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
   // The frame's left holder 1 m along its x and 0.3 m on its + z; the bent's right 1.3 m along and 0.3 m on its - z.
   for (const [kind, x, end, [along, out]] of [['mars:rack_upright', 34, 'left', [-1, 0.3]], ['mars:timber_bent', 38, 'right', [1.3, -0.3]]]) {
-    const { id: part, at } = partAt(kind, x);
-    await waitFor(() => soul('object', part).ok === true);
+    const { id: part, at } = await partAt(kind, x);
+    await waitFor(async () => (await soul('object', part)).ok === true);
     const wanted = [at[0] + along, at[2] + out];
-    const went = soul('carry', 'grip', part, end);
+    const went = await soul('carry', 'grip', part, end);
     assert.equal(went.ok, true, JSON.stringify(went));
     console.log(`${kind} ${end}: ${JSON.stringify(went)}`);
     assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
     assert.ok(Math.hypot(went.to[0] - wanted[0], went.to[1] - wanted[1]) < 0.01, `sent to the entry's place: ${went.to} vs ${wanted}`);
-    const stood = await waitFor(() => { const b = nodeAt(body); return b && Math.hypot(b[0] - wanted[0], b[2] - wanted[1]) < 0.05 ? b : null; });
+    const stood = await waitFor(async () => { const b = await nodeAt(body); return b && Math.hypot(b[0] - wanted[0], b[2] - wanted[1]) < 0.05 ? b : null; });
     console.log(`${kind} ${end}: stands at ${stood[0]},${stood[2]}; the entry's place ${wanted}`);
   }
 });
 
 test('a holder of a larger class walks straight to its own place, 0.22 m farther along: the take moves neither holder', { timeout: 180_000 }, async () => {
-  const [ada, bo] = souls, { id: part, at } = partAt('mars:rack_upright', 34);
+  const [ada, bo] = souls, { id: part, at } = await partAt('mars:rack_upright', 34);
   assert.equal(asked.filter((u) => /bodies/.test(u)).length, 0, 'a standard body asked for no catalogue');
-  assert.notEqual(bo('wear', 'large').ok, false);
+  assert.notEqual((await bo('wear', 'large')).ok, false);
   await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: bo.body })).includes('aa'.repeat(32)));
   const places = [[ada, 'right', 1], [bo, 'left', -1.22]];
   for (const [soul, end, along] of places) {
-    const went = await waitFor(() => { const g = soul('carry', 'grip', part, end); return g.ok ? g : null; });
+    const went = await waitFor(async () => { const g = await soul('carry', 'grip', part, end); return g.ok ? g : null; });
     assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
     assert.ok(Math.hypot(went.to[0] - (at[0] + along), went.to[1] - (at[2] + 0.3)) < 0.01, `${end}: sent to ${went.to}`);
   }
   assert.equal(asked.filter((u) => /bodies/.test(u)).length, 1, 'the larger one read it once');
-  const crew = /part take ([0-9a-f]{32}-\d+)|carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bo.body).next)?.slice(1).find(Boolean);
-  assert.equal(bo('carry', 'accept').ok, true);
+  const crew = /part take ([0-9a-f]{32}-\d+)|carry lift ([0-9a-f]{32}-\d+)/.exec((await ada('carry', 'offer', bo.body)).next)?.slice(1).find(Boolean);
+  assert.equal((await bo('carry', 'accept')).ok, true);
   await sleep(1000);
-  const before = places.map(([soul]) => nodeAt(soul.body));
-  const took = ada('part', 'take', crew, part);
+  const before = await Promise.all(places.map(([soul]) => nodeAt(soul.body)));
+  const took = await ada('part', 'take', crew, part);
   assert.equal(took.ok, true, JSON.stringify(took));
-  await waitFor(() => god('describe').nodes.find((n) => n.id === part)?.parent === crew);
+  await waitFor(async () => (await god('describe')).nodes.find((n) => n.id === part)?.parent === crew);
   await sleep(2000);
   for (const [k, [soul, end]] of places.entries()) {
-    const now = nodeAt(soul.body), by = Math.hypot(now[0] - before[k][0], now[2] - before[k][2]);
+    const now = await nodeAt(soul.body), by = Math.hypot(now[0] - before[k][0], now[2] - before[k][2]);
     console.log(`${end}: stood at ${before[k]}, holds from ${now}: ${Math.round(by * 1000)} mm`);
     assert.ok(by < 0.05, `the take moved the ${end} holder ${Math.round(by * 1000)} mm`);
   }
