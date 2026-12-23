@@ -28,7 +28,7 @@ function sharedScope(b) {
 
 /** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by.
  *  `kept`: the values are kept, so their scopes are shared (`sharedScope`). */
-function reader(bytes, kept = false) {
+function reader(bytes, kept = false, views = false) {
   const r = { at: 0 };
   const arg = (info) => {
     if (info < 24) return info;
@@ -48,7 +48,7 @@ function reader(bytes, kept = false) {
     switch (major) {
       case 0: return n;
       case 1: return typeof n === 'bigint' ? -1n - n : -1 - n;
-      case 2: { const out = bytes.slice(r.at, r.at + n); r.at += n; return kept && n === SCOPE_BYTES && out.buffer ? sharedScope(out) : out; }
+      case 2: { const out = views && bytes.subarray ? bytes.subarray(r.at, r.at + n) : bytes.slice(r.at, r.at + n); r.at += n; return kept && n === SCOPE_BYTES && out.buffer ? sharedScope(out) : out; }
       case 3: { const out = text(r.at, n); r.at += n; return out; }
       case 4: return Array.from({ length: n }, r.item);
       case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return m; }
@@ -69,9 +69,11 @@ function reader(bytes, kept = false) {
   return r;
 }
 
-/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array. */
-export function decode(bytes, kept = false) {
-  const r = reader(bytes, kept);
+/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array.
+ *  `kept`: the caller keeps it, so its scopes are shared. `views`: the caller keeps none of it, so its bytes are views of
+ *  `bytes`, not copies (a records answer holds up to 64 records, each decoded on its own after). */
+export function decode(bytes, { kept = false, views = false } = {}) {
+  const r = reader(bytes, kept, views);
   const v = r.item();
   if (r.at !== bytes.length) throw new Error('cbor: bytes after the item');
   return v;
@@ -122,7 +124,7 @@ const publicRef = (record) => {
 const LEARNED = new WeakMap();
 const learned = (copy) => LEARNED.set(copy, (LEARNED.get(copy) ?? 0) + 1);
 /** A records answer's records decoded once, for its names, its words and the next rows (`takeRecords`). */
-const recordsIn = (frame) => (Array.isArray(frame.get(22)) ? frame.get(22).map((raw) => (raw instanceof Uint8Array && raw.length ? { raw, m: decode(raw, true) } : null)) : null);
+const recordsIn = (frame) => (Array.isArray(frame.get(22)) ? frame.get(22).map((raw) => (raw instanceof Uint8Array && raw.length ? { raw, m: decode(raw, { kept: true }) } : null)) : null);
 
 /** After canonical validation, validate the complete optional same-record sidecar before installing any name. */
 export function rememberPublicNames(copy, bytes, allowed = null) {
@@ -196,7 +198,7 @@ const TAKEN = new WeakMap();
  * `asked` is the request it answers (`copy.next`), whose hashes name its records in order; a withheld one is empty.
  */
 export function takeRecords(copy, bytes, asked = null) {
-  const frame = decode(bytes), read = recordsIn(frame);
+  const frame = decode(bytes, { views: true }), read = recordsIn(frame);
   namesFrom(copy, frame, read, null);
   wordsFrom(copy, frame, read);
   const hashes = asked ? decode(asked).get(22) : null;
@@ -389,6 +391,14 @@ function decodedOf(m) {
 /** A row's fields as its own record holds them, `[[number, value], ...]` as plain JSON (bytes as hex, maps as pairs):
  *  the ones held as records of their own (`allFields`) are left out. */
 export const ownFields = (row) => plain(new Map([...row.fields].filter(([n]) => !row.apart?.has(n))));
+/** A record the copy holds, decoded, to be read and never changed: as the rows were read from it when they were
+ *  (`rowsOf`), else decoded now; null when it is not held. */
+export function heldRecord(copy, hash) {
+  const d = DECODED.get(copy)?.get(hash);
+  if (d) return d.m;
+  const bytes = copy.record(hash);
+  return bytes ? decode(bytes) : null;
+}
 /** A walk from the copy's roots: `read` decodes a record once, `done` keeps only what the walk reached. */
 function walkOf(copy) {
   const was = DECODED.get(copy), kept = new Map();
@@ -398,7 +408,7 @@ function walkOf(copy) {
       if (!d) {
         const bytes = copy.record(hash);
         if (!bytes) return null;
-        d = decodedOf(decode(bytes, true));
+        d = decodedOf(decode(bytes, { kept: true }));
       }
       kept.set(hash, d);
       return d;
@@ -459,7 +469,7 @@ export function rowsOf(copy) {
   const taken = TAKEN.get(copy), kept = DECODED.get(copy), fresh = new Map();
   const read = (hash) => {
     let d = was?.nodes.get(hash)?.d ?? taken?.get(hash) ?? kept?.get(hash) ?? fresh.get(hash);
-    if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes, true)))); }
+    if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes, { kept: true })))); }
     return d;
   };
   const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');

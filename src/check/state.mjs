@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { allFields, childrenOf, decode, entryKind, idText, plainKind } from '../brief/copy.mjs';
+import { allFields, childrenOf, decode, entryKind, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
 const BODY_OF = 'souls:body-of', OWNS = 'souls:owns';
@@ -128,7 +128,7 @@ export function stateOf(copy, kinds, me, memo = null) {
   const seen = memo ? new Map() : null;
   // A record decoded once per walk: a node's first child is read to tell its chunks (souls#6675), then walked; one
   // the memo holds was a node's.
-  const decoded = new Map(), readM = (h) => { if (!decoded.has(h)) { const b = copy.record(h); decoded.set(h, b ? decode(b) : null); } return decoded.get(h); };
+  const decoded = new Map(), readM = (h) => { if (!decoded.has(h)) decoded.set(h, heldRecord(copy, h)); return decoded.get(h); };
   const todo = Object.values(JSON.parse(copy.roots()));
   while (todo.length) {
     const h = todo.pop();
