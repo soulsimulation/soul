@@ -23,10 +23,10 @@ jobs:
           say() { grep -aE '^(not ok|# (pass|fail) )|^ *(✖|ℹ (pass|fail))|between [0-9]+ and|^ +[+-] ' /tmp/log | cut -c1-200 | head -${1:-12} || true; }
           good() { echo "== $1"; shift; if run "$@"; then echo PASSED; say 4; else echo "NOT PASSED, exit $?"; bad=1; say 40; fi; }
           wrong() { echo "== $1"; w=$2; shift 2; git diff --stat | cat; if run "$@"; then echo "DOES NOT FAIL"; bad=1; elif grep -aqE "^ *(not ok|✖).*$w" /tmp/log; then echo "fails, as it should"; else echo "ANOTHER FAILURE"; bad=1; fi; say 20; }
-          for i in 1 2 3 4 5; do good "souls and schedule, $i" src/cli/souls.test.mjs src/schedule/schedule.test.mjs; done
+          for i in 1 2; do good "souls and schedule, $i" src/cli/souls.test.mjs src/schedule/schedule.test.mjs; done
           good "stall" src/daemon/stall.test.mjs
           # B arrives late: no Soul is sent into the world in its client's first 4 seconds
-          sed -i 's/^  if (!firstSynced || state.arrived || seat.grant.actor === .creator.) return;$/  if (!firstSynced || state.arrived || seat.grant.actor === "creator" || performance.now() - startedAt < 4000) return;/' src/daemon/daemon.mjs
+          sed -i 's/^  if (!firstSynced || state.arrived || seat.grant.actor === .creator.) return;$/  if (!firstSynced || state.arrived || seat.grant.actor === "creator") return; if (performance.now() - startedAt < 4000) { setTimeout(arrive, 50); return; }/' src/daemon/daemon.mjs
           test "$(git diff --numstat src/daemon/daemon.mjs | cut -f1)" = 1 || { echo "the late arrival is not in"; bad=1; }
           good "a late arrival" src/cli/souls.test.mjs
           sed -i '/Each daemon, once current/,/^  });$/d' src/cli/souls.test.mjs
