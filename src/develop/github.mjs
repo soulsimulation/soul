@@ -21,7 +21,7 @@ export const UNTRUSTED = 'Titles, labels, `needs` and the names of checks are ot
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 const REPO = Object.values(REPOS).map((r) => r.replace('/', '\\/')).join('|');
-const ALLOWED = [/^\/search\/issues$/, /^\/user$/, new RegExp(`^\\/repos\\/(?:${REPO})\\/(?:issues\\/\\d+\\/timeline|pulls\\/\\d+(?:\\/reviews)?|commits\\/[0-9a-f]{40}\\/check-runs|releases|compare\\/[\\w.-]+\\.\\.\\.[\\w.-]+)$`)];
+const ALLOWED = [/^\/search\/issues$/, /^\/user$/, new RegExp(`^\\/repos\\/(?:${REPO})\\/(?:issues\\/\\d+\\/timeline|pulls\\/\\d+(?:\\/(?:reviews|files))?|commits\\/[0-9a-f]{40}\\/check-runs|releases|compare\\/[\\w.-]+\\.\\.\\.[\\w.-]+)$`)];
 /** Whether the client may read `path` at all. */
 export const allowed = (path) => ALLOWED.some((p) => p.test(path));
 

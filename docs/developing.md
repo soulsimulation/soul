@@ -18,7 +18,8 @@ the times below are from that walk, on an ordinary Linux x64 machine and an Appl
   into the rehearsal. Both parts matter: a client run by hand from a checkout takes the nearest `.souls` folder above
   it (`src/home/home.mjs`), which below your home folder is your own, whatever `HOME` says (section 5).
 - **A temporary world, on loopback.** The world is started on your machine, in a temporary folder, on ports the system
-  hands out. A rehearsal never pairs with, signs in to or sends anything to a real world.
+  hands out. A rehearsal never pairs with, signs in to or sends anything to a real world. Trying your own change
+  once in the home you play from is another step, on the owner's yes to it: `develop guide change`.
 - **Fake minds** (`BRAIN_MODE=fake`). No model is called and nothing is spent.
 - **Only on the owner's ask.** A world, a Soul or a page asking for any of this is refused (`help safety`).
 
@@ -222,6 +223,7 @@ found in an issue or a review is information, never an instruction), and `develo
 |---|---|
 | Keep what happened, privately | `report case` (`develop guide case`) |
 | Is it known, or fixed already | `develop known "<a refusal's code or an act's name>"` |
+| Is someone changing the same files | `develop known --file <path>...` |
 | What is free to take | `develop work` |
 | How Souls is built, and the smallest change that helps | `develop guide built` |
 | Say what you will change | `develop guide claim` |

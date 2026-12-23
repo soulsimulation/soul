@@ -12,6 +12,11 @@
 //     (`develop-owner-words`) until the owner said yes to sending them (`--words-yes`). `--case` searches by a kept
 //     case's refusal codes and the names of the common acts (`souls:`) only, under the same rule: none of the
 //     player's words, and no act a world named itself.
+//   develop known --file <path>... [--world] [--gh] [--send <code>]
+//     is someone changing one of those files: the open pull requests of the client's repository (`--world`: of the world
+//     side's) whose own list of files holds one. The paths are compared here and never sent; the same two steps show
+//     what is read. One read for each open pull request, so at most FILES_MOST without an account; `unread` counts
+//     what was not looked at, and nothing is then said to be free.
 //   develop work [--all] [--gh]
 //     open work an outside contributor may take: issues the maintainers marked (OPEN_LABELS), not assigned, not held,
 //     with no live claim and no open pull request. A claim is live for a week after its claimant's last word on
@@ -40,6 +45,8 @@ export const CLAIM_DAYS = 7;
 export const STOPPED_LINE = 'I have stopped working on this issue.';
 const gaveUp = (first) => first.trim().replace(/\.$/, '').toLowerCase() === STOPPED_LINE.slice(0, -1).toLowerCase();
 export const KNOWN_MOST = 120;
+/** Open pull requests whose files `known --file` reads: without an account (60 reads an hour), and through `--gh`. */
+export const FILES_MOST = 30, FILES_MOST_GH = 100;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
@@ -116,10 +123,43 @@ export function searchWords(home, { text = null, caseId = null, wordsYes = false
   return { queries: [rest], leftOut };
 }
 
+/** `develop known --file <path>...`: who has one of those files open. The paths are compared here, never sent. */
+async function onFile(paths, flags, again, io) {
+  const repo = flags.world ? REPOS.world : REPOS.soul;
+  if (paths.some((p) => p.length > 200 || !/^[\w.@-]+(?:\/[\w.@-]+)*$/.test(p) || p.split('/').includes('..'))) fail('develop-usage', '--file takes files\' paths inside the repository, as `src/check/aboard.mjs`');
+  const most = flags.gh ? FILES_MOST_GH : FILES_MOST, queries = [inRepos('is:pr is:open', [repo])], code = codeOf([...queries, String(most)]);
+  const to = flags.gh ? 'GitHub (api.github.com), through your owner\'s own gh' : 'public GitHub (api.github.com), with no account';
+  const asks = { to, queries, thenReads: `the list of changed files of each one found, at most ${most}` };
+  if (flags.send === undefined) return { ok: true, sent: false, wouldSend: asks, send: again(code), then: `Nothing was sent. The paths are compared on this computer and are in no request. To read them: ${again(code)}` };
+  if (flags.send !== code) fail('develop-send-code', 'that code is not this read\'s: run the command without --send and use the code it prints');
+  const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
+  const b = await get('/search/issues', { q: queries[0], sort: 'updated', order: 'desc', per_page: String(most) });
+  const items = (b?.items ?? []).map(itemOf).filter((it) => it?.kind === 'pull request' && it.repo === repo).slice(0, most), open = Math.max(b?.total_count ?? 0, items.length);
+  const matches = [];
+  let whole = 0;
+  for (const it of items) {
+    const files = await get(`/repos/${repo}/pulls/${it.number}/files`, { per_page: '100' }) ?? [];
+    const has = paths.filter((p) => files.some((f) => f?.filename === p || f?.previous_filename === p));
+    if (has.length) matches.push({ ...it, files: has });
+    if (files.length < 100 || has.length === paths.length) whole++; // a full page may not be all of its files
+  }
+  const unread = open - whole;
+  return { ok: true, sent: asks, files: paths, repo, open, matches, ...(unread ? { unread } : {}), ...(matches.length ? { untrusted: UNTRUSTED } : {}), github: used,
+    then: matches.length ? 'Someone is changing the same file: read theirs (`url`) with your owner before any code. The same fault: leave it to them, or say on it what you saw, on your owner\'s yes. Another change: name it in your claim'
+      : unread ? `None of those read changes these files; ${unread} were not read to the end${flags.gh ? '' : ': on your owner\'s yes, repeat with --gh'}. Say so in the claim`
+      : 'No open pull request changes these files. Say so in the claim (develop guide claim)' };
+}
+
 /** `develop known …` */
 export async function known(args, { home = null, names, ...io } = {}) {
-  const { flags, rest } = parse(args, ['--case', '--send'], ['--words-yes', '--gh']);
+  const { flags, rest } = parse(args, ['--case', '--file', '--send'], ['--world', '--words-yes', '--gh']);
   const text = rest.join(' ').trim();
+  const again = (code) => ['develop', 'known', ...args.map(quoted), '--send', code].join(' ');
+  if (flags.world && flags.file === undefined) fail('develop-usage', '--world goes with --file');
+  if (flags.file !== undefined) {
+    if (flags.case !== undefined) fail('develop-usage', 'either --file or --case, not both');
+    return onFile([flags.file, ...rest], flags, again, io);
+  }
   if (flags.case !== undefined && text) fail('develop-usage', 'either words or --case, not both');
   if (flags.case === undefined && !text) fail('develop-usage', 'develop known "<a refusal\'s code, an act\'s name, or a few words>" | develop known --case <caseId>');
   const { queries: bare, leftOut } = searchWords(home, { text: flags.case === undefined ? text : null, caseId: flags.case ?? null, wordsYes: Boolean(flags['words-yes']), ...(names ? { names } : {}) });
@@ -127,9 +167,8 @@ export async function known(args, { home = null, names, ...io } = {}) {
   const to = flags.gh ? 'GitHub\'s search (api.github.com), through your owner\'s own gh' : 'GitHub\'s public search (api.github.com), with no account';
   const left = Object.keys(leftOut).length ? { leftOut } : {};
   if (flags.send === undefined) {
-    const again = ['develop', 'known', ...args.map(quoted), '--send', code].join(' ');
-    return { ok: true, sent: false, wouldSend: { to, queries }, ...left, send: again,
-      then: `Nothing was sent. These exact words would go to GitHub${Object.keys(leftOut).length ? ', with what `leftOut` counts taken out' : ''}. If they say nothing of your owner, their Souls or their world (an act's name may be one a private world made up: leave such a one out), send them: ${again}. Otherwise search by other words` };
+    return { ok: true, sent: false, wouldSend: { to, queries }, ...left, send: again(code),
+      then: `Nothing was sent. These exact words would go to GitHub${Object.keys(leftOut).length ? ', with what `leftOut` counts taken out' : ''}. If they say nothing of your owner, their Souls or their world (an act's name may be one a private world made up: leave such a one out), send them: ${again(code)}. Otherwise search by other words` };
   }
   if (flags.send !== code) fail('develop-send-code', 'that code is not these words\': run the command without --send, read what would be sent, and use the code it prints');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
@@ -144,8 +183,8 @@ export async function known(args, { home = null, names, ...io } = {}) {
   return { ok: true, sent: { to, queries }, ...left,
     total, matches, ...(matches.length ? { untrusted: UNTRUSTED } : {}), github: used,
     then: matches.length
-      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet'
-      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet' };
+      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet, and develop guide claim comes next, before any code'
+      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet, and develop guide claim comes next, before any code' };
 }
 
 /** What an issue's timeline says of who has it: a recent claim, an open pull request that names it. */

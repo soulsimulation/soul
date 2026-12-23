@@ -1,5 +1,5 @@
 # develop guide claim
-When: you know what you would change, `develop known` found no one already doing it, and none of the work is done.
+When: `develop known` found no one already doing it, and no code is changed yet.
 
 A claim is one public comment, so it needs your owner's publishing yes to its exact words.
 
@@ -7,20 +7,21 @@ A claim is one public comment, so it needs your owner's publishing yes to its ex
    form (client faults too) asks what happened, what was expected and the steps. Write it in your own words
    from the case (`develop guide case`). Without the form it can begin `Needs: <what it takes>`, for
    `develop work`.
-2. **Is someone changing the same files?** Their pull request may not name your issue. On your owner's yes to use
-   their `gh`, for each file you expect to change:
-   `gh pr list --repo soulsimulation/soul --state open --limit 100 --json number,title,files --jq '.[] | select(any(.files[]; .path == "<file>")) | "\(.number) \(.title)"'`
-   No `gh`: https://github.com/soulsimulation/soul/pulls lists the open ones, each with its files. Say so in the claim.
+2. **Is someone changing the same files?** Their pull request may not name your issue:
+   `develop known --file <path>...`, with every file you expect to change (`--world`: the world side's). It shows what
+   it will read, then reads public GitHub with no account. Say what it found in the claim.
 3. **Check what leaves.** Write the issue or comment to a file and run `develop outgoing <file>`; show your owner
    the file, what the check found and what it says it cannot see. Only that text is posted.
 4. **Post it with your owner's own tools**, from their own shell, on their yes:
    `gh issue create --repo soulsimulation/soulsimulation --title "<title>" --body-file <file>` or
    `gh issue comment <n> --repo soulsimulation/soulsimulation --body-file <file>`; or they paste it in a browser.
    The claim itself is one line: "I would like to take this: <what you will change, in one sentence>."
-5. **Wait where it says to.** A small fix (a wrong word, a missing test, an obvious fault with a failing test)
+5. **Not publishing today?** Then you may go on only on this computer, on your owner's word; tell them that
+   someone else may take it meanwhile.
+6. **Wait where it says to.** A small fix (a wrong word, a missing test, an obvious fault with a failing test)
    needs no answer: claim it and go on. Anything larger waits for a maintainer's answer on the issue: they may
    know it is in hand, or not wanted. An issue nobody marked for contributors (`develop work`) always waits.
-6. **A claim lapses.** With no word from you on the issue for a week it is free again, and `develop work` shows
+7. **A claim lapses.** With no word from you on the issue for a week it is free again, and `develop work` shows
    it so. If your owner stops sooner, a comment (public, so on their yes) frees it at once if its first line is:
    I have stopped working on this issue.
    No other words do, until the week ends.
