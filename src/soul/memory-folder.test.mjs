@@ -232,6 +232,13 @@ test('#9900: a line written by hand in a memory file is moved to by-hand.md, by 
   }
 });
 
+test('#9900: a line of the client\'s own that it changes or drops is nobody\'s words: the mark of its first line says so', t => {
+  const f = lived(t), goal = (m, n) => m.remember('goal', 'g1', `Mend the pier, plan ${n}`, {next: `find ${n} planks`, metric: 'planks found', horizon: 'week'});
+  for (let n = 1; n < 5; n++) goal(n % 2 ? f.m : f.open(), n);
+  assert.match(f.read('goals.md'), /plan 4/); assert.doesNotMatch(f.read('goals.md'), /plan 3/);
+  assert.equal(f.hand(), '');
+});
+
 test('#9900: a file written anew by hand, or changed by a client without the first line, loses no words; one nobody edited moves nothing', t => {
   const f = lived(t);
   for (let n = 2; n < 8; n++) (n % 2 ? f.open() : f.m).sawEvents([arrived(n)]);

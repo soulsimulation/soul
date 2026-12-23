@@ -4,7 +4,7 @@
 
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -255,6 +255,19 @@ test("what a Soul proposes about itself never lands in the owner's pinned sectio
     assert.deepEqual(owners(), was, `${where}:\n${text}\n${now}`);
     assert.equal((now.match(/^## Pinned/gm) ?? []).length, (soul?.match(/^## Pinned/gm) ?? []).length, where);
     let at_ = 0; for (const l of (soul ?? "").split("\n")) { const k = now.indexOf(l, at_); assert.ok(k >= 0, `${where}: the owner's line ${l} stays`); at_ = k + l.length; }
+  }
+});
+
+test("the client's first line in self.md is not proposed for SOUL.md, alone or beside a line of the Soul's (soulsimulation/soulsimulation#9900)", async (t) => {
+  for (const own of [[], ["I like the rain."]]) {
+    const h = home(t);
+    for (const l of own) h.remember("--self", l);
+    for (const d of [1, 2, 3]) { h.set(at(d)); h.feed(SOUL, "arrived", { 1: `p${d}`, 2: `Place ${d}` }); }
+    h.set(at(4));
+    assert.match(readFileSync(join(h.soulDir, "memory", "self.md"), "utf8"), /^<!-- The client writes this file anew/);
+    assert.equal((await consolidate(h.soulDir, { ask: async () => ["A quiet day."], force: true, now: () => at(4) })).proposed, !!own.length);
+    const file = join(h.soulDir, "memory", "soul-proposal.diff"), text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    assert.deepEqual(text.split("\n").filter((l) => /^\+(?!\+\+)/.test(l)), own.map((l) => `+${l}`));
   }
 });
 

@@ -144,8 +144,10 @@ const byHand = (existing, next) => {
   const text = existing.replace(/^\ufeff/, '').replace(/\r\n/g, '\n'), mark = HEAD.exec(text.split('\n', 1)[0])?.[1];
   if (mark && mark === markOf(withoutHead(text))) return [];
   const stays = new Set(next.split('\n').map(l => l.trimEnd()));
-  return text.split('\n').map(l => l.trimEnd()).filter(l => l && !HEAD.test(l) && !stays.has(l));
+  return text.split('\n').map(l => l.trimEnd()).filter(l => l && !HEAD.test(l) && !OLDER.test(l) && !stays.has(l));
 };
+/** The count `olderNote` writes, which changes by itself: nobody's words. */
+const OLDER = /^\(\d+ older [a-z ]+ (?:is|are) in the log only; memory <query> searches them\.\)$/;
 const olderNote = (n, noun) => n ? `(${n} older ${noun} ${n === 1 ? 'is' : 'are'} in the log only; memory <query> searches them.)\n` : '';
 export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = null, personFiles = true, journalAfter = null, budgets = null} = {}) {
   const root = resolve(directory), memory = join(root, 'memory'), logs = join(root, logFolder);
