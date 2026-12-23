@@ -26,7 +26,7 @@ test('words said to this Soul by name or whispered are called; other words are h
 });
 
 test('#9110: a member out of reach of the part its crew holds has a turn, with where to stand and the command; not in a build the world runs', () => {
-  const e = { kind: 'activity', what: 'hold-out-of-reach', activity: 'crew-1', load: 'part-1', stand_at: [3.2, -1], next: 'you do not hold it yet: stand at 3.2,-1 with your hands free (`carry grip part-1 left | right`): your hands go on when you arrive' };
+  const e = { kind: 'activity', what: 'hold-out-of-reach', activity: 'crew-1', load: 'part-1', stand_at: [3.2, -1], next: 'you do not hold it yet: stand at 3.2,-1 with your hands free (`carry grip part-1 <left|right>`): your hands go on when you arrive' };
   const line = lineOf(e);
   assert.deepEqual(line, { kind: 'member', what: 'hold-out-of-reach', activity: 'crew-1', stand_at: [3.2, -1], untrusted: true, try: e.next });
   assert.equal(needsTurn(line), true);

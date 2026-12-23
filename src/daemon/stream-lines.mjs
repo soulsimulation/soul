@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
 import { buildLine } from './build-waits.mjs';
+import { valuesText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
 
@@ -43,8 +44,8 @@ export function mailLine(m, { serving = false, replay = false } = {}) {
 
 /** What a plan's hand-back asks of the agent, by why it stopped. */
 const PLAN_TRY = { refused: 'plan go | plan go --skip | plan stop', overdue: 'plan go | plan go --skip | plan stop', unconfirmed: 'plan go | plan go --skip | plan stop',
-  wake: 'plan go | plan stop | plan \'<step>\' ... (a new plan)', owner: 'serve the message first; then plan go | plan stop' };
-const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: plan \'<step>\' ..., or end the turn';
+  wake: 'plan go | plan stop | plan \'<a new step>\'', owner: 'serve the message first; then `plan go` or `plan stop`' };
+const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: `plan \'<step>\'`, or end the turn';
 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
@@ -137,7 +138,7 @@ export function lineOf(e, ctx = {}) {
     // #8373: a move of this Soul's opened at a thing it holds a role at (the other place taken, its event begun, the
     // state its move needs come): the move's command, as a word said to it
     case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
-      ...TRY(`your move: \`${e.command}\``) };
+      ...TRY(`your move: \`${e.command}\`${valuesText(e.help)}`) };
     // #8743: a build this Soul is in waits, and why, or goes on
     case 'build': return buildLine(e);
     // soulsimulation#8823: what a creator changed near this Soul, one line an edit; a turn when it is what it uses

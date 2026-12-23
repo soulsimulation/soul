@@ -513,7 +513,7 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
     cpSync(folder, at("souls", me.id), { recursive: true, filter: (p) => basename(p) !== "runtime" && basename(p) !== CREDENTIALS });
     updateConfig((c) => { c.souls[me.id] = { name: plainName(me.name) || me.id, world: key, state: "unpaired" }; c.currentWorld ??= key; });
     if (me.world) writeJson(join(soul(me.id).dir, STATE_FILE), { world: me.world, soul: me.id });
-    return { imported: true, soul: me.id, world: key, paired: false, next: `adopt ${me.id} --for <CODE> takes control again; memory and status work now` };
+    return { imported: true, soul: me.id, world: key, paired: false, next: `\`adopt ${me.id} --for <CODE>\` takes control again; memory and status work now` };
   }
 
   /** A Soul on disk that config.json lost (a config rebuilt by hand): back on the list, paired only if its token is still here. */

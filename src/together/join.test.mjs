@@ -1078,8 +1078,8 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`, \`inspect ${panel}\` for each one's words); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`, \`inspect ${panel}\` for each one's words); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
   assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
@@ -1142,7 +1142,7 @@ test('souls#6477 A2: each of the seven games is joinable, listed in to_join with
 test('souls#6477 A1: a plain join at the chess table seats the first as white and the next as black; leave frees each', () => {
   const chess = opened(entryAt('games/chess_table.json')), table = id(81);
   const first = thingAt(chess, table);
-  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], asks: { move_white: 'from=<count> to=<count> promotion=<count>' }, turn: { field: 'turn', is: 'white', begins: ['begin'] } });
+  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], asks: { move_white: 'from=<count> to=<count> promotion=<count> (`help chess table` says what to write)' }, turn: { field: 'turn', is: 'white', begins: ['begin'] } });
   const second = thingAt(chess, table, { linked: { 'eden:white': [ada] }, standing: [[ada, 1]] });
   assert.equal(joinPlan(second.rows, { activity: table }, second.ctx()).role, 'black');
   assert.match(toJoinLines(openNear(second.rows, second.ctx()), [], { nameOf: (k) => second.rows.get(k)?.name ?? k })[0], new RegExp(`white Ada\\) has free places: black\\. .*: \`join ${table}\`$`));
@@ -1191,7 +1191,7 @@ test('souls#6488: the join answer names the acts only the role\'s holder sends t
   const talk = id(60), plan = { ok: true, thing: talk, word: 'screen lecture', role: 'speaker', place: 'speaker', form: speaker.enter, act: [`${speaker.enter}:${talk}`], acts: speaker.acts };
   const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done' }));
   const a = await joinSteps(d.ask, { activity: talk, place: 'speaker' }, d.end);
-  assert.equal(a.yours, `yours to send here: ${speaker.acts.join(', ')} (\`act <verb>:${talk}\`, \`inspect ${talk}\` for each one's words)`);
+  assert.equal(a.yours, `yours to send here: ${speaker.acts.join(', ')} (\`act <verb>:${talk}\`)`);
   assert.equal(a.next, 'you are the speaker: while you stay you may send what is yours to send (the commands are in yours), or hold `wait` for what comes', 'one message; its one command stays wait');
   assert.equal(commandIn(a.next), 'wait');
   const none = recorder((r) => (r.step === 'plan' ? { ...plan, role: 'listener', acts: undefined } : { ok: true, phase: 'done' }));
@@ -1999,7 +1999,7 @@ test('soulsimulation#9215: every line that names a move carries the arguments it
   assert.ok(joined.yours.includes('call_tune tune=<'), joined.yours);
   assert.equal((await answer({})).move, `act call_tune:${stand}`);
   // two that are no band
-  for (const [file, role, form, args] of [['hall/screen_lecture.json', 'speaker', 'show_slide', /^slide=<\w+>$/], ['games/chess_table.json', 'white', 'move_white', /^from=<\w+> to=<\w+>/]]) {
+  for (const [file, role, form, args] of [['hall/screen_lecture.json', 'speaker', 'show_slide', /^slide=<\w+> \(`help screen lecture` says what to write\)$/], ['games/chess_table.json', 'white', 'move_white', /^from=<\w+> to=<\w+> .*\(`help chess table` says what to write\)$/]]) {
     const e = entryAt(file), acts = rolesOf(e).find((r) => r.role === role).acts, asks = asksOf(e, acts);
     assert.match(asks[form], args, file);
     assert.ok(actsText(acts, id(94), asks).includes(`${form} ${asks[form]}`), file);
