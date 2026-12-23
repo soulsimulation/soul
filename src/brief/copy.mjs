@@ -135,9 +135,12 @@ function namesFrom(copy, frame, read, allowed) {
   if (!frame.has(26)) return;
   const records = frame.get(22), pairs = frame.get(26);
   if (frame.has(23) || frame.has(24) || !Array.isArray(records) || !Array.isArray(pairs)) throw new Error('public-name-frame');
-  const refs = new Set(read.map((r) => {
-    if (!r) throw new Error('public-name-record'); // not bytes, or a withheld record's none
-    return publicRef(r.m);
+  // A record that left the world, or was hidden from this Soul, since its hash was told comes back empty, as the copy
+  // itself takes it: it names nothing. Refusing the whole answer for it lost the connection.
+  const refs = new Set(read.map((r, k) => {
+    if (r) return publicRef(r.m);
+    if (!(records[k] instanceof Uint8Array)) throw new Error('public-name-record');
+    return null;
   }).filter(Boolean));
   const pending = new Map();
   for (const pair of pairs) {
