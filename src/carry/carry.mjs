@@ -1233,7 +1233,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
 /** soulsimulation/soulsimulation#9110: when a hold crew's member, its offerer or one that accepted, holds its part `on`: its
  *  hands go on a part seated in a place as the crew starts or it joins, or when its own walk ends, for one whose hands are
  *  free and that stands in reach of its end. */
-const holdsOnce = (on) => `you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} left | right\`: your hands go on when you arrive`;
+const holdsOnce = (on) => `you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} <left|right>\`: your hands go on when you arrive`;
 
 /** What a step's answer says to do next, plainly (the `next` of `carry` and `part` answers). `req`: the request sent;
  *  `load`: the name of what the crew holds; `bay`: `slotsCard` of the thing a part was put into, when it was; `goal`:
