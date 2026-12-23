@@ -183,7 +183,7 @@ export function amountTry(r, offers) {
 }
 
 /** A walk that ended with no way to its goal, by its reason; any other end is its own Soul's (a stop, a newer move). */
-const NO_WAY = /^walk\.(blocked|stopped-short|no-ground-there|top-too-high)$|no-way$|unreachable$/;
+const NO_WAY = /^walk\.(blocked|stopped-short|no-ground-there|top-too-high)$|spot-none-(free|near)$|no-way$|unreachable$/;
 /** How long a walk that did not mend a refusal keeps its thing from being named again. */
 const TRIED_MS = 600_000;
 
