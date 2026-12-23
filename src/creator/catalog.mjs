@@ -252,7 +252,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
     if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
     const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
     if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out };
-    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`recommend <what you want>\` or \`taxonomy\`.`;
+    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`${commandPrefix()} god recommend <what you want>\` or \`${commandPrefix()} god taxonomy\`.`;
     return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
   }
   if (verb === 'recommend') {
@@ -272,7 +272,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
     if (json) return { ok: true, ...d };
     const list = (o) => { const e = Object.entries(o); return e.slice(0, 24).map(([h, n]) => `${h} ${n}`).join(', ') + (e.length > 24 ? `, and ${e.length - 24} more (without --lines, all)` : ''); };
     return [
-      `${d.kinds} kinds. Categories (count; find one with \`find --category <category>\`):`,
+      `${d.kinds} kinds. Categories (count; find one with \`${commandPrefix()} god find --category <category>\`):`,
       ...d.categories.map((c) => `  ${c.category}${c.label !== c.category ? ` (${c.label})` : ''}: ${c.count} - ${c.kinds.join(', ')}${c.count > c.kinds.length ? ', ...' : ''}`),
       'What kinds offer (filter with `--has <name>`):',
       ...Object.entries(d.has).map(([g, o]) => `  ${g}: ${list(o)}`),

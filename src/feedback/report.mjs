@@ -81,7 +81,7 @@ export function draftReport(home, soul, args, { now = Date.now(), secrets = home
   d.seal = sealOf(seat.token, d);
   writeFileSync(join(home, 'reports', `${draftId}.json`), `${JSON.stringify(d, null, 2)}\n`, { mode: 0o600 });
   return { ok: true, soul, draftId, show, consent, masked, expiresAt: new Date(now + DRAFT_MS).toISOString(),
-    then: `show both and ask, "Don't send" an equal choice; only on that yes: report send ${draftId}` };
+    then: `show both and ask, "Don't send" an equal choice; only on that yes: \`report send ${draftId}\`` };
 }
 
 async function post(directory, path, body, send) {
@@ -113,7 +113,7 @@ export async function sendReport(home, soul, draftId, { send = fetch, now = Date
   const b = await post(seat.address.directory, '/v1/agent/reports', { token: seat.token, title: d.title, excerpt: d.excerpt, analysis: d.analysis,
     client: d.client, world: String(d.world).slice(0, 64), consent: { hash: d.hash, at: Math.floor(now / 1000) } }, send);
   writeFileSync(file, `${JSON.stringify({ ...d, sentAt: now, sentId: b.id ?? null }, null, 2)}\n`, { mode: 0o600 });
-  return { ok: true, soul, id: b.id ?? null, keptUntil: b.keptUntil ?? null, then: 'report list shows it; report delete <id> removes it at once' };
+  return { ok: true, soul, id: b.id ?? null, keptUntil: b.keptUntil ?? null, then: '`report list` shows it; `report delete <id>` removes it at once' };
 }
 
 /** `report ...` for Soul `soul` of home `home`. */

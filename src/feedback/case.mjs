@@ -324,7 +324,7 @@ export function keepCase(home, soul, [draftId, code, ...rest], { now = Date.now(
     inferred: again.inferred, steps: again.steps, context: again.context, left: again.left, masked: again.masked, show: again.show, consent: { hash: again.hash, at: now, session: again.session } };
   write(join(casesDir(home), `${caseId}.json`), kept);
   rmSync(file, { force: true });
-  return { ok: true, soul, caseId, kept: 'on this computer only, in .souls/cases/; nothing was sent', then: `report case show ${caseId}; report case delete ${caseId} removes it` };
+  return { ok: true, soul, caseId, kept: 'on this computer only, in .souls/cases/; nothing was sent', then: `\`report case show ${caseId}\`; \`report case delete ${caseId}\` removes it` };
 }
 
 const caseFile = (home, caseId) => {
