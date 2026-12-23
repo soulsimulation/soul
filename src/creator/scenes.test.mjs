@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sceneFor } from './catalog.mjs';
 import { OPS_MOST } from './genesis.mjs';
-import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, scenesHere, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
+import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, partPlaces, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, scenesHere, spotOf, spotsOf, streetEdits, turnedSize, UNEVEN_MOST_MM } from './scenes.mjs';
 import { copySpace, overlap, runSpace } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 import { groundedOps } from './things.mjs';
@@ -90,6 +90,63 @@ test('soulsimulation/soulsimulation#10032: an agent that has read only its guide
     // and asked in the owner's words, `recommend` answers it with its command
     assert.equal(sceneFor(scenesHere(null), `the ${name.replace('-', ' ')}`)?.name, name);
   }
+});
+
+test('a scene to build is offered for the words an owner uses for it, by its own name and line; one of its words beside a word that is not its own is something else, and so is one that says where', () => {
+  const offered = (q) => sceneFor(scenesHere(null), q)?.name;
+  for (const q of ['build a rack', 'a rack to build', 'rack bay', 'pallet rack', 'build shelves together', 'racks', 'a rack for our things']) assert.equal(offered(q), 'rack-bay', q);
+  assert.equal(offered('a bench in the shade'), 'park-corner');
+  assert.equal(offered('a rack in the yard'), 'rack-bay', 'what is wanted counts, wherever it goes');
+  for (const q of ['a timber shade', 'build a shade together', 'a shade to build']) assert.equal(offered(q), 'timber-shade', q);
+  for (const q of ['a coat rack', 'a bike rack', 'build a wine rack', 'a bay window', 'a lamp shade', 'shade trees',
+    'a bench in the shade', 'a house by the bay', 'flat ground for a football match', 'a table near the rack bay']) assert.ok(!BUILDS.includes(offered(q)), q);
+});
+
+/** A daemon whose open ground is `height(x, z)` m, `null` off it: it answers `space` with the heights asked for, too. */
+const onGround = (height, sent = []) => async (r) => {
+  if (r.heights) { sent.push(r); return { ok: true, heights: r.heights.map(([x, z]) => { const h = height(x / 1000, z / 1000); return h === null ? null : h * 1000; }) }; }
+  return askOf(copied(), sent)(r);
+};
+
+test('a scene that holds a plan is refused scene.uneven where the ground under its places is over 2 cm off the plan\'s, with the nearest flat spot; nothing is sent', async () => {
+  const entries = library(), run = (height, sent, o = {}) => runScene({ act: 'place', scene: 'rack-bay', at: [60, 60], ...o }, onGround(height, sent), { entries, suffix: 'ab' });
+  // its two frames are farthest from its middle: a tenth of a slope over them is what they stand off
+  const reach = Math.max(...partPlaces(entries['mars:deck_single']).map(([, z]) => Math.abs(z))) / 1000;
+  assert.ok(reach > 1.3, `${reach} m`);
+  const slope = (_x, z) => Math.max(0, z - 40) * 0.1, sent = [];
+  const no = await run(slope, sent);
+  assert.deepEqual([no.ok, no.code, no.uneven_m, no.most_m], [false, 'scene.uneven', Math.round(reach * 100) / 1000, UNEVEN_MOST_MM / 1000], JSON.stringify(no));
+  assert.match(no.detail, new RegExp(`up to ${Math.round(reach * 100) / 10} cm over or under`));
+  assert.ok(sent.every((r) => r.op === 'space'), 'only the copy was asked');
+  // the spot it names is flat, and the scene goes down there
+  assert.ok(Math.abs(no.nearest.distance - Math.hypot(no.nearest.at[0] - 60, no.nearest.at[1] - 60)) < 0.06, JSON.stringify(no.nearest));
+  const there = await run(slope, sent, { at: no.nearest.at });
+  assert.deepEqual([there.ok, there.placed], [true, 14], JSON.stringify(there).slice(0, 300));
+  // level ground at any height, and unevenness within the limit, are taken; just past it, over or under, is not
+  const at = (mm) => (_x, z) => 12 + ((z - 60) / reach) * (mm / 1000);
+  for (const [height, ok] of [[() => 12, true], [at(UNEVEN_MOST_MM - 1), true], [at(UNEVEN_MOST_MM + 1), false], [at(-UNEVEN_MOST_MM - 1), false]]) assert.equal((await run(height, [])).ok, ok);
+  // turned a quarter, its frames stand along x
+  const turnedOn = await run((x) => x * 0.1, [], { yaw: Math.PI / 2 });
+  assert.deepEqual([turnedOn.code, turnedOn.uneven_m], ['scene.uneven', Math.round(reach * 100) / 1000]);
+  // all uneven: no spot; the check refuses as the placing does; off the ground's edge it says so
+  const none = await run((_x, z) => z * 0.2, []);
+  assert.deepEqual([none.code, none.nearest], ['scene.uneven', null]);
+  assert.equal((await run(slope, [], { dry: true })).code, 'scene.uneven');
+  const edge = await run((_x, z) => (z > 61 ? null : 0), []);
+  assert.deepEqual([edge.code, edge.uneven_m, /off the world's ground/.test(edge.detail)], ['scene.uneven', undefined, true]);
+});
+
+test('only a plan needs flat ground: other scenes ask for no heights, and a room\'s floor or a world with no heights is taken; a street names its uneven copy', async () => {
+  const entries = library(), sent = [], hill = onGround((x) => x * 0.3, sent);
+  assert.equal((await runScene({ act: 'place', scene: 'games-table', at: [60, 60] }, hill, { entries })).ok, true);
+  assert.equal((await runScene({ act: 'place', scene: 'timber-shade', in: 'hall room' }, hill, { entries })).ok, true);
+  assert.ok(sent.every((r) => !r.heights));
+  assert.equal((await runScene({ act: 'place', scene: 'timber-shade', at: [60, 60] }, askOf(copied()), { entries })).ok, true);
+  // a kind whose places hold what stands alone (a shelf, a table's seats) is no plan; a rack bay with no build of its own is
+  assert.deepEqual(['eden:table', 'mars:rack_upright_12ft', 'mars:rack_bay', 'mars:shade_site'].map((k) => partPlaces(entries[k]).length > 0), [false, false, true, true]);
+  const street = [], a = await runScene({ act: 'place', scene: 'timber-shade', along: [[50, 60], [90, 60]], count: 4 }, onGround((x) => Math.max(0, x - 72) * 0.2, street), { entries });
+  assert.deepEqual([a.ok, a.code, a.copy], [false, 'scene.uneven', 3], JSON.stringify(a).slice(0, 300));
+  assert.ok(street.every((r) => r.op === 'space'));
 });
 
 test('repeat: a row centred on at, a ring facing its middle, and a thing in a repeated thing placed in each', () => {

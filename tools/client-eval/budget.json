@@ -3,8 +3,8 @@
   "pages": {
     "instructions.md": 3600,
     "skill.md": 3800,
-    "creator.md": 6900,
-    "creator.md start": 3600,
+    "creator.md": 6700,
+    "creator.md start": 3300,
     "help/README.md": 6000,
     "help/looks.md": 10700,
     "help/*.md": 2500
@@ -14,7 +14,7 @@
     "new chat": { "reads": ["skill.md"], "ceiling": 3800 },
     "after a refusal": { "reads": ["help/refusals.md"], "ceiling": 1900 },
     "join an activity": { "reads": ["help/together.md"], "ceiling": 1500 },
-    "creator's first build": { "reads": ["creator.md start"], "ceiling": 3600 }
+    "creator's first build": { "reads": ["creator.md start"], "ceiling": 3300 }
   },
   "targets": {
     "creator's first build": 3600
