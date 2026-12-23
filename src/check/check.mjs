@@ -35,8 +35,10 @@ export const SEEN_HELD = new Set(['field_differs', 'already_linked']);
  * soulsimulation/soulsimulation#10005: whether `v` refuses a need that somebody holds a link of the thing which its kind
  * tells everyone, and which the copy states: with nobody at it there, nobody holds it (a card table's turn before a
  * deal). A copy of fields alone (`seen`) states no link, and a state read through a link asks for more than the link.
+ * Never the `owner`: the world makes that link, not a form, and a copy that was not told of it states it empty beside
+ * another link it holds (`state.mjs`).
  */
-const toldToAll = (v, need, entry, node, seen) => v.reason === 'not_linked' && need?.need === 'linked' && seen.has('already_linked')
+const toldToAll = (v, need, entry, node, seen) => v.reason === 'not_linked' && need?.need === 'linked' && seen.has('already_linked') && v.detail?.link !== 'owner'
   && entry.links?.[v.detail?.link]?.audience?.rule === 'everyone' && Array.isArray(node.links?.[v.detail.link]);
 /** Whether a copy of this age may refuse locally. */
 export function isCurrent(age, bound = CURRENT_MS) {

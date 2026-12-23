@@ -153,6 +153,14 @@ test('#10005: an act of a round with no round on says deal first, and names deal
   for (const [why, v] of [['told to some', play(secret, none)], ['not stated', play(CARDS, unsaid)], ['own act', play(CARDS, none, { unsettled: true })], ['fields alone', play(CARDS, none, { seen: SEEN_FIELDS })]]) assert.equal(v.verdict, 'unknown', why);
 });
 
+test('#10005: a creator\'s kind whose act needs its owner is not refused here, though the copy states no owner', () => {
+  const told = { n: 1, from: 'soul', most: 1, audience: { rule: 'everyone' } }, form = (link) => ({ who: 'anyone', starts: 'act', needs: [{ need: 'linked', link }], steps: [], effects: [{ change: 'set', field: 'loud', to: true }] });
+  const K = { format: CADDY.format, kind: 'test:stall', owner: CADDY.owner, state: { loud: { n: 1, type: 'flag', default: false, audience: { rule: 'everyone' } } }, links: { owner: told, keeper: { ...told, n: 2 }, guest: { ...told, n: 3 } }, forms: { trade: form('owner'), greet: form('keeper') } };
+  const of = (name) => judge(r.rules_decide, { verb: name, this: 't1', form: name }, { kinds: { [K.kind]: K }, state: { actor: 'me', nodes: { me: {}, t1: { kind: K.kind, fields: {}, links: { owner: [], keeper: [], guest: ['other'] } } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.deepEqual([of('trade').verdict, of('trade').why], ['unknown', 'not-seen:not_linked'], 'sent: the world knows its owner');
+  assert.deepEqual([of('greet').verdict, of('greet').reason], ['no', 'not_linked'], 'any other link told to everyone is refused as before');
+});
+
 test('a chain of state needs ends at two steps: a state three steps away names no fix', () => {
   // fold needs wrung, wring needs washed: two steps were named before this rule and still are, by their own refusals
   const v = ask(LINEN, 'fold', { fields: { stage: 'dirty' } });
