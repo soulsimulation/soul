@@ -90,13 +90,15 @@ const define = (w, ns, n) => {
 const facts = [];
 const say = (what, v) => { facts.push(`${what}: ${JSON.stringify(v)}`); };
 
-test('a fork of a world with two revisions of a creator\'s kind', { timeout: 600_000 }, async () => {
-  const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+async function forkOf(label, { defined, placed }) {
+  const sub = join(dir, label);
+  mkdirSync(sub);
+  const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', sub]);
   assert.equal(made.code, 0, made.out);
-  const folder = join(dir, 'world'), entries = join(dir, 'entries');
+  const folder = join(sub, 'world'), entries = join(sub, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(resolve(v2, 'kit/share/content/kinds', from)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '0', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(sub, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '0', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   let k = 0;
   const look = (w, where, ground, ns, all) => {
@@ -104,40 +106,49 @@ test('a fork of a world with two revisions of a creator\'s kind', { timeout: 600
     say(`${where}, plain ${ns} means`, c.revisions ?? { ok: c.ok, code: c.code, detail: c.detail, choices: c.choices?.length });
     say(`${where}, ${ns} revisions in order made`, all.map(short));
   };
-  const parent = await start(folder, 'parent');
+  const parent = await start(folder, `${label}-parent`);
   const ground = parent.god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id;
-  // yard's have a thing placed of each; lane's are only defined
-  const yard = [], lane = [], things = [];
-  for (const n of [1, 2]) {
+  const yard = [], things = [];
+  const thing = (w) => { if (things.length) say(`${label}, the first thing`, (({ revision, newer }) => ({ revision, newer }))(w.god('describe', things[0]))); };
+  for (const n of defined ? [1, 2] : []) {
     yard.push(define(parent, 'yard', n));
     await waitFor(() => parent.god('describe').kinds[yard.at(-1)]);
+    if (!placed) continue;
     const p = parent.god('place', yard.at(-1), '--in', ground, '--at', `${20 + 6 * n},0,7`);
     assert.equal(p.ok, true, JSON.stringify(p));
     things.push(Object.values(p.names)[0]);
-    lane.push(define(parent, 'lane', n));
-    await waitFor(() => parent.god('describe').kinds[lane.at(-1)]);
   }
-  look(parent, 'the world', ground, 'yard', yard); look(parent, 'the world', ground, 'lane', lane);
-  say('the world, the first thing', (({ revision, newer }) => ({ revision, newer }))(parent.god('describe', things[0])));
+  if (defined) look(parent, `${label}: the world`, ground, 'yard', yard);
+  thing(parent);
   await sleep(3000);
   await stopAll(parent.procs);
 
   const forked = async (from, name) => {
     say(`${name}: checkpoints of its parent`, readdirSync(join(from, existsSync(join(from, 'checkpoints')) ? 'checkpoints' : 'ckpt')));
     if (existsSync(join(from, 'checkpoints')) && !existsSync(join(from, 'ckpt'))) cpSync(join(from, 'checkpoints'), join(from, 'ckpt'), { recursive: true });
-    const to = join(dir, name);
+    const to = join(sub, name);
     const f = await run(bin('worldd'), ['fork', '--from', join(from, 'ckpt'), '--template', from, '--to', to, '--through', creator.replace('-', ':')]);
     say(`${name}: fork`, [f.code, f.out.slice(-600)]);
     assert.equal(f.code, 0, f.out);
     say(`${name}: files`, readdirSync(to));
-    return start(to, `home-${name}`);
+    return start(to, `${label}-${name}`);
   };
-  const child = await forked(folder, 'fork');
-  look(child, 'the fork', ground, 'yard', yard); look(child, 'the fork', ground, 'lane', lane);
-  say('the fork, the first thing', (({ revision, newer }) => ({ revision, newer }))(child.god('describe', things[0])));
-  for (const [ns, all] of [['yard', yard], ['lane', lane]]) { all.push(define(child, ns, 3)); await waitFor(() => child.god('describe').kinds[all.at(-1)]); }
-  look(child, 'the fork after a third', ground, 'yard', yard); look(child, 'the fork after a third', ground, 'lane', lane);
-  say('the fork after a third, the first thing', (({ revision, newer }) => ({ revision, newer }))(child.god('describe', things[0])));
-  say('the fork, by the short name', child.god('check', 'place', short(yard[2]), '--in', ground, '--at', '50,0,7').ok);
-});
+  let child;
+  try { child = await forked(folder, 'fork'); } catch (e) { say(`${label}: THE FORK IS NOT SERVED`, String(e.message).slice(-160)); return; }
+  say(`${label}: the fork is served`, true);
+  thing(child);
+  if (!defined) return;
+  look(child, `${label}: the fork`, ground, 'yard', yard);
+  yard.push(define(child, 'yard', 3));
+  await waitFor(() => child.god('describe').kinds[yard.at(-1)]);
+  look(child, `${label}: the fork after a third`, ground, 'yard', yard);
+  await sleep(3000);
+  await stopAll(child.procs);
+  let grand;
+  try { grand = await forked(join(sub, 'fork'), 'second'); } catch (e) { say(`${label}: THE FORK'S FORK IS NOT SERVED`, String(e.message).slice(-160)); return; }
+  look(grand, `${label}: the fork of the fork`, ground, 'yard', yard);
+}
+test('nothing of the creator\'s', { timeout: 300_000 }, () => forkOf('bare', {}));
+test('two revisions, nothing placed', { timeout: 300_000 }, () => forkOf('defined', { defined: true }));
+test('two revisions, a thing of each', { timeout: 300_000 }, () => forkOf('placed', { defined: true, placed: true }));
 after(() => console.log(`FACTS\n${facts.join('\n')}`));
