@@ -98,6 +98,28 @@ test('a path the disk will not say of is asked twice: then it is opened if it is
   } finally { delete env.NODE_OPTIONS; for (const f of [lock, kept, plain]) rmSync(f, { force: true }); }
 });
 
+test('such an error comes the way the call gives its own: a rejected promise, a callback, a stream, a throw', () => {
+  const plain = join(mine, 'silent'), play = join(dir, 'play-silent.mjs'); writeFileSync(plain, 'x');
+  writeFileSync(play, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    const no = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }, lstat = fs.lstatSync, native = fs.realpathSync.native;
+    fs.realpathSync.native = (p) => (p.endsWith('silent') ? no() : native(p)); fs.lstatSync = (p, ...more) => (p.endsWith('silent') ? no() : lstat(p, ...more)); syncBuiltinESMExports();`);
+  env.NODE_OPTIONS = `--import=${pathToFileURL(play).href} --import=${pathToFileURL(GUARD).href}`;
+  try {
+    assert.deepEqual(run(`import fs from 'node:fs'; const p = ${JSON.stringify(plain)}, code = (e) => e?.code ?? 'done', got = [];
+      got.push(await fs.promises.readFile(p).catch(code), await fs.openAsBlob(p).catch(code), await new Promise((r) => fs.readFile(p, 'utf8', (e) => r(code(e)))));
+      for (const make of ['createReadStream', 'createWriteStream']) got.push(await new Promise((r) => fs[make](p).on('error', (e) => r(code(e)))));
+      try { fs.readFileSync(p); } catch (e) { got.push(code(e)); } console.log(JSON.stringify(got));`), Array(6).fill('EPERM'));
+    assert.equal(said(), '');
+  } finally { delete env.NODE_OPTIONS; rmSync(plain, { force: true }); }
+});
+
+test('a link nobody may read, which macOS opens all the same, and a path given as bytes are refused', { skip: process.platform === 'win32' && 'neither is a Windows case' }, () => {
+  const link = join(mine, '.souls', 'shut.json'), theirFile = join(theirs, '.souls', 'credentials.json');
+  symlinkSync(theirFile, link); if (process.platform === 'darwin') execFileSync('chmod', ['-h', '000', link]);
+  try { assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(link)})); for (const p of ${JSON.stringify([link, theirFile])}) of(() => fs.readFileSync(new TextEncoder().encode(p))); console.log(JSON.stringify(got));`), [REFUSED, REFUSED, REFUSED]); } finally { if (process.platform === 'darwin') execFileSync('chmod', ['-h', '755', link]); rmSync(link, { force: true }); }
+  assert.match(said(), /credentials\.json/);
+});
+
 test('macOS shows every folder a second time under /System/Volumes/Data: a home is refused there too', { skip: process.platform !== 'darwin' && 'only macOS has it' }, () => {
   const before = { ...env }, twice = join('/System/Volumes/Data', other, 'config.json');
   Object.assign(env, { SOULS_TEST_HOMES: '', SOULS_HOME: other });

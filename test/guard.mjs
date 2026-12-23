@@ -9,13 +9,15 @@
 // - a file of a home outside it is not opened: the call throws, and is written to the file SOULS_TEST_GUARD names, so
 //   the run fails also where the code under test takes an unreadable file for a missing one.
 //
-// It goes by paths, so it does not see everything. Two ways into another home stay open: a hard link that is there
-// already (the file has two names, and neither says so), and `cp` with `dereference` over a folder that holds a link out.
+// It goes by the paths of Node's file functions, so it does not see everything. Four ways into another home stay open: a
+// hard link that is there already (the file has two names, and neither says so), `cp` with `dereference` over a folder
+// that holds a link out, a database opened with `node:sqlite`, and a socket by its path (`listen`, `connect`).
 import child from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
+import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -23,17 +25,17 @@ const { appendFileSync, existsSync, lstatSync, readlinkSync, realpathSync } = fs
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 /**
- * What the link at `at` says, or null when no link is there. What Linux or macOS will not say of a path, it will not open
- * either. Windows refuses for a moment, while another process removes the file: it is asked again, and when it still does
- * not say, this throws (`unsure`), for the path may be a link out and open a moment later.
+ * What the link at `at` says, or null when no link is there. The disk may refuse to say: Windows for a moment, while
+ * another process removes the file; macOS of a link nobody may read, which it opens all the same. It is asked again, and
+ * when it still does not say, this throws (`unsure`): the path may be a link out.
  */
 function leads(at) {
   let last;
   for (const ms of [0, 50]) {
     if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-    try { return lstatSync(at).isSymbolicLink() ? readlinkSync(at) : null; } catch (e) { if (process.platform !== 'win32' || e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; last = e; }
+    try { return lstatSync(at).isSymbolicLink() ? readlinkSync(at) : null; } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null; last = e; }
   }
-  throw Object.assign(new Error(`the disk was asked twice whether ${at} is a link and did not say (${last.code}), so it is not opened: another program has it or is removing it. Let the test wait until that one is done with it, or run the test file again by itself`), { code: last.code, unsure: true });
+  throw Object.assign(new Error(`the disk was asked twice whether ${at} is a link and did not say (${last.code}), so it is not opened: another program has it or is removing it, or nobody may read it. Let the test wait until that program is done, or run the test file again by itself; a link has to be readable`), { code: last.code, unsure: true });
 }
 /** macOS has every folder of the person's a second time, under this one, and calls neither a link. */
 const once = (path) => (process.platform === 'darwin' ? path.replace(/^\/System\/Volumes\/Data(?=\/)/, '') : path);
@@ -79,6 +81,8 @@ export function ownRows(text) {
     return !home || own(home);
   }).join('\n');
 }
+/** A path as text: Node takes one as a file URL or as bytes too. */
+const worded = (path) => (path instanceof URL ? (path.protocol === 'file:' ? fileURLToPath(path) : '') : path instanceof Uint8Array ? Buffer.from(path.buffer, path.byteOffset, path.byteLength).toString() : path);
 const named = (at) => at.split(/[\\/]/).includes('.souls') || basename(at) === 'credentials.json';
 /**
  * Whether `path` is a file or folder of a Souls home that no test made: one of the person's, whatever its name, or any
@@ -86,8 +90,7 @@ const named = (at) => at.split(/[\\/]/).includes('.souls') || basename(at) === '
  * call that makes the folders on the way itself (`makes`): that one would put it there. Returns where the disk has it, or false.
  */
 export function outside(path, makes = false) {
-  if (path instanceof URL) path = path.protocol === 'file:' ? fileURLToPath(path) : '';
-  if (Buffer.isBuffer(path)) path = String(path);
+  path = worded(path);
   if (typeof path !== 'string' || !path) return false;
   const led = onDisk(path);
   if (persons(led)) return led;
@@ -96,8 +99,14 @@ export function outside(path, makes = false) {
   return beside && ownAt(beside) ? false : led;
 }
 
+/** A file function's error, given as that function gives its own: thrown, a promise's, a callback's or a stream's. */
+function failed(name, of, args, error) {
+  if (of === fs.promises || name === 'openAsBlob') return Promise.reject(error);
+  if (/^create.*Stream$/.test(name)) return new (name === 'createReadStream' ? Readable : Writable)().destroy(error);
+  if (name.endsWith('Sync') || typeof args.at(-1) !== 'function') throw error;
+  process.nextTick(args.at(-1), error);
+}
 function refuse(name, path, led, unsure) {
-  if (unsure && !named(resolve(String(path)))) throw unsure; // no home by its name: not opened, and no fault of the test's
   const short = (p) => String(p).replaceAll(homedir(), '~'), at = short(path) + (unsure ? `: ${short(unsure.message)}` : String(path) === led ? '' : ` (on the disk ${short(led)})`), test = process.argv[1] ? basename(process.argv[1]) : 'node';
   if (LOG) appendFileSync(LOG, `${test}: ${name} ${at}\n`);
   else process.once('exit', () => { process.exitCode = 1; }); // a test file run on its own: it fails here
@@ -112,7 +121,16 @@ const SECOND = /^symlink/, MAKES = /^(?:mkdir|cp)(?:Sync)?$/; // a link's first 
 for (const of of [fs, fs.promises]) for (const name of NAMES) {
   const was = of[name];
   if (typeof was !== 'function') continue;
-  of[name] = Object.assign(function (path, ...rest) { for (const p of SECOND.test(name) ? [rest[0]] : TWO.test(name) ? [path, rest[0]] : [path]) { let led, unsure; try { led = outside(p, MAKES.test(name)); } catch (e) { if (!e.unsure) throw e; unsure = e; } if (led || unsure) refuse(name, p, led, unsure); } return was.call(this, path, ...rest); }, was);
+  of[name] = Object.assign(function (path, ...rest) {
+    for (const p of SECOND.test(name) ? [rest[0]] : TWO.test(name) ? [path, rest[0]] : [path]) {
+      let led, unsure;
+      try { led = outside(p, MAKES.test(name)); } catch (e) { if (!e.unsure) throw e; unsure = e; }
+      // the disk does not say, and no home by its name: not opened, and no fault of the test's
+      if (unsure && ![named, persons].some((is) => is(resolve(String(worded(p)))))) return failed(name, of, rest, unsure);
+      if (led || unsure) refuse(name, worded(p), led, unsure);
+    }
+    return was.call(this, path, ...rest);
+  }, was);
 }
 
 /** The arguments of a call that starts a program, its own environment, when it gives one, carrying this guard too. */

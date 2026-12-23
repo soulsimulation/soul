@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESSES, harnessOf } from './harness.mjs';
 import { folderOf, soulsWithTokens } from '../home/home.mjs';
+import { readConfig, siteOfHome } from '../upgrade/served.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -51,8 +52,9 @@ export function skillText(home) {
 export const skillFile = (home) => [home && join(home, 'bin/skill.md'), PACKAGED_SKILL].find((f) => f && existsSync(f)) ?? null;
 /** What to read until then: both pages are the client's own. */
 export const NO_SKILL_YET = 'the souls skill comes with this computer\'s first Soul; until then `help start` says how to pair one, and `help develop` how to change Souls itself';
-/** Why there is none here, and what to do: a home where a Soul lives lost its file, and `upgrade` puts it back. */
-export const noSkill = (home) => (home && soulsWithTokens(home).length ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET);
+const namesSite = (home) => { try { return !!siteOfHome(readConfig(home)); } catch { return true; } }; // a config.json nobody can read: `upgrade` says so
+/** Why there is none here, and what to do: a home where a Soul lives lost its file, and `upgrade` puts it back, from the site config.json names; with none named, `upgrade` too says to pair. */
+export const noSkill = (home) => (home && soulsWithTokens(home).length && namesSite(home) ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET);
 /**
  * souls#7207: the owner's layer. One plain file of theirs in the home's folder, `~/.souls/owner.md`, printed by `help skill`
  * after the shipped core under its own heading: at most `OWNER_SHOWN` bytes shown (cut at a whole character and line
