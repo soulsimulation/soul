@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, crewTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry, standTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -407,4 +407,15 @@ test('soulsimulation#9169: a refusal that names this Soul\'s own place gives the
   assert.equal(standTry({ on: ground, at, again: false, carried: false }, { rows }).why, 'you have to stand there: walk there');
   assert.equal(standTry({ on: ground, at, again: true, carried: true }, { rows }), null, 'a seat carries it there');
   for (const on of [stage, seat]) assert.equal(standTry({ on, at, again: true, carried: false }, { rows }), null, 'the point is in that thing\'s frame, not the ground\'s');
+});
+
+test('soulsimulation#8122: full hands give the set-down of a thing held, then the act again; hands on a load keep the world\'s words', () => {
+  const T = `${'cd'.repeat(16)}-3`, H = `${'cd'.repeat(16)}-8`;
+  const r = (reason, detail) => ({ verbs: ['eden:take'], target: T, answers: [{ answer: 'refused', reason, detail }] });
+  const said = 'it takes a free hand; you have none; next: put down what you hold';
+  assert.deepEqual(fullHandsTry(r('no_free_hand', said), { held: [H] }), { command: `set-down ${H} here`, name: 'set-down', checked: 'unknown', then: `take:${T}`, why: 'your hands are full: put this down, then send it again' });
+  assert.equal(fullHandsTry(r('hand_not_empty', 'every hand must be empty; next: put down what you hold'), { held: [H] }).command, `set-down ${H} here`);
+  assert.equal(fullHandsTry(r('no_free_hand', said), { held: [] }), null, 'nothing in hand in the copy');
+  assert.equal(fullHandsTry(r('no_free_hand', 'your hands are on the load; next: activity:leave'), { held: [H] }), null, 'the world names another way');
+  assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
 });
