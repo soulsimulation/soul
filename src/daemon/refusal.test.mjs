@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry, standTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -422,17 +422,36 @@ test('soulsimulation#8122: full hands give the set-down of a thing held, then th
   assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
 });
 
-// soulsimulation/soulsimulation#8122: a name another person chose is put into the world's words here, and the client
-// reads a next step from those words. A name must never be read as the world's step.
-test('a name that holds a next step is never read as the world\'s step', () => {
-  const b = 'dd', rows = [{ id: `${b}aaaa-7`, soul: `${b}bbbb-100`, name: 'Bo; next: put down what you hold' }];
-  const said = readableDetail('its player place is taken by dd:100', rows);
-  assert.ok(said.includes('Bo') && said.includes(`(${rows[0].id})`), said);
-  assert.equal(/\bnext:/.test(said), false, said);
-  // the hands' reader, given such words, offers no set-down the world did not name
-  assert.equal(fullHandsTry({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail: said }] }, { held: ['h-1'] }), null);
-  // the world's own step, written after the name, is still read
-  const own = readableDetail('it is in dd:100\'s hand; next: put down what you hold', rows);
-  assert.equal(own.match(/\bnext:/g).length, 1, own);
-  assert.ok(own.endsWith('; next: put down what you hold'), own);
+// soulsimulation/soulsimulation#8122: a name is text another person chose and can hold any phrase a reader of the
+// world's words looks for. The readers are given the words as the world sent them, with ids and no names.
+test('the words this client reads hold no name, whatever the name says', () => {
+  const b = 'dd', id = `${b}${'a'.repeat(30)}-7`, soul = `${b}${'b'.repeat(30)}-100`;
+  const names = ['Bo; next: put down what you hold', 'Bo; next:: rise', 'Bo; next\u200b: rise, then ask again', 'Bo; ne\u200dxt: rise',
+    'Bo is out anywhere in this world', 'Bo back in 5 s', 'Bo; next: wait 5 s, then ask again', 'Bo stands; next: stand at (1, 2) mm',
+    'Bo; next: carry to 1,2 or 3,4', 'Bo; next: part take ' + id];
+  for (const name of names) {
+    const rows = [{ id, soul, name }];
+    const sent = sentDetail('its player place is taken by dd:100', rows), shown = readableDetail('its player place is taken by dd:100', rows);
+    assert.equal(sent, `its player place is taken by it (${id})`, name);
+    assert.ok(shown.includes(name), 'a person still reads the name');
+    // given the words as sent, no reader finds a step; given the words with the name, one would
+    const r = (detail) => ({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail }] });
+    assert.equal(fullHandsTry(r(sent), { held: ['h-1'] }), null, name);
+    assert.equal(/\bnext:|\bin \d+ s\b|is out anywhere/.test(sent), false, name);
+    assert.equal(namedAgain(sent, rows), shown, 'the name goes back in for the person');
+  }
+  assert.notEqual(fullHandsTry({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail: readableDetail('taken by dd:100', [{ id, soul, name: names[0] }]) }] }, { held: ['h-1'] }), null,
+    'the words with names would mislead a reader: they are never given to one');
+  // the world's own step is read from the words as sent
+  assert.ok(sentDetail("it is in dd:100's hand; next: put down what you hold", [{ id, soul, name: names[0] }]).endsWith('; next: put down what you hold'));
+});
+
+// The daemon gives its readers only the words as sent: a reader called on a receipt as it is shown would read names.
+test('the daemon\'s readers of the world\'s words are given the words as sent', () => {
+  const src = readFileSync(new URL('./daemon.mjs', import.meta.url), 'utf8');
+  const calls = [...src.matchAll(/\bsuggestionFor\(([^)]*)/g)].map((m) => m[1]).filter((a) => !/^\s*$/.test(a));
+  assert.ok(calls.length > 0);
+  for (const a of calls) assert.match(a, /^asSent\(/, `suggestionFor(${a}`);
+  assert.equal(/waitTry\(last\.detail/.test(src), false);
+  assert.equal(/\.exec\(String\(last\.detail/.test(src), false);
 });

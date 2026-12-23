@@ -21,17 +21,29 @@ export function progressTimes(c, said) {
   return m ? { left_ms: Math.round(Number(m[1]) / 1000), ...(m[2] !== undefined ? { expected_ms: Math.round(Number(m[2]) / 1000) } : {}) } : null;
 }
 
-/** A name as it is put into the world's words: one a person chose can hold `next:`, which those words keep for the
- *  world's own step (soulsimulation/soulsimulation#8122), so its colon is left out there. */
-const nameSaid = (name) => String(name ?? '').replace(/\bnext\s*:/gi, 'next');
-
 /** A refusal's detail as a person reads it: µm in metres, and each body or thing it names (the world's short form,
  *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. A Soul's id (a link's end,
  *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is. The
  *  short form is not always one thing's: two Souls whose ids begin with the same byte are both `54:0`, so each is named
  *  (soulsimulation/soulsimulation#8796). One no row is, is said to be unknown here, never left as a bare id; a time of
  *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. */
-export function readableDetail(text, rows) {
+export function readableDetail(text, rows) { return detailWith(text, rows, (r) => r.name || 'it'); }
+
+/**
+ * soulsimulation/soulsimulation#8122: the same words for this client's own readers: each short id as a full id, and no
+ * name. A name is text another person chose, and can hold any phrase a reader looks for (`next:`, `in 5 s`, a place to
+ * stand); every reader of the world's words is given these, never the words with names, which are for people and
+ * are not read back.
+ */
+export function sentDetail(text, rows) { return detailWith(text, rows, () => 'it'); }
+
+/** Words a reader took from `sentDetail`'s (a next step it gives on as words), with each thing's name put back. */
+export function namedAgain(text, rows) {
+  const by = new Map([...rows].map((r) => [r.id, r]));
+  return String(text).replace(/\bit \(([0-9a-f]{32}-\d+)\)/g, (all, id) => (by.get(id)?.name ? `${by.get(id).name} (${id})` : all));
+}
+
+function detailWith(text, rows, nameOf) {
   const all = [...rows];
   const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
   return String(text).slice(0, 400)
@@ -39,7 +51,7 @@ export function readableDetail(text, rows) {
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
       if (!hit.length) return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(short) ? short : `${UNKNOWN_HERE} (${short})`;
-      const named = hit.slice(0, 3).map((r) => `${nameSaid(r.name) || 'it'} (${r.id})`);
+      const named = hit.slice(0, 3).map((r) => `${nameOf(r)} (${r.id})`);
       return [...named, ...(hit.length > 3 ? ['another'] : [])].join(' or ');
     });
 }
