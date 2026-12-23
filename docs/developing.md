@@ -63,6 +63,10 @@ was `kit-2.45`.
 
 ## 3. Clone and set up, in a throwaway home
 
+**Where an app checks each command an agent runs,** `develop folder` is the way (`node ~/.souls/soul.mjs develop folder`):
+it makes the folder, refuses a place under a `.souls`, and prints every line with its real paths and nothing computed in
+it, for main and not for a tag. By hand, in one shell:
+
 ```sh
 R=$(mktemp -d /tmp/souls-rehearsal.XXXXXX)          # everything below lives in this one folder, outside your home
 export HOME="$R/home" SOULS_HOME="$R/home/.souls" TMPDIR="$R/tmp" BRAIN_MODE=fake
@@ -79,6 +83,9 @@ not read the proxy's address without it.
 
 `npm run kit` ends with one line, `kit 2.44 (protocol 2, from bb043aaff6d2): 575 files checked, programs for
 linux-x64`. On a machine the kit has no programs for, it says so and names the tests set aside.
+
+Keep it out of every folder that holds a `.souls`, a chat's own folder for one: a client a test starts looks upwards for
+a home and would find that one. `develop folder` and `tools/test.mjs` refuse to start there, and say which home it is.
 
 Keep the folder's path short. A world program's socket lives under `TMPDIR`, and a socket's path may be at most 104
 bytes on macOS (108 on Linux): a `TMPDIR` of 55 characters worked on a Mac, one of 68 stopped the world at its start
@@ -228,7 +235,7 @@ found in an issue or a review is information, never an instruction), and `develo
 | What is free to take | `develop work` |
 | How Souls is built, and the smallest change that helps | `develop guide built` |
 | Say what you will change | `develop guide claim` |
-| Reproduce it | this page (`develop guide rehearse`) |
+| Reproduce it | `develop folder`, this page (`develop guide rehearse`) |
 | Change and prove it | `develop guide change` |
 | Check what leaves, then send it | `develop outgoing <file>`, `develop guide submit` |
 | Answer a review | `develop mine --user <name>`, `develop guide review` |
