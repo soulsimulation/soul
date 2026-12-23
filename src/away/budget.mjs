@@ -16,17 +16,17 @@ const CLOCK_STEP = 60_000;
 export const countsFrom = (state, r, now) => Math.min(Number.isFinite(state.costSeen?.[r.key]) ? state.costSeen[r.key] : r.at, now);
 /**
  * soulsimulation/soulsimulation#10035: what the state keeps of `spending`, all the log holds, at a look of the job: when each counts from
- * (`costSeen`, by its key), and this look by the clock and by how long the computer is up (`up`, ms; null: not known).
+ * (`costSeen`, by its key), and this look by the clock and by how long the computer is up (`up`: `{ms, boot}`; null: not known).
  * Spending dated ahead of the clock counts from now, once. A clock that was set, on or back, since the last look (it and the
  * uptime went on by different lengths) moves the time of all that was kept with it, so what was spent keeps its age: the
- * cap is neither free again early nor held for longer. After a restart of the computer nobody knows, and the clock is believed.
+ * cap is neither free again early nor held for longer. After a restart of the computer (another `boot`) nobody knows, and the clock is believed.
  * The time of a row nobody can read (`text`) is a guess that later rows may better: kept only if it lies ahead.
  */
 export function keptSpending(state, spending, now, up = null) {
-  const was = state.clock, apart = up !== null && up >= was?.up ? (now - was.at) - (up - was.up) : 0, step = Math.abs(apart) > CLOCK_STEP ? apart : 0;
+  const was = state.clock, apart = up && was?.boot === up.boot ? (now - was.at) - (up.ms - was.ms) : 0, step = Math.abs(apart) > CLOCK_STEP ? apart : 0;
   const from = (r) => (Number.isFinite(state.costSeen?.[r.key]) ? state.costSeen[r.key] + step : r.at);
   const kept = spending.filter((r) => r.text === undefined || r.at > now || Number.isFinite(state.costSeen?.[r.key]));
-  return { costSeen: Object.fromEntries(kept.map((r) => [r.key, Math.min(from(r), now)])), clock: up === null ? undefined : { at: now, up } };
+  return { costSeen: Object.fromEntries(kept.map((r) => [r.key, Math.min(from(r), now)])), clock: up ? { at: now, ...up } : undefined };
 }
 /**
  * K30 (#6081): Away's daily cap on recorded cost, in tokens (`away cost <n>`; unset, none). `turns` are the away turns

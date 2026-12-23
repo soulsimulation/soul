@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { awayCommand } from './away.mjs';
-import { BETA, FALLBACK, awayStatus, dispatch, setMode } from './dispatcher.mjs';
+import { BETA, FALLBACK, awayStatus, dispatch, setMode, upFor } from './dispatcher.mjs';
 import { costCap } from './budget.mjs';
 import { readState, writeState } from './state.mjs';
 import { automationView } from '../home/automation.mjs';
@@ -94,10 +94,10 @@ test('tokens in a row dated 31 days ahead count from the first look, for one day
   assert.equal((await next('w_3')).reason, 'completed', 'it held Away once');
 });
 
-test('a clock set on or back while the computer is up frees nothing and holds nothing longer; after a restart the clock is believed', async (t) => {
+test('a clock set on or back while the computer is up frees nothing and holds nothing longer', async (t) => {
   for (const month of [31 * 24 * H, -31 * 24 * H]) {
     const { f, tick, at } = fixture(t); await on(f);
-    let up = 5 * H; f.up = () => up;
+    let up = 5 * H; f.up = () => ({ ms: up, boot: 'a' });
     const pass = (ms) => { tick(ms); up += ms; }, turns = [], look = () => turn(f, { total: 1 }, turns);
     await awayCommand(['cost', '1000'], f);
     await turn(f, { total: 1100 }, turns); f.pending.s_a = [{ wakeId: 'w_2', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
@@ -109,12 +109,25 @@ test('a clock set on or back while the computer is up frees nothing and holds no
     pass(21 * H + 1);
     assert.equal((await look()).reason, 'completed', 'a day after the turn');
   }
-  const { f, tick } = fixture(t); await on(f);
-  let up = 5 * H; f.up = () => up;
-  await awayCommand(['cost', '1000'], f);
-  const turns = []; await turn(f, { total: 1100 }, turns);
-  tick(48 * H); up = 60_000; f.pending.s_a = [{ wakeId: 'w_2', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
-  assert.equal((await turn(f, { total: 1 }, turns)).reason, 'completed', 'the computer was off for two days');
+});
+
+test('off for a night, then up longer than before: not held; nor where the system gives no id of its start', async (t) => {
+  for (const boot of ['b', null]) {
+    const { f, tick } = fixture(t); await on(f);
+    let up = { ms: 2 * 60_000, boot: boot && 'a' }; f.up = () => (boot ? up : null);
+    await awayCommand(['cost', '1000'], f);
+    const turns = []; await turn(f, { total: 1100 }, turns);
+    tick(15 * H); up = { ms: 10 * 60_000, boot }; f.pending.s_a = [{ wakeId: 'w_2', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
+    assert.equal((await turn(f, { total: 1 }, turns)).nextAt, T0 + 24 * H, 'the night counts: held to the turn\'s own day and no longer');
+    tick(9 * H + 1); up = { ms: up.ms + 9 * H + 1, boot };
+    assert.equal((await turn(f, { total: 1 }, turns)).reason, 'completed', 'a day after the turn');
+  }
+});
+
+test('the id of the computer\'s start is the same at each read, where the system has one', () => {
+  const a = upFor(), b = upFor();
+  if (a === null) return assert.equal(b, null);
+  assert.equal(a.boot, b.boot); assert.ok(a.boot.length > 8 && b.ms >= a.ms);
 });
 
 test('a harness that reports no cost is held by the turn cap alone, and status says so', async (t) => {
