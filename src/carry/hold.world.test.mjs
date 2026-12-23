@@ -154,7 +154,7 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
   const [ada, bo] = souls, { id: part, at } = partAt('mars:rack_upright', 34);
   assert.equal(asked.filter((u) => /bodies/.test(u)).length, 0, 'a standard body asked for no catalogue');
   assert.notEqual(bo('wear', 'large').ok, false);
-  await waitFor(() => JSON.stringify(god('fields', bo.body)).includes('aa'.repeat(32)));
+  await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: bo.body })).includes('aa'.repeat(32)));
   const places = [[ada, 'right', 1], [bo, 'left', -1.22]];
   for (const [soul, end, along] of places) {
     const went = await waitFor(() => { const g = soul('carry', 'grip', part, end); return g.ok ? g : null; });
