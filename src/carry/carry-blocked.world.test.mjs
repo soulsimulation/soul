@@ -110,9 +110,11 @@ test('a carry the world stops at a thing in its way gives as its next step exact
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
   // the bent's two ends held by the two, one crew
   const part = (JSON.stringify(ada('find', 'timber bent')).match(/[0-9a-f]{32}-\d+/) ?? [])[0];
-  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) assert.equal(soul('carry', 'grip', part, end).ok, true);
+  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) { const a = soul('carry', 'grip', part, end); assert.equal(a.ok, true, JSON.stringify(a)); }
   const crew = /carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bodies[1]).next)?.[1];
-  assert.equal(bo('carry', 'accept').ok, true);
+  // the offer is open to him once his client has it, a moment after the one who made it is answered
+  const accepted = await waitFor(() => { const a = bo('carry', 'accept'); return a.code !== 'carry-no-offer' && a; });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
   await sleep(1000);
   // lifted, each carrier first at its grip where the world says one is not (the refusal's own step, as crew-far follows it)
   let lifted = ada('carry', 'lift', crew, part);

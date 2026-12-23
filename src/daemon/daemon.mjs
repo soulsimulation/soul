@@ -840,7 +840,7 @@ let downSince = null, dropRetry = false;
 // soulsimulation#9693: since when this client knows that its world is archived (`archived.mjs`), else null; and when its
 // address was last asked, and is asked next while this client is down (null: up). Archived, no socket is dialled, and an
 // act is refused by name instead of held.
-let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null;
+let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null, wasArchived = false; // `wasArchived`: told so, and not yet told that it is back
 const archivedWords = () => archivedSay({ name: shown.get(ME)?.name ?? null, creator: seat.grant.actor === 'creator' });
 const refuseHeld = () => { if (archived) for (const q of queued.splice(0)) refusedHere(q.sequence, ARCHIVED, q.world ?? q.sequence, archivedWords()); };
 function askIfArchived() {
@@ -852,6 +852,8 @@ function askIfArchived() {
     if (stopping || signedIn) return;
     if (is === true && !archived) {
       archived = { at: Date.now() };
+      wasArchived = true;
+      lostAt ??= Date.now(); // a client started in an archived world lost no socket: its owner is told all the same when the world is back
       cutWhy = ARCHIVED;
       dropRetry = false;
       log('the world is archived; its address is asked again now and then');
@@ -1029,7 +1031,9 @@ function current() {
   if (lostAt !== null) {
     const gap = Date.now() - lostAt;
     lostAt = null;
-    note({ kind: 'reconnected', gap_ms: gap, say: `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
+    note({ kind: 'reconnected', gap_ms: gap, say: wasArchived ? 'The world is back: it is no longer archived, and the client is connected to it again. Acts sent while it was archived were refused: send again what is still wanted.'
+      : `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
+    wasArchived = false;
   }
   attempt = refusals = 0;
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
@@ -1622,8 +1626,11 @@ function connect() {
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
     dropRetry = refusals === 0;
-    archivedDue ??= downSince + askAfter();
-    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + askEvery(); askIfArchived(); }
+    // A client that has not signed in since it was started asks at its first failed dial: its world may have been archived
+    // while this computer was off, and an owner looks right after the start. Not archived, it goes on as one that lost its socket.
+    const atStart = archivedDue === null && signedInAt === 0;
+    archivedDue ??= downSince + (atStart ? 0 : askAfter());
+    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + (atStart ? askAfter() : askEvery()); askIfArchived(); }
   }
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
@@ -3363,6 +3370,8 @@ async function answer(req, conn = null) {
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
       const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
+      // soulsimulation#9749: before the first copy nobody here knows whether the Soul has a body: held or sent as it is
+      if (!firstSynced && keep.some((c) => c.bodiless)) out.note = 'The client is still getting the world, so it cannot say yet whether your Soul\'s body does this. The world answers it: `receipt` reads the answer.';
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
     case 'set-down': {
@@ -3403,7 +3412,7 @@ async function answer(req, conn = null) {
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
       const toward = t?.to ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
-        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
+        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : t.unmade ? { why: t.unmade } : {}) }) } : null;
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was
@@ -4284,7 +4293,7 @@ const readyChoices = (verb, words) => {
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
