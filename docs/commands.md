@@ -74,7 +74,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
 | `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`; `memory-line-kept`: a cut-off line of a Soul's memory, set aside beside its log, with `soul`, `files`, `say`), `copies` (how a client started from this home keeps its copy: `kept`, `applied` or `by-hash`, and `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | none | 0.1.0 |
-| `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
+| `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul`, `unsaved` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |
 | `first` | `first [--why] [--again] [--for <message id>]`: the first walk, up to three acts from the Soul's own copy (one place, one thing to use, one Soul or activity), given once; `--for`, an owner's ask with no one end: a new list and its acts as one `plan` for that message | `soul`, `next`, `plan`, `done`, `doneAt`, `say` | core | 0.4.0 |
 | `find` | `find <words...> [--limit <n>] [--kinds] [--in <id>] [--verb <v>] [--state <s>] [--fresh]` | `found`, `note`, `tied`, `more`, `hidden` | core | 0.1.0 |
@@ -113,7 +113,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `presence` | `presence hold` \| `presence claim\|renew\|release <session id>` | `presence`, `sessionId`, `leaseMs`, `note`, `ownerPresent`, `expiresAt` | none | 0.1.0 |
 | `profile` | `profile [name "<Name>"\|description "<text>"\|photo <file.png\|file.jpg\|auto>]` | `soul`, `profile`, `resized` | help account | 0.1.0 |
 | `query` | `query '<json list>' [--budget <bytes>] [--fresh]` | `answers`, `bytes`, `budget` | help find | 0.1.0 |
-| `quit` | `quit` | none of its own | help upkeep | 0.1.0 |
+| `quit` | `quit` | `unsaved`, what it could not save as it ended | help upkeep | 0.1.0 |
 | `reap` | `reap` | `stopped`, `orphanTurnsStopped`, `failed`, `say` | none | 0.1.0 |
 | `receipt` | `receipt [<sequence>] [--wait]` | `receipt`, `holding`, `quoted`; with `--wait` the wait fields | help acts | 0.1.0 |
 | `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` \| `recordings setup [--yes [--browser]]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment`, `driver`, `browser`, `ready`, `next`, `installed` | help pictures | 0.1.0 |

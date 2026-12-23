@@ -65,7 +65,8 @@ export const FLAGS = rows({
   query: `--budget ${READ}`,
   quit: '',
   receipt: '--wait',
-  reflex: '--yes --hours --max',
+  reflex: '',
+  'reflex add': '--yes --hours --max',
   remember: '--person --place --goal --self --horizon --metric --next --promise --by --replaces --kept --evidence --correct --closed',
   resolve: `--limit ${READ}`,
   routine: '',
@@ -85,21 +86,22 @@ export const FLAGS = rows({
   stream: '--kinds --all --no-hold --hold --heartbeat --next --no-replay',
   together: '--wait',
   wait: '',
-  wake: '--day',
+  wake: '',
+  'wake budget': '--day',
   walk: `--for ${WRITE}`,
   wear: '--key',
   whatson: '--hours',
   whisper: WRITE,
 });
 /** The commands that cannot say a `--now` line beside what they do: it was lost. */
-const NO_NOW = new Set(['consolidate', 'digest', 'first', 'help', 'listening', 'look set', 'memory', 'pending', 'plan', 'plan go', 'plan list', 'plan stop', 'reflex',
-  'remember', 'routine', 'routine add', 'rule', 'rule add', 'rule try', 'schedule', 'schedule add', 'stream', 'wake']);
+const NO_NOW = new Set(['consolidate', 'digest', 'first', 'help', 'listening', 'look set', 'memory', 'pending', 'plan', 'plan go', 'plan list', 'plan stop', 'reflex', 'reflex add',
+  'remember', 'routine', 'routine add', 'rule', 'rule add', 'rule try', 'schedule', 'schedule add', 'stream', 'wake', 'wake budget']);
 
 /** The flags that may stand before a command's second word with a value of their own: the value is not that word. */
-const BEFORE = new Set(['--on', '--from', '--out', '--go', '--joins', '--via', '--ends']);
+const BEFORE = new Set(['--on', '--from', '--out', '--go', '--joins', '--via', '--ends', '--hours', '--max', '--day']);
 /** The row `words` (the command first) are of, or null when they name no command here. */
 export function rowOf(words) {
-  const [op = 'status', sub] = words.filter((w, k) => !w.startsWith('--') && !BEFORE.has(words[k - 1])), two = `${op} ${sub}`;
+  const [op = 'status', sub] = words.filter((w, k) => !w.startsWith('--') && !BEFORE.has(words[k - 1])), two = op === 'plan' && sub === undefined ? 'plan list' : `${op} ${sub}`; // a bare `plan` only reads
   return Object.hasOwn(FLAGS, two) ? two : Object.hasOwn(FLAGS, op) ? op : null;
 }
 /** Where what `flag` was meant for has another form, that form: `why` a refusal ends with. */
@@ -118,6 +120,7 @@ function otherForm(row, flag) {
 }
 /** The refusal of `flag` by the command of `row`; `form` is the command's one short form, where it has one. */
 export function notAFlag(row, flag, form) {
+  if (row === 'plan list') return { refused: 'unknown-flag', detail: `${flag}: not a flag of plan; with no step after it, it only shows your plan` };
   const own = FLAGS[row], other = otherForm(row, flag);
   return { refused: 'unknown-flag', detail: `${flag}: ${own.includes(flag) || flag === '--soul' ? 'more than once in' : 'not a flag of'} ${row}; ${form ?? (own.length ? `its own: ${own.join(', ')}` : 'it has none of its own')}${other ? `; ${other}` : ''}` };
 }
