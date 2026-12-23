@@ -140,7 +140,7 @@ export function lineLine(e) {
     const take = e.role ? `join ${e.thing} ${e.role}` : `act ${e.act}:${e.thing}`;
     const held = e.held === 'busy' ? ' (your client did not take it for you: another act of yours is under way)' : e.held === 'stopped' ? ' (your client did not take it for you: it was told to stop)' : '';
     return { kind: 'member', what: 'place-free', ...at, note: `the place you waited in line for is free, and yours to take${held}`,
-      try: `it is kept for you for ${OFFER_S} s: \`${take}\` now` };
+      try: `it is kept for you for ${OFFER_S} s: \`${take}\` now${e.role ? '' : ` (any words it takes: \`inspect ${e.thing}\`)`}` };
   }
   // the client sent the role's join itself when the place was offered: what came of it
   if (e.what === 'taken') return { kind: 'member', what: 'place-taken', ...at, note: 'you have the place you waited in line for: your client took it for you',

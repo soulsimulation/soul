@@ -13,6 +13,7 @@ import { touchOf } from './together.mjs';
 import { crewNeeds, isCrew } from '../carry/carry.mjs';
 import { decode, idText } from '../brief/copy.mjs';
 import { printedAct } from '../check/offers.mjs';
+import { valuesHelp } from './join.mjs';
 
 /** The member events, by name: what each means for a member. */
 export const MEMBER_EVENTS = Object.freeze({
@@ -90,7 +91,7 @@ export function memberNotes(entry, mine) {
       // #8522: field 5 the timed thing whose end it was (a calendar item), so the notice can name it and its end.
       ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true, ...(ID.test(String(f[5] ?? '')) ? { event: f[5] } : {}) } : {}),
       ...(what === 'hold-out-of-reach' ? { ...(stand ? { stand_at: stand } : {}),
-        next: `you do not hold it yet: stand${stand ? ` at ${stand.join(',')}` : ' at its end'} with your hands free (\`carry grip ${f[2]} left | right\`): your hands go on when you arrive` } : {}),
+        next: `you do not hold it yet: stand${stand ? ` at ${stand.join(',')}` : ' at its end'} with your hands free (\`carry grip ${f[2]} <left|right>\`): your hands go on when you arrive` } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });
@@ -191,7 +192,8 @@ export function moveNotes(rows, before, now, entryOf = () => null) {
   for (const [id, forms] of now) {
     const was = before.get(id) ?? [], opened = forms.filter((f) => !was.includes(f));
     if (!opened.length) continue;
-    out.push({ kind: 'move', what: 'your-move', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), moves: forms, command: printedAct(id, entryOf(rows.get(id) ?? {}), opened[0]), note: 'your move' });
+    const entry = entryOf(rows.get(id) ?? {}), help = valuesHelp(entry, opened[0]);
+    out.push({ kind: 'move', what: 'your-move', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), moves: forms, command: printedAct(id, entry, opened[0]), ...(help ? { help } : {}), note: 'your move' });
   }
   return out;
 }

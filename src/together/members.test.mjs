@@ -71,7 +71,7 @@ test('#9110: a member out of reach of the part its crew holds is told where to s
   // [-6250000, 0, 1234567] µm, CBOR in hex as `wireEntry` gives a list
   const at = '833a005f5e0f001a0012d687', told = (body, place = at) => memberNotes(entry('souls:hold-out-of-reach', { 1: crew, 2: beam, 3: body, 4: ground, 5: place }, { actor: me, node: crew }), mine);
   assert.deepEqual(told(meBody).map((n) => shownEvent(rows, n, { mine })), [{ kind: 'carry', what: 'hold-out-of-reach', activity: crew, load: 'rack beam 7', load_id: beam, stand_at: [-6.25, 1.23],
-    next: `you do not hold it yet: stand at -6.25,1.23 with your hands free (\`carry grip ${beam} left | right\`): your hands go on when you arrive` }]);
+    next: `you do not hold it yet: stand at -6.25,1.23 with your hands free (\`carry grip ${beam} <left|right>\`): your hands go on when you arrive` }]);
   assert.deepEqual(told(boBody), [], 'another member\'s');
   assert.match(told(meBody, 'zz')[0].next, /stand at its end/, 'a place it cannot read');
 });

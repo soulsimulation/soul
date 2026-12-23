@@ -270,7 +270,7 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
     delete creds.souls[id]; put(home, CREDENTIALS, creds);
     try { writeGuide(home); } catch { /* as retire's */ }
   }
-  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `adopt ${row.name ?? row.id}   (brings it back here)` };
+  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${row.name ?? row.id}\` brings it back here` };
 }
 export async function accountCommand(home, command, args = [], io = {}) {
   if (command === 'login') return login(home, args, io);
