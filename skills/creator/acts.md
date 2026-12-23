@@ -1,5 +1,5 @@
 # god help acts
-When: a thing of your own that does something: a bell that rings, a box that opens.
+When: things of yours that do something.
 
 - Look first: `node ~/.souls/soul.mjs god find <words> --has form:ring`. Place a kind that does it, if there is one.
 - Else write a record (`souls-entry/1`). This is a whole one, a chime that anyone rings; it falls silent after 3 s:
