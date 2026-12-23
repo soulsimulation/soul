@@ -16,17 +16,18 @@ jobs:
         run: |
           cat > moved.mjs <<'JS'
           import { spawn } from 'node:child_process';
-          import { mkdtempSync, openSync, closeSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+          import { mkdtempSync, openSync, closeSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
           import { tmpdir } from 'node:os';
           import { join } from 'node:path';
           const [, me, role, dir] = process.argv, file = (d) => join(d, 'eden.mjs'), until = Date.now() + 60_000;
-          if (role === 'write') { let n = 0, no = 0; while (Date.now() < until) { const t = join(dir, `eden.mjs.${process.pid}.tmp`); writeFileSync(t, 'x'.repeat(900_000)); try { renameSync(t, file(dir)); n++; } catch { no++; } } console.log(`replaced ${n} times, ${no} refused`); }
+          // as src/upgrade/replace.mjs replaces a client file that is open: moved aside, the new one in its place, the old removed
+          if (role === 'write') { let n = 0, no = 0; while (Date.now() < until) { const t = join(dir, '.eden.mjs.next'), old = join(dir, `eden.mjs.${process.pid}.old.tmp`); try { writeFileSync(t, 'x'.repeat(9000)); renameSync(file(dir), old); renameSync(t, file(dir)); rmSync(old, { force: true }); n++; } catch { no++; try { renameSync(t, file(dir)); } catch {} } } console.log(`replaced ${n} times, ${no} refused`); }
           else if (role === 'hold') { while (Date.now() < until) { try { const f = openSync(file(dir), 'r'); const t = Date.now() + 3; while (Date.now() < t); closeSync(f); } catch {} } }
           else {
             const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'moved-'))); writeFileSync(file(d), 'x');
             for (const r of ['write', 'hold', 'hold']) spawn(process.execPath, [me, r, d], { stdio: 'inherit' });
             const said = {}; let n = 0;
-            while (Date.now() < until) { n++; let at; try { at = realpathSync.native(file(d)); } catch (e) { at = `throws ${e.code}`; } if (at !== file(d)) { const k = at.replace(/[0-9A-F]{16,}/g, '<number>').replace(d, '<dir>').replace(/\.\d+\.tmp/, '.<pid>.tmp'); said[k] = (said[k] ?? 0) + 1; } if (n % 500 === 0) await new Promise((ok) => setImmediate(ok)); }
+            while (Date.now() < until) { n++; let at; try { at = realpathSync.native(file(d)); } catch (e) { at = `throws ${e.code}`; } if (at !== file(d)) { const k = at.replace(/[0-9A-F]{16,}/g, '<number>').replace(d, '<dir>').replace(/Deleted.[^ ]*/, 'Deleted/<number>').replace(/\.\d+\.old/, '.<pid>.old'); said[k] = (said[k] ?? 0) + 1; } if (n % 500 === 0) await new Promise((ok) => setImmediate(ok)); }
             console.log(`asked ${n} times; not the file's own path:`, said);
           }
           JS
