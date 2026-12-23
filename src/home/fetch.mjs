@@ -46,13 +46,13 @@ async function ask(url, { method, headers, body, signal, keep, most }) {
   });
 }
 
-/** `bytes` unpacked as `content-encoding` names, the last packing first. */
-async function unpacked(bytes, encoding) {
+/** `bytes` unpacked as `content-encoding` names, the last packing first. Longer than `most` and one, unpacked, or packed in a way not known here: a failure. */
+async function unpacked(bytes, encoding, most) {
   const names = (encoding ?? '').toLowerCase().split(',').map((n) => n.trim()).filter((n) => n && n !== 'identity').reverse();
   if (!bytes.length || !names.length) return bytes;
   const zlib = await import('node:zlib'), by = { gzip: zlib.gunzip, 'x-gzip': zlib.gunzip, deflate: zlib.inflate, br: zlib.brotliDecompress };
-  if (!names.every((n) => by[n])) return bytes;
-  for (const n of names) bytes = await promisify(by[n])(bytes);
+  if (!names.every((n) => Object.hasOwn(by, n))) throw new Error('the answer is packed in a way this client does not know');
+  for (const n of names) bytes = await promisify(by[n])(bytes, most === Infinity ? {} : { maxOutputLength: most + 1 });
   return bytes;
 }
 
@@ -60,7 +60,7 @@ async function unpacked(bytes, encoding) {
  * `fetch(url, options)` for this client: `method`, `headers`, `body` (text or bytes), `signal` and `redirect` mean what
  * they mean there, and so do its answer (a `Response`) and its failures (`fetch failed` with the `cause`, or the
  * signal's own reason: a time limit covers the whole answer). `most`: an answer longer than this is asked for as it is
- * (not packed) and cut one byte past it, for the caller to refuse.
+ * (not packed) and cut one byte past it, for the caller to refuse; one packed all the same fails when it unpacks to more.
  */
 export async function fetchFresh(url, options = {}, { keep = false, most = Infinity } = {}) {
   // What came while this process was held is read first, so a kept connection the other side has closed is dropped.
@@ -72,10 +72,11 @@ export async function fetchFresh(url, options = {}, { keep = false, most = Infin
   try {
     for (let hops = 0; ; hops++) {
       signal.throwIfAborted();
+      if (at.username || at.password) throw new Error('an address with a name or a password in it'); // refused as fetch does
       const r = await ask(at, { method, headers: Object.fromEntries(headers), body, signal, keep, most });
       const said = new Headers(Object.entries(r.headers).flatMap(([name, values]) => values.map((v) => [name, v]))), to = said.get('location');
       if (!REDIRECTS.has(r.status) || to === null || redirect === 'manual') {
-        const whole = NO_BODY.has(r.status) || method === 'HEAD' ? null : await unpacked(r.body, said.get('content-encoding'));
+        const whole = NO_BODY.has(r.status) || method === 'HEAD' ? null : await unpacked(r.body, said.get('content-encoding'), most);
         return new Response(whole, { status: r.status, statusText: r.statusText, headers: said });
       }
       if (redirect === 'error') throw new Error('unexpected redirect');

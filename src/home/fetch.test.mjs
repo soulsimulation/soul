@@ -146,11 +146,13 @@ test('a redirect is followed, refused or handed over as fetch does; a login neve
 });
 
 test('a packed answer is asked for and unpacked; an answer with no body has none', async (t) => {
-  const text = JSON.stringify({ long: 'x'.repeat(200_000) }), pack = { gzip: gzipSync, deflate: deflateSync, br: brotliCompressSync };
+  const text = JSON.stringify({ long: 'x'.repeat(200_000) });
+  const packed = new Map([['gzip', gzipSync(text)], ['deflate', deflateSync(text)], ['br', brotliCompressSync(text)], ['new-one', Buffer.from('?')]]);
   const s = await serving(t, (req, res) => {
     const how = req.url.slice(1);
     if (how === '304' || how === '204') { res.writeHead(Number(how), { etag: '"a"' }); return res.end(); }
-    res.writeHead(200, how === 'plain' ? {} : { 'content-encoding': how }); res.end(how === 'plain' ? text : pack[how](text));
+    for (const [name, bytes] of packed) if (how === name) { res.writeHead(200, { 'content-encoding': name }); return res.end(bytes); }
+    res.end(text);
   });
   for (const how of ['gzip', 'deflate', 'br', 'plain']) assert.equal(await (await fetchFresh(`${s.base}/${how}`)).text(), text, how);
   assert.equal(s.came[0].headers['accept-encoding'], 'gzip, deflate, br');
@@ -161,6 +163,25 @@ test('a packed answer is asked for and unpacked; an answer with no body has none
   assert.equal((await fetchFresh(`${s.base}/plain`, {}, { most: 1000 })).headers.get('content-encoding'), null);
   assert.equal((await (await fetchFresh(`${s.base}/plain`, {}, { most: 1000 })).arrayBuffer()).byteLength, 1001, 'cut one byte past the most');
   assert.equal(s.came.at(-1).headers['accept-encoding'], 'identity');
+  // A site that packs all the same: never more in memory than the most, however little came.
+  for (const how of ['gzip', 'deflate', 'br']) {
+    assert.ok(packed.get(how).length < 1000);
+    await assert.rejects(fetchFresh(`${s.base}/${how}`, {}, { most: 1000 }), (e) => e.message === 'fetch failed' && e.cause?.code === 'ERR_BUFFER_TOO_LARGE', how);
+    assert.equal(await (await fetchFresh(`${s.base}/${how}`, {}, { most: text.length })).text(), text, `${how}, within the most`);
+  }
+  await assert.rejects(fetchFresh(`${s.base}/new-one`), (e) => e.message === 'fetch failed' && /packed in a way/.test(e.cause?.message));
+});
+
+test('an address with a name or a password in it is refused before anything is sent, as fetch does, and not repeated', async (t) => {
+  const s = await serving(t, (req, res) => { if (req.url === '/on') res.writeHead(302, { location: `${s.base.replace('//', '//name:word@')}/x` }); res.end(); });
+  for (const who of ['name:word@', 'name@', ':word@']) {
+    const url = `${s.base.replace('//', `//${who}`)}/x`;
+    await assert.rejects(fetch(url), TypeError);
+    await assert.rejects(fetchFresh(url), (e) => e instanceof TypeError && !/word/.test(`${e.message} ${e.cause?.message.replace('password', '')}`));
+  }
+  assert.equal(s.came.length, 0);
+  await assert.rejects(fetchFresh(`${s.base}/on`), { message: 'fetch failed' });
+  assert.deepEqual(s.came.map((c) => c.url), ['/on']);
 });
 
 test('a time limit ends a request that is not answered and one whose answer stops half way; a cut answer is a failure', async (t) => {
@@ -180,7 +201,7 @@ test('a time limit ends a request that is not answered and one whose answer stop
 });
 
 test('a proxy named in the environment is used where Node\'s own requests use it', async (t) => {
-  const proxy = await serving(t, (req, res) => res.end(`by the proxy: ${req.url}`));
+  const proxy = await serving(t, (req, res) => res.end('by the proxy'));
   const run = (env) => new Promise((ok) => {
     const p = spawn(process.execPath, ['--input-type=module', '-e', `
       import http from 'node:http';
@@ -190,8 +211,11 @@ test('a proxy named in the environment is used where Node\'s own requests use it
     let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out)));
   });
   const on = await run({ NODE_USE_ENV_PROXY: '1' });
-  if (on.can) assert.equal(on.said, 'by the proxy: http://world.invalid/x'); // Node 22.21 or newer
-  assert.notEqual((await run({})).said, 'by the proxy: http://world.invalid/x', 'not without the owner\'s word');
+  const asked = on.can ? ['http://world.invalid/x'] : []; // Node 22.21 or newer
+  assert.deepEqual(proxy.came.map((c) => c.url), asked);
+  if (on.can) assert.equal(on.said, 'by the proxy');
+  assert.notEqual((await run({})).said, 'by the proxy', 'not without the owner\'s word');
+  assert.equal(proxy.came.length, asked.length);
 });
 
 // Every request of the client's own process goes through fetchFresh. The rest name why not.
