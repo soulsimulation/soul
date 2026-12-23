@@ -5,26 +5,35 @@
 // carries its name and current step without repeating them. Nothing here is sent to the world but those edits.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { heldNote, moveHeld, readHeld } from '../home/held.mjs';
+import { isHeld, moveHeld, readHeld } from '../home/held.mjs';
 import { Refused } from '../home/home.mjs';
 
 const NAME = /^[a-z][a-z0-9_-]{0,55}$/;
 const fileOf = (home) => join(home, 'builds.json');
 const fail = (code, detail) => ({ ok: false, code, detail });
+/** The refusal of a command that cannot use builds.json: `what` is wrong with it, and `then` what to do. `recordEdit` says `what` alone: after an answered edit the same command would do the edit twice. */
+const unusable = (what, then) => Object.assign(new Refused('home-unreadable', `builds.json ${what}${then}`), { what });
+/** `step()` on the file, its failure refused by name. */
+function onFile(verb, step) {
+  try { return step(); } catch (e) {
+    if (!e.code || e.code === 'ENOENT') throw e;
+    throw unusable(`cannot be ${verb}${isHeld(e) ? ' just now' : ''} (${e.code})`, isHeld(e) ? ': another program has it open, or it is not yours to open; nothing was changed: run the same command again' : '');
+  }
+}
 
 /** The home's sessions, none when there is no file. One that is there and does not read (on Windows, while another
  *  program has it open; or damaged) is refused `home-unreadable`, never taken as none: the next save would write that
  *  over every session kept. */
 export function readSessions(home) {
-  let s;
-  try { s = JSON.parse(readHeld(fileOf(home))); } catch (e) {
-    if (e.code === 'ENOENT') return { current: null, builds: {} };
-    if (e.code) throw new Refused('home-unreadable', `builds.json cannot be read${heldNote(e) || ` (${e.code})`}`);
-  }
-  if (!s?.builds || typeof s.builds !== 'object') throw new Refused('home-unreadable', 'builds.json is damaged: nothing was changed; move it out of the home, and the next build start makes a new one');
+  let text, s;
+  try { text = onFile('read', () => readHeld(fileOf(home))); } catch (e) { if (e.code === 'ENOENT') return { current: null, builds: {} }; throw e; }
+  try { s = JSON.parse(text); } catch { /* damaged */ }
+  if (!s?.builds || typeof s.builds !== 'object') throw unusable('is damaged', `: nothing was changed; move ${fileOf(home)} somewhere else, and the next build start makes a new one`);
   return s;
 }
-function save(home, s) { writeFileSync(`${fileOf(home)}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 }); moveHeld(`${fileOf(home)}.tmp`, fileOf(home)); }
+function save(home, s) {
+  onFile('written', () => { writeFileSync(`${fileOf(home)}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 }); moveHeld(`${fileOf(home)}.tmp`, fileOf(home)); });
+}
 
 /** A session's view: its steps in order, each with its status (done, open, waiting) and its edits sent and refused. */
 export function viewOf(name, b) {
@@ -78,11 +87,12 @@ export function inSession(home, req) {
 
 /** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). The world has
  *  answered by now, so a file that cannot be read or written never takes that answer's place: `{ not_recorded }` says
- *  so beside it, else `{}`. */
+ *  so beside it, else `{}`. It never says to run the command again: an edit that was done would be done twice. */
 export function recordEdit(home, req, answer, now = Date.now()) {
   if (!req || req.op !== 'edit' || req.build === undefined) return {};
   try { keepEdit(home, req, answer, now); return {}; } catch (e) {
-    return { not_recorded: `the edit was sent and this is its answer, but \`build show ${req.build}\` will not list it: ${e instanceof Refused ? e.message : `builds.json cannot be written (${e.code ?? e.message})`}` };
+    const done = answer?.ok === true;
+    return { not_recorded: `${done ? 'the edit is done: do not send it again. Only' : 'this answer to the edit stands. Only'} this home's note of it is missing (builds.json ${e.what ?? `cannot be written (${e.code ?? e.message})`}), so \`build show ${req.build}\` does not count it${done ? `. The world has it under ${req.build}, and \`undo --build ${req.build}\` takes it back with the rest: there is nothing to mend` : ''}` };
   }
 }
 function keepEdit(home, req, answer, now) {

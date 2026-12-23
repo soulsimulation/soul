@@ -39,7 +39,7 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
   t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
   sessionAct(home, { act: 'start', name: 'garden', steps: ['beds', 'paths'] }, 0);
   sessionAct(home, { act: 'done' }, 1);
-  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] }, 2);
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] }, 2);
   const kept = readFileSync(file, 'utf8'), edit = { op: 'edit', ops: [] }, sent = inSession(home, edit);
   // `step` refuses `times` times, as Windows does, then works
   const holds = (step, code, times) => {
@@ -60,11 +60,25 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
     free();
     assert.equal(readFileSync(file, 'utf8'), kept);
   }
-  // an edit the world has answered keeps its answer: what is lost is said beside it
-  for (const step of ['readFileSync', 'renameSync']) {
-    holds(step, 'EPERM', Infinity);
-    assert.match(recordEdit(home, sent, { ok: true, sequence: 4 }).not_recorded, /the edit was sent and this is its answer, but `build show shed` will not list it: .*EPERM/);
+  // a write not let go: refused by name too, never as a bare EPERM
+  for (const act of [{ act: 'start', name: 'shed2', steps: ['dig'] }, { act: 'step', step: 'roof' }, { act: 'done' }]) {
+    if (act.act === 'start') sessionAct(home, { act: 'done' }, 3);
+    const was = readFileSync(file, 'utf8');
+    holds('renameSync', 'EPERM', Infinity);
+    assert.throws(() => sessionAct(home, act), (e) => e.code === 'home-unreadable' && /builds\.json cannot be written just now \(EPERM\).*nothing was changed: run the same command again/.test(e.message), act.act);
     free();
+    assert.equal(readFileSync(file, 'utf8'), was);
+    writeFileSync(file, kept);
+  }
+  // an edit the world has answered keeps its answer: what is lost is said beside it, and never "run it again"
+  const again = /same command again|nothing was changed|run it again/;
+  for (const [step, what] of [['readFileSync', 'read'], ['renameSync', 'written']]) {
+    holds(step, 'EPERM', Infinity);
+    const said = recordEdit(home, sent, { ok: true, sequence: 4 }).not_recorded, refused = recordEdit(home, sent, { ok: false, code: 'edit.too-far' }).not_recorded;
+    free();
+    assert.equal(said, `the edit is done: do not send it again. Only this home's note of it is missing (builds.json cannot be ${what} just now (EPERM)), so \`build show shed\` does not count it. The world has it under shed, and \`undo --build shed\` takes it back with the rest: there is nothing to mend`);
+    assert.match(refused, /^this answer to the edit stands\. Only this home's note of it is missing/);
+    for (const words of [said, refused]) assert.doesNotMatch(words, again);
     assert.equal(readFileSync(file, 'utf8'), kept);
   }
   assert.deepEqual(recordEdit(home, sent, { ok: true, sequence: 5 }), {});
@@ -73,7 +87,10 @@ test('builds.json held or damaged is never taken as no sessions: nothing is writ
   // damaged: said so, and left as it is for its owner
   for (const text of ['', '{"current":"shed","bui', '[]', '{"builds":null}']) {
     writeFileSync(file, text);
-    assert.throws(() => sessionAct(home, { act: 'start', name: 'pond', steps: ['dig'] }), (e) => e.code === 'home-unreadable' && /builds\.json is damaged/.test(e.message));
+    assert.throws(() => sessionAct(home, { act: 'start', name: 'pond', steps: ['dig'] }), (e) => e.code === 'home-unreadable' && /builds\.json is damaged/.test(e.message) && e.message.includes(`move ${file} somewhere else`));
+    const said = recordEdit(home, sent, { ok: true, sequence: 6 }).not_recorded;
+    assert.match(said, /^the edit is done: do not send it again\..*\(builds\.json is damaged\)/);
+    assert.doesNotMatch(said, again);
     assert.equal(readFileSync(file, 'utf8'), text);
   }
 });
