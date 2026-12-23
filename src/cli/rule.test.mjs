@@ -161,3 +161,16 @@ test('soulsimulation#9707: a rule is added while another process has the schedul
   await closed;
   assert.deepEqual(ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), [first, second]);
 });
+
+test('soulsimulation#9707: a schedule that stays open in another program is refused by name, unchanged, and the same command goes through after', { skip: process.platform !== 'win32' && 'only Windows holds an open file' }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'rule-kept-')), at = { home, soulDir: join(home, 'souls/s_x'), stateFile: join(home, 'none.json') };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const add = () => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, at).added.id, list = () => ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), first = add();
+  const reader = spawn(process.execPath, ['-e', `require('fs').openSync(${JSON.stringify(join(at.soulDir, 'memory/schedule.md'))}, 'r'); process.stderr.write('open'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  t.after(() => reader.kill());
+  await once(reader.stderr, 'data');
+  assert.throws(add, (e) => e.code === 'schedule-in-use' && /^schedule-in-use: run the same command again: .*nothing was changed/.test(e.message));
+  assert.deepEqual(list(), [first]);
+  reader.kill(); await once(reader, 'close');
+  assert.deepEqual([first, add()], list());
+});

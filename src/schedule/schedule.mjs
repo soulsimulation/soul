@@ -43,7 +43,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { moveHeld, readHeld } from '../home/held.mjs';
+import { isHeld, moveHeld, readHeld } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 
@@ -195,6 +195,7 @@ function alone(home, change) {
   let done;
   try { done = withHomeLock(home, 'schedule', () => ({ value: change() })); } catch (e) {
     if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.lock}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    if (e.syscall === 'rename' && isHeld(e)) throw new Refused('schedule-in-use', `run the same command again: another program has the schedule open, nothing was changed (${e.code}). Refused again: this computer's rules may block it; tell your owner`);
     throw e;
   }
   if (!done) throw new Refused('schedule-in-use', 'other commands are writing the schedule: nothing was changed, run the same command again');
