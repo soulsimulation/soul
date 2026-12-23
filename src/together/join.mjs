@@ -131,13 +131,16 @@ export const takesApart = (row, kinds) => memberState(row, kinds, 'member_parts'
 /** What its members call the work of one the world runs: a take-down, else a build. */
 export const workWord = (row, kinds) => (takesApart(row, kinds) ? 'take-down' : 'build');
 
-/** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave.
- * A moves activity can also be attached to a full assembly. Its steps do not depend on those places. */
+/** Whether the build `row` that the world runs has filled every place of its assembly, by that assembly's card (`assemblyLook`): for `look`, and
+ * for the line that tells each member so. A moves activity can also be attached to a full assembly: its steps do not depend on those places.
+ * soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out. */
+export const allFilled = (row, { kinds, card }) => card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds);
+
+/** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave. */
 export function worldRunNext(row, { kinds, card, leaving = null }) {
   if (leaving !== null) return leavePending(leaving);
-  // soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out
   if (row.wait?.name === PARTS_OUT) return `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${row.id}\``;
-  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds)) {
+  if (allFilled(row, { kinds, card })) {
     return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
   }
   return WORLD_RUN_NEXT;
