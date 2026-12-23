@@ -72,7 +72,7 @@ of the index below: you may stop reading here and come back for what a task need
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
 | `check <verb> ...` | the same, checked on your copy: nothing is sent |
-| `undo` · `redo` | the newest edit taken back (`what` names it); done again, same ids, until a new edit |
+| `undo` · `redo` | the newest edit since the world's last start taken back (`what` names it); done again, same ids, until a new edit |
 
 `node ~/.souls/soul.mjs god` with no arguments prints every verb and flag: use only those.
 
