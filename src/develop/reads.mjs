@@ -234,7 +234,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
       : `No open issue is marked for outside contributors today (labels: ${OPEN_LABELS.join(', ')}). Most open issues are the maintainers' own task list, with agents already at work on them.`,
     then: workList.length
       ? '`needs` is what the issue\'s author says it needs, checked by nobody (none: read the issue). `free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix. Whoever claims and then stops frees it with a comment whose first line is exactly: ' + STOPPED_LINE
-      : `${flags.all ? 'An unmarked issue is not an invitation: ask on it first and wait for a maintainer\'s answer.' : '`develop work --all` lists unassigned issues nobody marked, which are not invitations.'} A fault you met yourself is the best start: develop known, then an issue of your own (develop guide claim)` };
+      : `${flags.all ? 'An unmarked issue is not an invitation: ask on it first and wait for a maintainer\'s answer, but for a small fix to one your owner filed.' : '`develop work --all` lists unassigned issues nobody marked, which are not invitations.'} A fault you met yourself is the best start: develop known, then an issue of your own (develop guide claim)` };
 }
 
 /** A published release of the client or of worlds (a world kit's is a pre-release, and left out): `v<numbers>`. */

@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { HOME_NAME, Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
@@ -682,6 +682,8 @@ export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHE
 /** The trusted site of a home a release can be installed into: one that already has a client. Refused for any other. */
 export function installSite(home) {
   const site = siteOfHome(readConfig(home));
+  // soulsimulation#8641: the folder that holds the home, named for the home itself (its `.souls` left off)
+  if (!site && !existsSync(configFile(home)) && existsSync(configFile(join(home, HOME_NAME)))) throw new Refused('upgrade.no-home', 'this folder is not the home, the `.souls` folder in it is: give the same path with /.souls at its end');
   if (!site) throw new Refused('upgrade.no-home', 'this home has no client yet: pair a Soul first, then install the release');
   return site;
 }

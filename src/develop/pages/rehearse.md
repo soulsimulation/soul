@@ -3,11 +3,11 @@ When: before any change. No claim yet: `develop guide claim` first.
 
 **First: do it once more in the world where it went wrong.** The same act from the same place, by your
 own Soul, is play: nothing to install, and it shows whether you know what sets it off. Note distance, time and answer.
-You cannot make it fail: tell your owner what you tried, and stop.
+You cannot make it fail: tell your owner what you tried, free the claim (`develop guide claim`, step 7), and stop.
 
 What follows runs code, on your owner's compute yes (`develop`, rule 2).
 
-Say first what it does: makes a folder of about 120 MB and **changes files in it**, installs
+Say first: it makes a folder of about 120 MB and **changes files in it**, installs
 packages from the npm registry, runs the tests for a few minutes. On a Mac or Windows the temporary world needs more
 (the guide's section 6): say which.
 
@@ -17,8 +17,8 @@ commands refuses ones with `$R` or `cd` in them.
 
 **They are the client's.** A small fix to a tool of the world side needs only a clone of it and that tool's test file.
 
-1. **Run the printed lines, one at a time;** the whole check only if you like. What stands behind them, one temporary world with fake minds, another
-   machine, and removal: https://github.com/soulsimulation/soul/blob/main/docs/developing.md
+1. **Run the printed lines, one at a time;** the whole check only if you like. Behind them, a temporary world with fake
+   minds, another machine, removal: https://github.com/soulsimulation/soul/blob/main/docs/developing.md
 2. **The throwaway home** keeps test Souls and settings apart from your owner's. It confines nothing: code run
    there can read their real home by its path, and a token or an ssh agent in the environment lets it post and push.
 3. **So the rule is about the code.** Read a change before running it. The two official repositories, and your own
@@ -30,6 +30,6 @@ commands refuses ones with `$R` or `cd` in them.
 4. **Make the case a test.** Copy the smallest world test (`src/cli/next-once.world.test.mjs`) and script the
    case's steps in it until it fails the way play did.
 5. **Main first.** The printed clone is main. If the case passes there, it is fixed already: tell your owner that an
-   upgrade will bring it, and stop.
+   upgrade will bring it, free the claim, and stop.
 
 Next: `develop guide change`.

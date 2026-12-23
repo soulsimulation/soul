@@ -10,8 +10,13 @@ import { commandPrefix } from '../cli/help-text.mjs';
 import { boxesOf, inside, NAMED_MOST, ON_UM, plus, rows, turn, yawQ } from './under-ground.mjs';
 
 /** Fields of a node (`v2/tools/import-eden`): its outline, solids, a floor's surfaces, its line and the line's width, a
- *  water's level, scale; the ground's tiles. */
-const F = { OUTLINE: 11, SOLIDS: 12, SURFACES: 14, LINE: 16, WIDTH: 17, WATER: 18, SCALE: 23, TILES: 25 };
+ *  water's level, a floor's flights, scale; the ground's tiles; the course of a thing under way. */
+const F = { OUTLINE: 11, SOLIDS: 12, SURFACES: 14, LINE: 16, WIDTH: 17, WATER: 18, STAIRS: 21, SCALE: 23, TILES: 25, COURSE: 80 };
+/** How much longer than its path a flight is taken to be at each end, and how near something of a kind the client does
+ *  not hold may reach, mm and µm. */
+const END_MM = 400, UNKNOWN_UM = 3_000_000;
+/** The kinds of nodes that are no thing with a shape: what they are is in their fields. */
+const PLAIN = /:(ground|floor|room|window|place|door|doorway|body)$/;
 /** How far a room's own height may be from its floor's surface, µm. */
 const LEVEL_UM = 50_000;
 /** How close a thing's plan is asked for what is under it, µm, and at most so many steps a side. */
@@ -40,7 +45,14 @@ const spread = ([a, b, c, d]) => {
   for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) out.push([0, 1].map((k) => (a[k] * (n - i) + b[k] * i) / n * (m - j) / m + (d[k] * (n - i) + c[k] * i) / n * j / m));
   return out;
 };
-/** The ring of a thing with no shape: its spot, 1 cm each way. */
+/** A floor's flights (`[link, kind, to, width, y0, y1, path]`, mm) as boxes, one for each stretch of the path, over all
+ *  the height the flight climbs: nothing is said over or under one, whichever tread is there. */
+const flightsOf = (stairs) => rows(stairs).flatMap((v) => {
+  const [, , , width, y0, y1] = rows(v).map(Number), path = rows(rows(v)[6]).map((c) => c.map(Number)), half = Math.max(width || 0, 600) / 2;
+  const box = ([ax, az], [bx, bz]) => [(ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2 + END_MM, half, (Math.atan2(-(bz - az), bx - ax) * 180_000) / Math.PI, Math.min(y0, y1), Math.max(y0, y1)];
+  return path.length === 1 ? [box(path[0], path[0])] : path.slice(1).map((c, k) => box(path[k], c));
+}).filter((b) => b.every(Number.isFinite));
+/** The plan of a thing with no shape: its spot, 1 cm each way. */
 const square = ([x, z]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + a * ON_UM, z + b * ON_UM]);
 const crosses = (a, b, c, d) => { const s = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return s(a, b, c) !== s(a, b, d) && s(c, d, a) !== s(c, d, b); };
 /** Whether two rings share any of the plan. */
@@ -60,8 +72,8 @@ const on = (boxes, scale, p, anywhere) => boxes.some(([cx, cz, hx, hz, yaw, y0, 
  * (metres), the node it would be set down in, and where in that node's frame (`x,z`, or `x,y,z` on a thing's top or a
  * floor's surface, metres). At most NAMED_MOST; `more` counts the rest.
  *
- * `all` is the copy's rows before the edit by id, each `{ parent, kind, slot, slots, pos, rot, fields }` with the fields
- * by number; `entryOf(kind)` a kind's record; `lift()` gives the open ground's height, `(xUm, zUm) => µm` or null, asked
+ * `all` is the copy's rows before the edit by id, each `{ parent, kind, soul, slot, slots, pos, rot, fields }` with the
+ * fields by number (`soul`: a Soul's body); `entryOf(kind)` a kind's record; `lift()` gives the open ground's height, `(xUm, zUm) => µm` or null, asked
  * for once and only when something is off its top. A batch that does more than move things to places it says is not
  * read: what it makes, takes away or sets in a slot may be what holds them.
  */
@@ -105,21 +117,28 @@ export async function offTop(ops, { all, entryOf, lift }) {
   };
   const placed = [...all].map(([id, r]) => ({ id: String(id), r, f: r.fields[F.TILES] === undefined ? poseOf(String(id)) : null })).filter((n) => n.f);
   const shapes = placed.flatMap(({ id, r, f }) => {
-    const boxes = shape(r), floors = rows(r.fields[F.SURFACES]);
+    const own = shape(r), flights = flightsOf(r.fields[F.STAIRS]), boxes = [...own, ...flights], floors = rows(r.fields[F.SURFACES]);
     if (!boxes.length && !floors.length) return [];
     // how far in plan any of it is from its origin; one tilted reaches as far as its height too
     const far = Math.max(...boxes.map(([cx, cz, hx, hz, , y0, y1]) => (Math.hypot(cx, cz) + Math.hypot(hx, hz) + (tilted(f.q) ? Math.max(Math.abs(y0), Math.abs(y1)) : 0)) * 1000 * scale(r)), ...floors.flatMap(([, ring]) => rows(ring).map(([x, z]) => Math.hypot(Number(x), Number(z)) * 1000)));
-    return [{ id, f, far, get solids() { return (this.made ??= [...solidsOf(boxes, scale(r), f), ...floors.map(([y, ring]) => slab(rows(ring).map((c) => c.map(Number)), y, f))]); } }];
+    return [{ id, f, far, get solids() { return (this.made ??= [...solidsOf(own, scale(r), f), ...solidsOf(flights, 1, f).map((b) => ({ ...b, flight: true })), ...floors.map(([y, ring]) => slab(rows(ring).map((c) => c.map(Number)), y, f))]); } }];
   });
   const waters = placed.filter(({ r }) => r.fields[F.WATER] !== undefined);
+  const kids = new Map();
+  for (const n of placed) { const k = String(n.r.parent); if (!kids.has(k)) kids.set(k, []); kids.get(k).push(n); }
+  /** The thing `id` and all it holds. */
+  const withHeld = (id) => { const out = [{ id, r: row(id), f: poseOf(id) }]; for (const n of out) out.push(...(kids.get(n.id) ?? [])); return out; };
+  // what stands somewhere with a shape nobody here knows: of a kind not held, with nothing of its own that says it
+  const unknown = placed.filter(({ id, r }) => !entryOf(r.kind) && !r.soul && !PLAIN.test(String(r.kind).split('@')[0]) && ![F.OUTLINE, F.SOLIDS, F.SURFACES, F.LINE, F.WATER].some((n) => r.fields[n] !== undefined)
+    && !(kids.get(id) ?? []).some((n) => n.r.fields[F.SURFACES] !== undefined));
   /** The nodes over `id`, itself first. */
   const upFrom = (id) => { const ids = []; for (let k = String(id); row(k); k = String(row(k).parent)) ids.push(k); return ids; };
-  /** Whether anything but the thing `id` and what it holds has a part over the height `low` and no higher than `p`,
-   *  over or under the plan of the thing (`plan`). What its host is in (`round`) is round it, and counts by its tops alone. */
-  const between = (id, plan, wide, p, low, ground, round) => shapes.some((o) => {
+  /** Whether anything but the thing `id` and what it holds has a part over the height `low` and no higher than `from`,
+   *  over or under `plan`, a part of the thing at `p`. What its host is in (`round`) is round it, and counts by its tops alone, but for its flights. */
+  const between = (id, plan, wide, p, from, low, ground, round) => shapes.some((o) => {
     const reach = o.far + wide + 2 * ON_UM;
     if (o.f.ground !== ground || Math.abs(p[0] - o.f.at[0]) > reach || Math.abs(p[2] - o.f.at[2]) > reach) return false;
-    return o.solids.some((b) => b.y1 > low + ON_UM && (round.has(o.id) ? b.y1 : b.y0) <= p[1] + ON_UM && meet(plan, b.plan)) && !upFrom(o.id).includes(id);
+    return o.solids.some((b) => b.y1 > low + ON_UM && (round.has(o.id) && !b.flight ? b.y1 : b.y0) <= from + ON_UM && meet(plan, b.plan)) && !upFrom(o.id).includes(id);
   });
   /** Whether each of `points` is over a floor's surface at the height `y`: not over a stairwell. */
   const floored = (points, y, ground) => {
@@ -138,7 +157,7 @@ export async function offTop(ops, { all, entryOf, lift }) {
   const under = (ids, p, points, height) => {
     for (const id of ids) {
       const r = row(id), f = poseOf(id), q = into(f, p), to = (y, at) => ({ in: id, y, at });
-      if (r.fields[F.TILES] !== undefined) return height === null || wet([p[0], p[2]], id) ? null : to(height, [q[0], q[2]]);
+      if (r.fields[F.TILES] !== undefined) return height === null || points.some((c) => wet(c, id)) ? null : to(height, [q[0], q[2]]);
       if (tilted(f.q)) return null;
       const ring = rows(r.fields[F.OUTLINE]);
       if (ring.length) {
@@ -158,14 +177,17 @@ export async function offTop(ops, { all, entryOf, lift }) {
   for (const o of off) {
     const id = String(o.node), f = poseOf(id);
     if (!f || !heights) continue;
-    const own = solidsOf(shape(row(id)), scale(row(id)), f), at = [f.at[0], f.at[2]], plans = own.map((b) => b.plan);
-    // points all over the thing in plan, a hair inside its sides; its origin alone where it has no shape
+    const above = upFrom(id).slice(1);
+    if (above.some((k) => row(k).fields[F.COURSE] !== undefined || row(k).soul)) continue; // under way: what is below it changes
+    const at = [f.at[0], f.at[2]], own = withHeld(id).flatMap((n) => { const b = shape(n.r); return b.length ? solidsOf(b, scale(n.r), n.f) : [{ plan: square([n.f.at[0], n.f.at[2]]), y0: n.f.at[1] }]; }), plans = own.map((b) => b.plan);
+    // points all over the thing and what it holds in plan, a hair inside their sides
     const points = [at, ...plans.flatMap(spread)].map((c) => c.map((v, k) => v + Math.sign(at[k] - v) * Math.min(1000, Math.abs(at[k] - v))));
     const high = points.map(([x, z]) => heights(Math.round(x), Math.round(z))), h = high[0];
     if (high.some((v) => v !== null && f.at[1] <= v + ON_UM)) continue; // the ground rises to it
-    const ids = upFrom(id).slice(2), to = under(ids, f.at, points, h), wide = Math.max(0, ...points.map((c) => Math.hypot(c[0] - at[0], c[1] - at[1])));
+    const ids = above.slice(1), to = under(ids, f.at, points, h), wide = Math.max(0, ...points.map((c) => Math.hypot(c[0] - at[0], c[1] - at[1])));
     if (!to || f.at[1] - to.y <= ON_UM) continue;
-    if ((plans.length ? plans : [square(at)]).some((plan) => between(id, plan, wide, f.at, to.y, f.ground, new Set(ids)))) continue;
+    if (own.some((b) => between(id, b.plan, wide, f.at, Math.max(b.y0, f.at[1]), to.y, f.ground, new Set(ids)))) continue;
+    if (unknown.some((n) => n.f.ground === f.ground && Math.hypot(n.f.at[0] - at[0], n.f.at[2] - at[1]) <= UNKNOWN_UM + wide && !upFrom(n.id).includes(id))) continue;
     if (out.things.length >= NAMED_MOST) { out.more++; continue; }
     out.things.push({ id, over: Math.round((f.at[1] - to.y) / 10_000) / 100, in: to.in, at: to.at.map((v) => Math.round(v / 1000) / 1000 + 0) });
   }

@@ -12,7 +12,7 @@ const KINDS = {
   tray: { geometry: { solids_mm: [[0, 0, 200, 150, 0, 0, 30]] } },
   shelf: { geometry: { bounds_mm: [900, 2000, 300] } },
   wall: { geometry: { bounds_mm: [4000, 2500, 200] } },
-  cup: { geometry: { bounds_mm: [80, 100, 80] } },
+  cup: { geometry: { bounds_mm: [80, 100, 80] } }, house: {}, deck: {}, place: {}, body: {}, ground: {}, floor: {}, room: {},
   low: { geometry: { solids_mm: [[0, 0, 300, 300, 0, 0, 700]] } },
   bench: { geometry: { solids_mm: [[0, 0, 600, 200, 0, 0, 450]] } },
   plank: { geometry: { bounds_mm: [2000, 30, 200] } },
@@ -109,6 +109,33 @@ test('nothing is said over a stairwell, half over one, or over a pond', async ()
   const pond = (fields) => ({ ...world(), pond: { parent: 'g', kind: 'place', pos: um(10, 0, 18), fields: { 18: 1200, ...fields } } });
   assert.deepEqual([await things(move('mug', 2, 0.75, 0), pond({ 11: ring(1000) })), await things(move('mug', 2, 0.75, 0), pond({ 16: [[-5000, 0], [5000, 0]], 17: 1000 }))], [NONE, NONE], 'a pond\'s ring, a river\'s line');
   assert.equal((await things(move('mug', 3, 0.75, 0), pond({ 11: ring(500) }))).length, 1, 'past the pond');
+});
+
+test('nothing is said over, under or at the end of a flight of stairs, whichever way it runs', async () => {
+  const flight = (path) => ({ ...world(), floor: { ...world().floor, fields: { ...world().floor.fields, 21: [['link', 'stairs', 'up', 900, 3000, 6000, path]] } } });
+  // the cup at 1,2 in the room's plan, over a tread, beside the flight and past its foot
+  assert.deepEqual(await things(move('cup', 0, 0.75, 1), flight([[-1000, 2000], [3000, 2000]])), NONE, 'over it');
+  assert.deepEqual(await things(move('cup', 0, 0.75, 1), flight([[-1000, 0], [3000, 4000]])), NONE, 'one across the room');
+  assert.deepEqual(await things(move('cup', 0, 0.75, 1), flight([[1200, 2000], [4000, 2000]])), NONE, 'at its foot');
+  assert.deepEqual(await things(move('cup', 0, 0.75, 1), flight([[1000, -4000], [1000, -1000], [1000, 1900]])), NONE, 'at the end of one that turns');
+  assert.equal((await things(move('cup', 0, 0.75, 1), flight([[-1000, 3000], [3000, 3000]]))).length, 1, 'clear of it');
+});
+
+test('nothing is said of one with an edge over water, with something wide on it, near a thing of a kind not held, or aboard something under way', async () => {
+  const plank = { parent: 'lawn', kind: 'plank', pos: um(0, 0.75, 0), fields: {} }, water = { parent: 'g', kind: 'place', pos: um(10, 0, 16.4), fields: { 18: 1200, 11: ring(1000) } };
+  assert.deepEqual(await things(move('plank', 3, 0.75, 1, { orientation: EAST }), { ...world(), plank, water: { ...water, pos: um(12.2, 0, 17) } }), NONE, 'its middle on the bank');
+  // a tray's own outline is clear of the bench, the plank on it is not
+  const load = { ...world(), board: { parent: 'lawn', kind: 'tray', pos: um(0, 0.75, 0), fields: {} }, plank: { parent: 'board', kind: 'plank', pos: um(0, 0.03, 0), fields: {} }, bench: { parent: 'g', kind: 'bench', pos: um(10, 1, 16.6), rot: EAST, fields: {} } };
+  assert.deepEqual(await things(move('board', 3, 0.75, 0), load), NONE, 'what it holds is over a bench');
+  assert.equal((await things(move('board', 3, 0.75, 0), { ...load, bench: { ...load.bench, pos: um(16, 1, 16.6) } })).length, 1, 'and clear of it');
+  const strange = (kind, fields = {}) => ({ ...world(), new: { parent: 'g', kind, pos: um(10.5, 1, 18), fields } });
+  assert.deepEqual(await things(move('mug', 2, 0.75, 0), strange('mine:bench')), NONE, 'its shape is not known');
+  assert.equal((await things(move('mug', 2, 0.75, 0), strange('mine:bench', { 12: [[0, 0, 100, 100, 0, 0, 400]] }))).length, 1, 'one that says its own shape');
+  assert.equal((await things(move('mug', 2, 0.75, 0), strange('eden:place'))).length, 1, 'no thing at all');
+  for (const more of [{ fields: { 80: 'a course' } }, { soul: 's_ada' }]) {
+    const w = world(); w.barge = { parent: 'g', kind: 'table', pos: um(10, 1, 20), fields: {}, ...more }; w.lawn = { ...w.lawn, parent: 'barge', pos: um(0, 0.75, 0) };
+    assert.deepEqual(await things(move('mug', 2, 0.75, 0), w), NONE, Object.keys(more)[0]);
+  }
 });
 
 test('the edit\'s other moves count as it leaves them: a table moved under the cup, and one moved from under it', async () => {
