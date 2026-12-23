@@ -63,12 +63,13 @@ before(async () => {
   procs.push(gw);
   const gateway = await new Promise((ok) => { let out = ''; gw.stdout.on('data', (d) => { out += d; const m = /listening (\S+)\n/.exec(out); if (m) ok(m[1]); }); });
   mkdirSync(home);
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } }, souls: { [SOUL]: { name: 'Wren', world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   rt = runtimeOf(home, SOUL);
   await call(home, SOUL, { op: 'status' }, { pkg: PKG });
   await waitFor(async () => (await ask({ op: 'status' })).connected);
+  await waitFor(() => arrivals() > 0); // the client's own join, before the arrivals are counted
 });
 
 after(async () => {

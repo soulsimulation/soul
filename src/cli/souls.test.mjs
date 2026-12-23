@@ -292,7 +292,7 @@ test('R16: history by thing, place and Soul through the daemon, each named from 
   assert.equal(lamp.about, LAMP_B_NAME, 'a name is looked up in the copy');
   assert.equal(lamp.found, 1440);
   assert.deepEqual(lamp.span, { from: 'd1 00:00', to: 'd2 00:00' });
-  assert.equal(lamp.lines[0], 'd1 23:59 body 4 r2:switched');
+  assert.equal(lamp.lines[0], 'd1 23:59 Bo r2:switched');
   assert.equal(lamp.more, 1435);
   assert.equal(typeof lamp.at, 'number');
   const room = await ask(['--at', ROOM]);
