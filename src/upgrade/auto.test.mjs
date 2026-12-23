@@ -20,6 +20,7 @@ import { build } from '../../served/build.mjs';
 import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
 import { dropInstallLock, firstInstall, readConfig, revertServed, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
@@ -124,7 +125,7 @@ after(async () => {
   server?.closeAllConnections?.();
   server?.close();
   await sleep(200);
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 test('A1, A2, A4: the site serves 1.1.0; with no command, all five processes move to it; the listener stays and loses nothing', { skip, timeout: 120_000 }, async () => {

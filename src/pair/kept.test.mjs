@@ -6,7 +6,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,11 +16,12 @@ import { worldsOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
 import { firstStartOwed, startWait } from './here.mjs';
 import { assertMode } from '../../tools/lib/mode.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-kept-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => removeDir(dir));
 const grant = `soul-${'ab'.repeat(16)}-0`, id = `s_${'ab'.repeat(16)}-0`;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 

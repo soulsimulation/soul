@@ -13,6 +13,7 @@ import { join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PKG } from '../src/daemon/client.mjs';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6415-'));
 const builds = { '2.5.0': join(dir, 'served-2.5.0'), '2.6.0': join(dir, 'served-2.6.0') };
@@ -47,7 +48,7 @@ before(async () => {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/local`;
 });
-after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server?.close(); await removeDir(dir); });
 
 /** A person's machine: an empty home folder, and the client fetched as the page says, into `~/.souls/soul.mjs`. */
 function machine(name) {

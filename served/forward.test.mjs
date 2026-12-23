@@ -25,7 +25,7 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -37,6 +37,7 @@ import { processes } from '../src/home/daemons.mjs';
 import { atSocket, runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
 import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'lib');
 const skip = !existsSync(join(LIB, 'replica_bg.wasm')) ? 'no kit library: npm run kit' : false;
@@ -106,7 +107,7 @@ after(async () => {
   server?.close();
   await sleep(1000);
   if (process.env.SOULS_FORWARD_OUT) writeFileSync(process.env.SOULS_FORWARD_OUT, JSON.stringify(summary.result ?? summary, null, 2) + '\n');
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await removeDir(dir);
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */

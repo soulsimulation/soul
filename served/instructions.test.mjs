@@ -10,7 +10,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import { after, before, test } from 'node:test';
 import { FIRST_MESSAGE, SHAPE } from '../src/cli/help-text.mjs';
 import { PAIR_ANSWER_MOST } from '../src/cli/souls.mjs';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 /** The page's most bytes as served, its stamps filled (souls#6413 A1). */
 const PAGE_MOST = 3600;
@@ -71,7 +72,7 @@ after(async () => {
   for (const home of homes) await sh(home, dir, `${SHAPE} quit`).catch(() => {});
   server?.closeAllConnections();
   server?.close();
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 /** A page's command line as a program and its words: quotes taken off, `~/` the person's home folder. Only the two

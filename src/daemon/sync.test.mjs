@@ -9,7 +9,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopAll } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const GATEWAYD = process.env.GATEWAYD ?? join(v2, 'target/debug/gatewayd');
@@ -60,7 +61,7 @@ const current = () => waitFor(async () => { const s = await status(); return s.c
 after(async () => {
   if (rt) await request(rt.socket, { op: 'stop' }).catch(() => {});
   await stopAll(procs);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); // the stopped daemon may still be closing its files
+  await removeDir(dir); // the stopped daemon may still be closing its files
 });
 
 test('C11 A2, A3: a first sync of 30,000 records completes; it emits synced, which wakes no wait; a restart resumes', async () => {

@@ -16,6 +16,7 @@ import { pendingOffers } from '../cli/souls.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { hookAnswer } from '../wake/hooks.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const root = join(tmpdir(), 'souls-first-day');
@@ -92,7 +93,7 @@ async function firstDay(t) {
     });
   });
   await new Promise((resolve) => atSocket(rt.socket, (path) => server.listen(path, resolve)));
-  t.after(async () => { await new Promise((resolve) => server.close(resolve)); rmSync(person, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise((resolve) => server.close(resolve)); await removeDir(person); });
   const run = (...args) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args, '--soul', soul], {
       // The person's folder is `os.homedir()` on every system: Windows reads USERPROFILE, not HOME (as elsewhere.test.mjs)

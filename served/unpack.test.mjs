@@ -9,11 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-unpack-'));
 let soul;
 before(() => { build({ out: join(dir, 'served'), version: '2.5.0' }); soul = join(dir, 'served', 'soul.mjs'); });
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => removeDir(dir));
 
 const run = (cwd, words) => new Promise((ok) => {
   const p = spawn(process.execPath, [soul, ...words], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(cwd, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -5,13 +5,14 @@
 // line is left as it is. Needs the kit's library (npm run kit).
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'lib');
 const skip = !existsSync(join(LIB, 'replica_bg.wasm')) && 'no kit library: npm run kit';
@@ -41,7 +42,7 @@ before(async () => {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/w/test`;
 });
-after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server?.close(); await removeDir(dir); });
 
 /** `node <file> <args>` in the home's folder, as the owner's agent runs it (no SOULS_HOME, fake minds): its last JSON line. */
 const run = (folder, file, ...args) => new Promise((ok) => {

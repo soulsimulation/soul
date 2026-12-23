@@ -24,6 +24,7 @@ import { main, rollbackHome, upgradeHome } from './upgrade.mjs';
 import { mayRename, mayWriteBeside, mayWriteInHome } from './writes.mjs';
 import { OWNER_HEADING } from '../help/pages.mjs';
 import { STUB } from '../home/stub.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = join(resolve(here, '../..'), '.local', `writes-${randomBytes(4).toString('hex')}`);
@@ -49,7 +50,7 @@ before(async () => {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/w/eden`;
 });
-after(() => { server?.close(); rmSync(scratch, { recursive: true, force: true }); });
+after(async () => { server?.close(); await removeDir(scratch); });
 
 const token = () => `soul-${randomBytes(16).toString('hex')}-0.${randomBytes(32).toString('hex')}`;
 const skillAt = (v) => stampSkill(readFileSync(join(here, '../../skill/SKILL.md'), 'utf8'), v);

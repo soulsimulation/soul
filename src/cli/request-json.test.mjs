@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const cli = fileURLToPath(new URL('./souls.mjs', import.meta.url));
 // Under the system's temporary folder: the souls-depth path this had ('../' five times) left the checkout here, and
@@ -33,7 +34,7 @@ async function fixture(t, respond) {
     });
   });
   await new Promise(resolve => atSocket(rt.socket, path => server.listen(path, resolve)));
-  t.after(async () => { await new Promise(resolve => server.close(resolve)); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await removeDir(home); });
   return { seen, run: (args, extra = {}) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args, '--soul', 's_exact'], {
       cwd: home, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, DATA_DIR: join(home, 'data'), TMPDIR: home, ...extra },

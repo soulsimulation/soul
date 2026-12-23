@@ -2,7 +2,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -14,8 +14,9 @@ import { holdPresence } from './presence.mjs';
 import { logWake, readLog, droppedLogRows } from './log.mjs';
 import { readState, writeState } from './state.mjs';
 import { readTurns, recordTurn } from '../wake/turns.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
-function home(t) { const h = mkdtempSync(join(root, 'lifecycle-')); t.after(() => rmSync(h, { recursive: true, force: true })); return h; }
+function home(t) { const h = mkdtempSync(join(root, 'lifecycle-')); t.after(() => removeDir(h)); return h; }
 function fixture(t) {
   const h = home(t), souls = ['s_a'], pending = [{ wakeId: 'w_a', kind: 'wake', reason: 'appointment', happenedAt: 0 }];
   let owner = false;

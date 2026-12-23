@@ -4,7 +4,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { atSocket, runtimeOf } from '../home/home.mjs';
 import { setListening } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { PROMPT_MOST, SESSION_FILE, START_MOST, STOPS_FILE, STOPS_MOST, hookAnswer, keptSession, stopCounts } from './hooks.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const A = `s_${'ab'.repeat(16)}-1`, B = `s_${'ab'.repeat(16)}-2`;
@@ -97,7 +98,7 @@ test('souls#7210: the owner\'s prompt carries their unserved words and the lines
 
 test('souls#7210: a turn does not end while an owner\'s message is unserved and listening is yes; twice for one message, then it is let go', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'hooks-7210-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeDir(home));
   const stops = stopCounts(home);
   const { ask } = asker({ [A]: { pending: { ok: true, connected: true, due: true, mail: 1 }, status: { ok: true, owner: OWNER } } });
   const first = await hookAnswer('stop', { souls: souls(), ask, stops });
@@ -115,7 +116,7 @@ test('souls#7210: a turn does not end while an owner\'s message is unserved and 
 /** A home with Soul A paired, and a stand-in for its running client on its socket. */
 async function homeWithClient(t, answers) {
   const dir = mkdtempSync(join(tmpdir(), 'hooks-7210-')), home = join(dir, '.souls');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeDir(dir));
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ souls: { [A]: { name: 'Juniper', world: 'eden' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [A]: { eden: { token: `soul-${A.slice(2)}.${'cd'.repeat(32)}` } }, [B]: {} } }), { mode: 0o600 });
@@ -193,7 +194,7 @@ test('souls#7257: a reflex notice from a turn the stop hook lets end is served o
 
 test('souls#7210: no Soul paired, a stand-in that is not the app\'s JSON: nothing said, exit 0', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'hooks-7210-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeDir(dir));
   for (const event of ['start', 'prompt', 'stop', 'other']) {
     assert.deepEqual(await runHook(event, { home: join(dir, '.souls'), stdin: 'not json', cwd: dir }), { code: 0, out: '', err: '' }, event);
   }
@@ -205,7 +206,7 @@ test('souls#7211: a Codex chat file is never the trace; the last Claude Code cha
   const { tmpdir } = await import('node:os');
   const { keepSession, appOfSession } = await import('./hooks.mjs');
   const home = mkdtempSync(join(tmpdir(), 'souls-session-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeDir(home));
   const claude = join(home, '.claude', 'projects', 'p', 'c1.jsonl');
   const codex = join(home, '.codex', 'sessions', '2026', '12', '09', 'rollout-2026-12-09T03-00-00-a1.jsonl');
   assert.equal(appOfSession(codex, 'other'), 'codex', 'by its path, whatever the environment says');

@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopAll } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const GATEWAYD = process.env.GATEWAYD ?? join(v2, 'target/debug/gatewayd');
@@ -63,7 +64,7 @@ after(async () => {
   if (rt) await request(rt.socket, { op: 'stop' }).catch(() => {});
   proxy?.close();
   await stopAll(procs);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  await removeDir(dir);
 });
 
 test('N12: a first sync keeps many requests in flight; a connection dropped mid-sync resumes and copies each record once', async () => {
