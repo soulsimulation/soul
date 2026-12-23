@@ -13,6 +13,7 @@ import { pairAddress } from '../pair/address.mjs';
 import { accountCommand, accountList, accountPair, connectedAccounts, hasAccount, soulProfile, soulRetire, soulRetireWait, soulRevoke } from '../account/account.mjs';
 import { readAwayReview, cancelIntention } from './away-review.mjs';
 import { daemons, reap, reapable } from './daemons.mjs';
+import { proxySettings } from './fetch.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
 import { skillCommand } from './stub.mjs';
@@ -373,7 +374,7 @@ async function openDashboard(home, { within = 15_000, trace = null } = {}) {
   // It works in the system's temporary folder, so for its hour it holds no folder of the owner's open (Windows could
   // then neither move nor remove that folder).
   // souls#7173: the agent's session file to show beside the log, by its full path (the page works in another folder).
-  const child = spawn(process.execPath, [cli, 'dashboard', '--serve', ...(trace ? ['--trace', resolve(trace)] : [])], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
+  const child = spawn(process.execPath, [cli, 'dashboard', '--serve', ...(trace ? ['--trace', resolve(trace)] : [])], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home, ...proxySettings() } });
   const said = await new Promise((ok) => {
     let buf = '';
     const done = (v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); ok(v); };

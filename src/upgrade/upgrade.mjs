@@ -34,7 +34,7 @@ import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
-import { fetchFresh } from '../home/fetch.mjs';
+import { fetchFresh, proxySettings } from '../home/fetch.mjs';
 
 export const RECORD = 'upgrade.json';
 const RECORD_VERSION = 'souls-upgrade/1';
@@ -351,7 +351,7 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   writeFileSync(log, '', { mode: 0o600 });
   const fd = openSync(log, 'a');
   const finish = spawn(process.execPath, [SELF, '--finish'], {
-    detached: true, stdio: ['ignore', fd, fd], cwd, env: { PATH: env.PATH ?? '', SOULS_HOME: home },
+    detached: true, stdio: ['ignore', fd, fd], cwd, env: { PATH: env.PATH ?? '', SOULS_HOME: home, ...proxySettings(env) },
   });
   closeSync(fd); // the finisher has its own copy of the log
   finish.unref();
