@@ -22,6 +22,7 @@ import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching } from '../creator/kind-choices.mjs';
+import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
@@ -87,16 +88,32 @@ export const EDIT_WITHIN = 10_000; // an edit's answer is awaited this long; pas
 const EDIT_BULK_WITHIN = 120_000; // a bulk edit's (#3695)
 /** The world's kinds text, which the creator's pairing or setup keeps in the home; empty when there is none. */
 const kindsText = () => { try { return readFileSync(join(home, 'kinds', `${seat.world}.kinds`), 'utf8'); } catch { return ''; } };
-/** The pinned kinds by full name, with what each admits; {} without a kinds text. */
-const pinned = () => {
+/** The pinned kinds by full name, with what each admits: the world's header's (`boot`; {} without a kinds text) and
+ *  the creator's own (`own`). */
+const pins = () => {
   const t = kindsText();
   // souls#7412: a kind the world took at its own revision is the world's pin alone, so a plain name means it
   const boot = t.trim() ? worldPins(JSON.parse(wire.editKinds(t)), t) : {};
   // #3697: and the creator's own kinds, each a `souls:kind` node of the copy.
   let own = {};
   try { if (copy) own = JSON.parse(wire.definedKinds(copy)); } catch { /* no copy yet */ }
-  return { ...boot, ...own };
+  return { boot, own };
 };
+const pinned = () => { const { boot, own } = pins(); return { ...boot, ...own }; };
+/** soulsimulation/soulsimulation#9461: what tells the revisions of a creator's own kind apart and in order
+ *  (creator/revisions.mjs): the header's kinds, the creator's, where each of those was defined, the world's lineage. */
+function revisionFacts(p = pins()) {
+  const own = new Set(Object.keys(p.own)), made = new Map(), kind = String(wire.definitionKind()).split('@')[0];
+  const lineage = lineageOf(daemon.copyVersion);
+  for (const r of rowsOf(copy).values()) {
+    if (r.kind !== kind) continue;
+    const full = (r.text ?? []).find((t) => own.has(t)), at = madeAt(r.id);
+    const was = made.get(full);
+    // defined more than once: its place in the order is where it was first pinned
+    if (full && at && (!was || (was.scope === at.scope ? at.counter < was.counter : at.scope !== lineage))) made.set(full, at);
+  }
+  return { own, boot: Object.keys(p.boot), made, lineage };
+}
 /** #3697: a `define` operation as the world reads it: a `souls:kind` node at the root holding the record's bytes. */
 function definition(o) {
   const text = typeof o.entry === 'string' ? o.entry : JSON.stringify(o.entry ?? null);
@@ -112,11 +129,23 @@ function definedKind(o) {
   return d.kind;
 }
 /** A kind's full name from what a creator writes: the full name, `namespace:name`, or the bare name. */
-function fullKind(kinds, k) {
+function fullKind(kinds, k, meant) {
   const s = String(k ?? '');
-  if (s.includes('@')) return s; // a full name is the world's to judge
-  const hit = matching(Object.keys(kinds), s);
+  if (s.includes('@') && !isPiece(s)) return s; // a full name is the world's to judge
+  const names = Object.keys(kinds);
+  if (isPiece(s)) {
+    // soulsimulation/soulsimulation#9461: a name with a piece of its hash, as `describe` writes a revision
+    const fits = byPiece(names, s);
+    if (fits.length === 1) return fits[0];
+    if (fits.length > 1) throw Object.assign(new Error(`${s}: that piece of a hash fits ${fits.length} pinned revisions (${fits.map((n) => shortOf(n, names)).join(', ')}); write more of it`), { code: 'edit.kind-unknown', choices: fits.slice(0, 8) });
+    const c = kindChoices(names, s.split('@')[0]);
+    throw Object.assign(new Error(`${s}: no pinned revision of that name has a hash beginning so`), { code: 'edit.kind-unknown', choices: c.choices });
+  }
+  const hit = matching(names, s);
   if (hit.length === 1) return hit[0];
+  // soulsimulation/soulsimulation#9461: the plain name of a creator's own kind means the newest revision this world pinned
+  // `meant` takes which one that was (`name` → the revision, short), for the answer to say
+  if (hit.length > 1) { const newest = newestOf(hit, revisionFacts()); if (newest) { meant?.set(newest.split('@')[0], shortOf(newest, names)); return newest; } }
   // #8367: the refusal names the kinds to choose from itself (each pinned revision, else the nearest by name)
   const c = kindChoices(Object.keys(kinds), s);
   throw Object.assign(new Error(`${s}: ${c.ambiguous ? `ambiguous, ${hit.length} pinned revisions` : 'not pinned'}`), { code: 'edit.kind-unknown', choices: c.choices });
@@ -130,7 +159,7 @@ function withChoices(v, ops) {
   return { ...v, choices: kindChoices(names, asked).choices };
 }
 /** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. */
-const checkOn = (ops, claim) => withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())), ops);
+const checkOn = (ops, claim) => { const meant = new Map(), v = withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim, meant), kindsText())), ops); return v.ok && meant.size ? { ...v, revisions: Object.fromEntries(meant) } : v; };
 /** #3700: a node's owner and access marks (replica `who_may::F_OWNER` 143, `F_ACCESS` 144), when it carries either. */
 function marksOf(row) {
   const pairs = ownFields(row);
@@ -235,7 +264,9 @@ async function editOnce(req) {
     if (m.code) return closing({ ok: false, ...m, sent: false, local: true }, null, { age });
     for (const h of m.hashes) { const no = await modelAllowed(h); if (no) return closing({ ok: false, ...no, sent: false, local: true }, null, { age }); }
   }
-  const batch = undo ? null : batchOf(w.ops, req.claim);
+  // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
+  const meant = new Map();
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -289,7 +320,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -298,7 +329,7 @@ async function editOnce(req) {
   return closing(undo ? out : withChoices(out, w.ops));
 }
 
-function batchOf(ops, claim) {
+function batchOf(ops, claim, meant) {
   if (!Array.isArray(ops) || ops.length === 0) throw Object.assign(new Error('ops: a list of operations'), { code: 'edit.batch' });
   // #8466: the pinned kinds are read only for a kind not named in full (reading them takes 25 to 30 ms on Eden): a
   // full name is the world's to judge either way (`fullKind`)
@@ -309,7 +340,7 @@ function batchOf(ops, claim) {
   // A place may name the kind a define of the same batch makes, by that define's name: `kind: { defined: n }`.
   const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [o.name ?? 1, definedKind(o)]));
   const kindOf = (k) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined)
-    : typeof k === 'string' && k.includes('@') ? k : Object.keys(kinds()).length ? fullKind(kinds(), k) : k);
+    : typeof k === 'string' && k.includes('@') && !isPiece(k) ? k : Object.keys(kinds()).length ? fullKind(kinds(), k, meant) : k);
   const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
   return JSON.stringify(claim === undefined ? list : { claim: String(claim), ops: list });
 }
@@ -502,10 +533,14 @@ export async function creatorOp(req) {
     case 'describe': return closing({ ok: true }, (rows) => {
       // Where each stands in its parent, mm, for placing by relation (#3694).
       const poses = posesOf(copy);
+      // soulsimulation/soulsimulation#9461: a thing of the creator's own kind says which revision it is, short, as
+      // `place` takes it back, and the newer one when there is one
+      const p = pins(), facts = Object.keys(p.own).length ? revisionFacts(p) : null, said = new Map();
+      const revision = (r) => { if (!facts || !isFull(r.entry) || !facts.own.has(r.entry)) return {}; if (!said.has(r.entry)) said.set(r.entry, revisionOf(r.entry, facts)); return said.get(r.entry); };
       return {
       // #5006 row 17: `name` only for a thing's own name (a title, a body's name), never its kind and counter
-      nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, ...(r.titled ? { name: r.name } : {}), ...poses.get(r.id), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
-      kinds: Object.fromEntries(Object.entries(pinned()).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),
+      nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, ...revision(r), parent: r.parent, ...(r.titled ? { name: r.name } : {}), ...poses.get(r.id), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
+      kinds: Object.fromEntries(Object.entries({ ...p.boot, ...p.own }).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),
       };
     }, { now: req.now === true });
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
