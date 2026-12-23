@@ -476,10 +476,7 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
   if (auto) return bundleStep({ home, version, within, still });
   // #6436: an `upgrade` asked for (not the running client's own, auto.mjs) takes the home's one install lock, waiting
   // for an install under way, and tries again a version that failed by itself.
-  for (const until = Date.now() + lockWait; !takeInstallLock(home);) {
-    if (Date.now() >= until) throw new Refused('upgrade.busy', 'the client is installing itself in this home now; run `upgrade` again in a minute');
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  await waitInstallLock(home, lockWait, 'upgrade');
   try {
     try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === false) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ }
     return await bundleStep({ home, version, within });
@@ -571,6 +568,13 @@ export function takeInstallLock(home, pid = process.pid) {
     rmSync(lock, { force: true });
     return make();
   } finally { rmSync(take, { force: true }); }
+}
+/** The lock for a command its owner's agent asked for (`again`), waited for while an install is under way. */
+async function waitInstallLock(home, ms, again) {
+  for (const until = Date.now() + ms; !takeInstallLock(home);) {
+    if (Date.now() >= until) throw new Refused('upgrade.busy', `the client is installing itself in this home now; run \`${again}\` again in a minute`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
 }
 /** Names `pid` as the lock's holder (the installer a running client started). */
 export const passInstallLock = (home, pid) => writeFileSync(join(home, INSTALL_LOCK), `${pid}\n`, { mode: 0o600 });
@@ -739,11 +743,28 @@ export async function installFrom({ home, dir }) {
 
 /**
  * `upgrade --rollback`: R18's `main` puts back the client kept (and, for a home that came from today's client, its
- * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over. A move forward made by itself and
- * not told yet is no longer so: its record goes before a daemon of the client put back can tell it.
+ * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over. It holds the home's install lock,
+ * as `upgrade` does, so an installer still handing over does not write its record after it.
  */
-export async function rollback({ home, main, running }) {
-  const out = await main(['--rollback'], { running, env: { ...process.env, SOULS_HOME: home } });
-  try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === true) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ }
-  return { ...out, handedOver: await handOver(home) };
+export async function rollback({ home, main, running, lockWait = INSTALL_LOCK_WAIT_MS }) {
+  await waitInstallLock(home, lockWait, 'upgrade --rollback');
+  try {
+    const out = await main(['--rollback'], { running, env: { ...process.env, SOULS_HOME: home } });
+    recordAfterRollback(home);
+    return { ...out, handedOver: await handOver(home) };
+  } finally { dropInstallLock(home); }
+}
+/** The installer's record made true again after a rollback, before a daemon of the client put back, whose own words it
+ *  then is, can tell it: a move forward is no longer so, and the version left is not installed by itself again, so such a
+ *  record goes; why another version was not installed stands, and names the version the home is on now. */
+function recordAfterRollback(home) {
+  const file = join(home, AUTO_RECORD);
+  try {
+    const r = JSON.parse(readFileSync(file, 'utf8')), { client, skippedClient } = readConfig(home);
+    if (r.ok === true || r.to === skippedClient) rmSync(file, { force: true });
+    else if (client && r.from !== client) {
+      writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ ...r, from: client }) + '\n', { mode: 0o600 });
+      renameSync(`${file}.${process.pid}.tmp`, file);
+    }
+  } catch { /* none */ }
 }

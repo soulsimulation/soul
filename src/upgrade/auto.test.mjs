@@ -198,18 +198,32 @@ test('A3: a served client with a wrong hash leaves the home as it was, is told o
   assert.equal(existsSync(join(home, AUTO_RECORD)), false);
 });
 
-test('a move forward not told yet is not told after `upgrade --rollback`; why a version was not installed still is', async () => {
+test('after `upgrade --rollback` the home is told nothing that is no longer so: not the move forward, nor that the version left installs itself; why another was not installed names the version it is on', async () => {
+  const at = '2026-12-23T17:16:00.000Z';
   for (const [name, record, told] of [
-    ['moved', { at: '2026-12-23T17:16:00.000Z', from: '1.0.0', to: '1.1.0', ok: true }, null],
-    ['failed', { at: '2026-12-23T17:16:00.000Z', from: '1.0.0', to: '1.1.0', ok: false, reason: 'a wrong hash' }, /was not installed: a wrong hash/],
+    ['moved', { at, from: '1.0.0', to: '1.1.0', ok: true }, null],
+    ['waiting', { at, from: '1.0.0', to: '1.1.0', waiting: true, why: 'busy', reason: '1 Soul has an act still going' }, null],
+    ['failed', { at, from: '1.1.0', to: '1.2.0', ok: false, reason: 'a wrong hash' }, 'A newer client (1.2.0) is served but was not installed: a wrong hash. This home stays on 1.0.0; `upgrade` tries again.'],
   ]) {
-    const back = join(dir, `back-${name}`, '.souls'), order = [];
+    const back = join(dir, `back-${name}`, '.souls'), config = join(back, 'config.json'), order = [];
     mkdirSync(join(back, 'upgrade'), { recursive: true });
+    writeFileSync(config, JSON.stringify({ client: '1.1.0', previousClient: '1.0.0' }));
     writeFileSync(join(back, AUTO_RECORD), JSON.stringify(record));
-    const out = await rollback({ home: back, running: null, main: async (argv) => { order.push(...argv); return { ok: true, to: '1.0.0' }; } });
-    assert.deepEqual([out.ok, out.to, out.handedOver, order], [true, '1.0.0', [], ['--rollback']]);
-    const said = claimNotice(back);
-    if (told) assert.match(said.say, told); else assert.equal(said, null, JSON.stringify(said));
+    const main = async (argv) => { // what R18's `main` leaves in config.json
+      order.push(...argv, existsSync(join(back, AUTO_LOCK)) ? 'locked' : 'not locked');
+      writeFileSync(config, JSON.stringify({ client: '1.0.0', skippedClient: '1.1.0' }));
+      return { ok: true, to: '1.0.0' };
+    };
+    // an installer still at work in this home is waited for, and nothing is put back under it
+    assert.equal(takeInstallLock(back, process.ppid), true);
+    await assert.rejects(rollback({ home: back, running: null, main, lockWait: 300 }), { code: 'upgrade.busy', message: /run `upgrade --rollback` again in a minute/ });
+    assert.deepEqual([order, readRecord(back)], [[], record]);
+    dropInstallLock(back, process.ppid);
+    const out = await rollback({ home: back, running: null, main });
+    assert.deepEqual([out.ok, out.to, out.handedOver, order, existsSync(join(back, AUTO_LOCK))], [true, '1.0.0', [], ['--rollback', 'locked'], false]);
+    // the client put back tells the record in its own words, so the record itself is true
+    assert.equal(readRecord(back)?.from ?? null, told && '1.0.0');
+    assert.equal(claimNotice(back)?.say ?? null, told);
   }
 });
 
