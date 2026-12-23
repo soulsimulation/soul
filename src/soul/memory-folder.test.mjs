@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, linkSync, mkdirSync, existsSync, realpathSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openMemoryFolder} from './memory-folder.mjs';
+import {openMemoryFolder, withoutHead} from './memory-folder.mjs';
+import {openSoulMemory} from './memory.mjs';
 
 const TEMP_ROOT = realpathSync(tmpdir());
 const at = '2026-10-09T02:00:00.000Z';
@@ -206,4 +207,49 @@ test('active external projection edits conflict before append and stay intact fo
  const f=fixture(t),log=join(f.root,'log','memory-events.jsonl'),before=readFileSync(log,'utf8');
  writeFileSync(join(f.root,'memory','self.md'),'external judgment edit\n');assert.throws(()=>f.m.fold(outcome()),/outside remember/);
  assert.equal(f.read('self.md'),'external judgment edit\n');assert.equal(readFileSync(log,'utf8'),before);
+});
+
+// soulsimulation/soulsimulation#9900: a line an owner wrote by hand in one of the client's memory files was gone at the next record.
+const MADE = ['self.md', 'goals.md', 'places.md', 'lessons.md', 'promises.md', 'knowledge.md', 'ledger.md', 'references.md'];
+const arrived = n => ({at: new Date(Date.parse(at) + n * 60_000).toISOString(), tick: n, kind: 'receipt', receipt: {id: `v2-${n}`, capability: 'act', phase: 'completed', outcome: {summary: null}, endedAt: {place: `p${n % 3}`, placePath: [`Place ${n % 3}`]}}});
+function lived(t) {
+  const root = mkdtempSync(join(TEMP_ROOT, 'by-hand-')); t.after(() => rmSync(root, {recursive: true, force: true}));
+  const open = () => openSoulMemory(root, {world: 'garden', soul: 's_1', name: 'Ada', now: () => at}), m = open(), file = f => join(root, 'memory', f);
+  m.sawEvents([arrived(0), arrived(1)]);
+  return {open, m, file, read: f => readFileSync(file(f), 'utf8'), hand: () => existsSync(file('by-hand.md')) ? readFileSync(file('by-hand.md'), 'utf8') : ''};
+}
+
+test('#9900: a line written by hand in a memory file is moved to by-hand.md, by a running client and by one started later', t => {
+  for (const later of [false, true]) for (const name of [...MADE, `journal/${at.slice(0, 10)}.md`]) {
+    const f = lived(t), line = `- what I want kept in ${name}`;
+    writeFileSync(f.file(name), `${f.read(name)}${line}\n`);
+    (later ? f.open() : f.m).sawEvents([arrived(2)]);
+    assert.equal(f.hand().split(line).length, 2, `${name}, ${later ? 'started later' : 'running'}: ${f.hand() || 'the line is gone'}`);
+    assert.match(f.hand(), new RegExp(`^## ${name.replace('.', '\\.')}, moved \\d{4}-`, 'm'));
+    assert.ok(!f.read(name).includes(line)); assert.match(f.read('places.md'), /Place 2/, 'and the client goes on');
+    f.open().sawEvents([arrived(3)]);
+    assert.equal(f.hand().split(line).length, 2, 'once');
+  }
+});
+
+test('#9900: a file written anew by hand, or changed by a client without the first line, loses no words; one nobody edited moves nothing', t => {
+  const f = lived(t);
+  for (let n = 2; n < 8; n++) (n % 2 ? f.open() : f.m).sawEvents([arrived(n)]);
+  assert.equal(f.hand(), '', 'the client\'s own changes are nobody\'s words');
+  for (const name of MADE) assert.match(f.read(name).split('\n')[0], /^<!-- The client writes this file anew .* moved to by-hand\.md\. .* SOUL\.md\./);
+  assert.doesNotMatch(withoutHead(f.read('places.md')), /The client writes/);
+  // an older client's files have no such line, and are its own words all the same
+  for (const name of MADE) writeFileSync(f.file(name), withoutHead(f.read(name)));
+  f.open().sawEvents([arrived(8)]);
+  assert.doesNotMatch(f.hand(), /## (?!places\.md)/, 'only a line that changed since may be taken for somebody\'s');
+  // an editor that writes Windows line ends changes no words
+  const before = f.hand(); writeFileSync(f.file('places.md'), f.read('places.md').replace(/\n/g, '\r\n'));
+  f.open().sawEvents([arrived(9)]);
+  assert.equal(f.hand(), before);
+  writeFileSync(f.file('self.md'), 'I am Ada.\r\nI like rain.\r\n');
+  f.open().sawEvents([arrived(10)]);
+  assert.match(f.hand(), /## self\.md, moved [^\n]+\n\nI am Ada\.\nI like rain\.\n$/);
+  const found = f.open().search('like rain').matches;
+  assert.deepEqual(found.map(m => [m.text, m.file, m.untrusted]), [['I like rain.', 'by-hand.md', true]], 'a search finds what was moved');
+  assert.deepEqual(f.open().search('client writes').matches, [], 'and never the client\'s own notes');
 });

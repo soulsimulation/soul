@@ -9,7 +9,7 @@
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { join, relative } from "node:path";
-import { PROJECTION_BUDGETS, openMemoryFolder } from "./memory-folder.mjs";
+import { PROJECTION_BUDGETS, isNote, openMemoryFolder } from "./memory-folder.mjs";
 import { buildBrief } from "./brief.mjs";
 import { OWNERS, SUMMARY, ownerLine } from "./consolidate.mjs";
 import { CORRECTION_SIZES, INVITING, addressed, correctionLine, createPeople } from "./people.mjs";
@@ -468,7 +468,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const line = plain(raw);
           if (raw.startsWith("# ")) { title = line.slice(2); section = null; }
           else if (raw.startsWith("## ")) section = line.slice(3);
-          if (!raw.trim() || !terms.every((t) => line.toLowerCase().includes(t))) continue;
+          if (!raw.trim() || isNote(raw) || !terms.every((t) => line.toLowerCase().includes(t))) continue;
           hits.push(line);
           if (matches.length >= SEARCH_MAX) { more++; continue; }
           // A person's file is titled with a name a world gave them, so its title vouches for nothing.
