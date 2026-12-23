@@ -15,7 +15,7 @@ import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
-import { underGround } from '../creator/under-ground.mjs';
+import { offTop, underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
@@ -159,8 +159,9 @@ function withChoices(v, ops) {
   if (asked === undefined || !names.length) return v;
   return { ...v, choices: kindChoices(names, asked).choices };
 }
-/** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. */
-const checkOn = (ops, claim) => { const meant = new Map(), v = withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim, meant), kindsText())), ops); return v.ok && meant.size ? { ...v, revisions: Object.fromEntries(meant) } : v; };
+/** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. `kept.batch` takes the
+ *  batch it read, for a caller that needs it too: making it again doubled a check of 256 places on Eden (180 ms). */
+const checkOn = (ops, claim, kept = {}) => { const meant = new Map(), v = withChoices(JSON.parse(wire.editCheck(copy, kept.batch = batchOf(ops, claim, meant), kindsText())), ops); return v.ok && meant.size ? { ...v, revisions: Object.fromEntries(meant) } : v; };
 /** #3700: a node's owner and access marks (replica `who_may::F_OWNER` 143, `F_ACCESS` 144), when it carries either. */
 function marksOf(row) {
   const pairs = ownFields(row);
@@ -267,7 +268,7 @@ async function editOnce(req) {
   }
   // soulsimulation/soulsimulation#9461: a plain name that fits several revisions places the newest, and the answer says which
   const meant = new Map();
-  const batch = undo ? null : batchOf(w.ops, req.claim, meant);
+  const batch = undo ? null : batchOf(w.ops, req.claim, meant), off = undo ? {} : offTopOf(batch);
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
@@ -323,7 +324,7 @@ async function editOnce(req) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
-  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names));
+  if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
@@ -430,6 +431,22 @@ async function underGroundOf(ops, batch, names = {}) {
       nodes: () => [...rows.values()].map((r) => ({ id: r.id, parent: r.parent, fields: { [F_SURFACES]: r.fields?.get(F_SURFACES) ?? r.fields?.get(BigInt(F_SURFACES)) }, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
     });
     return found.things.length ? { under_ground: found.things.map((f) => (names[f.name] === undefined ? f : { ...f, id: names[f.name] })), ...(found.more ? { under_ground_more: found.more } : {}) } : {};
+  } catch { return {}; }
+}
+
+/** soulsimulation/soulsimulation#9634: what `batch`'s moves leave in the air beside what they stood on, from the copy as it is
+ *  before the edit, as `{ off_top }`; `{}` for nothing, and for words that cannot be made. */
+function offTopOf(batch) {
+  try {
+    const read = JSON.parse(batch), list = (Array.isArray(read) ? read : read.ops).filter((o) => o.op === 'move');
+    if (!list.length) return {};
+    const rows = rowsOf(copy), kinds = heldKinds(), tiles = (r) => r?.fields?.has(F_TILES) || r?.fields?.has(BigInt(F_TILES));
+    const inThings = list.filter((o) => !tiles(rows.get(rows.get(String(o.node))?.parent)));
+    const off = inThings.length ? offTop(inThings, {
+      entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]],
+      rowOf: (id) => { const r = rows.get(id); return r && { parent: r.parent, kind: r.entry ?? r.kind, slot: r.slot, pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] }, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) }; },
+    }) : [];
+    return off.length ? { off_top: off } : {};
   } catch { return {}; }
 }
 
@@ -632,7 +649,7 @@ export async function creatorOp(req) {
       const w = await worldBatch(req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
-      const v = checkOn(w.ops, req.claim), under = v.ok ? await underGroundOf(w.ops, batchOf(w.ops, req.claim)) : {};
+      const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...offTopOf(kept.batch) } : {};
       return closing({ ...v, ...under, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
