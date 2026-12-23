@@ -226,7 +226,7 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { ActsTold, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
@@ -1416,6 +1416,7 @@ function connect() {
         // #8243: and so may the newest entry seen (a world restarted from an older seal counts again); APPLY: nothing is
         // applied until a sync on the new socket has compared the copy, and nothing heard before is replayed
         keeper.signedIn();
+        if (a !== 'stream.resumed') actsTold.forget(); // soulsimulation#8122: for the same reason; a stream that resumed goes on with the same entries
         again = 0;
         refreshKinds();
         step = 'stream';
@@ -1762,6 +1763,8 @@ const stuckSeen = [];
 const loadWaits = new Map();
 /** soulsimulation#9545: why a crew's work, or the leave of one of its members, waits, as the world last said it. */
 const memberWaits = new MemberWaits();
+/** Whether an activity's waits are said from its own node (a build's, and its crews'), and not by `memberWaits`. */
+const saysItself = (rows) => (id) => !isCrew(rows.get(id)?.kind ?? '') || activityParents.has(id);
 /** soulsimulation/soulsimulation#8853: my sits' waits on a body standing still in their way, newest last ({sequence,
  *  words}). */
 const wayWaitsSeen = [];
@@ -1856,7 +1859,7 @@ function onEntry(e, raw = null) {
   if (e.changes > 0) { owe(e.sequence + 1); if (kept === 'follow') askFor('entry'); else if (raw.get(7)?.some((c) => Number(c.get(1)) !== 7)) turnsSoon(); }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
-  for (const a of events.map(endedAct)) if (a && myFloors.size) actsTold.heard(a, Number(e.sequence));
+  for (const a of events.map(endedAct)) if (a && myFloors.before.size) actsTold.heard(a, Number(e.sequence));
   // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
   // with no change this Soul hears (a game begun, a move), so the copy follows now, to at least this entry (a seal that
   // lags the stream is followed again), and its turn is read at once
@@ -1962,7 +1965,7 @@ function onEntry(e, raw = null) {
   }
   // soulsimulation#9545: why this Soul's leave, or its crew's work, waits; a build's work is said from its node
   for (const ev of events) {
-    const rows = rowsOf(copy), said = memberWaits.heard(ev, rows, mineIn(rows), (id) => !isCrew(rows.get(id)?.kind ?? '') || activityParents.has(id));
+    const rows = rowsOf(copy), said = memberWaits.heard(ev, rows, mineIn(rows), saysItself(rows), { sequence: e.sequence });
     if (said) note({ ...said, sequence: e.sequence });
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
@@ -1972,13 +1975,35 @@ function onEntry(e, raw = null) {
  *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
  *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. The other members
  *  are told whose turn it is now and why (soulsimulation#9141, `floorNotes`; which of them it wakes is said there). */
-let myTurns = new Set(), myFloors = new Map(), turnsVersion = null, turnsDue = null, peers = new Set();
+let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
-/** soulsimulation#8122: the ends of acts heard that may pass a turn (`ActsTold`). */
-const actsTold = new ActsTold();
+/** soulsimulation#8122: the ends of acts heard that may pass a turn (`ActsTold`), the turns as last read with the notes
+ *  that wait for a copy past such an end (`FloorsRead`), and the timer that tells those if no copy comes. */
+const actsTold = new ActsTold(), myFloors = new FloorsRead();
+let floorsDue = null;
+function passesNoted(notes, now = new Set()) {
+  for (const { note: n, wakes: ends } of notes) {
+    if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
+    if (!ends) quietly.add(n);
+    note(n);
+  }
+}
+/** Tells the waiting notes whose time is over: by reading the turns again, or as they are while the copy is compared. */
+function floorsTimed() {
+  clearTimeout(floorsDue);
+  const due = myFloors.due();
+  if (due === null) return;
+  floorsDue = setTimeout(() => {
+    if (!syncing) { turnsSeen(); return; }
+    const rows = rowsOf(copy);
+    passesNoted(myFloors.late(rows, mineIn(rows), actsTold));
+    floorsTimed();
+  }, Math.max(0, due - Date.now()));
+  floorsDue.unref?.();
+}
 /** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
  *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
 const passedBy = new Map();
@@ -2033,14 +2058,8 @@ function turnsSeen() {
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...((y) => (y ? { yours: y } : {}))(actsText(t.acts, id, t.asks)) }]));
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
-  const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)))) {
-    if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
-    if (!ends) quietly.add(n);
-    note(n);
-  }
-  myFloors = floors;
-  actsTold.read(sequenceOf(copyVersion));
+  passesNoted(myFloors.read(rows, floorsOf(rows, { mine, entryOf }), mine, actsTold, sequenceOf(copyVersion), (id) => passedIt(id, entryOf(rows.get(id)))), now);
+  floorsTimed();
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
@@ -2063,6 +2082,7 @@ function turnsSeen() {
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
   partsSeen(rows, mine, entryOf);
+  for (const n of memberWaits.caught(rows, mine, saysItself(rows))) note(n);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
