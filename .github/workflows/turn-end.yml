@@ -1,0 +1,29 @@
+# A trial, not for main: what a client has heard when it says that a turn ended.
+name: turn-end
+on:
+  push:
+    branches: ['trial/turn-end-final']
+permissions:
+  contents: read
+concurrency: { group: turn-end, cancel-in-progress: true }
+jobs:
+  turn-end:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix: { include: [{ hold: 0, copy: 1 }, { hold: 2000, copy: 1 }, { hold: 2000, copy: 2 }, { hold: 2000, copy: 3 }] }
+    env:
+      BRAIN_MODE: fake
+      ROUNDS: 720
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The floor passed over and over
+        run: |
+          sed -i 's/^export const PASS_WAIT_MS = 2000;/export const PASS_WAIT_MS = ${{ matrix.hold }};/' src/together/members.mjs && grep -n '^export const PASS_WAIT_MS' src/together/members.mjs
+          for i in $(seq 1 8); do (timeout 900 sh -c 'while :; do :; done' &) ; done
+          node tools/test.mjs src/together/turn-passed.world.test.mjs

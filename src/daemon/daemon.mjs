@@ -2048,6 +2048,7 @@ function turnsSeen() {
   passesNoted(myFloors.read(rows, floorsOf(rows, { mine, entryOf }), mine, actsTold, sequenceOf(copyVersion), (id) => passedIt(id, entryOf(rows.get(id)))), now);
   clearTimeout(floorsDue);
   const due = myFloors.due();
+  if (due !== null) log(`TT held at ${sequenceOf(copyVersion)}: ends ${actsTold.ends.map((e) => `${e.act}@${e.seq}`).join(',')}`);
   if (due !== null) { floorsDue = setTimeout(() => { if (!syncing) turnsSeen(); }, Math.max(0, due - Date.now())); floorsDue.unref?.(); }
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
