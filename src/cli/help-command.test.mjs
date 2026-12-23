@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { COMMAND_PAGES, helpFor, pageOf } from '../help/pages.mjs';
 import { runFast } from '../mcp/door.mjs';
+import { USAGES } from './request.mjs';
 import { COMMAND_WORDS, UNLISTED, commandFirst, help, local, requestOf } from './souls.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -44,6 +45,15 @@ test('help <command> and <command> --help name the page that teaches it, whole i
       assert.ok(pageOf(COMMAND_PAGES.get(c)), `${page} prints a page`);
     }
   }
+  // Other spellings of the question are the same question; words that only hold one, or look like one, are not.
+  for (const flag of ['-h', '-H', '--Help', '--HELP', '--help=all']) {
+    for (const c of LISTED) assert.deepEqual(commandFirst([c, 'x', flag], () => []), commandFirst([c, 'x', '--help'], () => []), `${c} x ${flag}`);
+    assert.deepEqual(await asked('help', 'look', flag), await asked('help', 'look', '--help'), `help look ${flag}`);
+    assert.deepEqual((await asked('help', flag)).commands, LISTED, `help ${flag}`);
+  }
+  for (const text of ['what does -h do', '--helper', '-hi', 'help', '-5']) assert.deepEqual(commandFirst(['say', 'Bob', text], () => []), ['say', 'Bob', text], text);
+  for (const [c, words] of [['retire', '`help account` teaches it; retire <name|id> [--as alias] | retire wait'], ['revoke', '`help account` teaches it; revoke <name|id> [--as alias]']])
+    assert.ok((await asked(c, '--help')).detail.endsWith(words), c);
   assert.equal((await asked('skill', '--help')).help, 'help account', 'the command `skill`, not the core');
   assert.deepEqual((await asked('help', '--help')).commands, LISTED, 'help itself: its index');
 });
@@ -53,7 +63,7 @@ test('a command no page teaches says so; a word that is no command, page or kind
     for (const words of [['help', c], [c, '--help']]) {
       const a = await asked(...words);
       assert.deepEqual([a.ok, a.code, a.help], [false, 'help-topics', undefined], words.join(' '));
-      assert.ok(/no page teaches it; .*docs\/commands\.md$/.test(a.detail) && a.detail.length <= 200, a.detail);
+      assert.ok((USAGES[c] ? a.detail.endsWith(`: ${USAGES[c]}`) : /no page teaches it; .*docs\/commands\.md$/.test(a.detail)) && a.detail.length <= 200, a.detail);
     }
   }
   assert.match((await asked('help', 'frobnicate')).detail, /^no page or kind "frobnicate": /);
@@ -82,7 +92,8 @@ globalThis.fetch = async (url) => { appendFileSync(${JSON.stringify(log)}, new U
     const r = spawnSync(process.execPath, ['--import', pathToFileURL(stand).href, join(client, 'src/cli/souls.mjs'), ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home }, encoding: 'utf8' });
     return JSON.parse(r.stdout.trim().split('\n').at(-1));
   };
-  for (const [words, page] of [[['feedback', '--help'], 'help safety'], [['Mira', 'feedback', '--help'], 'help safety'], [['logout', '--help'], 'help account']]) {
+  for (const [words, page] of [[['feedback', '--help'], 'help safety'], [['Mira', 'feedback', '--help'], 'help safety'], [['logout', '--help'], 'help account'],
+    [['feedback', '-h'], 'help safety'], [['logout', '-h'], 'help account'], [['logout', '--Help'], 'help account'], [['logout', '--help=all'], 'help account']]) {
     const a = run(...words);
     assert.deepEqual([a.ok, a.code, a.help], [false, 'help-topics', page], `${words.join(' ')}: ${JSON.stringify(a)}`);
     // The tool server reads the same words the same way, in this process.

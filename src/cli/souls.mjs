@@ -285,7 +285,7 @@ import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
-import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
+import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
@@ -579,15 +579,15 @@ export function commandFirst(words, souls) {
   try { return askedHow(flagsBehind(leadingSoul(moved, souls()))); } catch { return moved; /* no home to read: the words stay as they came */ }
 }
 /**
- * soulsimulation/soulsimulation#9437: `<command> ... --help` asks how the command is used, so nothing of it runs: it is
+ * soulsimulation/soulsimulation#9437: `<command> ... --help` (or `-h`: `asksHow`) asks how it is used, so nothing of it runs: it is
  * read as `help <command> --help`, whichever command. `feedback --help` had sent its words to the developers as a note,
  * and `logout --help` had logged the computer out. The same words given again stay as they are.
  */
 function askedHow(words) {
   const [command, ...rest] = words;
-  if (!COMMAND_WORDS.has(command) || !rest.includes('--help')) return words;
+  if (!COMMAND_WORDS.has(command) || !rest.some(asksHow)) return words;
   if (command !== 'help') return ['help', command, '--help'];
-  return rest[0] === '--help' ? ['help'] : words;
+  return asksHow(rest[0]) ? ['help'] : [command, ...rest.map((w) => (asksHow(w) ? '--help' : w))];
 }
 
 /** The page `help <topic>` prints, or null. `skill --help` asks for the command `skill`, not the core that `help skill` prints. */
@@ -608,7 +608,7 @@ export function help(home, named, topic, command = false) {
   const howto = command ? null : activityHelp(home, topic);
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
-  if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${COMMAND_PAGES.has(topic) ? `\`help ${COMMAND_PAGES.get(topic)}\` teaches it` : `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
+  if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 
