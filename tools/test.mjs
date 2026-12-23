@@ -8,9 +8,10 @@
 //                                    (on Windows, also the WINDOWS files)
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { availableParallelism, homedir } from 'node:os';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
@@ -107,6 +108,11 @@ const look = () => {
   try { return new Map(readdirSync(REAL).map((n) => { const s = lstatSync(join(REAL, n)); return [n, `${s.size} ${s.mtimeMs}`]; })); } catch { return null; }
 };
 const was = look();
+// No test sees another home or its client either (test/guard.mjs): what it caught is in this file, and fails the run.
+const guardDir = mkdtempSync(join(tmpdir(), 'souls-guard-')), caught = join(guardDir, 'caught');
+env.SOULS_TEST_GUARD = caught;
+env.SOULS_TEST_ROOT = tmpdir();
+env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
 const now = look();
@@ -115,3 +121,8 @@ if (moved.length) {
   console.error(`the run changed the real home's ~/.souls (${moved.join(', ')}): a test started the client without a HOME of its own (test/home.mjs)`);
   process.exitCode = 1;
 }
+if (existsSync(caught)) {
+  console.error(`a test opened a Souls home outside its temporary folder (test/guard.mjs):\n${[...new Set(readFileSync(caught, 'utf8').trim().split('\n'))].join('\n')}`);
+  process.exitCode = 1;
+}
+rmSync(guardDir, { recursive: true, force: true });

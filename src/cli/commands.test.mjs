@@ -114,7 +114,7 @@ test('an answer made here carries no top-level field its row does not list', asy
   const god = (verb, answer) => wrong.push(...unlisted(GOD, verb, answer));
   soul('help', help('/nowhere', null, undefined));
   soul('views', await runViews(['bench', 'pier'], async () => ({ ok: true, picture: 'v.png' })));
-  for (const command of ['list', 'daemons', 'doctor']) soul(command, await homeCommand(home, command, []));
+  for (const command of ['list', 'daemons', 'doctor']) soul(command, await homeCommand(home, command, [], { list: () => [] }));
   soul('output', outputCommand(home, ['--chars', '4000']));
   soul('output', outputCommand(home, []));
   // Before the owner approves, look and status say where the pairing stands.
