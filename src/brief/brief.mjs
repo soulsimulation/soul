@@ -43,6 +43,10 @@ const KEPT_LINE = /^your? |, its event [^()]*ended/;
  *  its event that ended, its free places, that this Soul is no member, its commands. */
 export const shortJoin = (line) => line.replace(/\. Joining walks you to your place and you stay until you send `leave [^`]+`: (?=`join )/, ': ');
 
+/** The command a `to_join` line ends in (its last: the plain `join`, a rack's `carry open …` or `look …`); of a line with
+ *  none (no free place), what it is about, up to its id. */
+export const commandOf = (line) => /`[^`]+`$/.exec(line)?.[0] ?? line.replace(/ \([^\s,()]+, [\d.]+ m\b.*$/s, '');
+
 /** The changed block every answer ends with: names up to a cap, the rest counted. */
 export function changedBlock(changes, most = CHANGED_SHOWN) {
   const show = (c) => `${c.name}${c.added ? ' (new)' : c.removed ? ' (gone)' : ''}`;
@@ -270,8 +274,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const unshow = (t) => { out.here.pop(); if (t.text) quoted.pop(); };
   // The nearest HERE_KEPT things keep their lines: where they do not fit, the farthest of what is offered gives way
   // first: each thing to join said shorter, then the named places around, then all to join but one line and those of
-  // KEPT_LINE. What is no longer offered is named in `left`: `find` gives a table or a court by its name, not by
-  // "something to join", which lists activities only.
+  // KEPT_LINE. What is no longer offered is in `left` by its command (`commandOf`): no one `find` gives them all.
   const first = things.slice(0, HERE_KEPT), unsaid = [];
   first.forEach(show);
   const over = () => size() > most - reserve, make = () => first.length > 0 && over();
@@ -284,8 +287,8 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   while (make() && out.to_join?.length > 1) {
     const last = out.to_join.findLastIndex((l) => !KEPT_LINE.test(l));
     if (last < 0) break;
-    unsaid.unshift(out.to_join.splice(last, 1)[0].split(' (')[0].slice(0, 60));
-    out.left = [`${unsaid.length} more to join near, find ${unsaid.length === 1 ? 'it' : 'them'} by name: ${unsaid.join('; ')}`];
+    unsaid.unshift(commandOf(out.to_join.splice(last, 1)[0]));
+    out.left = [`${unsaid.length} more to join near: ${unsaid.join('; ')}`];
   }
   first.reverse().forEach(unshow);
   delete out.quoted;

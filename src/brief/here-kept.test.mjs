@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { placer } from '../carry/carry.mjs';
 import { metresFrom } from '../daemon/reads.mjs';
 import { openNear, toJoinLines } from '../together/join.mjs';
-import { BRIEF_MOST, HERE_KEPT, brief, shortJoin } from './brief.mjs';
+import { BRIEF_MOST, HERE_KEPT, brief, commandOf, shortJoin } from './brief.mjs';
 import { entriesFrom } from './laid.mjs';
 
 const entry = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
@@ -70,7 +70,7 @@ test('what this Soul is in is never left out, with activities listed before it: 
   for (const most of [1850, 1500, 1300]) {
     const b = brief(rows, { me: ME, metres, heard, work: ['Bo offers you a place in a carry crew near rack frame 1 (c1): carry accept Bo'], toJoin: [...dances, own, toJoin[1]], most });
     assert.ok(b.to_join.includes(own), `${most}: ${JSON.stringify(b.to_join)}`);
-    if (b.to_join.length < 4) assert.match(b.left[0], new RegExp(`^${4 - b.to_join.length} more to join near, find (it|them) by name: `));
+    if (b.to_join.length < 4) assert.ok(b.left[0].startsWith(`${4 - b.to_join.length} more to join near: \`join `), b.left[0]);
   }
 });
 
@@ -82,15 +82,19 @@ test('with room for five, nothing gives way', () => {
   assert.deepEqual([b.to_join, b.outward.length], [[one], 4]);
 });
 
-test('the farthest gives way first; what is no longer said is counted, with how to find it', () => {
+test('the farthest gives way first; what is no longer said is counted, with its command', () => {
   const lines = [1, 2, 3, 4].map((n) => `the piano "p${n}" (${id(n)}, ${n} m, an upright piano) has free places: pianist (1). You are not a member. Joining walks you to your place and you stay until you send \`leave ${id(n)}\`: \`join ${id(n)} pianist\` or \`join ${id(n)}\``);
   assert.equal(shortJoin(lines[0]), `the piano "p1" (${id(1)}, 1 m, an upright piano) has free places: pianist (1). You are not a member: \`join ${id(1)} pianist\` or \`join ${id(1)}\``);
   for (const kept of ['you are the pianist at the piano (p-1, 3 m): to go: `leave p-1`', 'frame_1 of deck row: a loose one 2 m away (b-2): `carry open b-2 --to d-1 frame_1`']) assert.equal(shortJoin(kept), kept);
   const rows = world({ courts: false }), b = brief(rows, { me: ME, metres: metresFrom(rows, ME, { placed: true }), toJoin: lines, most: 1100 });
   assert.ok(b.here.length >= HERE_KEPT, `${b.here.length}`);
   assert.ok(b.to_join.length < 4 && b.to_join[0].includes('"p1"'));
-  const gone = [1, 2, 3, 4].slice(b.to_join.length).map((n) => `the piano "p${n}"`);
-  assert.equal(b.left[0], `${gone.length} more to join near, find ${gone.length === 1 ? 'it' : 'them'} by name: ${gone.join('; ')}`);
+  const gone = [1, 2, 3, 4].slice(b.to_join.length).map((n) => `\`join ${id(n)}\``);
+  assert.equal(b.left[0], `${gone.length} more to join near: ${gone.join('; ')}`);
+  // a dance someone opened, a rack's open place, and a thing with no free place, whose title holds brackets
+  assert.equal(commandOf(`Fin's dance-together (${id(7)}, 3 m, not started yet) has free places: dancer (1): \`join ${id(7)}\``), `\`join ${id(7)}\``);
+  assert.equal(commandOf('back beam 1 of rack frame 1: a rack beam, 2 hands, a loose one 2 m away (b-2): `carry open b-2 --to d-1 frame_1`'), '`carry open b-2 --to d-1 frame_1`');
+  assert.equal(commandOf(`the stage "The (old) one" (${id(8)}, 4 m, a stage (small)) has no free place. You are not a member.`), 'the stage "The (old) one"');
   assert.ok(bytes(b) <= 1100, `${bytes(b)}`);
 });
 
