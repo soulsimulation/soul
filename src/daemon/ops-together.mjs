@@ -201,11 +201,9 @@ export function partEndedNow(rows, id, was) {
   const { mine, me, entryOf } = joinOptions(rows), poses = posesOf(copy);
   return partEndedText(rows, id, was, { mine, me, entryOf, metres: metresNow(rows), slotOf: (k) => poses.get(k)?.slot ?? rows.get(k)?.slot ?? null });
 }
-/** soulsimulation#9254: the parts it holds now (`partsHeld`). */
-export function partsNow(rows, mine, entryOf) {
-  const poses = posesOf(copy);
-  return partsHeld(rows, { mine, entryOf, me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, slotOf: (k) => poses.get(k)?.slot ?? rows.get(k)?.slot ?? null });
-}
+/** soulsimulation#9254: the parts it holds now (`partsHeld`), read at every change of the copy: from the rows alone, whose
+ *  slots are the records' own (`posesOf` reads every thing's place: 14 % of a client's time among 50 Souls, soulsimulation#8109). */
+export const partsNow = (rows, mine, entryOf) => partsHeld(rows, { mine, entryOf, me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null });
 
 /** What `joinPlan` reads beside the rows, from the copy and what the world serves. souls#7462: a thing's entry without
  *  the forms the world's no-reach fact lists for it, so no role is joined by one. */
