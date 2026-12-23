@@ -17,4 +17,4 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: The world tests that read a refusal's next step
-        run: node --test src/cli/set-down.world.test.mjs src/carry/crew-far.world.test.mjs src/cli/act-name.world.test.mjs src/together/moves.world.test.mjs src/together/turn.world.test.mjs 2>&1 | grep -E "^(✔|✖|ℹ)|Error|expected|actual" | head -80; exit "${PIPESTATUS[0]}"
+        run: node tools/test.mjs src/cli/set-down.world.test.mjs src/carry/crew-far.world.test.mjs src/cli/act-name.world.test.mjs src/together/moves.world.test.mjs src/together/turn.world.test.mjs
