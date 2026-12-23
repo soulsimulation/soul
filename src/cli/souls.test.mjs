@@ -95,10 +95,13 @@ before(async () => {
   // The first command starts each daemon; both are current before the measures start.
   souls(['status']);
   souls(['status'], { soul: B });
-  // Each daemon sends its Soul into the world under its name once it is current: an entry of the world's log that is no act
-  // of these tests. Both have arrived, in the copy the commands read too, before what changed is counted.
-  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing && s.in_world; });
-  await waitFor(async () => (await request(rtA.socket, { op: 'find', words: 'Bo' })).found?.some((f) => f.name === 'Bo'));
+  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  // Each daemon, once current, sends its Soul into the world under its name: an entry of the world's log that is no act of
+  // these tests. Both are in A's copy, each found by the other's daemon and A's no older than B's, before changes are counted.
+  await waitFor(async () => {
+    const [b, a] = [await request(rtB.socket, { op: 'find', words: 'Ada' }), await request(rtA.socket, { op: 'find', words: 'Bo' })];
+    return [[a, 'Bo'], [b, 'Ada']].every(([r, n]) => r.found?.some((f) => f.name === n)) && a.at >= b.at;
+  });
   times.status.length = 0;
 });
 
