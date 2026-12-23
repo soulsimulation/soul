@@ -139,8 +139,10 @@ async function bothHold(tag, names) {
   return { crew, bodies, souls };
 }
 
-/** Why a case is skipped: the kit's world does not know `word`, so it does not send it yet; else false. */
-const lacks = (word) => !readFileSync(bin('worldd')).includes(word) && `this kit's world does not send ${word}: nothing is tested here`;
+/** Why a case is skipped: `word` is not in the kit's program `file`, so no member hears it yet; else false. An event is
+ *  looked for in the library, which hands a member those it knows; a reason inside one in the world, which writes it. */
+const LIBRARY = join(PKG, 'replica_bg.wasm');
+const lacks = (word, file) => !readFileSync(file).includes(word) && `with this kit no member hears ${word}: nothing is tested here`;
 
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
@@ -154,7 +156,7 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   await ada.lines();
   assert.equal(has('gone') ?? has('hold-kept'), undefined, 'both are there');
   await request(bo.rt.socket, { op: 'stop' });
-  const knows = readFileSync(join(PKG, 'replica_bg.wasm')).includes('souls:hold-kept');
+  const knows = !lacks('souls:hold-kept', LIBRARY);
   await waitFor(async () => { await ada.lines(); return has('gone') && (!knows || has('hold-kept')); }, 40_000);
   for (let k = 0; k < 3; k++) await ada.lines();   // and nothing more after it
   const away = 'their client was away two minutes', said = (what) => ada.heard.filter((l) => l.what === what).map((l) => l.note);
@@ -162,7 +164,7 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   assert.deepEqual(said('hold-kept'), knows ? [`the part your crew holds stays up: body 2 is gone: ${away}; you still hold it, and there is nothing to send`] : []);
   assert.equal(ada('status').connected, true, 'the client goes on');
 
-  await t.test('its mate\'s client comes back: it reads that too, once', { skip: lacks('souls:member-back') }, async () => {
+  await t.test('its mate\'s client comes back: it reads that too, once', { skip: lacks('souls:member-back', bin('worldd')) }, async () => {
     const before = ada.heard.length;
     bo('status');
     await waitFor(async () => { await ada.lines(); return said('hold-kept').length > 1; }, 40_000);
@@ -171,7 +173,7 @@ test('a Soul left holding a part alone, its mate gone, is told so, and that the 
   });
 });
 
-test('two leaves wait for a third Soul in the way of their part: each is told who and what to do, once; one is taken back, and the other is told again', { skip: lacks('souls:member-waiting'), timeout: 300_000 }, async () => {
+test('two leaves wait for a third Soul in the way of their part: each is told who and what to do, once; one is taken back, and the other is told again', { skip: lacks('souls:member-waiting', LIBRARY), timeout: 300_000 }, async () => {
   const { crew, bodies, souls: [ada, bo, cy] } = await bothHold('leaves', ['ada', 'bo', 'cy']);
   // Cy stands 1.5 m in front of the part, which the two lay down that way
   const walks = (s, to) => { const got = s('act', `walk:${to}`, '--wait'); assert.equal(got.phase, 'done', JSON.stringify(got)); };
