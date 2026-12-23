@@ -1,0 +1,58 @@
+# A trial: the test files of soulsimulation/soulsimulation#8757, each again and again on hosted Windows beside a load.
+# Publishes nothing. Not for main.
+name: trial-windows-passes
+on:
+  push:
+    branches: [trial/8757-passes]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: six, burners: 16, passes: 20, files: "src/daemon/answer.test.mjs src/daemon/slow-storage.test.mjs src/pair/wait.test.mjs src/daemon/stall.test.mjs src/memory/commands.test.mjs src/daemon/ready.test.mjs src/daemon/client.test.mjs" }
+          - { name: forward-1, burners: 8, passes: 7, files: "served/forward.test.mjs" }
+          - { name: forward-2, burners: 8, passes: 7, files: "served/forward.test.mjs" }
+          - { name: forward-3, burners: 8, passes: 6, files: "served/forward.test.mjs" }
+    env:
+      BRAIN_MODE: fake
+      FILES: ${{ matrix.files }}
+      PASSES: ${{ matrix.passes }}
+      BURNERS: ${{ matrix.burners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Pass after pass, beside processor burners and a disk writer
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/passes.mjs" <<'JS'
+          import { spawn, spawnSync } from 'node:child_process';
+          import { join } from 'node:path';
+          const load = [];
+          for (let k = 0; k < Number(process.env.BURNERS); k++) load.push(spawn(process.execPath, ['-e', 'for (;;) Math.sqrt(Math.random())'], { stdio: 'ignore' }));
+          load.push(spawn(process.execPath, ['-e', `const fs = require('fs'), b = Buffer.alloc(4 << 20, 7), f = ${JSON.stringify(join(process.env.RUNNER_TEMP, 'load.bin'))}; for (;;) { const d = fs.openSync(f, 'w'); fs.writeSync(d, b); fs.fsyncSync(d); fs.closeSync(d); }`], { stdio: 'ignore' }));
+          const files = process.env.FILES.split(' '), count = Object.fromEntries(files.map((f) => [f, [0, 0]]));
+          for (let pass = 1; pass <= Number(process.env.PASSES); pass++) for (const f of files) {
+            const t0 = Date.now(), r = spawnSync(process.execPath, ['tools/test.mjs', f], { encoding: 'utf8', maxBuffer: 1 << 28 });
+            const ok = r.status === 0;
+            count[f][ok ? 0 : 1]++;
+            console.log(`PASS ${pass} ${f} ${ok ? 'ok' : `FAILED (${r.status})`} ${Math.round((Date.now() - t0) / 1000)} s`);
+            if (!ok) console.log(`${r.stdout}\n${r.stderr}`.split('\n').filter((l) => !/^\s*(ok|✔)/.test(l)).slice(-120).join('\n'));
+          }
+          for (const p of load) p.kill();
+          for (const f of files) console.log(`TOTAL ${f}: ${count[f][0]} passed, ${count[f][1]} failed`);
+          process.exit(files.some((f) => count[f][1]) ? 1 : 0);
+          JS
+          node "$RUNNER_TEMP/passes.mjs"
