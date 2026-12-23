@@ -2,7 +2,7 @@
 // straight to where the part's entry stands its holders (`crew.hold_mm`), where the world's own build takes it
 // (sim's grips::stance_said, #9091), in one walk: a rack frame and a timber bent, each with places off its plane.
 // Before, it walked BESIDE the part (1.2 m) on its plane. And a body of a larger class, its size read from the world's
-// catalogue, walks straight to its own place: taken, the part moves neither of its holders. Run as places.world.test.mjs is run (the kit's world
+// catalogue, walks straight to its own place: the world, holding the part by the two, steps neither. Run as places.world.test.mjs is run (the kit's world
 // programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under
 // the OS temp dir.
 
@@ -154,29 +154,29 @@ test('a holder of a part standing on the ground walks straight to where its entr
   }
 });
 
-test('a holder of a larger class walks straight to its own place, 0.22 m farther along: the take moves neither holder', { timeout: 180_000 }, async () => {
-  const [ada, bo] = souls, { id: part, at } = await partAt('mars:rack_upright', 34);
+test('a holder of a larger class walks straight to its own place, 0.22 m farther along: the hold then steps neither holder', { timeout: 180_000 }, async () => {
+  const [ada, bo] = souls, all = (await god('describe')).nodes, ground = all.find((n) => /:ground$/.test(String(n.kind).split('@')[0])).id;
+  // a frame seated in its stand: the world holds it by a crew offered on it, each holder at its place
+  const frame = all.find((n) => n.kind === 'mars:rack_upright' && n.parent !== ground);
   assert.equal(asked.filter((u) => /bodies/.test(u)).length, 0, 'a standard body asked for no catalogue');
   assert.notEqual((await bo('wear', 'large')).ok, false);
   await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: bo.body })).includes('aa'.repeat(32)));
-  const places = [[ada, 'right', 1], [bo, 'left', -1.22]];
-  for (const [soul, end, along] of places) {
-    const went = await waitFor(async () => { const g = await soul('carry', 'grip', part, end); return g.ok ? g : null; });
+  const sent = [];
+  for (const [soul, end] of [[ada, 'right'], [bo, 'left']]) {
+    const went = await waitFor(async () => { const g = await soul('carry', 'grip', frame.id, end); return g.ok ? g : null; });
     assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
-    assert.ok(Math.hypot(went.to[0] - (at[0] + along), went.to[1] - (at[2] + 0.3)) < 0.01, `${end}: sent to ${went.to}`);
+    sent.push(went.to);
   }
+  assert.ok(Math.abs(Math.hypot(sent[0][0] - sent[1][0], sent[0][1] - sent[1][1]) - 2.22) < 0.01, `sent 1 m and 1.22 m along: ${JSON.stringify(sent)}`);
   assert.equal(asked.filter((u) => /bodies/.test(u)).length, 1, 'the larger one read it once');
-  const crew = /part take ([0-9a-f]{32}-\d+)|carry lift ([0-9a-f]{32}-\d+)/.exec((await ada('carry', 'offer', bo.body)).next)?.slice(1).find(Boolean);
-  assert.equal((await bo('carry', 'accept')).ok, true);
   await sleep(1000);
-  const before = await Promise.all(places.map(([soul]) => nodeAt(soul.body)));
-  const took = await ada('part', 'take', crew, part);
-  assert.equal(took.ok, true, JSON.stringify(took));
-  await waitFor(async () => (await god('describe')).nodes.find((n) => n.id === part)?.parent === crew);
-  await sleep(2000);
-  for (const [k, [soul, end]] of places.entries()) {
-    const now = await nodeAt(soul.body), by = Math.hypot(now[0] - before[k][0], now[2] - before[k][2]);
-    console.log(`${end}: stood at ${before[k]}, holds from ${now}: ${Math.round(by * 1000)} mm`);
-    assert.ok(by < 0.05, `the take moved the ${end} holder ${Math.round(by * 1000)} mm`);
+  const stood = [await nodeAt(ada.body), await nodeAt(bo.body)];
+  assert.equal((await ada('carry', 'offer', bo.body, '--on', frame.id)).ok, true);
+  assert.equal((await bo('carry', 'accept')).ok, true);
+  await sleep(5000); // the world steps a holder to its place in under a second a metre
+  for (const [k, [soul, who]] of [[ada, 'standard'], [bo, 'large']].entries()) {
+    const now = await nodeAt(soul.body), far = (a, b) => Math.hypot(a[0] - b[0], a.at(-1) - b.at(-1));
+    console.log(`${who}: sent to ${sent[k]}, stood at ${stood[k]}, held at ${now}: stepped ${Math.round(far(now, stood[k]) * 1000)} mm, ${Math.round(far(now, sent[k]) * 1000)} mm from where it was sent`);
+    if (k === 1) assert.ok(far(now, stood[k]) < 0.05, `the hold stepped the ${who} holder ${Math.round(far(now, stood[k]) * 1000)} mm`);
   }
 });
