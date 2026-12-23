@@ -188,9 +188,9 @@ export function savedState(file) {
 
 /**
  * The Soul's own part of `rule`: list, add to its schedule, remove from it. `soulDir` is the Soul's folder,
- * `stateFile` its client's saved state.
+ * `stateFile` its client's saved state; `home` keeps the lock of a change.
  */
-export function ruleLocal(asked, { soulDir, stateFile, now = Date.now(), env = process.env }) {
+export function ruleLocal(asked, { home, soulDir, stateFile, now = Date.now(), env = process.env }) {
   const file = join(soulDir, 'memory', 'schedule.md');
   if (asked.do === 'list') {
     const { rules, bad } = rulesOf(soulDir, savedState(stateFile), now);
@@ -200,10 +200,10 @@ export function ruleLocal(asked, { soulDir, stateFile, now = Date.now(), env = p
     return { rules: rules.map((r) => (skips[r.name ?? r.id] ? { ...r, skipped: skips[r.name ?? r.id] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}), ...(discarded ? { discarded } : {}),
       ...(rules.length ? {} : { say: 'No rules. rule add "<when>" <do> adds one: acts or steps cost no turn; a wake costs one.' }) };
   }
-  if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id, { as: addingAs(env) })) };
+  if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id, { as: addingAs(env), home })) };
   if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
   const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
-    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused, by: addingAs(env) }, now);
+    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused, by: addingAs(env) }, now, { home });
   const added = fromSchedule(shown(e));
   const each = e.interval || e.every ? 'each time' : 'when it is due';
   const onRefused = { skip: 'a refused step skips that run and the next runs (rule lists it)', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? REFUSED[0]];

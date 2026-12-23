@@ -20,6 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
+import { lagging } from './line.mjs';
 import { ARRIVE_M, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
@@ -702,6 +703,55 @@ test('#5673: join and leave send the one form, waited for to its end; a seat tak
     : held-- > 0 ? { ok: false, code: 'thing-reserved', detail: 'held' } : { ok: true, phase: 'done' }));
   assert.equal((await joinSteps(busy.ask, { activity: talk, leave: true }, busy.end, { sleep: async () => {} })).left, talk);
   assert.equal(busy.asked.filter((r) => r.op === 'act').length, 3);
+});
+
+// soulsimulation#9725: an audience that comes together. Another Soul on its way to a seat has it, and the copy does not
+// show it: the join gave up after three such seats, with others free.
+test('soulsimulation#9725: with N free seats and N-1 of them held by Souls on their way, one join takes the last; it ends when none is left', async () => {
+  const benches = [benchL, benchR, ...Array.from({ length: 4 }, (_, k) => id(120 + k))];
+  const all = hall();
+  for (const [k, b] of benches.slice(2).entries()) all.set(b, { id: b, name: `audience-${k}`, kind: BENCH.kind, parent: ground, pos: [(k - 1.5) * 2e6, 0, -2e6] });
+  const seats = benches.flatMap((b) => Object.keys(BENCH.slots).map((s) => `${b}/${s}`));
+  assert.equal(seats.length, 12);
+  /** Ada's join where the seats `held` are other Souls', who walk to them: refused by name, as the world does. */
+  const join = async (held, place, gone = 0) => {
+    const rows = new Map(all);
+    let sent = 0;
+    const d = recorder((r) => {
+      if (r.op === 'join') { const p = joinPlan(rows, r, roleCtx(rows, ada, [id(102), ada])); return p.code ? { ok: false, ...p } : { ok: true, ...p }; }
+      const seat = r.acts.find((x) => x.startsWith('seat=')).slice(5);
+      const sequence = ++sent;
+      if (gone === sequence) rows.delete(talk);
+      return held.has(seat) ? { ok: false, code: 'place-taken', detail: `${seat} is taken by Pip`, sequence } : { ok: true, phase: 'done', sequence };
+    });
+    const answer = await joinSteps(d.ask, { activity: talk, ...(place ? { place } : {}) }, d.end);
+    return { answer, tried: d.asked.filter((r) => r.op === 'act').map((r) => r.acts.find((x) => x.startsWith('seat=')).slice(5)) };
+  };
+  // whichever seat is the last one, near or far
+  for (const last of seats) {
+    const { answer, tried } = await join(new Set(seats.filter((x) => x !== last)));
+    assert.deepEqual([answer.ok, answer.seat], [true, last], JSON.stringify(answer));
+    assert.equal(new Set(tried).size, tried.length, 'no seat is asked for twice');
+  }
+  for (const place of [undefined, 'listener']) {
+    const { answer, tried } = await join(new Set(seats), place);
+    assert.deepEqual([answer.ok, answer.joined, answer.code, tried.length], [false, false, 'role-taken', 12], 'each once, then it ends');
+    assert.deepEqual([answer.sent, answer.sequence], [true, 12], 'the last ask the world refused');
+    // the client takes a place it waited in line for with this join, and asks again only while nothing was sent
+    let asks = 0;
+    for (let n = 0; n < 3; n++) { const again = await join(new Set(seats), place); asks += again.tried.length; if (!lagging(again.answer)) break; }
+    assert.equal(asks, 12, 'the world is asked once for each place, not again');
+    assert.equal(answer.note, `you are not a member of the hall lecture (${talk}); 12 places were taken on the way and there is no other to try: \`wait\` until one frees, then \`join ${talk}${place ? ' listener' : ''}\``);
+  }
+  // the lecture ends meanwhile: said plainly, with no advice to wait for a place
+  const over = await join(new Set(seats), undefined, 3);
+  assert.deepEqual([over.answer.code, over.tried.length, over.answer.sent, over.answer.sequence], ['activity-missing', 3, true, 3]);
+  assert.match(over.answer.note, /; 3 places were taken on the way, and then no place could be planned there: no activity /);
+  assert.doesNotMatch(over.answer.note, /wait/);
+  // a planner that names a refused seat again (an older daemon) does not keep it going
+  const same = recorder((r) => (r.op === 'join' ? { ok: true, thing: talk, word: 'hall lecture', role: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right` } : { ok: false, code: 'place-taken', detail: 'taken' }));
+  assert.equal((await joinSteps(same.ask, { activity: talk }, same.end)).code, 'place-taken');
+  assert.equal(same.asked.filter((r) => r.op === 'act').length, 2);
 });
 
 // soulsimulation#8451: a leave the world ended `done` while the body still holds its place there (its way out blocked
@@ -2019,6 +2069,25 @@ test('soulsimulation#9535: with nobody in the place whose turn it is, a member i
   assert.deepEqual(moveNotes(again, open(playing), open(again), entryOf), []);
   // alone there: nobody to throw to, so nothing yet, as at any thing for several
   assert.equal(open(field('end_a', { end_b: me })).size, 0);
+});
+
+test('soulsimulation#9535: a Soul that joins with nobody in the place whose turn it is is told the move that takes the game on', async () => {
+  const { joinedAnswer, turnAnswer } = await import('./join.mjs');
+  const kit = entryAt('play/frisbee.json'), disc = id(98);
+  const frisbee = { ...kit, roles: Object.fromEntries(Object.entries(kit.roles).map(([k, r]) => [k, k === 'now' ? r : { ...r, turn: { field: 'disc' } }])) };
+  const at = (holders) => { const { rows } = thingAt(frisbee, disc, { linked: Object.fromEntries(Object.entries(holders).map(([k, v]) => [`eden:${k}`, [v]])) }), row = rows.get(disc); row.fields = new Map([[28, 'eden:end_a']]); return row; };
+  const acts = Object.keys(frisbee.forms).filter((k) => frisbee.forms[k].who?.link === 'end_b' || k.endsWith('at_end_b_from_end_a'));
+  const plan = { thing: disc, word: 'frisbee', role: 'end_b', acts, turn: { begins: [] } };
+  const joined = (row) => joinedAnswer(async (r) => ({ ok: true, ...(r.step === 'turn' ? turnAnswer(row, frisbee, r.role, [me], { printed: (f) => `act ${f}:${disc}` }) : {}) }), {}, plan);
+  // the player with the disc has left, another is there
+  const gone = await joined(at({ end_b: me, corner: bo }));
+  assert.deepEqual([gone.step, gone.move], ['move', `act fetch_at_end_b_from_end_a:${disc}`]);
+  assert.match(gone.next, /nobody holds the end_a, whose turn it is, and a move of yours takes it on: `act fetch_at_end_b_from_end_a:/);
+  assert.doesNotMatch(`${gone.next} ${gone.turn}`, /not your turn|wakes you and says/);
+  // somebody holds the turn: as before
+  const playing = await joined(at({ end_a: ada, end_b: me }));
+  assert.deepEqual([playing.step, playing.move], ['turn', undefined]);
+  assert.match(playing.next, /it is not your turn: end your turn/);
 });
 
 test('soulsimulation#9215: every line that names a move carries the arguments it needs, as inspect prints them, at a band, a talk and a chess board', async () => {

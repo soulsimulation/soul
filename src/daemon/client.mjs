@@ -109,13 +109,14 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 export const READY_WITHIN = 60_000;
 
+// SOULS_ARCHIVED_ASK_MS, SOULS_ARCHIVED_EVERY_MS: a test's shorter waits about an archived world (`archived.mjs`);
 // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;
 // SOULS_CLIENT_CHECK_MS: a test's shorter wait between a running client's checks for a newer one (#6436);
 // SOULS_APPLY_ENTRIES=0: the copy follows by hash after each entry, not by applying them (soulsimulation/soulsimulation#7239).
 // MALLOC_ARENA_MAX: on Linux glibc gives each of V8's threads a heap of its own and keeps what each freed, 60 MB a Soul on
 // Eden (soulsimulation/soulsimulation#8107); an owner's own setting stands. Other systems do not read it.
 const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', MALLOC_ARENA_MAX: process.env.MALLOC_ARENA_MAX ?? '1', ...proxySettings(), ...more,
-  ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
+  ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_ARCHIVED_ASK_MS', 'SOULS_ARCHIVED_EVERY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
 
 function launch(home, soul, pkg, ready) {
   const rt = runtimeOf(home, soul);

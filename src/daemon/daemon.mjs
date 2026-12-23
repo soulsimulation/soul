@@ -248,6 +248,7 @@ import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
@@ -262,6 +263,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
+import { limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
@@ -278,6 +280,7 @@ const REPLACED_RETRY_MS = Number(process.env.SOULS_REPLACED_RETRY_MS) || 5 * 60_
 const SIGN_IN_WITHIN = 5000;
 const EVENTS_KEPT = 1000;
 
+limitHeapGrowth(); // before the copy is read
 const arg = (name) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
 const home = arg('--home'), soul = arg('--soul'), pkg = arg('--pkg');
 if (!home || !soul || !pkg) {
@@ -800,7 +803,9 @@ let confirmedAt = null, changedAt = null, cutAt = startedAt, cutWhy = 'not-conne
 // K08: a copy loaded from disk (K07) is as old as its last confirmation before the stop (`heldSince`, steady clock), and
 // its gap says `loaded` until the world first confirms it (`gapWhy`).
 let heldSince = startedAt, loadedCopy = false;
-const gapWhy = () => (loadedCopy && confirmedAt === null && cutWhy !== 'replaced' ? 'loaded' : cutWhy);
+const gapWhy = () => (loadedCopy && confirmedAt === null && cutWhy !== 'replaced' && cutWhy !== ARCHIVED ? 'loaded' : cutWhy);
+/** soulsimulation#9693: an answer's age while the world is archived says so in its gap. */
+const sayArchived = (age) => (archived && age.gap ? { ...age, gap: { ...age.gap, say: archivedWords() } } : age);
 /** When a copy found not current at `t` stopped being known current: no later than FRESH_MS past its last confirmation,
  *  where a read's answer already counted its gap from (`unconfirmed`), so the gap a later answer gives only grows. */
 const cutSince = (t) => (confirmedAt === null ? t : Math.min(t, confirmedAt + FRESH_MS));
@@ -832,6 +837,38 @@ let lostAt = null; // #4977: when a signed-in socket was lost, until the next is
 // souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
 // plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).
 let downSince = null, dropRetry = false;
+// soulsimulation#9693: since when this client knows that its world is archived (`archived.mjs`), else null; and when its
+// address was last asked, and is asked next while this client is down (null: up). Archived, no socket is dialled, and an
+// act is refused by name instead of held.
+let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null;
+const archivedWords = () => archivedSay({ name: shown.get(ME)?.name ?? null, creator: seat.grant.actor === 'creator' });
+const refuseHeld = () => { if (archived) for (const q of queued.splice(0)) refusedHere(q.sequence, ARCHIVED, q.world ?? q.sequence, archivedWords()); };
+function askIfArchived() {
+  if (archivedAsking || stopping) return;
+  archivedAsking = true;
+  archivedAsked = Date.now();
+  askArchived(seat.gateway).then((is) => {
+    archivedAsking = false;
+    if (stopping || signedIn) return;
+    if (is === true && !archived) {
+      archived = { at: Date.now() };
+      cutWhy = ARCHIVED;
+      dropRetry = false;
+      log('the world is archived; its address is asked again now and then');
+      note({ kind: 'disconnected', why: ARCHIVED, say: archivedWords() });
+      refuseHeld();
+    }
+    if (!archived) return; // the usual retry goes on
+    clearTimeout(retryTimer);
+    if (is === false) { // it answers for the world again
+      archived = archivedDue = downSince = null;
+      attempt = 0;
+      cutWhy = 'not-connected';
+      log('the world is no longer archived: signing in');
+      if (!ws) connect();
+    } else retryTimer = setTimeout(askIfArchived, archivedWait());
+  });
+}
 // souls#6544: the gateway refused this client as under its world's floor (`client.too-old`, in its first frame). Until a
 // newer client takes over, status and every act answer `client-too-old`, and the daemon dials again only after
 // TOO_OLD_RETRY_MS: the upgrade, not a retry, is what lets it in.
@@ -895,7 +932,7 @@ function numberAfter(newest) {
 
 /** An own intent that never reached the world (sent or to go under `world`), refused here by name, as the gateway's
  *  refusal of it would be. */
-function refusedHere(sequence, reason, world) {
+function refusedHere(sequence, reason, world, detail) {
   lent(world);
   if (state.alias[world] !== undefined) delete state.alias[world];
   const k = state.unanswered.indexOf(sequence);
@@ -905,7 +942,7 @@ function refusedHere(sequence, reason, world) {
   // souls#7290: it never reached the world, so it never ran: its message stays open for the agent's next act or ack
   if (serving.has(sequence)) { serving.delete(sequence); replacedBy.delete(sequence); }
   save();
-  const answered = { kind: 'answer', sequence, version: null, answer: 2, reason };
+  const answered = { kind: 'answer', sequence, version: null, answer: 2, reason, ...(detail ? { detail } : {}) };
   note(answered);
   keyAnswered(answered);
   editsWaiting.get(sequence)?.(answered);
@@ -1410,6 +1447,7 @@ function connect() {
         log(`signed in: ${a}`);
         refusals = 0;
         downSince = null;
+        archived = archivedDue = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = ownEnded = 0; // versions named on an earlier socket may be another epoch's
@@ -1549,6 +1587,7 @@ function connect() {
       retryTimer = setTimeout(connect, TOO_OLD_RETRY_MS);
       return;
     }
+    if (archived) { cutWhy = ARCHIVED; clearTimeout(retryTimer); retryTimer = setTimeout(askIfArchived, archivedWait()); return; } // a dial that was out when it was told
     counts.drops++;
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
@@ -1583,6 +1622,8 @@ function connect() {
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
     dropRetry = refusals === 0;
+    archivedDue ??= downSince + askAfter();
+    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + askEvery(); askIfArchived(); }
   }
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
@@ -2525,7 +2566,7 @@ async function ageAfter({ now = false } = {}) {
   const untouched = !syncing || (syncing.step === 'hashes' && confirmedAt !== null);
   const current = now ? signedIn && untouched : await Promise.race([refresh(), new Promise((ok) => setTimeout(ok, REFRESH_WITHIN, false))]);
   if (!now && !current && cutAt === null) { cutAt = cutSince(asking); cutWhy = signedIn ? 'no-answer' : 'not-connected'; }
-  const age = ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now });
+  const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now }));
   return !current && !age.gap ? { ...age, stale: true, gap: { ms: 0, why: signedIn ? 'syncing' : 'not-connected' } } : age;
 }
 
@@ -2623,7 +2664,7 @@ function appliesNow() {
 const unreachedNow = () => unreachedOf(noReachServed(home, seat.world));
 
 /** The age fields of an answer that does not ask the gateway first (status, read, stats, stop, a refusal). */
-const ageNow = () => ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false });
+const ageNow = () => sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false }));
 
 const ME = `${seat.grant.scope}-${seat.grant.counter}`;
 const ACT_MOST = 5, WAIT_MOST_S = 600, REFRESH_WITHIN = 2000;
@@ -2793,7 +2834,7 @@ async function answer(req, conn = null) {
     if (req.do === 'cancel') {
       const intention = intentions().find(i => i.intentionId === req.intentionId);
       if (!intention) return { ok: false, code: 'away-intention-not-found' };
-      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId); stamp = null; }
+      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home }); stamp = null; }
       else wakes.remove(req.intentionId);
       return awayControl.cancel(req.intentionId, intention.reason);
     }
@@ -2948,6 +2989,7 @@ async function answer(req, conn = null) {
         clock, worldUs: worldNow(clock),
         ok: true, ...(req.peek === true || req.keep === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
         ...(replacedAt !== null ? { replaced: { at: new Date(replacedAt).toISOString(), say: `Another client of this Soul connected (the last to connect wins). This one signs in again at its next command, or by itself once the other has gone (it checks every ${Math.round(REPLACED_RETRY_MS / 60_000) || 1} min).` } } : {}),
+        ...(archived ? { archived: { at: new Date(archived.at).toISOString(), say: archivedWords() } } : {}), // soulsimulation#9693
         sequence: state.sequence, unanswered: state.unanswered, queued: queued.length, ...counts,
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
@@ -3363,7 +3405,7 @@ async function answer(req, conn = null) {
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
       const toward = t?.to ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
-        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
+        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : t.unmade ? { why: t.unmade } : {}) }) } : null;
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was
@@ -3692,6 +3734,8 @@ const server = createServer((c) => {
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
         if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) connect();
+        // soulsimulation#9693: and of an archived world, whether it is back
+        if (archived && !PASSIVE.has(req.op) && !req.away && Date.now() - archivedAsked >= Math.min(ARCHIVED_ASKED, archivedWait())) askIfArchived();
         // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
         if (tooOld && !['stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
@@ -4206,6 +4250,7 @@ const daemon = {
   get at() { return atNow(); },
   get shownVersion() { return shownVersion; },
   get signedIn() { return signedIn; },
+  refuseHeld,
   get ws() { return ws; },
   partsTold: () => partsTold(),
 };

@@ -468,6 +468,15 @@ export function turnsNow(row, entry) {
     .map((r) => ({ role: r.role, held: holdersOf(row, r.role), acts: r.acts ?? [] }));
 }
 
+/** Whose turn it is at a thing, as a join asks it for `role`: `mine`; the roles whose turn it is now; `held` when every
+ *  side is; and, when nobody holds the role whose turn it is, this Soul's own move that takes the game on
+ *  (`takes_on`: the command `printed(form)` writes, soulsimulation#9535). */
+export function turnAnswer(row, entry, role, mine, { later, printed } = {}) {
+  const now = turnsNow(row, entry), mineNow = now.some((t) => t.role === role && t.held.some((b) => mine.includes(b)));
+  const move = now.length && now.every((t) => !t.held.length) ? movesNow(row, entry, mine, { later }).find((m) => m.role === role) : undefined;
+  return { mine: mineNow, now: now.map((t) => t.role), ...(row && sidesHeld(row, entry) ? { held: true } : {}), ...(move ? { takes_on: printed(move.form) } : {}) };
+}
+
 /** souls#7921: whether every role of a thing that has a turn is held in the copy (each side of a game is someone's). */
 export function sidesHeld(row, entry) {
   const sides = rolesOf(entry).filter((r) => r.turn);
@@ -1357,15 +1366,11 @@ export const asksOf = (entry, acts) => Object.fromEntries((acts ?? []).map((k) =
  *  clear_slide (\`act <verb>:<id>\`)`. The rehearsal's speaker heard only "hold `wait`" and found its slides by inspect four minutes on. */
 export const actsText = (acts, thing, asks = {}) => (acts?.length ? `yours to send here: ${acts.map((k) => (asks[k] ? `${k} ${asks[k]}` : k)).join(', ')} (\`act <verb>:${thing}\`)` : '');
 
-/** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
- *  without it. */
+/** The refusals that mean the seat or own place planned was taken while this Soul walked to it, or is held by another on
+ *  its way there, which the copy does not show: planned again without it, until none is left (soulsimulation#9725). */
 const SEAT_TAKEN = /^(slot[_.-](taken|occupied)|place-taken)$/;
 /** The refusal of a join by a Soul that is a member already. */
 const ALREADY_LINKED = /(^|:)already_linked$/;
-
-/** How often a seat, or an own place, taken on the way is planned again (#5873: a crowd joining a few seconds apart
- *  takes more own places than the copy shows yet). */
-const RACES = { seat: 2, own: 4 };
 
 /** The own place a plan names (`spot=spot_2`: a slot of the thing itself, never a seat `<node>/<slot>`), or null. */
 const ownOf = (plan) => plan.act?.slice(1).map((a) => String(a).split('=')[1]).find((v) => v && !v.includes('/')) ?? null;
@@ -1402,8 +1407,9 @@ export function leftAnswer(inPlace, plan) {
 
 /**
  * `join` at a thing with roles, waited for to its end: the plan, then its one form. A seat or own place (a dancer's
- * spot, #5873) another took while this Soul walked is planned once more without it (at most twice for a seat, four
- * times for an own place, then the answer says so); one whose way another body stands in is passed over for the next
+ * spot, #5873) another took, or is on its way to, is left out for the rest of this join and the next free one planned,
+ * so it asks for each place once at most, and says how many were taken when none is left (soulsimulation#9725: an
+ * audience that comes together); one whose way another body stands in is passed over for the next
  * free one while one is left, of that role or, for a plain join, of another it may take (`passed_over` names each); a form refused `thing-reserved` is sent again a
  * moment later. `leave <thing>`: its one exit form. Every other refusal is the answer, with a note that the thing is
  * as it was.
@@ -1456,7 +1462,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   let waited = null;
   const wayTaken = (done, as) => bare({ ...done, ok: false, joined: false, passed_over: passed, ...(waited ? { waited } : {}),
     note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
-  for (let races = 0; ;) {
+  for (let taken = 0, last = {}; ;) {
     if (plan?.ok !== true) return bare(plan);
     // soulsimulation/soulsimulation#8853: an enter form the world holds while a body stands still in its way answers at
     // once (`waits`), so another free place is tried now, as on the refusal of before (#5795)
@@ -1505,17 +1511,24 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         }
       }
     }
-    const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
+    const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && Boolean(place) && !skip.includes(place);
     // #8853: a sit that waited its 60 s on the only free place is refused as before, with no other place to try
     if (!req.leave && waited && code === WAY_TAKEN) { passed.push({ seat: place ?? plan.role, code, detail: done.detail }); return wayTaken(done, as); }
     if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
-      if (raced) races++;
+      if (raced) { taken++; if (done.sent !== false) last = { sent: true, ...(done.sequence !== undefined ? { sequence: done.sequence } : {}) }; }
       else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
       let next = null;
       if (code === WAY_TAKEN) next = await otherThan(place, plan.role);
       else if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
       // no other place to try: the world's last refusal, how many were tried, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') return wayTaken(done, as);
+      // the refusal of this Soul's own copy, with the last ask the world refused: a caller that reads neither `sent` nor
+      // `sequence` takes nothing to have been sent, and asks for every place again (`lagging`)
+      if (next?.ok !== true && raced) {
+        const full = next?.code === 'role-taken' || next?.code === 'seats-full';
+        return bare({ ...(next?.code ? next : done), ...last, ok: false, joined: false, ...also,
+          note: `you are not a member of ${as}; ${taken === 1 ? 'the place planned was' : `${taken} places were`} taken on the way${full ? ` and there is no other to try: \`wait\` until one frees, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` : `, and then no place could be planned there: ${next?.detail ?? next?.code ?? 'the client gave no answer'}`}` });
+      }
       plan = next;
       continue;
     }
@@ -1529,7 +1542,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       plan = next;
       continue;
     }
-    const lost = !req.leave && place && SEAT_TAKEN.test(code) ? `; the place planned was taken on the way ${races + 1} times: \`join ${plan.thing}\` again` : '';
+    const lost = !req.leave && place && SEAT_TAKEN.test(code) ? `; the place planned was taken on the way: \`join ${plan.thing}\` again` : '';
     return bare({ ...done, ok: false, ...(req.leave ? { left: false } : { joined: false }), ...also, note: req.leave ? `not left: ${as} is as it was` : `you are not a member of ${as}${lost || '; use `look` to see where you can join'}` });
   }
 }
@@ -1587,6 +1600,9 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
       else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
       // souls#7916: a turn's own step replaces the gathering's one
       if (!plan.waits_for?.length) joined.step = 'turn';
+      // soulsimulation#9535: nobody holds the role whose turn it is: a move of this one's may take the game on (`movesNow`)
+      if (!plan.waits_for?.length && t.mine !== true && t.takes_on) Object.assign(joined, { step: 'move', move: t.takes_on, turn: `it is the ${andList(t.now)}'s turn and nobody is there: a move of yours takes it on`,
+        next: `you are the ${plan.role}: nobody holds the ${andList(t.now)}, whose turn it is, and a move of yours takes it on: \`${t.takes_on}\`; after it, you are woken when your turn comes` });
     }
   }
   // #8373: a role with moves of its own and no turn: the first move open now is its step, else it is woken with one
