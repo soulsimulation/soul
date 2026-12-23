@@ -17,6 +17,7 @@ import { siteRoutes } from '../kit/share/v2/tools/origin/site.mjs';
 import { build } from './build.mjs';
 import { answer } from '../kit/share/v2/client/served/serve.mjs';
 import { switchRelease } from './switch.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = join(resolve(here, '..'), '.local', `switch-${randomBytes(4).toString('hex')}`);
@@ -65,7 +66,7 @@ before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
   site = `${origin}/w/eden`;
 });
-after(() => { server?.closeAllConnections(); server?.close(); rmSync(scratch, { recursive: true, force: true }); });
+after(async () => { server?.closeAllConnections(); server?.close(); await removeDir(scratch); });
 
 const config = async (world = site) => (await (await fetch(`${world}/v1/config`)).json()).soulClient;
 const tree = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())

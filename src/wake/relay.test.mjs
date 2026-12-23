@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { RELAYS, RELAY_START, carried, messageOf, relayOf, relayed, send } from './relay.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -21,7 +22,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const pids = [];
 after(async () => {
   for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* ended */ } }
-  rmSync(dir, { recursive: true, force: true }); // the test's own temporary folder
+  await removeDir(dir); // the test's own temporary folder
 });
 
 // A stand-in for the app's program: it records its words (as JSON) and exits with the code it is given.

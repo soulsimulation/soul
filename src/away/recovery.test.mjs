@@ -1,7 +1,7 @@
 import '../../test/guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { turnPath } from './runner.mjs';
@@ -11,11 +11,12 @@ import { dispatch, setMode } from './dispatcher.mjs';
 import { awayCommand } from './away.mjs';
 import { area, lock, readState } from './state.mjs';
 import { reapable } from '../home/daemons.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Stops a detached child and its group; Windows has no process groups, so there it stops the child by its handle. */
 const stop = (c) => { try { if (process.platform === 'win32') c.kill('SIGKILL'); else process.kill(-c.pid, 'SIGKILL'); } catch {} };
-function home(t) { const h = mkdtempSync(join(root, 'recovery-')); t.after(() => rmSync(h, { recursive: true, force: true })); return h; }
+function home(t) { const h = mkdtempSync(join(root, 'recovery-')); t.after(() => removeDir(h)); return h; }
 test('an orphan child keeps owner exclusion across different Souls after dispatcher crash', async (t) => {
   const h = home(t), child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore' });
   t.after(() => stop(child));

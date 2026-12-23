@@ -12,7 +12,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -23,6 +23,7 @@ import { FRESH_MS } from './age.mjs';
 import { CURRENT_MS } from '../check/check.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopAll } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const GATEWAYD = process.env.GATEWAYD ?? join(v2, 'target/debug/gatewayd');
@@ -91,7 +92,7 @@ after(async () => {
   proxy?.release();
   proxy?.close();
   await stopAll(procs);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); // this test's own folder
+  await removeDir(dir); // this test's own folder
 });
 
 test('K08: reads answer from the copy at once with their age while the world is held up for 30 s; --fresh waits at most 2 s; a restart\'s first look is `loaded`, no row new', { timeout: 240_000 }, async () => {

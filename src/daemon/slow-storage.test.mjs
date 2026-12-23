@@ -4,7 +4,9 @@
 // (`daemon.log`) and trace (`trace.jsonl`). soulsimulation/soulsimulation#8723 moved those appends to a thread of
 // their own (`appender.mjs`): with every write held 1000 ms, nothing spared, the beat keeps its second. That is what
 // this test keeps: a new write on the loop's way (in the beat or in a command's answer) makes the beat late here, and
-// the held calls it names say where. And a stop under the same holds ends within STOP_MS with every line written.
+// the held calls it names say where. A beat is late here only by what the daemon's own loop was busy or held: a loaded
+// runner that wakes an idle loop a second late is not the daemon's (soulsimulation/soulsimulation#8757). And a stop under
+// the same holds ends within STOP_MS with every line written.
 // No gateway is needed: the daemon's gateway refuses, and its beat and commands go on.
 
 import { strict as assert } from 'node:assert';
@@ -13,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { request } from './client.mjs';
-import { beatCalls, spread, startSlow } from './slow-storage-fixture.mjs';
+import { beatCalls, loopWrites, ownLate, spread, startSlow } from './slow-storage-fixture.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-slow-storage-'));
@@ -36,29 +38,30 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   const d = await startSlow(join(dir, 'held', '.souls'), { writeMs: WRITE_MS });
   kills.push(d.kill);
   const beats = () => d.records().filter((r) => r.k === 'beat' && r.gap !== null);
-  const from = beats().length;
+  const from = beats().length, start = d.records().length;
   // Idle: the beat alone.
   while (beats().length < from + BEATS) await new Promise((ok) => setTimeout(ok, 250));
-  const idle = spread(beats().slice(from).map((b) => b.gap)), answering = beats().length;
+  const idle = spread(beats().slice(from).map(ownLate)), answering = beats().length;
   // Answering: `status`, and a wake rule added, whose answer waits for its save on the saver's thread.
-  const tracedCmds = () => readFileSync(join(d.rt.dir, 'trace.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"k":"cmd"')).length;
-  const tracedBefore = tracedCmds(); // the start's own `status` asks, each answered once traced
-  let answered = 0;
+  const answers = [];
   for (let i = 0; beats().length < answering + BEATS; i++) {
-    await (i % 4 === 0
-      ? request(d.rt.socket, { op: 'wake', do: 'add', rule: { when: { event: `test:slow-${i}` }, why: 'A save under slow storage' } }, 60_000)
-      : request(d.rt.socket, { op: 'status' }, 60_000));
-    answered++;
+    const op = i % 4 === 0 ? 'wake' : 'status';
+    const said = await request(d.rt.socket, op === 'wake' ? { op, do: 'add', rule: { when: { event: `test:slow-${i}` }, why: 'A save under slow storage' } } : { op }, 60_000);
+    // Its answer went out once the lines before it were written: its own trace line, which names its length, is on disk.
+    answers.push(`${op} ${Buffer.byteLength(JSON.stringify(said)) + 1}`); // and its line end
+    const traced = readFileSync(join(d.rt.dir, 'trace.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"k":"cmd"')).map((l) => JSON.parse(l)).map((c) => `${c.op} ${c.bytes}`);
+    // Each line stands for one answer. Others may ask this daemon too: a client command looks at every one that runs here.
+    const missing = answers.filter((a) => { const at = traced.indexOf(a); if (at >= 0) traced.splice(at, 1); return at < 0; });
+    assert.deepEqual(missing, [], 'each command answered is in the trace when its answer comes');
     await new Promise((ok) => setTimeout(ok, 250));
   }
-  // Each answer went out once the lines before it were written: its own trace line is on disk.
-  assert.equal(tracedCmds() - tracedBefore, answered, 'each command answered is in the trace when its answer comes');
-  const records = d.records(), seen = beats().slice(answering), gaps = spread(seen.map((b) => b.gap));
-  assert.ok(idle.worst < 1000 + LATE_MS, `idle, each beat within ${LATE_MS} ms of its second: ${JSON.stringify(idle)}`);
+  const records = d.records(), seen = beats().slice(answering), late = spread(seen.map(ownLate));
+  assert.ok(idle.worst < LATE_MS, `idle, the daemon makes no beat ${LATE_MS} ms late: ${JSON.stringify(idle)}`);
   const held = Object.keys(beatCalls(records)).filter((c) => !/^(statSync|existsSync|readFileSync|readdirSync|lstatSync) /.test(c));
   assert.deepEqual(held, [], `no write is held inside a beat: ${held.join(', ')}`);
-  assert.ok(gaps.worst < 1000 + LATE_MS, `each beat within ${LATE_MS} ms of its second: ${JSON.stringify(gaps)}; held on the loop: ${
-    JSON.stringify(records.filter((r) => r.k === 'call' && r.thread === 'loop').map((r) => `${r.call} ${r.site}`).slice(-12))}`);
+  assert.deepEqual(loopWrites(records.slice(start)), [], 'no write is held on the loop between beats');
+  assert.ok(late.worst < LATE_MS, `the daemon makes no beat ${LATE_MS} ms late: ${JSON.stringify(late)}; ${
+    JSON.stringify(seen.map((b) => [b.gap, b.active]))} [time since the beat before, of it busy or held]`);
   // The holds were real: the saver's writes, on its own thread, each took the stall.
   assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'fsyncSync' && r.ms >= WRITE_MS - 50), 'the saver\'s flush was held');
   assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && isAppend(r) && r.call === 'writeSync' && r.file === 'daemon.log' && r.ms >= WRITE_MS - 50), 'the log\'s appends were held, off the loop');
@@ -82,7 +85,7 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   const appends = after.map((r, k) => [r, k]).filter(([r]) => isAppend(r));
   assert.ok(unlock > 0 && appends.length > 0, `the stop's held calls: ${JSON.stringify(after.map((r) => `${r.k} ${r.call} ${r.site}`))}`);
   assert.deepEqual(appends.filter(([, k]) => k > unlock).map(([r]) => `${r.k} ${r.thread} ${r.site}`), [], 'no log or trace append after the lock is released');
-  console.log(JSON.stringify({ issue: 8723, idle, answering: gaps, stopMs }));
+  console.log(JSON.stringify({ issue: 8723, idle, answering: late, gaps: spread(beats().slice(from).map((b) => b.gap)), stopMs }));
 });
 
 // On Windows a TERM sent to a process ends it outright, before any handler runs: there is no stop to test there.

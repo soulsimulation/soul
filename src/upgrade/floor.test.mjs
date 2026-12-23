@@ -13,6 +13,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../served/build.mjs';
 import { KIT_PROTOCOL, keptStanding, libFor, servedIsNewer, standingOf, trustedWorld, upgradeBundle, versionReport, windowOf } from './served.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '../cli/souls.mjs');
@@ -42,7 +43,7 @@ before(async () => {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   origin = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => { server?.closeAllConnections?.(); server?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server?.closeAllConnections?.(); server?.close(); await removeDir(dir); });
 
 /** A home on client `client` of the soul line (an installed file that never runs here), paired in `names`' worlds. */
 function homeOn(name, client, names) {

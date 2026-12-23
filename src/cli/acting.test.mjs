@@ -5,7 +5,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { pageText } from '../help/pages.mjs';
 import { runFast } from '../mcp/door.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = fileURLToPath(new URL('./souls.mjs', import.meta.url));
 const JUNO = `s_${'ab'.repeat(16)}-1`, PIP = `s_${'ab'.repeat(16)}-2`;
@@ -21,7 +22,7 @@ const JUNO = `s_${'ab'.repeat(16)}-1`, PIP = `s_${'ab'.repeat(16)}-2`;
 /** A home of these Souls (the first its default), each with a stand-in client that keeps what it is asked. */
 async function homeOf(t, names = { [JUNO]: 'Juno', [PIP]: 'Pip' }) {
   const dir = mkdtempSync(join(tmpdir(), 'acting-')), home = join(dir, '.souls'), asked = [], ids = Object.keys(names);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeDir(dir));
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { eden: { url: 'http://127.0.0.1:1/' } },
     souls: Object.fromEntries(ids.map((id) => [id, { name: names[id], world: 'eden' }])), ...(ids.length > 1 ? { default: JUNO } : {}) }));

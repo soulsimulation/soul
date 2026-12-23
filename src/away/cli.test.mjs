@@ -2,12 +2,13 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { requestOf } from '../cli/souls.mjs';
 import { runtimeOf, atSocket } from '../home/home.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 function invoke(home, args, env = {}) {
@@ -22,7 +23,7 @@ test('away and presence have thin CLI routes', () => {
   assert.equal(requestOf(['away', 'confirm', 'w_a', '--soul', 's_cli']).refused, 'away-ownership');
 });
 test('CLI tags an actual daemon write and preserves act interruption wrapper reads', async (t) => {
-  const home = mkdtempSync(join(root, 'cli-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = mkdtempSync(join(root, 'cli-')); t.after(() => removeDir(home));
   const rt = runtimeOf(home, 's_cli'), seen = [];
   const server = createServer((socket) => {
     let b = ''; socket.on('data', (d) => { b += d; if (!b.includes('\n')) return;
@@ -60,7 +61,7 @@ test('cancellation routes to owner-only daemon operation and confirmation passes
   assert.equal(requestOf(['away', 'confirm', 'w_a', '--receipt', 'bad'], env).refused, 'away-confirm-evidence');
 });
 test('#5923: quit says when the away job still serves other Souls in this folder', async (t) => {
-  const home = mkdtempSync(join(root, 'quit-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = mkdtempSync(join(root, 'quit-')); t.after(() => removeDir(home));
   const server = createServer((socket) => socket.on('data', () => socket.end(JSON.stringify({ ok: true, soul: 's_cli' }) + '\n')));
   await new Promise((ok) => atSocket(runtimeOf(home, 's_cli').socket, (path) => server.listen(path, ok))); t.after(() => new Promise((ok) => server.close(ok)));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_cli: { w: { token: 'test-token' } }, s_two: { w: { token: 'test-token' } } } }));

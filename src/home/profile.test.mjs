@@ -5,7 +5,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { soulRetireWait } from '../account/account.mjs';
 import { folderOf } from './home.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
@@ -75,9 +76,9 @@ before(async () => {
   await new Promise((ok, fail) => { let o = ''; d.stdout.on('data', (b) => { o += b; if (/listening on/.test(o)) ok(); }); d.stderr.on('data', (b) => { o += b; }); d.on('exit', () => fail(new Error(o))); });
 });
 
-after(() => {
+after(async () => {
   for (const p of procs) p.kill();
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 test('A1: the agent sets its Soul\'s name, description and photo, and the owner\'s page shows them', async () => {

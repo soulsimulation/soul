@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build, NODE } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'soul-8100-'));
 const out = join(dir, 'served'), home = join(dir, 'person'), asked = [];
@@ -22,7 +23,7 @@ before(async () => {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/w/test`;
 });
-after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server?.close(); await removeDir(dir); });
 
 /** The client fetched as the start page says (`~/.souls/soul.mjs`), run by a Node that says it is `version`. */
 const run = (version, ...args) => new Promise((ok) => {

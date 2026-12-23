@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { ANY, joinPlan } from './join.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 // Under the system's temporary folder, so the socket path stays short (each case's own folder is removed after it).
@@ -55,7 +56,7 @@ async function fixture(t, { refused = null } = {}) {
     });
   });
   await new Promise((resolve) => atSocket(runtimeOf(home, 's_build').socket, (path) => server.listen(path, resolve)));
-  t.after(async () => { await new Promise((resolve) => server.close(resolve)); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise((resolve) => server.close(resolve)); await removeDir(home); });
   return { seen, run: (args) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args, '--soul', 's_build'], {
       cwd: home, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, DATA_DIR: join(home, 'data'), TMPDIR: home }, stdio: ['ignore', 'pipe', 'pipe'],

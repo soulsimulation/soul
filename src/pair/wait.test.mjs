@@ -6,7 +6,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +16,7 @@ import { PAIR_ANSWER_MOST, WHERE_WITHIN_MS, pairAnswer, startedAnswer } from '..
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
@@ -23,7 +24,7 @@ const dir = mkdtempSync(join(tmpdir(), 'souls-wait-'));
 const homes = [];
 after(async () => {
   for (const home of homes) await cli(home, ['quit']).done.catch(() => {}); // every client this file started
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 const grant = `soul-${'ab'.repeat(16)}-0`, id = `s_${'ab'.repeat(16)}-0`;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));

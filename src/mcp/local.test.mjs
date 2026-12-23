@@ -6,7 +6,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { LOCAL_TOOLS, TOOL_FORM, answer, argvFor, instructionsOf, runCommand, runningCore, serveLocal } from './local.mjs';
 import { runFast } from './door.mjs';
 import { build } from '../../served/build.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
@@ -42,7 +43,7 @@ before(async () => {
   });
   await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => server.listen(p, ok)));
 });
-after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server?.close(); await removeDir(dir); });
 
 /** The answer and the daemon requests of one run: the command line, or the tool server's one process. */
 async function ran(argv) { asked = []; const a = await runCommand(CLI, argv, env); return { a, asked }; }

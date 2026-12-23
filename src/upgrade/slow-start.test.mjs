@@ -10,7 +10,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,6 +22,7 @@ import { takeHomeLock } from '../home/lock.mjs';
 import { build } from '../../served/build.mjs';
 import { AUTO_LOCK, readRecord } from './auto.mjs';
 import { firstInstall, readConfig } from './served.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
@@ -71,7 +72,7 @@ after(async () => {
   server?.closeAllConnections?.();
   server?.close();
   await sleep(200);
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 test('souls#7231: a new process slower to start than the hand-over once allowed is waited for, and the install stands', { skip, timeout: 120_000 }, async () => {

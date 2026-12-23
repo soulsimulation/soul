@@ -7,12 +7,13 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { pairFormer } from '../upgrade/upgrade.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = process.env.DIRECTORYD ?? join(v2, 'target/debug/directoryd');
@@ -20,7 +21,7 @@ const scratch = join(v2,'.','.local','former-upgrade');mkdirSync(scratch,{recurs
 const dir = mkdtempSync(join(scratch, 'souls-r18-dir-'));
 const store = join(dir, 'accounts.sqlite'), tokens = join(dir, 'gateway-tokens.txt');
 const procs = new Set();
-after(() => { for (const p of procs) p.kill(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { for (const p of procs) p.kill(); await removeDir(dir); });
 
 /** directoryd on its own store, as the switch-over runs it: its origin and a stop that waits for its exit. */
 async function directoryd({storePath=store,tokensPath=tokens,pairingPath=join(dir,'pairing.sqlite')}={}) {

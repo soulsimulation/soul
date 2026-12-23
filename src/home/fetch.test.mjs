@@ -5,7 +5,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -19,6 +19,7 @@ import { historyOf, pairAddress, worldNameOf } from '../pair/address.mjs';
 import { pair, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { endpointsOf } from '../upgrade/upgrade.mjs';
 import { servedBy } from '../upgrade/served.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-8639-')), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let site;
@@ -41,7 +42,7 @@ async function siteFor(t) {
   t.after(() => child.kill());
   site = `http://127.0.0.1:${await new Promise((ok) => child.stdout.once('data', (d) => ok(Number(String(d)))))}`;
 }
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => removeDir(dir));
 
 /** A file is fetched, then this process is held while the site drops the connection it came on. */
 async function held() {

@@ -6,17 +6,18 @@
 import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PKG } from '../src/daemon/client.mjs';
 import { build } from './build.mjs';
+import { removeDir } from '../tools/lib/remove.mjs';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-6570-')));
 const out = join(dir, 'served');
 before(() => build({ out, version: '2.5.0', pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => removeDir(dir));
 
 const SECRET = 'cd'.repeat(32);
 const id = (n) => `s_${'ab'.repeat(16)}-${n}`;

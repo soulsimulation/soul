@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { CHECK_EVERY_MS, CHECK_TICK_MS, CHECK_WITHIN_MS, LISTEN_CHECK_MS, clientUpdate, listenerCheck, servedIsNewer, versionReport } from './served.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const SOUL = 's_updatecheck';
@@ -39,9 +40,9 @@ before(async () => {
   silent = `http://127.0.0.1:${hang.address().port}/local`;
 });
 
-after(() => {
+after(async () => {
   for (const s of servers) { s.closeAllConnections?.(); s.close(); }
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 function homeWith(name, config) {

@@ -5,17 +5,18 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { assertMode } from '../../tools/lib/mode.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-n13-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => removeDir(dir));
 const grant = `soul-${'ab'.repeat(16)}-0`;
 
 /** A directory whose next poll answer is `state.answer` ('pending', 'approved' or a refusal name). */

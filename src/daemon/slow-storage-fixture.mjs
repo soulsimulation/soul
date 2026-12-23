@@ -10,10 +10,11 @@
 // promise call is answered that much later, leaving its thread free.
 //
 // What it records, one JSON line each, to SLOW_STORAGE_OUT (written with the unwrapped calls, never held):
-//   { k: 'beat', at, ms, gap, loopMs, calls }   each beat of the daemon (its 1 s interval): when it began, how long it
-//                                               held the loop, the time since the beat before, the event loop's worst
-//                                               delay since then, and the held calls made inside it, by the client's
-//                                               source line that made them
+//   { k: 'beat', at, ms, gap, active, loopMs, calls }   each beat of the daemon (its 1 s interval): when it began, how
+//                                               long it held the loop, the time since the beat before, how much of that
+//                                               the loop was running or held by the daemon's code rather than waiting
+//                                               for something to do, the event loop's worst delay since then, and the
+//                                               held calls made inside it, by the client's source line that made them
 //   { k: 'call', thread, call, site, file, ms } each held call made outside a beat, on the loop or on a thread, and the
 //                                               name of the file it was for
 //   { k: 'holding', thread, call, site, file }  the same call as its hold begins
@@ -111,16 +112,18 @@ if (isMainThread) {
   const loop = monitorEventLoopDelay({ resolution: 10 });
   loop.enable();
   const every = globalThis.setInterval;
-  let last = null;
+  let last = null, used = performance.eventLoopUtilization();
   globalThis.setInterval = function (f, ms, ...rest) {
     if (ms !== 1000 || !String(f).includes("'beat'")) return every.call(this, f, ms, ...rest);
     return every.call(this, function (...a) {
       const at = performance.now(), gap = last === null ? null : Math.round(at - last);
       last = at;
+      const now = performance.eventLoopUtilization(), active = Math.round(now.active - used.active);
+      used = now;
       inBeat = [];
       try { return f.apply(this, a); } finally {
         const calls = inBeat; inBeat = null;
-        emit({ k: 'beat', at: Date.now(), ms: Math.round(performance.now() - at), gap, loopMs: Math.round(loop.max / 1e6), calls });
+        emit({ k: 'beat', at: Date.now(), ms: Math.round(performance.now() - at), gap, active, loopMs: Math.round(loop.max / 1e6), calls });
         loop.reset();
       }
     }, ms, ...rest);
@@ -172,6 +175,16 @@ export function spread(xs) {
   const s = [...xs].sort((a, b) => a - b), at = (q) => s[Math.min(s.length - 1, Math.ceil(q * s.length) - 1)];
   return { n: s.length, median: at(0.5), p95: at(0.95), worst: s[s.length - 1] };
 }
+
+/**
+ * How late the daemon itself made a beat, in ms: its lateness, but no more than its loop was busy or held since the beat
+ * before. The rest of a late beat came while the loop waited for something to do: the machine was late to wake it, which
+ * a loaded runner does to any process (soulsimulation/soulsimulation#8757).
+ */
+export const ownLate = (beat) => Math.max(0, Math.min(beat.gap - 1000, beat.active));
+
+/** The writes held on the daemon's loop between beats, by call and source line; none is the rule (#8723). */
+export const loopWrites = (records) => records.filter((r) => r.k === 'call' && r.thread === 'loop' && !/^(statSync|existsSync|readFileSync|readdirSync|lstatSync|accessSync|readSync|fstatSync)$|\((callback|promise)\)$/.test(r.call)).map((r) => `${r.call} ${r.site}`);
 
 /** The held calls made inside beats, counted by call and source line: `{ 'statSync daemon/daemon.mjs:3335': 61 }`. */
 export function beatCalls(records) {
