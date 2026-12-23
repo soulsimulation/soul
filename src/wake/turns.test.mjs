@@ -1,9 +1,10 @@
 // K29 (#6080): one turn budget for the home. Two Souls' wakes, Away's turns and the pause, over one list; no world.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { Wakes } from './wake.mjs';
 import { budgetOf, chargeTurn, readAutomation, readTurns, recordTurn, setAutomation, unchargedWhy } from './turns.mjs';
 import { Away } from '../daemon/away.mjs';
@@ -162,4 +163,59 @@ test('#6349: the lock of the home is taken over from a holder that ended, and no
   takeHomeLock(home, 'turns');
   writeFileSync(join(home, 'locks', 'turns.lock', 'holder.json'), JSON.stringify({ pid: 2 ** 31 - 2, token: 'gone' }));
   assert.ok(takeHomeLock(home, 'turns'), 'a holder that ended');
+});
+
+// soulsimulation/soulsimulation#9871: read as "no settings yet", a file that could not be read unpaused every Soul, and
+// the next change wrote the defaults over the owner's pause, budget and shares.
+const FULL = { budget: { hour: 2, day: 10 }, paused: true, pausedAt: T0, shares: { s_a: 6 } };
+const UNREAD = {
+  'held by another program': { code: 'EPERM' }, 'not the reader\'s to open': { code: 'EACCES' }, 'a folder': { code: 'EISDIR' },
+  'cut short': { text: JSON.stringify(FULL).slice(0, 20) }, 'empty': { text: '' }, 'no settings in it': { text: 'null' }, 'a list': { text: '[]' }, 'a pause that is neither yes nor no': { text: '{"paused":"yes"}' },
+};
+for (const [how, { code, text }] of Object.entries(UNREAD)) {
+  test(`automation.json ${how}: nothing runs by itself and no change is written over it; the owner's own act passes`, (t) => {
+    const home = homeDir(), file = join(home, 'automation.json');
+    t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
+    const held = text ?? JSON.stringify(FULL);
+    writeFileSync(file, held);
+    if (code) {
+      const real = fs.readFileSync;
+      mock.method(Atomics, 'wait', () => 'timed-out'); // the tries again, without their second
+      mock.method(fs, 'readFileSync', (at, ...more) => { if (at === file) throw Object.assign(new Error(code), { code }); return real(at, ...more); });
+      syncBuiltinESMExports();
+    }
+    const wakes = new Wakes('s_a', { home }), a = new Away({ state: {}, wakes, save: () => {}, barrier: () => ({ enabled: true, generation: 'g1' }), mail: () => [], now: () => T0 });
+    fire(wakes, 'meet for dinner', T0);
+    assert.equal(readAutomation(home).paused, true);
+    assert.deepEqual(wakes.deliver(T0), []);
+    assert.equal(chargeTurn(home, { at: T0, cause: 'a wake', souls: ['s_a'] }, { soul: 's_a' }), null, 'no turn is charged');
+    assert.throws(() => a.authorize(null, true), (e) => e.code === 'automation-paused' && /automation\.json (is damaged|cannot be read)/.test(e.message), 'a reflex or a scheduled act');
+    assert.throws(() => a.op({ do: 'claim', generation: 'g1', turnId: 't1', wakeIds: ['wake-1'] }), { code: 'automation-paused' });
+    assert.equal(a.authorize(null, false), true, 'the owner\'s own act');
+    // whichever change is asked: refused, with what to do inside the 200 characters a command prints
+    const says = code ? /cannot be read \(E[A-Z]+\): run the same command again; refused again, .*tell your owner$/ : /is damaged: your owner can put back a copy, or remove it .* set the budget, shares and pause again$/;
+    for (const change of [{ share: { soul: 's_b', n: 3 } }, { hour: 12 }, { paused: true }, { paused: false }]) {
+      assert.throws(() => setAutomation(home, change), (e) => e.code === 'automation-unread' && /nothing was changed/.test(e.message) && says.test(e.message) && e.message.length <= 200, JSON.stringify(change));
+    }
+    assert.throws(() => wakes.op({ do: 'budget', hour: 12 }, T0), { code: 'automation-unread' });
+    mock.restoreAll(); syncBuiltinESMExports();
+    assert.equal(readFileSync(file, 'utf8'), held, 'the file is as it was');
+    if (!code) return;
+    assert.deepEqual(readAutomation(home), FULL, 'read again, the owner\'s settings are all there');
+    assert.deepEqual(setAutomation(home, { share: { soul: 's_b', n: 3 } }), { ...FULL, shares: { s_a: 6, s_b: 3 } });
+  });
+}
+
+test('automation.json let go within a second is changed as asked; one that cannot be written is refused by name and stays', (t) => {
+  const home = homeDir(), file = join(home, 'automation.json');
+  t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
+  writeFileSync(file, JSON.stringify(FULL));
+  const real = { readFileSync: fs.readFileSync, renameSync: fs.renameSync };
+  const refuse = (step, times) => { mock.method(fs, step, (...args) => { if (args.includes(file) && times-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real[step](...args); }); syncBuiltinESMExports(); };
+  refuse('readFileSync', 2);
+  assert.deepEqual(setAutomation(home, { hour: 3 }), { ...FULL, budget: { hour: 3, day: 10 } });
+  mock.restoreAll(); mock.method(Atomics, 'wait', () => 'timed-out'); refuse('renameSync', Infinity);
+  assert.throws(() => setAutomation(home, { paused: false }), (e) => e.code === 'automation-unread' && /nothing was changed.*automation\.json could not be written \(EBUSY\)/.test(e.message) && e.message.length <= 200);
+  mock.restoreAll(); syncBuiltinESMExports();
+  assert.equal(readAutomation(home).paused, true);
 });

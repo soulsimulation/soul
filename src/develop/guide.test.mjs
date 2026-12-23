@@ -37,7 +37,7 @@ test('develop prints the steps as text, and each step has a short page', async (
   await assert.rejects(developCommand([], { env: { SOULS_AWAY_TURN_ID: 't' } }), { code: 'develop-owner-only' });
   // Every row of the first page is a page or a command the client answers.
   const rows = [...journey.matchAll(/^\| (\w+) \| .* \| `([^`]+)` \|$/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(rows.map(([step]) => step), ['case', 'known', 'work', 'built', 'claim', 'rehearse', 'change', 'submit', 'review', 'release']);
+  assert.deepEqual(rows.map(([step]) => step), ['case', 'known', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'submit', 'review', 'release']);
   for (const [step, run] of rows) assert.ok(run.startsWith(STEPS.includes(step) ? `develop guide ${step}` : `develop ${step}`), `${step}: ${run}`);
 });
 
@@ -194,7 +194,7 @@ test('what counts as a compute yes stands in one place, and every page that need
   const said = Object.values(made).filter((v) => typeof v === 'string').join('\n');
   const others = { ...pages, 'help develop': helpPage('develop'), 'develop folder': said, 'docs/developing.md': readFileSync(join(root, 'docs/developing.md'), 'utf8'), 'the start page': readFileSync(join(root, 'served/instructions.md'), 'utf8') };
   for (const [name, text] of Object.entries(others)) assert.ok(!/"(?:go on|mend it|fix and test it)"/i.test(text), `${name} has no rule of its own`);
-  for (const name of ['built', 'claim', 'rehearse', 'change', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2|rule 2 of what `develop` prints/, name);
+  for (const name of ['built', 'claim', 'rehearse', 'change', 'engine', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2|rule 2 of what `develop` prints/, name);
 });
 
 // soulsimulation/soulsimulation#8664, the seventh trial: its agent asked for compute and for the claim in one message, was
