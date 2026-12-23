@@ -81,7 +81,9 @@ test('under a cost cap, a row that may hide what a turn spent holds Away until i
   const v = await automationView({ home: x.home, souls: [], askSoul: x.f.ask, now: x.at() });
   assert.equal(v.away.resting, 'away-cost-unread');
   assert.ok(v.lines.some((l) => l.includes('paused: away-cost-unread (a row of its log cannot be read and may hide what a turn spent; away status says until when)')), v.lines.join('\n'));
+  assert.deepEqual(readState(x.home).costHeld, { since: wrote + H, until: wrote + 24 * H }, 'kept for each Soul\'s client to tell the owner');
   await awayCommand(['cost', 'off'], x.f);
+  assert.equal(readState(x.home).costHeld, undefined);
   assert.equal((await x.turn(1)).reason, 'completed', 'the owner took the cap away');
   await awayCommand(['cost', '1000'], x.f);
   assert.equal((await x.turn(1)).reason, 'away-cost-unread', 'later rows do not move the row\'s time');

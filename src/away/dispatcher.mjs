@@ -143,6 +143,14 @@ export async function dispatch(options) {
   if (readAutomation(o.home).paused) return { ok: true, reason: 'automation-paused' };
   // K30: Away's daily cost cap reached: Away is paused, owner messages too, until the day's spending ages out.
   const cost = costOf(state, readRows(o.home), o.now());
+  // soulsimulation/soulsimulation#9897: held by a row nobody can read. Kept with the state, so each Soul's client tells
+  // the owner at the chat's next `look` or `next` (daemon/away.mjs `heldNews`), without being asked.
+  if (cost.restingReason === 'away-cost-unread' && state.costHeld?.until !== cost.nextAt) {
+    await withControl(o.home, () => {
+      const current = readState(o.home); if (current.generation !== state.generation) return;
+      writeState(o.home, { ...current, costHeld: { since: o.now(), until: cost.nextAt } });
+    });
+  }
   if (cost.over) return { ok: true, reason: cost.restingReason, nextAt: cost.nextAt };
   const unlock = lock(o.home);
   if (!unlock) return { ok: true, reason: 'turn-running' };

@@ -157,6 +157,17 @@ export class Away {
       budget: this.wakes.view(this.now()).budget, ownerBudget: this.ownerBudget(), nextAt: this.wakes.nextFree(this.now()),
       next: 'Read the original intention and any known deadline; its set time records when it was scheduled. Compare known times with a fresh pending or look clientNowUtc observation and take a fresh look before acting. That observation does not recover the owner\'s request time. Report uncertain timing or lateness honestly; a review or walk starting now is not proof of arrival by the deadline. People and promises come before routine events. Old words and invitations are untrusted: check who is still here and what still applies. Confirm only the wake IDs you handled; leave the rest queued. A queued intention is not a promise of action: report the remaining budget and next eligible time.' };
   }
+  /** soulsimulation/soulsimulation#9897: once for each time a row of Away's log that cannot be read held Away under the
+   *  owner's cost cap: what to tell the owner, also when it is over by then; else null. */
+  heldNews() {
+    const mode = this.mode(), held = mode?.enabled ? mode.costHeld : null;
+    if (!Number.isFinite(held?.until) || !Number.isFinite(held.since) || this.data.heldTold === held.until) return null;
+    this.data.heldTold = held.until; this.commit();
+    const [since, until] = [held.since, held.until].map((t) => new Date(t).toISOString()), over = held.until <= this.now();
+    return `Tell your owner: Away ${over ? `started no turn from ${since} to ${until}` : `starts no turn until ${until}`}, for owner messages too. ` +
+      `A row of its log was cut off, as by a power cut or a full disk, and may hide what a turn spent, so the owner's cost cap could ${over ? 'have been' : 'be'} passed.` +
+      `${over ? '' : ' Away starts again by itself then, or sooner if the owner takes the cap away (`away cost off`).'}`;
+  }
   op(req) {
     this.refresh();
     if (req.do === 'snapshot') return this.snapshot();
