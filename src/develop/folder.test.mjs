@@ -2,7 +2,7 @@
 // refused the guide's own lines (`R=$(mktemp …)`, `export HOME="$R/home"`, `cd "$R/soul" && git …`), so it built its own
 // folder, under the one that held its Soul's home.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -33,6 +33,13 @@ test('every line is one plain command an app can read: a real path, nothing comp
   assert.ok(!/secret/.test(kit({ https_proxy: 'http://name:secret@proxy' })) && /^node /.test(kit({})));
   const odd = join(dir, 'a b\'s'); mkdirSync(odd);
   assert.ok(make(['--in', odd]).lines[0].run.includes(`'${join(odd, 'souls-rehearsal.').replace('\'', '\'\\\'\'')}`), 'a space or a quote in the path is quoted');
+});
+
+test('where /tmp cannot be used, the temporary folder the app gives its commands is', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const shut = join(dir, 'shut'); mkdirSync(shut); chmodSync(shut, 0o500);
+  assert.throws(() => folder(['--in', shut]), (e) => e.code === 'develop-folder-place' && /cannot be written here \(EACCES\)/.test(e.message));
+  // The order, without shutting the machine's own /tmp: a platform whose one usual place is the one given.
+  assert.ok(realpathSync.native(make([], { platform: 'win32', temp: dir }).folder).startsWith(realpathSync.native(dir)));
 });
 
 test('a place under a folder that holds a Souls home is refused, with that home and where to go; nothing is made', () => {

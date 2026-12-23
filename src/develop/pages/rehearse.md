@@ -11,7 +11,7 @@ Say first what it does: makes a folder of about 120 MB and **changes files in it
 packages from the npm registry, runs the tests for a few minutes. On a Mac or Windows the temporary world needs more
 (the guide's section 6): say which.
 
-**Where:** `develop folder` makes an empty one in `/tmp`, refuses a place under a `.souls` (a client there takes that
+**Where:** `develop folder` makes an empty one, refuses a place under a `.souls` (a client there takes that
 home for its own), and prints each line below with the real paths. Use those lines as they are: an app that checks
 commands refuses ones with `$R` or `cd` in them.
 

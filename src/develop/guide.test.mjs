@@ -201,7 +201,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.ok(at('`develop known --file <path>...`') < at('**The smallest change that mends it,**'));
   const [first, second] = pages.submit.split('\n').filter((l) => /^\d\. /.test(l));
   assert.match(first, /Tried in which world, or why not\?/); assert.match(second, /Gather what leaves/);
-  assert.match(pages.rehearse, /`develop folder` makes an empty one in `\/tmp`, refuses a place under a `\.souls`/);
+  assert.match(pages.rehearse, /`develop folder` makes an empty one, refuses a place under a `\.souls`/);
   assert.ok(!/--install/.test(all), 'no page installs a change into a home');
   assert.ok(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').includes('`develop guide change`') && COMMAND_WORDS.has('retire') && COMMAND_WORDS.has('pair'));
 });

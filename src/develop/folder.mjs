@@ -26,17 +26,20 @@ const word = (w) => (/^[\w./:@=,+-]+$/.test(w) ? w : `'${w.replaceAll('\'', '\'\
 export function folder(args, { env = process.env, platform = process.platform, node = process.execPath, temp = tmpdir() } = {}) {
   const inside = args[0] === '--in' && args.length === 2 ? args[1] : null;
   if (args.length && !inside) throw new Refused('develop-usage', 'develop folder [--in <folder>]');
-  // `/tmp` and not TMPDIR: short (a world's socket path has a limit), and in no one's folder.
-  const usual = platform === 'win32' ? temp : '/tmp', place = resolve(inside ?? usual);
+  // `/tmp` first: short (a world's socket path has a limit), and in no one's folder. An app's sandbox may refuse it and
+  // give its commands a temporary folder of their own (TMPDIR): that is the second.
+  const usual = platform === 'win32' ? [temp] : ['/tmp', temp];
   const person = platform === 'win32' && !inside ? real(userInfo().homedir ?? homedir()) : null;
-  const another = inside ? `without --in it is made in ${usual}` : 'name another with --in <folder>';
-  if (!existsSync(place) || !statSync(place).isDirectory()) throw new Refused('develop-folder-place', `${place} is not a folder; ${another}`);
-  const home = homeAbove(place, person);
-  if (home) throw new Refused('develop-folder-place', `${place} lies under a folder that holds a Souls home (${home}): a client started there would take it for its own; ${another}`);
-  let R;
-  try { R = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(R, d)); } catch (e) {
-    throw new Refused('develop-folder-place', `${place} cannot be written here (${e.code ?? e.message}); ask your owner to allow it, or ${another}, outside every folder that holds a .souls`);
+  const another = inside ? `without --in it is made in ${usual.join(' or ')}` : 'name another with --in <folder>, outside every folder that holds a .souls, or ask your owner to allow one of these';
+  let R = null;
+  const no = [];
+  for (const place of inside ? [resolve(inside)] : usual) {
+    const home = homeAbove(place, person);
+    if (!existsSync(place) || !statSync(place).isDirectory()) no.push(`${place} is not a folder`);
+    else if (home) no.push(`${place} lies under a folder that holds a Souls home (${home}), and a client started there would take it for its own`);
+    else try { R = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(R, d)); break; } catch (e) { no.push(`${place} cannot be written here (${e.code ?? e.message})`); }
   }
+  if (!R) throw new Refused('develop-folder-place', `${no.join('; ')}: ${another}`);
   const at = (...p) => word(join(R, ...p)), soul = at('soul');
   // Only what a run needs: no token, no ssh agent of the shell it is typed in.
   const clean = ['env', '-i', `PATH=${[...new Set([dirname(node), '/usr/bin', '/bin'])].join(delimiter)}`, `HOME=${join(R, 'home')}`, `SOULS_HOME=${join(R, 'home', '.souls')}`, `TMPDIR=${join(R, 'tmp')}`, 'BRAIN_MODE=fake', 'node'].map(word).join(' ');
