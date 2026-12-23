@@ -27,7 +27,23 @@ export function progressTimes(c, said) {
  *  short form is not always one thing's: two Souls whose ids begin with the same byte are both `54:0`, so each is named
  *  (soulsimulation/soulsimulation#8796). One no row is, is said to be unknown here, never left as a bare id; a time of
  *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. */
-export function readableDetail(text, rows) {
+export function readableDetail(text, rows) { return detailWith(text, rows, (r) => r.name || 'it'); }
+
+/**
+ * soulsimulation/soulsimulation#8122: the same words for this client's own readers: each short id as a full id, and no
+ * name. A name is text another person chose, and can hold any phrase a reader looks for (`next:`, `in 5 s`, a place to
+ * stand); every reader of the world's words is given these, never the words with names, which are for people and
+ * are not read back.
+ */
+export function sentDetail(text, rows) { return detailWith(text, rows, () => 'it'); }
+
+/** Words a reader took from `sentDetail`'s (a next step it gives on as words), with each thing's name put back. */
+export function namedAgain(text, rows) {
+  const by = new Map([...rows].map((r) => [r.id, r]));
+  return String(text).replace(/\bit \(([0-9a-f]{32}-\d+)\)/g, (all, id) => (by.get(id)?.name ? `${by.get(id).name} (${id})` : all));
+}
+
+function detailWith(text, rows, nameOf) {
   const all = [...rows];
   const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
   return String(text).slice(0, 400)
@@ -35,7 +51,7 @@ export function readableDetail(text, rows) {
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
       if (!hit.length) return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(short) ? short : `${UNKNOWN_HERE} (${short})`;
-      const named = hit.slice(0, 3).map((r) => `${r.name || 'it'} (${r.id})`);
+      const named = hit.slice(0, 3).map((r) => `${nameOf(r)} (${r.id})`);
       return [...named, ...(hit.length > 3 ? ['another'] : [])].join(' or ');
     });
 }
@@ -190,10 +206,29 @@ export function selectedTry(r, entry, { nearest }) {
   if (select.in === 'here' && select.anchor === 'this') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
+  // soulsimulation/soulsimulation#8122: the world says none is out anywhere in it: no find, no take; its words stand
+  if (/\bis out anywhere in this world\b/.test(String(last.detail ?? ''))) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
   const words = kindWords(kinds[0]);
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
+}
+
+/** The world's refusals for hands that hold something: none free, or not every one empty. */
+const HANDS_FULL = new Set(['no_free_hand', 'hand_not_empty']);
+
+/**
+ * soulsimulation/soulsimulation#8122: the next step after refused act `r` for full hands (`no_free_hand`,
+ * `hand_not_empty`), where the world's words say to put down what is held: the set-down of a thing this Soul's body
+ * holds (`held`: their ids, as the copy has them), then the act again. Null when the copy shows nothing in hand (the
+ * hands are on a crew's load: the world's words name the leave), so those words stand. `undefined`: another refusal.
+ */
+export function fullHandsTry(r, { held }) {
+  const last = r?.answers?.at(-1);
+  if (!HANDS_FULL.has(last?.reason)) return undefined;
+  if (!held.length || !/next: put down what you hold/.test(String(last.detail ?? ''))) return null;
+  const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
+  return { command: `set-down ${held[0]} here`, name: 'set-down', checked: 'unknown', then: `${verb}:${target}`, why: 'your hands are full: put this down, then send it again' };
 }
 
 /** How many hands a carried thing takes (its kind's `motion.how`); any other motion is not carried by one Soul. */
@@ -241,7 +276,9 @@ export function handsOnCrew(crew, all, me) {
  * body `me` and thing `target`: `free`, how many of the body's two hands hold nothing (a thing carried in two hands
  * fills both; a crew's load, the hands its grip takes, `handsOnLoad`); `taken`, whether another body has the target in
  * hand; `open(slot)`, whether slot `slot` of the target has room for a body (one seated there whose slot the copy does
- * not say counts as in it).
+ * not say counts as in it); `room(slot)`, the same as what the copy knows: `'free'`, `'taken'` (the bodies it places in
+ * the slot fill it), `'unknown'` (only with a body whose slot it does not say), or `undefined` where the kind has no
+ * such slot.
  */
 export function handsAt(rows, me, target, entryOf) {
   const all = [...rows.values()], up = rows.get(rows.get(target)?.parent), slots = entryOf(rows.get(target))?.slots ?? {};
@@ -251,6 +288,12 @@ export function handsAt(rows, me, target, entryOf) {
     open: (slot) => {
       const n = Object.keys(slots).indexOf(slot) + 1;
       return n > 0 && all.filter((x) => x.parent === target && isBody(x) && (x.slot === undefined || x.slot === n)).length < (slots[slot].most ?? 1);
+    },
+    room: (slot) => {
+      const n = Object.keys(slots).indexOf(slot) + 1, most = slots[slot]?.most ?? 1;
+      if (n < 1) return undefined;
+      const on = all.filter((x) => x.parent === target && isBody(x)), there = on.filter((x) => x.slot === n).length;
+      return there >= most ? 'taken' : there + on.filter((x) => x.slot === undefined).length >= most ? 'unknown' : 'free';
     },
   };
 }
@@ -358,9 +401,10 @@ export const mayBySelf = (form, row, mine) => { const link = linkOf(form); retur
  * form's `who: {link}`) on a thing with roles (`row`, its kind's `entry`), when no body of `mine` holds that link. The
  * link is a role: the join that takes it. It is not (whose turn it is): the thing's join for a Soul in none of its
  * roles, and nothing for a member, whose moment has not come. `plan(place)`: the join as the client would plan it now
- * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `undefined`: no such refusal.
+ * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `room(slot)`: what the copy
+ * knows of a slot of the thing now (`handsAt`). `undefined`: no such refusal.
  */
-export function memberTry(r, row, entry, { mine, plan }) {
+export function memberTry(r, row, entry, { mine, plan, room = () => 'free' }) {
   if (r?.answers?.at(-1)?.reason !== 'not-permitted') return undefined;
   const link = linkOf(entry?.forms?.[String(r.verbs?.[0] ?? '').replace(/^.*:/, '')]), roles = rolesOf(entry);
   if (link === null || !roles.length) return undefined;
@@ -369,6 +413,16 @@ export function memberTry(r, row, entry, { mine, plan }) {
   if (!role && roles.some((x) => holdsLink(row, x.role, mine))) return null;
   const any = plan(), one = role && any?.role !== link ? plan(link) : any;
   if (!one || one.code) return null;
+  // soulsimulation/soulsimulation#8122: the join's own act (the role's enter) may need a place free that is not the
+  // role's own (a duet's seat needs the solo bench free too). One taken now on the copy, and the join would be refused:
+  // no join is named, and that no place is free is said. Where the copy has a body in the thing and not its place, the
+  // place may be taken and the words say no more than that. A need naming a place the kind lacks (`room`: undefined) is
+  // the entry's fault and no taken place: the join is named as before, and the world answers.
+  const enter = entry?.forms?.[roles.find((x) => x.role === one.role)?.enter];
+  const needed = (enter?.needs ?? []).filter((n) => n?.need === 'slot_free' && typeof n.slot === 'string').map((n) => n.slot);
+  const shut = needed.find((slot) => room(slot) === 'taken'), unsure = needed.find((slot) => room(slot) === 'unknown');
+  if (shut) return { next: `no place at the ${one.word} is free to join now: its ${shut.replace(/_/g, ' ')} is taken` };
+  if (unsure) return { next: `its ${unsure.replace(/_/g, ' ')} may be taken, and a join at the ${one.word} needs it free: look at it first` };
   return { command: `join ${row.id}${one === any ? '' : ` ${link}`}`, name: 'join', checked: 'unknown', why: `only the ${role ? link : one.role} at the ${one.word} may: join first` };
 }
 

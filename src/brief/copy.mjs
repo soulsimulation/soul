@@ -15,8 +15,20 @@ const SIMPLE = { 20: false, 21: true, 22: null };
 /** Names in the order a person reads them (`brief.mjs` `byName`, which imports this module). */
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 
-/** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by. */
-function reader(bytes) {
+// soulsimulation/soulsimulation#8107: every id in a record is `[scope, counter]`, and a world has some tens of scopes: Eden's
+// copy held 46,800 byte strings of 49 scopes, about 200 bytes each. A record that is kept (`decodedOf`) names each
+// scope by one shared array, which nothing writes to. Bounded: begun again when full.
+const SCOPE_BYTES = 16, SCOPES_MOST = 1024, SCOPES = new Map();
+function sharedScope(b) {
+  const key = Buffer.from(b.buffer, b.byteOffset, b.length).toString('latin1');
+  let one = SCOPES.get(key);
+  if (!one) { if (SCOPES.size >= SCOPES_MOST) SCOPES.clear(); SCOPES.set(key, (one = Uint8Array.from(b))); } // a copy: a view would keep the frame it came in
+  return one;
+}
+
+/** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by.
+ *  `kept`: the values are kept, so their scopes are shared (`sharedScope`). */
+function reader(bytes, kept = false, views = false) {
   const r = { at: 0 };
   const arg = (info) => {
     if (info < 24) return info;
@@ -36,7 +48,7 @@ function reader(bytes) {
     switch (major) {
       case 0: return n;
       case 1: return typeof n === 'bigint' ? -1n - n : -1 - n;
-      case 2: { const out = bytes.slice(r.at, r.at + n); r.at += n; return out; }
+      case 2: { const out = views && bytes.subarray ? bytes.subarray(r.at, r.at + n) : bytes.slice(r.at, r.at + n); r.at += n; return kept && n === SCOPE_BYTES && out.buffer ? sharedScope(out) : out; }
       case 3: { const out = text(r.at, n); r.at += n; return out; }
       case 4: return Array.from({ length: n }, r.item);
       case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return m; }
@@ -57,9 +69,11 @@ function reader(bytes) {
   return r;
 }
 
-/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array. */
-export function decode(bytes) {
-  const r = reader(bytes);
+/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array.
+ *  `kept`: the caller keeps it, so its scopes are shared. `views`: the caller keeps none of it, so its bytes are views of
+ *  `bytes`, not copies (a records answer holds up to 64 records, each decoded on its own after). */
+export function decode(bytes, { kept = false, views = false } = {}) {
+  const r = reader(bytes, kept, views);
   const v = r.item();
   if (r.at !== bytes.length) throw new Error('cbor: bytes after the item');
   return v;
@@ -80,6 +94,21 @@ export function decodeKeys(bytes, keys) {
 }
 
 const hex = (b) => Buffer.from(b).toString('hex');
+
+/** What `read` makes of a copy, made again only when the copy's roots changed (equal roots are an equal copy) and shared:
+ *  a caller never changes it. For what is read of the records alone, not of names or words told beside them. An idle
+ *  Soul on Eden read each thing's place and the world's clock from the records again at every beat and compare, 200 MB
+ *  of garbage a minute (soulsimulation/soulsimulation#8107). */
+export function byRoots(read) {
+  const kept = new WeakMap();
+  return (copy) => {
+    const roots = copy.roots(), was = kept.get(copy);
+    if (was?.roots === roots) return was.value;
+    const value = read(copy);
+    if (value != null) kept.set(copy, { roots, value }); // nothing found: a record may still come
+    return value;
+  };
+}
 const NAMES = new WeakMap();
 const namesOf = (copy) => { if (!NAMES.has(copy)) NAMES.set(copy, new Map()); return NAMES.get(copy); };
 /** The public names the copy was told, `sha256 hex` -> words (#3728: a world's export carries them). */
@@ -95,7 +124,7 @@ const publicRef = (record) => {
 const LEARNED = new WeakMap();
 const learned = (copy) => LEARNED.set(copy, (LEARNED.get(copy) ?? 0) + 1);
 /** A records answer's records decoded once, for its names, its words and the next rows (`takeRecords`). */
-const recordsIn = (frame) => (Array.isArray(frame.get(22)) ? frame.get(22).map((raw) => (raw instanceof Uint8Array && raw.length ? { raw, m: decode(raw) } : null)) : null);
+const recordsIn = (frame) => (Array.isArray(frame.get(22)) ? frame.get(22).map((raw) => (raw instanceof Uint8Array && raw.length ? { raw, m: decode(raw, { kept: true }) } : null)) : null);
 
 /** After canonical validation, validate the complete optional same-record sidecar before installing any name. */
 export function rememberPublicNames(copy, bytes, allowed = null) {
@@ -169,7 +198,7 @@ const TAKEN = new WeakMap();
  * `asked` is the request it answers (`copy.next`), whose hashes name its records in order; a withheld one is empty.
  */
 export function takeRecords(copy, bytes, asked = null) {
-  const frame = decode(bytes), read = recordsIn(frame);
+  const frame = decode(bytes, { views: true }), read = recordsIn(frame);
   namesFrom(copy, frame, read, null);
   wordsFrom(copy, frame, read);
   const hashes = asked ? decode(asked).get(22) : null;
@@ -217,6 +246,12 @@ function wordsAt(copy, fields, n) {
   const v = fields.get(n) ?? fields.get(BigInt(n));
   const ref = wordsRef(v);
   return (ref && publicWordsOf(copy).get(ref)?.trim()) || null;
+}
+
+/** The copy's nodes' records decoded, as its rows were read from them (`rowsOf`), in the walk's order; never changed. */
+export function* recordsOf(copy) {
+  rowsOf(copy);
+  for (const { d } of ROWS.get(copy).nodes.values()) yield d.m;
 }
 
 /** Current reachable public records, never a dictionary or records retained outside the Copy's roots: the nodes the
@@ -346,11 +381,23 @@ const plain = (v) => v instanceof Uint8Array ? hex(v) : Array.isArray(v) ? v.map
 // reached. A moving body re-hashes itself and every node above it at each follow; keeping every version decoded grew
 // the daemon by megabytes a second while a Soul walked (a room's record holds each child's hash), until Node's heap ran out.
 const DECODED = new WeakMap();
-/** A record decoded, with `own`: itself without its children's hashes, as JSON, so a node compares equal across versions. */
+/** A record decoded, with `own`: a digest of itself without its children's hashes, so a node compares equal across
+ *  versions (soulsimulation/soulsimulation#8107: the text itself was 19 MB of Eden's copy, kept only to be compared). */
 function decodedOf(m) {
   const rest = new Map(m);
   rest.delete(10);
-  return { m, own: JSON.stringify(plain(rest)) };
+  return { m, own: createHash('sha256').update(JSON.stringify(plain(rest))).digest().toString('base64', 0, 18) };
+}
+/** A row's fields as its own record holds them, `[[number, value], ...]` as plain JSON (bytes as hex, maps as pairs):
+ *  the ones held as records of their own (`allFields`) are left out. */
+export const ownFields = (row) => plain(new Map([...row.fields].filter(([n]) => !row.apart?.has(n))));
+/** A record the copy holds, decoded, to be read and never changed: as the rows were read from it when they were
+ *  (`rowsOf`), else decoded now; null when it is not held. */
+export function heldRecord(copy, hash) {
+  const d = DECODED.get(copy)?.get(hash);
+  if (d) return d.m;
+  const bytes = copy.record(hash);
+  return bytes ? decode(bytes) : null;
 }
 /** A walk from the copy's roots: `read` decodes a record once, `done` keeps only what the walk reached. */
 function walkOf(copy) {
@@ -361,7 +408,7 @@ function walkOf(copy) {
       if (!d) {
         const bytes = copy.record(hash);
         if (!bytes) return null;
-        d = decodedOf(decode(bytes));
+        d = decodedOf(decode(bytes, { kept: true }));
       }
       kept.set(hash, d);
       return d;
@@ -422,7 +469,7 @@ export function rowsOf(copy) {
   const taken = TAKEN.get(copy), kept = DECODED.get(copy), fresh = new Map();
   const read = (hash) => {
     let d = was?.nodes.get(hash)?.d ?? taken?.get(hash) ?? kept?.get(hash) ?? fresh.get(hash);
-    if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes)))); }
+    if (!d) { const bytes = copy.record(hash); if (!bytes) return null; fresh.set(hash, (d = decodedOf(decode(bytes, { kept: true })))); }
     return d;
   };
   const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
@@ -514,6 +561,14 @@ export const F_PLACE_BUILDING = 107;
 /** A Soul's body's record: a `souls:body`, or a node that owns its `souls:body-of` link (C30). */
 const isBodyRecord = (m) => plainKind(m.get(2)) === 'souls:body' || (m.get(9) ?? []).some(([, l]) => l instanceof Map && plainKind(l.get(1)) === 'souls:body-of');
 
+/** A list's integers as numbers: the list itself when they are (a row shares it with its record: Eden's solids, slots and
+ *  surfaces were held twice, 11 MB, soulsimulation/soulsimulation#8107), else a new one (an integer past 2^53 is a BigInt). */
+function nums(v) {
+  if (!Array.isArray(v)) return Number(v);
+  const out = v.map(nums);
+  return out.every((x, k) => x === v[k]) ? v : out;
+}
+
 /** One node's row from its decoded record (`d`) and what is above it (`at`: names, named rows, storey), with its
  *  children's hashes and what is above them. `kindOf(hash)` is a child's kind, for a building's floor; `bodyAt(hash)`
  *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). */
@@ -562,7 +617,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (at.up.length) row.up = at.up;
   if (at.level !== undefined && kind !== 'eden:floor') row.level = at.level;
   row.children = children.length;
-  if (pose && Array.isArray(pose.get(2))) { row.pos = pose.get(2).map(Number); if (Array.isArray(pose.get(3))) row.rot = pose.get(3).map(Number); }
+  if (pose && Array.isArray(pose.get(2))) { row.pos = nums(pose.get(2)); if (Array.isArray(pose.get(3))) row.rot = nums(pose.get(3)); }
   if (text.length) row.text = text;
   if (of) row.soul = idText(of.get(2)[1]);
   if (moving) row.moving = true;
@@ -583,7 +638,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K16 (#6066): a place's also for `inside.mjs`: what a named place holds by its outline, under the building and on the
   // storey its field 107 names (`within`: `{in, level?}`, K14's `[[scope, counter], level?]`)
   const outline = /:(room|place)$/.test(kind) ? fields.get(F_OUTLINE) ?? fields.get(BigInt(F_OUTLINE)) : null;
-  if (Array.isArray(outline)) Object.defineProperty(row, 'outline', { value: outline.map((p) => p.map(Number)) });
+  if (Array.isArray(outline)) Object.defineProperty(row, 'outline', { value: nums(outline) });
   const within = /:place$/.test(kind) ? fields.get(F_PLACE_BUILDING) ?? fields.get(BigInt(F_PLACE_BUILDING)) : null;
   if (Array.isArray(within) && Array.isArray(within[0]) && within[0][0] instanceof Uint8Array) {
     Object.defineProperty(row, 'within', { value: { in: idText(within[0]), ...(within.length > 1 ? { level: Number(within[1]) } : {}) } });
@@ -603,7 +658,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (title != null) Object.defineProperty(row, 'ownTitle', { value: true });
   // A part's ways (`../view/ways.mjs`): a floor's level (5) and surfaces (14, mm in its thing's frame), a node's slot
   // (record key 4), its boxes (12, mm), its slots (13: [n, x, y, z, yaw mdeg, ...] mm) and the other ends of the links it owns (key 9) (not enumerable: never printed)
-  const num = (n) => fields.get(n) ?? fields.get(BigInt(n)), nums = (v) => (Array.isArray(v) ? v.map(nums) : Number(v));
+  const num = (n) => fields.get(n) ?? fields.get(BigInt(n));
   if (kind === 'eden:floor') {
     Object.defineProperty(row, 'level', { value: Number(num(5)) });
     if (Array.isArray(num(14))) Object.defineProperty(row, 'surfaces', { value: nums(num(14)) });
@@ -612,6 +667,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });
+  if (m.has(0)) Object.defineProperty(row, 'apart', { value: new Set(m.get(0).map(([n]) => n)) });
   const inIt = children.filter((h) => bodyAt(h));
   if (inIt.length) Object.defineProperty(row, 'seated', { value: inIt.length });
   if (Array.isArray(num(12))) Object.defineProperty(row, 'solids', { value: nums(num(12)) });
@@ -645,6 +701,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const claimed = new Set((linked[RESERVES] ?? []).filter((b) => !ids.has(b))).size;
   if (claimed) Object.defineProperty(row, 'claimed', { value: claimed });
   // What its children are under: its name, and itself in their `up` when it has a name of its own; a floor's storey.
+  // Kept beside each row, so made only for a node with children (soulsimulation/soulsimulation#8107)
+  if (!children.length) return { d, ref, row, children, at, under: TOP };
   const mine = given != null ? [{ id, name, ...(scale ? { scale } : {}), by: 'tree', ...(aliases.length ? { aliases } : {}) }] : [];
   const under = { path: [...path, name], up: mine.length ? [...mine, ...at.up] : at.up, level: kind === 'eden:floor' && num(5) != null ? Number(num(5)) : at.level };
   return { d, ref, row, children, at, under };
@@ -655,7 +713,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
  * by id, from each record's pose (field 7, its position in µm) and slot (field 4). Rows never carry this; only the
  * creator's describe does.
  */
-export function posesOf(copy) {
+export const posesOf = byRoots((copy) => {
   const out = new Map();
   const walk = walkOf(copy);
   const todo = Object.values(JSON.parse(copy.roots()));
@@ -671,7 +729,7 @@ export function posesOf(copy) {
   }
   walk.done();
   return out;
-}
+});
 
 /**
  * The shape facts a creator's `where`, `clear`, `free` and words-`look` read (#5006 finding 5; the fields replica

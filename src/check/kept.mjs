@@ -4,7 +4,7 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { kindsIn } from './state.mjs';
+import { kindsIn, withBody } from './state.mjs';
 
 /** One value kept for one key: `get(key, make)` makes it again only when an element of `key` (a list) differs. */
 export function keptOne() {
@@ -37,9 +37,9 @@ export function folderStamp(dir) {
   return `${own}|${names.map((f) => { try { const t = statSync(join(dir, f), { bigint: true }); return `${f}:${t.ino}:${t.size}:${t.mtimeNs}`; } catch { return `${f}:-`; } }).join('|')}`;
 }
 
-/** `kindsIn(dir, body)` read again only when the folder's stamp or the body's kind changed: reading Eden's 415 entries
+/** `kindsIn(dir, body)` read again only when the folder's stamp changed (one reading serves every body's kind): reading Eden's 415 entries
  *  took 0.4 to 0.8 s on a loaded machine, and every change to the copy read them all again. */
 export function keptKinds() {
   const kept = keptOne();
-  return (dir, body) => kept.get([dir, folderStamp(dir), body], () => kindsIn(dir, body));
+  return (dir, body) => withBody(kept.get([dir, folderStamp(dir)], () => kindsIn(dir)), body);
 }

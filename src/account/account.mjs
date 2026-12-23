@@ -77,7 +77,7 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
   if (!ALIAS.test(alias)) fail('account-alias', 'choose a short account alias');
   let pending = creds.pendingLogins?.[alias];
   const supplied = urlArg(args);
-  if (!pending && c.accounts?.[alias] && creds.accounts?.[alias]?.token && !has(args, '--again')) return { ok: true, connected: true, alias, then: 'list --account, adopt <name>, or pair <world URL>' };
+  if (!pending && c.accounts?.[alias] && creds.accounts?.[alias]?.token && !has(args, '--again')) return { ok: true, connected: true, alias, then: '`list --account`, `adopt <name>`, or `pair <world URL>`' };
   const address = await addressOf(supplied ?? pending?.url ?? c.accounts?.[alias]?.url, get);
   if (pending && pending.origin !== address.directory) fail('account-origin-changed', 'resume the pending login at its original origin');
   if (!c.device) { c.device = { id: `dev_${randomBytes(16).toString('hex')}`, name: option(args, '--device') ?? 'this computer' }; put(home, 'config.json', c); }
@@ -99,7 +99,7 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
     delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
     return { ok: true, cancelled: true, alias };
   }
-  if (!has(args, '--wait')) return { ok: true, step: 'approve-account', alias, link: pending.approvalURL, code: pending.code, then: 'Approve only if you started this, then run login --wait.' };
+  if (!has(args, '--wait')) return { ok: true, step: 'approve-account', alias, link: pending.approvalURL, code: pending.code, then: 'Approve only if you started this, then run `login --wait`.' };
   for (;;) {
     const answer = await post(address, '/v1/agent/account/requests/poll', { requestId: pending.requestId, pollSecret: pending.pollSecret }, null, send);
     if (answer.request?.status === 'cancelled') { delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds); fail('account-login-cancelled', 'the account request ended'); }
@@ -109,7 +109,7 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
       if (c.accounts?.[alias]?.accountId && c.accounts[alias].accountId !== answer.account.id) fail('account-alias-in-use', 'choose a new --as alias for this account');
       creds = read(home, CREDENTIALS); creds.accounts = { ...creds.accounts, [alias]: { token: answer.token } }; delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
       c = read(home, 'config.json'); c.accounts = { ...c.accounts, [alias]: { origin: address.directory, url: address.url, accountId: answer.account.id } }; c.activeAccount = alias; put(home, 'config.json', c);
-      return { ok: true, connected: true, alias, then: 'list --account; adopt <name>; pair <world URL>' };
+      return { ok: true, connected: true, alias, then: '`list --account`; `adopt <name>`; `pair <world URL>`' };
     }
     await sleep(pending.interval * 1000);
   }
@@ -270,7 +270,7 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
     delete creds.souls[id]; put(home, CREDENTIALS, creds);
     try { writeGuide(home); } catch { /* as retire's */ }
   }
-  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `adopt ${row.name ?? row.id}   (brings it back here)` };
+  return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${row.name ?? row.id}\` brings it back here` };
 }
 export async function accountCommand(home, command, args = [], io = {}) {
   if (command === 'login') return login(home, args, io);

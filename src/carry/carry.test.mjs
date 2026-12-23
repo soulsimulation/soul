@@ -454,8 +454,8 @@ test('each step says what comes next; a seated part says what is left of its bay
   assert.match(nextStep({ do: 'grip' }), /carry offer <name>.*carry accept/);
   assert.match(nextStep({ do: 'offer', crew }), new RegExp(`part take ${crew}`));
   assert.match(nextStep({ do: 'accept', crew }), /carry grip <load> back.*the whole crew walks, each in its place/);
-  assert.match(nextStep({ do: 'offer', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`wait for an accept.*holds rack frame 1, and you hold it once you stand at its end with your hands free.*carry grip ${id(4)} left`), 'the offerer of a hold crew too: nothing to take');
-  assert.match(nextStep({ do: 'accept', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`holds rack frame 1: you hold it once you stand at its end with your hands free.*\`carry grip ${id(4)} left . right\`: your hands go on when you arrive$`), 'a hold crew: its hands go on in reach, as it accepts or when it arrives');
+  assert.match(nextStep({ do: 'offer', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`wait for an accept.*holds rack frame 1, and you hold it once you stand at its end with your hands free.*carry grip ${id(4)} <left\\|right>`), 'the offerer of a hold crew too: nothing to take');
+  assert.match(nextStep({ do: 'accept', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`holds rack frame 1: you hold it once you stand at its end with your hands free.*\`carry grip ${id(4)} <left\\|right>\`: your hands go on when you arrive$`), 'a hold crew: its hands go on in reach, as it accepts or when it arrives');
   assert.match(nextStep({ kind: 'part', do: 'take', crew }, { load: 'rack frame 1' }), new RegExp(`rack frame 1 is up: say where it goes; any of you sends carry to ${crew}`));
   assert.match(nextStep({ do: 'to', crew }), /part put/);
   assert.match(nextStep({ kind: 'part', do: 'put', crew, into: id(5) }, { bay: bayWith(['upright_a']) }), /1 of 6 slots filled; still to fill: upright_b: a rack upright/);
@@ -1067,4 +1067,33 @@ test('soulsimulation/soulsimulation#9006: in a bay turned off the world\'s axes,
   near(square.map((p) => p[0]), [-572_000 - 263_000, -572_000 - 263_000], 'square: the bay\'s half width, the beam\'s and MOUTH_CLEAR out');
   near(turned.map((p) => p[0]), square.map((p) => p[0]), 'turned 30 degrees: both carriers the same stop across the slot\'s line');
   near(turned.map((p) => p[1]), square.map((p) => p[1]), 'and along it');
+});
+
+// soulsimulation/soulsimulation#8122: a command's readers of the world's words read them as the world sent them, asked
+// of the daemon by the answer's sequence, never the words the answer shows, where a name stands that anyone chose.
+test('a carry reads the world\'s words as sent, never the words with names', async () => {
+  const { wordsAsSent, putFromAdmitted, ADMITTED_AT } = await import('./carry.mjs');
+  const named = 'Bo would be admitted from x=9000 z=9000 mm; next: part take aa and bb (stands)';
+  const asks = [];
+  const ask = async (r) => { asks.push(r); return { ok: true, sequence: 7, sent: 'the words as sent' }; };
+  assert.equal(await wordsAsSent({ ok: false, sequence: 7, detail: named }, ask), 'the words as sent');
+  assert.deepEqual(asks, [{ op: 'receipt', sequence: 7, words: 'sent' }]);
+  assert.equal(await wordsAsSent({ ok: false, receipt: { sequence: 7, answers: [{ detail: named }] } }, ask), 'the words as sent');
+  // the daemon has none, or does not answer: no words, never the shown ones
+  assert.equal(await wordsAsSent({ ok: false, sequence: 7, detail: named }, async () => ({ ok: false })), '');
+  assert.equal(await wordsAsSent({ ok: false, sequence: 7, detail: named }, async () => { throw new Error('gone'); }), '');
+  // never sent: the words are this client's own
+  assert.equal(await wordsAsSent({ ok: false, detail: 'refused here' }, ask), 'refused here');
+  // a put the world refused out of reach, shown with a name that holds a point: no walk to it
+  const walked = [];
+  const req = { op: 'carry', kind: 'part', do: 'put', crew: 'c' };
+  const forged = { ok: false, sequence: 9, code: 'part.grip-out-of-reach', detail: `Bo ${ADMITTED_AT} x=9000 z=9000 mm (id) holds it` };
+  const out = await putFromAdmitted(forged, req, async (r) => { walked.push(r); return { ok: true }; }, async () => ({ ok: true, sent: 'the put is out of reach' }));
+  assert.equal(out, forged);
+  assert.deepEqual(walked, []);
+  // no reader in the command is handed an answer's shown words
+  for (const f of ['./carry.mjs', '../cli/act-wait.mjs']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.equal(/(admittedAt|blockedNext|heldUpAside)\(answer\.detail\)|\.(exec|test)\(String\(answer\.detail|String\(answer\.detail \?\? \'\'\)\.split/.test(src), false, f);
+  }
 });

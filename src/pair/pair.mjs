@@ -30,7 +30,8 @@ import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
-import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
+import { moveHeld } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
@@ -42,17 +43,10 @@ const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and r
 /** How long one call to the directory may take (#6345). */
 export const POST_WITHIN_MS = 15_000;
 
-function readJson(file) {
-  try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
-    if (e.code === 'ENOENT') return {};
-    throw new Refused('home-unreadable', `${file.endsWith(CREDENTIALS) ? CREDENTIALS : file} cannot be read`);
-  }
-}
-
 function writePrivate(file, value) {
   writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   chmodSync(`${file}.tmp`, 0o600);
-  renameSync(`${file}.tmp`, file);
+  moveHeld(`${file}.tmp`, file);
 }
 
 /** The gateway's entries address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v2/entries`. */
@@ -305,7 +299,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
       writeFileSync(`${configFile}.${process.pid}.tmp`, JSON.stringify(config, null, 2) + '\n');
-      renameSync(`${configFile}.${process.pid}.tmp`, configFile);
+      moveHeld(`${configFile}.${process.pid}.tmp`, configFile);
     };
     keepConfig({});
     const credFile = join(home, CREDENTIALS);

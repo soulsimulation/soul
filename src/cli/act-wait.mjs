@@ -2,7 +2,7 @@
 // an act's end (`act --wait`), `listen`, and a carry's next step.
 
 import { createHash } from 'node:crypto';
-import { clearNext, nextStep } from '../carry/carry.mjs';
+import { clearNext, nextStep, wordsAsSent } from '../carry/carry.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
 
 /** How long a command waits for its daemon's answer before it says daemon-not-answering: on a busy machine a daemon
@@ -416,11 +416,13 @@ export async function nextOf(ask, req, answer) {
     if (req.kind === 'part' && req.do === 'take' && answer.code === 'part.held-by-another') { delete answer.try; delete answer.receipt?.try; answer.next = `another crew holds it, so this crew has nothing to carry: leave it, then look: \`carry leave ${req.crew}\``; }
     // #5377: a take refused because the front (the Soul that takes, its crew's leader) stands past its reach: the world
     // names the point to stand at; the walk to its place in the crew can stop at the same spot again
-    const reach = req.kind === 'part' && req.do === 'take' && answer.code === 'part.grip-out-of-reach' && /^the front stands .*next: stand at \((-?\d+), (-?\d+)\) mm/.exec(String(answer.detail ?? ''));
+    // soulsimulation/soulsimulation#8122: read from the words as the world sent them, never from the words with names
+    const partRefused = req.kind === 'part' && ((req.do === 'take' && answer.code === 'part.grip-out-of-reach') || (req.do === 'put' && (answer.code ?? answer.receipt?.answers?.at(-1)?.reason) === 'site.occupied'));
+    const why = partRefused ? await wordsAsSent(answer, (r) => ask(r, 15_000)) : '';
+    const reach = req.kind === 'part' && req.do === 'take' && answer.code === 'part.grip-out-of-reach' && /^the front stands .*next: stand at \((-?\d+), (-?\d+)\) mm/.exec(why);
     if (reach) { delete answer.receipt?.try; answer.try = `walk ${Number(reach[1]) / 1000},${Number(reach[2]) / 1000} --wait`; }
     // #5377 (#5528): a put refused because one of this crew's own holders stands where the part goes: the world's next
     // is the crew's walk to its places at the slot, then the put again
-    const why = String(answer.detail ?? answer.receipt?.answers?.at(-1)?.detail ?? '');
     if (req.kind === 'part' && req.do === 'put' && (answer.code ?? answer.receipt?.answers?.at(-1)?.reason) === 'site.occupied' && req.slot && / holds .* would stand where it goes/.test(why) && /next: carry to /.test(why)) {
       delete answer.try; delete answer.receipt?.try; answer.next = `one of this crew stands where it goes: the crew walks to its places at the slot, then seats it: \`carry to ${req.crew} ${req.into} ${req.slot}\``;
     }

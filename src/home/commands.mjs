@@ -17,6 +17,8 @@ import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
 import { skillCommand } from './stub.mjs';
 
+/** What these two take, in their own refusal and in `<command> --help`. */
+export const HOME_USAGES = { retire: 'retire <name|id> [--as alias] | retire wait', revoke: 'revoke <name|id> [--as alias]' };
 export const HOME_COMMANDS = [
   'accounts',
   'adopt',
@@ -472,18 +474,20 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'retire' && args[0] === 'wait') return soulRetireWait(home);
   if (command === 'retire' || command === 'revoke') {
     const named = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--as');
-    if (!named) throw new Refused(`${command}-usage`, `${command} <name|id> [--as alias]${command === 'retire' ? ' | retire wait' : ''}`);
+    if (!named) throw new Refused(`${command}-usage`, HOME_USAGES[command]);
     if (command === 'revoke') return soulRevoke(home, named, { as });
     const held = soulsWithTokens(home), rows = listSouls(home).filter((s) => held.includes(s.id) && (s.id === named || s.name?.toLowerCase() === named.toLowerCase()));
     if (rows.length > 1) throw new Refused('which-soul', 'name it by its id');
     return soulRetire(home, rows[0]?.id, named, { as });
   }
   if (command === 'default') return setDefault(home, args[0]);
-  if (command === 'doctor') return doctorCommand(home, args, options.commands ? { commands: options.commands } : {});
+  // `options.list`: a test's own process table; without one, every client of this computer's user is found.
+  const table = options.list ? { list: options.list } : {};
+  if (command === 'doctor') return doctorCommand(home, args, { ...table, ...(options.commands ? { commands: options.commands } : {}) });
   // souls#7207: the stub skill in the agent apps' skills folders, on the owner's yes.
   if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir(), env: options.env ?? process.env });
-  if (command === 'daemons') return daemons({ home });
-  if (command === 'reap') return reap({ home });
+  if (command === 'daemons') return daemons({ home, ...table });
+  if (command === 'reap') return reap({ home, ...table });
   if (command === 'import') {
     // souls#6570: a folder that holds a home moves all its Souls into the person's home (`--yes`), whatever home this command uses.
     const folder = args.find((a) => !a.startsWith('--')), { homeIn, importHome, ownHome } = await import('./elsewhere.mjs'), older = homeIn(folder);

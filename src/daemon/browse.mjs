@@ -67,13 +67,13 @@ export function browse(rows, id = null, { cursor = 0, kind = null, all: every = 
   if (!kind && !every && held.length > BROWSE_PAGE && kinds.length <= held.length / 2) return fit((n) => ({
     ok: true, ...head, total: held.length, ...(from ? { from } : {}), kinds: kinds.slice(from, from + n),
     ...(from + n < kinds.length ? { next: `${me} --cursor ${from + n}` } : {}),
-    then: `${me} --kind <kind> lists the rows of one kind; ${me} --all every row, a page at a time`,
+    then: `\`${me} --kind <kind>\` lists the rows of one kind; \`${me} --all\` every row, a page at a time`,
   }), kinds.length - from, budget, KINDS_PAGE);
   const tail = `${kind ? ` --kind ${kind}` : ''}${every ? ' --all' : ''}`;
   return fit((n) => ({
     ok: true, ...head, ...(kind ? { kind } : {}), total: all.length, ...(from ? { from } : {}), rows: all.slice(from, from + n).map((x) => listed(x, under)),
     ...(from + n < all.length ? { next: `${me}${tail} --cursor ${from + n}` } : {}),
-    ...(all.length ? { then: 'browse <id> lists what a row holds; inspect <id> what it is and what it is related to' } : { note: kind ? `it holds no ${kind}` : 'it holds nothing listed: inspect it, or browse what it is in' }),
+    ...(all.length ? { then: '`browse <id>` lists what a row holds; `inspect <id>` what it is and what it is related to' } : { note: kind ? `it holds no ${kind}` : 'it holds nothing listed: inspect it, or browse what it is in' }),
   }), all.length - from, budget);
 }
 /** The kinds among `list`, bigger scale first, then most first: `{kind, scale, count}`. */

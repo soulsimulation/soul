@@ -649,18 +649,33 @@ export function blockedNext(detail) {
  * (`souls:carriers-apart`, the load set down), the world's next, taking it again. `plan(req)` asks the daemon where
  * `clearStart` steps from the copy: `{via, where, slot}`. Null for any other answer.
  */
+/**
+ * soulsimulation/soulsimulation#8122: a refused answer's words as the world sent them, with ids and no names, from the
+ * daemon by the answer's sequence (`ask(req)`): what this command's own readers of the world's words are given. A
+ * name is text another person chose and can hold any phrase a reader looks for, so the words an answer shows are not
+ * read back. An answer with no sequence was never the world's: its words are this client's own, and are read as they are.
+ */
+export async function wordsAsSent(answer, ask) {
+  const s = answer?.sequence ?? answer?.receipt?.sequence;
+  if (s === undefined || s === null) return String(answer?.detail ?? answer?.receipt?.answers?.at(-1)?.detail ?? '');
+  const got = await Promise.resolve().then(() => ask({ op: 'receipt', sequence: s, words: 'sent' })).catch(() => null);
+  return got?.ok === true && typeof got.sent === 'string' ? got.sent : '';
+}
+
 export async function clearNext(req, answer, plan) {
   if (req?.op !== 'carry' || req.do !== 'to' || req.kind === 'part' || answer?.ok !== false) return null;
+  if (!['souls:carriers-apart', 'souls:carry-blocked', 'souls:crew-held-up'].includes(answer.code)) return null;
+  const sent = await wordsAsSent(answer, plan);
   if (answer.code === 'souls:carriers-apart') {
     // the crew and the part as the client shows them (`<name> (<id>)`, or the id alone): the part is the last id named
-    const ids = String(answer.detail ?? '').split('next: part take ')[1]?.match(/[0-9a-f]{32}-\d+/g) ?? [];
+    const ids = sent.split('next: part take ')[1]?.match(/[0-9a-f]{32}-\d+/g) ?? [];
     const crew = ID.test(String(req.crew ?? '')) ? req.crew : ids.length === 2 ? ids[0] : null, part = ids.at(-1);
     return crew && part && part !== crew ? `the carry broke off and the load was set down; each carrier back at its grip, take it again: \`part take ${crew} ${part}\`` : null;
   }
   // #5377: stopped by what the load met and set down; the world's next: take it again, then on by a clear point (the
   // daemon keeps that point for the take's next, from the same answer)
   if (answer.code === 'souls:carry-blocked') {
-    const b = blockedNext(answer.detail);
+    const b = blockedNext(sent);
     return b ? `the load met something on its way and was set down; take it again, then it goes on by a clear point: \`part take ${b.crew} ${b.part}\`` : null;
   }
   if (answer.code !== 'souls:crew-held-up') return null;
@@ -670,7 +685,7 @@ export async function clearNext(req, answer, plan) {
   // The world's own point (#5533: it offers only points whose load way and every carrier's walk are clear): its first,
   // or, held up again after a step aside, the one farther from that step (the other side); else where the copy shows
   // a side clear.
-  const two = heldUpAside(answer.detail), was = req.via === undefined ? null : pointOf(req.via);
+  const two = heldUpAside(sent), was = req.via === undefined ? null : pointOf(req.via);
   const far = two && was && Math.hypot(two[1][0] - was[0] / M, two[1][1] - was[1] / M) > Math.hypot(two[0][0] - was[0] / M, two[0][1] - was[1] / M);
   const via = two ? two[far ? 1 : 0] : Array.isArray(p?.via) ? p.via : null;
   if (!via) return null;
@@ -931,9 +946,9 @@ export function crewHolds(list, crew) {
  * `carry list` has it then): one that held nothing is set down again by the ordinary `carry set-down`, one that held
  * its load still holds it, and the refusal says which (`retried`).
  */
-export async function putFromAdmitted(answer, req, ask) {
+export async function putFromAdmitted(answer, req, ask, read = ask) {
   if (req?.kind !== 'part' || req.do !== 'put' || answer?.code !== 'part.grip-out-of-reach') return answer;
-  const at = admittedAt(answer.detail);
+  const at = admittedAt(await wordsAsSent(answer, read));
   if (!at) return answer;
   const held = crewHolds(await ask({ op: 'carry', do: 'list' }), req.crew);
   // #5501: a short walk to where the put is admitted, sent as it is (its answer is not followed by a second step).
@@ -1233,7 +1248,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
 /** soulsimulation/soulsimulation#9110: when a hold crew's member, its offerer or one that accepted, holds its part `on`: its
  *  hands go on a part seated in a place as the crew starts or it joins, or when its own walk ends, for one whose hands are
  *  free and that stands in reach of its end. */
-const holdsOnce = (on) => `you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} left | right\`: your hands go on when you arrive`;
+const holdsOnce = (on) => `you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} <left|right>\`: your hands go on when you arrive`;
 
 /** What a step's answer says to do next, plainly (the `next` of `carry` and `part` answers). `req`: the request sent;
  *  `load`: the name of what the crew holds; `bay`: `slotsCard` of the thing a part was put into, when it was; `goal`:

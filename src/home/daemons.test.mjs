@@ -2,6 +2,7 @@
 // (macOS/Linux `ps` and Windows' PowerShell rows); the whole path on real processes: stand-in daemons, started as the
 // client starts its own (`<client>/daemon/daemon.mjs --home <home> --soul <id> --pkg <pkg>`), are found by this
 // machine's `ps`, asked over their sockets and stopped. Only this test's own homes are ever reaped.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

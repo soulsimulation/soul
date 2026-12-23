@@ -84,7 +84,10 @@
 //   souls-god.mjs define <record.json>          a kind of your own (#3697): a souls-entry/1 record (the format of
 //                                                content/kinds), kept in the world under the full name it answers
 //                                                (`defines`); a changed record is a new revision, and old things keep
-//                                                theirs. Your own namespace only (not souls: or eden:). Its look may be
+//                                                theirs: the plain name then places the newest one this world
+//                                                pinned, `describe <id>` gives a thing's `revision` (the name and
+//                                                the start of its hash) and a `newer` one if there is one, and
+//                                                `place` takes a revision so written (souls#9461). Your own namespace only (not souls: or eden:). Its look may be
 //                                                a model you uploaded: `"looks": {"model": "upload:<hash>"}`, the hash
 //                                                `upload` answered; a hash that is not an allowed upload is refused
 //                                                (kind.model-unknown) and nothing is sent
@@ -321,6 +324,7 @@ import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -1696,7 +1700,7 @@ async function askDirectory(home, creator, path, body) {
   let url;
   try { url = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[seat.world]?.url; } catch { /* below */ }
   if (typeof url !== 'string') throw Object.assign(new Error(`no directory kept for ${seat.world}; pair again`), { code: 'no-directory' });
-  const r = await fetch(new URL(path, url), {
+  const r = await fetchFresh(new URL(path, url), {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${seat.token}` },
     body: JSON.stringify({ world: seat.world, ...body }), signal: AbortSignal.timeout(15_000),
   });
@@ -1764,7 +1768,7 @@ export async function mintHelper(home, creator, minutes, claim) {
   url.pathname = url.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-helper';
   url.search = ''; url.hash = '';
   if (minutes !== undefined) url.searchParams.set('minutes', String(minutes));
-  const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+  const r = await fetchFresh(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
   if (!r.ok || typeof got.token !== 'string') throw Object.assign(new Error(`the gateway refused a helper (${r.status})`), { code: got.refused ?? 'helper-refused' });
   // A seat the gateway names is a new creator seat of this home: never another shape, never one this home holds.

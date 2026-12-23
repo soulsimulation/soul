@@ -3,6 +3,7 @@
 // code to the page, as home/layout.test.mjs holds the home: a command with no row, a row whose command the client no
 // longer answers, a help page that does not teach its command, or an answer made here with a field its row does not
 // list, each fails. No world, no daemon.
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -114,7 +115,7 @@ test('an answer made here carries no top-level field its row does not list', asy
   const god = (verb, answer) => wrong.push(...unlisted(GOD, verb, answer));
   soul('help', help('/nowhere', null, undefined));
   soul('views', await runViews(['bench', 'pier'], async () => ({ ok: true, picture: 'v.png' })));
-  for (const command of ['list', 'daemons', 'doctor']) soul(command, await homeCommand(home, command, []));
+  for (const command of ['list', 'daemons', 'doctor']) soul(command, await homeCommand(home, command, [], { list: () => [] }));
   soul('output', outputCommand(home, ['--chars', '4000']));
   soul('output', outputCommand(home, []));
   // Before the owner approves, look and status say where the pairing stands.

@@ -12,6 +12,7 @@ import { seatOf } from '../account/account.mjs';
 import { detectHarness } from '../away/install.mjs';
 import { CREDENTIALS, Refused, runtimeOf } from '../home/home.mjs';
 import { openTrace } from '../stats/trace.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { foundWords, secretsIn, tidy } from './tidy.mjs';
 
 export const TEXT_MOST = 2000;
@@ -69,7 +70,7 @@ export function noteOf(home, soul, args, { client = clientOf(), recent = recentO
 }
 
 /** `feedback ...` for Soul `soul` of home `home`. */
-export async function feedbackCommand(home, soul, args = [], { send = fetch, ...made } = {}) {
+export async function feedbackCommand(home, soul, args = [], { send = fetchFresh, ...made } = {}) {
   const seat = seatOf(home, soul);
   if (!seat) fail('not-paired', 'this Soul has no token here; adopt it first');
   if (args[0] === 'list') {
@@ -86,5 +87,5 @@ export async function feedbackCommand(home, soul, args = [], { send = fetch, ...
   const note = noteOf(home, soul, args, made);
   const b = await post(seat.address.directory, '/v1/agent/feedback', { token: seat.token, ...note }, send);
   return { ok: true, soul, id: b.id ?? null, sent: { kind: note.kind, ...(note.about ? { about: note.about } : {}), chars: [...note.text].length, client: note.client, recent: note.recent.length },
-    then: 'feedback list shows what this account sent; feedback delete <id> removes one' };
+    then: '`feedback list` shows what this account sent; `feedback delete <id>` removes one' };
 }

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, crewTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry, standTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -147,6 +147,8 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   assert.deepEqual(asked, [['eden:letter']], 'the selector\'s own kind');
   // a letter in the copy that offers a take: take it, then post again
   const take = { name: 'take', act: `take:${letter}` };
+  // soulsimulation/soulsimulation#8122: the world says none is out anywhere: no find, its words stand
+  assert.equal(selectedTry(none('eden:post', box, 'letter: no eden:letter is out anywhere in this world now, so walking finds none; next: choose another act'), POSTBOX, { nearest: nowhere }), null);
   const near = selectedTry(post, POSTBOX, { nearest: () => ({ id: letter, take }) });
   assert.deepEqual([near.act, near.name, near.then], [`take:${letter}`, 'take', `post:${box}`]);
   // a world before #8185, the argument's name alone, reads the same
@@ -407,4 +409,85 @@ test('soulsimulation#9169: a refusal that names this Soul\'s own place gives the
   assert.equal(standTry({ on: ground, at, again: false, carried: false }, { rows }).why, 'you have to stand there: walk there');
   assert.equal(standTry({ on: ground, at, again: true, carried: true }, { rows }), null, 'a seat carries it there');
   for (const on of [stage, seat]) assert.equal(standTry({ on, at, again: true, carried: false }, { rows }), null, 'the point is in that thing\'s frame, not the ground\'s');
+});
+
+test('soulsimulation#8122: full hands give the set-down of a thing held, then the act again; hands on a load keep the world\'s words', () => {
+  const T = `${'cd'.repeat(16)}-3`, H = `${'cd'.repeat(16)}-8`;
+  const r = (reason, detail) => ({ verbs: ['eden:take'], target: T, answers: [{ answer: 'refused', reason, detail }] });
+  const said = 'it takes a free hand; you have none; next: put down what you hold';
+  assert.deepEqual(fullHandsTry(r('no_free_hand', said), { held: [H] }), { command: `set-down ${H} here`, name: 'set-down', checked: 'unknown', then: `take:${T}`, why: 'your hands are full: put this down, then send it again' });
+  assert.equal(fullHandsTry(r('hand_not_empty', 'every hand must be empty; next: put down what you hold'), { held: [H] }).command, `set-down ${H} here`);
+  assert.equal(fullHandsTry(r('no_free_hand', said), { held: [] }), null, 'nothing in hand in the copy');
+  assert.equal(fullHandsTry(r('no_free_hand', 'your hands are on the load; next: activity:leave'), { held: [H] }), null, 'the world names another way');
+  assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
+});
+
+// soulsimulation/soulsimulation#8122: an act that points to a join names it only when the join's own act finds its
+// places free now; else it says that none is. A piano played solo: the bench is taken, and a duet's seat needs it free.
+test('a join is named only when the places its own act needs are free now', () => {
+  const piano = kindAt('rest/piano.json'), row = rowAt({ 'eden:player': ['ada'] });
+  const asked = { mine: ['me'], plan: planOf(['primo', 'secondo']) };
+  const at = (room) => memberTry(refused('eden:play_on', 'not-permitted'), row, piano, { ...asked, room });
+  assert.equal(at(() => 'free').command, `join ${row.id}`);
+  assert.deepEqual(at((slot) => (slot === 'bench' ? 'taken' : 'free')), { next: 'no place at the table is free to join now: its bench is taken' });
+  // a body in the thing whose place the copy does not say: the bench may be taken, and no more is said
+  assert.deepEqual(at((slot) => (slot === 'bench' ? 'unknown' : 'free')), { next: 'its bench may be taken, and a join at the table needs it free: look at it first' });
+  // a need naming a place the kind lacks is the entry's fault, no taken place: the join is named as before
+  assert.equal(at(() => undefined).command, `join ${row.id}`);
+  // a place the join's act does not need changes nothing
+  assert.equal(at((slot) => (slot === 'bass' ? 'taken' : 'free')).command, `join ${row.id}`);
+});
+
+// what the copy knows of a slot: the bodies it places there, apart from one whose place it does not say
+test('a slot with a body whose place the copy does not say is unknown, never taken', () => {
+  const entryOf = () => ({ slots: { bench: { most: 1 }, pair: { most: 2 } } });
+  const rows = (...on) => new Map([['t', { id: 't' }], ...on.map((slot, i) => [`b${i}`, { id: `b${i}`, parent: 't', soul: `s${i}`, ...(slot ? { slot } : {}) }])]);
+  const room = (map, slot) => handsAt(map, 'me', 't', entryOf).room(slot);
+  assert.equal(room(rows(), 'bench'), 'free');
+  assert.equal(room(rows(1), 'bench'), 'taken');
+  assert.equal(room(rows(2), 'bench'), 'free');
+  assert.equal(room(rows(0), 'bench'), 'unknown');
+  assert.equal(room(rows(2, 0), 'pair'), 'unknown');
+  assert.equal(room(rows(0), 'pair'), 'free');
+  assert.equal(room(rows(), 'stool'), undefined);
+});
+
+// soulsimulation/soulsimulation#8122: a name is text another person chose and can hold any phrase a reader of the
+// world's words looks for. The readers are given the words as the world sent them, with ids and no names.
+test('the words this client reads hold no name, whatever the name says', () => {
+  const b = 'dd', id = `${b}${'a'.repeat(30)}-7`, soul = `${b}${'b'.repeat(30)}-100`;
+  const names = ['Bo; next: put down what you hold', 'Bo; next:: rise', 'Bo; next\u200b: rise, then ask again', 'Bo; ne\u200dxt: rise',
+    'Bo is out anywhere in this world', 'Bo back in 5 s', 'Bo; next: wait 5 s, then ask again', 'Bo stands; next: stand at (1, 2) mm',
+    'Bo; next: carry to 1,2 or 3,4', 'Bo; next: part take ' + id];
+  for (const name of names) {
+    const rows = [{ id, soul, name }];
+    const sent = sentDetail('its player place is taken by dd:100', rows), shown = readableDetail('its player place is taken by dd:100', rows);
+    assert.equal(sent, `its player place is taken by it (${id})`, name);
+    assert.ok(shown.includes(name), 'a person still reads the name');
+    // given the words as sent, no reader finds a step; given the words with the name, one would
+    const r = (detail) => ({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail }] });
+    assert.equal(fullHandsTry(r(sent), { held: ['h-1'] }), null, name);
+    assert.equal(/\bnext:|\bin \d+ s\b|is out anywhere/.test(sent), false, name);
+    assert.equal(namedAgain(sent, rows), shown, 'the name goes back in for the person');
+  }
+  assert.notEqual(fullHandsTry({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail: readableDetail('taken by dd:100', [{ id, soul, name: names[0] }]) }] }, { held: ['h-1'] }), null,
+    'the words with names would mislead a reader: they are never given to one');
+  // the world's own step is read from the words as sent
+  assert.ok(sentDetail("it is in dd:100's hand; next: put down what you hold", [{ id, soul, name: names[0] }]).endsWith('; next: put down what you hold'));
+});
+
+// The daemon gives its readers only the words as sent: a reader called on a receipt as it is shown would read names.
+test('the daemon\'s readers of the world\'s words are given the words as sent', () => {
+  const src = readFileSync(new URL('./daemon.mjs', import.meta.url), 'utf8');
+  const calls = [...src.matchAll(/\bsuggestionFor\(([^)]*)/g)].map((m) => m[1]).filter((a) => !/^\s*$/.test(a));
+  assert.ok(calls.length > 0);
+  for (const a of calls) assert.match(a, /^asSent\(/, `suggestionFor(${a}`);
+  // a receipt read as sent is the receipt still: what it keeps unprinted (the command as sent) reaches the readers
+  assert.match(src, /const asSent = \(r\) => Object\.create\(r, /);
+  const kept = Object.defineProperty({ verbs: ['hands:set-down'], answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'shown' }] }, 'command', { value: `set-down ${'a'.repeat(32)}-1 next_to ${'b'.repeat(32)}-2` });
+  const read = Object.create(kept, { answers: { value: kept.answers.map((a) => ({ ...a, detail: 'as sent' })), enumerable: true } });
+  assert.equal(putTry(read).act, `walk:${'b'.repeat(32)}-2`);
+  assert.equal(putTry(read).then, kept.command);
+  assert.equal(/waitTry\(last\.detail/.test(src), false);
+  assert.equal(/\.exec\(String\(last\.detail/.test(src), false);
 });

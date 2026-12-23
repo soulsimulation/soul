@@ -15,7 +15,7 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, crewTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -77,7 +77,7 @@ export function suggestionFor(r) {
   const amount = amountTry(r, t.offers);
   if (amount !== undefined) return amount;
   const rowsNow = rowsOf(copy), mine = mineIn(rowsNow);
-  const member = memberTry(r, t.row, t.entry, { mine, plan: (place) => planNow(rowsNow, target, place) });
+  const member = memberTry(r, t.row, t.entry, { mine, plan: (place) => planNow(rowsNow, target, place), room: handsOn(target).room });
   if (member !== undefined) return member;
   // the thing the body's own act was on (`pick_up thing=<id>`), kept with the receipt
   const body = t.row.soul === ME, thing = body ? Object.values(r.args ?? {}).find((v) => typeof v === 'string' && ID.test(v)) : undefined;
@@ -96,7 +96,9 @@ export function suggestionFor(r) {
   // refused `resource-held` naming its target: stand up first, then send it again.
   if (r.answers.at(-1)?.reason === 'resource-held') {
     const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
-    const slots = on && on.id !== target ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
+    // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
+    const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
+    const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
     if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${body.name} is in ${on.name}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):
@@ -116,11 +118,22 @@ export function suggestionFor(r) {
   // soulsimulation#9169: refused on its own crew: what the other member named must do, never a walk to the crew
   const crew = crewTry(r, { rows: rowsNow, mine });
   if (crew !== undefined) return crew;
+  // soulsimulation/soulsimulation#8122: full hands: the set-down of a thing held, then the act again
+  const meNow = [...rowsNow.values()].find((x) => x.soul === ME);
+  const full = fullHandsTry(r, { held: meNow ? [...rowsNow.values()].filter((x) => x.parent === meNow.id && x.soul === undefined).map((x) => x.id) : [] });
+  if (full) return full;
+  // soulsimulation/soulsimulation#8122: the world's own words name the next step (`...; next: put down what you hold`,
+  // `next: ask Bo to give it`): that step stands, never another offer of the thing, which answers nothing of why this
+  // one was refused (a full-handed take's `put_back`, a taken seat's `pull_out`, a book in another's hand's `read`)
+  const said = /\bnext:\s*(\S.*)$/s.exec(String(r.answers.at(-1)?.detail ?? ''))?.[1]?.trim();
+  if (said) return { next: said };
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
   const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && mayBySelf(t.entry?.forms?.[o.form], t.row, mine) && !o.act.startsWith('carrier:') && free(o));
   offers.sort((a, b) => (a.name === 'walk') - (b.name === 'walk'));
-  return passing(offers);
+  // Another offer is something else to do there, never a way to the act refused: it says so (`other`, and no `then`).
+  const other = passing(offers);
+  return other && { ...other, other: true, why: `another act there; it does not make ${[...refused].join(', ')} possible` };
 }
 
 /** The first of `offers` (`{act, name}`) the form rules pass on the copy, else the first they cannot judge here; null
@@ -276,7 +289,7 @@ export async function historyAnswer(req) {
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
-  const get = async (key) => { const r = await fetchFresh(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const get = async (key) => { const r = await fetchFresh(new URL(key, base), {}, { keep: true }); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });
   return { ...a, at: daemon.at };
 }

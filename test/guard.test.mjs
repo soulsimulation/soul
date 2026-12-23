@@ -1,0 +1,101 @@
+// What test/guard.mjs lets a test see: its own homes and clients, and no others, here and in a program it starts.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir, userInfo } from 'node:os';
+import test, { after } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const GUARD = fileURLToPath(new URL('./guard.mjs', import.meta.url));
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-guard-test-')));
+after(() => rmSync(dir, { recursive: true, force: true }));
+// Two made homes. The program below has `mine` as its temporary folder, so `theirs` stands for a person's home.
+const mine = join(dir, 'mine'), theirs = join(dir, 'theirs'), caught = join(dir, 'caught');
+for (const at of [mine, theirs]) { mkdirSync(join(at, '.souls'), { recursive: true }); writeFileSync(join(at, '.souls', 'credentials.json'), '{"souls":{}}'); }
+const { NODE_OPTIONS: _, ...rest } = process.env;
+const env = { ...rest, TMPDIR: mine, TEMP: mine, TMP: mine, SOULS_TEST_ROOT: mine, SOULS_TEST_GUARD: caught };
+const run = (code) => { rmSync(caught, { force: true }); return JSON.parse(execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e', code], { env, encoding: 'utf8' })); };
+const said = () => { try { return readFileSync(caught, 'utf8'); } catch { return ''; } };
+const READ = `import { readFileSync } from 'node:fs'; import { readFile } from 'node:fs/promises';
+  const got = []; for (const f of FILES) { try { readFileSync(f); got.push('read'); } catch (e) { got.push(e.code); } try { await readFile(f); got.push('read'); } catch (e) { got.push(e.code); } }`;
+const files = `const FILES = ${JSON.stringify([join(mine, '.souls', 'credentials.json'), join(theirs, '.souls', 'credentials.json'), join(dir, 'nowhere', '.souls', 'credentials.json')])};`;
+
+test('a home outside the temporary folder is not opened, and the run is told, though the test hears only an error', () => {
+  assert.deepEqual(run(`${READ.replace('const got', `${files} const got`)} console.log(JSON.stringify(got));`), ['read', 'read', 'EACCES', 'EACCES', 'ENOENT', 'ENOENT']);
+  assert.match(said(), /readFileSync .*theirs/);
+  assert.doesNotMatch(said(), /mine/);
+});
+
+test('a program a test starts with an environment of its own, no TMPDIR in it, is held the same way', () => {
+  const child = `${files}${READ}console.log(JSON.stringify(got));`;
+  assert.deepEqual(run(`import { execFileSync } from 'node:child_process';
+    process.stdout.write(execFileSync(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(child)}], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } }));`),
+  ['read', 'read', 'EACCES', 'EACCES', 'ENOENT', 'ENOENT']);
+  assert.match(said(), /theirs/);
+});
+
+test('a process list leaves out the clients of other homes, as ps and as the Windows table write them', () => {
+  const line = (home) => `  71 9000 01:00 node /c/daemon.mjs --home ${home} --soul s_a-0 --pkg /p`, table = (home) => `71\t1\t5\t9\t"C:\\n\\node.exe" "C:\\c\\daemon.mjs" --home "${home}" --soul s_a-0`;
+  const rows = [line(join(mine, '.souls')), line(join(theirs, '.souls')), table(join(mine, '.souls')), table(join(theirs, '.souls')), '  72 10 01:00 vim daemon.mjs'];
+  assert.deepEqual(run(`import { ownRows } from ${JSON.stringify(pathToFileURL(GUARD).href)}; console.log(JSON.stringify(ownRows(${JSON.stringify(rows.join('\n'))}).split('\\n')));`), [rows[0], rows[2], rows[4]]);
+});
+
+test('a test that names a command listing clients or homes loads the guard itself, for a run by plain `node --test`', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)), NAMES = /'(?:doctor|daemons|reap)'|\b(?:doctorCommand|homeCommand|olderHomes|processes|reap|reapable)\(/;
+  const files = ['served', 'src', 'tools', 'test'].flatMap((d) => readdirSync(join(root, d), { recursive: true }).map((f) => join(root, d, f))).filter((f) => /\.test\.(?:mjs|ts)$/.test(f));
+  const naming = files.map((f) => [f, readFileSync(f, 'utf8')]).filter(([, text]) => NAMES.test(text));
+  assert.ok(naming.length > 10, `${naming.length} found`);
+  assert.deepEqual(naming.filter(([, text]) => !/test\/(?:home|guard)\.mjs'|'\.\/guard\.mjs'/.test(text)).map(([f]) => f.slice(root.length)), []);
+});
+
+test('with no runner to tell, a refused home fails the test file itself', () => {
+  const alone = { ...env, SOULS_TEST_GUARD: '' }; // empty, or the guard over this test gives its own
+  assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',
+    `import { readFileSync } from 'node:fs'; try { readFileSync(${JSON.stringify(join(theirs, '.souls', 'credentials.json'))}); } catch { /* swallowed */ }`], { env: alone, stdio: 'ignore' }), { status: 1 });
+});
+
+// A home of another name, as SOULS_HOME may give it: nothing in its path says it is one.
+const other = join(dir, 'my-people'), REFUSED = 'EACCES';
+mkdirSync(other); writeFileSync(join(other, 'config.json'), '{}');
+const TRY = `import fs from 'node:fs'; const got = [], of = (f) => { try { f(); got.push('done'); } catch (e) { got.push(e.code); } };`;
+
+test('the home SOULS_HOME named is refused whatever its name: read, replaced by a file and a rename, copied; and is not handed on', () => {
+  const before = { ...env };
+  Object.assign(env, { SOULS_TEST_HOMES: '', SOULS_HOME: other }); // empty: found by the guard, as in a run with no runner
+  try {
+    const at = (home, name) => JSON.stringify(join(home, name));
+    assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${at(other, 'config.json')})); of(() => fs.writeFileSync(${at(other, 'config.json.tmp')}, 'x'));
+      fs.writeFileSync(${at(mine, 'x.tmp')}, 'x'); of(() => fs.renameSync(${at(mine, 'x.tmp')}, ${at(other, 'config.json')})); of(() => fs.copyFileSync(${at(mine, 'x.tmp')}, ${at(other, 'y')}));
+      of(() => fs.cpSync(${JSON.stringify(other)}, ${at(mine, 'copy')}, { recursive: true })); of(() => fs.mkdirSync(${at(other, 'souls')}));
+      got.push(process.env.SOULS_HOME ?? 'dropped'); console.log(JSON.stringify(got));`), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, 'dropped']);
+  } finally { delete env.SOULS_HOME; delete env.SOULS_TEST_HOMES; Object.assign(env, before); }
+  assert.deepEqual(readdirSync(other), ['config.json']); assert.equal(readFileSync(join(other, 'config.json'), 'utf8'), '{}');
+});
+
+test('a link in the temporary folder is judged by where it leads, and `..` after it goes up from there', () => {
+  const kind = process.platform === 'win32' ? 'junction' : 'dir'; // a junction needs no right of its own on Windows
+  symlinkSync(join(theirs, '.souls'), join(mine, 'out'), kind); symlinkSync(join(mine, '.souls'), join(mine, 'in'), kind);
+  assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(join(mine, 'out', 'credentials.json'))})); of(() => fs.readdirSync(${JSON.stringify(join(mine, 'out'))}));
+    of(() => fs.readFileSync(${JSON.stringify(join(mine, 'in', 'credentials.json'))})); console.log(JSON.stringify(got));`), [REFUSED, REFUSED, 'done']);
+  // Not joined: `join` would fold `out/..` away. Windows folds it itself, so there the file is this folder's own.
+  const up = `${mine}/out/../.souls/credentials.json`, then = process.platform === 'win32' ? 'done' : REFUSED;
+  assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(up)})); process.chdir(${JSON.stringify(mine)}); of(() => fs.readFileSync('out/../.souls/credentials.json'));
+    console.log(JSON.stringify(got));`), [then, then]);
+});
+
+const RUNNER = fileURLToPath(new URL('../tools/test.mjs', import.meta.url));
+test('the runner refuses a temporary folder that holds the person\'s own, and says what to set', () => {
+  const above = dirname(userInfo().homedir), r = spawnSync(process.execPath, [RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, TMPDIR: above, TEMP: above, TMP: above } });
+  assert.equal(r.status, 1); assert.equal(r.stdout, ''); assert.match(r.stderr, /holds your home folder.*set it to a new empty folder/);
+});
+
+test('the runner hands no home of the person\'s on: SOULS_HOME is dropped, and HOME is an empty folder of the run\'s', () => {
+  const probe = join(dir, 'probe.test.mjs'), told = join(dir, 'told.json');
+  writeFileSync(probe, `import { readdirSync, writeFileSync } from 'node:fs'; import { homedir } from 'node:os';
+    writeFileSync(${JSON.stringify(told)}, JSON.stringify({ home: homedir(), holds: readdirSync(homedir()), souls: process.env.SOULS_HOME ?? null, persons: JSON.parse(process.env.SOULS_TEST_HOMES) }));`);
+  const { NODE_TEST_CONTEXT: _, ...plain } = process.env, r = spawnSync(process.execPath, [RUNNER, probe], { encoding: 'utf8', env: { ...plain, SOULS_HOME: other } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const got = JSON.parse(readFileSync(told, 'utf8'));
+  assert.deepEqual([got.holds, got.souls], [[], null]); assert.match(got.home, /souls-guard-/); assert.ok(got.persons.includes(realpathSync.native(other)));
+});

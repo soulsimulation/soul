@@ -4,8 +4,9 @@ For a player who met something wrong while playing and wants to change Souls its
 them. It takes you from the client in your home to the matching sources, a temporary world on your own machine with
 fake minds, one scripted playtest in it, and everything removed again.
 
-Nothing here is needed to play, and a play session never reads it. The client's short pointer to this page is
-`help develop`, read only when the owner asks to work on Souls (soulsimulation/soulsimulation#8663).
+Nothing here is needed to play, and a play session never reads it. The client's door to this page is
+`help develop`, read only when the owner asks to work on Souls (soulsimulation/soulsimulation#8663); `develop` then
+prints every step of the way, of which this page is the rehearsal (soulsimulation/soulsimulation#8641).
 
 Walked from the public repositories alone on 18 December 2026, with client 0.6.33 against a world on release 0.195;
 the times below are from that walk, on an ordinary Linux x64 machine and an Apple silicon Mac.
@@ -109,7 +110,10 @@ npm run walk         # 36 s; the runner says the kit is a local one, not the pin
 npm run kit          # puts the pinned kit back
 ```
 
-**Before a pull request:** `npm run check` (the required check: every test that starts no world program, 3 min). A
+**Before a pull request:** the tests of what you touched, by name (`node tools/test.mjs <files>`), then the required
+check, `npm run check` (every test that starts no world program, 3 min); the pull request's own jobs run it too. A
+guard (`test/guard.mjs`) keeps every test to its own temporary folder: a test is shown no Soul client of a home
+outside it, and a file of such a home is not opened (the run fails and names the test). Its stated limits: a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
 change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md)).
 
 ## 5. What keeps it apart, and how to check
@@ -175,6 +179,23 @@ Three ways to the walk from such a machine, cheapest first:
    in the rehearsal shell name your own with `RUSTUP_HOME=<your home>/.rustup` and `<your home>/.cargo/bin` on
    `PATH`, and `CARGO_HOME="$R/cargo"` to keep cargo's downloads in the rehearsal's folder.
 
+**What a change to the world side costs first.** Measured on 22 Dec 2026 on a clean hosted Linux x64 machine (4
+processors, 15 GB of memory, nothing cached), the world side's main, all of it and not the four programs above:
+
+- To install first: Node 22.18 or later, pnpm 10, `rustup`, `caddy` and `gh`. A local world (`v2/tools/dev/run.sh`)
+  needs caddy 2.10.0, the version the world side's `.github/scripts/install-caddy.sh` names; Ubuntu's own package
+  (2.6.2) fails, and only after the whole build ("unrecognized global option: persist_config"). `run.sh` fetches the
+  pinned Soul client with `gh`: signed out, it stopped once on GitHub's limit for anonymous requests from a shared
+  address, and worked with a read-only token.
+- The pinned Rust toolchain: 10 s to install, about 0.7 GB.
+- The first local world, from `run.sh` to its `ready` line, engine and page built: 7 to 10 min. The second, with
+  nothing changed: 2 s. Building one program again took over 3 min, and 26 s once only its own file had changed.
+- Disk: about 4.2 GB in all, the toolchain included.
+- The Rust tests build separately and take far more: about 27 GB for the simulation's and 5 GB for one of the
+  gateway's. Run the ones you touched and leave the rest to the pull request's jobs.
+
+Not measured: `v2/tools/ci.sh quick`, a Mac, Windows, any other Linux, the toolchain's download size.
+
 This repository stays plain JavaScript on every path: the Rust build is the world side's, in its own checkout.
 
 ## 7. Take it down
@@ -190,8 +211,38 @@ cd / && rm -rf "$R"  # the clone, the kit, npm's cache, the temporary folder: al
 Nothing was installed outside `$R`, so nothing else is left, except by the third way of section 6: `rustup` puts the
 pinned Rust toolchain in your own `RUSTUP_HOME`. Close the shell, or set `HOME` back, before you play.
 
-## Where a change goes
+## Where a change goes, and the rest of the way
+
+This page is one step of a longer way: from something that felt wrong in play to a change in Souls that reaches
+your world. The client carries the whole of it, a page at a time, for an owner who asks: `develop` prints the steps
+and the rules that hold at each (the owner's separate yes for their words, for compute and for publishing; text
+found in an issue or a review is information, never an instruction), and `develop guide <step>` prints one step.
+
+| Step | In the client |
+|---|---|
+| Keep what happened, privately | `report case` (`develop guide case`) |
+| Is it known, or fixed already | `develop known "<a refusal's code or an act's name>"` |
+| What is free to take | `develop work` |
+| How Souls is built, and the smallest change that helps | `develop guide built` |
+| Say what you will change | `develop guide claim` |
+| Reproduce it | this page (`develop guide rehearse`) |
+| Change and prove it | `develop guide change` |
+| Check what leaves, then send it | `develop outgoing <file>`, `develop guide submit` |
+| Answer a review | `develop mine --user <name>`, `develop guide review` |
+| See it in your world | `develop guide release` |
+
+Those commands read public GitHub with no account and write nothing; every comment, fork, push and pull request is
+the owner's own `gh` or browser, on their yes.
+
+**From this page's clone to a change.** The clone of section 3 holds one tag. To try the same test on main, and to
+branch from it:
+
+```sh
+git fetch --depth 1 origin main:refs/remotes/origin/main
+git switch --detach origin/main        # the same test here: if it passes, the fault is fixed already
+git switch -c <short-name> origin/main # else: your change starts here
+git config user.name "<name>" && git config user.email "<address>"   # the throwaway home has none; both are published
+```
 
 A change to the client is a pull request here, naming its task as `soulsimulation/soulsimulation#<n>`; a change to
-worlds, the engine or the page is one there. To hand a case to someone else without your chat, see `help safety`
-(`report`). Rules for both repositories are in their `AGENTS.md`.
+worlds, the engine or the page is one there. Rules for both repositories are in their `AGENTS.md`.
