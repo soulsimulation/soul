@@ -3937,10 +3937,12 @@ const server = createServer((c) => {
           const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
           if (asked?.planPaused) out.plan = asked.planPaused;
-          // R15: what the schedule missed while the daemon was off, once, in the next answer.
+          // R15: what the schedule missed while the daemon was off, once, in the next answer; given once it is written
+          // (soulsimulation#9975), as `schedule list` reads what became of an entry from daemon.json.
+          let missedKept = null;
           if (takes && state.schedule.missed.length) {
             out.missed = { note: MISSED_NOTE, entries: state.schedule.missed.splice(0) };
-            save();
+            missedKept = save();
           }
           // A client wall-clock observation, sampled at response assembly after the read/wait has finished.
           // It is independent of replica sequence `at`, replica age, world `clock`, and the owner's request time.
@@ -3971,7 +3973,7 @@ const server = createServer((c) => {
           else {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
-            const written = appender.flushed();
+            const lines = appender.flushed(), written = missedKept ? Promise.all([lines, missedKept]) : lines;
             if (!written) { if (!c.destroyed) c.write(said); } else {
               const send = written.then(() => new Promise((ok) => { if (c.destroyed) ok(); else c.write(said, () => ok()); }));
               sending.add(send);

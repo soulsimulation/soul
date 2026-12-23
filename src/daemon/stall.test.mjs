@@ -44,14 +44,17 @@ after(async () => {
   await removeDir(dir);
 });
 
-async function start(name) {
+/** Starts a daemon in a home of its own; `prepare(home, rt)` writes what it finds there first. → its files, with the `first` answer. */
+async function start(name, prepare = () => {}, slow = SLOW_MS) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: 'ws://127.0.0.1:1/v2/ws' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5f'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
-  const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
+  const rt = runtimeOf(home, SOUL);
+  prepare(home, rt);
+  const out = openSync(rt.log, 'a', 0o600);
   const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
-    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name) } });
+    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(slow), SLOW_FSYNC_HOLDS: holdsOf(name) } });
   closeSync(out);
   // soulsimulation/soulsimulation#8757: a daemon that ended before it listened was asked for 60 s, and the failure said
   // only that its log was empty. Its end fails the start at once, with its exit code; a start that runs out of time
@@ -63,7 +66,7 @@ async function start(name) {
   const log = () => (existsSync(rt.log) ? readFileSync(rt.log, 'utf8').slice(-800) : '');
   for (const until = Date.now() + 60_000; ;) {
     const s = await request(rt.socket, { op: 'status' }, 10_000).catch((e) => { met = e.code ?? e.message; return null; });
-    if (s?.ok) return rt;
+    if (s?.ok) return Object.assign(rt, { first: s });
     assert.equal(ended, null, `the daemon ended as it started, ${JSON.stringify(ended)}: ${log()}`);
     assert.ok(Date.now() < until, `the daemon answers its status within 60 s (still running; its last request met ${met}): ${log()}`);
     await new Promise((ok) => setTimeout(ok, 100));
@@ -108,6 +111,20 @@ test('#8391: a save held 3 s by the disk holds no other command; a rule change a
   for (const until = Date.now() + 4 * SLOW_MS; existsSync(rt.socket) && Date.now() < until;) await new Promise((ok) => setTimeout(ok, 100));
   assert.match(saved(rt), /test:stall-2/, 'the stop saved the newest state');
   assert.ok(!existsSync(`${rt.state}.tmp`) && !existsSync(`${rt.state}.stop.tmp`), 'no file left beside daemon.json');
+});
+
+test('soulsimulation#9975: the answer that says what was missed is given once the schedule\'s list, read from the file, says so too', async () => {
+  const now = Date.now();
+  const rt = await start('missed', (home, { state }) => {
+    const memory = join(home, 'souls', SOUL, 'memory');
+    mkdirSync(memory, { recursive: true });
+    writeFileSync(join(memory, 'schedule.md'), `- s1 · ${new Date(now - 3_600_000).toISOString()} · act wave\n`);
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, JSON.stringify({ schedule: { beat: now - 7_200_000 } })); // off for two hours
+  }, SLOW_MS / 2); // two writes one behind the other, well within the start's own wait
+  const file = JSON.parse(saved(rt)).schedule.marks ?? {};
+  assert.deepEqual(rt.first.missed?.entries.map((e) => e.id), ['s1'], JSON.stringify(rt.first));
+  assert.deepEqual(Object.values(file).map((m) => m.missed), [true], 'the file had it when the answer came');
 });
 
 test('#8391: a command the daemon does not answer in time names how to read what became of it', async () => {
