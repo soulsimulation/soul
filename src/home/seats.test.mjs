@@ -96,7 +96,7 @@ test('a home that is the creator of one world: its seat, its answers and its fil
   assert.equal((await god(home, 'status', '--world', 'eden')).said.answered, ID, 'its world may be said');
   assert.deepEqual(asks.map((a) => a.op), ['status', 'describe', 'status']);
   assert.deepEqual(filesOf(home), was, 'no file changed');
-  assert.equal(firstBuild([1, 2], inWorldOf(home, ID)), firstBuild([1, 2]));
+  assert.deepEqual(firstBuild([1, 2], inWorldOf(home, ID)), firstBuild([1, 2]));
   const other = await god(home, 'status', '--world', 'mars');
   assert.deepEqual([other.status, other.said.code, other.said.choices], [1, 'world-not-here', [{ add: '--world eden', name: 'Eden 2026' }]]);
 });
@@ -191,12 +191,18 @@ test('pairing in one call says which world it paired, that the home now holds tw
   writeFileSync(join(home, 'pairing.log'), `${JSON.stringify({ ok: true, soul: MARS })}\n`); // mars was just approved
   const wait = (connected) => godPairWait({ home, url: urlOf('mars'), grant: GRANT, connectWithin: 1, ask: async (id, req) => {
     assert.equal(id, MARS, 'its own process is asked, never the first world\'s');
-    return req.op === 'status' ? { ok: true, connected } : req.op === 'fields' ? { ok: true, fields: { 93: [-40000, 30500] } } : { ok: true, mail: 0 };
+    return req.op === 'status' ? { ok: true, connected } : req.op === 'fields' ? { ok: true, fields: { 93: [-40000, 30500] } }
+      : req.op === 'space' ? { ok: true, nodes: [{ id: 'w-0', name: 'mars', kind: 'souls:place@x', parent: null }] } // no open ground: the first build is a search
+        : { ok: true, mail: 0 };
   } });
   const { exit, ...a } = await wait(true);
   assert.deepEqual([exit, a.step, a.connected, a.world], [0, 'connected', true, 'mars']);
   assert.match(a.say, /now the creator of 2 worlds \(eden, mars\): add `--world mars` to a command for this one\.$/);
-  assert.equal(a.next, firstBuild([-40, 30.5], ' --world mars'));
+  const first = firstBuild([-40, 30.5], ' --world mars');
+  assert.equal(a.next, first.next);
+  assert.match(a.next, /god recommend ".*" --world mars$/);
+  assert.ok(a.say.includes(first.say), a.say);
+  for (const c of a.say.match(/`[^`]*soul\.mjs god [^`]*`/g)) assert.match(c, / --world mars`$/);
   assert.ok(Buffer.byteLength(JSON.stringify(a)) <= GOD_ANSWER_MOST, `${Buffer.byteLength(JSON.stringify(a))} bytes`);
   const again = await wait(true);
   assert.deepEqual([again.step, again.next], ['here', 'node soul.mjs god describe --world mars']);
