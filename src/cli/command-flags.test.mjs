@@ -25,6 +25,8 @@ test('a flag the command has no use for is refused by name with its own flags, a
     [['calendar', 'interest', 'e:1', '--for', '30'], '--for', /not a flag of calendar;/], [['rule', 'remove', 's1', '--until', '9pm'], '--until', /not a flag of rule;/],
     [['rule', 'add', 'act-ended', 'wake', 'look', '--until', '9pm'], '--until', /not a flag of a wake on an event;/],
     [['plan', 'walk:park', '--now', 'Off to the park'], '--now', /send now "<line>" by itself$/], [['digest', '--limit', '3'], '--limit', /its own: --since/], [['--limit', '5'], '--limit', /not a flag of status;/],
+    [['reflex', 'list', '--hours', '3'], '--hours', /not a flag of reflex;/], [['reflex', '--max', '3'], '--max', /not a flag of reflex;/], [['reflex', 'remove', 'r1', '--yes'], '--yes', /not a flag of reflex;/],
+    [['plan', '--for', 'm-1'], '--for', /not a flag of plan; with no step after it/], [['plan', '--ends', '5m'], '--ends', /not a flag of plan; with no step after it/], [['wake', 'list', '--day', '5'], '--day', /not a flag of wake;/],
     [['say', 'hi', '--to', 'Bo', '--to', 'Ada'], '--to', /^--to: more than once in say;/], [['look', '--at'], '--at', /not a flag of look;/],
   ]) {
     const r = refusal(words);
@@ -47,6 +49,14 @@ test('every command has its row, and every shared flag outside it is refused', (
     refused++;
   }
   assert.ok(refused > 700, `${refused}`);
+});
+
+test('reflex add keeps its hours and its most times, wherever they stand', () => {
+  for (const words of [['add', 'accept', 'souls:give', 's_bo', '--hours', '3', '--max', '4', '--yes'], ['--hours', '3', '--max', '4', 'add', 'accept', 'souls:give', 's_bo', '--yes']]) {
+    const { req } = requestOf(['reflex', ...words], {});
+    assert.deepEqual([req?.rule.expires, req?.rule.max], [10_800, 4], words.join(' '));
+  }
+  assert.equal(requestOf(['plan', 'walk:park', '--for', 'm-1', '--ends', '5m']).req.for, 'm-1');
 });
 
 test('a word too many after give, and a number after listen, are refused', () => {
