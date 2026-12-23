@@ -17,6 +17,7 @@
 //     with no live claim and no open pull request. A claim is live for a week after its claimant's last word on
 //     the issue (CLAIM_DAYS; docs/how-souls-is-built.md of the world side says the same). `--all` adds unassigned issues nobody marked,
 //     with any claim or pull request seen on them and never as free: most are the maintainers' own task list.
+//     `needs`, on a marked issue only, is what its author wrote after `Needs:`, when the issue's text begins with it.
 //   develop mine (--user <GitHub name> | --gh)
 //     the state of one's own issues and pull requests: checks, reviews, merged, and the release a merge is in.
 //
@@ -24,16 +25,20 @@
 import { createHash } from 'node:crypto';
 import { Refused } from '../home/home.mjs';
 import { homeSecrets } from '../feedback/feedback.mjs';
-import { inRepos, itemOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
+import { inRepos, itemOf, needsOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
 import { homeNames, kept, lineFindings, machineNames, withoutNames } from './private.mjs';
 
 /** The labels by which maintainers mark work an outside contributor may take: GitHub's own two. */
 export const OPEN_LABELS = Object.freeze(['help wanted', 'good first issue']);
 /** Labels that say an issue is not to be started now, whoever asks. */
 export const HELD = /^(?:status:(?:blocked|parked|in-progress|duplicate)|agent:claimed|needs:.+|type:(?:tranche|epic)|wontfix|invalid|duplicate)$/;
-/** A comment that takes an issue, by its first line. */
-export const CLAIM = /^\W*(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b|working on (?:this|it)\b)/i;
+/** A comment that takes an issue: its first characters are the words (bold or not), so that nothing can hide them. */
+export const CLAIM = /^(?:\*\*)?(?:claim(?:ed|ing)?\b|taking (?:this|it)\b|i(?:'ll| will| am|'m) (?:take|taking|working on|on) (?:this|it)\b|i(?: would|'d) like to take (?:this|it)\b(?! up\b)|working on (?:this|it)\b)/i;
 export const CLAIM_DAYS = 7;
+/** The one line that ends a claim, written by its claimant as a comment's whole first line (`develop guide claim`
+ *  teaches it word for word). Nothing looser is read as giving up: the week's end of a claim catches the rest. */
+export const STOPPED_LINE = 'I have stopped working on this issue.';
+const gaveUp = (first) => first.trim().replace(/\.$/, '').toLowerCase() === STOPPED_LINE.slice(0, -1).toLowerCase();
 export const KNOWN_MOST = 120;
 const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
@@ -153,8 +158,12 @@ async function takenOf(get, it, now) {
     if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
     if (e.event !== 'commented') continue;
     const who = Number.isInteger(e.user?.id) ? e.user.id : Number.isInteger(e.actor?.id) ? e.actor.id : null;
-    const at = Date.parse(e.created_at), claim = CLAIM.test(String(e.body ?? '').slice(0, 200).split('\n')[0]);
+    // A quoted line is someone else's words: neither a claim nor its end.
+    const first = String(e.body ?? '').slice(0, 200).split('\n')[0], own = !/^\s*>/.test(first);
+    const at = Date.parse(e.created_at), claim = own && CLAIM.test(first);
     if (!Number.isFinite(at)) continue;
+    // The claimant's own plain line that they stopped ends their claim; a claim nobody is named for cannot be ended so.
+    if (own && who !== null && claims.has(who) && gaveUp(first)) { claims.delete(who); continue; }
     if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at });
     else if (who !== null && claims.has(who)) claims.get(who).last = at;
   }
@@ -172,7 +181,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
   if (rest.length) fail('develop-usage', 'develop work [--all] [--gh]');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
   const list = async (q, n) => ((await get('/search/issues', { q: inRepos(q), sort: 'updated', order: 'desc', per_page: String(n) }))?.items ?? [])
-    .map(itemOf).filter((it) => it && !it.labels.some((l) => HELD.test(l)));
+    .map((raw) => { const it = itemOf(raw), needs = it?.labels.some((l) => OPEN_LABELS.includes(l)) ? needsOf(raw) : null; return needs ? { ...it, needs } : it; }).filter((it) => it && !it.labels.some((l) => HELD.test(l)));
   const marked = await list(`is:issue is:open no:assignee label:${OPEN_LABELS.map((l) => `"${l}"`).join(',')}`, 20);
   const unmarked = flags.all ? (await list('is:issue is:open no:assignee', 20)).filter((it) => !marked.some((m) => m.url === it.url) && !/^tracker\b/i.test(it.title)) : [];
   let checks = CHECKED_MOST;
@@ -185,7 +194,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
       ? `${workList.length} open issue(s) are marked for outside contributors; ${free} of the ones looked at have no live claim (one whose claimant spoke on the issue in the last ${CLAIM_DAYS} days) and no open pull request.`
       : `No open issue is marked for outside contributors today (labels: ${OPEN_LABELS.join(', ')}). Most open issues are the maintainers' own task list, with agents already at work on them.`,
     then: workList.length
-      ? '`free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix'
+      ? '`needs` is what the issue\'s author says it needs, checked by nobody (none: read the issue). `free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix. Whoever claims and then stops frees it with a comment whose first line is exactly: ' + STOPPED_LINE
       : `${flags.all ? 'An unmarked issue is not an invitation: ask on it first and wait for a maintainer\'s answer.' : '`develop work --all` lists unassigned issues nobody marked, which are not invitations.'} A fault you met yourself is the best start: develop known, then an issue of your own (develop guide claim)` };
 }
 
