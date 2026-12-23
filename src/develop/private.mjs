@@ -14,6 +14,8 @@
 // after it is read like any other), the reserved example domains in a mail address, GitHub's no-reply addresses,
 // and a folder named `home` inside a relative path (`../home/home.mjs`). Not under `strict`: a search needs none.
 // Characters nobody sees (format characters) are taken out before reading, so one inside a name hides nothing.
+// The key shapes are ../feedback/tidy.mjs's. The world side's own check of outgoing text keeps its list in
+// tools/proof/key-shapes.mjs of soulsimulation/soulsimulation: a shape added or changed in one is changed in both.
 // It knows shapes, not meaning: a name in a sentence it has never seen is the agent's and the owner's to catch.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
