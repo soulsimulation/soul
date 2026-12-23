@@ -322,7 +322,7 @@ import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
-import { chooseSeat, inWorldOf, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
+import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -2098,7 +2098,7 @@ if (isMain(import.meta.url)) {
     if (asked.start) {
       const waiting = godWaiting(home), tell = (t) => process.stderr.write(t);
       // approved in one of this home's several worlds: the answer names it, and the next command chooses it
-      const placed = (a, world) => (a.step === 'approved' && severalWorlds(home) ? { ...a, world, say: a.say?.replace('god status', `god status${inWorldOf(home, a.soul)}`) } : a);
+      const placed = (a, world) => (a.step === 'approved' && severalWorlds(home) ? { ...a, world, say: `${a.say?.replace('god status', `god status${inWorldOf(home, a.soul)}`) ?? ''}${nowHolds(home, a.soul)}` } : a);
       if (waiting.length <= 1) {
         const { exit, ...answer } = await startWait({ home, ...(waiting[0] ? { file: waiting[0].file } : {}), within: asked.within, words: CREATOR_WORDS, tell });
         out(withFix(placed(answer, waiting[0]?.held.world)));

@@ -55,8 +55,11 @@ export function sessionsOf(home, id) {
   return dir;
 }
 
-/** Whether this home is a creator in more than one world: then an answer names its world and a command says which. */
-export const severalWorlds = (home) => new Set(soulsWithTokens(home).filter(isCreator).flatMap((id) => worldsOf(home, id))).size > 1;
+/** The worlds this home is the creator in, by key. With more than one an answer names its world and a command says which. */
+export const worldsHere = (home) => [...new Set(soulsWithTokens(home).filter(isCreator).flatMap((id) => worldsOf(home, id)))];
+export const severalWorlds = (home) => worldsHere(home).length > 1;
+/** What a pairing's answer adds in a home that now holds several worlds, `id` being the seat just paired; '' in any other. */
+export const nowHolds = (home, id) => (severalWorlds(home) ? ` This home is now the creator of ${worldsHere(home).length} worlds (${worldsHere(home).join(', ')}): add \`${inWorldOf(home, id).trim()}\` to a command for this one.` : '');
 
 /** The words that choose seat `id`'s world, `--world <key>`, in a home with several; none in any other. */
 export const inWorldOf = (home, id) => (severalWorlds(home) ? ` ${wordsFor(rowsOf(home, [id])[0], rowsOf(home, soulsWithTokens(home).filter(isCreator)))}` : '');

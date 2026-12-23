@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { firstBuild } from '../creator/pair-wait.mjs';
+import { GOD_ANSWER_MOST, firstBuild, godPairWait } from '../creator/pair-wait.mjs';
 import { atSocket, makeHome, readSeat, runtimeOf } from './home.mjs';
 import { chooseSeat, inWorldOf, seatId, splitSeats } from './seats.mjs';
 
@@ -108,6 +108,7 @@ test('a second world has a seat of its own; the first\'s token, folder and runni
   const said = await pairIn(home, 'mars');
   assert.deepEqual([said.soul, said.world], [MARS, 'mars']);
   assert.match(said.say, /god status --world mars` next/);
+  assert.match(said.say, /now the creator of 2 worlds \(eden, mars\): add `--world mars`/);
   assert.deepEqual(tokens(home), { [ID]: { eden: { token: tokenIn('eden') } }, [MARS]: { mars: { token: tokenIn('mars') } } });
   assert.deepEqual(eden, [], 'the first\'s process was asked nothing: not to stop, nor anything else');
   assert.deepEqual(filesOf(join(home, 'souls', ID)), was);
@@ -182,4 +183,21 @@ test('two worlds of one name are listed by key, and that name alone is refused',
   assert.throws(() => chooseSeat(home, [ID, MARS], { world: 'Home' }), (e) => e.code === 'which-creator'
     && JSON.stringify(e.choices.map((c) => c.add)) === '["--world eden","--world mars"]');
   assert.equal(chooseSeat(home, [ID, MARS], { world: 'mars' }), MARS);
+});
+
+test('pairing in one call says which world it paired, that the home now holds two, and how to reach this one', async () => {
+  const home = older('waited', ['eden', 'mars']);
+  splitSeats(home);
+  writeFileSync(join(home, 'pairing.log'), `${JSON.stringify({ ok: true, soul: MARS })}\n`); // mars was just approved
+  const wait = (connected) => godPairWait({ home, url: urlOf('mars'), grant: GRANT, connectWithin: 1, ask: async (id, req) => {
+    assert.equal(id, MARS, 'its own process is asked, never the first world\'s');
+    return req.op === 'status' ? { ok: true, connected } : req.op === 'fields' ? { ok: true, fields: { 93: [-40000, 30500] } } : { ok: true, mail: 0 };
+  } });
+  const { exit, ...a } = await wait(true);
+  assert.deepEqual([exit, a.step, a.connected, a.world], [0, 'connected', true, 'mars']);
+  assert.match(a.say, /now the creator of 2 worlds \(eden, mars\): add `--world mars` to a command for this one\.$/);
+  assert.equal(a.next, firstBuild([-40, 30.5], ' --world mars'));
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) <= GOD_ANSWER_MOST, `${Buffer.byteLength(JSON.stringify(a))} bytes`);
+  const again = await wait(true);
+  assert.deepEqual([again.step, again.next], ['here', 'node soul.mjs god describe --world mars']);
 });

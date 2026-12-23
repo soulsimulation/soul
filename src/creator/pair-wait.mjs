@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { worldOf } from '../pair/address.mjs';
 import { CREATOR_WORDS, PAIR_WAIT_S, firstStartOwed, godFile, markStarted, startWait } from '../pair/here.mjs';
 import { soulsWithTokens, worldsOf } from '../home/home.mjs';
-import { inWorldOf } from '../home/seats.mjs';
+import { inWorldOf, nowHolds } from '../home/seats.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 /** At most this many bytes in the answer: `say` is shortened to fit, never a field dropped. */
@@ -101,18 +101,18 @@ async function connectedAnswer(home, id, world, { ask, within, first }) {
   if (!connected) {
     return godAnswer({ step: 'not-connected', connected, world,
       say: `Approved: this computer's agent is ${world}'s creator, but its client did not connect yet. Run \`${p} god status${which}\` in a few seconds; ` +
-        'connected: true means it holds the world.' });
+        `connected: true means it holds the world.${nowHolds(home, id)}` });
   }
   if (waiting) {
     return godAnswer({ step: first ? 'connected' : 'here', connected, world, next: `${p} god pending${which}`,
-      say: `${first ? 'Connected' : 'Already connected'}: this computer's agent is ${world}'s creator. Your owner left ${waiting} message(s) on the page: read them first.` });
+      say: `${first ? 'Connected' : 'Already connected'}: this computer's agent is ${world}'s creator. Your owner left ${waiting} message(s) on the page: read them first.${first ? nowHolds(home, id) : ''}` });
   }
   if (!first) {
     return godAnswer({ step: 'here', connected, world, next: `${p} god describe${which}`,
       say: `Already connected: this computer's agent is ${world}'s creator. Nothing was asked and nothing changed.` });
   }
   return godAnswer({ step: 'connected', connected, world, next: firstBuild(await arrivesOf(id, ask), which),
-    say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, do the next line now.` });
+    say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, do the next line now.${nowHolds(home, id)}` });
 }
 
 /**
