@@ -167,11 +167,13 @@ export function lineFindings(raw, { secrets = [], names = [], cases = [], strict
 
 /**
  * The head of a commit's entry in `git log`, which `develop guide submit` asks for: `commit <hash>`, then a line git
- * writes next. The hash is git's name for what is about to be public, not a key (soulsimulation/soulsimulation#8664).
+ * writes next; and the first line of a patch file (`git format-patch`): `From <hash> `, the one date git writes there,
+ * then `From: `. The hash is git's name for what is about to be public, not a key (soulsimulation/soulsimulation#8664).
  * Only that hash on only that line is let through, never a value this home keeps, and the rest of the line is read.
  */
 const COMMIT = /^commit ([0-9a-f]{40})(?= \(|$)/, AFTER_COMMIT = /^(?:Merge: [0-9a-f]{7,40} |Author: )/;
-const withoutCommit = (line, next, secrets) => line.replace(COMMIT, (all, hash) => (AFTER_COMMIT.test(next ?? '') && !secrets.some((s) => typeof s === 'string' && s && (hash.includes(s) || s.includes(hash))) ? 'commit' : all));
+const PATCH = /^From ([0-9a-f]{40})(?= Mon Sep 17 00:00:00 2001$)/, AFTER_PATCH = /^From: /;
+const withoutCommit = (line, next, secrets) => line.replace(PATCH.test(line) ? PATCH : COMMIT, (all, hash) => ((PATCH.test(line) ? AFTER_PATCH : AFTER_COMMIT).test(next ?? '') && !secrets.some((s) => typeof s === 'string' && s && (hash.includes(s) || s.includes(hash))) ? 'commit' : all));
 
 /**
  * The findings of one text, every line read whole: `{line, what}`, never the value found. In a text that holds a

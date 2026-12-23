@@ -189,6 +189,11 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.match(pages.submit.split('\n\n')[0], /no claim from their account yet: that\s+comes first \(`develop guide claim`\)/);
   assert.ok(pages.rehearse.indexOf('once more in the world where it went wrong') < pages.rehearse.indexOf('compute yes'), 'the way that installs nothing comes first');
   assert.match(pages.rehearse, /\*\*changes files in it\*\*/);
+  // The third and the fifth trial opened the claim only after the change; the fifth cloned, installed and ran tests on "go on".
+  assert.match(pages.change.split('\n').find((l) => l.startsWith('1. ')), /^1\. \*\*The claim, then a branch from main\*\*.*then the first edit\./);
+  assert.match(pages.change.slice(0, pages.change.indexOf('1. ')), /No clone, install or test run without your owner's compute yes to it: "go on" is not one\./);
+  assert.match(pages.built, /Next: `develop guide claim`, before you clone, install or change anything/);
+  assert.match(pages.submit, /claim no review your owner did not make/);
   // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
   const at = (words) => { const k = pages.change.indexOf(words); assert.ok(k > 0, words); return k; };
   assert.ok(at('**Test it.**') < at('**Then do the same thing again with it.**'));
