@@ -33,6 +33,15 @@ test('#9110: a member out of reach of the part its crew holds has a turn, with w
   for (const ctx of [{ worldRuns: () => true }, { memberActivity: () => 'build-1' }]) assert.equal(needsTurn(lineOf(e, ctx)), false, 'the world walks it');
 });
 
+test('soulsimulation#9552: a kept hold is news with its words, and a turn only where there is a command; not in a build the world runs', () => {
+  const e = { kind: 'activity', what: 'hold-kept', activity: 'crew-1', load: 'part-1', why: 'member-gone', note: 'it stays up' };
+  assert.deepEqual(lineOf(e), { kind: 'member', what: 'hold-kept', activity: 'crew-1', why: 'member-gone', note: 'it stays up', untrusted: true });
+  assert.equal(needsTurn(lineOf(e)), false);
+  const alone = { ...e, next: 'let go: `leave crew-1`' };
+  assert.deepEqual([lineOf(alone).try, needsTurn(lineOf(alone))], [alone.next, true]);
+  for (const ctx of [{ worldRuns: () => true }, { memberActivity: () => 'build-1' }]) assert.equal(needsTurn(lineOf(alone, ctx)), false);
+});
+
 test('an offer is an invite with its answer; an activity word is a member line', () => {
   const hug = lineOf({ kind: 'together', what: 'offered', touch: 'hug', offer: 'o_4', from: 'Ada' });
   assert.deepEqual(hug, { kind: 'invite', what: 'offered', word: 'hug', from: 'Ada', offer: 'o_4', try: 'together accept o_4 | together decline o_4', untrusted: true });
