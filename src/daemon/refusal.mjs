@@ -21,6 +21,10 @@ export function progressTimes(c, said) {
   return m ? { left_ms: Math.round(Number(m[1]) / 1000), ...(m[2] !== undefined ? { expected_ms: Math.round(Number(m[2]) / 1000) } : {}) } : null;
 }
 
+/** A name as it is put into the world's words: one a person chose can hold `next:`, which those words keep for the
+ *  world's own step (soulsimulation/soulsimulation#8122), so its colon is left out there. */
+const nameSaid = (name) => String(name ?? '').replace(/\bnext\s*:/gi, 'next');
+
 /** A refusal's detail as a person reads it: µm in metres, and each body or thing it names (the world's short form,
  *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. A Soul's id (a link's end,
  *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is. The
@@ -35,7 +39,7 @@ export function readableDetail(text, rows) {
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
       if (!hit.length) return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(short) ? short : `${UNKNOWN_HERE} (${short})`;
-      const named = hit.slice(0, 3).map((r) => `${r.name || 'it'} (${r.id})`);
+      const named = hit.slice(0, 3).map((r) => `${nameSaid(r.name) || 'it'} (${r.id})`);
       return [...named, ...(hit.length > 3 ? ['another'] : [])].join(' or ');
     });
 }

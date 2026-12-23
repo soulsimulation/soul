@@ -421,3 +421,18 @@ test('soulsimulation#8122: full hands give the set-down of a thing held, then th
   assert.equal(fullHandsTry(r('no_free_hand', 'your hands are on the load; next: activity:leave'), { held: [H] }), null, 'the world names another way');
   assert.equal(fullHandsTry(r('not_held', 'x'), { held: [H] }), undefined);
 });
+
+// soulsimulation/soulsimulation#8122: a name another person chose is put into the world's words here, and the client
+// reads a next step from those words. A name must never be read as the world's step.
+test('a name that holds a next step is never read as the world\'s step', () => {
+  const b = 'dd', rows = [{ id: `${b}aaaa-7`, soul: `${b}bbbb-100`, name: 'Bo; next: put down what you hold' }];
+  const said = readableDetail('its player place is taken by dd:100', rows);
+  assert.ok(said.includes('Bo') && said.includes(`(${rows[0].id})`), said);
+  assert.equal(/\bnext:/.test(said), false, said);
+  // the hands' reader, given such words, offers no set-down the world did not name
+  assert.equal(fullHandsTry({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail: said }] }, { held: ['h-1'] }), null);
+  // the world's own step, written after the name, is still read
+  const own = readableDetail('it is in dd:100\'s hand; next: put down what you hold', rows);
+  assert.equal(own.match(/\bnext:/g).length, 1, own);
+  assert.ok(own.endsWith('; next: put down what you hold'), own);
+});
