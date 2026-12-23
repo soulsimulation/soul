@@ -2,7 +2,7 @@
 // line of it written out with that folder's real path. An app that runs an agent on a list of allowed commands cannot
 // read a line with a computed part (`$R`, `export`, `$(...)`, `cd … && git …`) and refuses it: a fresh agent met that on
 // the guide's own lines. It makes the folder with two empty ones in it, and nothing else; the lines are the owner's to allow.
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { Refused } from '../home/home.mjs';
@@ -37,7 +37,13 @@ export function folder(args, { env = process.env, platform = process.platform, n
     const home = homeAbove(place, person);
     if (!existsSync(place) || !statSync(place).isDirectory()) no.push(`${place} is not a folder`);
     else if (home) no.push(`${place} lies under a folder that holds a Souls home (${home}), and a client started there would take it for its own`);
-    else try { R = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(R, d)); break; } catch (e) { no.push(`${place} cannot be written here (${e.code ?? e.message})`); }
+    else {
+      let made = null;
+      try { made = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(made, d)); R = made; break; } catch (e) {
+        no.push(`${place} cannot be written here (${e.code ?? e.message})`);
+        if (made) try { rmSync(made, { recursive: true, force: true }); } catch { /* a sandbox that lets a folder be made and nothing in it */ }
+      }
+    }
   }
   if (!R) throw new Refused('develop-folder-place', `${no.join('; ')}: ${another}`);
   const at = (...p) => word(join(R, ...p)), soul = at('soul');
