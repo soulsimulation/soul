@@ -30,7 +30,8 @@ export function holdSaid(rows, n, f, mine = []) {
   const why = n.why === 'member-gone' ? (own ? 'your client was away two minutes' : `${who} is gone: their client was away two minutes`)
     : n.why === 'claims-not-restored' ? `the world started again and ${own ? 'your' : `${who}'s`} place in the crew did not come back`
       : n.why === 'holder-left-structure-kept' ? 'one who held it left, and it could not be set down'
-        : `the world keeps it so (${shown(n.why, 60)})`;
+        : n.why === 'member-back' ? `${who} is back, holds nothing yet and may join the crew again`
+          : `the world keeps it so (${shown(n.why, 60)})`;
   return own
     ? { note: `the part your crew holds stays up by your hold: ${why}`, next: `hold it until another Soul joins the crew and takes over, or let go: \`leave ${n.activity}\` (that waits until the part can be laid down)` }
     : { note: `the part your crew holds stays up: ${why}; you still hold it, and there is nothing to send` };
