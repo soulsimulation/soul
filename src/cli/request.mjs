@@ -107,18 +107,25 @@ function slips(a, b) {
   }
   return d[a.length][b.length];
 }
+/** Words that are no command here, and the command that does it: `search` is the creator's client's word for `find`. */
+const OTHER_WORDS = { search: 'find' };
 /**
- * What an unknown command's refusal says: the word that was not read, then the one next step. A command after it: the
- * word stood where a Soul's name goes. A slip of a command `help` lists (one letter, two from six letters on): that
- * command, at most three. Otherwise `help`, and the form of an act, as a verb alone (`sit`) is one. It used to list the
- * commands, which the 200 characters a detail may have cut in the middle, so `say` or `stop` seemed not to exist.
+ * What an unknown command's refusal says: the word that was not read, then the next step. A slip (one letter, two from
+ * six letters on) of a command `help` lists, or of a word of `OTHER_WORDS`: that command, at most three. A command after
+ * it: the word may have stood for a Soul's name, so that is said too. Otherwise `help`, and the form of an act, as a verb
+ * alone (`sit`) is one. It used to list the commands, which the 200 characters a detail may have cut in the middle, so
+ * `say` or `stop` seemed not to exist.
  */
 export function unknownCommand(word, rest = []) {
   const shown = JSON.stringify(word.length > 40 ? `${word.slice(0, 40)}…` : word), said = word.toLowerCase().replace(/^-+/, '');
-  if (!word.startsWith('-') && COMMAND_WORDS.has(rest[0])) return `${shown} is no command, nor the name of one Soul here: \`list\` names them`;
-  const near = [...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [slips(said, c), c])
-    .filter(([n]) => n <= (said.length < 6 ? 1 : 2)).sort(([a], [b]) => a - b).slice(0, 3).map(([, c]) => `\`${c}\``);
-  return `${shown} is no command; ${near.length ? `the nearest: ${near.join(', ')}. ` : ''}\`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``;
+  const near = [...[...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [c, c]), ...Object.entries(OTHER_WORDS)]
+    .map(([w, c]) => [slips(said, w), c]).filter(([n]) => n <= (said.length < 6 ? 1 : 2)).sort(([a], [b]) => a - b)
+    .slice(0, 3).map(([, c]) => `\`${c}\``).join(', ');
+  if (!word.startsWith('-') && COMMAND_WORDS.has(rest[0])) {
+    return near ? `${shown} is no command (the nearest: ${near}), nor the name of one Soul here (\`list\` names them)`
+      : `${shown} is no command, nor the name of one Soul here: \`list\` names them`;
+  }
+  return `${shown} is no command; ${near ? `the nearest: ${near}. ` : ''}\`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``;
 }
 
 /** souls#6930: the flags each daemon command reads from its own words, beyond those every command takes (`--soul`,

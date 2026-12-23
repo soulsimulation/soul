@@ -110,7 +110,13 @@ test('an unknown command names the word it did not read and the next step, whole
   assert.doesNotMatch(said('reaq'), /`reap`/, 'a command `help` does not list is not offered');
   // A command after it: the word stood where a Soul's name goes.
   assert.equal(said('bob', 'look'), '"bob" is no command, nor the name of one Soul here: `list` names them');
-  for (const c of COMMAND_WORDS) for (const slip of [`${c}x`, c.slice(1), `x${c}`]) if (slip && !COMMAND_WORDS.has(slip)) said(slip);
+  // soulsimulation/soulsimulation#9433: it may be a slip of a command too, so both are said.
+  for (const [slip, next, meant] of [['hepl', 'act', 'help'], ['serach', 'look', 'find'], ['Sya', 'stop', 'say']]) {
+    assert.equal(said(slip, next), `"${slip}" is no command (the nearest: \`${meant}\`), nor the name of one Soul here (\`list\` names them)`);
+  }
+  // The creator's client has `search`; here that is `find`, spelt well or not.
+  for (const word of ['search', 'serach']) assert.ok(said(word, 'bench').startsWith(`"${word}" is no command; the nearest: \`find\`. `), said(word, 'bench'));
+  for (const c of COMMAND_WORDS) for (const slip of [`${c}x`, c.slice(1), `x${c}`]) if (slip && !COMMAND_WORDS.has(slip)) { said(slip); said(slip, 'look'); }
   said('"'.repeat(300)); said('x'.repeat(300), 'look');
 });
 
@@ -150,6 +156,8 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.ok(skill.indexOf('\n## Help pages\n') < skill.indexOf('\n## This computer\'s Souls\n'), 'the core, then the note');
   assert.equal(run('bob', 'listening').code, 'unknown-command');
   assert.match(run('lok').detail, /^"lok" is no command; the nearest: `look`.* is `act <verb>:<name or id>`$/, 'whole, as the program prints it');
+  assert.equal(run('hepl', 'act').detail, '"hepl" is no command (the nearest: `help`), nor the name of one Soul here (`list` names them)');
+  assert.equal(run('serach', 'look').detail, '"serach" is no command (the nearest: `find`), nor the name of one Soul here (`list` names them)');
   // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
   const which = run('look', '--fresh');
   assert.equal(which.code, 'which-soul');
