@@ -1,7 +1,7 @@
 // #5063: a done look or point made from afar says so on its receipt (afar.mjs), read from its act-end entry.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { afarFor, afarOf, satInOf } from './afar.mjs';
+import { afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { readableDetail } from './refusal.mjs';
 
 /** Bytes as the world writes them (T0's byte string: its length in the head), as hex. */
@@ -38,4 +38,12 @@ test('the place a sit by kind names is read by its title in the copy, as look na
   const rows = [{ id: `cd${'0'.repeat(30)}-150`, name: 'the bandstand' }, { id: `cd${'0'.repeat(30)}-120`, name: 'chair 120' }];
   assert.equal(readableDetail('eden:chair cd:120 in cd:150, 3.2 m away', rows),
     `eden:chair chair 120 (${rows[1].id}) in the bandstand (${rows[0].id}), 3.2 m away`);
+});
+
+test('soulsimulation#8122: an act\'s end names the act, its thing and who did it, or none of them', () => {
+  const b = (t) => ({ bytes: Buffer.from(t).toString('hex') }), body = 'cd:1', thing = 'cd:30';
+  const end = (fields) => endedAct({ name: 'souls:act-ended', fields: { 1: body, 2: b('done'), ...fields } });
+  assert.deepEqual(end({ 12: b('eden:play_card'), 13: thing }), { act: 'play_card', thing, who: body });
+  assert.equal(end({}), null, 'an act that touches what is kept from some, or a world from before the fields');
+  assert.equal(endedAct({ name: 'souls:move-ended', fields: { 1: body, 12: b('eden:play_card'), 13: thing } }), null);
 });

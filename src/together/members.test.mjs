@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { actThatPassed, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { ActsTold, actThatPassed, actTold, activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -303,4 +303,34 @@ test('soulsimulation#9141: the act that passed a turn is named where the links p
   assert.deepEqual(told(TALK, { go: [bo] }, { go: [cy] }), ['act', 'take', 'Cy', "turn: Bo's turn ended; Cy's turn, by take"], 'taken from it, or taken after it was given up: both true');
   assert.deepEqual(told(TALK, { go: [bo] }, {}), ['ended', undefined, undefined, "turn: Bo's turn ended; nobody's turn now"]);
   assert.equal(actThatPassed(null, { holder: null, members: new Set() }, { holder: null, members: new Set() }), null);
+});
+
+test('soulsimulation#8122: where the world names the act that ended, the note says that one, and nothing is worked out', () => {
+  const link = (l, change = 'link') => ({ change, link: l, from: 'actor' });
+  const E = { kind: 'my:any_game', roles: { seat: {}, now: { floor: 'go' } }, forms: {
+    lay: { who: { link: 'go' }, effects: [link('last'), link('go', 'unlink'), { change: 'link', link: 'go', from: { next: 'seat' } }] },
+    lay_wild: { who: { link: 'go' }, effects: [link('last'), link('go', 'unlink')] }, look: { effects: [] },
+    drop: { who: { link: 'go' }, effects: [link('go', 'unlink')] }, take: { effects: [{ change: 'unlink', link: 'go', from: 'all' }, link('go')] }, call: { effects: [{ change: 'unlink', link: 'go', from: 'all' }] },
+  } };
+  const cy = id(12), thing = id(30);
+  const told = (a, b, heard) => {
+    const at = (links) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }], [thing, { id: thing, kind: E.kind, linked: Object.fromEntries(Object.entries({ seat: [me, bo, cy], ...links }).map(([k, v]) => [`my:${k}`, v])) }]]);
+    const read = (r) => floorsOf(r, { mine, entryOf: (x) => (x.id === thing ? E : null) });
+    return floorNotes(at(b), read(at(a)), read(at(b)), mine, () => false, () => heard).map(({ note: n }) => [n.why, n.act, n.by, n.note])[0];
+  };
+  const did = (act, who) => ({ act, who }), go = [{ go: [bo] }, { go: [cy], last: [bo] }];
+  assert.deepEqual(told(...go, [did('lay_wild', bo)]), ['act', 'lay_wild', undefined, "turn: Bo's turn ended by lay_wild; Cy's turn"], 'the links could not tell these two apart');
+  assert.deepEqual(told({ go: [bo] }, {}, [did('drop', bo), did('look', cy)]), ['act', 'drop', undefined, "turn: Bo's turn ended by drop; nobody's turn now"], 'an act that passes no turn is not it');
+  assert.deepEqual(told({ go: [bo] }, { go: [cy] }, [did('take', cy)]), ['act', 'take', 'Cy', "turn: Bo's turn ended; Cy's turn, by take"]);
+  assert.deepEqual(told({ go: [bo] }, {}, [did('call', cy)]), ['act', 'call', 'Cy', "turn: Bo's turn ended by Cy's call; nobody's turn now"]);
+  assert.deepEqual(told(...go, [did('drop', bo), did('take', cy)]).slice(0, 2), ['ended', undefined], 'two that pass it: which did what is not said');
+  assert.deepEqual(told({ go: [bo] }, { go: [cy], last: [bo] }, []).slice(0, 2), ['ended', undefined], 'a world that names acts named none: not worked out from the links');
+  assert.equal(actTold(E, { holder: null }, [did('take', cy)]), null, 'a turn that begins ended nothing');
+  // kept until the copy holds them: one heard first is not taken for what passed a turn read before it
+  const acts = new ActsTold();
+  assert.equal(acts.at(thing, 9), undefined, 'a world that has named none');
+  acts.heard({ act: 'lay', thing, who: bo }, 8, true); acts.heard({ act: 'take', thing, who: cy }, 9, true); acts.heard({ act: 'lay', thing: cy, who: bo }, 9, false);
+  assert.deepEqual(acts.at(thing, 9).map((a) => a.act), ['lay']);
+  acts.read(9);
+  assert.deepEqual([acts.at(thing, 9), acts.at(thing, 10).map((a) => a.act)], [[], ['take']]);
 });

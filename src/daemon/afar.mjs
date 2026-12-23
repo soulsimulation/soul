@@ -7,6 +7,14 @@ import { textOf } from './stuck.mjs';
 /** The world's entry event that names how an act ended. */
 export const ACT_ENDED_ENTRY = 'souls:act-ended';
 
+/** soulsimulation#8122: the act a done act's end names and its thing (fields 12, `namespace:form`, and 13), with the body
+ *  that did it: `{act, thing, who}`. Null for an end that names none: an act not done, one that touches what the world
+ *  keeps from some, or any act of a world from before these fields. */
+export function endedAct(ev) {
+  const verb = ev?.name === ACT_ENDED_ENTRY && ev.fields?.[12] != null ? textOf(ev.fields[12]) : null, thing = ev?.fields?.[13];
+  return verb && typeof thing === 'string' ? { act: verb.split(':').at(-1), thing, who: String(ev.fields[1]) } : null;
+}
+
 /** The words of an act of `mine` (my Soul's or my body's id) made from afar, from one of an entry's events; null for
  *  any other event, or an act end without them. */
 export function afarOf(ev, mine) {

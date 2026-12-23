@@ -125,7 +125,8 @@ export function passesFloor(e, form) {
 
 /**
  * soulsimulation#9141: the act that passed a turn, only where it is the one act that explains the thing's links as read
- * before and after (`floorsOf`'s, both with `links(name)`); else null. The world publishes no act's name to a member.
+ * before and after (`floorsOf`'s, both with `links(name)`); else null. Read only of a world that names no act on its end
+ * (`actTold` reads those that do, soulsimulation#8122).
  * → `{act}`: the one who had the turn has a link it had not (a card played puts its player on top), which one act alone
  * gives as it ends its actor's turn; or another act gives it too, to the holder of the turn, who keeps the turn, and
  * every other end of the turn takes it from all. `{act, by}`: one act alone gives the turn, to the one who does it (a
@@ -146,6 +147,30 @@ export function actThatPassed(e, before, after) {
   if (f) return { act: f.name };
   const to = givers(floor);
   return after.holder !== null && to.length === 1 && toActor(to[0], floor) ? { act: to[0].name, by: after.holder } : null;
+}
+
+/** soulsimulation#8122: the acts the world told of (`endedAct`), kept until the copy that turns are read from holds them. */
+export class ActsTold {
+  names = false; // whether this world names acts: one from before the fields never does
+  acts = []; // { act, thing, who, seq }, oldest first
+  /** An act heard in entry `seq`; `kept`: at a thing whose turn this Soul follows. */
+  heard(a, seq, kept) { this.names = true; if (kept) this.acts.push({ ...a, seq }); }
+  /** The acts at `thing` in a copy at `version` (the version after an entry is its sequence and one); undefined in a
+   *  world that names none. One heard before the copy holds it is not counted yet: it passed no turn read there. */
+  at(thing, version) { return this.names ? this.acts.filter((a) => a.thing === thing && a.seq < version) : undefined; }
+  /** The turns of a copy at `version` were read: the acts in it have said what they had to. */
+  read(version) { this.acts = this.acts.filter((a) => a.seq >= version); }
+}
+
+/**
+ * soulsimulation#8122: the act that passed a turn, as the world told it: of the acts done at the thing since its last
+ * reading (`heard`, `[{act, who}]`, `who` the body), the one whose form gives or ends the turn; null when none was told
+ * or more than one, as the links do not say which of them did what. → `{act}`, or `{act, by}` when another than the one
+ * who had the turn did it. A world names no act that touches what it keeps from some, so an unnamed one is never guessed.
+ */
+export function actTold(e, before, heard) {
+  const passed = heard.filter((h) => passesFloor(e, h.act));
+  return before.holder === null || passed.length !== 1 ? null : { act: passed[0].act, ...(passed[0].who === before.holder ? {} : { by: passed[0].who }) };
 }
 
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
@@ -182,13 +207,14 @@ export function floorsOf(rows, { mine, entryOf }) {
  * soulsimulation#9141: one note for each thing whose turn passed between two readings (`floorsOf`) while this Soul was a
  * member and still is: who had it (`had`), who has it (`has`) and `why`, only as far as the links show it: `left` (the
  * one who had it holds no role there now), `act` (a card played, a floor taken: which act, by its own name, and `by` whom
- * when the new holder did it: `actThatPassed`) or `ended` (its turn is over, and nothing proves how). Another's turn may
+ * when another did it) or `ended` (its turn is over, and nothing says how). The act is the world's word where it names
+ * acts (`told(id)`, `actTold`; undefined where the world names none, and then `actThatPassed`). Another's turn may
  * have come and gone between; a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
  * `wakes`: whether it ends a `wait` (a wake costs an owner tokens): for a member who can hold this turn, unless its own
  * act passed it (`own(id)`, asked once for each pass, this Soul's new turn included). It wakes no listener: no `try`.
  * → [{note, wakes}]
  */
-export function floorNotes(rows, before, now, mine, own = () => false) {
+export function floorNotes(rows, before, now, mine, own = () => false, told = () => undefined) {
   const out = [];
   for (const [id, at] of now) {
     const { holder, members, can } = at, was = before.get(id);
@@ -197,10 +223,11 @@ export function floorNotes(rows, before, now, mine, own = () => false) {
     if (mine.includes(holder)) continue;
     const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine);
     const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : 'ended';
-    const act = why === 'ended' ? actThatPassed(at.entry, was, at) : null;
-    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${act && !act.by ? ` by ${act.act}` : ''}; ` : '';
+    const heard = why === 'ended' ? told(id) : null, act = heard ? actTold(at.entry, was, heard) : heard === undefined ? actThatPassed(at.entry, was, at) : null;
+    const by = act?.by ? nameIn(rows, act.by, mine) : null, tookIt = by !== null && act.by === holder;
+    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${!act || tookIt ? '' : ` by ${by === null ? '' : `${by === 'you' ? 'your' : `${by}'s`} `}${act.act}`}; ` : '';
     out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
-      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(act.by ? { by: has } : {}) } : {}), note: `turn: ${how}${has ? `${has}'s turn${act?.by ? `, by ${act.act}` : ''}` : "nobody's turn now"}` } });
+      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(by ? { by } : {}) } : {}), note: `turn: ${how}${has ? `${has}'s turn${tookIt ? `, by ${act.act}` : ''}` : "nobody's turn now"}` } });
   }
   return out;
 }
