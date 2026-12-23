@@ -469,7 +469,7 @@ function handedLive(lines, but = null) {
 // Only words shown whole were handed. A reader that may cut what it is given (`turn`, the chat's hooks, a character budget)
 // asks with `tell`, and says after what it showed whole (`told`): until then every copy stays, and the wake for the kept ones
 // waits, uncharged. It comes back for what was cut, or when no word came (the reader died). `tell: 'never'`: it shows no words.
-const untold = new Map(), wakeAgain = new Set(), TOLD_WITHIN_MS = 10_000;
+const untold = new Map(), TOLD_WITHIN_MS = 10_000;
 let untoldTimer = null;
 /** `lines` (`[id, lineOfSaid]`, the id as the answer has it) are being handed by the read `req`. As `handedLive`. */
 function handing(req, lines, but = null) {
@@ -481,8 +481,7 @@ function handing(req, lines, but = null) {
   return [];
 }
 function holdWake(ids) {
-  wakes.inboxGone(ids);
-  for (const id of ids) wakeAgain.add(id);
+  if (ids.length) { wakes.inboxGone(ids); inbox.hold(ids); saveWakes(); }
   clearTimeout(untoldTimer);
   untoldTimer = setTimeout(() => { untold.clear(); wakeForCut(); }, TOLD_WITHIN_MS);
   untoldTimer.unref?.();
@@ -490,8 +489,7 @@ function holdWake(ids) {
 /** The wake for the kept words that were cut comes back. */
 function wakeForCut() {
   clearTimeout(untoldTimer);
-  const ids = inbox.data.items.filter((i) => wakeAgain.has(i.id)).map((i) => i.id);
-  wakeAgain.clear();
+  const ids = inbox.owed();
   if (!ids.length) return;
   inbox.wake(ids); saveWakes();
   for (const w of wakers.splice(0)) w();
@@ -501,7 +499,6 @@ function toldWhole(ids) {
   const whole = new Set(ids.map(String));
   handedLive([...whole].map((id) => untold.get(id)));
   untold.clear();
-  for (const id of whole) wakeAgain.delete(id);
   handedKept(inbox.data.items.filter((i) => whole.has(i.id)));
   wakeForCut();
 }
@@ -515,8 +512,9 @@ function handedBack(lines, gone) {
 function dropLive(sequence, but = null) {
   for (const list of [events, heardSince]) if (list !== but) { const i = list.findIndex((e) => e.kind === 'heard' && e.sequence === sequence); if (i >= 0) list.splice(i, 1); }
 }
-/** The kept words `items` are being shown to the agent: their live copies go. They stay kept until its turn is done with
- *  them: an owner's at its next command, with no wake for them after; an unattended one (`away`) as it confirms its wakes. */
+/** The kept words `items` are being shown whole to the agent: their live copies go. They stay kept until its turn is done with
+ *  them, and only words shown whole are ever done with: an owner's at its next command, with no wake for them after; an
+ *  unattended one (`away`) as it confirms its wakes. */
 function handedKept(items, away = false) {
   if (!items.length) return;
   if (!away) wakes.inboxShown(items.map((i) => i.id));
@@ -4446,4 +4444,5 @@ atSocket(rt.socket, (path) => server.listen(path, () => {
   if (READY_FD === undefined) return;
   try { writeSync(Number(READY_FD), 'ready\n'); closeSync(Number(READY_FD)); } catch { /* the command is gone */ }
 }));
+wakeForCut(); // #9773: a client that ended between a cut read and the reader's word owes the wake
 connect();

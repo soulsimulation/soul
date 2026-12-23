@@ -291,3 +291,43 @@ test('kept words the owner\'s agent was shown are done with at its next command,
     assert.deepEqual(await c.rest(), [], `line ${k}`);
   }
 });
+
+test('kept words are done with once they were shown, not once their wake was handed: words said while the client was off', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (const [by, wake] of [['turn', () => c.reads.turn()], ['next', () => c.reads.next()], ['listen', () => c.ask('listen', { seconds: 0, since: 0, tell: 'never' }).then((a) => [[], a.wakes?.length ?? 0])]]) {
+    const l = c.line(`Wren, while you were off ${++k}`, { whisper: true });
+    await l.kept();
+    assert.deepEqual(await wake(), [[], 1], `${by}: the wake`);
+    await c.ask('look');
+    await c.again();
+    assert.deepEqual((await c.reads.pending())[0], [l.words], `${by}: the words wait, through commands and a new start`);
+    assert.deepEqual(await c.rest(), [], `${by}: told once`);
+  }
+  const l = c.line('Wren, at your first prompt', { whisper: true });
+  await l.kept();
+  const text = await hook(c, 'prompt');
+  assert.match(text, /"inbox":\{"kept":1,"read":"pending"\}/, 'the chat is told where they are');
+  assert.deepEqual((await c.reads.pending())[0], [l.words]);
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('words cut at a prompt survive a new start and the prompt after it', async (t) => {
+  const c = await client(t), lines = await whispers(c, 6, 120), text = await hook(c, 'prompt');
+  const cut = lines.filter((w) => !text.includes(`"words":${JSON.stringify(w)}`));
+  assert.ok(cut.length > 0 && cut.length < 6);
+  await c.again();
+  await hook(c, 'prompt');
+  assert.deepEqual((await c.reads.pending())[0].sort(), [...cut].sort());
+  assert.deepEqual(await c.rest(), []);
+});
+
+test('a client that ends between a cut read and the reader\'s word wakes for the words when it starts again', async (t) => {
+  const c = await client(t), [words] = await whispers(c, 1, 60), woken = async () => (await c.ask('away', { do: 'snapshot' })).pending.some((w) => w.rule === 'kept-inbox');
+  await c.ask('turn', { tell: true });
+  assert.equal(await woken(), false);
+  await c.again();
+  assert.equal(await woken(), true);
+  assert.deepEqual((await c.reads.pending())[0], [words]);
+  assert.deepEqual(await c.rest(), []);
+});

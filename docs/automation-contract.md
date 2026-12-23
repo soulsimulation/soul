@@ -147,7 +147,9 @@ The rules that follow from it:
   wake is charged for it. Words nobody was handed keep their kept copy: it is what wakes an unattended turn. A `look` is no
   hand-over. Only words shown whole count: what `turn`, a chat's hook or a character budget cuts away is still there for
   the next `pending`, and wakes again. A line longer than the budget of `next` comes in pieces: each says its `part`, and
-  `rest` while more follows. Kept words `pending` showed whole are done with at the agent's next command.
+  `rest` while more follows. Kept words `pending` showed whole are done with at the agent's next command. A wake for
+  kept words is not the words: they stay in `pending` until it has shown them, for a day at most, and an unattended
+  turn that confirms their wake unread is woken for them once more.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
   item. This is what stops a harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most

@@ -98,19 +98,33 @@ export class KeptInbox {
    *  where there was none it is noted, for the one that comes later. Each item once, however often it is shown. */
   handedKept(items, live) {
     for (const i of this.data.items) {
-      if (i.shown || i.words === null || !items.some(x => x.id === i.id)) continue;
+      if (i.shown || !items.some(x => x.id === i.id)) continue;
       i.shown = true;
+      if (i.words === null) continue; // an invitation has no live copy
       const key = keyOf(i);
       if (!live(key)) this.data.told.push({ key, at: i.saidAt, by: 'kept' });
     }
   }
+  /** A turn is done with `ids`: those its reader was shown whole go. One that was not stays, whoever was handed its wake
+   *  (#9773). Returns the ids of those that stay. */
   handled(ids, save = true) {
-    const handled = new Set(ids); this.data.items = this.data.items.filter(i => !handled.has(i.id));
+    const of = new Set(ids), stay = [];
+    this.data.items = this.data.items.filter(i => { if (!of.has(i.id)) return true; if (!i.shown) stay.push(i.id); return !i.shown; });
     if (save) this.save();
+    return stay;
+  }
+  /** #9773: the wake for `ids` waits for a reader's word on what it showed whole (`again`, saved, so a new start gives it back). */
+  hold(ids) { for (const i of this.data.items) if (!i.shown && ids.includes(i.id)) i.again = true; }
+  /** The ids whose wake is owed again, and no more after this. `ids`: only of these, each once in all (`twice`). */
+  owed(ids = null) {
+    const owed = this.data.items.filter(i => !i.shown && (ids ? ids.includes(i.id) && !i.twice : i.again));
+    for (const i of this.data.items) if (!ids) delete i.again;
+    for (const i of owed) if (ids) i.twice = true;
+    return owed.map(i => i.id);
   }
   view() {
     if (this.prune()) this.save();
-    return { items: this.data.items.map(({ shown: _s, ...i }) => ({ ...structuredClone(i), ageMs: Math.max(0, this.now() - i.saidAt) })),
+    return { items: this.data.items.map(({ shown: _s, again: _a, twice: _t, ...i }) => ({ ...structuredClone(i), ageMs: Math.max(0, this.now() - i.saidAt) })),
       losses: { ...this.data.losses }, lossReports: structuredClone(this.data.lossReports),
       discardedLossReports: this.data.discardedLossReports ?? 0, lossAccounting: 'Latest outstanding snapshot; historical reports may overlap and must not be added.', localLosses: { ...this.data.localLosses }, coverage: structuredClone(this.data.coverage),
       dedupeComplete: this.data.dedupeComplete !== false,
