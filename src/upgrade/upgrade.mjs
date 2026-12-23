@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
+import { mustKeep } from '../home/keeps.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
@@ -124,15 +125,17 @@ export const recordOf = (home) => readJson(join(home, RECORD), { version: RECORD
 
 /**
  * W2's device grant for one former Soul: asks with its former id and world, calls `onAsk({link, code})`, polls until
- * the owner approves, and resolves to `{token, grant, former}` with the former id the directory said back.
+ * the owner approves, and resolves to `{token, grant, former}` with the former id the directory said back. `ready()` throws
+ * when the token could not be kept: called before the request and before each poll, as the token is handed over once.
  */
-export async function pairFormer({ directory, world, former, device, label, onAsk, sleep }) {
+export async function pairFormer({ directory, world, former, device, label, onAsk, sleep, ready }) {
   const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const at = new URL(directory);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(at.hostname) || at.hostname.endsWith('.localhost');
   if (at.protocol !== 'https:' && !(at.protocol === 'http:' && loopback)) throw new Refused('directory-not-https', 'the directory must be https, or http on this machine');
   const post = async (path, body) => (await fetchFresh(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const secret = randomBytes(32).toString('hex');
+  ready?.();
   const asked = await post('/v1/pair/request', {
     secret_hash: createHash('sha256').update(secret).digest('hex'), device, label, scope: 'soul', force: false, world, former,
   });
@@ -141,6 +144,7 @@ export async function pairFormer({ directory, world, former, device, label, onAs
   let interval = asked.interval ?? 5;
   for (;;) {
     await wait(interval * 1000);
+    ready?.();
     const got = await post('/v1/pair/poll', { secret });
     if (got.pending === 'slow_down') { interval = Math.max(got.interval ?? 0, interval + 5); continue; }
     if (got.pending) continue;
@@ -234,12 +238,12 @@ export async function upgradeHome({ home, device = hostname().slice(0, 64), labe
   const paired = await Promise.all(left.filter((s) => !waiting.some((w) => w.formerly === s.old)).map(async (s) => {
     const { directory, gateway } = addresses.get(s.url);
     try {
-      const got = await pairFormer({ directory, world: s.formerWorld, former: s.old, device, label, sleep, onAsk: (a) => onAsk?.({ formerly: s.old, name: s.name, ...a }) });
+      const got = await pairFormer({ directory, world: s.formerWorld, former: s.old, device, label, sleep, ready: () => mustKeep(home), onAsk: (a) => onAsk?.({ formerly: s.old, name: s.name, ...a }) });
       return { formerly: s.old, soul: keep(home, s, got, gateway) };
     } catch (e) {
       const code = e.code ?? 'failed';
       if (LASTING.has(code)) noteRefusal(home, s.old, code, now());
-      return { formerly: s.old, refused: code, say: refusedSay(code) };
+      return { formerly: s.old, refused: code, say: (code === 'home-unreadable' ? `${e.message}. ` : '') + refusedSay(code) };
     }
   }));
   return { souls: [...came, ...paired, ...waiting] };
