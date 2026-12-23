@@ -1,7 +1,7 @@
 // A trial, not for main: three released clients beside each other in one real world, each with its own Soul: they see and
 // hear each other, whisper, play in pairs, and the oldest then moves to the newest while the others stay.
 //   node tools/trial/beside.mjs <served set of the oldest> <of the middle one> <of the newest>
-import { G, check, clean, config, findBench, letCreatorIn, lives, note, online, person, placed, serve, sleep, soul, trial, versionOf, waitFor } from './world.mjs';
+import { G, check, clean, config, findBench, letCreatorIn, lives, note, online, person, placed, sleep, soul, trial, versionOf, waitFor } from './world.mjs';
 
 const SETS = process.argv.slice(2), NEW = SETS.at(-1);
 const has = (v, w) => JSON.stringify(v ?? null).includes(w);
@@ -13,15 +13,14 @@ const hears = (p, words) => waitFor(`${p.name} is told "${words}"`, async () => 
 await trial(async () => {
   console.log(`beside each other: ${SETS.map(versionOf).join(', ')}`);
   const all = [];
-  for (const [i, set] of SETS.entries()) { serve(set); const p = await person(['Ada', 'Bo', 'Cy'][i]); p.on = versionOf(set); all.push(p); }
-  serve(NEW); // what the world hands out from now on; the earlier two stay in its window
+  for (const [i, set] of SETS.entries()) { const p = await person(['Ada', 'Bo', 'Cy'][i], set); p.on = versionOf(set); all.push(p); }
   for (const p of all) { await online(p); check(`${p.name} joins the world`, (await soul(p, 'act', 'life:join', '--wait')).ok); }
   letCreatorIn();
   for (const p of all) await findBench(p);
   for (const p of all) await lives(p, `on ${p.on}`);
   for (const p of all) check(`${p.name} runs ${p.on}`, (await soul(p, 'status')).daemonClient?.version === p.on && config(p).client === p.on, [(await soul(p, 'status')).daemonClient, config(p).client]);
 
-  for (const p of all) for (const o of all) if (o !== p && await waitFor(`${p.name} (${p.on}) sees ${o.name} (${o.on})`, async () => { const a = await soul(p, 'around'); return has(a, o.body) || has(a, o.name); }, 30_000)) check(`${p.name} (${p.on}) sees ${o.name} (${o.on})`, true);
+  for (const p of all) for (const o of all) if (o !== p && await waitFor(`${p.name} (${p.on}) sees ${o.name} (${o.on})`, async () => { const l = await soul(p, 'look'), near = [l.souls_near, l.here, l.bodies]; return has(near, o.body) || has(near, o.name) || { error: near }; }, 30_000)) check(`${p.name} (${p.on}) sees ${o.name} (${o.on})`, true);
   for (const p of all) {
     const line = `${p.name} says the tide is number ${all.indexOf(p) + 1}`, r = await soul(p, 'say', line); check(`${p.name} (${p.on}) says a line`, r.ok, r);
     for (const o of all) if (o !== p && await hears(o, line)) check(`${o.name} (${o.on}) hears ${p.name} (${p.on})`, true);
@@ -48,9 +47,12 @@ await trial(async () => {
   }
 
   // The oldest moves on while the others stand there; it is the same Soul in the same body, and they still hear it.
+  ada.gets = NEW;
   const up = await soul(ada, 'upgrade'); check(`Ada goes from ${ada.on} to ${versionOf(NEW)}`, up.upgraded?.to === versionOf(NEW), up);
   ada.on = versionOf(NEW); await lives(ada, `on ${ada.on}`);
-  const line = 'Ada says she moved on'; await soul(ada, 'say', line);
+  // the other two stood where the frisbee is, too far to hear the bench: they come over
+  for (const o of [bo, cy]) { let r = await soul(o, 'act', `walk:${o.bench}`, '--wait'); if (r.stillRunning) r = await soul(o, 'receipt', String(r.sequence), '--wait'); check(`${o.name} (${o.on}) walks to the bench`, r.ok, r); }
+  const line = 'Ada says she moved on', told = await soul(ada, 'say', line); check('Ada says a line on her new client', told.ok, told);
   for (const o of [bo, cy]) if (await hears(o, line)) check(`${o.name} (${o.on}) hears Ada after it`, true);
   check('Bo is still on his own client', config(bo).client === bo.on && (await soul(bo, 'status')).connected, config(bo).client);
   note('what each client says of its version', await Promise.all(all.map(async (p) => { const v = await soul(p, 'version'); return [p.name, v.version, v.behind ?? null, v.served ?? null]; })));

@@ -65,15 +65,20 @@ const { m: gm } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--worl
 const gate = gm[1], [gHost, gPort] = [gate.split(':')[0], Number(gate.split(':')[1])];
 let serving = null;
 /** The world serves the client set in `folder` from now on, with the window beside it as a Souls release has it. */
-export function serve(folder) {
-  serving = join(dir, `served-${versionOf(folder)}`);
-  if (!existsSync(serving)) { cpSync(folder, serving, { recursive: true }); writeFileSync(join(serving, 'release.json'), JSON.stringify({ ...WINDOW, world: { release: null, protocol: 2, kit: '2.48' } })); }
+export function serve(folder) { serving = servedOf(folder); }
+function servedOf(folder) {
+  const at = join(dir, `served-${versionOf(folder)}`);
+  if (!existsSync(at)) { cpSync(folder, at, { recursive: true }); writeFileSync(join(at, 'release.json'), JSON.stringify({ ...WINDOW, world: { release: null, protocol: 2, kit: '2.48' } })); }
+  return at;
 }
+const servers = [];
+/** One address of the world; `set()` is the client set it hands out. */
+async function addressOf(set) {
 const server = createServer(async (req, res) => {
   const path = req.url.split('?')[0], chunks = []; for await (const c of req) chunks.push(c);
   res.setHeader('connection', 'close');
   if (path === '/w/local/v1/bootstrap') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ world: 'local', directory: '/', gateway: '/w/local/v2/ws' })); }
-  const a = path.startsWith('/w/local/') ? answer(serving, path) : null;
+  const a = path.startsWith('/w/local/') ? answer(set(), path) : null;
   if (a) { res.writeHead(a.status, { 'content-type': a.type }); return res.end(a.body); }
   const to = path.startsWith('/w/local/v2/') ? `http://${gate}${req.url.slice('/w/local'.length)}` : path.startsWith('/w/local/') ? null : `${directory}${req.url}`;
   if (!to) { res.statusCode = 404; return res.end('{}'); }
@@ -90,8 +95,10 @@ server.on('upgrade', (req, sock, head) => {
   });
   up.on('error', () => sock.destroy()); sock.on('error', () => up.destroy()); sock.on('close', () => up.destroy()); up.on('close', () => sock.destroy());
 });
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-const site = `http://127.0.0.1:${server.address().port}/w/local`;
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok)); servers.push(server);
+return `http://127.0.0.1:${server.address().port}/w/local`;
+}
+const shared = await addressOf(() => serving);
 
 // ---- a person: their home folder, the start page's lines, their Soul
 export function ran(p, file, args, { json = true, ms = 90_000, env = {} } = {}) {
@@ -109,8 +116,10 @@ export const folder = (p) => join(p.home, 'souls', p.soul);
 export const state = (p) => JSON.parse(readFileSync(join(folder(p), 'runtime/daemon.json'), 'utf8'));
 export const files = (d, at = '') => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name), `${at}${e.name}/`) : [`${at}${e.name}`])) : []);
 export const hashes = (d) => Object.fromEntries(files(d).map((f) => [f, createHash('sha256').update(readFileSync(join(d, f))).digest('hex').slice(0, 16)]));
-export async function person(name) {
-  const p = { name, dir: join(dir, name) }; p.home = join(p.dir, '.souls'); mkdirSync(p.home, { recursive: true });
+/** `own`: the client set this person's address hands out (`p.gets`), as before a new one is served. A client moves by itself
+ *  to the version its world serves, at its first check, so clients of three versions stay beside each other only so. */
+export async function person(name, own = null) {
+  const p = { name, dir: join(dir, name), gets: own }, site = own ? await addressOf(() => servedOf(p.gets)) : shared; p.home = join(p.dir, '.souls'); mkdirSync(p.home, { recursive: true });
   const r = await fetch(`${site}/soul.mjs`); writeFileSync(join(p.home, 'soul.mjs'), Buffer.from(await r.arrayBuffer()));
   const asked = await soul(p, 'pair', site, '--name', name); check(`${name}: pair asks for one approval`, asked.code && asked.step === 'approve', asked);
   const ap = await fetch(`${directory}/v1/pair/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: name }) });
@@ -153,6 +162,6 @@ export async function trial(body) {
   try { await body(); } catch (e) { check('the trial ran to its end', false, String(e.stack ?? e)); }
   const failed = rows.filter((r) => !r.ok).length;
   console.log(`${rows.length - failed} ok, ${failed} failed`);
-  server.closeAllConnections?.(); server.close(); for (const p of procs) p.kill('SIGKILL');
+  for (const s of servers) { s.closeAllConnections?.(); s.close(); } for (const p of procs) p.kill('SIGKILL');
   process.exit(failed || !rows.length ? 1 : 0);
 }

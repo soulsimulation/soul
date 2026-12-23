@@ -1,7 +1,8 @@
 // A trial, not for main: a home on a released client, moved to the next one, back, and forward again, on a real world.
 //   node tools/trial/way-back.mjs <old served set> <new served set>
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { G, check, clean, config, findBench, folder, hashes, letCreatorIn, lives, mail, note, online, person, placed, ran, serve, sleep, soul, state, trial, versionOf, waitFor } from './world.mjs';
+import { G, check, clean, config, files, findBench, folder, hashes, letCreatorIn, lives, mail, note, online, person, placed, ran, serve, sleep, soul, state, trial, versionOf, waitFor } from './world.mjs';
 
 const [OLD, NEW] = process.argv.slice(2);
 
@@ -60,15 +61,19 @@ await trial(async () => {
   const s2 = state(ada), sB2 = state(bo);
   note('keys of daemon.json only the new client writes (Ada, Bo)', [Object.keys(s2).filter((k) => !keys0.includes(k)), Object.keys(sB2).filter((k) => !keys0.includes(k))]);
   note('kinds of line kept for `next` (Ada, Bo)', [s2, sB2].map((s) => JSON.stringify(s).match(/"kind":"(creator|member|wake|called|mail|invite)"/g)?.reduce((a, k) => ({ ...a, [k]: (a[k] ?? 0) + 1 }), {})));
-  const k2 = await keeps(ada), memory2 = hashes(join(folder(ada), 'memory')); note('Ada keeps, before going back', k2);
 
   // Words said to Ada on the new client: one line her agent was shown, and one nobody was, just before she goes back.
   const SHOWN = 'the blue kite is on the roof', UNREAD = 'the red kite is in the pond', has = (v, w) => JSON.stringify(v ?? null).includes(w);
   await soul(bo, 'whisper', ada.body, SHOWN);
   await waitFor('Ada is shown the first words', async () => has(await soul(ada, 'pending'), SHOWN));
   note('the first words again at once, new client (they are told once)', has(await soul(ada, 'pending'), SHOWN));
+  // a person's file keeps the last three lines they said, so what she keeps is read after the first line, and her files after both
+  const k2 = await keeps(ada); note('Ada keeps, before going back', k2);
   const w2 = await soul(bo, 'whisper', ada.body, UNREAD); check('Bo whispers a second line', w2.ok, w2);
   await waitFor('the second words are in her file', () => has(state(ada), UNREAD), 20_000);
+  await waitFor('and in what she remembers of Bo', () => files(join(folder(ada), 'memory')).some((f) => readFileSync(join(folder(ada), 'memory', f), 'utf8').includes(UNREAD)), 20_000);
+  await sleep(1500);
+  const memory2 = hashes(join(folder(ada), 'memory'));
   const box = state(ada).inbox ?? {}; note('her inbox on disk: kept words, lines noted as told, marks', [box.items?.length, box.told?.length, (box.items ?? []).map((i) => Object.keys(i).filter((x) => ['shown', 'again', 'twice'].includes(x)))]);
 
   // Back. Ada while the world still serves the new client; Bo after the world went back to serving the old one.
