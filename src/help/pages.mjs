@@ -45,12 +45,14 @@ export const PACKAGED_SKILL = join(here, '../../skill/SKILL.md');
 export function skillText(home) {
   const file = skillFile(home);
   if (file) return readFileSync(file, 'utf8');
-  throw Object.assign(new Error(home && soulsWithTokens(home).length ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET), { code: 'skill-missing' });
+  throw Object.assign(new Error(noSkill(home)), { code: 'skill-missing' });
 }
 /** Where the core is, or null: a client no Soul was paired with yet has none (soulsimulation/soulsimulation#8641). */
 export const skillFile = (home) => [home && join(home, 'bin/skill.md'), PACKAGED_SKILL].find((f) => f && existsSync(f)) ?? null;
 /** What to read until then: both pages are the client's own. */
 export const NO_SKILL_YET = 'the souls skill comes with this computer\'s first Soul; until then `help start` says how to pair one, and `help develop` how to change Souls itself';
+/** Why there is none here, and what to do: a home where a Soul lives lost its file, and `upgrade` puts it back. */
+export const noSkill = (home) => (home && soulsWithTokens(home).length ? 'no skill in this home: `upgrade` installs it' : NO_SKILL_YET);
 /**
  * souls#7207: the owner's layer. One plain file of theirs in the home's folder, `~/.souls/owner.md`, printed by `help skill`
  * after the shipped core under its own heading: at most `OWNER_SHOWN` bytes shown (cut at a whole character and line

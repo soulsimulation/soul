@@ -165,6 +165,8 @@ test('soulsimulation#8641: a client with no Soul and no skill yet says where to 
   const lost = join(dir, 'lost', '.souls'); mkdirSync(join(lost, 'bin'), { recursive: true }); writeFileSync(join(lost, 'config.json'), '{}');
   writeFileSync(join(lost, 'credentials.json'), JSON.stringify({ souls: { 'soul-aa-0': { garden: { token: 'fixture' } } } }));
   assert.match(JSON.parse(run(lost, 'help', 'skill').text).detail, /^no skill in this home: `upgrade` installs it$/);
+  const noted = JSON.parse(run(lost, 'help').text).note;
+  assert.ok(noted.includes('no skill in this home: `upgrade` installs it.') && !noted.includes('first Soul'), noted);
   writeFileSync(join(lost, 'bin/skill.md'), core);
   assert.match(JSON.parse(run(lost, 'help').text).note, /^Each command is taught in the souls skill, which `help skill` prints/);
 });
