@@ -335,7 +335,7 @@ export function keepCase(home, soul, [draftId, code, ...rest], { now = Date.now(
 
 const caseFile = (home, caseId) => {
   if (!/^c_[0-9a-f]{8}$/.test(caseId ?? '')) fail('case-usage', USAGE);
-  const file = join(casesDir(home), `${caseId}.json`);
+  const file = join(home, 'cases', `${caseId}.json`); // looking makes no folder
   if (!existsSync(file)) fail('case-no-case', 'no such case here: report case list');
   return file;
 };
@@ -358,7 +358,7 @@ export function caseCommand(home, soul, args = [], made = {}) {
   }
   if (verb === 'show' && rest.length === 1) { const c = JSON.parse(readFileSync(caseFile(home, rest[0]), 'utf8')); return { ok: true, soul, caseId: c.caseId, show: c.show }; }
   if (verb === 'delete' && rest.length === 1 && /^d_[0-9a-f]{8}$/.test(rest[0])) {
-    const file = join(casesDir(home), `${rest[0]}.draft.json`);
+    const file = join(home, 'cases', `${rest[0]}.draft.json`);
     if (!existsSync(file)) fail('case-no-draft', 'no such draft here');
     rmSync(file); return { ok: true, soul, deleted: rest[0] };
   }
