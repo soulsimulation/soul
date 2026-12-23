@@ -16,8 +16,8 @@ this one adds only what differs here. What Souls is for and how it is built is o
   [Discussions](https://github.com/soulsimulation/soulsimulation/discussions).
 - **Set up and rehearse:** [docs/developing.md](docs/developing.md): the matching sources, a throwaway home, a
   temporary world with fake minds, a scripted playtest, and what a Mac or Windows can run.
-- **The check:** `npm run check` is the required one; the pull request's jobs run it, the walk and the world tests.
-  Run the tests of what you touched first (`node tools/test.mjs <files>`). A fault gets a test that fails before
+- **The check:** run the tests of what you touched, by name (`node tools/test.mjs <files>`). The pull request's jobs
+  run the required check (`npm run check`), the walk and the world tests; running it yourself is your choice. A fault gets a test that fails before
   the fix.
 - **See it work.** Tests do not show what a world answers: do the thing that failed again with your change, in a local
   world, or as a second Soul in a world you made. `develop guide change` has the commands, and what they ask of you.

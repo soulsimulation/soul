@@ -215,10 +215,19 @@ test('one question at a time, and no edit before the claim is posted or the owne
 test('what reads a changed output, a second fault, a change nobody playing sees and a small world-side fix are said where they are met', () => {
   const one = (text) => text.replace(/\s+/g, ' '), steps = pages.change.split(/\n(?=\d\. )/).map(one);
   assert.match(steps[3], /^3\. .*Before you change what a tool prints, look for what reads it\. A second fault on the way: name it in the pull request or its own issue, and leave it\./);
-  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not \(a tool, a test\), write "needs `no-changelog`" in the pull request: a maintainer sets that label\./);
+  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not \(a tool, a test\), write "needs `no-changelog`" in the pull request: a maintainer sets it\./);
   assert.match(one(pages.rehearse), /A small fix to a tool of the world side needs only a clone of it and that tool's test file\./);
   assert.match(one(pages.release), /your owner may keep a finished change\*\* \(README, "Rehearse a branch client"\)/);
   assert.match(pages.review, /own client \(`develop guide release`\)/);
+});
+
+// That trial ran the whole check for minutes in a sandbox that refuses `ps`, and got ten failures that were none of its own.
+test('the whole check is the pull request\'s: a newcomer runs the tests they touched, may wait for a maintainer, and is told what only a sandbox makes fail', () => {
+  const one = (text) => text.replace(/\s+/g, ' '), doc = one(readFileSync(new URL('../../docs/developing.md', import.meta.url), 'utf8'));
+  assert.match(one(pages.change), /`tools\/test\.mjs <files>` for what you touched\. The pull request's jobs run the whole check; here if you like \(3 to 5 min; `ps` refused: `docs\/developing\.md`\)/);
+  assert.match(one(pages.submit), /a maintainer has to start the checks: [^.]*\. A wait is no fault of yours\./);
+  assert.match(doc, /In a sandbox that refuses `ps`, the list of running programs, ten tests fail for that alone/);
+  for (const [, file] of doc.split('ten tests fail for that alone')[1].split('Run any other failure')[0].matchAll(/`([\w/.-]+\.test\.mjs)`/g)) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
 });
 
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
