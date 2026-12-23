@@ -137,6 +137,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/wishes.json` | the owner's wishes for this Soul's turns (K52, `direct`): at most five, 300 bytes each, numbered; shown apart at the top of each `turn` until ended; written whole (a temporary file, then a rename) | `wake/turns.mjs` | owner | no | `v: 1` |
 | `souls/<id>/worlds/<world>.json` | presence in a world: home or visiting, last place, last seen | `soul/memory.mjs` | owner | no | none |
 | `souls/<id>/memory/log/memory-events.jsonl` | the append-only record everything else in `memory/` is made from | `soul/memory-folder.mjs` | owner | no | each line names `eden-memory-folder/1` |
+| `souls/<id>/memory/log/memory-events.cut-<byte>-<hash>.txt` | what was left of a last line cut off by a power cut or a full disk, set aside so the memory goes on; a `.tmp` beside it while it is written | `soul/memory-folder.mjs` | owner | no | text as it was found |
 | `souls/<id>/memory/self.md` | projection: who the Soul says it is | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/goals.md` | projection: goals | `soul/memory-folder.mjs` | owner | no | made from the log |
 | `souls/<id>/memory/promises.md` | projection: promises, plans and invitations | `soul/memory-folder.mjs` | owner | no | made from the log |
