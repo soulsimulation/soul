@@ -9,7 +9,7 @@
 // An unattended turn is refused whole (`develop-owner-only`): working on Souls starts from the owner, in a chat.
 import { Refused } from '../home/home.mjs';
 
-export const USAGE = 'develop known "<words>" | develop known --case <caseId> | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
+export const USAGE = 'develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop outgoing <file>...';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `develop …`: `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */

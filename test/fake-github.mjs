@@ -54,7 +54,7 @@ export async function fakeGitHub({ issues = [], timelines = {}, pulls = {}, revi
     let m;
     if (u.pathname === '/search/issues') { const found = search(issues, u.searchParams.get('q') ?? ''); return send(200, { total_count: found.length, items: found.slice(0, Number(u.searchParams.get('per_page') ?? 30)).map(searchItem) }); }
     if (u.pathname === '/user') return user ? send(200, { login: user }) : send(401, { message: 'Requires authentication' });
-    if ((m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/.exec(u.pathname))) return send(200, timelines[`${m[1]}#${m[2]}`] ?? []);
+    if ((m = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/.exec(u.pathname))) return send(200, (timelines[`${m[1]}#${m[2]}`] ?? []).slice(0, Number(u.searchParams.get('per_page') ?? 30)));
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(u.pathname))) { const p = pulls[`${m[1]}#${m[2]}`]; return p ? send(200, p) : send(404, { message: 'Not Found' }); }
     if ((m = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/reviews$/.exec(u.pathname))) return send(200, reviews[`${m[1]}#${m[2]}`] ?? []);
     if ((m = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/check-runs$/.exec(u.pathname))) return send(200, { check_runs: checks[m[1]] ?? [] });
