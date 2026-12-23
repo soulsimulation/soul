@@ -71,13 +71,13 @@ export function folder(args, { env = process.env, platform = process.platform, n
       ['a name for the commits', `git -C ${soul} config user.name nobody`],
       ['and an address', `git -C ${soul} config user.email nobody@example.invalid`],
       ['tests by name', `${clean} ${at('soul', 'tools', 'test.mjs')} <files>`],
-      ['the whole check', `${clean} ${at('soul', 'tools', 'test.mjs')} --no-world`],
+      ['the whole check, only if you like: the pull request\'s jobs run it (3 to 5 min here)', `${clean} ${at('soul', 'tools', 'test.mjs')} --no-world`],
       ['a second Soul: ask for it', `${client} pair <world> --name <Name>`],
       ['start it, once approved', `${client} start`],
       ['anything else it does, `quit` last', `${client} <command>`],
       ['take it all down', `rm -rf ${word(R)}`],
     ].map(([what, run]) => ({ what, run })),
-    say: 'Run each line as it is written, one at a time: the paths are written out so that an app that checks commands can read them.',
+    say: 'Run each line you need as it is written, one at a time: the paths are written out so that an app that checks commands can read them.',
     ...(hidden.length ? { proxy: `The second Soul's lines name ${hidden.join(' and ')} and do not print it, since it may hold a login: run them in a shell that has it set. An app that refuses a line with a \`$\` in it needs your owner to allow these.` } : {}),
   };
 }

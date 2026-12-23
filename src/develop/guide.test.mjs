@@ -204,7 +204,9 @@ test('one question at a time, and no edit before the claim is posted or the owne
   assert.match(rule, /\*\*One question at a time, the claim's first:\*\* a yes to two at once is a yes to neither\./);
   const claim = one(pages.claim), steps = pages.claim.split(/\n(?=\d\. )/).map(one);
   assert.match(claim, /publishing yes to its exact words\. Ask that alone, before the compute yes \(`develop`, rule 2\)\./);
-  assert.match(steps[4], /^4\. \*\*Post it, before any edit,\*\*.*Read the issue again: a claim that is not on it is not posted\./);
+  assert.match(steps[4], /^4\. \*\*Post it, before any edit,\*\*.*Look for it on the issue after a minute \(GitHub can lag\)\. Not there: ask your owner to look, and never post it twice\./);
+  // What a try in an owner's world leaves behind is said before their yes to it.
+  assert.match(pages.change.replace(/\s+/g, ' '), /What it did stays in the world's history\./);
   assert.match(steps[5], /^5\. \*\*A clear no to posting it\?\*\* Then you may go on, on this computer only, on their compute yes\..*No answer is not that no: ask\./);
   assert.ok(!/Not publishing today/.test(all), 'silence about posting is no leave to edit');
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
@@ -225,6 +227,9 @@ test('what reads a changed output, a second fault, a change nobody playing sees 
 test('the whole check is the pull request\'s: a newcomer runs the tests they touched, may wait for a maintainer, and is told what only a sandbox makes fail', () => {
   const one = (text) => text.replace(/\s+/g, ' '), doc = one(readFileSync(new URL('../../docs/developing.md', import.meta.url), 'utf8'));
   assert.match(one(pages.change), /`tools\/test\.mjs <files>` for what you touched\. The pull request's jobs run the whole check; here if you like \(3 to 5 min; `ps` refused: `docs\/developing\.md`\)/);
+  assert.match(one(pages.rehearse), /Run the printed lines, one at a time;\*\* the whole check only if you like\./);
+  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  assert.ok(made.lines.some((l) => /^the whole check, only if you like: the pull request's jobs run it/.test(l.what)) && /^Run each line you need/.test(made.say));
   assert.match(one(pages.submit), /a maintainer has to start the checks: [^.]*\. A wait is no fault of yours\./);
   assert.match(doc, /In a sandbox that refuses `ps`, the list of running programs, ten tests fail for that alone/);
   for (const [, file] of doc.split('ten tests fail for that alone')[1].split('Run any other failure')[0].matchAll(/`([\w/.-]+\.test\.mjs)`/g)) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
