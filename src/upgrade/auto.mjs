@@ -248,6 +248,8 @@ export async function installOnce(home, { to = null, version = clientOf(SELF).ve
     record = { at: new Date().toISOString(), from: out.upgraded.from, to: now, ok: true };
     const behind = (out.handedOver ?? []).filter((h) => h.behind).map((h) => h.soul);
     if (behind.length) Object.assign(record, { behind, reason: `${behind.join(', ')} kept an act going through the hand-over, so ${plural(behind.length, 'its process stays', 'their processes stay')} on ${record.from} until it ends; a later check hands ${plural(behind.length, 'it', 'them')} over` });
+    const unsaved = (out.handedOver ?? []).flatMap((h) => (h.unsaved ?? []).map((u) => ({ soul: h.soul, ...u })));
+    if (unsaved.length) record.unsaved = unsaved;
     // Each Soul handed over answers on the new client, or the served install is put back.
     const askNew = ask ?? ((soul, req) => request(runtimeOf(home, soul).socket, req, within));
     const silent = [];
@@ -284,9 +286,10 @@ export function claimNotice(home) {
   if (!r?.to) return null;
   const on = readConfig(home).client ?? r.from; // the version it is on now, whatever changed it since the record
   try { writeFileSync(join(home, AUTO_TOLD), `${r.at}\n`, { flag: 'wx', mode: 0o600 }); } catch { return null; }
-  const say = r.ok ? `The client moved from ${r.from} to ${r.to} by itself; nothing to do${r.reason ? ` (${r.reason})` : ''}. Tell your owner when it fits.`
+  const lost = r.unsaved ? `not saved as the old process stopped: ${r.unsaved.map((u) => `${u.file} of ${u.soul} (${u.code}): ${u.detail}`).join('; ')}` : null;
+  const say = r.ok ? `The client moved from ${r.from} to ${r.to} by itself; ${lost ?? 'nothing to do'}${r.reason ? ` (${r.reason})` : ''}. Tell your owner when it fits.`
     : r.waiting ? `A newer client (${r.to}) is served; it installs itself at a later check, not yet: ${r.reason}.`
-      : `A newer client (${r.to}) is served but was not installed: ${r.reason}. This home stays on ${on}; \`upgrade\` tries again.`;
+      : `A newer client (${r.to}) is served but was not installed: ${r.reason}. This home stays on ${on}; \`upgrade\` tries again.${lost ? ` Also ${lost}.` : ''}`;
   return { kind: 'update', from: r.from ?? null, to: r.to, ...(r.ok ? {} : r.waiting ? { waiting: true } : { ok: false }), say };
 }
 
