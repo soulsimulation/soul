@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
+import { mustKeep } from '../home/keeps.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
@@ -124,23 +125,29 @@ export const recordOf = (home) => readJson(join(home, RECORD), { version: RECORD
 
 /**
  * W2's device grant for one former Soul: asks with its former id and world, calls `onAsk({link, code})`, polls until
- * the owner approves, and resolves to `{token, grant, former}` with the former id the directory said back.
+ * the owner approves, and resolves to `{token, grant, former}` with the former id the directory said back. `ready()` throws
+ * when the token could not be kept, as it is handed over once: nothing is asked then. Once the request is out, a poll it
+ * stops is left out, and `onHeld(why)` called as that begins, `onHeld(null)` as it ends: a request does not expire, so the
+ * owner's approval waits for the home.
  */
-export async function pairFormer({ directory, world, former, device, label, onAsk, sleep }) {
+export async function pairFormer({ directory, world, former, device, label, onAsk, onHeld, sleep, ready }) {
   const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const at = new URL(directory);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(at.hostname) || at.hostname.endsWith('.localhost');
   if (at.protocol !== 'https:' && !(at.protocol === 'http:' && loopback)) throw new Refused('directory-not-https', 'the directory must be https, or http on this machine');
   const post = async (path, body) => (await fetchFresh(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const secret = randomBytes(32).toString('hex');
+  ready?.();
   const asked = await post('/v1/pair/request', {
     secret_hash: createHash('sha256').update(secret).digest('hex'), device, label, scope: 'soul', force: false, world, former,
   });
   if (asked.refused) throw new Refused(asked.refused, 'the directory refused the request');
   onAsk?.({ link: asked.link, code: asked.code });
-  let interval = asked.interval ?? 5;
+  let interval = asked.interval ?? 5, told = false;
   for (;;) {
     await wait(interval * 1000);
+    try { ready?.(); } catch (e) { if (!told) onHeld?.(e.message); told = true; continue; }
+    if (told) { told = false; onHeld?.(null); }
     const got = await post('/v1/pair/poll', { secret });
     if (got.pending === 'slow_down') { interval = Math.max(got.interval ?? 0, interval + 5); continue; }
     if (got.pending) continue;
@@ -224,7 +231,7 @@ function restoreParked(home, souls, addresses) {
  * its owner's approval. Resolves to `{souls: [{formerly, soul} | {formerly, refused, say}]}`; a Soul refused under a
  * day ago is not asked for again and is answered `{formerly, refused, since, say}`.
  */
-export async function upgradeHome({ home, device = hostname().slice(0, 64), label = 'souls upgrade', onAsk, sleep, get = fetchFresh, now = Date.now }) {
+export async function upgradeHome({ home, device = hostname().slice(0, 64), label = 'souls upgrade', onAsk, onHeld, sleep, get = fetchFresh, now = Date.now }) {
   const all = formerSouls(home);
   // Validate every route before restoring even one parked token or changing any home file.
   const addresses = new Map(await Promise.all([...new Set(all.map(s => s.url))].map(async url => [url, await endpointsOf(url, get)])));
@@ -234,12 +241,12 @@ export async function upgradeHome({ home, device = hostname().slice(0, 64), labe
   const paired = await Promise.all(left.filter((s) => !waiting.some((w) => w.formerly === s.old)).map(async (s) => {
     const { directory, gateway } = addresses.get(s.url);
     try {
-      const got = await pairFormer({ directory, world: s.formerWorld, former: s.old, device, label, sleep, onAsk: (a) => onAsk?.({ formerly: s.old, name: s.name, ...a }) });
+      const got = await pairFormer({ directory, world: s.formerWorld, former: s.old, device, label, sleep, ready: () => mustKeep(home, { lock: false }), onHeld: (why) => onHeld?.({ formerly: s.old, name: s.name, why }), onAsk: (a) => onAsk?.({ formerly: s.old, name: s.name, ...a }) });
       return { formerly: s.old, soul: keep(home, s, got, gateway) };
     } catch (e) {
       const code = e.code ?? 'failed';
       if (LASTING.has(code)) noteRefusal(home, s.old, code, now());
-      return { formerly: s.old, refused: code, say: refusedSay(code) };
+      return { formerly: s.old, refused: code, say: (code === 'home-unreadable' ? `${e.message}. ` : '') + refusedSay(code) };
     }
   }));
   return { souls: [...came, ...paired, ...waiting] };
@@ -317,6 +324,8 @@ function finishing(home, now) {
   return f;
 }
 const logLines = (log) => { try { return readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)); } catch { return []; } };
+/** Why the crossings that wait for the home to be able to keep a token do, one line for each such Soul. */
+const heldOf = (lines) => Object.values(Object.fromEntries(lines.filter((l) => l.step === 'held').map((l) => [l.formerly, l]))).filter((l) => l.say).map(({ formerly, name, say }) => ({ formerly, name, say }));
 const asksOf = (lines) => lines.filter((l) => l.step === 'approve').map(({ formerly, name, link, code }) => ({ formerly, name, link, code }));
 
 /**
@@ -329,7 +338,8 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   if (argv.includes('--finish')) {
     const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
     try {
-      const out = await upgradeHome({ home, onAsk: (a) => say({ ok: true, step: 'approve', ...a, say: 'Open the link signed in, check the code matches, and approve.' }) });
+      const out = await upgradeHome({ home, onAsk: (a) => say({ ok: true, step: 'approve', ...a, say: 'Open the link signed in, check the code matches, and approve.' }),
+        onHeld: ({ why, ...a }) => say({ ok: true, step: 'held', ...a, say: why && `${why.replace(/^home-unreadable: /, '')}. The upgrade waits on, and needs no second approval.` }) });
       return { ok: out.souls.every((s) => s.soul), done: true, ...out, ...(await filled(home)) };
     } finally {
       if (finishingOf(home)?.pid === process.pid) rmSync(join(home, FINISHING), { force: true });
@@ -344,8 +354,8 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   if (!souls.length) return { ok: true, upgraded: false, note: 'No Soul of today\'s client is left in this home.', ...(await filled(home)) };
   const log = join(home, 'upgrade.log'), pending = finishing(home, now());
   if (pending && !logLines(log).some((l) => l.done)) {
-    const asks = asksOf(logLines(log));
-    return { ok: true, upgrading: asks.length, asks, asked: new Date(pending.at).toISOString(), ...(waits.length ? { souls: waits } : {}),
+    const asks = asksOf(logLines(log)), held = heldOf(logLines(log));
+    return { ok: true, upgrading: asks.length, asks, ...(held.length ? { held } : {}), asked: new Date(pending.at).toISOString(), ...(waits.length ? { souls: waits } : {}),
       then: 'Asked before and still waiting: each Soul crosses once its owner approves its link; no new link is asked for meanwhile (upgrade.log).' };
   }
   writeFileSync(log, '', { mode: 0o600 });

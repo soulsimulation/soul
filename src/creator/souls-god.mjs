@@ -298,6 +298,7 @@ import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { mustKeep } from '../home/keeps.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -1779,6 +1780,7 @@ function withSeats(home, fn) {
  */
 export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
+  mustKeep(home); // the helper's token is given once
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });

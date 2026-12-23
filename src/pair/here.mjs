@@ -35,6 +35,7 @@ import { pairAddress } from './address.mjs';
 import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { heldNote, isHeld, moveHeld, readHeld, removeHeld, whileHeld } from '../home/held.mjs';
 import { CREDENTIALS, Refused, readJson, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { mustKeep } from '../home/keeps.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { sawPaired } from '../home/first-day.mjs';
@@ -171,6 +172,7 @@ export async function pairAsk({ home, url, name, label, creator, force = false, 
   const address = await pairAddress(url);
   // #6304 G4: a world creator's request is kept per world, so asking godmode in Eden and then Mars keeps both
   const file = creator ? godFile(address.world) : FILE;
+  mustKeep(home); // before the home's own request file, so the refusal names the folder
   // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
   const release = asking(home, file);
   try { return await asked1({ home, address, url, file, name, label, creator, force, look, lookRefused, words, say, now }); } finally { release(); }

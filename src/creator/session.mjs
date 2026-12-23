@@ -41,7 +41,7 @@ function save(home, s) {
 function alone(home, change) {
   let done;
   try { done = withHomeLock(home, 'builds', () => ({ value: change() })); } catch (e) {
-    if (e.lock) throw unusable(`cannot be written: this home's folder \`locks\` cannot be (${e.code})`, `; nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
+    if (e.lock) throw unusable(`cannot be written: this home's folder \`locks\` cannot be (${e.lock})`, `; nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
     throw e;
   }
   if (!done) throw unusable('is in use by other commands', ': nothing was changed: run the same command again');

@@ -33,10 +33,10 @@
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
 
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
-import { whileHeld } from './held.mjs';
+import { loginFaults } from './keeps.mjs';
 import { processes, reapable } from './daemons.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
@@ -320,30 +320,16 @@ function unchecked(home, platform) {
   return [{ case: 'credentials-unchecked', say: 'On Windows the client cannot check that `credentials.json` is private; it relies on your user folder\'s own protection.' }];
 }
 
-/**
- * soulsimulation/soulsimulation#9556: what pairing does to keep a Soul's login, each tried and undone: the login file
- * opened (nothing of it is read; one its owner made read-only is no fault, since the client renames a new file over
- * it), a new file beside it of the name pairing writes first, and its lock taken and let go. A file held for a moment is
- * tried again (held.mjs), making and undoing each by itself, so nothing made stays; one still refused is named by its
- * name alone. A lock another process holds, or a file already there, is not tried.
- */
+/** soulsimulation/soulsimulation#9556: what of keeping a Soul's login this home refuses (`loginFaults`), each file named
+ *  once, by its name alone. Pairing tries the same before it asks. */
 export function credentialsRefused(home) {
   if (!existsSync(home)) return [];
-  const file = join(home, CREDENTIALS), locks = join(home, 'locks'), lock = join(locks, 'credentials.lock');
-  const tries = [
-    [CREDENTIALS, 'read', () => { if (existsSync(file)) whileHeld(() => closeSync(openSync(file, 'r'))); }],
-    [CREDENTIALS, 'written', () => { const tmp = `${file}.${process.pid}.tmp`; whileHeld(() => closeSync(openSync(tmp, 'wx', 0o600))); whileHeld(() => rmSync(tmp)); }],
-    ['credentials.lock', 'written', () => { if (!existsSync(locks)) return; whileHeld(() => mkdirSync(lock, { mode: 0o700 })); whileHeld(() => rmdirSync(lock)); }],
-  ];
   const out = [];
-  for (const [name, verb, step] of tries) {
+  for (const { name, verb, error } of loginFaults(home)) {
     if (out.some((p) => p.subject === name)) continue;
-    try { step(); } catch (e) {
-      if (e.code === 'EEXIST' || e.code === 'ENOENT') continue;
-      out.push({ case: 'credentials-refused', subject: name, repair: 'owner',
-        say: `This home's ${name} cannot be ${verb} (${e.code ?? 'failed'}), so a Soul's login cannot be kept here: pairing stops after the owner's approval.`,
-        fix: `This computer's rules (a sandbox, an agent app's file rules) may keep the client from files of that name: whether to allow it is your owner's to decide. Doctor changes nothing here.` });
-    }
+    out.push({ case: 'credentials-refused', subject: name, repair: 'owner',
+      say: `This home's ${name} cannot be ${verb} (${error.code ?? 'failed'}), so a Soul's login cannot be kept here: pairing stops before it asks for one.`,
+      fix: `This computer's rules (a sandbox, an agent app's file rules) may keep the client from files of that name: whether to allow it is your owner's to decide. Doctor changes nothing here.` });
   }
   return out;
 }

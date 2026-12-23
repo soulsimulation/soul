@@ -33,6 +33,7 @@ import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
 import { moveHeld } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { mustKeep } from '../home/keeps.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
@@ -44,9 +45,10 @@ const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and r
 export const POST_WITHIN_MS = 15_000;
 
 function writePrivate(file, value) {
-  writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(`${file}.tmp`, 0o600);
-  moveHeld(`${file}.tmp`, file);
+  const tmp = `${file}.${process.pid}.tmp`; // as `mustKeep` tries it
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  moveHeld(tmp, file);
 }
 
 /** The gateway's entries address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v2/entries`. */
@@ -248,6 +250,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       throw Object.assign(new Refused('directory-answer', `the directory answered ${r.status} with no JSON`), { status: r.status });
     }
   };
+  mustKeep(home); // the token is handed over once: a home that cannot keep it is refused before anything is asked
   const secret = resume?.secret ?? randomBytes(32).toString('hex');
   const asked = resume ? { link: resume.link, code: resume.code, interval: resume.interval } : await post('/v1/pair/request', {
     secret_hash: createHash('sha256').update(secret).digest('hex'),
@@ -270,6 +273,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (until !== undefined && now() + next > until) return { pending: true, interval, polled };
     await wait(next);
     next = interval * unit;
+    mustKeep(home); // again: the owner may take minutes, and this poll may bring the token
     let got;
     // #6345: a poll that timed out, or met a proxy's error page, refuses nothing: the wait goes on to the next one.
     try { got = await post('/v1/pair/poll', { secret }); } catch (e) {
@@ -310,8 +314,10 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       return true;
     };
     // souls#6581: under the home's lock, as a god's helper seat is written; the token is handed over once, so a lock
-    // not had in time still keeps it.
-    withHomeLock(home, 'credentials', keepToken) ?? keepToken();
+    // not had in time, or not to be had since the check above, still keeps it.
+    let done = null;
+    try { done = withHomeLock(home, 'credentials', keepToken); } catch (e) { if (!e.lock) throw e; }
+    done ?? keepToken();
     onKept?.({ soul: id });
     // A fetch that did not answer, or answered an error (a 404 is "none", not a failure), is named in the answer.
     const failed = {};
