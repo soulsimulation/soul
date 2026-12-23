@@ -290,6 +290,15 @@ test('soulsimulation#9141: the act that passed a turn is named where the links p
   const LAST = { ...GAME, forms: { ...GAME.forms, lay_last: { who: { link: 'go' }, effects: [unlink('last', 'all'), link('last')] } } };
   assert.deepEqual(told(LAST, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['act', 'lay']);
   assert.deepEqual(told({ ...LAST, forms: { ...LAST.forms, pass: { who: { link: 'go' }, effects: [unlink('go', 'actor'), link('go', { next: 'seat' })] } } }, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['ended', undefined]);
+  // the one act that explains it, or nothing: two acts that end the turn with the same mark, whichever comes first; an
+  // end of the turn that marks the next one; a mark a member without the turn can take after another end cleared it
+  const silent = (e, why) => assert.deepEqual(told(e, { go: [bo] }, { go: [cy], last: [bo] }).slice(0, 2), ['ended', undefined], why);
+  const { lay } = GAME.forms, others = { go_out: GAME.forms.go_out, start: GAME.forms.start };
+  silent({ ...GAME, forms: { lay, lay_wild: lay, ...others } }, 'lay or lay_wild');
+  silent({ ...GAME, forms: { lay_wild: lay, lay, ...others } }, 'lay_wild or lay');
+  silent({ ...LAST, forms: { ...LAST.forms, duck: { who: { link: 'go' }, effects: [unlink('last', 'all'), link('last', { next: 'seat' }), unlink('go', 'actor')] } } }, 'marked by the one before');
+  silent({ ...LAST, forms: { ...LAST.forms, claim: { who: { link: 'seat' }, effects: [link('last')] } } }, 'marked itself later');
+  assert.deepEqual(told({ ...TALK, forms: { ...TALK.forms, grab: TALK.forms.take } }, { go: [bo] }, { go: [cy] }).slice(0, 2), ['ended', undefined], 'taken or grabbed');
   assert.deepEqual(told(GAME, { go: [bo] }, { seat: [me, cy], go: [cy] }), ['left', undefined, undefined, "turn: Bo left; Cy's turn"]);
   assert.deepEqual(told(TALK, { go: [bo] }, { go: [cy] }), ['act', 'take', 'Cy', "turn: Bo's turn ended; Cy's turn, by take"], 'taken from it, or taken after it was given up: both true');
   assert.deepEqual(told(TALK, { go: [bo] }, {}), ['ended', undefined, undefined, "turn: Bo's turn ended; nobody's turn now"]);

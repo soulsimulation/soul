@@ -124,24 +124,28 @@ export function passesFloor(e, form) {
 }
 
 /**
- * soulsimulation#9141: the act that passed a turn, where the thing's links prove it (`before`, `after`: `floorsOf`'s, both
- * with `links(name)`). The world sends a Soul no entry of a thing another acts on, so nothing else says it. → `{act}`: the
- * one who had the turn has a link it had not, which that act gives as it ends its actor's turn (a card played puts its
- * player on top), and no other act gives, unless each other way the turn can end takes that link away again; `{act, by}`: only that act gives the turn, to the one who does it (a floor taken); or
- * null: nothing proves one, or a member left meanwhile, whose leave may have passed a link on.
+ * soulsimulation#9141: the act that passed a turn, only where it is the one act that explains the thing's links as read
+ * before and after (`floorsOf`'s, both with `links(name)`); else null. The world publishes no act's name to a member.
+ * → `{act}`: the one who had the turn has a link it had not (a card played puts its player on top), which one act alone
+ * gives as it ends its actor's turn; or another act gives it too, to the holder of the turn, who keeps the turn, and
+ * every other end of the turn takes it from all. `{act, by}`: one act alone gives the turn, to the one who does it (a
+ * floor taken). A member that left meanwhile may have passed a link on, so nothing is named; one that left and joined
+ * again between the two readings is not seen.
  */
 export function actThatPassed(e, before, after) {
   const floor = e?.roles?.now?.floor, forms = Object.entries(e?.forms ?? {}).map(([name, f]) => ({ name, who: f.who?.link, effects: f.effects ?? [] }));
-  const stays = (f) => f.who === floor || !f.effects.some((x) => x.change === 'unlink' && x.link === f.who && x.from === 'actor');
-  const gives = (link) => forms.filter((f) => stays(f) && f.effects.some((x) => x.link === link && (x.change === 'link' || x.to?.next)));
-  const byActor = (f, link) => f.effects.some((x) => x.change === 'link' && x.link === link && x.from === 'actor');
   if (before.holder === null || [...before.members].some((m) => !after.members.has(m))) return null;
-  const ending = forms.filter((f) => stays(f) && f.effects.some((x) => x.change === 'unlink' && x.link === floor));
-  for (const f of ending.filter((x) => x.who === floor))
-    for (const { link } of f.effects.filter((x) => x.link !== floor && byActor(f, x.link)))
-      if ((gives(link).length === 1 || ending.every((x) => x === f || x.effects.some((y) => y.change === 'unlink' && y.link === link && y.from === 'all'))) && !before.links(link).includes(before.holder) && after.links(link).includes(before.holder)) return { act: f.name };
-  const to = gives(floor);
-  return after.holder !== null && to.length === 1 && byActor(to[0], floor) ? { act: to[0].name, by: after.holder } : null;
+  const takes = (f, link, from) => f.effects.some((x) => x.change === 'unlink' && x.link === link && (!from || x.from === from));
+  const toActor = (f, link) => f.effects.some((x) => x.change === 'link' && x.link === link && x.from === 'actor');
+  const staying = forms.filter((f) => f.who === floor || !takes(f, f.who, 'actor')); // the others leave a role: `members` shows it
+  const givers = (link) => staying.filter((f) => f.effects.some((x) => x.link === link && (x.change === 'link' || x.to?.next)));
+  const ends = staying.filter((f) => takes(f, floor));
+  const proves = (f, link) => f.who === floor && toActor(f, link) && givers(link).every((x) => x === f || (x.who === floor && toActor(x, link) && !ends.includes(x)))
+    && (givers(link).length === 1 || ends.every((x) => x === f || takes(x, link, 'all')));
+  const f = ends.find((x) => x.effects.some(({ link }) => link && link !== floor && proves(x, link) && !before.links(link).includes(before.holder) && after.links(link).includes(before.holder)));
+  if (f) return { act: f.name };
+  const to = givers(floor);
+  return after.holder !== null && to.length === 1 && toActor(to[0], floor) ? { act: to[0].name, by: after.holder } : null;
 }
 
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
