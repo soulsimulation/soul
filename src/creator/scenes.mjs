@@ -83,11 +83,11 @@ export const COPIES_MOST = 32;
 /** How far a copy stands off the path's edge, m. */
 export const EDGE_M = 0.5;
 /**
- * How far the ground under a plan's place may lie over or under the plan's own, mm. The world's rule for a put judges
- * how far a part is from its place on the plan alone, and never how high; what uneven ground uses up is the crew's
- * reach, of which the world keeps 5 cm to spare where it stands a crew for a put (`assembly.rs` ADMIT_MARGIN).
+ * How far the ground under a plan's place may lie over or under the plan's own, mm. The world refuses a hold more than
+ * 2.06 m over the feet of a 1.75 m body (`assembly.rs` `out_of_reach`), and a shade's cloth is held at 2.025 m on flat
+ * ground: 35 mm are left, and who carries it stands farther out, so lower on a slope, than the places measured here.
  */
-export const UNEVEN_MOST_MM = 50;
+export const UNEVEN_MOST_MM = 20;
 /** How many free spots are held against the ground at a time in the search for a flat one. */
 const FLAT_BATCH = 400;
 /** The fields a thing's words go in (souls-god.mjs `ABOUT`): title, aliases, description, uses. */

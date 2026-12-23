@@ -257,7 +257,7 @@ test('#9634: a scene saved on the slope stands on the level lawn and on the slop
 test('a rack bay is refused on the slope, with the nearest flat ground; it goes down there, and on the flat top of the hill', async () => {
   const was = (await request(socket, { op: 'space' })).nodes.length;
   const no = god('scene', 'place', 'rack-bay', '--at', '38,-60');
-  assert.deepEqual([no.ok, no.code, no.most_m], [false, 'scene.uneven', 0.05], JSON.stringify(no));
+  assert.deepEqual([no.ok, no.code, no.most_m], [false, 'scene.uneven', 0.02], JSON.stringify(no));
   // 2.5 m of height in 4 m of slope, and places over half a metre from the plan's middle along it
   assert.ok(no.uneven_m > 0.3, `${no.uneven_m} m`);
   assert.equal((await request(socket, { op: 'space' })).nodes.length, was, 'nothing was placed');

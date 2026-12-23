@@ -100,7 +100,7 @@ const onGround = (height, sent = []) => async (r) => {
   return askOf(copied(), sent)(r);
 };
 
-test('a scene that holds a plan is refused scene.uneven where the ground under its places is over 5 cm off the plan\'s, with the nearest flat spot; nothing is sent', async () => {
+test('a scene that holds a plan is refused scene.uneven where the ground under its places is over 2 cm off the plan\'s, with the nearest flat spot; nothing is sent', async () => {
   const entries = library(), run = (height, sent, o = {}) => runScene({ act: 'place', scene: 'rack-bay', at: [60, 60], ...o }, onGround(height, sent), { entries, suffix: 'ab' });
   // its two frames are farthest from its middle: a tenth of a slope over them is what they stand off
   const reach = Math.max(...partPlaces(entries['mars:deck_single']).map(([, z]) => Math.abs(z))) / 1000;
