@@ -14,6 +14,16 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - run: node .github/scripts/many.mjs 60 0
-      - run: node .github/scripts/many.mjs 60 3
-      - run: node .github/scripts/many.mjs 40 8
+      - name: The change
+        shell: bash
+        run: |
+          node .github/scripts/many.mjs 40 0 1; node .github/scripts/many.mjs 40 3 1; node .github/scripts/many.mjs 30 3 3
+          red=0; for i in 1 2 3 4 5 6 7 8 9 10; do node tools/test.mjs src/cli/rule.test.mjs > t.log 2>&1 && echo "test $i green, $(grep -A3 'rules added at once' t.log | grep -m1 duration)" || { red=1; echo "test $i RED"; grep -A40 '^not ok' t.log | head -60; }; done; exit $red
+      - name: The code before, with the new test (its red is looked for)
+        if: always()
+        shell: bash
+        run: |
+          cp .github/scripts/schedule-before.mjs src/schedule/schedule.mjs
+          node .github/scripts/many.mjs 40 0 1; node .github/scripts/many.mjs 40 3 1
+          red=0; for i in 1 2 3; do node tools/test.mjs src/cli/rule.test.mjs > t.log 2>&1 && echo "before, test $i green" || { red=$((red + 1)); echo "before, test $i red"; grep -A30 '^not ok' t.log | head -40; }; done
+          [ $red -gt 0 ] || { echo "the new test does not find the fault"; exit 1; }

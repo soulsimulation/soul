@@ -41,8 +41,9 @@
 // `now` is the caller's clock in ms; this module reads none.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { moveHeld, readHeld } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 
@@ -170,7 +171,7 @@ export function planOf(line) {
 export function readSchedule(file) {
   const entries = [], bad = [];
   if (!existsSync(file)) return { entries, bad };
-  readFileSync(file, 'utf8').split('\n').forEach((line, k) => {
+  readHeld(file).split('\n').forEach((line, k) => {
     try {
       const e = parseLine(line.trimEnd());
       if (e) entries.push(e);
@@ -184,7 +185,7 @@ export function readSchedule(file) {
 const writeAtomic = (file, text) => {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
+  moveHeld(`${file}.tmp`, file); // Windows refuses it for the moment another process reads the schedule (home/held.mjs)
 };
 
 /** `change()`, a read and a write of the file, with no other command's between the two: of two entries added at once one
@@ -217,7 +218,7 @@ function add(file, { when, does, until, missed, name, tellEnd, refused, by }, no
   const weekly = /^every ([a-z]{3})[a-z]* (\d{1,2})(?::(\d{2}))?$/i.exec(w);
   if (weekly) w = `every ${weekly[1].toLowerCase()} ${weekly[2].padStart(2, '0')}:${weekly[3] ?? '00'}`;
   if (w.startsWith('{')) { try { w = JSON.stringify(JSON.parse(w)); } catch { /* refused below, by name */ } }
-  const old = existsSync(file) ? readFileSync(file, 'utf8') : HEADER;
+  const old = existsSync(file) ? readHeld(file) : HEADER;
   const used = readSchedule(file).entries.map((e) => Number(e.id.slice(1)));
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(old)?.[1] ?? 1), Math.max(0, ...used) + 1);
   const id = `s${next}`;
@@ -246,7 +247,7 @@ function remove(file, id, as) {
   if (as !== 'owner' && e.by !== 'me') {
     throw new Refused('schedule-owner-only', `${e.id} ${e.by === 'owner' ? 'is your owner\'s plan' : 'does not say who made it, and may be your owner\'s'}: an away turn cannot change or remove it. Leave it, and ask your owner in a chat; rule add "<when>" <do> adds one of your own`);
   }
-  const lines = readFileSync(file, 'utf8').split('\n');
+  const lines = readHeld(file).split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
   writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));
   return e;

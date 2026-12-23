@@ -122,16 +122,24 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const code = `import { ruleLocal } from ${JSON.stringify(new URL('./rule.mjs', import.meta.url).href)};
     process.stdin.once('data', () => {
-      const ids = [];
-      for (let k = 0; k < ${EACH}; k++) { try { ids.push(ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home: ${JSON.stringify(home)}, soulDir: ${JSON.stringify(soulDir)}, stateFile: ${JSON.stringify(stateFile)} }).added.id); } catch { /* not said to be added */ } }
-      process.stdout.write(JSON.stringify(ids)); process.stdin.pause();
+      const ids = [], refused = [];
+      for (let k = 0; k < ${EACH}; k++) { const at = Date.now(); try { ids.push(ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home: ${JSON.stringify(home)}, soulDir: ${JSON.stringify(soulDir)}, stateFile: ${JSON.stringify(stateFile)} }).added.id); } catch (e) { refused.push([e.code, e.syscall ?? '', Date.now() - at, e.message]); } }
+      process.stdout.write(JSON.stringify({ ids, refused })); process.stdin.pause();
     });
     process.stderr.write('ready');`;
   const all = Array.from({ length: MANY }, () => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'pipe' }));
   const ids = all.map((p) => new Promise((ok) => { let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out))); }));
   await Promise.all(all.map((p) => once(p.stderr, 'data')));
+  // the Soul's client reads the schedule meanwhile: on Windows a file being read is not replaced until the reader is done
+  const reader = spawn(process.execPath, ['--input-type=module', '-e', `import { readSchedule } from ${JSON.stringify(new URL('../schedule/schedule.mjs', import.meta.url).href)};
+    process.stderr.write('ready'); for (;;) readSchedule(${JSON.stringify(join(soulDir, 'memory/schedule.md'))});`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  t.after(() => reader.kill());
+  await once(reader.stderr, 'data');
   for (const p of all) p.stdin.end('go\n');
-  const added = (await Promise.all(ids)).flat().sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
+  const said = await Promise.all(ids);
+  assert.equal(reader.exitCode, null, 'the reader read it every time'); reader.kill(); await once(reader, 'close');
+  assert.deepEqual(said.flatMap((s) => s.refused), [], 'none refused: its name, the system\'s call, the ms it had waited');
+  const added = said.flatMap((s) => s.ids).sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
   assert.equal(added.length, MANY * EACH);
   assert.deepEqual(kept, added);
   const release = takeHomeLock(home, 'schedule');
