@@ -1,10 +1,11 @@
 # develop guide change
 When: you have seen the fault fail once more. No claim yet: `develop guide claim` first.
 
-The lines are those `develop folder` printed (`develop guide rehearse`), with their real paths.
+No clone, install or test run without your owner's compute yes to it: "go on" is not one. The lines are those
+`develop folder` printed (`develop guide rehearse`).
 
-1. **A branch from main**, never from a tag. The commits need a name and a mail address: what your owner chooses to
-   publish (GitHub gives a no-reply address). Ask, and invent nothing; till then `nobody` and
+1. **The claim, then a branch from main** (never from a tag), then the first edit. The commits need a name and a
+   mail address your owner chooses to publish (GitHub gives a no-reply one). Ask, and invent nothing; till then `nobody` and
    `nobody@example.invalid`, then set it and run in the checkout
    `git rebase origin/main --exec "git commit --amend --no-edit --reset-author"`.
 2. **Now you know the files: is someone changing them?** `develop known --file <path>...` (`--world`: the world
@@ -21,7 +22,7 @@ The lines are those `develop folder` printed (`develop guide rehearse`), with th
    and `start`, then the act that failed. Ask first: your owner presses Approve now, and Retire for good at the end
    (`retire <Name>`, then `retire wait`). Until then it stays there; what it did stays in the world's history.
    Still failing: the change is wrong, whatever its tests say. Neither: write "not tried in a world".
-6. **Update what describes it.** A changed command or field: `docs/commands.md`. Changed help: its page (limits:
+6. **Update what describes it.** A command or field: `docs/commands.md`. Help: its page (limits:
    `src/help/README.md`). World side: the doc, a line in `changes/`.
 
 Your owner may keep a finished change (README, "Rehearse a branch client"): no release then reaches that home until

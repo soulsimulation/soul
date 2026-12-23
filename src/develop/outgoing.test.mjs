@@ -76,6 +76,7 @@ test('a log, a patch or a body that holds a diff is read on every line, not only
     'Tried in /Users/robin/souls with', KEY, '---', 'diff --git a/x.txt b/x.txt', '--- a/x.txt', '+++ b/x.txt', '@@ -1 +1 @@', '-old', '+new', ''].join('\n');
   const a = run([file('0001.patch', patch)]);
   assert.equal(a.result, 'found');
+  assert.deepEqual(at(a, 1), [], 'the commit\'s own hash');
   assert.deepEqual(at(a, 2), ['an email address']);
   assert.deepEqual(at(a, 3), ['this computer\'s account name', 'this computer\'s name']);
   assert.ok(at(a, 5).includes('a home folder path'));
@@ -99,6 +100,12 @@ test('a log\'s own commit hashes pass; the same characters anywhere else, a key,
   assert.deepEqual(at(run([file('l4.txt', `commit ${hash}ab12\nAuthor: me\n`)]), 1), [run1]);
   assert.deepEqual(at(run([file('l5.txt', `commit ${KEY}\nAuthor: me\n`)]), 1), ['a key']);
   assert.deepEqual(at(run([file('l6.txt', `commit ${hash} (robin/${KEY})\nAuthor: me\n`)]), 1), ['a key', 'this computer\'s account name']);
+  // A patch file's first line (`git format-patch`), and every later one in a file of several; nothing that only looks like it.
+  const date = 'Mon Sep 17 00:00:00 2001', patch = (h) => [`From ${h} ${date}`, 'From: Sam S <sam@users.noreply.github.com>', 'Subject: [PATCH] One', '', '---', 'diff --git a/x b/x', '--- a/x', '+++ b/x', '@@ -1 +1 @@', '-old', '+new', '-- ', '2.50.1', ''].join('\n');
+  assert.deepEqual(run([file('p1.patch', patch(hash) + patch(other))]).found, []);
+  for (const [n, t, line] of [['p2', `From ${hash} ${date}\n\nand on\n`, 1], ['p3', `From ${hash} Tue Dec 22 17:57:00 2026\nFrom: me\n`, 1], ['p4', `see From ${hash} ${date}\nFrom: me\n`, 1],
+    ['p5', patch(hash).replace('+new', `+From ${other} ${date}`), 11]]) assert.deepEqual(at(run([file(`${n}.patch`, t)]), line), [run1], n);
+  assert.deepEqual(findingsOf(patch(hash), { secrets: [hash] }).map((f) => [f.line, f.what]), [[1, 'a token or key of this home']]);
   // A value this home keeps is found there too, whole or as a part.
   for (const secret of [hash, hash.slice(4, 20)]) assert.deepEqual(findingsOf(log, { secrets: [secret] }).map((f) => [f.line, f.what]).slice(0, 1), [[1, 'a token or key of this home']]);
 });
