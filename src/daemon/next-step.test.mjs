@@ -23,6 +23,22 @@ test('#9480: the step is read from the bytes: an act, its arguments, or a wait; 
   assert.equal(nextOf(frame('0aa10420', 6)), null, 'a wait below zero');
 });
 
+test('soulsimulation#10067: a thing to look for is read as its kinds and where the act takes it from; one not wholly read is none', () => {
+  const find = (kinds, set, more = '') => nextOf(frame(`0aa${more ? 3 : 2}05${kinds}06${text(set)}${more}`, 6)), two = `82${text('eden:letter')}${text('eden:card')}`;
+  assert.deepEqual(find(two, 'held'), { find: { kinds: ['eden:letter', 'eden:card'], set: 'held' } });
+  assert.deepEqual([find(two, 'here').find.set, find(two, 'this').find.set], ['here', 'this']);
+  assert.equal(find(two, 'beside'), null, 'a set this client does not know: the words are read');
+  assert.equal(find('80', 'held'), null, 'no kind');
+  assert.equal(find(`81${text('a cup; quit')}`, 'held'), null, 'no kind\'s name');
+  assert.equal(find(text('eden:cup'), 'held'), null, 'no list');
+  const many = (n) => (n < 24 ? (0x80 + n).toString(16) : `98${n.toString(16)}`) + text('eden:cup').repeat(n);
+  assert.equal(find(many(16), 'here').find.kinds.length, 16);
+  assert.equal(find(many(17), 'here'), null, 'more than the world ever tells');
+  assert.equal(find(two, 'held', '0405'), null, 'and a wait');
+  assert.equal(nextOf(frame(`0aa105${two}`, 6)), null, 'and not from where');
+  assert.equal(stepTry(r({ find: { kinds: ['eden:cup'], set: 'held' } })), undefined, 'no act to send yet: the nearest is named from the copy');
+});
+
 test('#9480: a step too large, a wait over a day, or an argument that would be lost is no step', () => {
   const pair = (k, v) => `82${text(k)}${v}`, long = (n) => `78${n.toString(16)}${'61'.repeat(n)}`;
   assert.deepEqual(nextOf(frame('0aa1041a00015180', 6)), { wait_s: 86_400 });
