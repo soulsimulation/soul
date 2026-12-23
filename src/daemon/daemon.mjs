@@ -454,6 +454,7 @@ const inbox = new KeptInbox({ state, save: saveWakes, taken: (i) => i.kind === '
 // is not said to this Soul, so is never kept:
 const lineOfSaid = (e) => (e.kind === 'heard' && e.words && (e.whisper || saysName(e.words, givenName())) ? { key: lineKey(e.from, Math.floor(e.at / 1000), e.words), at: Math.floor(e.at / 1000), sequence: e.sequence } : null);
 const keptShown = new Set(), KEPT_SHOWN = 500; // sequences of the live lines whose kept copy was shown: no `stream` prints them
+const saveHanded = () => { state.next = nextQueue.snapshot(); return saveWakes(); }; // the queue and the wakes, both changed
 /** The live lines `lines` (`lineOfSaid`) are being handed: their kept copies go, with a wake for those alone, and their
  *  live copies that wait elsewhere (`but`: the list they are handed from). Before the wakes are asked for. Returns the kept ones. */
 function handedLive(lines, but = null) {
@@ -462,8 +463,47 @@ function handedLive(lines, but = null) {
   const gone = inbox.handedLive(said);
   wakes.inboxGone(gone.map((i) => i.id));
   for (const { sequence } of said) { nextQueue.dropSaid({ sequence }); dropLive(sequence, but); }
-  save();
+  saveHanded();
   return gone;
+}
+// Only words shown whole were handed. A reader that may cut what it is given (`turn`, the chat's hooks, a character budget)
+// asks with `tell`, and says after what it showed whole (`told`): until then every copy stays, and the wake for the kept ones
+// waits, uncharged. It comes back for what was cut, or when no word came (the reader died). `tell: 'never'`: it shows no words.
+const untold = new Map(), wakeAgain = new Set(), TOLD_WITHIN_MS = 10_000;
+let untoldTimer = null;
+/** `lines` (`[id, lineOfSaid]`, the id as the answer has it) are being handed by the read `req`. As `handedLive`. */
+function handing(req, lines, but = null) {
+  if (!req.tell) return handedLive(lines.map(([, l]) => l), but);
+  const said = lines.filter(([, l]) => l);
+  if (req.tell === 'never' || !said.length) return [];
+  for (const [id, l] of said) untold.set(String(id), l);
+  holdWake(inbox.copiesOf(said.map(([, l]) => l.key)));
+  return [];
+}
+function holdWake(ids) {
+  wakes.inboxGone(ids);
+  for (const id of ids) wakeAgain.add(id);
+  clearTimeout(untoldTimer);
+  untoldTimer = setTimeout(() => { untold.clear(); wakeForCut(); }, TOLD_WITHIN_MS);
+  untoldTimer.unref?.();
+}
+/** The wake for the kept words that were cut comes back. */
+function wakeForCut() {
+  clearTimeout(untoldTimer);
+  const ids = inbox.data.items.filter((i) => wakeAgain.has(i.id)).map((i) => i.id);
+  wakeAgain.clear();
+  if (!ids.length) return;
+  inbox.wake(ids); saveWakes();
+  for (const w of wakers.splice(0)) w();
+}
+/** A reader's word (`tell`): the lines `ids` were shown whole. */
+function toldWhole(ids) {
+  const whole = new Set(ids.map(String));
+  handedLive([...whole].map((id) => untold.get(id)));
+  untold.clear();
+  for (const id of whole) wakeAgain.delete(id);
+  handedKept(inbox.data.items.filter((i) => whole.has(i.id)));
+  wakeForCut();
 }
 /** Lines `handedLive` was told of that did not fit the answer wait again, and so do those of the kept copies it let go (`gone`). */
 function handedBack(lines, gone) {
@@ -475,21 +515,23 @@ function handedBack(lines, gone) {
 function dropLive(sequence, but = null) {
   for (const list of [events, heardSince]) if (list !== but) { const i = list.findIndex((e) => e.kind === 'heard' && e.sequence === sequence); if (i >= 0) list.splice(i, 1); }
 }
-/** The kept words `items` are being shown to the agent: their live copies go. They stay kept until its turn is done with them. */
-function handedKept(items) {
+/** The kept words `items` are being shown to the agent: their live copies go. They stay kept until its turn is done with
+ *  them: an owner's at its next command, with no wake for them after; an unattended one (`away`) as it confirms its wakes. */
+function handedKept(items, away = false) {
   if (!items.length) return;
+  if (!away) wakes.inboxShown(items.map((i) => i.id));
   inbox.handedKept(items, (key) => {
     const live = nextQueue.dropSaid({ key }) ?? [...events, ...heardSince].map(lineOfSaid).find((l) => l?.key === key);
     if (live) { dropLive(live.sequence); showedKept(live.sequence); }
     return Boolean(live);
   });
-  save();
+  saveHanded();
 }
 function showedKept(sequence) { keptShown.add(sequence); if (keptShown.size > KEPT_SHOWN) keptShown.delete(keptShown.values().next().value); }
-/** The kept inbox as an answer shows it to the agent. */
-const inboxShown = () => { const v = inbox.view(); handedKept(v.items); return v; };
+/** The kept inbox as the answer to `req` shows it to the agent. */
+const inboxShown = (req) => { const v = inbox.view(); if (!req.tell) handedKept(v.items); else if (req.tell !== 'never') holdWake(v.items.map((i) => i.id)); return v; };
 /** What an unattended turn is shown: its wakes and their kept words. */
-const awayBrief = (authority) => { const b = awayControl.brief(authority); handedKept(b.inbox?.items ?? []); return b; };
+const awayBrief = (req) => { const b = awayControl.brief(req.away); if (!req.tell) handedKept(b.inbox?.items ?? [], true); return b; };
 /** The owner's `look` names the kept inbox only when it holds words or losses, and only by count: `pending` carries it. */
 const inboxNews = () => {
   const v = inbox.view();
@@ -2823,7 +2865,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['told', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -2890,10 +2932,10 @@ async function answer(req, conn = null) {
   if (req.op === 'bell') return bellOp(req);
   if (req.op === 'presence') return awayControl.presence(req);
   if (req.op === 'log') return logOf(req);
-  if (req.op !== 'status') lastAsked = { op: String(req.op), at: new Date().toISOString() };
+  if (req.op !== 'status' && req.op !== 'told') lastAsked = { op: String(req.op), at: new Date().toISOString() };
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
-    return closing({ ok: true, connected: signedIn, ...awayBrief(req.away) },
+    return closing({ ok: true, connected: signedIn, ...awayBrief(req) },
       (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
   }
   if (req.key !== undefined && !PASSIVE.has(req.op)) takeBack();
@@ -2905,7 +2947,7 @@ async function answer(req, conn = null) {
   // R13: a command from the model's turn shows that what a reader was handed was taken. (K52: `turn` takes too, once
   // it has handed what it shows: below.)
   // (soulsimulation/soulsimulation#9143: nor does a step this client asks itself, `own`: it is no command of a turn)
-  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn'].includes(req.op)) {
+  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
@@ -2929,10 +2971,10 @@ async function answer(req, conn = null) {
       if (!req.list) return { ok: true, due: mail.size > 0 || wakes.due(Date.now()), mail: mail.size, connected: signedIn };
       // C15 (#3685): the listing a turn starts from. Every message still open (one an act serves says so), and what
       // arrived since the last read, taken as `wait 0` takes it, with the wakes the budget lets through now.
-      handedLive(events.map(lineOfSaid), events);
-      const handed = handWakes();
+      handing(req, events.map((e) => [e.sequence, lineOfSaid(e)]), events);
+      const handed = structuredClone(handWakes());
       if (handed.length) saveWakes();
-      const got = events.splice(0), served = servedNow(), kept = inboxShown();
+      const got = events.splice(0), served = servedNow(), kept = inboxShown(req);
       heardSince.length = 0;
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       markRead(open.map((m) => m.id));
@@ -2948,6 +2990,7 @@ async function answer(req, conn = null) {
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
       }, { now: true });
     }
+    case 'told': toldWhole(Array.isArray(req.whole) ? req.whole : []); return { ok: true }; // #9773: what a reader that cuts showed whole
     case 'turn': {
       // K52 (#6204): the read one Soul's turn starts from (wake/turn.mjs adds the Soul's folder and caps it): the
       // owner's open messages, what the queue holds for this Soul (waiting, or handed to a listener and not taken), the
@@ -2959,7 +3002,7 @@ async function answer(req, conn = null) {
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = handNext({ all: true });
-      handedLive(nextQueue.saidIn(queued.map((l) => l.qid)));
+      handing(req, nextQueue.saidIn(queued.map((l) => l.qid)));
       const woke = handWakes();
       waitsHanded(queued);
       const served = servedNow();
@@ -3073,7 +3116,7 @@ async function answer(req, conn = null) {
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
         ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
-    } const lookExtra = req.away ? awayBrief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
+    } const lookExtra = req.away ? awayBrief(req) : inboxNews(), lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
@@ -3115,7 +3158,7 @@ async function answer(req, conn = null) {
       // A reader whose socket closed takes nothing: what came stays for the next reader (an owner's message, a wake).
       const gone = () => conn?.destroyed === true;
       // #9773: the words said to it that this answer hands (every event waiting) first, so that no wake comes for their kept copy
-      const woken = () => { if (gone()) return []; handedLive(events.map(lineOfSaid), events); return handWakes(); };
+      const woken = () => { if (gone()) return []; handing(req, events.map((e) => [e.sequence, lineOfSaid(e)]), events); return structuredClone(handWakes()); };
       let handed = woken();
       readerOpened();
       try {
@@ -3134,7 +3177,7 @@ async function answer(req, conn = null) {
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       const parts = partsTold(); // soulsimulation#9254
-      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inboxShown() } : {}), ...(timedOut ? { timedOut: true } : {}) },
+      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(timedOut ? { timedOut: true } : {}) },
         (rows) => ({ events: got.map((e) => shownOf(rows, e)) }));
     }
     case 'listen': {
@@ -3159,7 +3202,7 @@ async function answer(req, conn = null) {
       } finally { readerClosed(); }
       for (const m of got) handedMail.add(m.id);
       if (handed.length) saveWakes();
-      return { ok: true, cursor: eventN, daemon: process.pid, mail: got, ...(handed.length ? { wakes: handed, inbox: inboxShown() } : {}), ...(got.length || handed.length ? {} : { timedOut: true }) };
+      return { ok: true, cursor: eventN, daemon: process.pid, mail: got, ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(got.length || handed.length ? {} : { timedOut: true }) };
     }
     case 'stream': {
       // #5921: one read of a `stream`. With no `since` (its start, or this daemon is not the one it read before): the
@@ -3250,7 +3293,7 @@ async function answer(req, conn = null) {
         if (over()) return [];
         // souls#8006: a look (`--now`) is handed the lines said in a gathering at once; a listener, once they are due
         const got = handNext({ all: req.now === true });
-        letGo.push(...handedLive(nextQueue.saidIn(got.map((l) => l.qid)))); // #9773: before a wake for their kept copies
+        letGo.push(...handing(req, nextQueue.saidIn(got.map((l) => l.qid)))); // #9773: before a wake for their kept copies
         const handed = handWakes();
         wokeHanded += handed.length;
         if (handed.length) charged = true;
@@ -3278,8 +3321,8 @@ async function answer(req, conn = null) {
       let left = null;
       if (lines.length && Number.isSafeInteger(req.chars) && req.chars > 0) {
         const fit = cutToFit(lines, req.chars, soul, { queue: nextQueue, wakes });
-        const back = lines.filter((l) => l.qid && !fit.lines.some((x) => x.qid === l.qid)).map((l) => l.qid);
-        handedBack(nextQueue.saidIn(back), letGo); // #9773: not handed after all
+        const back = lines.filter((l) => l.qid && !fit.lines.some((x) => x.qid === l.qid && !x.rest)).map((l) => l.qid);
+        if (!req.tell) handedBack(nextQueue.saidIn(back).map(([, l]) => l), letGo); // #9773: not handed after all, or not the whole of it
         ({ lines, left } = fit);
         if (fit.wakesBack) wokeHanded += fit.wakesBack;
       }

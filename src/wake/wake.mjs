@@ -347,14 +347,25 @@ export class Wakes {
   }
 
   /** soulsimulation#9773: kept words (`ids`) were handed another way: a waiting wake for them alone goes, uncharged; one
-   *  that also says words were lost stays. */
+   *  that also says words were lost stays. One handed and not confirmed forgets them too, so it never comes back for them. */
   inboxGone(ids) {
     if (!ids.length) return;
-    this.queue = this.queue.filter((w) => {
+    this.queue = this.#without(this.queue, ids);
+    for (const g of this.held) g.wakes = this.#without(g.wakes, ids);
+    this.held = this.held.filter((g) => g.wakes.length);
+    this.inboxTaken = (this.inboxTaken ?? []).filter((id) => !ids.includes(id));
+  }
+  #without(wakes, ids) {
+    return wakes.filter((w) => {
       if (!w.inboxIds?.some((id) => ids.includes(id))) return true;
       w.inboxIds = w.inboxIds.filter((id) => !ids.includes(id));
       return w.inboxIds.length > 0 || w.lost === true;
     });
+  }
+  /** soulsimulation#9773: kept words (`ids`) were shown to the owner's agent: done with at its next command, and no wake waits for them. */
+  inboxShown(ids) {
+    this.queue = this.#without(this.queue, ids);
+    this.inboxTaken = [...new Set([...(this.inboxTaken ?? []), ...ids])];
   }
 
   /** Held wakes older than HELD_MS go back to the queue; what queued since is newer, so its why stands. */

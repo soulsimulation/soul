@@ -145,7 +145,9 @@ The rules that follow from it:
   line with its name, comes live and in the inbox its gateway keeps. Whichever way hands it to the agent first counts
   (`next`, a default `stream`, `wait`, `pending`, `turn`, or the inbox shown with a wake). The other copy is let go, and no
   wake is charged for it. Words nobody was handed keep their kept copy: it is what wakes an unattended turn. A `look` is no
-  hand-over.
+  hand-over. Only words shown whole count: what `turn`, a chat's hook or a character budget cuts away is still there for
+  the next `pending`, and wakes again. A line longer than the budget of `next` comes in pieces: each says its `part`, and
+  `rest` while more follows. Kept words `pending` showed whole are done with at the agent's next command.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
   item. This is what stops a harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most

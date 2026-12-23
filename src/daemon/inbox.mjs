@@ -89,6 +89,11 @@ export class KeptInbox {
     }
     return gone;
   }
+  /** #9773: the ids of the kept copies of the live lines `keys`, one for each line. */
+  copiesOf(keys) {
+    const left = [...keys];
+    return this.data.items.filter((i) => { const k = left.indexOf(keyOf(i)); if (k >= 0) left.splice(k, 1); return k >= 0; }).map((i) => i.id);
+  }
   /** #9773: the kept words `items` were shown: `live(key)` lets go of one live copy and says whether there was one;
    *  where there was none it is noted, for the one that comes later. Each item once, however often it is shown. */
   handedKept(items, live) {
