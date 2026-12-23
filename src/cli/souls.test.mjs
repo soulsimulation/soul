@@ -95,7 +95,10 @@ before(async () => {
   // The first command starts each daemon; both are current before the measures start.
   souls(['status']);
   souls(['status'], { soul: B });
-  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  // Each daemon sends its Soul into the world under its name once it is current: an entry of the world's log that is no act
+  // of these tests. Both have arrived, in the copy the commands read too, before what changed is counted.
+  for (const rt of [rtA, rtB]) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing && s.in_world; });
+  await waitFor(async () => (await request(rtA.socket, { op: 'find', words: 'Bo' })).found?.some((f) => f.name === 'Bo'));
   times.status.length = 0;
 });
 
