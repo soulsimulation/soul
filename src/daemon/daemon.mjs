@@ -440,7 +440,7 @@ const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes()
 const requestAuthority = new AsyncLocalStorage();
 const invitesFailed = (e) => log(`invitations: ${String(e?.message ?? e).slice(0, 200)}`);
 const inbox = new KeptInbox({ state, save: saveWakes, taken: (i) => i.kind === 'whisper' && heldInvitation({ from: i.speaker, words: i.words, kept: i }), wake: inboxIds => {
-  wakes.merge([{ rule: 'kept-inbox', why: 'Review kept words or inbox coverage', at: Date.now(), count: 1,
+  wakes.merge([{ rule: 'kept-inbox', why: 'Review kept words, or that some were lost', at: Date.now(), count: 1,
     inboxIds, priority: 'people', untrusted: true }]);
 } });
 /** The owner's `look` names the kept inbox only when it holds words or losses, and only by count: `pending` carries it. */
