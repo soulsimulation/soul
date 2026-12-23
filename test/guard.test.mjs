@@ -49,6 +49,83 @@ test('a test that names a command listing clients or homes loads the guard itsel
   assert.deepEqual(naming.filter(([, text]) => !/test\/(?:home|guard)\.mjs'|'\.\/guard\.mjs'/.test(text)).map(([f]) => f.slice(root.length)), []);
 });
 
+// soulsimulation/soul#525's Windows job: a test's own `upgrade/auto.lock`, which two clients make and remove in turn, was
+// taken for a file outside, once. A file that is no link is in its folder, whatever the disk says of it at that moment.
+test('a file the disk names elsewhere for one call is where its folder is; a link still counts as where it leads', () => {
+  const lock = join(mine, '.souls', 'auto.lock'), link = join(mine, '.souls', 'led-out.json');
+  try { symlinkSync(join(theirs, '.souls', 'credentials.json'), link); } catch { /* Windows without the right to make one */ }
+  assert.deepEqual(run(`import fs from 'node:fs'; const was = fs.realpathSync.native, got = [];
+    fs.realpathSync.native = (p) => (String(p).endsWith('auto.lock') ? ${JSON.stringify(join(theirs, 'removed'))} : was(p));
+    for (const f of [() => fs.writeFileSync(${JSON.stringify(lock)}, '1', { flag: 'wx' }), () => fs.readFileSync(${JSON.stringify(existsSync(link) ? link : join(theirs, '.souls', 'credentials.json'))})]) try { f(); got.push('done'); } catch (e) { got.push(e.code); }
+    console.log(JSON.stringify(got));`), ['done', 'EACCES']);
+  assert.ok(!said().includes('auto.lock'), said());
+  for (const f of [lock, link]) rmSync(f, { force: true });
+});
+
+test('what leads out of the temporary folder is still refused: a link, one with a slash at its end, one to nothing, and a file under a linked folder', { skip: process.platform === 'win32' && 'making a link needs a right that a Windows user may not have' }, () => {
+  const home = join(mine, '.souls'), out = join(theirs, '.souls'), at = (n) => join(home, n);
+  symlinkSync(join(out, 'credentials.json'), at('file')); symlinkSync(out, at('folder')); symlinkSync(join(out, 'not-there'), at('dangling'));
+  symlinkSync('folder/../made', at('up')); // up from where `folder` leads: `made` beside the other home
+  const paths = [join(out, 'credentials.json'), at('file'), at('dangling'), at('up'), join(at('folder'), 'credentials.json')], folders = [out, at('folder'), `${at('folder')}/`, `${at('folder')}/.`];
+  try {
+    assert.deepEqual(run(`import fs from 'node:fs'; const got = [], of = (f) => { try { f(); got.push('done'); } catch (e) { got.push(e.code); } };
+      for (const p of ${JSON.stringify(paths)}) of(() => fs.writeFileSync(p, 'x')); for (const p of ${JSON.stringify(folders)}) of(() => fs.readdirSync(p));
+      console.log(JSON.stringify(got));`), [...paths, ...folders].map(() => 'EACCES'));
+    assert.ok(!existsSync(join(out, 'not-there')) && !existsSync(join(theirs, 'made')));
+  } finally { for (const n of ['file', 'folder', 'dangling', 'up']) rmSync(at(n), { force: true }); }
+});
+
+// Windows' answers, played here: the disk will not say what a path is while another process removes it (EBUSY, EPERM).
+test('a path the disk will not say of is asked twice: then it is opened if it is no link, else refused with what to do', () => {
+  const home = join(mine, '.souls'), theirFile = join(theirs, '.souls', 'credentials.json'), play = join(dir, 'play.mjs');
+  const lock = join(home, 'going.lock'), kept = join(home, 'kept.json'), plain = join(mine, 'kept-plain');
+  for (const link of [kept, plain]) try { symlinkSync(theirFile, link); } catch { writeFileSync(link, 'x'); } // Windows without the right to make one: refused all the same
+  writeFileSync(play, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    Object.defineProperty(process, 'platform', { value: 'win32' }); globalThis.asked = {};
+    const no = (code) => { throw Object.assign(new Error(code), { code }); }, lstat = fs.lstatSync, native = fs.realpathSync.native, played = /going\\.lock$|kept/;
+    fs.realpathSync.native = (p) => (played.test(p) ? no('EPERM') : native(p));
+    fs.lstatSync = (p, ...more) => { if (!played.test(p)) return lstat(p, ...more); const n = asked[p] = (asked[p] ?? 0) + 1; return /lock$/.test(p) && n > 1 ? lstat(p, ...more) : no(/lock$/.test(p) ? 'EBUSY' : 'EPERM'); };
+    syncBuiltinESMExports();`);
+  env.NODE_OPTIONS = `--import=${pathToFileURL(play).href} --import=${pathToFileURL(GUARD).href}`; // the answers first, then the guard that asks
+  try {
+    const [codes, asked, words] = run(`import fs from 'node:fs'; const codes = [], words = [], of = (f) => { try { f(); codes.push('done'); } catch (e) { codes.push(e.code); words.push(e.message); } };
+      of(() => fs.writeFileSync(${JSON.stringify(lock)}, '1', { flag: 'wx' })); of(() => fs.readFileSync(${JSON.stringify(kept)})); of(() => fs.readFileSync(${JSON.stringify(plain)}));
+      console.log(JSON.stringify([codes, Object.values(asked), words]));`);
+    assert.deepEqual(codes, ['done', 'EACCES', 'EPERM']); // the last has no home's name: the disk's own error, not opened, and the run is not red for it
+    assert.ok(asked[0] >= 2, String(asked)); assert.deepEqual(asked.slice(1), [2, 2]); // the write asks again as it opens its file
+    assert.match(words[0], /kept\.json.*asked twice.*did not say \(EPERM\).*Let the test wait/s);
+    assert.ok(said().includes('kept.json') && !/going\.lock|kept-plain/.test(said()), said());
+  } finally { delete env.NODE_OPTIONS; for (const f of [lock, kept, plain]) rmSync(f, { force: true }); }
+});
+
+test('such an error comes the way the call gives its own: a rejected promise, a callback, a stream, a throw', () => {
+  const plain = join(mine, 'silent'), play = join(dir, 'play-silent.mjs'); writeFileSync(plain, 'x');
+  writeFileSync(play, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    const no = () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }, lstat = fs.lstatSync, native = fs.realpathSync.native;
+    fs.realpathSync.native = (p) => (p.endsWith('silent') ? no() : native(p)); fs.lstatSync = (p, ...more) => (p.endsWith('silent') ? no() : lstat(p, ...more)); syncBuiltinESMExports();`);
+  env.NODE_OPTIONS = `--import=${pathToFileURL(play).href} --import=${pathToFileURL(GUARD).href}`;
+  try {
+    assert.deepEqual(run(`import fs from 'node:fs'; const p = ${JSON.stringify(plain)}, code = (e) => e?.code ?? 'done', got = [];
+      got.push(await fs.promises.readFile(p).catch(code), await fs.openAsBlob(p).catch(code), await new Promise((r) => fs.readFile(p, 'utf8', (e) => r(code(e)))));
+      for (const make of ['createReadStream', 'createWriteStream']) got.push(await new Promise((r) => fs[make](p).on('error', (e) => r(code(e)))));
+      try { fs.readFileSync(p); } catch (e) { got.push(code(e)); } console.log(JSON.stringify(got));`), Array(6).fill('EPERM'));
+    assert.equal(said(), '');
+  } finally { delete env.NODE_OPTIONS; rmSync(plain, { force: true }); }
+});
+
+test('a link nobody may read, which macOS opens all the same, and a path given as bytes are refused', { skip: process.platform === 'win32' && 'neither is a Windows case' }, () => {
+  const link = join(mine, '.souls', 'shut.json'), theirFile = join(theirs, '.souls', 'credentials.json');
+  symlinkSync(theirFile, link); if (process.platform === 'darwin') execFileSync('chmod', ['-h', '000', link]);
+  try { assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(link)})); for (const p of ${JSON.stringify([link, theirFile])}) of(() => fs.readFileSync(new TextEncoder().encode(p))); console.log(JSON.stringify(got));`), [REFUSED, REFUSED, REFUSED]); } finally { if (process.platform === 'darwin') execFileSync('chmod', ['-h', '755', link]); rmSync(link, { force: true }); }
+  assert.match(said(), /credentials\.json/);
+});
+
+test('macOS shows every folder a second time under /System/Volumes/Data: a home is refused there too', { skip: process.platform !== 'darwin' && 'only macOS has it' }, () => {
+  const before = { ...env }, twice = join('/System/Volumes/Data', other, 'config.json');
+  Object.assign(env, { SOULS_TEST_HOMES: '', SOULS_HOME: other });
+  try { assert.ok(existsSync(twice)); assert.deepEqual(run(`${TRY} of(() => fs.readFileSync(${JSON.stringify(twice)})); console.log(JSON.stringify(got));`), [REFUSED]); } finally { delete env.SOULS_HOME; Object.assign(env, before); }
+});
+
 test('with no runner to tell, a refused home fails the test file itself', () => {
   const alone = { ...env, SOULS_TEST_GUARD: '' }; // empty, or the guard over this test gives its own
   assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',

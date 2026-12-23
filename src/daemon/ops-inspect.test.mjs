@@ -104,3 +104,98 @@ test('soulsimulation#8122: a refusal whose words name the next step gives that s
   assert.match(other.why, /another act there; it does not make sit possible/);
   assert.notEqual(other.name, 'sit');
 });
+
+// soulsimulation/soulsimulation#8122: a watering can filled far from any tap was told `find tap`, three times over, though the copy
+// held the nearest one. The world binds a tap within 20 m of the body in its own building, so going there is the step.
+test('soulsimulation#8122: a fill with no tap near names the nearest thing that gives water by its id, then the next, never the same find', () => {
+  const body = kindAt('body/humanoid.json'), can = kindAt('garden/watering_can.json'), tap = kindAt('kitchen/tap.json'), held = new Map();
+  const put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, up, x, children = [], own = []) => put([[1, ref(n)], [2, kind], [3, ref(up)], [7, new Map([[2, [x * 1e6, 0, 0]]])], [9, own], [10, children]]);
+  const me = node(1, body.kind, 9, 0, [node(3, can.kind, 1, 0)], [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]);
+  const stood = [node(4, tap.kind, 9, 31), node(5, 'eden:sink', 9, 48), node(6, tap.kind, 9, 90), node(7, 'eden:chair', 9, 2)];
+  const kinds = { [body.kind]: body, [can.kind]: can, [tap.kind]: tap }, receipts = new Map();
+  const world = (things) => {
+    const root = put([[1, ref(9)], [2, 'eden:room'], [10, [me, ...things]]]), copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
+    const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy, logged: [], receipts, heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
+      mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => ({ verdict: 'yes' })) };
+    bind(d); bindTogether(d); bindIntents(d);
+  };
+  let minute = 0;
+  const sent = (verb, target, answer, reason) => {
+    const r = { sequence: receipts.size + 1, verbs: [verb], target, sentAt: new Date(Date.UTC(2026, 0, 1, 0, minute++)).toISOString(), answers: [{ answer, ...(reason ? { reason } : {}) }] };
+    receipts.set(r.sequence, r);
+    return r;
+  };
+  const fill = () => {
+    const r = sent('eden:fill', id(3), 'refused', 'thing.none-selected');
+    r.answers[0].detail = 'from: no eden:tap or eden:sink or eden:washbasin or eden:rain_collector within 20 m; next: stand within 20 m of one';
+    return suggestionFor(r);
+  };
+  world(stood);
+  // a walk there from before the first refusal says nothing of it
+  sent('eden:walk', id(4), 'receipt');
+  const first = fill();
+  assert.deepEqual([first.act, first.name, first.then, first.command], [`walk:${id(4)}`, 'walk', `fill:${id(3)}`, undefined]);
+  assert.match(first.why, new RegExp(`it needs a tap or sink or washbasin or rain collector near you: walk to ${id(4)}, the nearest \\(31 m in a straight line\\), then send it again`));
+  // asked again without going: the same thing, still the step
+  assert.equal(fill().act, `walk:${id(4)}`);
+  // a walk its own Soul stopped says nothing of the tap either; one that got there and did not help gives way to the next
+  sent('eden:walk', id(4), 'resolved', 'act.stopped');
+  assert.equal(fill().act, `walk:${id(4)}`);
+  sent('eden:walk', id(4), 'receipt');
+  const second = fill();
+  assert.equal(second.act, `walk:${id(5)}`, 'another kind the form takes: the sink');
+  assert.match(second.why, /the next nearest \(48 m in a straight line\)/);
+  // no way to the sink: the far tap; then none is left, and the find says what is new
+  sent('eden:walk', id(5), 'refused', 'souls:no-way');
+  assert.equal(fill().act, `walk:${id(6)}`);
+  sent('eden:walk', id(6), 'receipt');
+  const none = fill();
+  assert.equal(none.command, 'find tap');
+  for (const said of [`${id(4)} (you went there)`, `${id(5)} (no way there)`, `${id(6)} (you went there)`]) assert.ok(none.why.includes(said), `${said} in: ${none.why}`);
+  assert.doesNotMatch(none.why, new RegExp(id(7)), 'never the chair');
+  // filled once: what was tried before is forgotten; so it is after ten minutes
+  sent('eden:fill', id(3), 'receipt');
+  assert.equal(fill().act, `walk:${id(4)}`);
+  sent('eden:walk', id(4), 'receipt');
+  assert.equal(fill().act, `walk:${id(5)}`);
+  minute += 11;
+  assert.equal(fill().act, `walk:${id(4)}`);
+  // an act at a thing that stands, and that does not walk back to it, is never sent to the bin: from there the planter is out of reach
+  const planter = kindAt('garden/planter.json'), bin = kindAt('garden/compost_bin.json');
+  Object.assign(kinds, { [planter.kind]: planter, [bin.kind]: bin });
+  world([node(8, planter.kind, 9, 1), node(2, bin.kind, 9, 30)]);
+  const fed = sent('eden:feed', id(8), 'refused', 'thing.none-selected');
+  fed.answers[0].detail = 'bin: no eden:compost_bin within 20 m; next: stand within 20 m of one';
+  assert.deepEqual([suggestionFor(fed).command, suggestionFor(fed).act], ['find compost bin', undefined]);
+  // none in the copy at all: a find, as before
+  world([stood[3]]);
+  receipts.clear();
+  assert.deepEqual([fill().command, fill().act], ['find tap', undefined]);
+});
+
+// Three answers of a sweep of the shipped acts whose printed command was another act of the same thing (steer, fill,
+// weed) under client 0.6.35, against the world's own words.
+test('soulsimulation#8122: the command printed is the step the world names: a rise, a set-down, a walk; never another act of the thing', () => {
+  const body = kindAt('body/humanoid.json'), boat = kindAt('vehicles/narrowboat.json'), kettle = kindAt('kitchen/kettle.json'), planter = kindAt('garden/planter.json');
+  const at = (inside, target) => {
+    const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+    const node = (n, kind, up, children = [], own = []) => put([[1, ref(n)], [2, kind], ...(up ? [[3, ref(up)], [7, new Map([[2, [n * 1e5, 0, 0]]])]] : []), [9, own], [10, children]]);
+    const me = (up, hands = []) => node(1, body.kind, up, hands, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]);
+    const rows = inside === 'boat' ? [node(8, boat.kind, 9, [me(8)])] : [me(9, inside === 'full' ? [node(4, 'eden:mug', 1), node(5, 'eden:mug', 1)] : []), node(8, target.kind, 9)];
+    const hall = node(9, 'eden:room', null, rows), kinds = { [body.kind]: body, [boat.kind]: boat, [target.kind]: target };
+    const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
+      mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => cs.map(() => ({ verdict: 'yes' })) };
+    bind(d); bindTogether(d); bindIntents(d);
+  };
+  const said = (verb, reason, detail) => { const r = refused(verb, id(8), reason); r.answers[0].detail = detail; return suggestionFor(r); };
+  at('boat', boat);
+  const rise = said('eden:ride', 'resource-held', `you are lying in canal-narrowboat-1 (${id(8)}), which holds your legs; next: rise, then ask again`);
+  assert.deepEqual([rise.act, rise.then], ['eden:rise', `ride:${id(8)}`]);
+  at('full', kettle);
+  const down = said('eden:take', 'no_free_hand', 'it takes a free hand; you have none; next: put down what you hold');
+  assert.deepEqual([down.command, down.then], [`set-down ${id(5)} here`, `take:${id(8)}`]);
+  at('near', planter);
+  const walk = said('eden:pick', 'out-of-reach', 'basket: eden:basket within 20 m is told only within reach; next: walk to it, then ask again');
+  assert.deepEqual(walk, { next: 'walk to it, then ask again' }, 'its words alone: the walk itself comes as the refusal\'s own step (`next-step.mjs`), when there is one');
+});

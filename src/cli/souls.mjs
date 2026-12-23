@@ -273,7 +273,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, NO_SKILL_YET, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -600,7 +600,7 @@ const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pag
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
 export function help(home, named, topic, command = false) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
-    note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${NO_SKILL_YET}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
+    note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${noSkill(home)}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageAsked(topic, command);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).
   if (page) return { ok: true, topic: page, text: page === 'skill' ? skillFor(home) : inShape(pageText(page)) };

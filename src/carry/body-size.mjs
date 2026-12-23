@@ -14,8 +14,8 @@ import { fetchFresh } from '../home/fetch.mjs';
 
 /** skills' `wear::BODY`: the body node's field holding the hash of the body it wears. */
 const F_BODY = 32;
-/** replica's `Size::radius_mm`, by class name. */
-const RADIUS = { small: 200, standard: 280, medium: 390, large: 500, giant: 1300 };
+/** replica's `Size::radius_mm`, by class name. hold.world.test.mjs holds it against the pinned kit's own world. */
+export const RADIUS = { small: 200, standard: 280, medium: 390, large: 500, giant: 1300 };
 /** `Size::reach_more_mm`, in µm; undefined for a word that is no class. */
 export const reachMore = (size) => (Object.hasOwn(RADIUS, size) ? Math.max(0, RADIUS[size] - RADIUS.standard) * 1000 : undefined);
 

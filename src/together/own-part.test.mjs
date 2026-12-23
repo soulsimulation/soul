@@ -89,6 +89,26 @@ test('soulsimulation#9298: who played the fourth card is told to take the pile, 
   for (const winner of [me, other]) assert.equal(at(4, { 'eden:winner': [winner] }, { phase: 'eden:over' }), 'deal');
 });
 
+// What the reader of soul#519 asked for next.
+test('soulsimulation#9298: an act that needs a free hand waits for one, a pinned kind is its plain one, and who opened a thing closes it last', () => {
+  const CARDS = JSON.parse(readFileSync(join(import.meta.dirname, '../../kit/share/content/kinds/games/card_table.json'), 'utf8'));
+  const cards = (entry, hands) => ownNext(thing(entry.kind, { [entry.state.phase.n]: 'eden:waiting', [entry.state.cards.n]: 32 }, { 'eden:player': [me, other] }), entry, 'player', { mine, ...hands });
+  assert.equal(cards(CARDS, { holding: ['eden:cup', 'eden:book'], free: 0 }), 'deal', 'both hands full: no hand of cards to draw');
+  assert.equal(cards(CARDS, { holding: ['eden:cup'], free: 1 }), 'draw_a_hand');
+  const pinned = structuredClone(CARDS); pinned.forms.draw_a_hand.needs.find((x) => x.holds_none).holds_none += '@1.2.0';
+  assert.equal(cards(pinned, { holding: ['eden:table_hand@1.1.0'], free: 1 }), 'deal');
+  const bothFree = structuredClone(CARDS); bothFree.forms.draw_a_hand.needs.push({ need: 'hand', empty: true });
+  assert.equal(cards(bothFree, { holding: ['eden:cup'], free: 1 }), 'deal', 'both hands, and one is full');
+  assert.equal(cards(bothFree, { holding: [], free: 2 }), 'draw_a_hand');
+  // a quiz: its opener holds `host` from first to last, and asks before it closes
+  const quiz = { ...READING, state: { ...READING.state, on: { type: 'bool', n: 5, default: true } }, links: { ...READING.links, host: { most: 1 } }, forms: { gone: null,
+    close_the_quiz: act('host', [state('on', { is: true })], [set('on', false), { change: 'create', kind: 'x:score' }, { change: 'unlink', link: 'host', from: 'actor' }]),
+    take: READING.forms.take, ask: act('reader', [state('lit', { is: false })], [set('lit', true)]), stop: READING.forms.stop } };
+  const at = (fields) => ownNext(thing('x:reading', fields, { 'x:reader': [me], 'x:host': [me] }), quiz, 'reader', { mine });
+  assert.equal(at({}), 'ask');
+  assert.equal(at({ 4: 1 }), 'close_the_quiz', 'with nothing left to ask');
+});
+
 test('soulsimulation#9254: only an act that walks, seats or raises the body can take it out of its place', () => {
   const step = (...steps) => ({ steps: steps.map((s) => ({ step: s })) });
   for (const f of [step('walk_to', 'move'), step('sit'), step('rise')]) assert.equal(leavesPlace(f), true);

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { RADIUS } from './body-size.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -85,13 +86,19 @@ function standing(facts) {
   Object.assign(frame, { parent: null, pose: [34_000, 0, -14_000, 0] });
   facts.kinds.push({ ref: bent, hash: createHash('sha256').update(`souls/testworld/${bent}`).digest('hex'), name: 'mars:timber_bent', form: 'point' });
   const post = (x) => [x, 0, 50, 50, 0, 0, 1800, 5, 0];
+  // a wall 4 m long with open ground about it, for how near a body of each class may stand
+  facts.things.push({ id: 'wall-1', def: bent, ref: bent, parent: null, pose: [WALL[0] * 1000, 0, WALL[1] * 1000, 0], scale_ppm: 1_000_000, name: 'wall-1', solids: [[0, 0, 2000, 100, 0, 0, 1800, 5, 0]] });
   facts.things.push({ id: 'timber-bent-1', def: bent, ref: bent, parent: null, pose: [38_000, 0, -14_000, 0], scale_ppm: 1_000_000, name: 'timber-bent-1', solids: [post(-850), post(850)] });
   return facts;
 }
 
+/** The middle of the wall [`standing`] adds, m; and what the ground keeps clear of a wall beyond a body's radius, mm (sim's `ground::MARGIN`). */
+const WALL = [50, -30], MARGIN = 60;
+
 /** The world's front, as a site has it: the catalogue beside the gateway, everything else the gateway's. Its port. */
 const front = createServer((req, res) => { asked.push(req.url); res.writeHead(req.url === '/v2/bodies/bodies.json' ? 200 : 404).end(req.url === '/v2/bodies/bodies.json' ? CATALOGUE : ''); });
-const asked = [], CATALOGUE = JSON.stringify({ format: 'souls/bodies/1', bodies: [{ preset: 'large', hash: 'aa'.repeat(32), size: 'large', height: 1750, hover: 0 }] });
+const CLASSES = Object.keys(RADIUS), HASH = (size) => (size === 'large' ? 'aa' : `b${CLASSES.indexOf(size)}`).repeat(32);
+const asked = [], CATALOGUE = JSON.stringify({ format: 'souls/bodies/1', bodies: CLASSES.map((size) => ({ preset: size, hash: HASH(size), size, height: 1750, hover: 0 })) });
 const frontOf = (host) => new Promise((ok) => {
   front.on('upgrade', (req, from, head) => {
     const [name, port] = host.split(':'), to = connect(Number(port), name, () => {
@@ -120,7 +127,7 @@ test('a holder of a part standing on the ground walks straight to where its entr
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), entryText(from));
   const bodies = join(dir, 'bodies.json');
   writeFileSync(bodies, CATALOGUE);
-  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '2', '--at', '30,-10', '--bodies', bodies, '--entries', entries, '--creator', creator]);
+  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '3', '--at', '30,-10', '--bodies', bodies, '--entries', entries, '--creator', creator]);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n'), godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
   appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
@@ -182,4 +189,30 @@ test('a holder of a larger class walks straight to its own place, 0.22 m farther
     assert.ok(far(stood[k], sent[k]) < 0.05, `the ${who} holder stood ${Math.round(far(stood[k], sent[k]) * 1000)} mm from where it was sent`);
     assert.ok(far(now, stood[k]) < 0.05, `the hold stepped the ${who} holder ${Math.round(far(now, stood[k]) * 1000)} mm`);
   }
+});
+
+// The client's radii are a copy of the world's (`Size::radius_mm`), and no answer of the world names one. Its ground does:
+// a body may stand no nearer a wall than its radius and the margin. Sent 15 mm outside that it stands there; sent 15 mm
+// inside, the world moves its goal to its next place, 0.1 m off. Each walk comes from 4 m out, and a walk may stop up to
+// 50 mm short, so one that kept its goal ends within 50 mm of it and one that was moved 100 mm or more. A class whose
+// radius changes in the world fails here, and so does one the world does not know (its catalogue is refused).
+test('each class of the client\'s table has the radius the world gives it: how near a wall it may stand', { timeout: 300_000 }, async () => {
+  const cy = souls[2], x = WALL[0], face = WALL[1] + 0.1, off = {};
+  for (const size of CLASSES) {
+    off[size] = [];
+    for (const more of [15, -15]) {
+      const out = await cy('act', `walk:${x},${face + 4}`, 'gait=run', '--wait');
+      assert.equal(out.phase, 'done', JSON.stringify(out));
+      if (more > 0) {
+        assert.notEqual((await cy('wear', size)).ok, false);
+        await waitFor(async () => JSON.stringify(await request(daemons.at(-1).socket, { op: 'fields', node: cy.body })).includes(HASH(size)));
+      }
+      const mm = RADIUS[size] + MARGIN + more, z = face + mm / 1000, went = await cy('act', `walk:${x},${z}`, '--wait');
+      assert.equal(went.phase, 'done', JSON.stringify(went));
+      const at = await nodeAt(cy.body);
+      off[size].push(Math.round(Math.hypot(at[0] - x, at[2] - z) * 1000));
+      console.log(`${size}: sent ${mm} mm from the wall, stands ${Math.round((at[2] - face) * 1000)} mm from it, ${off[size].at(-1)} mm off`);
+    }
+  }
+  for (const size of CLASSES) assert.ok(off[size][0] <= 50 && off[size][1] >= 90, `${size}: is its radius ${RADIUS[size]} mm in the world? 15 mm outside its room it stood ${off[size][0]} mm off, 15 mm inside ${off[size][1]} mm off: ${JSON.stringify(off)}`);
 });

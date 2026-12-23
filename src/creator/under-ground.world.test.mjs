@@ -171,6 +171,27 @@ test('move --at x,z of a cup on a table keeps it on the table\'s top, facing as 
   assert.deepEqual(await turnOf(cup), facing);
 });
 
+test('a cup moved past its table\'s edge is said to be in the air; the command, run as printed, sets it on the lawn, or upstairs on the room\'s own floor', async () => {
+  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
+  const rooms = nodes.filter((n) => /:room$/.test(String(n.kind).split('@')[0])).sort((p, q) => height(q) - height(p));
+  assert.ok(height(rooms[0]) - height(rooms.at(-1)) > 2, `a room upstairs: ${rooms.map(height)} m`);
+  const space = copySpace(nodes), middle = space.toLocal(rooms[0].id, space.planOf(rooms[0].id).centre).map((v) => (v / 1000).toFixed(2)).join(',');
+  for (const [where, at] of [[ground, '26,26'], [rooms[0].id, middle]]) {
+    const table = placed(quiet(god('place', 'eden:table', '--in', where, '--at', at))), cup = placed(quiet(god('place', 'eden:cup', '--in', table, '--at', '0,0')));
+    await waitFor(() => { const c = god('describe', cup).at; return Array.isArray(c) && c[1] > 0.5 ? c : null; }, 10_000);
+    const off = god('move', cup, '--at', '0,1.2');
+    assert.deepEqual([off.ok, off.off_top?.map((o) => o.id)], [true, [cup]], JSON.stringify(off));
+    const words = wordsOf(off.off_top[0].fix);
+    assert.equal(words[words.indexOf('--in') + 1], where, off.warning);
+    const back = quiet(god(...words)), now = back.moved.now;
+    const stands = await waitFor(() => { const c = god('describe', now).at; return Array.isArray(c) ? c : null; }, 10_000);
+    assert.equal((await request(socket, { op: 'space' })).nodes.find((n) => n.id === now)?.parent, where);
+    if (where === ground) await onTheGround([now], 'the cup off its table');
+    else assert.ok(Math.abs(stands[1]) < 0.01, `on the room's floor: ${stands}`);
+  }
+});
+
 /** Every one of the things `ids` stands on the ground under it, to the millimetre. */
 async function onTheGround(ids, what) {
   for (const id of ids) {
