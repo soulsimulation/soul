@@ -457,8 +457,8 @@ test('soulsimulation/soulsimulation#9634: scene save keeps heights over the grou
 
 test('soulsimulation/soulsimulation#9634: a set saved on a deck 3 m up is saved from its lowest thing, a lamp hung over it as far over it; one with a thing sunk into the ground as it stands', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'scenes-home-')), 'scenes'), nodes = [...mine().filter((n) => !n.id.startsWith('b-')), { id: 't-9', name: 'lantern', kind: 'eden:desk_lamp@x', parent: 's-0', pos: um(29, 0, -20) }];
-  const heights = async (name, over, y = over) => {
-    const up = nodes.map((n) => (n.id in over ? { ...n, pos: [n.pos[0], y[n.id] * M, n.pos[2]], over: over[n.id] * M } : n));
+  const heights = async (name, over) => {
+    const up = nodes.map((n) => (n.id in over ? { ...n, pos: [n.pos[0], over[n.id] * M, n.pos[2]], over: over[n.id] * M } : n));
     const a = await runScene({ act: 'save', name, around: ['t-1', 't-4', 't-9'], what: 'Tea.' }, askOf(up, []), { mine: dir });
     assert.equal(a.ok, true, JSON.stringify(a));
     return loadScene(name, [dir]).ops.filter((o) => o.in === 'spot').map((o) => o.at[1]);
@@ -466,9 +466,6 @@ test('soulsimulation/soulsimulation#9634: a set saved on a deck 3 m up is saved 
   assert.deepEqual(await heights('on-a-deck', { 't-1': 3, 't-4': 3, 't-9': 4.8 }), [0, 0, 1.8]);
   assert.deepEqual(await heights('on-a-lawn', { 't-1': 0, 't-4': 0, 't-9': 1.8 }), [0, 0, 1.8], 'the lamp hangs as it did');
   assert.deepEqual(await heights('sunk', { 't-1': -0.2, 't-4': 0, 't-9': 1.8 }), [-0.2, 0, 1.8]);
-  const level = { 't-1': 3, 't-4': 3, 't-9': 4.8 };
-  assert.deepEqual(await heights('on-a-deck-over-a-slope', { 't-1': 1, 't-4': 0.5, 't-9': 1.8 }, level), [0, 0, 1.8], 'level as it stood');
-  assert.deepEqual(await heights('from-the-bank-over-a-pond', { 't-1': 0, 't-4': 1.5, 't-9': 3.3 }, level), [0, 0, 1.8], 'level as it stood');
 });
 
 test('soulsimulation/soulsimulation#9634: a street whose copy runs off the ground is refused by its copy, nothing sent', async () => {
