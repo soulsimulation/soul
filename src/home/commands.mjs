@@ -2,11 +2,12 @@
 // its memory and daemon cursor/sequence bytes, and removes the source only after the destination verifies.
 // Through the served eden.mjs: list; default <id|name>; export <id|name> --out <new folder>; import <folder>;
 // adopt <id|grant> [world URL] [--force]; doctor. Adoption prints W2's owner approval link before waiting.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
+import { putPrivate } from './held.mjs';
 import { released, RELEASE_WITHIN, request } from '../daemon/client.mjs';
 import { localId, pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
@@ -53,10 +54,7 @@ const read = (file) => {
 };
 function put(file, value) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  putPrivate(file, value);
 }
 const configOf = (home) => read(join(home, 'config.json'));
 const credsOf = (home) => ({ souls: {}, ...read(join(home, CREDENTIALS)) });

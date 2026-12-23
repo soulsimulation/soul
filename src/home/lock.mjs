@@ -5,10 +5,9 @@
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isHeld } from './held.mjs';
+import { alive, isHeld } from './held.mjs';
 import { Refused } from './home.mjs';
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
 // Windows (souls#6700): a folder another process is reading in (its holder.json open) is not removed until it closes
 // the file (EPERM, EBUSY, ENOTEMPTY), and a folder still being removed refuses a new one of its name (EPERM, EACCES).
@@ -22,6 +21,7 @@ const remove = (dir) => {
 /** A home whose `locks` cannot be written, refused by name; `lock` is the system's code, by which a caller knows it. */
 const shut = (home, name, e) => Object.assign(new Refused('home-unreadable', unwritable(home, join(home, 'locks'), `${name}.lock`, e)), { lock: e.code });
 
+const FULL = ['ENOSPC', 'EDQUOT'];
 /** What to do about `name`, refused with `e` in `folder` (the home or its `locks`): the folder's own fault, or, in one that
  *  can be written, a file held for a moment or kept from the client by this computer's rules (a sandbox, an agent's file
  *  rules), which only the owner can change. What to do comes first, and no path: a command prints 200 characters. */
@@ -29,6 +29,7 @@ export function unwritable(home, folder, name, e, verb = 'written') {
   let open = false;
   try { open = statSync(folder).isDirectory(); accessSync(folder, constants.W_OK | constants.X_OK); } catch { open = false; }
   if (!open) return `make this home's folder${folder === home ? '' : ' `locks`'} one you can write to, then run the same command again: it cannot be written (${e.code})`;
+  if (FULL.includes(e.code)) return `make room on this disk, then run the same command again: ${name} cannot be ${verb} (${e.code})`;
   return isHeld(e) ? `run the same command again: ${name} could not be ${verb} (${e.code}). Refused again: this computer's rules likely block it; tell your owner`
     : `mend what stops it, then run the same command again: ${name} cannot be ${verb} (${e.code})`;
 }

@@ -66,9 +66,7 @@ function readJson(file, fallback = {}) {
 function put(file, bytes, mode, how) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, bytes, { mode });
-  chmodSync(tmp, mode);
-  try { replaceFile(tmp, file, how); } catch (e) { rmSync(tmp, { force: true }); throw e; }
+  try { writeFileSync(tmp, bytes, { mode }); chmodSync(tmp, mode); replaceFile(tmp, file, how); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 const putJson = (file, value, mode = 0o600) => put(file, JSON.stringify(value, null, 2) + '\n', mode);
 const credentialsOf = (home) => ({ souls: {}, ...readJson(join(home, CREDENTIALS)) });
