@@ -1857,6 +1857,7 @@ function onEntry(e, raw = null) {
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   for (const a of events.map(endedAct)) if (a && myFloors.size) actsTold.heard(a, Number(e.sequence));
+  if (myFloors.size && e.actor !== undefined && events.some((ev) => ev.name === ACT_ENDED_ENTRY || /floor/.test(ev.name))) log(`TT ${Date.now()} entry ${e.sequence} changes ${e.changes} ${kept} ${events.map((ev) => `${ev.name}${endedAct(ev)?.act ? `=${endedAct(ev).act}` : ''}`).join(',')} | sync ${sequenceOf(copyVersion)} at ${keeper.at()} newest ${keeper.entrySeq}`);
   // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
   // with no change this Soul hears (a game begun, a move), so the copy follows now, to at least this entry (a seal that
   // lags the stream is followed again), and its turn is read at once
@@ -2022,6 +2023,7 @@ function partsTold() {
 }
 /** As lines of `next` or `stream`, beside others that are handed. */
 const partLines = () => partsTold().map((note) => ({ kind: 'member', what: 'part-ended', note }));
+const TT = (id) => log(`TT ${Date.now()} pass read: sync ${sequenceOf(copyVersion)} at ${keeper.at()} newest ${keeper.entrySeq} applied ${[...keeper.appliedSeqs].slice(-4)} ends ${actsTold.ends.map((a) => `${a.act}@${a.seq}`).join(',') || 'none'} names ${actsTold.names} own ${JSON.stringify((receipts.get(ownActs.get(id)?.seq)?.answers ?? []).map((a) => [a.answer, a.at]))}`);
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -2034,7 +2036,8 @@ function turnsSeen() {
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)))) {
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => (TT(id, floors), actsTold.at(id, sequenceOf(copyVersion))))) {
+    log(`TT ${Date.now()} note ${n.note}`);
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
     note(n);
