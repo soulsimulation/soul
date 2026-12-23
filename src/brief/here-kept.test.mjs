@@ -63,6 +63,17 @@ test('a player on the court is told how to leave in full, and still what is arou
   assert.match(look.to_join[0], /^you are the player at the tennis court .*`leave /);
 });
 
+test('what this Soul is in is never left out, with activities listed before it: how to leave is always said', () => {
+  const rows = world({ slot: 3 }), { toJoin } = looked(rows), own = toJoin[0], metres = metresFrom(rows, ME, { placed: true });
+  const dances = [1, 2].map((n) => `Bo's dance (${id(700 + n)}, ${n} m, not started yet) has free places: dancer (3): \`join ${id(700 + n)}\``);
+  const heard = [1, 2, 3].map((n) => ({ from: id(800 + n), name: 'Bo', words: 'come and dance with us by the water when the game is over, '.repeat(2) }));
+  for (const most of [1850, 1500, 1300]) {
+    const b = brief(rows, { me: ME, metres, heard, work: ['Bo offers you a place in a carry crew near rack frame 1 (c1): carry accept Bo'], toJoin: [...dances, own, toJoin[1]], most });
+    assert.ok(b.to_join.includes(own), `${most}: ${JSON.stringify(b.to_join)}`);
+    if (b.to_join.length < 4) assert.ok(b.left.includes(`${4 - b.to_join.length} more to join near: \`find something to join\``));
+  }
+});
+
 test('with room for five, nothing gives way', () => {
   const rows = world({ courts: false }), { look } = looked(rows);
   assert.equal(look.outward.length, 4);
