@@ -346,7 +346,7 @@ export function nameIn(rows, id, mine = []) {
  * has gone): an offer's `from` by name (`from_id` its body); an answer to this Soul's offer, or a member event, under
  * its activity's own kind and word; who and what by name. Every other event as it is.
  */
-export function shownEvent(rows, e, { mine = [], kinds = new Map(), worldSteps = false } = {}) {
+export function shownEvent(rows, e, { mine = [], kinds = new Map(), worldSteps = false, build = null } = {}) {
   const kindOf = (id) => rows.get(id)?.kind ?? kinds.get(id);
   const named = (id) => nameIn(rows, id, mine);
   if (e.what === 'offered' || e.what === 'invited') return e.from ? { ...e, from: named(e.from), from_id: e.from } : e;
@@ -364,20 +364,26 @@ export function shownEvent(rows, e, { mine = [], kinds = new Map(), worldSteps =
     ...(from ? { from, from_id: e.from } : {}),
     ...(who !== null ? { who } : {}),
     ...(e.load ? { load: named(e.load), load_id: e.load } : {}),
-    ...noteOf(e, { word: word ?? 'activity', id, from, who, worldSteps, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
+    ...noteOf(e, { word: word ?? 'activity', id, from, who, worldSteps, build: build && { ...build, still: inBuild(rows, build.id, e, mine) }, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
   };
 }
 
 /** The members of activity `id` the copy holds now, by name, but those in `not` (this Soul, and one who just left). */
 /** Whether the copy shows this Soul still in activity `id` (an event may be read long after it came). */
 const inIt = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
+/** Whether those event `e` names (this Soul, for one that names nobody) are all still members of the build `id`. */
+const inBuild = (rows, id, e, mine) => (e.who !== undefined ? idsOf(e.who).map((w) => (mine.includes(w) ? mine : [w])) : [mine])
+  .every((ids) => rows.get(id)?.members?.some((m) => ids.includes(m.body) || ids.includes(m.soul)));
 /** Only a `together` activity's roles claim the body; a conversation's or a give's claim a voice, a crew's its hands. */
 const holds = (word) => (kindOfWord(word) === 'together' ? ', and it holds you (other acts are refused) until you leave' : '');
 const othersIn = (rows, id, not) => (rows.get(id)?.members ?? []).filter((m) => !not.includes(m.body) && !not.includes(m.soul)).map((m) => nameIn(rows, m.body));
 
 /** What happened and what this Soul can do next, in plain words, for a lapse of an offer it was asked and for another
  *  member's leave; nothing for the rest, whose fields say it. */
-function noteOf(e, { word, id, from, who, worldSteps, still, others }) {
+function noteOf(e, { word, id, from, who, worldSteps, build, still, others }) {
+  // soulsimulation/soulsimulation#10059: the world forms a crew for each part of a build and ends it with the part: nobody has left the build
+  if (build?.still && e.what === 'left' && who) return { note: `${who === 'you' ? 'you are' : `${who} ${idsOf(e.who).length > 1 ? 'are' : 'is'}`} done in the crew for this part, and still in the ${build.word}` };
+  if (build?.still && e.what === 'ended') return { note: `the crew for this part is over, not the ${build.word}` };
   if (e.what === 'lapsed' && from) {
     return { note: e.pair
       ? `you accepted ${from}'s ${word}, but it never started before it ran out: it is over, nothing to leave`
