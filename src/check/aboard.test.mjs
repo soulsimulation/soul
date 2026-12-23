@@ -50,6 +50,7 @@ test('where a thing on a course is now, beside the place it was put: under way, 
   assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt, now: 18 * S }), {}, 'at its stop its record is right');
   assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt, now: 100 * S }), { moving: true, now: [0, 30_000, -100_000] });
   assert.deepEqual(courseSpot(balloon, [900, 0, 0], { courseAt, now: 18 * S }), { now: [0, 0, 0] }, 'it stands away from where it was put');
-  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt: () => { throw new Error('before-track-start'); }, now: 0 }), { moving: true }, 'not known: never said to stand');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt: () => { throw new Error('before-track-start'); }, now: 0 }), {}, 'a course the world does not move it by: it stands where it was put');
+  assert.deepEqual(courseSpot(balloon, [0, 0, 0], { now: 0 }), { moving: true }, 'no library to ask: never said to stand');
   assert.deepEqual(courseSpot({ id: 't-1' }, [0, 0, 0], { courseAt, now: 100 * S }), {}, 'a thing with no course');
 });
