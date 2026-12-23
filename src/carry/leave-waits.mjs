@@ -43,16 +43,17 @@ export function memberWaitWords(rows, w, mine = [], asked = false) {
 
 const LEAVE = 'activity:leave';
 
-/** Whether receipt `r` is a leave of activity `id` that has not ended. */
+/** Whether receipt `r` is a leave of activity `id` that the world has said stands (`accepted`) and has not ended: one
+ *  sent and never answered may never have reached it. */
 export const leaveStands = (r, id) => Boolean(r?.verbs?.includes(LEAVE)) && String(r.target ?? '').split(/\s+/)[0] === id
-  && [undefined, 'accepted'].includes(r.answers?.at(-1)?.answer);
+  && r.answers?.at(-1)?.answer === 'accepted';
 
 /** soulsimulation/soulsimulation#9559: what receipt `r`, a leave the world keeps (its last answer `accepted`: it stands,
  *  and its receipt comes once this Soul has left), waits for: `{why?, next?}`, empty when the world has not said why.
  *  Null for any other act or answer. `waits`: the `MemberWaits`; `loads`: activity → load wait; `poses` gives the places. */
 export function keptLeave(r, { waits, loads, rows, mine, poses, now = Date.now() }) {
   const id = String(r?.target ?? '').split(/\s+/)[0];
-  if (r?.answers?.at(-1)?.answer !== 'accepted' || !leaveStands(r, id)) return null;
+  if (!leaveStands(r, id)) return null;
   const w = waits.holds(id, rows, mine) ? waits.now.get(id) : null, l = loads.get(id);
   const said = w && holdsMyLeave(w, mine) ? memberWaitWords(rows, w, mine, true) : l && stillWhy(rows, poses(), l, mine, now) ? loadWaitWords(rows, l, mine, true) : {};
   return { ...(said.why ? { why: said.why } : {}), ...(said.next ? { next: said.next } : {}) };

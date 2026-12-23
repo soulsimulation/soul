@@ -90,6 +90,7 @@ test('soulsimulation#9559: a leave that stands says what it waits for, and never
   for (const r of [leave({ answers: [] }), leave({ answers: [{ answer: 'accepted' }, { answer: 'receipt' }] }), leave({ answers: [{ answer: 'refused' }] }), leave({ verbs: ['carry:set-down'] }), undefined]) assert.equal(kept(r, { over: loads }), null);
   // the line a member gets while its own leave stands
   assert.equal(loadWaitNote(rows, load, mine, true).next, `${ask}; your leave is kept and goes through once that clears`);
-  assert.ok(leaveStands(leave(), crew) && leaveStands(leave({ answers: [] }), crew));
+  assert.ok(leaveStands(leave(), crew));
+  assert.ok(!leaveStands(leave({ answers: [] }), crew), 'sent and never answered: the world may never have had it');
   assert.ok(!leaveStands(leave(), beam) && !leaveStands(leave({ answers: [{ answer: 'receipt' }] }), crew));
 });

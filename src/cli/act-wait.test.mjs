@@ -349,7 +349,7 @@ test('soulsimulation#9559: a leave that waits comes back as waiting, with why; i
   assert.equal(held.detail, `you are still in it: your leave is kept and waits: ${wait.why}. It goes through by itself, so don't ask again; to clear the way: ${wait.next}. You hear that it is done as an act-end line, or with \`receipt 9 --wait\``);
   // the world has not said why, and no listener is marked
   const bare = await world({}).end(sent, { line: false });
-  assert.equal(bare.detail, 'you are still in it: your leave is kept and waits. It goes through by itself, so don\'t ask again. To hear that it is done: `receipt 9 --wait`');
+  assert.equal(bare.detail, 'you are still in it: your leave is under way, not done yet. It goes through by itself, so don\'t ask again. To hear that it is done: `receipt 9 --wait`');
   // done within the ten seconds: done, as before
   const soon = world(wait, 4000), done = await soon.end(sent);
   assert.deepEqual([done.phase, done.stillRunning, soon.t], ['done', undefined, 4000]);

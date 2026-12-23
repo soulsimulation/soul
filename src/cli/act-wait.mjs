@@ -213,7 +213,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       if (kept) {
         const { why, next } = r?.receipt?.leave_waits ?? polled.receipt.leave_waits;
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line,
-          detail: `you are still in it: your leave is kept and waits${why ? `: ${why}` : ''}. It goes through by itself, so don't ask again${next ? `; to clear the way: ${next}` : ''}. ${line.end ? 'You hear that it is done as an act-end line, or with' : 'To hear that it is done:'} \`receipt ${sent.sequence} --wait\`` };
+          detail: `you are still in it: your leave ${why ? `is kept and waits: ${why}` : 'is under way, not done yet'}. It goes through by itself, so don't ask again${next ? `; to clear the way: ${next}` : ''}. ${line.end ? 'You hear that it is done as an act-end line, or with' : 'To hear that it is done:'} \`receipt ${sent.sequence} --wait\`` };
       }
       // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
       const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;
