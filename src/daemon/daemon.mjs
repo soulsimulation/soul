@@ -233,8 +233,9 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, buildAt, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
+import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
@@ -417,7 +418,7 @@ const save = () => {
 /** Waits for the write an answer is about. One that failed as the daemon stops has no later save to make up for it. */
 const kept = async (written) => {
   const error = (await written)?.error;
-  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost`), { code: 'not-saved' });
+  if (error && ended) throw Object.assign(new Error(`the daemon stopped and could not write daemon.json (${error.code ?? error.message}): this may be lost. ${error.code === 'ENOSPC' ? 'Make room on the disk' : 'See that the disk can be written'}, then give the same command again`), { code: 'not-saved' });
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
@@ -678,10 +679,11 @@ function heldNow(queue) {
 function waitCalls() {
   if (!signedIn || confirmedAt === null) return [];
   const rows = rowsOf(copy);
-  return buildWaits.calls(rows, mineIn(rows), Date.now());
+  const mine = mineIn(rows), now = Date.now(), run = buildUnderWay(rows, mine);
+  return [...buildWaits.calls(rows, mine, now), ...(run ? buildParts.calls(rows, run, mine, runCard(rows, run.assembly, heldKinds())?.filled, now) : [])];
 }
-/** #8743: a listener was given `lines`: the waits among them have called. */
-function waitsHanded(lines) { const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
+/** #8743: a listener was given `lines`: the waits, and the parts of a build (#10059), among them have called. */
+function waitsHanded(lines) { buildParts.handed(lines, Date.now()); const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -1143,7 +1145,7 @@ function current() {
       : `The client is connected to the world again after ${Math.round(gap / 100) / 10} s; acts held meanwhile go now.` });
     wasArchived = false;
   }
-  attempt = refusals = 0;
+  refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
@@ -1410,6 +1412,7 @@ function syncAnswer(sock, n, refused, bytes) {
   laggingAt = null;
   const { waiters } = syncing;
   syncing = null;
+  attempt = 0; // the copy is whole: a refused sync before that counts as a failed try, so its retries slow down as a drop's do
   hearing();
   turnsSeen();
   // APPLY: the entries at or after the version the hashes are at were applied again (`keeper.compared`), so a follow is
@@ -2307,6 +2310,7 @@ function turnsSeen() {
   partsSeen(rows, mine, entryOf);
   for (const n of memberWaits.caught(rows, mine, saysItself(rows))) note(n);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
+  buildParts.seen(rows, buildUnderWay(rows, mine), mine);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
@@ -2316,6 +2320,13 @@ const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds(
 function buildFull(rows, row) {
   const run = worldRunOf(rows, row, runCtx()), kinds = heldKinds();
   return Boolean(run?.assembly) && allFilled(row, { kinds, card: runCard(rows, run.assembly, kinds) }) && !runLeaving(row);
+}
+/** #10059: the parts this Soul carries for the build it is in. */
+const buildParts = new BuildParts();
+/** The build the world runs that this Soul is in, `{row, assembly}`; null for a take-down, for one with every place filled, whose end is said by itself (#10034), and for one it asked to leave. */
+function buildUnderWay(rows, mine) {
+  const run = worldRunIn(rows, mine, runCtx());
+  return run?.assembly && workWord(run.row, heldKinds()) === 'build' && !buildFull(rows, run.row) && !runLeaving(run.row) ? run : null;
 }
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
@@ -2580,10 +2591,10 @@ function runCtx() {
   const kinds = heldKinds();
   return { kinds, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null) };
 }
-/** souls#6498: the assemblies under an activity the world runs, by id. */
+/** souls#6498: the assemblies under an activity the world runs, or whose `join` opens one (#10042), by id. */
 function runAssemblies(rows) {
   const ctx = runCtx();
-  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id).filter(Boolean));
+  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id ?? (opensBuild(rows, r, ctx) ? r.id : null)).filter(Boolean));
 }
 // A receipt can arrive before the copy drops this membership (events --since and pending read it as held).
 function runLeaving(row) {
@@ -3219,11 +3230,12 @@ async function answer(req, conn = null) {
       const card = row && assemblyLook(rows, row, kinds[row.entry ?? row.kind], { slotOf: (id) => poses.get(id)?.slot ?? null, kinds });
       const fill = card ? fillableLines(rows, row, meNow(rows).metres) : [];
       // souls#6498: an activity the world runs on it: its members and its one join
-      const run = card && [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly?.id === row.id);
-      const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
+      const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
+        // #10042: nobody is building it: the join that opens its build
+        : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;

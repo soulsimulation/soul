@@ -1754,8 +1754,8 @@ async function askDirectory(home, creator, path, body) {
 
 /** An answer with its fix, when it is a refusal the table knows. */
 export const withFix = (out) => (out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
-  // #8367: an unknown or ambiguous kind's fix names the kinds to choose from
-  : out?.ok === false && out.code === 'edit.kind-unknown' && choicesFix(out.choices) ? { ...out, fix: choicesFix(out.choices) }
+  // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
+  : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);

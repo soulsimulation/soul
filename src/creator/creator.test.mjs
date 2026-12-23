@@ -965,20 +965,20 @@ test('coexisting pinned revisions stay described and checkable by full name', as
     assert.equal(ambiguous.code, 'edit.kind-unknown');
     assert.match(ambiguous.detail, /ambiguous, 2 pinned revisions/);
     assert.deepEqual(ambiguous.choices, names.sort(), 'each pinned revision, to choose from');
-    // #8367: an ambiguous and an unknown hall's refusals name the kinds in their fix, never describe, and the first
-    // choice works as the next command
+    // #8367: an ambiguous hall's refusal names its revisions in the fix, never describe, and the first choice works as the next command
     writeFileSync(file, KINDS + revisions + '{1: "eden:hall", 2: "thing", 19: "big"}\n{1: "eden:hall", 2: "thing", 19: "small"}\n');
     const halls = Object.keys((await god('describe')).kinds).filter((n) => n.startsWith('eden:hall@')).sort();
     assert.equal(halls.length, 2);
-    for (const [asked, first] of [['eden:hall', halls], ['eden:hal', halls]]) {
-      const r = await god('check', 'place', asked, '--in', room.id);
-      assert.equal(r.code, 'edit.kind-unknown', JSON.stringify(r));
-      assert.deepEqual(r.choices.slice(0, 2), first, `${asked}: the halls come first`);
-      assert.ok(r.choices.length <= 8);
-      assert.ok(r.fix.includes(r.choices.join(', ')) && !r.fix.includes('describe'), r.fix);
-      const next = await god('check', 'place', r.choices[0], '--in', room.id);
-      assert.equal(next.ok, true, JSON.stringify(next));
-    }
+    const r = await god('check', 'place', 'eden:hall', '--in', room.id);
+    assert.equal(r.code, 'edit.kind-unknown', JSON.stringify(r));
+    assert.deepEqual(r.choices, halls);
+    assert.ok(r.fix.includes(r.choices.join(', ')) && !r.fix.includes('describe'), r.fix);
+    const next = await god('check', 'place', r.choices[0], '--in', room.id);
+    assert.equal(next.ok, true, JSON.stringify(next));
+    // #10092: a name no kind has: at most three plain names, and the find that looks for its words
+    const none = await god('check', 'place', 'eden:hal', '--in', room.id);
+    assert.deepEqual([none.code, none.choices[0], none.try], ['edit.kind-unknown', 'eden:hall', undefined], JSON.stringify(none));
+    assert.ok(none.choices.length <= 3 && none.choices.every((k) => !k.includes('@')) && / god find hal$/.test(none.fix), JSON.stringify(none));
     assert.throws(() => wire.editKinds(KINDS + revisions + '{1: "creator:fixture", 2: 42}'), /kinds-text/);
     // Ordinary sets still name cross-kind references together rather than line by line.
     const references = '{1: "creator:base", 2: "thing"}\n{1: "creator:linked", 2: "thing", 10: {1: "creator:base"}}';
