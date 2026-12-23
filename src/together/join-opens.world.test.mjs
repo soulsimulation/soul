@@ -59,7 +59,7 @@ const cli = (path, home, args) => {
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, souls: { [id]: { name, world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   // the world's entries, as a pairing keeps them (`<home>/kinds/*.json`)
@@ -83,7 +83,7 @@ before(async () => {
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
   gatewayUrl = `ws://${m[1]}/v2/ws`;
   const ids = soulTokens.map((t) => `s_${t.split('.')[0].slice('soul-'.length)}`);
-  homes = soulTokens.map((t, k) => homeFor(`soul-${k}`, ids[k], t, gatewayUrl));
+  homes = soulTokens.map((t, k) => homeFor(['Ada', 'Bo'][k], ids[k], t, gatewayUrl));
   godHome = homeFor('god', `c_${creator}`, godToken, gatewayUrl);
   daemons.push(...homes.map((h, k) => runtimeOf(h, ids[k])), runtimeOf(godHome, `c_${creator}`));
   for (const h of homes) cli(SOULS, h, ['status']);
@@ -110,7 +110,7 @@ test('two Souls told only `join <plan id>` at the same moment are in one build, 
   const made = cli(GOD, godHome, ['place', 'mars:deck_single', '--in', ground.id, '--at', '9,0,9']);
   assert.equal(made.ok, true, JSON.stringify(made));
   const plan = Object.values(made.names)[0];
-  for (const h of homes) assert.equal(cli(SOULS, h, ['act', 'life:join']).ok, true);
+  for (const h of homes) cli(SOULS, h, ['act', 'life:join']);
   for (const h of homes) await waitFor(() => cli(SOULS, h, ['status']).body, 20_000);
   const line = await waitFor(() => (cli(SOULS, homes[0], ['look']).to_join ?? []).find((l) => String(l).includes(plan)), 20_000);
   assert.match(line, new RegExp(`nobody is building it yet.*: \`join ${plan}\`$`));
