@@ -23,12 +23,12 @@ export function homeAbove(dir, person = null) {
 /** A word as a shell takes it whole: plain as it is, else in single quotes. */
 const word = (w) => (/^[\w./:@=,+-]+$/.test(w) ? w : `'${w.replaceAll('\'', '\'\\\'\'')}'`);
 
-export function folder(args, { env = process.env, platform = process.platform, node = process.execPath, temp = tmpdir() } = {}) {
+export function folder(args, { env = process.env, platform = process.platform, node = process.execPath, short = '/tmp', temp = tmpdir() } = {}) {
   const inside = args[0] === '--in' && args.length === 2 ? args[1] : null;
   if (args.length && !inside) throw new Refused('develop-usage', 'develop folder [--in <folder>]');
   // `/tmp` first: short (a world's socket path has a limit), and in no one's folder. An app's sandbox may refuse it and
   // give its commands a temporary folder of their own (TMPDIR): that is the second.
-  const usual = platform === 'win32' ? [temp] : ['/tmp', temp];
+  const usual = platform === 'win32' ? [temp] : [short, temp];
   const person = platform === 'win32' && !inside ? real(userInfo().homedir ?? homedir()) : null;
   const another = inside ? `without --in it is made in ${usual.join(' or ')}` : 'name another with --in <folder>, outside every folder that holds a .souls, or ask your owner to allow one of these';
   let R = null;
