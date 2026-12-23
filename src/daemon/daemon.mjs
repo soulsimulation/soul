@@ -1460,9 +1460,10 @@ async function notBorn(acts, unsaid) {
   if (!await firstCopy(acts)) return noCopyYet();
   return unborn() === 'name-first' ? nameFirst(unsaid) : null;
 }
-/** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. */
+/** Why no intent may go yet, or null: the world is not here to say whether the Soul has a body, or it has no name. One
+ *  that has sent before is in the world or left it (as in `arrive`), also where an older client kept no `arrived`. */
 function unborn() {
-  if (archived || state.arrived || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
+  if (archived || state.arrived || state.sequence > 0 || seat.grant.actor === 'creator' || hasBody() || process.env.SOULS_HOSTED === '1') return null;
   if (!firstSynced) return 'no-copy-yet';
   arrive(); // a name given since: its join goes before this
   return state.arrived ? null : 'name-first';
@@ -4060,6 +4061,7 @@ async function namedActs(acts) {
 async function fireEntry(e, now, late, moment = false) {
   if (!e.wake) { try { awayControl.authorize(null, true); } catch { return; } }
   if (inFlight.has(e.key) || state.schedule.marks[e.key]) return;
+  if (!e.wake && unborn() === 'no-copy-yet') return; // not failed: the next beat asks again, till its time is past
   inFlight.add(e.key);
   try {
     if (e.wake) {

@@ -9,11 +9,12 @@
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -124,7 +125,7 @@ before(async () => {
   const god = homeFor('god', `c_${creator}`, godToken, m[1]);
   fresh = homeFor('fresh', idOf(tokens[2]), tokens[2], `127.0.0.1:${proxy.port}`);
   unnamed = homeFor('unnamed', idOf(tokens[3]), tokens[3], m[1]);
-  nameless = (k) => homeFor(`nameless-${k}`, idOf(tokens[4 + k]), tokens[4 + k], m[1]);
+  nameless = (k, gateway = m[1]) => homeFor(`nameless-${k}`, idOf(tokens[4 + k]), tokens[4 + k], gateway);
   for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
   for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
   for (const s of [a, b]) {
@@ -193,7 +194,7 @@ test('a Soul with no name yet is not born by its first words or act: a name is a
 test('whatever command comes first, a Soul with no name is asked for one, and is not born by it', { timeout: 300_000 }, async () => {
   const ways = WAYS(), ops = new Set(ways.map((w) => requestOf(w).req.op));
   assert.deepEqual([...KEYED, 'look-set', 'join', 'follow', 'calendar', 'plan'].filter((op) => !ops.has(op)), [], 'every command that writes is among them');
-  assert.ok(ways.length < WAYS_MOST);
+  assert.ok(ways.length < WAYS_MOST - 3, 'the last three are the next test\'s');
   const got = [], end = async (s) => { await ask(s, { op: 'stop' }).catch(() => {}); };
   for (const [k, words] of ways.entries()) {
     const s = nameless(k), r = await cli(SOULS, s.home, words), now = await ask(s, { op: 'status' });
@@ -209,6 +210,32 @@ test('whatever command comes first, a Soul with no name is asked for one, and is
   got.push(['an act at its moment', false, /not sent \((\S+)\)/.exec(line)?.[1] ?? line, after.sent, after.body ?? null]);
   assert.deepEqual(got, [...ways.map((w) => w.slice(0, 2).join(' ')), 'an act at its moment'].map((what) => [what, false, 'name-first', 0, null]));
   await end(s);
+});
+
+test('a Soul in the world with no name is never asked: an act it set for a moment before its client was updated is done', { timeout: 300_000 }, async () => {
+  // what the client before may have left: its state as this one keeps it, none of the mark that the Soul has arrived, and no copy either
+  for (const [k, left] of [[1, 'its state'], [2, 'no mark'], [3, 'no mark, no copy']]) {
+    const s = nameless(WAYS_MOST - k, `127.0.0.1:${proxy.port}`);
+    beenHere(s.home, s.id); // so that it comes in with no name, as it could with an older client
+    assert.equal((await cli(SOULS, s.home, ['act', 'life:join'])).ok, true);
+    await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
+    const added = await cli(SOULS, s.home, ['schedule', 'add', 'in 8s', `walk:${table}`]);
+    assert.equal(added.ok, true, JSON.stringify(added));
+    await ask(s, { op: 'stop' });
+    await until('the client gone', () => ask(s, { op: 'status' }).then(() => false, () => true));
+    const { arrived, ...state } = JSON.parse(readFileSync(s.rt.state, 'utf8'));
+    assert.deepEqual([arrived, state.sequence], [true, 1]);
+    if (k > 1) writeFileSync(s.rt.state, JSON.stringify(state));
+    if (k > 2) for (const f of [s.rt.copy, s.rt.copyHead]) rmSync(f, { force: true });
+    proxy.hold(); // its moment comes before the world has answered the new client
+    try {
+      await cli(SOULS, s.home, ['status']);
+      const line = await until('its moment', () => /schedule: \S+ (?:sent as|not sent|stopped|missed).*/.exec(readFileSync(s.rt.log, 'utf8'))?.[0], 30_000);
+      assert.match(line, /sent as 2 /, left);
+    } finally { proxy.release(); }
+    assert.ok(!(await ended(s, 2)).some((x) => x.answer === 'refused'), left);
+    await ask(s, { op: 'stop' });
+  }
 });
 
 test('#9749: a Soul in the world whose client starts with no copy has its first act done', { timeout: 120_000 }, async () => {
