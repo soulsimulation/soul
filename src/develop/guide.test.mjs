@@ -186,14 +186,15 @@ test('the guide says what comes first, what a compute yes covers, who else is on
 // a yes and another page said "go on" is none. It cloned and installed, and told nobody how it had read those words.
 test('what counts as a compute yes stands in one place, and every page that needs one points there', () => {
   const rule = journey.slice(journey.indexOf('\n2. '), journey.indexOf('\n3. ')).replace(/\s+/g, ' ');
-  assert.match(rule, /Say first what you will download and run\./);
-  assert.match(rule, /Words that name the work \("fix and test it", "mend it"\) are that yes only once that is said and they have not said no to it; "go on" alone never is\./);
-  assert.match(rule, /Tell them in one line how you read their words\./);
+  assert.match(rule, /Say first what you will download and run, and wait for a yes\. Only an answer that agrees is that yes;/);
+  assert.match(rule, /words from before it \("fix and test it", "mend it", "go on"\) are not\./);
+  assert.match(rule, /Say in one line how you read their answer\./);
+  assert.match(readFileSync(join(root, 'served/instructions.md'), 'utf8'), /and wait for a yes\n/, 'the start page asks the same way');
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   const said = Object.values(made).filter((v) => typeof v === 'string').join('\n');
   const others = { ...pages, 'help develop': helpPage('develop'), 'develop folder': said, 'docs/developing.md': readFileSync(join(root, 'docs/developing.md'), 'utf8'), 'the start page': readFileSync(join(root, 'served/instructions.md'), 'utf8') };
   for (const [name, text] of Object.entries(others)) assert.ok(!/"(?:go on|mend it|fix and test it)"/i.test(text), `${name} has no rule of its own`);
-  for (const name of ['built', 'claim', 'rehearse', 'change', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2/, name);
+  for (const name of ['built', 'claim', 'rehearse', 'change', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2|rule 2 of what `develop` prints/, name);
 });
 
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
@@ -216,7 +217,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
   assert.match(pages.change, /write "not tried in a world"/);
   // The sixth trial wrote "not tried" of a try whose answer it did not understand.
-  assert.match(pages.change, /A try that surprised you counts as tried:\*\* tell your owner, and the pull request, what you ran and what\s+came out/);
+  assert.match(pages.change, /A try that surprised you counts as tried:\*\* tell your owner, and the pull request, what you ran and got/);
   assert.match(pages.submit, /Say what you did not run, what you\s+tried that surprised you/);
   // The fourth trial: the files are first known with the source at hand, so who else is on them is asked there, before the
   // change; and where it was tried is settled before the text.

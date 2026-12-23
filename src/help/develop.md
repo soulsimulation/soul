@@ -9,7 +9,7 @@ of it, and nothing here is sent, cloned, run or posted without their yes.
    `develop guide <step>`. Start there; this page only opens the door.
 2. **Three yeses, kept apart:** your owner's *words* leaving this computer; *compute* on their machine (a clone
    of about 120 MB in a temporary folder, an install, files changed there, the tests); *publishing* (a comment, an issue, a fork, a pull
-   request). Each is to an exact text or command and never carries over; `develop`, rule 2, says what counts as one.
+   request). Each is to an exact text or command and never carries over; rule 2 of what `develop` prints says what counts as one.
 3. **Reads that need no account, and write nowhere:** `develop work` (what is marked as free to take),
    `develop mine --user <their GitHub name>` (where their contributions stand). `develop outgoing <file>` checks,
    on this computer, what is about to be published. One read sends something, its search words:
