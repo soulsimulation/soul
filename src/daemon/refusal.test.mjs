@@ -452,6 +452,12 @@ test('the daemon\'s readers of the world\'s words are given the words as sent', 
   const calls = [...src.matchAll(/\bsuggestionFor\(([^)]*)/g)].map((m) => m[1]).filter((a) => !/^\s*$/.test(a));
   assert.ok(calls.length > 0);
   for (const a of calls) assert.match(a, /^asSent\(/, `suggestionFor(${a}`);
+  // a receipt read as sent is the receipt still: what it keeps unprinted (the command as sent) reaches the readers
+  assert.match(src, /const asSent = \(r\) => Object\.create\(r, /);
+  const kept = Object.defineProperty({ verbs: ['hands:set-down'], answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'shown' }] }, 'command', { value: `set-down ${'a'.repeat(32)}-1 next_to ${'b'.repeat(32)}-2` });
+  const read = Object.create(kept, { answers: { value: kept.answers.map((a) => ({ ...a, detail: 'as sent' })), enumerable: true } });
+  assert.equal(putTry(read).act, `walk:${'b'.repeat(32)}-2`);
+  assert.equal(putTry(read).then, kept.command);
   assert.equal(/waitTry\(last\.detail/.test(src), false);
   assert.equal(/\.exec\(String\(last\.detail/.test(src), false);
 });

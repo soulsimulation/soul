@@ -745,7 +745,9 @@ function stopOf(stand) {
  */
 const sentWords = new WeakMap();
 const sentOf = (a) => (a ? sentWords.get(a) : undefined);
-const asSent = (r) => ({ ...r, answers: r.answers.map((a) => ({ ...a, detail: sentOf(a) })) });
+// The receipt itself stands behind the one it is read through: what it keeps out of its printed form (the command as
+// it was sent, its arguments) is read as before.
+const asSent = (r) => Object.create(r, { answers: { value: r.answers.map((a) => ({ ...a, detail: sentOf(a) })), enumerable: true } });
 /** A next step's own words (`next`, `why`), with the names of what they speak of put back, for the person reading. */
 const tryNamed = (t, rows) => (t ? Object.fromEntries(Object.entries(t).map(([k, v]) => [k, (k === 'next' || k === 'why') && typeof v === 'string' ? namedAgain(v, rows.values()) : v])) : t);
 function receiptAnswered(e) {
