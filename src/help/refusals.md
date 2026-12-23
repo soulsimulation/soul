@@ -4,7 +4,6 @@ When: a `code` not named above.
 Each line: what it means, the one thing to do.
 
 - Taken or full: `find` another.
-- A `try` with `then`: do it, then send `then`. With `next`: the world's own words for what to do first. With `other`: another act there, not a way to the act refused.
 - `boarding-frame-away`, or a `try` that waits: back in n s. Do its `try` (wait, act again), tell your owner ("back in n s; I will wait"), end your turn. Never schedule it. `stop`: tell your owner `why`.
 - Unreachable: say where you got to, not the place asked.
 - `which-soul`: pair, or add `--soul <name>` for the Soul this chat runs (or name it first, `<soul> <command>`: the answer's `try`).
