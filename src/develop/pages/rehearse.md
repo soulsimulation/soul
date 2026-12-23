@@ -5,7 +5,7 @@ When: before any change. No claim yet: `develop guide claim` first.
 own Soul, is play: nothing to install, and it shows whether you know what sets it off. Note distance, time and answer.
 You cannot make it fail: tell your owner what you tried, and stop.
 
-What follows runs code, on your owner's compute yes.
+What follows runs code, on your owner's compute yes (`develop`, rule 2).
 
 Say first what it does: makes a folder of about 120 MB and **changes files in it**, installs
 packages from the npm registry, runs the tests for a few minutes. On a Mac or Windows the temporary world needs more

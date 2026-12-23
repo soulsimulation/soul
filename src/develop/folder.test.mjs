@@ -24,6 +24,13 @@ test('it makes one folder with two empty ones in it, and nothing else', () => {
   assert.ok(places.includes(dirname(usual)), `${usual} is in ${places.join(' or ')}`);
 });
 
+test('before the first line it says the claim comes first, then whose yes the lines need', () => {
+  const r = make(['--in', dir]), keys = Object.keys(r);
+  assert.match(r.first, /^the claim: .*develop guide claim.*No line below before that$/);
+  assert.match(r.yes, /compute yes \(develop, rule 2\)/);
+  assert.ok(keys.indexOf('first') < keys.indexOf('yes') && keys.indexOf('yes') < keys.indexOf('lines'), keys.join());
+});
+
 test('every line is one plain command an app can read: a real path, nothing computed, one program', { skip: process.platform === 'win32' }, () => {
   const r = make(['--in', dir], { env: {} });
   for (const { what, run } of r.lines) {

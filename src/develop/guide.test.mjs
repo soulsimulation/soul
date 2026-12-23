@@ -155,7 +155,7 @@ test('the rehearsal shell holds only what the run needs: no token, no ssh agent'
   // And the page says what the throwaway home is not.
   assert.match(pages.rehearse, /It confines nothing/);
   assert.match(pages.submit, /it is not a wall \(a keychain helper or an ssh key on disk can still sign\s+in from it/);
-  assert.match(pages.change, /`node tools\/test\.mjs --no-socket`\s+runs the tests that open none: a partial run/);
+  assert.match(pages.change, /`node tools\/test\.mjs --no-socket`, a partial run/);
   assert.ok(!/is the protection|cannot post, push or reach/.test(all + helpPage('develop')));
 });
 
@@ -175,11 +175,26 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
 });
 
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
-test('the guide says what comes first, what "fix and test" covers, who else is on the files, and whose name a commit carries', () => {
-  assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder\s+\("fix and test it" is that yes, and no more\)/);
+test('the guide says what comes first, what a compute yes covers, who else is on the files, and whose name a commit carries', () => {
+  assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder;/);
   assert.match(journey, /The claim comes before the work: no code is changed without one\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /Ask, and invent nothing[^]*`nobody@example\.invalid`/);
+});
+
+// soulsimulation/soulsimulation#8641, the sixth trial: its owner had said "mend it", the first page called "fix and test it"
+// a yes and another page said "go on" is none. It cloned and installed, and told nobody how it had read those words.
+test('what counts as a compute yes stands in one place, and every page that needs one points there', () => {
+  const rule = journey.slice(journey.indexOf('\n2. '), journey.indexOf('\n3. ')).replace(/\s+/g, ' ');
+  assert.match(rule, /Say first what you will download and run, and wait for a yes\. Only an answer that agrees is that yes;/);
+  assert.match(rule, /words from before it \("fix and test it", "mend it", "go on"\) are not\./);
+  assert.match(rule, /Say in one line how you read their answer\./);
+  assert.match(readFileSync(join(root, 'served/instructions.md'), 'utf8'), /and wait for a yes\n/, 'the start page asks the same way');
+  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const said = Object.values(made).filter((v) => typeof v === 'string').join('\n');
+  const others = { ...pages, 'help develop': helpPage('develop'), 'develop folder': said, 'docs/developing.md': readFileSync(join(root, 'docs/developing.md'), 'utf8'), 'the start page': readFileSync(join(root, 'served/instructions.md'), 'utf8') };
+  for (const [name, text] of Object.entries(others)) assert.ok(!/"(?:go on|mend it|fix and test it)"/i.test(text), `${name} has no rule of its own`);
+  for (const name of ['built', 'claim', 'rehearse', 'change', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2|rule 2 of what `develop` prints/, name);
 });
 
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
@@ -191,7 +206,7 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.match(pages.rehearse, /\*\*changes files in it\*\*/);
   // The third and the fifth trial opened the claim only after the change; the fifth cloned, installed and ran tests on "go on".
   assert.match(pages.change.split('\n').find((l) => l.startsWith('1. ')), /^1\. \*\*The claim, then a branch from main\*\*.*then the first edit\./);
-  assert.match(pages.change.slice(0, pages.change.indexOf('1. ')), /No clone, install or test run without your owner's compute yes to it: "go on" is not one\./);
+  assert.match(pages.change.slice(0, pages.change.indexOf('1. ')), /No clone, install or test run without your owner's compute yes \(`develop`, rule 2\)\./);
   assert.match(pages.built, /Next: `develop guide claim`, before you clone, install or change anything/);
   assert.match(pages.submit, /claim no review your owner did not make/);
   // An untested change never runs where the owner's tokens and Souls are: the tests first, then a home and a Soul of its own.
@@ -201,6 +216,9 @@ test('the claim, the fault seen again, and the change tried in the same world ar
   assert.match(pages.change, /the printed lines `pair <world> --name <Name>`\s+and `start`, then the act that failed/);
   assert.match(pages.change, /Ask first: your owner presses Approve now, and Retire for good at the end/);
   assert.match(pages.change, /write "not tried in a world"/);
+  // The sixth trial wrote "not tried" of a try whose answer it did not understand.
+  assert.match(pages.change, /A try that surprised you counts as tried:\*\* tell your owner, and the pull request, what you ran and got/);
+  assert.match(pages.submit, /Say what you did not run, what you\s+tried that surprised you/);
   // The fourth trial: the files are first known with the source at hand, so who else is on them is asked there, before the
   // change; and where it was tried is settled before the text.
   assert.ok(at('`develop known --file <path>...`') < at('**The smallest change that mends it,**'));
