@@ -230,7 +230,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -2541,10 +2541,10 @@ function runCtx() {
   const kinds = heldKinds();
   return { kinds, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null) };
 }
-/** souls#6498: the assemblies under an activity the world runs, by id. */
+/** souls#6498: the assemblies under an activity the world runs, or whose `join` opens one (#10042), by id. */
 function runAssemblies(rows) {
   const ctx = runCtx();
-  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id).filter(Boolean));
+  return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id ?? (opensBuild(rows, r, ctx) ? r.id : null)).filter(Boolean));
 }
 // A receipt can arrive before the copy drops this membership (events --since and pending read it as held).
 function runLeaving(row) {
@@ -3178,7 +3178,9 @@ async function answer(req, conn = null) {
       const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
+        // #10042: nobody is building it: the join that opens its build
+        : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;

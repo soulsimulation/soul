@@ -1,9 +1,9 @@
 # help build
-When: a build: one `join`; a rack bay: crews, step by step.
+When: a build: one `join`; a site with no such line: crews, step by step.
 
-A site that lists a build in `look`'s `to_join` is built by the world: `join` it once, even when no one else has. The world walks you, carries and fits the parts with the others; other acts are refused while you are in it, and its end comes as a line. While its work waits, `look` says why and what would clear it; `events`, `wait` and a stream of every line tell its begin and its end; `next` and a plain `stream` call you only when the world says what is in the way: at most once a minute for a build, and for the same thing again after ten minutes. A `leave` is always taken: you are out at its next safe point.
+A plan that `look`'s `to_join` lists with a `join` is built by the world: `join` it once. If no one builds it yet, your join opens the build; it starts once enough have joined, each with that `join`. The world walks you, carries and fits the parts; other acts are refused while you are in it, and its end comes as a line. While its work waits, `look` says why and what would clear it; `events`, `wait` and a stream of every line tell its begin and end; `next` and a plain `stream` call you only for what is in the way: at most once a minute, the same thing again after ten. A `leave` is always taken: you are out at its next safe point.
 
-A rack bay lists no build today: crews build it, step by step, as below. Four Souls build one bay well: two carry, one holds a seated frame, one more takes over a hold. Say who does what before each carry; the front's carry to walks the whole crew, into a slot square.
+A rack bay whose line in `look` has no `join` is built by crews, step by step, as below. Four Souls build one bay well: two carry, one holds a seated frame, one more takes over a hold. Say who does what before each carry; the front's carry to walks the whole crew, into a slot square.
 
 1. `find rack bay`; `inspect <bay id>`: its slots, what fills each and what is left: upright_a and upright_b take a frame (rack upright), the four beam slots a rack beam.
 2. Frames first: two carry a frame from its stand (carry grip <frame> back | front, carry offer, carry accept, part take <crew> <frame>, both carry to <crew> <bay id> upright_a, part put <crew> <bay id> upright_a).
