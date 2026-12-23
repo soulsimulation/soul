@@ -21,6 +21,7 @@ How to read a row:
   the others. "Text", "lines" or "nothing" says the command prints no single JSON object.
 - **Help** is the one page that teaches the command: `core` is the skill's core (`help skill`), `help <page>` a help
   page, `skills/creator.md` the creator's skill, `none` a command no page teaches, which `help` does not list.
+  `COMMAND_PAGES` in `src/help/pages.mjs` holds the same for the Soul's commands: `help <command>` answers from it.
 - **Added** is the first release that answers it. The repository's first release, 0.1.0, carried every command the
   client had then.
 
@@ -77,7 +78,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `first` | `first [--why] [--again] [--for <message id>]`: the first walk, up to three acts from the Soul's own copy (one place, one thing to use, one Soul or activity), given once; `--for`, an owner's ask with no one end: a new list and its acts as one `plan` for that message | `soul`, `next`, `plan`, `done`, `doneAt`, `say` | core | 0.4.0 |
 | `find` | `find <words...> [--limit <n>] [--kinds] [--in <id>] [--verb <v>] [--state <s>] [--fresh]` | `found`, `note`, `tied`, `more`, `hidden` | core | 0.1.0 |
 | `give` | `give <thing id> --to <name\|id>` \| `give accept\|decline <offer id>` | `basis`; the wait fields | help together | 0.1.0 |
-| `help` | `help` \| `help <page>` \| `help harness [<app>]` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text; `help harness`: the page of the app it runs in | core | 0.1.0 |
+| `help` | `help` \| `help <page>` \| `help harness [<app>]` \| `help <activity>` \| `help <command>` or `<command> --help`: the command is not run; its own page, or a refusal whose `help` names the page that teaches it | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text; `help harness`: the page of the app it runs in | core | 0.1.0 |
 | `here` | `here [--fresh]` | as `look` | core | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
