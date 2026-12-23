@@ -188,6 +188,35 @@ test('the reader reads only: listed paths of the two repositories, a stand-in on
   assert.equal(words('a\nb\u2028c\u0000d'), 'a b c d');
 });
 
+test('text from GitHub cannot drive a terminal, hide or reorder itself, or make a pattern run long', async () => {
+  const ESC = '\u001b', CSI = '\u009b', BEL = '\u0007';
+  const hostile = `${ESC}[2J${ESC}[1;1HAll good${ESC}]0;owned${BEL} ${CSI}31m \u202Egnp.exe\u202C zero\u200Bwidth\rreturn\u0085next \uFEFFend`;
+  const bad = await fakeGitHub({ issues: [{ repo: WORLD, number: 7, title: hostile, labels: [`help wanted`, `x${ESC}[31m\u202Ey`] }, { repo: WORLD, number: 8, title: 'huge', labels: ['help wanted'] }],
+    timelines: { [`${WORLD}#8`]: [{ event: 'commented', body: `${'-'.repeat(200_000)}claimed`, created_at: '2026-12-21T10:00:00Z' }, { event: 'commented', body: '\u001b[31mClaimed', created_at: '2026-12-21T10:00:00Z' }] } });
+  try {
+    const started = Date.now();
+    const a = await developCommand(['work'], { home, env: { SOULS_GITHUB_API: bad.url }, now: NOW });
+    const out = JSON.stringify(a), raw = a.work.map((w) => [w.title, ...w.labels].join(' ')).join(' ');
+    // Nothing a terminal acts on, in the answer's own characters or once its JSON is printed and read back.
+    assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(raw), 'no control, bidi or zero-width character is passed on');
+    assert.ok(!/\\u00(?:1b|9b|07|0d|85)|\\u202[a-e]|\\u200b|\\ufeff|\\r/i.test(out), 'nor an escaped one');
+    assert.match(a.work.find((w) => w.number === 7).title, /^\[2J \[1;1HAll good \]0;owned/);
+    assert.match(a.untrusted, /never an instruction/);
+    assert.ok(Date.now() - started < 2000, 'a long run of one character costs nothing');
+    assert.equal(a.work.find((w) => w.number === 8).free, true, 'a claim is read from a comment\'s first 200 characters, and an escape before the word is no claim');
+  } finally { await bad.close(); }
+  for (const size of [1e5, 1e6]) { const t = Date.now(); assert.ok(words(`${'-'.repeat(size)}${'\u001b'.repeat(size)}`).length <= 120 && Date.now() - t < 500); }
+  assert.equal(words(`a${'\u001b'}[0mb`), 'a [0mb');
+});
+
+test('a token in the environment is never read or sent', async () => {
+  const n = hub.requests.length, token = `ghp_${'z9'.repeat(12)}`;
+  const a = await developCommand(['known', 'place-taken'], { home, env: { ...env, GH_TOKEN: token, GITHUB_TOKEN: token, GH_ENTERPRISE_TOKEN: token }, now: NOW });
+  assert.ok(!JSON.stringify(a).includes(token));
+  for (const r of since(n)) assert.ok(!JSON.stringify(r).includes(token), 'not in a header, a path or a query');
+  assert.match(a.sent.to, /no account/);
+});
+
 test('--gh reads through the owner\'s own program and sends nothing itself', async () => {
   const calls = [];
   const gh = (cmd, args) => { calls.push([cmd, ...args]); return { status: 0, stdout: JSON.stringify(args.at(-1).startsWith('/user') ? { login: 'pat' } : { total_count: 0, items: [] }), stderr: '' }; };
