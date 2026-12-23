@@ -11,19 +11,30 @@
 import child from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const { appendFileSync, existsSync, realpathSync } = fs;
-// SOULS_TEST_ROOT: the run's temporary folder. A program a test starts with no TMPDIR has another of its own, `/tmp`.
-const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD, ROOT = process.env.SOULS_TEST_ROOT ?? tmpdir();
+const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 /** A path as the disk has it: its nearest folder that exists, resolved, and the rest (on macOS `/tmp` is itself a link). */
 function real(path) { try { return realpathSync.native(path); } catch { const up = dirname(path); return up === path ? path : join(real(up), basename(path)); } }
-const OWN = [ROOT, fileURLToPath(new URL('..', import.meta.url))].map(real);
-const own = (path) => { const at = real(resolve(path)); return OWN.some((dir) => within(dir, at)); };
+// SOULS_TEST_ROOT: the run's temporary folder. A program a test starts with no TMPDIR has another of its own, `/tmp`.
+// One that holds the person's own folder is none (tools/test.mjs refuses to start there).
+const ROOT = process.env.SOULS_TEST_ROOT ?? tmpdir(), PERSON = real(userInfo().homedir);
+const TMP = [real(ROOT)].filter((dir) => !within(dir, PERSON)), OWN = [...TMP, real(fileURLToPath(new URL('..', import.meta.url)))];
+// The person's own homes, by path, for a home may have any name: `~/.souls`, and the one SOULS_HOME named. The runner
+// says them in SOULS_TEST_HOMES; a test file run on its own finds them here. That SOULS_HOME is not handed on to a test.
+const HOMES = process.env.SOULS_TEST_HOMES ? JSON.parse(process.env.SOULS_TEST_HOMES)
+  : [join(PERSON, '.souls'), join(homedir(), '.souls'), process.env.SOULS_HOME].filter(Boolean).map((h) => real(resolve(h))).filter((h) => !TMP.some((dir) => within(dir, h)));
+const persons = (at) => HOMES.some((h) => within(h, at));
+if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) delete process.env.SOULS_HOME;
+const own = (path) => { const at = real(resolve(path)); return OWN.some((dir) => within(dir, at)) && !persons(at); };
+const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}) };
+const withGuard = (env) => ({ ...PASSED, ...env, NODE_OPTIONS: String(env.NODE_OPTIONS ?? '').includes(HERE) ? env.NODE_OPTIONS : `${env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim() });
+Object.assign(process.env, withGuard(process.env)); // for a program started with this process's own environment
 
 /** A process list without the clients of homes outside the temporary folder: `ps` lines, or the Windows table's. */
 export function ownRows(text) {
@@ -32,13 +43,17 @@ export function ownRows(text) {
     return !home || own(home);
   }).join('\n');
 }
-/** Whether `path` is a file or folder of a Souls home that no test made. A home that is not there (`/nowhere`) is none. */
+const named = (at) => at.split(/[\\/]/).includes('.souls') || basename(at) === 'credentials.json';
+/**
+ * Whether `path` is a file or folder of a Souls home that no test made: one of the person's, whatever its name, or any
+ * other known by its names. A link counts as where it leads. A home that is not there (`/nowhere`) is none.
+ */
 export function outside(path) {
   if (path instanceof URL) path = path.protocol === 'file:' ? fileURLToPath(path) : '';
   if (Buffer.isBuffer(path)) path = String(path);
   if (typeof path !== 'string' || !path) return false;
-  const at = resolve(path);
-  return (at.split(/[\\/]/).includes('.souls') || basename(at) === 'credentials.json') && existsSync(dirname(at)) && !own(at);
+  const at = resolve(path), led = real(at);
+  return persons(led) || ((named(at) || named(led)) && existsSync(dirname(led)) && !own(led));
 }
 
 function refuse(name, path) {
@@ -48,19 +63,17 @@ function refuse(name, path) {
   throw Object.assign(new Error(`a test may not open a Souls home outside its temporary folder: ${name} ${at} (test/guard.mjs)`), { code: 'EACCES' });
 }
 const NAMES = ['open', 'openSync', 'readFile', 'readFileSync', 'readdir', 'readdirSync', 'opendir', 'opendirSync', 'createReadStream', 'createWriteStream',
-  'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'copyFile', 'copyFileSync', 'rename', 'renameSync', 'rm', 'rmSync', 'unlink', 'unlinkSync'];
+  'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'copyFile', 'copyFileSync', 'rename', 'renameSync', 'cp', 'cpSync', 'mkdir', 'mkdirSync', 'rm', 'rmSync', 'unlink', 'unlinkSync'];
+const TWO = /^(?:copyFile|rename|cp)(?:Sync)?$/; // these write to their second path
 for (const of of [fs, fs.promises]) for (const name of NAMES) {
   const was = of[name];
   if (typeof was !== 'function') continue;
-  of[name] = Object.assign(function (path, ...rest) { if (outside(path)) refuse(name, path); return was.call(this, path, ...rest); }, was);
+  of[name] = Object.assign(function (path, ...rest) { for (const p of TWO.test(name) ? [path, rest[0]] : [path]) if (outside(p)) refuse(name, p); return was.call(this, path, ...rest); }, was);
 }
 
 /** The arguments of a call that starts a program, its own environment, when it gives one, carrying this guard too. */
 function carried(args) {
-  return args.map((a) => {
-    if (!a || typeof a !== 'object' || Array.isArray(a) || !a.env || String(a.env.NODE_OPTIONS ?? '').includes(HERE)) return a;
-    return { ...a, env: { ...a.env, NODE_OPTIONS: `${a.env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim(), SOULS_TEST_ROOT: a.env.SOULS_TEST_ROOT ?? ROOT, ...(LOG && !a.env.SOULS_TEST_GUARD ? { SOULS_TEST_GUARD: LOG } : {}) } };
-  });
+  return args.map((a) => (a && typeof a === 'object' && !Array.isArray(a) && a.env ? { ...a, env: withGuard(a.env) } : a));
 }
 const lists = (file, args) => /^(ps|powershell(\.exe)?)$/i.test(basename(String(file))) && Array.isArray(args) && !args.includes('-p');
 for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']) {

@@ -12,9 +12,9 @@
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { availableParallelism, homedir, tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { availableParallelism, homedir, tmpdir, userInfo } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
@@ -98,6 +98,14 @@ if (least && (major < Number(least[1]) || (major === Number(least[1]) && minor <
   process.exit(1);
 }
 
+// The tests may use all of the temporary folder (test/guard.mjs), so it must not hold the person's own.
+const person = userInfo().homedir, onDisk = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
+const up = relative(onDisk(tmpdir()), onDisk(person));
+if (!up.startsWith('..') && !isAbsolute(up)) {
+  console.error('the temporary folder (TMPDIR; TEMP on Windows) holds your home folder, so a test could reach your own Souls: set it to a new empty folder, or unset it');
+  process.exit(1);
+}
+
 const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noSocket = args.includes('--no-socket'), noWorld = args.includes('--no-world') || noSocket;
 const named = args.filter((a) => !a.startsWith('--'));
@@ -169,6 +177,11 @@ const was = look();
 const guardDir = mkdtempSync(join(tmpdir(), 'souls-guard-')), caught = join(guardDir, 'caught');
 env.SOULS_TEST_GUARD = caught;
 env.SOULS_TEST_ROOT = tmpdir();
+// The person's own homes are told to the guard and not to the tests, which get an empty home folder of the run's.
+env.SOULS_TEST_HOMES = JSON.stringify([REAL, join(person, '.souls'), ...(process.env.SOULS_HOME ? [process.env.SOULS_HOME] : [])].map(onDisk));
+delete env.SOULS_HOME;
+env.HOME = env.USERPROFILE = join(guardDir, 'home');
+mkdirSync(env.HOME);
 env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
