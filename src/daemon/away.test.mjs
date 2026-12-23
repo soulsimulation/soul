@@ -207,3 +207,14 @@ test('soulsimulation#9773: kept words an unattended turn confirms and was not sh
   assert.deepEqual(turn('t2', []), [['two'], []], 'kept, and no third wake');
   assert.deepEqual(Object.keys(inbox.view().items[0]).filter(k => ['shown', 'again', 'twice'].includes(k)), []);
 });
+
+test('soulsimulation/soulsimulation#9897: a hold by a row nobody can read is told to the owner once, also when it is over', () => {
+  const mode = (costHeld, enabled = true) => ({ enabled, generation: 'g1', costHeld });
+  const f = fixture({}, mode({ since: 500, until: 5000 }));
+  assert.match(f.a.heldNews(), /^Tell your owner: Away starts no turn until 1970-01-01T00:00:05\.000Z, for owner messages too\. .*cut off.*could be passed\. Away starts again by itself then, or sooner .*`away cost off`/);
+  assert.equal(f.a.heldNews(), null);
+  assert.equal(fixture(f.state, mode({ since: 500, until: 5000 })).a.heldNews(), null, 'nor after a restart');
+  assert.match(fixture(f.state, mode({ since: 100, until: 900 })).a.heldNews(), /^Tell your owner: Away started no turn from 1970-01-01T00:00:00\.100Z to 1970-01-01T00:00:00\.900Z.*could have been passed\.$/);
+  assert.equal(fixture({}, mode({ since: 500, until: 5000 }, false)).a.heldNews(), null, 'Away is off');
+  assert.equal(fixture({}, mode(undefined)).a.heldNews(), null);
+});

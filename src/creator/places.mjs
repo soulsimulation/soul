@@ -16,6 +16,7 @@
 // with its building, since it is not under it: `withRiders` adds the same move or removal for every place whose
 // field 107 names a node a batch moves or removes, and so for every labelled part of a thing (`parts.mjs`, #6450).
 
+import { takeOpt, usage } from './flags.mjs';
 import { shapeOf, shapeOps } from './shapes.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
@@ -46,7 +47,6 @@ const HOW = "name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [-
 const RESHAPE = 'reshape <place id> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
 
 const no = (code, detail) => ({ ok: false, code, detail });
-const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
 const plain = (k) => String(k).split('@')[0];
 const isFloor = (n) => /:floor$/.test(plain(n?.kind));
 const round2 = (v) => Math.round(v * 100) / 100 + 0;
@@ -55,13 +55,14 @@ const line = (t) => (typeof t === 'string' && t.trim() && !/[\r\n]/.test(t) ? t.
 /** The words of `name-place` or `reshape` as the daemon reads them. */
 export function placeVerbOf(verb, words) {
   const args = [...words], out = { verb };
-  const take = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; args.splice(i, 2); return v; };
+  const take = (k) => takeOpt(args, k);
   const k = args.indexOf('--around');
   if (k >= 0) {
     let j = k + 1;
     while (j < args.length && !String(args[j]).startsWith('--')) j++;
     out.around = args.slice(k + 1, j);
     args.splice(k, j - k);
+    if (!out.around.length || out.around.some((id) => !String(id).trim())) throw usage(`--around <id> ...: the things the place goes round; nothing was sent`);
   }
   for (const f of ['pad', 'here', 'size', 'rect', 'circle', 'area', 'in', 'level', 'what']) { const v = take(`--${f}`); if (v !== undefined) out[f] = v; }
   const aliases = [];
