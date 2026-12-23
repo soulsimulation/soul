@@ -6,13 +6,16 @@ import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWai
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
+import { bodySizes, SIZE_UNREAD } from '../carry/body-size.mjs';
 import { sendIntent, soulNamed } from './intents.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
 let ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals, soulsAround,
   state, daemon;
+let sizes = null;
 export function bind(d) {
+  sizes = null;
   ({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals, soulsAround,
     state, daemon } = d);
 }
@@ -83,12 +86,15 @@ export async function carry(req) {
   // What a part is seated in (its parent): `carry grip <part> back --out <m>` stands outside it.
   const parentOf = (id) => rows.get(id)?.parent ?? null;
   const crewBodies = (crew) => (rows.get(crew)?.members ?? []).map((m) => m.body);
-  const intents = carryIntents(req, { ns: NS, ground, kinds, me, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
+  // soulsimulation/soulsimulation#9114: a larger body holds a standing part from farther out; a standard one waits for nothing
+  const sized = req.do === 'grip' && ['left', 'right'].includes(req.end), more = sized ? await (sizes ??= bodySizes(seat.gateway)).more(rows.get(me)) : 0;
+  const unread = sized && req.from === undefined && !sizes.knows(rows.get(me)) ? { body_size: SIZE_UNREAD } : {};
+  const intents = carryIntents(req, { ns: NS, ground, kinds, me, more, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
   if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail }, null, { age });
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
   // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).
   const spot = req.plan && req.do === 'grip' ? intents.find((i) => /:walk$/.test(i.verb))?.params?.[1] : null;
-  if (req.plan) return closing({ ok: true, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}), ...(spot ? { to: spot.filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}) }, null, { age });
+  if (req.plan) return closing({ ok: true, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}), ...(spot ? { to: spot.filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000), ...unread } : {}) }, null, { age });
   // `--go <time>`: sent at the moment the crew's leader named, so every carrier sets off together. Carriers that set off
   // a second apart (each its own command, on a busy machine) drift past the world's 1 m stretch and the carry breaks off.
   let late = 0;
@@ -139,5 +145,5 @@ export async function carry(req) {
   // (soulsimulation/soulsimulation#9110); on open ground it gets no hold
   const under = req.do === 'accept' ? rows.get(rows.get(req.crew)?.parent) : req.do === 'offer' && req.on !== undefined ? rows.get(req.on) : null, on = under?.slot !== undefined ? { id: under.id, name: under.name ?? null } : null;
   const next = nextStep(req, { load: rows.get(req.load ?? req.part)?.name ?? null, goal, via, on });
-  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
+  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, ...unread, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }

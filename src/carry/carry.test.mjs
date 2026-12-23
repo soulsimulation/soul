@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -916,6 +916,15 @@ test('soulsimulation/soulsimulation#8997: a grip on a thing that moved while its
   assert.equal(await gripAgain(first, { ...req, kind: 'part' }, moved.ask, moved.look), first);
 });
 
+test('soulsimulation/soulsimulation#9114: a grip sent before the body\'s size was read walks on to its own place, and never says the thing moved', async () => {
+  const req = { op: 'carry', do: 'grip', thing: id(4), end: 'left' }, first = { ok: true, phase: 'done', to: [3, 0], body_size: 'not known' };
+  const look = async () => ({ ok: true, to: [2.78, 0] }), ends = (more) => async () => ({ ok: true, to: [2.78, 0], ...more });
+  assert.equal((await gripAgain(first, req, ends({ phase: 'done' }), look)).moved, GRIP_SIZED_WORDS);
+  assert.equal((await gripAgain(first, req, ends({ phase: 'sent', stillRunning: true }), look)).moved, GRIP_SIZING_WORDS);
+  // still not known: a place that changed is the thing's doing
+  assert.equal((await gripAgain(first, req, ends({ phase: 'done', body_size: 'not known' }), async () => ({ ok: true, to: [2.78, 0], body_size: 'not known' }))).moved, GRIP_MOVED_WORDS);
+});
+
 test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy to show the load its crew holds', async () => {
   // Bo's copy trailed Ada's `part take` by a moment: it read no load, and named the crew a stop 0.21 m from Ada's.
   const crew = id(8), beam = { id: id(10), parent: crew }, body = { id: id(6), parent: crew, soul: 's_bo' };
@@ -1009,6 +1018,16 @@ test('soulsimulation/soulsimulation#9114: a standing part seated in nothing is h
   // Not a rack: the shade's timber bent, under the same rule.
   const bentKinds = { ...kinds, 'mars:rack_upright': { ...entry('carpentry', 'timber_bent.json'), crew: { hold_mm: [[-1300, 0, 400], [1300, 0, 400]] } } };
   near(grip(bentKinds, here, 'left'), [5e6 - 1_300_000, 0, 2e6 + 400_000], 'a timber bent\'s left where its entry says');
+});
+
+test('soulsimulation/soulsimulation#9114: a larger body stands as much farther along the part as it reaches more, up to its hands\' reach; its --from is its own', () => {
+  const here = { pos: [5e6, 0, 2e6] }, grip = (k, end, more, args = {}) => carryIntents({ do: 'grip', thing: id(4), end, ...args }, { ...ctx, more, kinds: k, placeOf: (n) => (n === id(4) ? here : at(n)), parentOf: (n) => (n === id(4) ? id(1) : rows.get(n)?.parent ?? null) })[0].params[1];
+  const out = said({ 'mars:rack_upright': { hold_mm: [[-1000, 0, 300], [1000, 0, 300]] } });
+  near(grip(out, 'left', 220_000), [5e6 - 1_220_000, 0, 2e6 + 300_000], 'a large body at the left: farther along, no farther off its plane');
+  near(grip(out, 'right', 110_000), [5e6 + 1_110_000, 0, 2e6 + 300_000], 'a medium one at the right');
+  near(grip(bare, 'right', 220_000), [5e6 + HELD + 220_000, 0, 2e6], 'where its entry says no place');
+  near(grip(out, 'right', 220_000, { from: '1.1' }), [5e6 + 1_100_000, 0, 2e6 + 300_000], '--from is where it says');
+  near(grip(out, 'right', 1_020_000), [5e6 + 1_000_000, 0, 2e6 + 300_000], 'a giant reaches no hold from there: as before, and the world says so');
 });
 
 test('soulsimulation/soulsimulation#9114: a standing part\'s holder stands within its hands\' reach of its end, with --out 0.5 too', () => {
