@@ -123,7 +123,7 @@ const place = async (kind, title, at) => {
   return waitFor(() => cli(GOD, god.home, ['describe']).nodes.find((x) => x.name === title)?.id);
 };
 const ok = (s, ...words) => { const r = cli(SOULS, s.home, words); assert.equal(r.ok, true, `${s.name} ${words.join(' ')}: ${JSON.stringify(r)}`); return r; };
-const draw = (s, table) => ok(s, 'act', `draw_a_hand:${table}`, '--wait');
+const draw = (s, table) => { const said = ok(s, 'act', `draw_a_hand:${table}`, '--wait'); assert.ok(!said.next?.includes('draw_a_hand'), `a hand is held now: ${said.next}`); };
 /** What `wait` shows `s` of a turn until one comes, at most `seconds`; every other event is read past. `woke`: it ended
  *  the wait by itself, which else ran to its time limit or ended for something else (the answer to its own act, a move
  *  of its own that opened). → {got, woke, ended} */
@@ -201,7 +201,7 @@ test('#9141: nine passes at a table of four: who is woken, counted, and only the
   let turn = 0;
   // Three plays pass the turn; the fourth keeps it with the one who plays it, who takes the pile, and the next deals
   // (soulsimulation/soulsimulation#9298). Each copy is compared with the world every 5 s: each sees the one before's act.
-  const deal = async (after) => { if (after) { for (const act of ['play_fourth_card', 'take_the_pile']) { ok(four[turn], 'act', `${act}:${table}`, '--wait'); await sleep(6000); } turn = (turn + 1) % 4; } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
+  const deal = async (after) => { if (after) { for (const act of ['play_fourth_card', 'take_the_pile']) { const said = ok(four[turn], 'act', `${act}:${table}`, '--wait'); assert.ok(said.next?.includes(`act ${act === 'play_fourth_card' ? 'take_the_pile' : 'deal'}:${table}`), said.next); await sleep(6000); } turn = (turn + 1) % 4; } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
   for (let n = 0; n < 9; n++) {
     if (n % 3 === 0) await deal(n > 0);
     const told = await waits(() => ok(four[turn], 'act', `play_card:${table}`, '--wait'), 7);

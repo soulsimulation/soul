@@ -121,9 +121,17 @@ npm run walk         # 36 s; the runner says the kit is a local one, not the pin
 npm run kit          # puts the pinned kit back
 ```
 
-**Before a pull request:** the tests of what you touched, by name (`node tools/test.mjs <files>`), then the required
-check, `npm run check` (every test that starts no world program, 3 min); the pull request's own jobs run it too. A
-guard (`test/guard.mjs`) keeps every test to its own temporary folder: a test is shown no Soul client of a home
+**Before a pull request:** the tests of what you touched, by name (`node tools/test.mjs <files>`). The required check,
+`npm run check` (every test that starts no world program), is run by the pull request's own jobs. On a first pull
+request a maintainer has to start those, so it can take a while; that is no fault of yours.
+
+**The whole check on your own machine**, if you want it: `npm run check`, 3 to 5 min. In a sandbox that refuses `ps`,
+the list of running programs, ten tests fail for that alone: three in `served/forward.test.mjs`, two in
+`src/creator/pairing-wait.test.mjs`, one in `src/home/daemons.test.mjs` and four in `src/pair/here.test.mjs`, with
+`spawnSync ps EPERM` or `Cannot read properties of undefined (reading 'split')`. Run any other failure by name on
+unchanged main too before you call it the sandbox's.
+
+A guard (`test/guard.mjs`) keeps every test to its own temporary folder: a test is shown no Soul client of a home
 outside it, and a call of Node's file functions that names a path in such a home, to open, make or change it, is refused (the run fails and names the test). Its stated limits: a call on a folder above such a home that goes down by itself (a recursive copy, listing or removal) is not caught, a question whether a file is there is answered, a worker thread, a shell script or a compiled program that a test starts is not held, and a home under another name that `SOULS_HOME` does not name is not known to it. Where local sockets are refused, `node tools/test.mjs --no-socket` is a partial run. A
 change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md)).
 
