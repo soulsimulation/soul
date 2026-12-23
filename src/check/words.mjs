@@ -326,6 +326,23 @@ function needWords(v, at, a, d) {
   }
 }
 
+/**
+ * soulsimulation/soulsimulation#9904: whether an act refused on a link its asker has already would leave it as it is: all
+ * the act does is give links (and a place) the asker has. The act R2 names there ends the link, so following it and
+ * asking again comes back to the start (`close` for one who sees into an open chest). Not where the act does anything
+ * more, nor where the kind's own words name that step (a table's "to start afresh, leave, then sit in")
+ * (`Asked::stays_as_it_is`).
+ */
+function staysAsItIs(v, at, a) {
+  const effects = at.entry?.forms?.[at.form]?.effects, step = v?.fix?.form;
+  if (v?.reason !== 'already_linked' || !Array.isArray(effects) || typeof step !== 'string') return false;
+  const has = (e) => e.from === 'actor' && typeof e.link === 'string' && a.isAmong(a.ends(at.this, 'links', e.link));
+  const noMore = (e) => (e?.change === 'link' ? has(e) : e?.change === 'unlink' || (e?.change === 'reparent' && e.what === 'actor'));
+  const own = typeof v.says === 'string' ? at.entry.text?.[v.says] : undefined;
+  if (typeof own === 'string' && own.split(/[^\p{L}\p{N}_]+/u).includes(step)) return false;
+  return effects.some((e) => e?.change === 'link') && effects.every(noMore);
+}
+
 /** A local `no` verdict in words: what is wrong, the kind's own words, then the next step (`needs::words`). */
 export function refusalWords(v, at = {}) {
   const reason = String(v?.reason ?? 'refused');
@@ -341,7 +358,7 @@ export function refusalWords(v, at = {}) {
     const t = at.entry?.text?.[v.says];
     out += `: ${typeof t === 'string' ? t : v.says}`;
   }
-  const step = ownSlot ? null : way.step ?? next(v?.fix, at, a);
+  const step = ownSlot ? null : way.step ?? (staysAsItIs(v, at, a) ? 'choose another act' : next(v?.fix, at, a));
   if (step) out += `; next: ${step}`;
   // #8532: no form of any kind held sets it, so it stays so: the act cannot be done on this thing
   else if (v?.final === true) out += '; nothing any act does makes it so: it cannot be done on this one; next: use another one';

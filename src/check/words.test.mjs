@@ -133,6 +133,27 @@ test('hands, a Soul\'s own link and its own slot read as the world says them', (
   assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_2' }, fix: { form: 'sit', args: { seat: 'seat_3' } } }, { this: 'f1', state: me({}) }), 'its seat_2 is taken; next: sit with seat seat_3');
 });
 
+test('soulsimulation#9904: one who has what an act gives is not sent to the act that undoes it', () => {
+  // A chest whose look in is a link alone, which `close` ends; `sort` does more; a table's own words name `leave`.
+  const needs = (link, says) => [{ need: 'unlinked', link, end: 'actor', ...(says ? { says } : {}) }];
+  const give = (link) => ({ change: 'link', link, from: 'actor', to: 'this' }), end = (link) => ({ change: 'unlink', link, from: 'actor', to: 'this' });
+  const CHEST = { format: 'souls-entry/1', kind: 'r2:chest', owner: 'thing', state: { sorted: field(1, 'int') },
+    links: { looker: { audience: { rule: 'everyone' } }, player: { audience: { rule: 'everyone' } } }, text: { again: 'to start afresh, leave, then sit in' },
+    forms: { look_in: { who: 'anyone', starts: 'act', needs: needs('looker'), effects: [give('looker')] },
+      sort: { who: 'anyone', starts: 'act', needs: needs('looker'), effects: [give('looker'), { change: 'set', field: 'sorted', by: 1 }] },
+      close: { who: 'anyone', starts: 'act', needs: [], effects: [end('looker')] },
+      sit_in: { who: 'anyone', starts: 'act', needs: needs('player', 'again'), effects: [give('player')] },
+      leave: { who: 'anyone', starts: 'act', needs: [], effects: [end('player')] } } };
+  const say = (form) => {
+    const c = { verb: `r2:${form}`, this: 'c1', form };
+    const v = judge(r.rules_decide, c, { kinds: { [CHEST.kind]: CHEST }, state: { actor: 'me', nodes: { me: {}, c1: { kind: CHEST.kind, fields: { sorted: 0 }, links: { looker: ['me'], player: ['me'] } } } }, asker: { sees: [] }, seen: SEEN_ALL });
+    return [v.fix?.form, canOf(v, true, c).detail];
+  };
+  assert.deepEqual(say('look_in'), ['close', 'you are already its looker; next: choose another act']);
+  assert.deepEqual(say('sort'), ['close', 'you are already its looker; next: close']);
+  assert.deepEqual(say('sit_in'), ['leave', 'you are already its player: to start afresh, leave, then sit in; next: leave']);
+});
+
 test('#8435: a thing in another body\'s hand: a local not_held names its holder, as the world does, and no take is the next step', () => {
   // The copy's rows: cup c1 in body b7's hand (another Soul's), cup c2 on the table, this Soul's body b1.
   const rows = new Map([
