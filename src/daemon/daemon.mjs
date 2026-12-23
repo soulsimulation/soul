@@ -247,7 +247,7 @@ import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
-import { ARCHIVED, ARCHIVED_ASKED, ASK_AFTER, ASK_EVERY, archivedSay, archivedWait, askArchived } from './archived.mjs';
+import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
@@ -836,8 +836,9 @@ let lostAt = null; // #4977: when a signed-in socket was lost, until the next is
 // plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).
 let downSince = null, dropRetry = false;
 // soulsimulation#9693: since when this client knows that its world is archived (`archived.mjs`), else null; and when its
-// address was last asked. Archived, no socket is dialled, and an act is refused by name instead of held.
-let archived = null, archivedAsked = -Infinity, archivedAsking = false;
+// address was last asked, and is asked next while this client is down (null: up). Archived, no socket is dialled, and an
+// act is refused by name instead of held.
+let archived = null, archivedAsked = -Infinity, archivedAsking = false, archivedDue = null;
 const archivedWords = () => archivedSay({ name: shown.get(ME)?.name ?? null, creator: seat.grant.actor === 'creator' });
 const refuseHeld = () => { if (archived) for (const q of queued.splice(0)) refusedHere(q.sequence, ARCHIVED, q.world ?? q.sequence, archivedWords()); };
 function askIfArchived() {
@@ -858,7 +859,7 @@ function askIfArchived() {
     if (!archived) return; // the usual retry goes on
     clearTimeout(retryTimer);
     if (is === false) { // it answers for the world again
-      archived = downSince = null;
+      archived = archivedDue = downSince = null;
       attempt = 0;
       cutWhy = 'not-connected';
       log('the world is no longer archived: signing in');
@@ -1444,7 +1445,7 @@ function connect() {
         log(`signed in: ${a}`);
         refusals = 0;
         downSince = null;
-        archived = null;
+        archived = archivedDue = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = ownEnded = 0; // versions named on an earlier socket may be another epoch's
@@ -1619,7 +1620,8 @@ function connect() {
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
     dropRetry = refusals === 0;
-    if (dropRetry && Date.now() - downSince >= ASK_AFTER && Date.now() - archivedAsked >= Math.min(ASK_EVERY, ASK_AFTER * 10)) askIfArchived();
+    archivedDue ??= downSince + askAfter();
+    if (dropRetry && Date.now() >= archivedDue) { archivedDue = Date.now() + askEvery(); askIfArchived(); }
   }
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.

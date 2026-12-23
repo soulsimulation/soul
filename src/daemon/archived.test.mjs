@@ -2,7 +2,7 @@
 // back, is in `daemon.test.mjs`.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { addressOf, archivedSay, archivedWait, ARCHIVED_EVERY, askArchived } from './archived.mjs';
+import { addressOf, archivedSay, archivedWait, ARCHIVED_EVERY, askAfter, askArchived, askEvery } from './archived.mjs';
 import { DOWN_MOST } from './reconnect.mjs';
 import { lineOf } from './stream-lines.mjs';
 
@@ -31,4 +31,6 @@ test('the words: on purpose, not retired, nothing lost, whom to ask; a creator i
 test('it is asked for more seldom than a lost connection is tried', () => {
   assert.ok(archivedWait(() => 0) > DOWN_MOST * 1.1);
   assert.ok(archivedWait(() => 1) <= ARCHIVED_EVERY * 1.1);
+  // down: nothing asked in the first 30 s, never twice in 5 minutes, and not all clients of a world at once
+  assert.deepEqual([askAfter(() => 0), askAfter(() => 1), askEvery(() => 0), askEvery(() => 1)], [30_000, 60_000, 300_000, 360_000]);
 });
