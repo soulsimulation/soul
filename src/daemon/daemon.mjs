@@ -1989,13 +1989,13 @@ function turnsSeen() {
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.take(id))) {
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id) => actsTold.at(id, sequenceOf(copyVersion)))) {
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
     note(n);
   }
   myFloors = floors;
-  actsTold.read(Number(copyVersion));
+  actsTold.read(sequenceOf(copyVersion));
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
