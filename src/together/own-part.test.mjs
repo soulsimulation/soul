@@ -81,7 +81,12 @@ test('soulsimulation#9298: who played the fourth card is told to take the pile, 
   assert.equal(at(4, { 'eden:turn': [other], 'eden:top': [other] }), null, 'the pile is another\'s');
   assert.equal(at(3, { 'eden:turn': [other], 'eden:top': [me] }), null, 'three cards are down');
   assert.equal(at(4, played, { applies: () => false }), null, 'nor what the client\'s check refuses');
-  assert.equal(at(0, { 'eden:winner': [me] }, { phase: 'eden:over' }), 'deal', 'and with the round won, its next deal, as before');
+  // a hand just drawn: the deal while none has dealt, and nothing while another's round is on; never the draw again
+  assert.equal(at(0, {}, { phase: 'eden:waiting', holding: [] }), 'draw_a_hand');
+  assert.equal(at(0, {}, { phase: 'eden:waiting' }), 'deal');
+  assert.equal(at(2, { 'eden:turn': [other], 'eden:top': [other] }), null);
+  // the pile taken, its four cards still lying there: the next deal, for who won and for the others
+  for (const winner of [me, other]) assert.equal(at(4, { 'eden:winner': [winner] }, { phase: 'eden:over' }), 'deal');
 });
 
 test('soulsimulation#9254: only an act that walks, seats or raises the body can take it out of its place', () => {
