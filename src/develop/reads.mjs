@@ -45,7 +45,8 @@ export function parse(args, valued = [], plain = []) {
   return { flags, rest };
 }
 
-const kept = (home) => {
+/** The cases kept in this home (`report case keep`), read whole; none when there is no home. */
+export const kept = (home) => {
   const dir = home && join(home, 'cases');
   if (!dir || !existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => /^c_[0-9a-f]{8}\.json$/.test(f)).flatMap((f) => { try { return [JSON.parse(readFileSync(join(dir, f), 'utf8'))]; } catch { return []; } });
