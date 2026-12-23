@@ -27,7 +27,7 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const KINDS = join(root, 'kit/share/content/kinds');
 const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_table.json', 'games/checkers_table.json'],
-  ['celebration-party.json', 'celebration/party.json'], ['calendar-entry.json', 'calendar/entry.json'], ['seating-chair.json', 'seating/chair.json']];
+  ['celebration-party.json', 'celebration/party.json'], ['calendar-entry.json', 'calendar/entry.json'], ['seating-chair.json', 'seating/chair.json'], ['construction-carry.json', 'construction/carry.json']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
 const procs = [], daemons = [];
