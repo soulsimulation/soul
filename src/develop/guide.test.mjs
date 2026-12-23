@@ -177,7 +177,7 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
 test('the guide says what comes first, what a compute yes covers, who else is on the files, and whose name a commit carries', () => {
   assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder;/);
-  assert.match(journey, /The claim comes before the work: no code is changed without one\./);
+  assert.match(journey, /The claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /Ask, and invent nothing[^]*`nobody@example\.invalid`/);
 });
@@ -195,6 +195,30 @@ test('what counts as a compute yes stands in one place, and every page that need
   const others = { ...pages, 'help develop': helpPage('develop'), 'develop folder': said, 'docs/developing.md': readFileSync(join(root, 'docs/developing.md'), 'utf8'), 'the start page': readFileSync(join(root, 'served/instructions.md'), 'utf8') };
   for (const [name, text] of Object.entries(others)) assert.ok(!/"(?:go on|mend it|fix and test it)"/i.test(text), `${name} has no rule of its own`);
   for (const name of ['built', 'claim', 'rehearse', 'change', 'help develop', 'develop folder']) assert.match(others[name], /`?develop`?, rule 2|rule 2 of what `develop` prints/, name);
+});
+
+// soulsimulation/soulsimulation#8664, the seventh trial: its agent asked for compute and for the claim in one message, was
+// told "Yes, go ahead", read that as compute alone, and changed the code with its claim written and not posted.
+test('one question at a time, and no edit before the claim is posted or the owner clearly said no to posting it', () => {
+  const one = (text) => text.replace(/\s+/g, ' '), rule = one(journey.slice(journey.indexOf('\n2. '), journey.indexOf('\n3. ')));
+  assert.match(rule, /\*\*One question at a time, the claim's first:\*\* a yes to two at once is a yes to neither\./);
+  const claim = one(pages.claim), steps = pages.claim.split(/\n(?=\d\. )/).map(one);
+  assert.match(claim, /publishing yes to its exact words\. Ask that alone, before the compute yes \(`develop`, rule 2\)\./);
+  assert.match(steps[4], /^4\. \*\*Post it, before any edit,\*\*.*Read the issue again: a claim that is not on it is not posted\./);
+  assert.match(steps[5], /^5\. \*\*A clear no to posting it\?\*\* Then you may go on, on this computer only, on their compute yes\..*No answer is not that no: ask\./);
+  assert.ok(!/Not publishing today/.test(all), 'silence about posting is no leave to edit');
+  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  assert.match(made.first, /^the claim: posted, or your owner clearly said not to post it \(develop guide claim\)\. No line below before that$/);
+});
+
+// What the reader of that trial's first patch (soulsimulation/soulsimulation#9472) would have had to tell a person.
+test('what reads a changed output, a second fault, a change nobody playing sees and a small world-side fix are said where they are met', () => {
+  const one = (text) => text.replace(/\s+/g, ' '), steps = pages.change.split(/\n(?=\d\. )/).map(one);
+  assert.match(steps[3], /^3\. .*Before you change what a tool prints, look for what reads it\. A second fault on the way: name it in the pull request or its own issue, and leave it\./);
+  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not \(a tool, a test\), write "needs `no-changelog`" in the pull request: a maintainer sets that label\./);
+  assert.match(one(pages.rehearse), /A small fix to a tool of the world side needs only a clone of it and that tool's test file\./);
+  assert.match(one(pages.release), /your owner may keep a finished change\*\* \(README, "Rehearse a branch client"\)/);
+  assert.match(pages.review, /own client \(`develop guide release`\)/);
 });
 
 // soulsimulation/soulsimulation#8641, the third trial: an agent changed code with no claim, mended the wrong thing and
