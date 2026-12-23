@@ -1,4 +1,4 @@
-# The new test on the code of main, to show the fault. Publishes nothing. Not for main.
+# The new test on this branch's code, and on the code before its last commit, to show the fault. Publishes nothing. Not for main.
 name: trial-every-way
 on:
   push:
@@ -9,6 +9,9 @@ jobs:
   trial:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { code: [now, before] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -22,4 +25,6 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
+      - if: matrix.code == 'before'
+        run: cp tools/trial-daemon-before.mjs src/daemon/daemon.mjs
       - run: node tools/test.mjs src/daemon/own-link.world.test.mjs

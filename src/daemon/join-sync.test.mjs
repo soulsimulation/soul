@@ -1,6 +1,7 @@
 // R21 (#3594): a real joined Soul must renew hearing even when a pre-birth hash answer reaches it after its receipt.
 // The relay holds just that answer, not the receipt; no discovery command follows the receipt. Run with matching
 // worldd/gatewayd/testworld binaries and replica WASM, as the other daemon integration tests do.
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -243,10 +244,8 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       const client = { proxy, rt, case: success ? 'successful-join' : 'expired-join', stage: 'initial-sync', sent: null, lastStatus: null };
       clients.push(client);
       writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { gateway: `ws://127.0.0.1:${proxy.port}/v2/ws` } } }));
+      beenHere(home, soul);
       writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: tokens[index] } } } }), { mode: 0o600 });
-      // it has been in the world before and left: its join is its own act, not the client's first with its name
-      mkdirSync(dirname(rt.state), { recursive: true });
-      writeFileSync(rt.state, JSON.stringify({ arrived: true }), { mode: 0o600 });
       await call(home, soul, { op: 'status' }, { pkg });
       const status = async () => (client.lastStatus = await request(rt.socket, { op: 'status' }));
       const before = await until(async () => { const s = await status(); return s.connected && !s.syncing && s.viewGrants === 1 && s; });
