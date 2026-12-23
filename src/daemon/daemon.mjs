@@ -224,7 +224,7 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { EFFECT, MEMBER_EVENTS, UNKNOWN_HERE, actThatPassed, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
@@ -1825,6 +1825,7 @@ function onEntry(e, raw = null) {
   if (e.changes > 0) { owe(e.sequence + 1); if (kept === 'follow') askFor('entry'); else if (raw.get(7)?.some((c) => Number(c.get(1)) !== 7)) turnsSoon(); }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
+  effectsSeen(e, raw);
   // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
   // with no change this Soul hears (a game begun, a move), so the copy follows now, to at least this entry (a seal that
   // lags the stream is followed again), and its turn is read at once
@@ -1972,6 +1973,26 @@ function partsTold() {
 }
 /** As lines of `next` or `stream`, beside others that are handed. */
 const partLines = () => partsTold().map((note) => ({ kind: 'member', what: 'part-ended', note }));
+/** soulsimulation#9141: the acts at each thing this Soul holds a role with a turn at, as the world publishes them (id →
+ *  the last few there, oldest first): who did it, and its effects seen with their changes (`actThatPassed`). */
+const actsAt = new Map(), ACTS_KEPT = 8;
+function effectsSeen(e, raw) {
+  const ev = myFloors.has(e.node) ? e.events.find((x) => x.name === EFFECT) : null, intent = ev ? intentBehind(raw) : null;
+  if (!intent) return;
+  const acts = actsAt.get(e.node) ?? [], act = acts.find((a) => a.intent === intent) ?? { intent, actor: e.actor, seen: new Map() };
+  act.seen.set(Number(ev.fields?.[1]), (raw.get(7) ?? []).map((c) => Number(c.get(1))));
+  if (!acts.includes(act)) actsAt.set(e.node, [...acts, act].slice(-ACTS_KEPT));
+}
+/** The act that ended the turn `holder` had at a thing (`actThatPassed`) → `{act, who}`, or null when none was seen. */
+function endedTurn(rows, id, holder, entry) {
+  for (const a of actsAt.get(id) ?? []) {
+    const who = [...rows.values()].find((r) => r.soul === a.actor && r.id !== a.actor)?.id ?? a.actor, had = [who, a.actor].includes(holder);
+    const links = rows.get(id)?.linked ?? {}, ns = String(entry?.kind ?? '').split(':')[0];
+    const act = actThatPassed(entry, a.seen, (link) => (link === entry.roles.now.floor ? had : [who, a.actor].some((x) => links[`${ns}:${link}`]?.includes(x))));
+    if (act) return { act, who: had ? holder : who };
+  }
+  return null;
+}
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1984,11 +2005,12 @@ function turnsSeen() {
   if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))))) {
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))), (id, holder) => endedTurn(rows, id, holder, entryOf(rows.get(id))))) {
     if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
     if (!ends) quietly.add(n);
     note(n);
   }
+  for (const id of actsAt.keys()) if (!floors.has(id) || myFloors.get(id)?.holder !== floors.get(id).holder) actsAt.delete(id);
   myFloors = floors;
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;

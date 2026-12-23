@@ -123,6 +123,33 @@ export function passesFloor(e, form) {
   return typeof floor === 'string' && (e.forms?.[form]?.effects ?? []).some((x) => x.link === floor);
 }
 
+/** The event of an entry that carries one effect of an act: its field 1 is the effect's place in the act's form. */
+export const EFFECT = 'souls:effect';
+/** What a form's change writes first in an entry, by the change's number there (its field 1); others are not judged. */
+const WRITES = { reparent: 3, set: 4, transfer: 4, link: 5, unlink: 6 };
+
+/**
+ * soulsimulation#9141: the act that ended a turn, from what the world publishes of it: `seen`, the place in its form of
+ * each effect it had at the thing → the numbers of the changes that effect made. `holds(link)`: whether its actor holds
+ * that link of the thing (its turn: had it). → the one form of the entry that ends the turn and fits, or null when none
+ * does or more than one. A form fits when each effect seen is of its kind, and none is missing that such an act always
+ * has: the end of the turn, each link made, the end of the link the form asks its actor to hold. (A body put into or out
+ * of its place by a step has no effect of its own, so a form that moves its actor is read with and without it.)
+ */
+export function actThatPassed(e, seen, holds) {
+  const floor = e?.roles?.now?.floor;
+  if (typeof floor !== 'string') return null;
+  const like = (x, [first]) => !!x && (first === undefined || (WRITES[x.change] ?? first) === first);
+  const fits = ([, { who, effects = [] }]) => {
+    const ends = (x) => x.change === 'unlink' && x.link === floor, own = (x) => x.change === 'unlink' && x.link === who?.link && x.from === 'actor';
+    if (!effects.some(ends) || (who?.link && (who.link === floor || !effects.some((x) => x.change === 'unlink' && x.link === who.link)) && !holds(who.link))) return false;
+    return [effects, effects.filter((x) => x.change !== 'reparent')].some((all) => [...seen].every(([n, changes]) => like(all[n], changes))
+      && all.every((x, n) => seen.has(n) || !(ends(x) || x.change === 'link' || own(x))));
+  };
+  const found = Object.entries(e.forms ?? {}).filter(fits);
+  return found.length === 1 ? found[0][0] : null;
+}
+
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
  *  to the turn (a speaker takes the floor), and the role a turn goes to the next of (a player, after a card: `from` or
  *  `to` `{next}`). */
@@ -155,14 +182,15 @@ export function floorsOf(rows, { mine, entryOf }) {
 
 /**
  * soulsimulation#9141: one note for each thing whose turn passed between two readings (`floorsOf`) while this Soul was a
- * member and still is: who had it (`had`), who has it (`has`) and `why`, only as far as the links show it: `left` (the
- * one who had it holds no role there now) or `ended` (its turn is over: played, given up or taken from it, and maybe
- * another's turn came and went between); a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
+ * member and still is: who had it (`had`), who has it (`has`) and `why`: `left` (the one who had it holds no role there
+ * now), `act` where the world published the act that ended it (`by(id, holder)` → `{act, who}`: a card played, the floor
+ * given up or taken by another; the act by its own name, never a kind's word), else `ended`. Another's turn may have come
+ * and gone between; a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
  * `wakes`: whether it ends a `wait` (a wake costs an owner tokens): for a member who can hold this turn, unless its own
  * act passed it (`own(id)`, asked once for each pass, this Soul's new turn included). It wakes no listener: no `try`.
  * → [{note, wakes}]
  */
-export function floorNotes(rows, before, now, mine, own = () => false) {
+export function floorNotes(rows, before, now, mine, own = () => false, by = () => null) {
   const out = [];
   for (const [id, { holder, members, can }] of now) {
     const was = before.get(id);
@@ -171,9 +199,10 @@ export function floorNotes(rows, before, now, mine, own = () => false) {
     if (mine.includes(holder)) continue;
     const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine);
     const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : 'ended';
-    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended; ` : '';
+    const act = why === 'ended' ? by(id, was.holder) : null, who = act?.who && act.who !== was.holder ? nameIn(rows, act.who, mine) : null;
+    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${act ? ` by ${who ? (who === 'you' ? 'your ' : `${who}'s `) : ''}${act.act}` : ''}; ` : '';
     out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
-      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why } : {}), note: `turn: ${how}${has ? `${has}'s turn` : "nobody's turn now"}` } });
+      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(who ? { by: who } : {}) } : {}), note: `turn: ${how}${has ? `${has}'s turn` : "nobody's turn now"}` } });
   }
   return out;
 }
