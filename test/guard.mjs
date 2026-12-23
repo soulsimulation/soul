@@ -48,14 +48,15 @@ export function ownRows(text) {
 const named = (at) => at.split(/[\\/]/).includes('.souls') || basename(at) === 'credentials.json';
 /**
  * Whether `path` is a file or folder of a Souls home that no test made: one of the person's, whatever its name, or any
- * other known by its names. A link counts as where it leads. A home that is not there (`/nowhere`) is none.
+ * other known by its names. A link counts as where it leads. A home that is not there (`/nowhere`) is none, but for a
+ * call that makes the folders on the way itself (`makes`): that one would put it there.
  */
-export function outside(path) {
+export function outside(path, makes = false) {
   if (path instanceof URL) path = path.protocol === 'file:' ? fileURLToPath(path) : '';
   if (Buffer.isBuffer(path)) path = String(path);
   if (typeof path !== 'string' || !path) return false;
   const led = onDisk(path);
-  return persons(led) || ((named(resolve(path)) || named(led)) && existsSync(dirname(led)) && !own(led));
+  return persons(led) || ((named(resolve(path)) || named(led)) && (makes || existsSync(dirname(led))) && !own(led));
 }
 
 function refuse(name, path) {
@@ -65,12 +66,14 @@ function refuse(name, path) {
   throw Object.assign(new Error(`a test may not open a Souls home outside its temporary folder: ${name} ${at} (test/guard.mjs)`), { code: 'EACCES' });
 }
 const NAMES = ['open', 'openSync', 'readFile', 'readFileSync', 'readdir', 'readdirSync', 'opendir', 'opendirSync', 'createReadStream', 'createWriteStream',
-  'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'copyFile', 'copyFileSync', 'rename', 'renameSync', 'cp', 'cpSync', 'mkdir', 'mkdirSync', 'rm', 'rmSync', 'unlink', 'unlinkSync'];
-const TWO = /^(?:copyFile|rename|cp)(?:Sync)?$/; // these write to their second path
+  'writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'copyFile', 'copyFileSync', 'rename', 'renameSync', 'cp', 'cpSync', 'mkdir', 'mkdirSync', 'mkdtemp', 'mkdtempSync', 'rm', 'rmSync', 'rmdir', 'rmdirSync', 'unlink', 'unlinkSync',
+  'link', 'linkSync', 'symlink', 'symlinkSync', 'truncate', 'truncateSync', 'utimes', 'utimesSync', 'lutimes', 'lutimesSync', 'chmod', 'chmodSync'];
+const TWO = /^(?:copyFile|rename|cp|link)(?:Sync)?$/; // these write to their second path
+const SECOND = /^symlink/, MAKES = /^(?:mkdir|cp)(?:Sync)?$/; // a link's first path is only what it says; these two make the folders on the way
 for (const of of [fs, fs.promises]) for (const name of NAMES) {
   const was = of[name];
   if (typeof was !== 'function') continue;
-  of[name] = Object.assign(function (path, ...rest) { for (const p of TWO.test(name) ? [path, rest[0]] : [path]) if (outside(p)) refuse(name, p); return was.call(this, path, ...rest); }, was);
+  of[name] = Object.assign(function (path, ...rest) { for (const p of SECOND.test(name) ? [rest[0]] : TWO.test(name) ? [path, rest[0]] : [path]) if (outside(p, MAKES.test(name))) refuse(name, p); return was.call(this, path, ...rest); }, was);
 }
 
 /** The arguments of a call that starts a program, its own environment, when it gives one, carrying this guard too. */

@@ -1,7 +1,7 @@
 // What test/guard.mjs lets a test see: its own homes and clients, and no others, here and in a program it starts.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir, userInfo } from 'node:os';
 import test, { after } from 'node:test';
@@ -84,6 +84,25 @@ test('a link in the temporary folder is judged by where it leads, and `..` after
     console.log(JSON.stringify(got));`), [then, then]);
 });
 
+// An install of the client made `bin/client/<version>.tmp/content/ground` in a home above the temporary folder: none of its
+// parents were there yet, and the guard took that for a home that is not there.
+test('nothing is made in another home, however deep and whatever of it is there yet', () => {
+  const fresh = join(dir, 'fresh'), deep = ['bin', 'client', '1.tmp', 'content', 'ground'], at = (...p) => JSON.stringify(join(...p));
+  const before = readdirSync(join(theirs, '.souls'));
+  assert.deepEqual(run(`${TRY} import { mkdir, cp } from 'node:fs/promises'; const later = async (f) => { try { await f(); got.push('done'); } catch (e) { got.push(e.code); } };
+    fs.mkdirSync(${at(mine, 'src')}, { recursive: true }); fs.writeFileSync(${at(mine, 'src', 'f')}, 'x');
+    of(() => fs.mkdirSync(${at(theirs, '.souls', ...deep)}, { recursive: true })); await later(() => mkdir(${at(theirs, '.souls', ...deep)}, { recursive: true }));
+    of(() => fs.cpSync(${at(mine, 'src')}, ${at(theirs, '.souls', ...deep)}, { recursive: true })); await later(() => cp(${at(mine, 'src')}, ${at(theirs, '.souls', ...deep)}, { recursive: true }));
+    of(() => fs.mkdirSync(${at(fresh, '.souls', 'bin')}, { recursive: true }));
+    of(() => fs.symlinkSync(${at(mine, 'src')}, ${at(theirs, '.souls', 'link')}, 'junction')); of(() => fs.linkSync(${at(mine, 'src', 'f')}, ${at(theirs, '.souls', 'hard')}));
+    of(() => fs.mkdtempSync(${at(theirs, '.souls', 'x-')})); of(() => fs.truncateSync(${at(theirs, '.souls', 'credentials.json')}));
+    of(() => fs.utimesSync(${at(theirs, '.souls', 'credentials.json')}, 1, 1)); of(() => fs.chmodSync(${at(theirs, '.souls', 'credentials.json')}, 0o600)); of(() => fs.rmdirSync(${at(theirs, '.souls')}));
+    of(() => fs.mkdirSync(${at(mine, '.souls', ...deep)}, { recursive: true })); of(() => fs.symlinkSync(${at(theirs, '.souls')}, ${at(mine, 'led')}, 'junction')); of(() => fs.mkdirSync(${at(mine, 'led', ...deep)}, { recursive: true }));
+    console.log(JSON.stringify(got));`), [...Array(12).fill(REFUSED), 'done', 'done', REFUSED]);
+  assert.deepEqual(readdirSync(join(theirs, '.souls')), before); assert.ok(!existsSync(fresh));
+  assert.match(said(), /mkdirSync .*ground/);
+});
+
 const RUNNER = fileURLToPath(new URL('../tools/test.mjs', import.meta.url));
 test('the runner refuses a temporary folder that holds the person\'s own, and says what to set', () => {
   const above = dirname(userInfo().homedir), r = spawnSync(process.execPath, [RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, TMPDIR: above, TEMP: above, TMP: above } });
@@ -102,6 +121,22 @@ test('the runner refuses a temporary folder under a Souls home\'s own folder, na
     rmSync(join(chat, '.souls'), { recursive: true });
     assert.equal(go().status, 0, 'no home above it: as before');
   } finally { rmSync(chat, { recursive: true, force: true }); }
+});
+
+// The person here is a made one: a module loaded before the runner has the system name this test's folder as their home.
+test('the runner refuses a temporary folder under the person\'s own home folder too, when it holds a .souls; on Windows, where it always lies there, it does not', () => {
+  const person = realpathSync.native(mkdtempSync(join(tmpdir(), 'souls-person-'))), tmp = join(person, 'r', 'tmp'), as = join(person, 'as.mjs');
+  try {
+    mkdirSync(join(person, '.souls')); mkdirSync(tmp, { recursive: true });
+    const go = (platform) => {
+      writeFileSync(as, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; const was = os.userInfo; os.userInfo = (...a) => ({ ...was(...a), homedir: ${JSON.stringify(person)} }); syncBuiltinESMExports(); Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });`);
+      return spawnSync(process.execPath, [`--import=${pathToFileURL(as).href}`, RUNNER, '--list'], { encoding: 'utf8', env: { ...process.env, HOME: person, USERPROFILE: person, TMPDIR: tmp, TEMP: tmp, TMP: tmp } });
+    };
+    const r = go('linux');
+    assert.equal(r.status, 1, r.stdout.slice(0, 200)); assert.equal(r.stdout, ''); assert.equal(r.stderr.trim().split('\n').length, 1);
+    assert.ok(r.stderr.includes(join(person, '.souls'))); assert.match(r.stderr, /`develop folder` makes a rehearsal folder elsewhere/);
+    const w = go('win32'); assert.equal(w.status, 0, w.stderr);
+  } finally { rmSync(person, { recursive: true, force: true }); }
 });
 
 test('the runner hands no home of the person\'s on: SOULS_HOME is dropped, and HOME is an empty folder of the run\'s', () => {

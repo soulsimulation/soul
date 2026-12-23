@@ -110,8 +110,8 @@ if (!up.startsWith('..') && !isAbsolute(up)) {
 // A client a test starts in the temporary folder looks for its home there and in the folders above (src/home/home.mjs
 // findHome): one of them holding a `.souls` is a home no test made. A newcomer's rehearsal folder inside their chat's folder
 // reached their own Soul's home so (soulsimulation/soulsimulation#8641); test/guard.mjs stops each read, this says it first.
-// The person's own `~/.souls` above it (Windows keeps its temporary folder in theirs) is not refused: the guard knows it.
-const above = homeAbove(tmpdir(), onDisk(person));
+// On Windows, which keeps its temporary folder in the person's own, their `~/.souls` is not refused: the guard knows it.
+const above = homeAbove(tmpdir(), process.platform === 'win32' ? onDisk(person) : null);
 if (above) {
   console.error(`the temporary folder (${tmpdir()}) lies under a folder that holds a Souls home (${above}), and a test would find that home. \`develop folder\` makes a rehearsal folder elsewhere and prints its lines (docs/developing.md, section 3)`);
   process.exit(1);

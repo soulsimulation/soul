@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { proxySettings } from '../home/fetch.mjs';
 import { Refused } from '../home/home.mjs';
 
 const REPO = 'https://github.com/soulsimulation/soul.git';
@@ -48,9 +49,15 @@ export function folder(args, { env = process.env, platform = process.platform, n
   if (!R) throw new Refused('develop-folder-place', `${no.join('; ')}: ${another}`);
   const at = (...p) => word(join(R, ...p)), soul = at('soul');
   // Only what a run needs: no token, no ssh agent of the shell it is typed in.
-  const clean = ['env', '-i', `PATH=${[...new Set([dirname(node), '/usr/bin', '/bin'])].join(delimiter)}`, `HOME=${join(R, 'home')}`, `SOULS_HOME=${join(R, 'home', '.souls')}`, `TMPDIR=${join(R, 'tmp')}`, 'BRAIN_MODE=fake', 'node'].map(word).join(' ');
+  const kept = ['env', '-i',`PATH=${[...new Set([dirname(node), '/usr/bin', '/bin'])].join(delimiter)}`, `HOME=${join(R, 'home')}`, `SOULS_HOME=${join(R, 'home', '.souls')}`, `TMPDIR=${join(R, 'tmp')}`, 'BRAIN_MODE=fake'].map(word).join(' '), clean = `${kept} node`;
   const proxy = Object.keys(env).some((k) => /^https?_proxy$/i.test(k) && env[k]) ? 'env NODE_USE_ENV_PROXY=1 ' : '';
-  const client = `${clean} ${at('soul', 'src', 'cli', 'souls.mjs')}`;
+  // The second Soul's client asks a real world, so its lines carry the owner's proxy and its certificate
+  // (../home/fetch.mjs). The tests' lines do not: they ask only this computer, and a proxy would stand in their way.
+  // An address that may hold a login is not printed: the line names its variable, for the shell to fill in.
+  const settings = proxy ? { NODE_USE_ENV_PROXY: '1', ...proxySettings(env) } : proxySettings(env);
+  const hidden = Object.keys(settings).filter((k) => /^https?_proxy$/i.test(k) && !/^https?:\/\/[\w.:[\]-]+\/?$/.test(settings[k]));
+  const through = Object.entries(settings).map(([k, v]) => ` ${hidden.includes(k) ? `${k}="$${k}"` : word(`${k}=${v}`)}`).join('');
+  const client = `${kept}${through} node ${at('soul', 'src', 'cli', 'souls.mjs')}`;
   return {
     ok: true, folder: R, made: 'this folder with two empty ones in it, home and tmp; nothing is fetched or run',
     yes: 'each line below waits for your owner\'s compute yes: the clone (about 14 MB), the install and the kit (about 90 MB), files changed in this folder, the tests',
@@ -69,5 +76,6 @@ export function folder(args, { env = process.env, platform = process.platform, n
       ['take it all down', `rm -rf ${word(R)}`],
     ].map(([what, run]) => ({ what, run })),
     say: 'Run each line as it is written, one at a time: the paths are written out so that an app that checks commands can read them.',
+    ...(hidden.length ? { proxy: `The second Soul's lines name ${hidden.join(' and ')} and do not print it, since it may hold a login: run them in a shell that has it set. An app that refuses a line with a \`$\` in it needs your owner to allow these.` } : {}),
   };
 }

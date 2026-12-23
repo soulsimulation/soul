@@ -144,7 +144,7 @@ test('every `develop` command a page, the help page, the guide or an answer prin
 
 test('the rehearsal shell holds only what the run needs: no token, no ssh agent', { skip: process.platform === 'win32' }, () => {
   assert.match(pages.rehearse, /`develop folder`[^]*the printed lines begin with `env -i` for that/);
-  const made = folder([]); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   const line = made.lines.find((l) => l.what === 'tests by name').run.replace(/ node \S+ <files>$/, '');
   for (const l of made.lines) if (/souls\.mjs|test\.mjs/.test(l.run)) assert.ok(l.run.startsWith(`${line} node `), l.run);
   const r = spawnSync('sh', ['-c', `${line} env`], { encoding: 'utf8', env: { PATH: process.env.PATH, GH_TOKEN: 'made-up', GITHUB_TOKEN: 'made-up', SSH_AUTH_SOCK: '/tmp/made-up.sock', GIT_ASKPASS: 'made-up', NPM_TOKEN: 'made-up' } });
