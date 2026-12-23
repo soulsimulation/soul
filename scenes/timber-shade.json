@@ -1,7 +1,7 @@
 {
   "schema": "souls-scene/1",
   "name": "timber-shade",
-  "what": "A timber shade to build: its plan on the ground and all five parts, loose round it.",
+  "what": "A timber shade to build, for flat, open ground: its plan and all five parts, loose round it.",
   "about": "A shade: two timber bents, two rails and a cloth, one part for each place of the plan (soulsimulation/soulsimulation#10032). They lie where the rehearsals of the joined build have them, for four Souls. Flat, open ground.",
   "footprint_m": [4, 6],
   "ops": [

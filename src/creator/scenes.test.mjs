@@ -86,6 +86,7 @@ test('soulsimulation/soulsimulation#10032: an agent that has read only its guide
   assert.match(guide, /^\| `scene place <name> --at x,z` \| .*`rack-bay`/m, 'the guide itself names one beside its command');
   for (const name of BUILDS) {
     assert.ok(page.includes(`\`${name}\``), `god help scenes names ${name}`);
+    assert.match(loadScene(name).what, /flat, open ground/, `${name}: scene list says where it can stand`);
     // and asked in the owner's words, `recommend` answers it with its command
     assert.equal(sceneFor(scenesHere(null), `the ${name.replace('-', ' ')}`)?.name, name);
   }
