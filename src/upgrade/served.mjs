@@ -442,12 +442,13 @@ export async function handOver(home, { within = 10_000, still = null, souls = nu
     if (!existsSync(rt.lock)) continue;
     if (still && !(await still(soul))) { moved.push({ soul, behind: true }); continue; }
     const holder = lockHolder(rt.lock);
-    try { await request(rt.socket, { op: 'stop' }); } catch { continue; }   // a lock left by a process that ended
+    let unsaved; // soulsimulation/soulsimulation#10027: what it could not save as it stopped
+    try { ({ unsaved } = await request(rt.socket, { op: 'stop' })); } catch { continue; }   // a lock left by a process that ended
     // souls#7231: until the stopped process lets go of its lock. A lock that names another process is the next one
     // (a listener that moved with the home started it at once), not this one still ending: it is not waited out.
     const ending = () => existsSync(rt.lock) && (holder === null || [holder, null].includes(lockHolder(rt.lock)));
     for (const until = Date.now() + within; ending() && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
-    if (!start) { moved.push({ soul, started: false, ok: true }); continue; }
+    if (!start) { moved.push({ soul, started: false, ok: true, ...(unsaved ? { unsaved } : {}) }); continue; }
     const env = { ...process.env, SOULS_HOME: home };
     delete env.SOULS_REPLICA_PKG;
     // Waited for without blocking this process: an `upgrade` run in a command (or a test serving the site from this
@@ -461,7 +462,7 @@ export async function handOver(home, { within = 10_000, still = null, souls = nu
     });
     let status = null;
     try { status = JSON.parse(said.trim().split('\n').at(-1)); } catch { /* said nothing */ }
-    moved.push({ soul, started: status?.started === true, ok: status?.ok !== false });
+    moved.push({ soul, started: status?.started === true, ok: status?.ok !== false, ...(unsaved ? { unsaved } : {}) });
   }
   return moved;
 }

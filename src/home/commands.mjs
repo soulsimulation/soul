@@ -127,15 +127,16 @@ function setDefault(home, named) {
 }
 
 const DEAD_LOCK = 'the Soul\'s client ended and left its lock: run doctor --fix, then this command again';
-/** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. */
+/** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. Gives what it could not save (`unsaved`), or null. */
 async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
   // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
   // in its runtime folder, which Windows cannot move or remove.
   const held = lock().pid;
   if (Number.isSafeInteger(held) && holding(rt.lock, held) === 'other') throw new Refused('home-busy', DEAD_LOCK);
+  let said = null;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
-    try { await request(rt.socket, { op: 'stop' }); } catch (e) {
+    try { said = await request(rt.socket, { op: 'stop' }); } catch (e) {
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     }
   }
@@ -146,6 +147,7 @@ async function stopForMove(home, soul) {
   // souls#7567: and its files released, which Windows can hold a moment after the process ended.
   const still = await released(join(home, 'souls', soul));
   if (still) throw new Refused('home-held', `${still} is still held ${RELEASE_WITHIN / 1000} s after its process ended`);
+  return said?.unsaved ?? null;
 }
 
 const MOVE_LOCK = '.move.lock';
@@ -227,7 +229,7 @@ export async function exportSoul(home, named, out) {
   if (existsSync(to)) throw new Refused('destination-exists', 'choose a new transit folder');
   const releaseMove = guardMove(home, { move: 'export', soul, folder: to });
   try {
-    await stopForMove(home, soul);
+    const unsaved = await stopForMove(home, soul);
     const release = holdMove(home, soul);
     try {
       const creds = credsOf(home), entry = creds.souls[soul], config = configOf(home);
@@ -256,7 +258,8 @@ export async function exportSoul(home, named, out) {
       for (const id of Object.keys(latest.souls ?? {})) if (canonical(id, aliases) === soul) delete latest.souls[id];
       put(join(home, 'config.json'), latest);
       rmSync(soulDir(home, soul), { recursive: true, force: true });
-      return { ok: true, exported: true, soul };
+      // soulsimulation/soulsimulation#10027: the process has ended, so the Soul moves with what was last saved, and the answer says what was not
+      return { ok: true, exported: true, soul, ...(unsaved ? { unsaved } : {}) };
     } finally { release(); }
   } finally { releaseMove(); }
 }
