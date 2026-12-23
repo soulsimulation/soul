@@ -174,7 +174,7 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
 test('the guide says what comes first, what "fix and test" covers, who else is on the files, and whose name a commit carries', () => {
   assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder\s+\("fix and test it" is that yes, and no more\)/);
-  assert.match(journey, /The claim comes before the work\./);
+  assert.match(journey, /The claim comes before the work: no code is changed without one\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /ask, and invent\s+nothing[^]*`nobody@example\.invalid`/);
 });
