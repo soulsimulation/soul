@@ -1,7 +1,7 @@
-// soulsimulation/soulsimulation#9552 on a real local world: a rack frame stands in its bay, held by one Soul; another, too far off to
-// reach it, joins that crew. The world says to the one that it holds nothing yet, and once its client is gone, to the
-// holder that its mate is gone; the client passes on what the kit's library hands it. A world and a library from before
-// the engine's change (kit 2.48) keep the first word from the client: then it says nothing of it.
+// soulsimulation/soulsimulation#9552 on a real local world: two Souls seat a rack frame in an empty bay, where it stands only while
+// held, and the client of one goes. The other is told that its mate is gone and, by a world and a library that know the
+// word, that the part stays up and there is nothing to send. With a kit from before the engine's change (2.48) nothing
+// is said of the hold: no line and no error.
 // Run as hold.world.test.mjs is run (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG
 // naming a build). Fake minds; its own folder under the OS temp dir.
 
@@ -75,7 +75,7 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-test('one that joins a crew from too far off is told it holds nothing yet, and its mate that it is gone', { timeout: 300_000 }, async () => {
+test('a Soul left holding a part alone, its mate gone, is told so, and that the part stays up where the kit has the word', { timeout: 300_000 }, async () => {
   await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   const facts = join(dir, 'testworld-s1-t0.facts.json');
   writeFileSync(facts, JSON.stringify(seated(JSON.parse(readFileSync(facts, 'utf8')))));
@@ -99,9 +99,8 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
     const lines = async () => {
       const got = await request(rt.socket, { op: 'wait', seconds: 1 });
       JSON.stringify(got, (_, v) => { if (typeof v?.what === 'string') { heard.push(v); console.log(`${k ? 'bo' : 'ada'} told ${JSON.stringify(v)}`); } return v; });
-      return heard;
     };
-    return Object.assign(cli, { rt, lines });
+    return Object.assign(cli, { rt, lines, heard });
   });
   ada('status'); bo('status');
   for (const s of [ada, bo]) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
@@ -130,17 +129,16 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
   step('carry', 'to', crew, bay, 'upright_b');
   step('part', 'put', crew, bay, 'upright_b');
   await sleep(1000);
-  // both hold it in its bay: one walks far off, then its client goes
-  bo('act', 'walk:34,-8', '--wait');
-  const told = (s, what, ms) => waitFor(async () => (await s.lines()).find((l) => l.what === what), ms).catch(() => null);
-  const knows = readFileSync(join(PKG, 'replica_bg.wasm')).includes('souls:hold-out-of-reach');
-  const apart = await told(bo, 'hold-out-of-reach', knows ? 20_000 : 5_000);
+  // both hold it in its bay; the client of one goes (this world counts it gone after 1.5 s, not two minutes)
+  const has = (what) => ada.heard.find((l) => l.what === what);
   await ada.lines();
+  assert.equal(has('gone') ?? has('hold-kept'), undefined, 'both are there');
   await request(bo.rt.socket, { op: 'stop' });
-  const gone = await told(ada, 'gone', 40_000);
-  for (let k = 0; k < 4; k++) await ada.lines();
-  const kept = (await ada.lines()).find((l) => l.what === 'hold-kept') ?? null;
-  console.log(`RESULT knows=${knows} apart=${JSON.stringify(apart)} gone=${JSON.stringify(gone)} kept=${JSON.stringify(kept)}`);
-  assert.equal(Boolean(apart), knows);
-  assert.ok(gone, 'its mate is told');
+  const knows = readFileSync(join(PKG, 'replica_bg.wasm')).includes('souls:hold-kept');
+  await waitFor(async () => { await ada.lines(); return has('gone') && (!knows || has('hold-kept')); }, 40_000);
+  for (let k = 0; k < 3; k++) await ada.lines();   // and nothing more after it
+  const away = 'their client was away two minutes', said = (what) => ada.heard.filter((l) => l.what === what).map((l) => l.note);
+  assert.deepEqual(said('gone'), [`body 2 was taken out of the carry: ${away}`]);
+  assert.deepEqual(said('hold-kept'), knows ? [`the part your crew holds stays up: body 2 is gone: ${away}; you still hold it, and there is nothing to send`] : []);
+  assert.equal(ada('status').connected, true, 'the client goes on');
 });
