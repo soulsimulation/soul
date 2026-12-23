@@ -705,6 +705,8 @@ function logOf(req) {
 const receipts = new Map(), RECEIPTS_KEPT = 200, going = [], entriesAt = new Map();
 const ANSWER_NAMES = ['', 'receipt', 'refused', 'accepted', 'resolved', 'unread'];
 const ORDERS = new Set(['souls:hold', 'souls:follow', 'souls:queue']);
+/** The world's words for where a thing is set down (`replica` `kinds/place.rs`, `Word`). */
+const PLACE_WORDS = ['here', 'on', 'in', 'next_to', 'in_front_of', 'behind', 'against', 'facing', 'middle'];
 /** souls#7157: the things this Soul's own acts named, by id: `{sent, answered}` (ms; answered null while it goes). A
  *  change of a thing's state seen while its act goes, or within OWN_MS of its last answer, is this Soul's own. */
 const ownActs = new Map(), OWN_MS = 5000, OWN_GOING_MS = 600_000;
@@ -3252,6 +3254,13 @@ async function answer(req, conn = null) {
     case 'set-down': {
       // #3604: put the held thing down by E4's legal placement; checked off the world's clock, one receipt.
       if (!ID.test(String(req.this ?? ''))) return { ok: false, code: 'set-down-names-a-thing', detail: 'set-down <id of the held thing> [word] [anchor id]' };
+      // soulsimulation/soulsimulation#8122: an id where the word goes (`set-down <held> <id>`, as the usage reads with its
+      // word left out) is the thing to put it by; and a word the world has no placement for is answered here, with the
+      // words it has, where the world's refusal names none (`setdown.unknown-word`, no detail).
+      if (ID.test(String(req.word ?? '')) && !req.anchor) req = { ...req, word: 'next_to', anchor: req.word };
+      if (req.word !== undefined && !ID.test(String(req.word)) && !String(req.word).includes(':') && !PLACE_WORDS.includes(String(req.word))) {
+        return { ok: false, code: 'setdown.unknown-word', sent: false, detail: `set-down has no "${req.word}": its words are ${PLACE_WORDS.join(', ')}, as in \`set-down ${req.this} next_to <thing id>\`` };
+      }
       // A word or a facing is a namespaced name in the log (`place:here`); an id stays an id.
       const word = (w) => (ID.test(w) || w.includes(':') ? w : `place:${w}`);
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
@@ -3461,7 +3470,8 @@ async function answer(req, conn = null) {
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
-      const help = r.answers.at(-1)?.answer === 'refused' && !CHANGED_MEANWHILE.has(r.answers.at(-1)?.reason) && !/\s/.test(String(r.answers.at(-1)?.detail ?? '').trim()) && !stuck ? formHelp(r) : null;
+      // (never for a set-down: it is no form of the thing held, and "it offers no set-down" would be a false cause)
+      const help = r.answers.at(-1)?.answer === 'refused' && !r.verbs.includes('hands:set-down') && !CHANGED_MEANWHILE.has(r.answers.at(-1)?.reason) && !/\s/.test(String(r.answers.at(-1)?.detail ?? '').trim()) && !stuck ? formHelp(r) : null;
       if (help) Object.assign(got.receipt, { detail: help.detail }, help.try ? { try: help.try } : {});
       // 0.133: a walk that ended says how far from its target it stood, metres (a fact: 0 is on or in it)
       // By sequence: its end is an entry after the newest seen when it went and before the receipt's version (the

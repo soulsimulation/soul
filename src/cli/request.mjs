@@ -7,7 +7,7 @@ import { goTime } from '../carry/carry.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
-import { ruleOf } from './rule.mjs';
+import { MOVED, ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 
@@ -86,6 +86,47 @@ export const LOCAL = [
   'rule',
   'schedule',
 ];
+
+/** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk', 'develop']);
+/**
+ * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
+ * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
+ * that are `act`, and the commands of the machinery an agent never needs.
+ */
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+  'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats']);
+
+/** The least single-letter slips (a letter more, less or other, or two swapped) that turn `a` into `b`. */
+function slips(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+/** Words that are no command here, and the command that does it: `search` is the creator's client's word for `find`. */
+const OTHER_WORDS = { search: 'find' };
+/**
+ * What an unknown command's refusal says: the word that was not read, then the next step. A slip (one letter, two from
+ * six letters on) of a command `help` lists, or of a word of `OTHER_WORDS`: that command, at most three. A command after
+ * it: the word may have stood for a Soul's name, so that is said too. Otherwise `help`, and the form of an act, as a verb
+ * alone (`sit`) is one. It used to list the commands, which the 200 characters a detail may have cut in the middle, so
+ * `say` or `stop` seemed not to exist.
+ */
+export function unknownCommand(word, rest = []) {
+  const shown = JSON.stringify(word.length > 40 ? `${word.slice(0, 40)}…` : word), said = word.toLowerCase().replace(/^-+/, '');
+  const near = [...[...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [c, c]), ...Object.entries(OTHER_WORDS)]
+    .map(([w, c]) => [slips(said, w), c]).filter(([n]) => n <= (said.length < 6 ? 1 : 2)).sort(([a], [b]) => a - b)
+    .slice(0, 3).map(([, c]) => `\`${c}\``).join(', ');
+  if (!word.startsWith('-') && COMMAND_WORDS.has(rest[0])) {
+    return near ? `${shown} is no command (the nearest: ${near}), nor the name of one Soul here (\`list\` names them)`
+      : `${shown} is no command, nor the name of one Soul here: \`list\` names them`;
+  }
+  return `${shown} is no command; ${near ? `the nearest: ${near}. ` : ''}\`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``;
+}
 
 /** souls#6930: the flags each daemon command reads from its own words, beyond those every command takes (`--soul`,
  *  `--now`, `--key` and the rest read before it): any other is refused `unknown-flag`, never sent. */
@@ -308,7 +349,7 @@ export function requestOf(argv, env = process.env) {
   const source = op === 'digest' && rest.includes('--source') ? rest[rest.indexOf('--source') + 1] : undefined;
   if (op === 'digest' && rest.includes('--source') && (source === undefined || source.startsWith('--'))) return { refused: 'digest-usage', detail: 'digest [--since <time>] [--refs] | digest --source <ref>' };
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force'), ...(source !== undefined ? { source } : {}) };
-  if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
+  if (!OPS.includes(op)) return { refused: 'unknown-command', detail: unknownCommand(op, rest) };
   // souls#6930: a flag the command does not read is refused by name here; sent on, it reached the daemon as nonsense
   // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
   const takes = OWN_FLAGS[op] ?? [], stray = rest.find((w) => /^--[a-z][a-z0-9-]*$/.test(w) && !takes.includes(w));

@@ -285,7 +285,7 @@ import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
-import { LOCAL, OPS, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
+import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
@@ -293,7 +293,7 @@ import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
-export { OPS, LOCAL, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
+export { OPS, LOCAL, COMMAND_WORDS, UNLISTED, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
 
 // One transport boundary stamps nested wrappers as well as direct CLI commands.
 // soulsimulation/soulsimulation#8391: each named (`asked`), so one the daemon answers too late can still be read.
@@ -535,9 +535,6 @@ export async function runViews(args, shootOne) {
   return { ok: views.some((v) => v.ok !== false), views, source: 'drawn here from the public stream, as a visitor sees it' };
 }
 
-/** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk']);
-
 /**
  * souls#6425: `<soul> <command> [words]`. A first word that is no command and is the id, or the name in any case, of
  * exactly one of these Souls is dropped and named as `--soul <id>` (for `history`, whose `--soul` is its question,
@@ -587,13 +584,6 @@ export function commandFirst(words, souls) {
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
-/**
- * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
- * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
- * that are `act`, and the commands of the machinery an agent never needs.
- */
-export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
-  'browse', 'consolidate', 'daemons', 'digest', 'mcp', 'presence', 'reap', 'stats']);
 export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
@@ -1023,6 +1013,17 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   if (process.argv[2] === 'look' && process.argv[3] === 'ladder') {
     const answer = (await import('../help/ladders.mjs')).ladderCommand(process.argv.slice(4));
     out(answer); process.exit(answer.ok === false ? 1 : 0);
+  }
+  // soulsimulation/soulsimulation#8641: `develop`, for an owner who asked to work on Souls itself: read only then, and
+  // it needs no Soul or world (a home, when there is one, for its kept cases and its own secrets to keep in).
+  if (process.argv[2] === 'develop') {
+    try {
+      const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
+      const answer = await (await import('../develop/develop.mjs')).developCommand(process.argv.slice(3), { home: existsSync(home) ? home : null });
+      if (typeof answer.text === 'string' && answer.ok === undefined) process.stdout.write(answer.text); else out(answer);
+      if (answer.ok === false) process.exit(1); // `develop outgoing`: something was found, or something was not read
+    } catch (e) { out({ ok: false, code: e.code ?? 'develop-failed', detail: e.code ? e.message.replace(`${e.code}: `, '') : String(e.message).slice(0, 200) }); process.exit(1); }
+    process.exit(0);
   }
   try {
     const castUp = process.argv[2] === 'cast' && process.argv[3] === 'up';

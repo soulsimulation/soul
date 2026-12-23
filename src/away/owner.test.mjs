@@ -4,6 +4,7 @@
 // No test here reaches this computer's scheduler: the client runs with a PATH that holds only stand-ins for it, which write down any call.
 // Nor the network, should a refusal ever fail: the client may open this computer's own addresses alone.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -67,6 +68,8 @@ const THEIRS = [
   // what is sent to the developers or kept, on the owner's yes
   [['feedback', 'It is fine'], 'owner-only'], [['feedback', 'delete', 'f1'], 'owner-only'], [['report', 'send', 'd_00000000'], 'report-owner-only'], [['report', 'delete', 'r1'], 'owner-only'],
   [['report', 'case', 'keep', 'd_00000000', 'x'], 'case-owner-only'], [['report', 'case', 'delete', 'c1'], 'owner-only'],
+  // working on Souls itself starts from the owner, in a chat (soulsimulation/soulsimulation#8641)
+  [['develop', 'work'], 'develop-owner-only'], [['develop', 'known', 'place-taken'], 'develop-owner-only'], [['develop', 'mine', '--gh'], 'develop-owner-only'], [['develop', 'outgoing', 'x.md'], 'develop-owner-only'],
   // a verb behind a flag, and a flag where another's value should be: each command reads past them
   [['recordings', '--json', 'on'], 'owner-only'], [['recordings', '--json', 'off'], 'owner-only'], [['recordings', '--notable', 'off'], 'owner-only'], [['recordings', '--page', 'x', 'off'], 'owner-only'], [['recordings', '--as', 'off'], 'owner-only'],
   [['doctor', '--soul', '--fix'], 'owner-only'], [['doctor', '--as', '--fix'], 'owner-only'], [['accounts', '--soul', '--use', 'other'], 'owner-only'],

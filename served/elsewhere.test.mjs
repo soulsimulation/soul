@@ -3,6 +3,7 @@
 // command uses that home. souls#8099: the home of the client's earlier folder, `~/souls/.souls`, is named the same way
 // from any folder. Its own HOME; fabricated homes and tokens; no world (an address nothing answers), no daemon.
 
+import '../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

@@ -5,6 +5,7 @@
 // and gateway as another.world.test.mjs starts them (WORLDD, GATEWAYD, DIRECTORYD, TESTWORLD and SOULS_REPLICA_PKG
 // from the kit, as tools/test.mjs sets them). The person's folder is a temporary one, its HOME.
 
+import '../../test/guard.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

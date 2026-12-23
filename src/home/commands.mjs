@@ -479,11 +479,13 @@ export async function homeCommand(home, command, args = [], options = {}) {
     return soulRetire(home, rows[0]?.id, named, { as });
   }
   if (command === 'default') return setDefault(home, args[0]);
-  if (command === 'doctor') return doctorCommand(home, args, options.commands ? { commands: options.commands } : {});
+  // `options.list`: a test's own process table; without one, every client of this computer's user is found.
+  const table = options.list ? { list: options.list } : {};
+  if (command === 'doctor') return doctorCommand(home, args, { ...table, ...(options.commands ? { commands: options.commands } : {}) });
   // souls#7207: the stub skill in the agent apps' skills folders, on the owner's yes.
   if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir(), env: options.env ?? process.env });
-  if (command === 'daemons') return daemons({ home });
-  if (command === 'reap') return reap({ home });
+  if (command === 'daemons') return daemons({ home, ...table });
+  if (command === 'reap') return reap({ home, ...table });
   if (command === 'import') {
     // souls#6570: a folder that holds a home moves all its Souls into the person's home (`--yes`), whatever home this command uses.
     const folder = args.find((a) => !a.startsWith('--')), { homeIn, importHome, ownHome } = await import('./elsewhere.mjs'), older = homeIn(folder);

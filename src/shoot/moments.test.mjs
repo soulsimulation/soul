@@ -3,6 +3,7 @@
 // with the rest counted, `--json` gives all, and `recordings film <row id>` films a row as K35 films its record, only
 // after the owner's yes. A stand-in for Playwright draws here; the real world is moments.world.test.mjs.
 process.env.TZ = 'UTC';
+import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { offersOf } from '../check/offers.mjs';
 import { COMMAND_WORDS, requestOf } from '../cli/souls.mjs';
+import { PAGES, pageText } from '../help/pages.mjs';
 import { invitationWake } from '../schedule/invites.mjs';
 import { actsText, asksOf, rolesOf, turnText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
@@ -71,11 +72,14 @@ const shellWords = (s) => [...s.matchAll(/(?:[^\s"']|"(?:[^"\\]|\\.)*"|'[^']*')+
 /** `command` with each word left to the agent filled: `<a|b>` and `a|b` by the first choice, `<word>` by `value`. */
 const filled = (command, value) => command.split(/<([^<>]+)>/).map((p, i) => (i % 2 === 0 ? p : p.includes('|') ? p.split('|')[0] : value)).join('').replace(/([\w-]+)(?:\|[\w-]+)+/g, '$1');
 
+/** What stands in for a word left to the agent, tried in turn: an id, a count, a name, a Soul's id, an event. */
+const VALUES = ['ab-7', '7', 'sit', `s_${'ab'.repeat(16)}-0`, 'called'];
+
 /** What is wrong with `command` as printed, or null: each way of it (` | ` or `, or ` between them) is a command the client takes. */
-function wrongWith(command, values = ['ab-7', '7', 'sit']) {
+function wrongWith(command, values = VALUES) {
   if (/[();&]|\.\.\./.test(command.split(/"(?:[^"\\]|\\.)*"|'[^']*'|<[^<>]*>/).join(''))) return 'has a remark in it that a shell reads as the command\'s: put the command alone in backticks';
   if (/\bundefined\b|\bnull\b|\[object/.test(command)) return 'has a value that was not there';
-  for (const way of command.split(/ \| |, or /)) {
+  for (const way of command.split(/(?<!<[^<>]*)(?: \| |, or )/)) {
     if (!COMMAND_WORDS.has(first(way))) return `\`${way}\` is no command: a choice is written <a|b>`;
     const said = values.map((v) => {
       const r = requestOf(shellWords(filled(way, v).replaceAll(HOLE, v)));
@@ -88,13 +92,21 @@ function wrongWith(command, values = ['ab-7', '7', 'sit']) {
 /** The commands a line's text holds: those in backticks; with none there, the text itself where it begins with one. */
 const commandsOf = (text) => { if (/^\0\s{2,}\(/.test(text)) return [`look ${text}`]; const spans = inCode(text).filter((s) => COMMAND_WORDS.has(first(s))); return spans.length || inCode(text).length ? spans : COMMAND_WORDS.has(first(text)) ? [text] : []; };
 
+/** The commands in a sentence, each with a value, that stand outside backticks: an agent must guess where they end. */
+function looseIn(text) {
+  if (!inCode(text).length && COMMAND_WORDS.has(first(text)) && !wrongWith(text)) return [];
+  const open = text.split(/`[^`\n]*`/).join(' ');
+  return [...open.matchAll(new RegExp(`(?<![\\w-])(?:${[...COMMAND_WORDS].join('|')})(?: [a-z]+)? (?=<[a-z]|--[a-z]|"<|'<|\\0|[0-9a-f]{32}-)`, 'g'))].map((m) => m[0].trim());
+}
+const LOOSE = 'stands in a sentence: put it in backticks';
+
 /** Code that is no command to send, with why. */
 const NAMES = new Map([
   ['look set', 'a command by its name, in a sentence that says what it does'],
-  ['next --now', 'a command by its name, in a sentence that says what it does'],
+  ['next --now', 'the client reads the words after `next` itself (`souls.mjs`), where `--now` stands alone; the reader used here has another `--now`, with a line'],
   ['wait <n>m', 'a plan\'s step (the tool `soul_plan`), not a command'],
   ['wake "<note>"', 'a plan\'s step (the tool `soul_plan`), not a command'],
-  ['find --category <category>', 'the catalogue\'s own `find` (`god catalog`), not the Soul\'s'],
+  ['away confirm <wakeId> --soul <id> --outcome "<what you checked or did>"', 'taken only in an away turn, which holds its wakes'],
 ]);
 
 test('soulsimulation#9215: every command written in code in the client\'s source is one it takes as printed', () => {
@@ -105,13 +117,14 @@ test('soulsimulation#9215: every command written in code in the client\'s source
     for (const s of stringsOf(src)) {
       // a value an answer hands as a command, or a text that begins with one and a remark after it (a usage line, in
       // `detail`, is the exception: it is read, not sent)
-      const value = /(?:\b(?:try|next|serve|command):|\bTRY\()$/.test(s.before) || (/^(?:[a-z][a-z-]*\b|\0)[^`\n]*\s{2,}\(/.test(s.text) && !/\bdetail:$/.test(s.before));
+      const value = /(?:\b(?:try|next|then|serve|command):|\bTRY\()$/.test(s.before) || (/^(?:[a-z][a-z-]*\b|\0)[^`\n]*\s{2,}\(/.test(s.text) && !/\bdetail:$/.test(s.before));
       for (const c of value ? commandsOf(s.text) : inCode(s.text).filter((x) => COMMAND_WORDS.has(first(x)))) {
         if (!c.includes(' ') || NAMES.has(c)) continue; // a command by its name
         read++;
         const why = wrongWith(c);
         if (why) wrong.push(`${file}: ${c.replaceAll(HOLE, '◦')}   (line ${s.line}) ${why}`);
       }
+      if (/\bthen:$/.test(s.before)) wrong.push(...looseIn(s.text).map((c) => `${file}: ${c.replaceAll(HOLE, '◦')}   (line ${s.line}) ${LOOSE}`));
     }
   }
   assert.ok(read > 150, `${read} commands read`);
@@ -145,8 +158,7 @@ const SAMPLES = {
  *  sentence (it has a value and stands outside backticks). */
 function wrongIn(text) {
   const found = commandsOf(text).filter((c) => !NAMES.has(c)).map((c) => [c, wrongWith(c, ['ab-7'])]).filter(([, w]) => w);
-  const loose = inCode(text).length || !COMMAND_WORDS.has(first(text)) ? text.replace(/`[^`\n]*`/g, '') : '';
-  for (const m of loose.matchAll(/\b([a-z][a-z-]+) (?=<[a-z]|--[a-z]|"<|'<|[0-9a-f]{32}-)/g)) if (COMMAND_WORDS.has(m[1])) found.push([m[0].trim(), 'stands in a sentence: put it in backticks']);
+  for (const c of looseIn(text)) found.push([c, LOOSE]);
   return found.map(([c, w]) => `${c}: ${w}`);
 }
 
@@ -196,5 +208,22 @@ test('soulsimulation#9215: an act named to a role\'s holder, of any of the world
   assert.ok(read > 30 && asked.length >= 5, `${read} acts read, ${asked.length} that must be given a word`);
   assert.deepEqual(wrong, []);
   // the place offered in a line for an act of no role: its words are the kind's, so where they are read is said
-  assert.match(lineLine({ what: 'offered', thing: T, act: 'post_question' }).try, new RegExp(`\`act post_question:${T}\` now \\(any words it takes: \`inspect ${T}\`\\)`));
+  assert.match(lineLine({ what: 'offered', thing: T, act: 'post_question' }).try, new RegExp(`\`act post_question:${T}\` now \\(its words: \`inspect ${T}\`\\)`));
+});
+
+test('soulsimulation#9215: every command the skill and the help pages write in code works as written', () => {
+  const texts = [['skill/SKILL.md', readFileSync(join(ROOT, 'skill/SKILL.md'), 'utf8')], ...PAGES.map((p) => [`help ${p}`, pageText(p)])], wrong = [];
+  let read = 0;
+  for (const [name, text] of texts) for (const c of inCode(text).filter((x) => COMMAND_WORDS.has(first(x)))) {
+    read++;
+    if (!c.includes(' ') || NAMES.has(c)) continue;
+    // a page writes usage: `[…]` may be left out or said, and ` ...` says the word before it may be said again
+    const usage = (part) => c.replace(/'[^']*'|"[^"]*"| ?\[([^\]]*)\]| \.\.\.(?= |$)/g, (m, inside) => (/^['"]/.test(m) ? m : part(inside)));
+    for (const way of new Set([usage(() => ''), usage((inside) => (inside ? ` ${inside.replace(/ ?\.\.\.$/, '')}` : '').trimEnd())])) {
+      const why = wrongWith(way);
+      if (why) wrong.push(`${name}: ${c}: ${way === c ? '' : `as \`${way}\`: `}${why}`);
+    }
+  }
+  assert.ok(read > 400, `${read} commands read`);
+  assert.deepEqual(wrong, []);
 });
