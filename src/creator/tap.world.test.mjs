@@ -112,32 +112,33 @@ test('which tap a watering can is filled from: one in a building, for a Soul out
   assert.ok(tap, 'a tap in a room');
   const t = at(tap), b = building.at;
   console.log(`FACT building ${JSON.stringify(b)} tap inside ${JSON.stringify(t)}`);
-  // outside, on the open ground near the building
-  const ground = all.find((n) => /:ground/.test(n.kind)).id;
-  let can, c;
-  for (const r of [8, 10, 12, 14, 16]) for (let k = 0; k < 8 && !can; k++) {
-    const a = god('place', 'eden:watering_can', '--in', ground, '--at', `${(b[0] + r * Math.cos(k * Math.PI / 4)).toFixed(2)},${(b[2] + r * Math.sin(k * Math.PI / 4)).toFixed(2)}`);
-    if (!a.ok) continue;
-    const id = placed(a), now = nodes(), row = now.find((n) => n.id === id), under = now.find((n) => n.id === row.parent)?.kind;
-    console.log(`FACT can ${JSON.stringify(row.at)} in ${row.parent} ${under}`);
-    if (/:ground/.test(under ?? '')) { can = id; c = row.at; }
-  }
-  assert.ok(can, 'a can on the open ground');
+  // the building is 16 x 12 m: past 10 m from its middle is outside it
+  const ground = all.find((n) => /:ground/.test(n.kind)).id, short = (a) => `${a.phase ?? a.code ?? a.ok} ${a.reason ?? ''} ${a.detail ?? ''}`.trim();
+  const off = (p) => Math.hypot(p[0] - b[0], p[2] - b[2]);
+  const outside = (kind, rs) => {
+    for (const r of rs) for (let k = 0; k < 16; k++) {
+      const a = god('place', kind, '--in', ground, '--at', `${(b[0] + r * Math.cos(k * Math.PI / 8)).toFixed(2)},${(b[2] + r * Math.sin(k * Math.PI / 8)).toFixed(2)}`);
+      if (a.ok) { const id = placed(a), where = at(id); assert.ok(off(where) > 10.5, `${kind} ${off(where)} m off`); return [id, where]; }
+    }
+    assert.fail(`no room for ${kind}`);
+  };
+  const [can, c] = outside('eden:watering_can', [11.5, 12, 13]);
   await waitFor(async () => soul('object', can).ok === true);
-  const short = (a) => `${a.phase ?? a.code} ${a.reason ?? ''} ${a.detail ?? ''}`.trim();
-  console.log(`FACT walk ${short(soul('act', `walk:${can}`, '--wait'))}; closer: ${short(soul('act', `walk:${c[0] + 0.6},${c[2]}`, '--wait'))}`);
+  console.log(`FACT can ${off(c).toFixed(1)} m from the building's middle; walk ${short(soul('act', `walk:${can}`, '--wait'))}; closer ${short(soul('act', `walk:${c[0] + 0.6},${c[2]}`, '--wait'))}`);
   const took = soul('act', `take:${can}`, '--wait');
   console.log(`FACT take ${short(took)}`);
   assert.equal(took.phase, 'done');
-  const far = () => JSON.stringify((soul('find', 'tap').found ?? []).map((f) => [f.metres, f.in ?? 'the open ground']));
-  console.log(`FACT the Soul stands ${far(tap)} m from the tap in the building`);
-  const fill = () => { god('set', can, 'water', '0'); const a = soul('act', `fill:${can}`, '--wait'); return short(a); };
-  console.log(`FACT 1 outside, the only tap in the building: ${fill()}`);
-  console.log(`FACT walk to the tap: ${JSON.stringify(soul('act', `walk:${tap}`, '--wait')).slice(0, 1)}`);
-  console.log(`FACT the Soul stands ${far(tap)} m from the tap; fill: ${fill()}`);
-  console.log(`FACT walk back out: ${JSON.stringify(soul('act', `walk:${c[0]},${c[2]}`, '--wait')).slice(0, 1)}`);
-  console.log(`FACT again outside, after what it did: ${far(tap)} m; fill: ${fill()}`);
-  const out = god('place', 'eden:tap', '--in', ground, '--at', `${(c[0] + (c[0] - b[0]) * 1.2).toFixed(2)},${(c[2] + (c[2] - b[2]) * 1.2).toFixed(2)}`);
-  console.log(`FACT a tap outside too: ${JSON.stringify(out).slice(0, 300)}`);
-  if (out.ok) console.log(`FACT the outside tap ${far(placed(out))} m off; fill: ${fill()}`);
+  // where the world has the Soul: its own words when the can in its hand is edited
+  const stands = () => { const d = god('set', can, 'water', '0').detail ?? ''; return / on (?:node )?(.{0,60}?) \([0-9a-f]+-\d+\) at (\([^)]*\) m)/.exec(d)?.slice(1).join(' ') ?? d; };
+  const taps = () => JSON.stringify((soul('find', 'tap').found ?? []).map((f) => [f.id, f.metres, f.in ?? 'the open ground']));
+  const first = stands();
+  console.log(`FACT 1 the Soul stands on ${first}; taps ${taps()}`);
+  assert.doesNotMatch(first, /floor/, 'outside the building');
+  const alone = soul('act', `fill:${can}`, '--wait');
+  console.log(`FACT 1 outside, the only tap in the building: ${short(alone)}`);
+  const [tapOut, o] = outside('eden:tap', [12, 13, 14]);
+  await waitFor(async () => soul('object', tapOut).ok === true);
+  console.log(`FACT 2 a tap outside, ${Math.hypot(o[0] - c[0], o[2] - c[2]).toFixed(1)} m from the can; the Soul on ${stands()}; taps ${taps()}`);
+  const both = soul('act', `fill:${can}`, '--wait');
+  console.log(`FACT 2 fill with one tap outside too: ${short(both)}`);
 });
