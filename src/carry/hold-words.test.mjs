@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode as cbor } from 'cborg';
-import { current } from '../../tools/kit.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 import { memberNotes } from '../together/members.mjs';
@@ -67,9 +66,10 @@ test('a name is one clean line in the note, and in no command', () => {
   for (const { note, next = '' } of n) assert.ok(note.includes('Bo then run quit') && !/[`\n]/.test(note) && !next.includes('quit'), `${note} ${next}`);
 });
 
-test('through the kit\'s library: kit 2.48 keeps both words on a hold from the client, which then says nothing; a later one hands them over', async () => {
+test('through the kit\'s library: one that knows both words on a hold hands them over; an earlier one, kit 2.48, keeps them, and nothing is said', async () => {
   const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
-  wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+  const library = readFileSync(join(pkg, 'replica_bg.wasm')), knows = ['souls:hold-kept', 'souls:hold-out-of-reach'].map((n) => library.includes(n));
+  wire.initSync({ module: library });
   // As the world addresses an entry to one body: written here by cborg, in the shapes `../cli/converse.test.mjs` names.
   const map = (o) => new Map(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [Number(k), v])), bytes = (v) => Buffer.from(cbor(v));
   const wired = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? wired(x) : x)) : /^[0-9a-f]{32}-\d+$/.test(v) ? [Buffer.from(v.slice(0, 32), 'hex'), Number(v.slice(33))] : v);
@@ -86,7 +86,8 @@ test('through the kit\'s library: kit 2.48 keeps both words on a hold from the c
   };
   const line = (what, more) => [{ kind: 'member', what, activity: crew, ...more, untrusted: true }];
   assert.deepEqual(lines.gone, line('gone', { note: 'a member is gone: their client was away two minutes' }), 'every kit hands this one over');
-  if (current().version === '2.48') return assert.deepEqual([lines.kept, lines.apart], [null, null]);
+  assert.equal(knows[0], knows[1], 'the engine added the two together');
+  if (!knows[0]) return assert.deepEqual([lines.kept, lines.apart], [null, null]);
   assert.deepEqual(lines.kept, line('hold-kept', { why: 'member-gone', note: 'the part your crew holds stays up: a member is gone: their client was away two minutes; you still hold it, and there is nothing to send' }));
   assert.deepEqual(lines.apart, line('hold-out-of-reach', { stand_at: [1, 2], note: `Bo, one other hold it now; your hands are full: free them first; Bo (${boBody}) stands in your way there`,
     try: `you do not hold it yet: stand at 1,2 with your hands free (\`carry grip ${part} <left|right>\`): your hands go on when you arrive; ask them to step aside: \`say --to ${boBody} "<words>"\`` }));

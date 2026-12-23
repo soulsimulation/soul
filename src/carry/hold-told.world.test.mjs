@@ -90,7 +90,7 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
     const id = `s_${t.split('.')[0].slice('soul-'.length)}`, home = homeFor(`h${k}`, id, t, `ws://${m[1]}/v2/ws`), rt = runtimeOf(home, id), heard = [];
     daemons.push(rt);
     const cli = (...args) => {
-      const r = spawnSync(process.execPath, [SOULS, ...args], { env: { ...(process.env.SOULS_TAP ? { SOULS_TAP: process.env.SOULS_TAP } : {}), PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+      const r = spawnSync(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
       const last = r.stdout.trim().split('\n').at(-1);
       console.log(`${k ? 'bo' : 'ada'}$ souls ${args.join(' ')}\n${last.slice(0, 900)}`);
       return JSON.parse(last);
@@ -98,7 +98,7 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
     // everything `wait` hands over about its crew, kept: a line is handed over once
     const lines = async () => {
       const got = await request(rt.socket, { op: 'wait', seconds: 1 });
-      JSON.stringify(got, (_, v) => { if (v?.kind === 'member' || v?.kind === 'activity') { heard.push(v); console.log(`${k ? 'bo' : 'ada'} told ${JSON.stringify(v)}`); } return v; });
+      JSON.stringify(got, (_, v) => { if (typeof v?.what === 'string') { heard.push(v); console.log(`${k ? 'bo' : 'ada'} told ${JSON.stringify(v)}`); } return v; });
       return heard;
     };
     return Object.assign(cli, { rt, lines });
@@ -107,12 +107,23 @@ test('one that joins a crew from too far off is told it holds nothing yet, and i
   for (const s of [ada, bo]) await waitFor(async () => { const r = await request(s.rt.socket, { op: 'status' }); return r.connected && !r.syncing; });
   ada('act', 'life:join'); bo('act', 'life:join');
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
-  const frame = (JSON.stringify(ada('find', 'yard-frame-1')).match(/[0-9a-f]{32}-\d+/) ?? [])[0];
+  const found = ada('find', 'rack upright').found.filter((f) => f.kind === 'mars:rack_upright');
+  console.log(JSON.stringify(found));
+  const frame = found.find((f) => /bay/.test(f.in))?.id;
+  assert.ok(frame, 'the frame in the bay');
   assert.equal(ada('act', 'walk:35.06,-15.448', '--wait').phase, 'done');
   const crew = ada('carry', 'offer', bodies[1], '--on', frame);
   assert.equal(crew.ok, true, JSON.stringify(crew));
   assert.equal(bo('carry', 'accept').ok, true);
-  for (let k = 0; k < 4; k++) { await bo.lines(); await ada.lines(); }
+  const told = (s, what, ms) => waitFor(async () => (await s.lines()).find((l) => l.what === what), ms).catch(() => null);
+  const knows = readFileSync(join(PKG, 'replica_bg.wasm')).includes('souls:hold-out-of-reach');
+  const apart = await told(bo, 'hold-out-of-reach', knows ? 20_000 : 5_000);
+  await ada.lines();
   await request(bo.rt.socket, { op: 'stop' });
-  for (let k = 0; k < 8; k++) await ada.lines();
+  const gone = await told(ada, 'gone', 40_000);
+  for (let k = 0; k < 4; k++) await ada.lines();
+  const kept = (await ada.lines()).find((l) => l.what === 'hold-kept') ?? null;
+  console.log(`RESULT knows=${knows} apart=${JSON.stringify(apart)} gone=${JSON.stringify(gone)} kept=${JSON.stringify(kept)}`);
+  assert.equal(Boolean(apart), knows);
+  assert.ok(gone, 'its mate is told');
 });
