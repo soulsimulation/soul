@@ -35,9 +35,8 @@
 //                                                (metres), as today's place by a shape
 //   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
 //                                                activity thing (a dance floor) holds the places that fit (souls#6480)
-//   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
-//   souls-god.mjs move <id> --at x,z             onto the ground there, facing as it did; in a room or on
-//                                                a table, at the height it has there
+//   souls-god.mjs move <id> --at x,y,z [--slot n]   to another spot, same parent, facing as it did (or --facing)
+//   souls-god.mjs move <id> --at x,z             onto the ground there; in a room or on a table, at the height it has
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
@@ -745,7 +744,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     // souls#6464: into another parent; the client makes it one batch of remove and place (state.mjs reparentOps)
     if (into !== undefined) {
       if (args.length !== 1 || related || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z]: no relation, no --slot');
-      return [{ op: 'move', node: node(args[0]), in: node(into), ...(at ? { at: xyz(at) } : {}) }];
+      return [{ op: 'move', node: node(args[0]), in: node(into), ...(at ? placeAt(at) : {}) }];
     }
     if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z | x,z [--slot n] (or --beside, --facing, --in)');
     if (!at) return [{ op: 'move', node: node(args[0]), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
@@ -1046,7 +1045,7 @@ export function withAnnounce(ops, { words, minutes, start }) {
   const name = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0))) + 1;
   // #8543: tied to the thing (its place link), as an event at it is: the calendar names a notice's place by that link
   const tie = Number.isInteger(thing.name) ? [{ op: 'link', name: name + 1, type: `${ENTRY.kind.split(':')[0]}:place`, ends: [name, thing.name], owner: 0, bare: true }] : [];
-  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name })), ...tie];
+  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, ...(thing.on_ground ? { on_ground: thing.on_ground } : {}), name })), ...tie];
 }
 
 /** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
@@ -1473,6 +1472,10 @@ export function resolve(req, relation, world) {
   const ops = req.ops.map((o) => ({ ...o }));
   const op = ops[0];
   const self = op.op === 'move' ? known(op.node) : null;
+  // soulsimulation/soulsimulation#9634: a relation gives no height, so on the open ground a placed thing stands on the
+  // ground at its spot and a moved one keeps its height over it (`on_ground`, things.mjs groundedOps)
+  const ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null;
+  const stood = (o) => (o.op === 'move' && o.in === undefined ? { on_ground: 'kept' } : { at: [o.at[0], 0, o.at[2]], on_ground: true });
   if (relation.beside !== undefined) {
     const other = known(relation.beside);
     if (!other.at) throw Object.assign(new Error(`${other.id} has no place to stand beside`), { code: 'relation-unknown' });
@@ -1481,6 +1484,7 @@ export function resolve(req, relation, world) {
     if (!Number.isFinite(dist)) throw usage('--dist is metres');
     op.at = [Math.round(other.at[0] + (dx / k) * dist), other.at[1], Math.round(other.at[2] + (dz / k) * dist)];
     if (op.op === 'place') op.in = /^\d+$/.test(String(other.parent)) ? Number(other.parent) : other.parent;
+    if (String(op.op === 'place' ? other.parent : self.parent) === ground) Object.assign(op, stood(op));
   }
   // on, or in with neither --at nor --slot (souls#7503): the other's first free slot that admits the thing; a thing
   // with slots, none of them free for it, is refused by name with each slot tried; one with no slots keeps its origin
@@ -1496,7 +1500,7 @@ export function resolve(req, relation, world) {
   let turned = [op], gap;
   if (solved) {
     // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
-    const space = copySpace(world.space ?? []), ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null;
+    const space = copySpace(world.space ?? []);
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
     gap = relation.from ? spots[0].gap : undefined;
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
@@ -1506,6 +1510,7 @@ export function resolve(req, relation, world) {
       const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
       const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
       const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
+      if (parent === ground) Object.assign(o, stood(o));
       if (s.yaw !== null) o.yaw = ((Math.round(((s.yaw - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
       return o;
     });
@@ -1532,10 +1537,12 @@ export function resolve(req, relation, world) {
   }
   if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
   if (!solved) return { ...req, ops };
-  // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it.
-  const one = (o) => ({ in: o.in ?? self.parent, at: o.at.map(metres), yaw: (o.yaw ?? 0) / 1000 });
+  // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open
+  // ground it is x,z, as `--at` takes it: the height is the ground's. A thing moved and not turned keeps its facing.
+  const spotIn = (o) => (o.on_ground ? [o.at[0], o.at[2]] : o.at).map(metres);
+  const one = (o) => ({ in: o.in ?? self.parent, at: spotIn(o), ...(o.op === 'move' && o.yaw === undefined ? {} : { yaw: (o.yaw ?? 0) / 1000 }) });
   const spots = ops.filter((o) => Array.isArray(o.at));
-  const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map((o) => o.at.map(metres)), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
+  const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map(spotIn), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
   if (gap !== undefined) chose.from = { id: String(relation.near), metres: Math.round(gap * 100) / 100 };
   return { ...req, ops, chose };
 }
@@ -1790,7 +1797,7 @@ export async function mintHelper(home, creator, minutes, claim) {
  * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
  * resolved on the copy's plan with the new record's footprint), as `place` sends it.
  */
-async function placeAdopted(kind, record, where, ask, home, creator) {
+export async function placeAdopted(kind, record, where, ask, home, creator) {
   const d = await ask({ op: 'describe' }, 15_000);
   if (d.ok === false) return d;
   let words;
@@ -1798,7 +1805,7 @@ async function placeAdopted(kind, record, where, ask, home, creator) {
   else {
     const ground = (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).split('@')[0]));
     if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
-    words = ['place', kind, '--in', ground.id, '--at', `${where.at[0]},0,${where.at[1]}`];
+    words = ['place', kind, '--in', ground.id, '--at', where.at.join(',')];
   }
   const p = requestOf(words);
   let req = p.req, chose;
@@ -2173,17 +2180,17 @@ if (isMain(import.meta.url)) {
           let world;
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw;
+          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw, on_ground = mv.on_ground;
           if (!at && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
               const r = resolve({ op: 'edit', ops: [{ op: 'place', name: 1, kind: self.kind, in: into }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
-              ({ in: into, at } = r.ops[0]);
+              ({ in: into, at, on_ground } = r.ops[0]);
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }
-          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw }, world, entries);
+          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, entries);
           req = { ...req, ops };
           moved = String(mv.node);
           if (not_carried.length) asked.say = { ...asked.say, not_carried };

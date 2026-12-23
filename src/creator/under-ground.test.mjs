@@ -108,7 +108,7 @@ test('move --at x,z stands a thing on the ground, or on its room\'s floor; x,y,z
 });
 
 test('a thing that rests on the ground is not named, whatever the ground does round it: a rug on the bed of a ditch', () => {
-  const ditch = (x) => Math.round(Math.abs(x) * 0.3), rug = { 'eden:rug': { geometry: { bounds_mm: [2000, 50, 1400] } } };
+  const ditch = (x, z) => Math.round(Math.abs(z) * 0.3), rug = { 'eden:rug': { geometry: { bounds_mm: [2000, 50, 1400] } } };
   assert.deepEqual(found([place([0, 0, 0], { kind: 'eden:rug' })], { lift: ditch, kinds: rug }), [], 'where the printed command would put it');
   assert.equal(found([place([0, -0.5, 0], { kind: 'eden:rug' })], { lift: ditch, kinds: rug }).length, 1);
 });

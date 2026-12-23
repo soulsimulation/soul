@@ -1,7 +1,9 @@
 // soulsimulation/soulsimulation#9581, on a real local world: a bench put 3 m under the ground is still made, and its answer
 // says how far under it is and the command that stands it on the ground; that command, run as printed, puts it on the
-// lawn. The world is N2's test world with an open ground of its own: a lawn at height 0, a hill of 2.5 m in the east, and
-// its building 3 m down, so its first floor of rooms lies under the lawn. Only a creator, no Soul. Run as
+// lawn. And soulsimulation/soulsimulation#9634: a thing given no height stands on the ground, by every verb that takes
+// none. The world is N2's test world with an open ground of its own: a lawn at height 0, a hill of 2.5 m in the east, up a
+// slope from x 36 to 40, a pond's hollow of 1.5 m round -40,-40, and its building of two storeys 3 m down, so its first
+// floor of rooms lies under the lawn. Only a creator, no Soul. Run as
 // places.world.test.mjs is run. Its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
@@ -69,12 +71,14 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
-/** The open ground's tiles as the facts hold them (`import-eden`): 64 m a side, a height each 4 m, the hill from x 40 on. */
+/** The open ground's height at x,z, metres: a height each 4 m, straight between them. */
+const groundAt = (x, z) => (x > 36 ? Math.min(2.5, ((x - 36) / 4) * 2.5) : Math.abs(x + 40) <= 8 && Math.abs(z + 40) <= 8 ? -1.5 : 0);
+/** The open ground's tiles as the facts hold them (`import-eden`): 64 m a side, a height each 4 m. */
 function groundFacts() {
   const N = 16, tiles = [];
   for (let tz = -3; tz < 3; tz++) for (let tx = -3; tx < 3; tx++) {
     const h = Buffer.alloc((N + 1) ** 2 * 4);
-    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) h.writeInt32LE(tx * 64 + i * 4 >= 40 ? 2500 : 0, (j * (N + 1) + i) * 4);
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) h.writeInt32LE(Math.round(groundAt(tx * 64 + i * 4, tz * 64 + j * 4) * 1000), (j * (N + 1) + i) * 4);
     tiles.push({ tx, tz, heights: h.toString('base64'), classes: Buffer.alloc(N * N).toString('base64') });
   }
   return { tileM: 64, tiles };
@@ -161,15 +165,70 @@ test('move --at x,z of a cup on a table keeps it on the table\'s top, facing as 
   const table = placed(quiet(god('place', 'eden:table', '--in', ground, '--at', '26,20'))), cup = placed(quiet(god('place', 'eden:cup', '--in', table, '--at', '0,0', '--facing', 'e')));
   const was = await waitFor(() => { const at = god('describe', cup).at; return Array.isArray(at) ? at : null; }, 10_000);
   assert.ok(was[1] > 0.5, `the world stood it on the top: ${was}`);
-  const turnOf = async () => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === cup).rot, facing = await turnOf();
+  const facing = await turnOf(cup);
   quiet(god('move', cup, '--at', '0.2,0.1'));
   assert.deepEqual(await waitFor(() => { const at = god('describe', cup).at; return at[0] === 0.2 ? at : null; }, 10_000), [0.2, was[1], 0.1]);
-  assert.deepEqual(await turnOf(), facing);
+  assert.deepEqual(await turnOf(cup), facing);
 });
 
-test('a scene placed on the hill at height 0 names its things, each with its command', async () => {
-  const a = god('scene', 'place', 'games-table', '--at', '70,30');
-  assert.equal(a.ok, true, JSON.stringify(a));
-  assert.ok(a.under_ground?.length > 0 && a.under_ground.every((r) => r.metres === 2.5 && r.fix), JSON.stringify(a.under_ground));
-  quiet(god('scene', 'place', 'games-table', '--at', '20,30'));
+/** Every one of the things `ids` stands on the ground under it, to the millimetre. */
+async function onTheGround(ids, what) {
+  for (const id of ids) {
+    const at = await waitFor(() => { const a = god('describe', id).at; return Array.isArray(a) ? a : null; }, 10_000);
+    assert.ok(Math.abs(at[1] - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
+  }
+}
+const turnOf = async (id) => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot.map(Number);
+
+test('#9634: a scene across the foot of the hill, on it and in the hollow: each thing on the ground under it, one edit, one undo', async () => {
+  for (const at of ['38,20', '70,30', '-40,-40', '20,30']) {
+    const a = quiet(god('scene', 'place', 'games-table', '--at', at)), scene = JSON.parse(readFileSync(resolve(v2, 'scenes/games-table.json'), 'utf8'));
+    await onTheGround(scene.ops.filter((o) => o.in === 'spot').map((o) => a.things[o.name]), `games-table at ${at}`);
+    if (at !== '38,20') continue;
+    const ys = new Set(await Promise.all(scene.ops.filter((o) => o.in === 'spot').map((o) => god('describe', a.things[o.name]).at[1])));
+    assert.ok(ys.size > 2, `they stand at ${[...ys]}: on a slope`);
+    assert.equal(god('undo').ok, true);
+    await waitFor(async () => { const ids = new Set((await request(socket, { op: 'space' })).nodes.map((n) => n.id)); return Object.values(a.things).every((id) => !ids.has(id)); }, 10_000);
+  }
+});
+
+test('#9634: near and beside a thing on the slope, in the hollow or up on a deck stand on the ground; up a storey, on that floor', async () => {
+  const slope = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '39,-6'))), bed = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '-40,-46')));
+  const deck = placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', '10,3,-14')));
+  for (const [words, what] of [[['--near', slope], 'near, on the slope'], [['--beside', slope, '--dir', 'w', '--dist', '2'], 'beside, down the slope'], [['--near', bed], 'in the hollow'], [['--near', deck], 'near a thing 3 m up']]) {
+    const checked = quiet(god('check', 'place', 'eden:cup', ...words)), a = quiet(god('place', 'eden:cup', ...words));
+    if (a.chose) assert.deepEqual([a.chose, a.chose.at.length], [checked.chose, 2]);
+    await onTheGround([placed(a)], what);
+  }
+  const nodes = (await request(socket, { op: 'space' })).nodes, byId = new Map(nodes.map((n) => [n.id, n]));
+  const height = (n) => { let y = 0; for (let k = n; k; k = byId.get(k.parent)) y += Number(k.pos?.[1] ?? 0) / 1e6; return y; };
+  const upstairs = nodes.find((n) => /:room$/.test(String(n.kind).split('@')[0]) && Math.abs(height(n)) < 0.01 && /:floor$/.test(String(byId.get(n.parent)?.kind).split('@')[0]) && byId.get(byId.get(n.parent).parent)?.pos?.[1] < 0);
+  assert.ok(upstairs, 'a room of the upper storey');
+  const cup = placed(quiet(god('place', 'eden:cup', '--inside', upstairs.id)));
+  const at = await waitFor(() => god('describe', cup).at, 10_000);
+  assert.equal(at[1], 0, 'on its room\'s own floor');
+});
+
+test('#9634: a move with a height and no facing, and one near a thing, keep the way it faces; a facing given turns it', async () => {
+  const id = placed(quiet(god('place', 'eden:bench', '--in', ground, '--at', '50,-40', '--facing', 'e')));
+  await standsAt(id, 2.5);
+  const east = await turnOf(id);
+  assert.notDeepEqual(east, [2 ** 30, 0, 0, 0]);
+  assert.equal(god('move', id, '--at', '52,2.5,-40').ok, true);
+  assert.deepEqual([(await waitFor(() => { const a = god('describe', id).at; return a[0] === 52 ? a : null; }, 10_000)), await turnOf(id)], [[52, 2.5, -40], east]);
+  const post = placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', '30,-40')));
+  quiet(god('move', id, '--near', post));
+  await standsAt(id, 0);
+  assert.deepEqual(await turnOf(id), east);
+  assert.equal(god('move', id, '--at', '30,0,-46', '--facing', 's').ok, true);
+  await waitFor(() => god('describe', id).at[2] === -46, 10_000);
+  assert.deepEqual(await turnOf(id), [2 ** 30, 0, 0, 0]);
+});
+
+test('#9634: a scene saved on the slope stands on the level lawn and on the slope again', async () => {
+  const ids = ['37,40', '39,40'].map((at) => placed(quiet(god('place', 'eden:cup', '--in', ground, '--at', at))));
+  await onTheGround(ids, 'the two cups');
+  assert.equal(god('scene', 'save', 'two-cups', '--around', ...ids, '--what', 'Two cups on a slope.').ok, true);
+  assert.deepEqual(JSON.parse(readFileSync(join(godHome, 'scenes', 'two-cups.json'), 'utf8')).ops.map((o) => o.at[1]), [0, 0]);
+  for (const at of ['25,45', '38,50']) await onTheGround(Object.values(quiet(god('scene', 'place', 'two-cups', '--at', at)).things), `two cups at ${at}`);
 });
