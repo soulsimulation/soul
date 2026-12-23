@@ -42,7 +42,7 @@ test('its own line is told: each place, the offer with the join that takes it, a
   assert.equal(lineLine({ what: 'place', thing, place: 2 }).try, undefined);
   assert.equal(lineLine({ what: 'place', thing, place: 2 }).note, 'you are 2nd in line');
   assert.deepEqual([lineLine({ what: 'ended', thing, why: 'souls:order-displaced' }).note, lineLine({ what: 'ended', thing, why: 'souls:order-displaced' }).try], ['you left the line', undefined]);
-  assert.equal(lineLine({ what: 'offered', thing, act: 'post_question' }).try, `it is kept for you for 20 s: \`act post_question:${thing}\` now (any words it takes: \`inspect ${thing}\`)`);
+  assert.equal(lineLine({ what: 'offered', thing, act: 'post_question' }).try, `it is kept for you for 20 s: \`act post_question:${thing}\` now (\`inspect\` it for its words)`);
 });
 
 // The place is kept for 20 s, less than an agent's turn, and the Soul said yes when it asked to wait: the client sends
