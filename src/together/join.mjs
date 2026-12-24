@@ -27,6 +27,7 @@ import { activityWord, nameIn } from './members.mjs';
 import { LINE_FLAG, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
+import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { standThere } from '../cli/act-wait.mjs';
 import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
@@ -452,8 +453,8 @@ const ownSlotsOf = (r) => (r?.places?.in === 'this' && Array.isArray(r.places.sl
  *  the enter form's slot argument whose place is on another thing, `own`: one in the thing itself; `join` names both;
  *  `of`: the thing's places that argument may be, when the form lists them;
  *  `open` and `part` as the role says them). A link with such forms that is not a declared role (a bed's, a poster's,
- *  the swings') is never offered. */
-export function rolesOf(entry) {
+ *  the swings') is never offered. Read once an entry (`onceAnEntry`). */
+export const rolesOf = onceAnEntry((entry) => {
   const forms = Object.entries(entry?.forms ?? {}), out = [];
   for (const role of Object.keys(entry?.roles ?? {})) {
     const r = entry.roles[role], l = entry.links?.[role];
@@ -503,7 +504,7 @@ export function rolesOf(entry) {
     if (led.length) o.led = led;
   }
   return out;
-}
+});
 
 /**
  * souls#7922: the roles that lead a member's role (`led`) and that nobody holds now, the one that starts its part
