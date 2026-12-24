@@ -63,7 +63,7 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 'edcd7931206f4754b3706ce4e3e6ae4a573cd9da', path: client-tree }
+        with: { persist-credentials: false, ref: '93388bd1a96afd00436e45be24482b7f4ede3ba6', path: client-tree }
       - run: node tools/kit.mjs fetch
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |

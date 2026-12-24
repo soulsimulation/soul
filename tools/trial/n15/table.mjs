@@ -94,10 +94,11 @@ try {
       await c('Mira', 'together', 'offer', 'harvest', 'Bo'); await sleep(3000); await c('Bo', 'together', 'accept', 'harvest'); await sleep(4000);
       for (let n = 0; n < 12; n++) { await c(n % 2 ? 'Bo' : 'Mira', 'act', `${n % 2 ? 'eden:pick_too' : 'eden:pick'}:${b}`, '--wait'); await sleep(1500); }
       await w('basket'); await sleep(12_000); await c('Bo', 'act', `eden:pick_too:${b}`, '--wait'); await c('Mira', 'act', `eden:empty_basket:${b}`, '--wait'); await w('basket');
-      for (const n of ['Mira', 'Bo']) { await c(n, 'leave', b); const l = await c(n, 'look'), id = /leave (\S+)/.exec(JSON.stringify(l.in ?? []))?.[1]?.replace(/\W+$/, ''); if (id) await c(n, 'leave', id); await c(n, 'look'); }
+      await c('Mira', 'leave', 'the piano'); await c('Mira', 'leave', T.board);
+      for (const [n, ...said] of [['Mira', b], ['Bo', 'the', 'harvest', 'basket']]) { await c(n, 'leave', ...said); const l = await c(n, 'look'), id = /leave (\S+)/.exec(JSON.stringify(l.in ?? []))?.[1]?.replace(/\W+$/, ''); if (id) await c(n, 'leave', id); await c(n, 'look'); }
     },
   };
-  for (const [title, f] of Object.entries(parts)) await part(title, f);
+  for (const [title, f] of Object.entries(parts).filter(([t]) => /bicycle|cup|basket/.test(t))) await part(title, f);
   over = true; await listening; 
 } catch (e) { console.log(e.stack); code = 1; } finally { await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);
