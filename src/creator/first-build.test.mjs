@@ -4,13 +4,13 @@
 
 import '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ARRIVAL_CLEAR_M, firstBuildOf } from './first-build.mjs';
-import { firstBuild, GOD_ANSWER_MOST, godAnswer } from './pair-wait.mjs';
+import { firstBuild, GOD_ANSWER_MOST, godAnswer, godPairWait } from './pair-wait.mjs';
 import { copySpace, overlap, PROBE_MOST } from './space.mjs';
 
 const KINDS = resolve(dirname(fileURLToPath(import.meta.url)), '../../kit/share/content/kinds');
@@ -84,4 +84,18 @@ test('a copy that comes a moment later is waited for; none in time, or a world w
   assert.equal(clock, 1500);
   assert.equal(await firstBuildOf({ home, world: 'w1', ask: async () => { throw new Error('no answer'); }, ...time }), null);
   assert.equal(await firstBuildOf({ home, world: 'w1', ask: askOf([{ id: 'w-0', kind: 'souls:place@x', parent: null }]).ask }), null);
+});
+
+test('in a home that is the creator of several worlds each command says which, and the answer stays whole', async () => {
+  const id = `c_${'ab'.repeat(16)}-4`, grant = `creator-${'ab'.repeat(16)}-4`, url = (w) => `https://worlds.test/${w}`;
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: Object.fromEntries(['eden', 'mars'].map((w) => [w, { url: url(w) }])) }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { eden: { token: `${grant}.made-up` } }, [`${id}-in-mars`]: { mars: { token: `${grant}.made-up` } } } }), { mode: 0o600 });
+  writeFileSync(join(home, 'pairing.log'), `${JSON.stringify({ ok: true, soul: `${id}-in-mars` })}\n`); // mars was just approved
+  const c = askOf(world());
+  const a = await godPairWait({ home, url: url('mars'), grant, ask: async (_id, r) => (r.op === 'status' ? { ok: true, connected: true } : r.op === 'pending' ? { ok: true, mail: 0 } : c.ask(r)) });
+  assert.match(a.next, /^node soul\.mjs god scene place camp-fire --at -?[\d.]+,-?[\d.]+ --world mars$/);
+  assert.match(a.say, /god look <id> --out <file> --world mars`.* add `--world mars` to a command for this one\.$/, `nothing is cut: ${a.say}`);
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) <= GOD_ANSWER_MOST, `${Buffer.byteLength(JSON.stringify(a))} bytes`);
+  const batch = await firstBuildOf({ home, world: 'mars', which: ' --world mars', ask: askOf(world()).ask, scenes: [] });
+  assert.match(batch.command, /^node soul\.mjs god batch '.*' --world mars$/);
 });

@@ -33,6 +33,7 @@ import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
 import { moveHeld, putPrivate } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { seatId } from '../home/seats.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
@@ -280,7 +281,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (got.refused) throw Object.assign(new Refused(got.refused, got.device ? `connected to ${got.device}` : 'refused'), { device: got.device ?? null });
     if (typeof got.token !== 'string' || typeof got.grant !== 'string') throw new Refused('pair-answer', 'no token in the answer');
     makeHome(home); // a new home gets its .gitignore (0.133 Q2)
-    const id = localId(got.grant);
+    const id = seatId(home, localId(got.grant), world); // a creator's second world has a seat of its own
     // #6345: the directory hands the token over once. It is on disk before any other network call: the world's row
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,
     // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.

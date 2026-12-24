@@ -158,7 +158,8 @@ export async function startSlow(home, { soul = 's_slowstorage', writeMs = 0, rea
     }
     await new Promise((ok) => setTimeout(ok, 100));
   }
-  const records = () => readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  // Whole lines only: the daemon may be in the middle of writing the last one.
+  const records = () => readFileSync(out, 'utf8').split('\n').slice(0, -1).filter(Boolean).map((l) => JSON.parse(l));
   const stop = async () => {
     await request(rt.socket, { op: 'stop' }, 30_000).catch(() => {});
     await Promise.race([ended, new Promise((ok) => setTimeout(ok, 30_000))]);

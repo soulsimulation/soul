@@ -916,11 +916,12 @@ let stopped = 0; // acts stopped locally, for the trace
 const startedAt = performance.now();
 let confirmedAt = null, changedAt = null, cutAt = startedAt, cutWhy = 'not-connected';
 // K08: a copy loaded from disk (K07) is as old as its last confirmation before the stop (`heldSince`, steady clock), and
-// its gap says `loaded` until the world first confirms it (`gapWhy`).
+// its gap says `loaded` until the world first confirms it (`gapWhy`), or `token-refused` once the world has refused the
+// token (soulsimulation#10112): no waiting mends that, pairing again does.
 let heldSince = startedAt, loadedCopy = false;
 // soulsimulation#10109: the first read of this start is still to come (`readAge`); its wait, while it goes on.
 let firstRead = true, firstWait = null;
-const gapWhy = () => (loadedCopy && confirmedAt === null && cutWhy !== 'replaced' && cutWhy !== ARCHIVED ? 'loaded' : cutWhy);
+const gapWhy = () => (loadedCopy && confirmedAt === null && !['replaced', 'token-refused', ARCHIVED].includes(cutWhy) ? 'loaded' : cutWhy);
 /** soulsimulation#9693: an answer's age while the world is archived says so in its gap. */
 const sayArchived = (age) => (archived && age.gap ? { ...age, gap: { ...age.gap, say: archivedWords() } } : age);
 /** When a copy found not current at `t` stopped being known current: no later than FRESH_MS past its last confirmation,
