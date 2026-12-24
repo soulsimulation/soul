@@ -175,8 +175,10 @@ try {
   // 3. the first turns at once: the leads', then the others' side by side
   let quiet = 0, items = [], watched = '';
   for (const lead of [true, false]) await sideBySide(parts.filter((x) => x.host === lead).map(({ p }) => () => turn(p, [], 'a first turn')));
-  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), find = async () => { for (let n = 0; n < 40; n++) { const b = (await world.god('describe', things.bay)).holds?.find((x) => /activity/.test(x.kind)); if (b) return b.id; await sleep(3000); } throw new Error('no build at the bay'); }, build = looking.length ? await find() : null;
-  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const t = Date.now(), a = await cmd(p, ['join', build]), s = Math.round((Date.now() - t) / 1000); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'} after ${s} s`);
+  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), find = async () => { for (let n = 0; n < 40; n++) { // the build the members are in: several joins in one second can open more than one, and the rest are empty
+    const open = []; for (const x of (await world.god('describe', things.bay)).holds ?? []) if (/activity/.test(x.kind)) { const f = (await world.god('describe', x.id).catch(() => ({}))).fields ?? {}; open.push({ id: x.id, n: (f[4] ?? []).length }); }
+    open.sort((a, b) => b.n - a.n); if (open.length > 1) log(`BUILDS ${JSON.stringify(open.map((o) => o.n))} members`); if (open[0]?.n) return open[0].id; await sleep(3000); } throw new Error('no build at the bay'); }, build = looking.length ? await find() : null;
+  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const t = Date.now(), a = await cmd(p, ['join', things.bay]), s = Math.round((Date.now() - t) / 1000); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'} after ${s} s`);
     if (a.ok === false) { const w = await cmd(p, ['act', `walk:${things.bay}`, '--wait']); log(`ONLOOKER ${p.name} walked to the bay: ${cut(w, 300)}`); } }));
   // the build's own record each time it changes, and where everyone stands once a minute
   log(`WATCHING build ${build}`);
