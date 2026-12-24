@@ -1,0 +1,68 @@
+diff --git a/served/ground-walk.test.mjs b/served/ground-walk.test.mjs
+index 296fb6682..2af7bab99 100644
+--- a/served/ground-walk.test.mjs
++++ b/served/ground-walk.test.mjs
+@@ -250,9 +250,10 @@ const groundWalk=apply=>async t=>{
+     // every change the walk's own end needed (its version above), as `--fresh` does.
+     const st=await request(c.rt.socket,{op:'status'});reports.apply=st.apply;save();
+     assert.ok(st.apply.on&&st.apply.applied>0,'the daemon applied the walk\'s entries');
+-    // It joined beside the other two: they came near it, and were fetched alone (`sync/near.mjs`), not by a compare.
+-    // Whether the fetch placed a record depends on what the copy held by then (none, once, in CI): fetched is enough.
+-    assert.ok(st.apply.near>=1,`the bodies come near fetched: ${JSON.stringify(st.apply)}`);
++    // It joined beside the other two: they came near it, and were asked for alone (`sync/near.mjs`). That fetch brought
++    // them, or a compare that began meanwhile did and ended it (once in 1,041 runs). Whether the fetch placed a
++    // record depends on what the copy held by then (none, once, in CI): fetched is enough.
++    assert.ok(st.apply.near>=1||st.apply.nearCovered>=1,`the bodies come near were brought: ${JSON.stringify(st.apply)}`);
+   }else{const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();}
+   // Bodies are committed in K4 field 4, not written back into the structural R5 tree.
+   const {log,parts,recordCount}=readK4();
+diff --git a/src/sync/keep.mjs b/src/sync/keep.mjs
+index 2384610af..d2cbe7eae 100644
+--- a/src/sync/keep.mjs
++++ b/src/sync/keep.mjs
+@@ -53,7 +53,7 @@ export class Keep {
+     follow = none, took = none, changed = none, heard = none, log = none, near, audit = false, me = () => null, nearAfter = NEAR_AFTER, nearTries = NEAR_TRIES }) {
+     Object.assign(this, { copy, on, version, comparing, joining, canAsk, hooks: { follow, took, changed, heard, log }, audit, me, nearAfter, nearTries });
+     // What was applied, why the rest was not, and what each compare had to fetch (the daemon's `apply` counts).
+-    this.counts = { on, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, dropped: 0, compares: 0, comparesClean: 0, repaired: 0 };
++    this.counts = { on, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearCovered: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, dropped: 0, compares: 0, comparesClean: 0, repaired: 0 };
+     // The newest entry sequence seen since sign-in (-1: none).
+     this.entrySeq = -1;
+     // The world's last hashes answer the copy took (its scope's ids and version), and when a compare last ended (the
+@@ -344,7 +344,8 @@ export class Keep {
+     for (const q of this.asIs) if (q < at) this.asIs.delete(q); else this.appliedTo = Math.max(this.appliedTo, q + 1);
+     appliedSince(this.copy);
+     if (this.audit) try { this.#audit(at); } catch (err) { this.hooks.log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
+-    if (this.nearNeed !== null && at >= this.nearNeed) this.nearWanted.clear(); // this compare brought them current
++    // This compare brought them current, before the fetch asked for them could (`nearCovered`, as `near` counts fetches).
++    if (this.nearNeed !== null && at >= this.nearNeed && this.nearWanted.size) { this.counts.nearCovered++; this.nearWanted.clear(); }
+     if (done.kind === 'follow' || done.kind === 'refresh') { this.counts.compares++; if (done.fetched === 0) this.counts.comparesClean++; else this.counts.repaired += done.fetched; }
+     const later = this.entries.filter((e) => Number(e.get(1)) >= at).sort(byKey);
+     this.entries.splice(0, this.entries.length, ...later);
+diff --git a/src/sync/keep.test.mjs b/src/sync/keep.test.mjs
+index 5e431ac29..ab25f058a 100644
+--- a/src/sync/keep.test.mjs
++++ b/src/sync/keep.test.mjs
+@@ -114,6 +114,22 @@ test('soulsimulation#8796: `look` is behind for a change the copy lacks, never f
+   assert.equal(said(), false);
+ });
+ 
++test('a compare that ends the fetch of a body come near has brought it, and is counted; one before the fetch is not', async () => {
++  const moved = (j) => (j === 1 ? { x: 5000, f: 9 } : still(j)), w2 = sealed(moved, 60);
++  const k = kept(sealed(still)), counts = () => [k.keep.counts.near, k.keep.counts.nearCovered, k.keep.nearWanted.size];
++  k.keep.item(2, came(1));
++  k.compare(sealed(still));
++  assert.deepEqual(counts(), [0, 0, 1], 'not asked for yet: wanted still');
++  await sleep(20);
++  assert.equal(k.asks.filter((q) => !q.hs).length, 1, 'the fetch began');
++  k.keep.begin('command');
++  k.compare(w2);
++  assert.equal(rootOf(k.copy), w2.root, 'the body as the world holds it');
++  assert.deepEqual(counts(), [0, 1, 0]);
++  k.compare(w2);
++  assert.deepEqual(counts(), [0, 1, 0], 'nothing was wanted');
++});
++
+ test('a body that leaves and comes back while it is fetched is fetched again', async () => {
+   const w = sealed(still), k = kept(w);
+   // While away, body 1 walked and its field changed.

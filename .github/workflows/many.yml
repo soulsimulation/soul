@@ -1,18 +1,18 @@
-# A trial, not for main: a served walk repeated, main against the kinds that stay one object (soulsimulation/soulsimulation#10256).
+# A trial, not for main: a served walk repeated, the bodies come near brought by the fetch or by a compare.
 name: many
 on:
   push:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-walk, cancel-in-progress: true }
+concurrency: { group: many-walk-2, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { arm: [before, kinds], side: [2, 4], n: [1, 2] }
+      matrix: { arm: [mended], side: [4], n: [1, 2, 3, 4, 5, 6], include: [{ arm: nofetch, side: 2, n: 7 }] }
     env:
       BRAIN_MODE: fake
       ARM: ${{ matrix.arm }}
@@ -20,15 +20,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 6d7b429d51e702ac6e1d148f84d2617f0e152a0d, path: tree }
+        with: { persist-credentials: false, ref: 1732eadfe2b0111896409ac75debb1c48a19df71, path: tree }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - run: cd tree && if [ "$ARM" = kinds ]; then git apply ../tools/client-eval/director/kinds.patch; fi && git status --short && npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - run: |
+          (cd tree && git apply ../tools/client-eval/director/walk.patch) && node tools/client-eval/director/walk-arm.mjs tree "$ARM"
+          cd tree && git status --short && npm install --no-audit --no-fund && node tools/kit.mjs fetch
       - name: The test again and again, some side by side
         run: |
-          cd tree; mkdir /tmp/out; end=$((SECONDS + 840))
+          cd tree; mkdir /tmp/out; end=$((SECONDS + 660))
           one() { k=0; while [ $SECONDS -lt $end ]; do k=$((k+1)); node tools/test.mjs served/ground-walk.test.mjs > /tmp/out/$1-$k.txt 2>&1 || true; done; }
           for s in $(seq ${{ matrix.side }}); do one $s & done; wait
           echo "arm $ARM runs: $(ls /tmp/out | wc -l), red: $(grep -lE '^(not ok|✖)' /tmp/out/* | wc -l)"
-          grep -hE '^ *(error: |✖ |not ok )|the bodies come near fetched' /tmp/out/* | cut -c1-120 | sort | uniq -c | sort -rn | head -20 || true
+          grep -hoE '# brought by .*' /tmp/out/* | sort | uniq -c || true
+          grep -hE '^ *(error: |✖ |not ok )|brought by' /tmp/out/* | cut -c1-120 | sort | uniq -c | sort -rn | head -20 || true
           tail -12 /tmp/out/1-1.txt
