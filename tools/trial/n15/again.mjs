@@ -169,7 +169,8 @@ try {
     await c('direct', p.id, `${SAYS} Your part: ${part.role ?? 'build'} at ${part.name ?? topic} (${part.thing})${GOAL === 'meal' && part.host ? ', and you put it on the calendar' : ''}. With you: ${others}.`); }
   // 3. the first turns at once: the leads', then the others' side by side
   let quiet = 0, items = [];
-  for (const lead of [true, false]) await sideBySide(parts.filter((x) => x.host === lead).map(({ p }) => () => turn(p, [], 'a first turn')));
+  for (const { p } of parts.filter((x) => x.host)) await turn(p, [], 'a first turn');
+  await sideBySide(parts.filter((x) => !x.host).map(({ p }) => () => turn(p, [], 'a first turn')));
   while (Date.now() - t0 < LIMIT_MS && !marks['everyone let go']) {
     if (items.length) {
       const by = Map.groupBy(items, (i) => i.soul); log(`NEXT ${items.length} line(s) for ${by.size} Soul(s): ${[...by.keys()].map((id) => h.people.find((p) => p.id === id)?.name).join(', ')}`);
