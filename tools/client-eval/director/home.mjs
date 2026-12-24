@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTestHome } from '../../../src/home/home.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const CLI = join(ROOT, 'src/cli/souls.mjs');
@@ -19,6 +20,7 @@ export const jsonLines = (out) => String(out).split('\n').filter((l) => l.starts
 export function makeHome(dir, pkg) {
   const folder = resolve(dir, 'home'), home = join(folder, '.souls');
   mkdirSync(folder, { recursive: true });
+  makeTestHome(home);
   return { folder, home, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: pkg, BRAIN_MODE: 'fake', ...Object.fromEntries(['SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) } };
 }
 

@@ -28,6 +28,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTestHome } from '../../src/home/home.mjs';
 import { stopAll } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +117,7 @@ export async function client(out) {
  *  `.souls` it starts in (souls#8099): the client as `soul.mjs`, the guide beside it, and the home itself, paired below. */
 export function folder(dir, soulMjs) {
   const at = join(dir, 'agent'), souls = join(at, '.souls'), home = souls;
+  makeTestHome(home);
   mkdirSync(join(home, 'kinds'), { recursive: true, mode: 0o700 });
   copyFileSync(SKILL, join(souls, 'creator.md'));
   // souls#6472: the guide's pages beside it, as the client's own `god help <topic>` prints them

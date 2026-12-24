@@ -40,7 +40,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `chats.json` | mode 0600, which Soul each recent chat acted as last (`acting`, soulsimulation/soulsimulation#8283), the last 50; written whole, then renamed | `home/acting.mjs` | client | no | none |
 | `agent-session.json` | mode 0600, the agent app's session the last hook named (its transcript file, the app, when) | `wake/hooks.mjs` | client | no | none |
 | `other-homes.json` | the folders of older homes a command ran in, so `doctor` names them and `import` finds them (folder names only, each written once) | `home/elsewhere.mjs` | client | no | none |
-| `this-home-only` | nothing that is read. While it is there, `daemons`, `reap` and `doctor` reach the clients of this home alone and say how many of other homes they left out; without it they reach every client of the computer's user. For a test's home, or a second person's (soulsimulation/soulsimulation#10300) | whoever keeps the home: no command makes or removes it | owner | no | empty |
+| `this-home-only` | nothing that is read. While it is there, `daemons`, `reap` and `doctor` reach the clients of this home alone and say how many of other homes they left out; without it they reach every client of the computer's user. For a test's home, or a second person's (soulsimulation/soulsimulation#10300) | `home/home.mjs` `makeTestHome`, for `develop/folder.mjs` and the client's own test tools; else whoever keeps the home. No command removes it | owner | no | empty |
 | `startup/answer.json` | mode 0600, the owner's answer to starting with the computer (`automation startup yes` or `no`), and when | `home/startup.mjs` | owner | no | none |
 | `startup/launch.mjs` | what the start entry runs: finds the current client, runs `automation startup run` | `away/install.mjs` | client | no | script |
 | `startup/launch.sh` | the start entry's launcher (macOS, Linux) | `away/install.mjs` | client | no | script |
@@ -204,7 +204,7 @@ The client also writes these, never anything else outside `.souls/`:
 | a link to `away/jobs/` in the user's systemd folder (Linux); a task in Task Scheduler (Windows) | away's job, made by `systemctl --user link` and `schtasks`; `away off` removes it | `away/install.mjs` | no |
 | the folder a Soul moves through, which the owner names: `souls/<id>/**` (the Soul's folder without `runtime/`), `credentials.json` (its tokens only), `soul.json` (its id, world and name) | a Soul on its way to another home; once the copy is checked byte for byte, the Soul leaves this home | `home/commands.mjs` | no |
 | a file the owner names: `shoot --out`, `look ladder --out`, `names check --out`, a creator's `export <file>` (by default `world.souls.json` in the folder the command runs in) | a picture, a reference picture, a naming report, a world's export | `shoot/shoot.mjs`, `help/ladders.mjs`, `creator/names.mjs`, `daemon/ops-creator.mjs` | no |
-| `souls-rehearsal.<six letters>/` in `/tmp`, or in the app's temporary folder, or where `develop folder --in` says: two empty folders, `home` and `tmp` | the place for a rehearsal of a change to Souls; what the owner's agent then puts there is not the client's writing. `rm -rf <the folder>`, the last line the command prints, removes it | `develop/folder.mjs` | no |
+| `souls-rehearsal.<six letters>/` in `/tmp`, or in the app's temporary folder, or where `develop folder --in` says: two folders, `tmp`, empty, and `home`, with a Souls home kept to itself (`.souls/this-home-only`) | the place for a rehearsal of a change to Souls; what the owner's agent then puts there is not the client's writing. `rm -rf <the folder>`, the last line the command prints, removes it | `develop/folder.mjs` | no |
 
 ## Logins in one file
 
@@ -270,9 +270,10 @@ Modules that write but not to a home:
 - `help/ladders.mjs`: `look ladder --out <file.jpg>`, the reference picture, to the file the owner named.
 - `creator/names.mjs`: `names check --out <file>`, the report, to the file the owner named.
 - `develop/folder.mjs`: `develop folder` makes one new folder, `souls-rehearsal.<six letters>`, in `/tmp` (else in the
-  temporary folder its app gives it, or in the one `--in` names), with two empty ones in it, `home` and `tmp`, and
-  writes no file. It refuses a place under a folder that holds a `.souls`. Nothing of the client reads it or removes it:
-  the last line the command prints, `rm -rf <that folder>`, takes it away with all that was put in it.
+  temporary folder its app gives it, or in the one `--in` names), with two in it: `tmp`, empty, and
+  `home`, with the rehearsal's Souls home (`.gitignore` and `this-home-only`, written by `home/home.mjs`). It refuses a
+  place under a folder that holds a `.souls`. Nothing of the client removes it: the last line the command prints,
+  `rm -rf <that folder>`, takes it away with all that was put in it.
 
 - `mcp/sessions.mjs`: the server's MCP service keeps each session's own small home in its private folder.
 - `mcp/oauth.mjs`: the chat sign-in keeps two files in the MCP service's sessions folder (`--root`), never in a Soul's

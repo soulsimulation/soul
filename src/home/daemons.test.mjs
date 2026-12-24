@@ -12,10 +12,10 @@ import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { windowsTable } from '../away/process.mjs';
-import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason, THIS_HOME_ONLY } from './daemons.mjs';
+import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
 import { doctorCommand } from './doctor.mjs';
 import { doctor } from './commands.mjs';
-import { clientOf, outdated } from './home.mjs';
+import { THIS_HOME_ONLY, clientOf, outdated } from './home.mjs';
 
 const HOME_MJS = fileURLToPath(new URL('./home.mjs', import.meta.url));
 // A Unix socket is a file in its home and goes with it; a Windows named pipe is no file, so a daemon whose home was

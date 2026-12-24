@@ -44,6 +44,15 @@ export function makeHome(root) {
   writeFileSync(join(root, '.gitignore'), HOME_GITIGNORE);
 }
 
+/** The file that keeps `daemons`, `reap` and `doctor` to the home it is in (./daemons.mjs `reachOf`). */
+export const THIS_HOME_ONLY = 'this-home-only';
+/** The home `root` of a rehearsal or a test, made when there is none and kept to itself: `daemons`, `reap` and
+ *  `doctor` run in it reach no client of another home, the owner's among them. */
+export function makeTestHome(root) {
+  makeHome(root);
+  writeFileSync(join(root, THIS_HOME_ONLY), '');
+}
+
 /** The commands that add to a home (a Soul, an account, a world, a Soul brought in): they never land in a home found in
  *  a parent folder (0.133 Q2). Reading a parent's home for a Soul it already has still works. */
 export const ADDS = new Set(['pair', 'login', 'adopt', 'import']);
