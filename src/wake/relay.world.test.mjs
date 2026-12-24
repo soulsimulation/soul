@@ -148,7 +148,7 @@ test('soulsimulation/soulsimulation#10193: an owner\'s message handed again and 
   for (let k = 0; k < 4; k++) {
     const got = await ask({ op: 'next', listener: `reader-${k}`, start: true, take: true, seconds: 20, confirm: true });
     assert.ok(mine(got), `reader ${k}: ${JSON.stringify(got)}`); assert.equal(mine(got).again, undefined);
-    await ask({ op: 'printed', listener: `reader-${k}`, ids: [] });
+    await ask({ op: 'printed', listener: `reader-${k}`, lines: [] });
   }
   assert.ok(mine(await ask({ op: 'next', listener: 'dead', start: true, take: true, seconds: 20, confirm: true })));
   const r = souls(['next', '--soul', 'Wren', '--within', '20s']);

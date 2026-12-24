@@ -109,6 +109,14 @@ test('a reader that dies between the hand and the print: every item comes again,
   assert.equal((await next('next', '--now')).code, 3);
 }));
 
+test('a reader that always ends before its word: three hands, the last one spends its turn, then nothing', async () => withHome(1, async ({ ids: [id], next, ask, left }) => {
+  const hand = async () => { const got = await ask(id, { op: 'next', listener: 'dead-1', start: true, now: true, confirm: true }); return [got.lines.length, got.lines.every((l) => l.again === true)]; };
+  assert.deepEqual([await hand(), await hand(), await hand()], [[3, false], [3, true], [3, true]]);
+  assert.deepEqual(await hand(), [0, true]);
+  assert.equal(left(), 3);
+  assert.equal((await next('next', '--now')).code, 3);
+}));
+
 test('a client that ends before the word came hands its items again when it is back', async () => withHome(1, async ({ ids: [id], next, ask, left, up }) => {
   assert.equal((await ask(id, { op: 'next', listener: 'dead-1', start: true, seconds: 5, confirm: true })).lines.length, 3);
   await ask(id, { op: 'stop' }); await sleep(500); await up(id);

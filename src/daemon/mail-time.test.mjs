@@ -190,3 +190,40 @@ test('one the agent has begun to read stays open; after a restart only what the 
   await c.put('m_4', T0 + 2 * OPEN_MOST_S + 5);
   assert.deepEqual(await c.next(), ['m_4']);
 });
+
+const closesOf = (c, id) => c.roots.told.filter((f) => f.close?.id === id).map((f) => f.close);
+const again = (c) => c.until('signed in anew', async () => c.logText().split('signed in: ').length > 2 && (await c.ask('status')).connected);
+
+test('soulsimulation#10193: a message answered as the connection fell, given again: its close goes once more, and the agent is not handed it twice', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'by the oak', close: 'done' })).ok, true);
+  await c.until('the close went', () => closesOf(c, 'm_1').length === 1);
+  const give = () => c.roots.tell({ mail: { id: 'm_1', text: 'words of m_1', at: T0 } });
+  give(); // on the same connection its close is on its way
+  await c.put('m_2', T0 + 1);
+  assert.deepEqual([await c.next(), closesOf(c, 'm_1').length], [['m_2'], 1]);
+  c.roots.signedIn = give; // the close was lost with the connection: still open at the directory
+  c.roots.cut();
+  await again(c);
+  await c.until('closed once more', () => closesOf(c, 'm_1').length === 2);
+  assert.deepEqual(closesOf(c, 'm_1')[1], { id: 'm_1', state: 'done', outcome: 'replied', reply: 'by the oak' });
+  assert.deepEqual(await c.open(), ['m_2']);
+  const late = await c.ask('ack', { id: 'm_1', reply: 'by the oak' });
+  assert.deepEqual([late.ok, late.code], [false, 'mail-closed']);
+});
+
+test('soulsimulation#10193: one answered while there is no connection: its close goes once, at the sign-in that gives it again', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  c.roots.away = true; c.roots.cut();
+  await c.until('cut off', async () => !(await c.ask('status')).connected);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'here', close: 'done' })).sent, false);
+  c.roots.signedIn = () => c.roots.tell({ mail: { id: 'm_1', text: 'words of m_1', at: T0 } });
+  c.roots.away = false;
+  await again(c);
+  await c.until('the close went', () => closesOf(c, 'm_1').length > 0);
+  assert.deepEqual([await c.next(), await c.open(), closesOf(c, 'm_1').length], [[], [], 1]);
+});

@@ -181,7 +181,7 @@ const nextRun = async (souls, opts = {}) => {
 const scripted = (soul, reads) => {
   const asked = [], told = [], said = [];
   let k = 0;
-  return { soul, asked, told, said, ask: async (r) => { if (r.op === 'printed') { said.push(r.ids); return { ok: true }; } if (r.op === 'told') { told.push(r.whole); return { ok: true }; } asked.push(r); const a = reads[k++] ?? new Promise(() => {}); if (a instanceof Error) throw a; return a; } };
+  return { soul, asked, told, said, ask: async (r) => { if (r.op === 'printed') { said.push(r.lines); return { ok: true }; } if (r.op === 'told') { told.push(r.whole); return { ok: true }; } asked.push(r); const a = reads[k++] ?? new Promise(() => {}); if (a instanceof Error) throw a; return a; } };
 };
 
 test('next: blocks through empty reads and a restarted daemon, prints the items once with its Soul, exits 0', async () => {
@@ -227,7 +227,7 @@ test('next: with several Souls a read that has nothing is dropped a moment after
 });
 
 test('soulsimulation#9773: next: of several Souls with words at once all are printed, and each client is told so; over a character budget another\'s wait on', async () => {
-  const words = (id) => [{ ok: true, lines: [{ kind: 'called', from: 'Otto', words: `Wren, ${id}`, untrusted: true, qid: id }] }];
+  const words = (id) => [{ ok: true, confirm: true, lines: [{ kind: 'called', from: 'Otto', words: `Wren, ${id}`, untrusted: true, qid: id }] }];
   const a = scripted('s_a', words('called-1')), b = scripted('s_b', words('called-7')), one = scripted('s_a', words('called-1'));
   const { printed } = await nextRun([a, b], { now: true });
   assert.deepEqual(printed.map((l) => l.soul), ['s_a', 's_b']);
@@ -236,13 +236,13 @@ test('soulsimulation#9773: next: of several Souls with words at once all are pri
   const c = scripted('s_a', words('called-1')), d = scripted('s_b', words('called-7'));
   assert.deepEqual((await nextRun([c, d], { now: true, chars: 400 })).printed.map((l) => [l.soul, l.kind]), [['s_a', 'called'], [undefined, 'cut']]);
   assert.deepEqual([c.told, d.told], [[['called-1']], [[]]], 'the words that do not fit wait on');
-  assert.deepEqual([c.said, d.said], [[['called-1']], [[]]], 'and each client is told which lines were printed');
+  assert.deepEqual([c.said, d.said], [[[0]], [[]]], 'and each client is told which of its lines were printed');
   await nextRun([one], { now: true });
   assert.deepEqual([one.asked[0].tell, one.told], [undefined, []], 'one Soul: handed as it is printed');
 });
 
 test('next: every item handed at one moment is printed, a wake and a late answer too: none is handed again (soulsimulation#10193)', async () => {
-  const has = (l, ms = 0) => [new Promise((ok) => setTimeout(() => ok({ ok: true, lines: [l] }), ms))];
+  const has = (l, ms = 0) => [new Promise((ok) => setTimeout(() => ok({ ok: true, confirm: true, lines: [l] }), ms))];
   const wake = { kind: 'wake', wakeId: 'wake-1', why: 'plan p1: refused' }, invite = { kind: 'invite', qid: 'invite-1' }, mail = { kind: 'mail', id: 'm1', text: 'hi', qid: 'm1' };
   for (const opts of [{ now: true }, {}]) {
     const { code, printed } = await nextRun([scripted('s_a', has(mail)), scripted('s_b', has(wake, 20)), scripted('s_c', has(invite, 40))], opts);
@@ -256,9 +256,13 @@ test('next: every item handed at one moment is printed, a wake and a late answer
   assert.deepEqual(printed.map((l) => l.kind), ['mail', 'wake']);
   // The word goes after the lines were written out; none goes when that failed.
   const order = [], c = scripted('s_a', has(wake)), was = c.ask;
-  c.ask = async (r) => { if (r.op === 'printed') order.push(r.ids); return was(r); };
+  c.ask = async (r) => { if (r.op === 'printed') order.push(r.lines); return was(r); };
   await nextRun([c], { flush: async () => { order.push('written'); } });
-  assert.deepEqual(order, ['written', ['wake-1']]);
+  assert.deepEqual(order, ['written', [0]]);
+  // An older client, up until an act of its Soul ends, does not ask for the word: it would take it for a command of the turn.
+  const older = scripted('s_a', [{ ok: true, lines: [mail] }]);
+  assert.equal((await nextRun([older])).code, NEXT_EXIT.items);
+  assert.deepEqual(older.said, []);
   const shut = scripted('s_a', has(wake));
   await assert.rejects(nextRun([shut], { flush: async () => { throw new Error('EPIPE'); } }));
   assert.deepEqual(shut.said, []);

@@ -264,3 +264,17 @@ test('a reader\'s hand that was not printed is no hand: every kind waits again, 
   const c = new NextQueue(); c.add({ kind: 'invite', from: 'Bo' }, t); c.unhand(c.hand(t, start).map((l) => l.qid));
   assert.deepEqual(c.hand(t, start).map((l) => l.again), [undefined]);
 });
+
+test('soulsimulation#10193: the rest of words cut in pieces waits until their start was printed; one not printed comes whole', () => {
+  const t = 1e12, start = { start: true, via: 'next', unprinted: true }, words = 'abcdef';
+  const cut = () => { const q = new NextQueue(); q.add({ kind: 'called', from: 'Bo', words }, t); const [l] = q.hand(t, start); q.keepRest(l.qid, 'def', 2); return [q, l.qid]; };
+  const [q, id] = cut();
+  assert.deepEqual(q.hand(t + 1, start), [], 'another reader is not given the rest before the start is out');
+  q.unhand([id], { again: true });
+  assert.deepEqual(q.hand(t + 2, start).map((l) => [l.words, l.part, l.again]), [[words, undefined, true]]);
+  const [p, qid] = cut();
+  p.printed([qid]);
+  assert.deepEqual(p.hand(t + 2, start).map((l) => [l.words, l.part, l.again]), [['def', 2, undefined]]);
+  const back = new NextQueue(cut()[0].snapshot()); // the process ended in between
+  assert.deepEqual(back.hand(t + 2, start).map((l) => [l.words, l.again]), [[words, true]]);
+});

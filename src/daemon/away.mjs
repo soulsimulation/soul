@@ -168,6 +168,8 @@ export class Away {
       `A row of its log was cut off, as by a power cut or a full disk, and may hide what a turn spent, so the owner's cost cap could ${over ? 'have been' : 'be'} passed.` +
       `${over ? '' : ' Away starts again by itself then, or sooner if the owner takes the cap away (`away cost off`).'}`;
   }
+  /** What `heldNews` said was not printed: it is said once more. */
+  heldUntold() { delete this.data.heldTold; this.commit(); }
   op(req) {
     this.refresh();
     if (req.do === 'snapshot') return this.snapshot();

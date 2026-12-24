@@ -31,7 +31,7 @@ const home = join(dir, '.souls');
 const token = `${GRANT}.${randomBytes(32).toString('hex')}`;
 const procs = [];
 const report = {};
-let directory, rt;
+let directory, rt, gatewayUp, gatewayAt;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -69,8 +69,10 @@ before(async () => {
   await waitFor(() => { try { return statSync(world).isSocket(); } catch { return false; } });
   [, directory] = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
     '--store', join(dir, 'accounts.db'), '--test-sign-in', '--mailbox-key', key], /listening on (\S+)\n/);
-  const [, gateway] = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens,
-    '--build', `1220${'ab'.repeat(32)}`, '--receipts', join(dir, 'world', 'receipts'), '--mailbox', directory, '--mailbox-key', key], /listening (\S+)\n/);
+  gatewayUp = async (listen) => (await run(bin('gatewayd'), ['--listen', listen, '--world', world, '--tokens', tokens,
+    '--build', `1220${'ab'.repeat(32)}`, '--receipts', join(dir, 'world', 'receipts'), '--mailbox', directory, '--mailbox-key', key], /listening (\S+)\n/))[1];
+  const gateway = await gatewayUp('127.0.0.1:0');
+  gatewayAt = gateway;
   mkdirSync(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
   beenHere(home, SOUL);
@@ -230,6 +232,26 @@ test('C15 (#3685): pending lists what is open and what arrived; ack answers with
   assert.ok(rides.open || rides.code === 'mail-closed', JSON.stringify(rides));
   const byAct = await read(lamp.id);
   assert.notEqual(byAct.outcome, 'replied', 'closed once, by its act');
+});
+
+test('soulsimulation#10193: the world\'s gateway ends between a message\'s answer and its receipt: the message is answered once, and closes', async () => {
+  await ask({ op: 'wait', seconds: 0 }); // what came before, taken
+  const { id } = await mailbox('put', { soul: GRANT, text: 'which way to the lake?' });
+  const next = async () => (await ask({ op: 'next', listener: 'l_1', start: true, take: true, now: true, seconds: 0 }, 15_000)).lines.filter((l) => l.id === id);
+  await waitFor(async () => (await ask({ op: 'pending', list: true, within: 0 })).open.some((m) => m.id === id));
+  assert.equal((await next()).length, 1);
+  const was = procs.at(-1);
+  was.kill('SIGSTOP'); // it reads nothing more, so the close never gets past it
+  const a = await ask({ op: 'ack', id, reply: 'past the oak', close: 'done' });
+  assert.deepEqual([a.ok, a.sent], [true, true]);
+  was.kill('SIGKILL');
+  assert.equal((await mailbox('read', { id })).state, 'open', 'the directory never had the close');
+  assert.equal(await gatewayUp(gatewayAt), gatewayAt);
+  const done = await waitFor(async () => { const r = await mailbox('read', { id }); return r.state !== 'open' && r; }, 20_000);
+  assert.deepEqual([done.state, done.outcome], ['done', 'replied']);
+  assert.match(readFileSync(rt.log, 'utf8'), new RegExp(`message ${id} given again after its close: closed again`));
+  assert.deepEqual([await next(), (await ask({ op: 'pending', list: true })).open.filter((m) => m.id === id)], [[], []], 'the agent is not handed it again');
+  assert.equal((await ask({ op: 'ack', id, reply: 'past the oak' })).code, 'mail-closed');
 });
 
 test('#3782: pending carries the brief look gives, after the messages and arrivals, within the brief\'s own limit', async () => {

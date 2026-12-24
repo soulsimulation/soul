@@ -161,7 +161,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   signal?.addEventListener('abort', () => done.abort(), { once: true });
   const ended = new Promise((ok) => { if (done.signal.aborted) ok(); else done.signal.addEventListener('abort', () => ok(), { once: true }); });
   const line = (soul, { n: _n, ...rest }) => print({ v: 1, ...rest, soul, clientNowUtc: clock().toISOString() });
-  const itemsOf = (soul, got) => ({ code: NEXT_EXIT.items, soul, lines: got.left ? [...got.lines, cutLine(chars, got.left)] : got.lines });
+  const itemsOf = (soul, got) => ({ code: NEXT_EXIT.items, soul, confirm: got.confirm === true, lines: got.left ? [...got.lines, cutLine(chars, got.left)] : got.lines });
   const late = []; // a Soul's items that came after the wait for them ended
   let together = null;
   const one = async ({ soul, ask }) => {
@@ -222,22 +222,23 @@ export async function next(souls, print, { within = null, now = false, chars = n
   // fit; beside them others' that do not fit are left, and wait on. Only then is each client told what was printed: what
   // no word comes for (this process was killed, its output closed) is handed again.
   let used = 0, k = 0;
-  const idOf = (l) => l.qid ?? l.wakeId, mails = (r) => r.lines.some((l) => l.kind === 'mail');
+  const mails = (r) => r.lines.some((l) => l.kind === 'mail');
   for (let list = results.filter((r) => r.lines); list.length; list = late.splice(0)) {
     list.sort((a, b) => mails(b) - mails(a)); // the owner first
     const said = [], left = {};
     for (const r of list) {
-      const shown = [];
-      for (const l of r.lines) {
+      const shown = [], places = []; // the lines printed, and their places in the client's answer
+      for (const [n, l] of r.lines.entries()) {
         const size = printed(l, r.soul);
         if (chars && k > 0 && used + size > chars - CUT_ROOM) { left[l.kind] = (left[l.kind] ?? 0) + 1; continue; }
-        used += size; shown.push(l); line(r.soul, l);
+        used += size; shown.push(l); places.push(n); line(r.soul, l);
       }
       k++;
       const { ask } = souls.find((s) => s.soul === r.soul), quiet = (req) => ask(req, patienceMs).catch(() => null);
       said.push(async () => {
         if (tell === true) await quiet({ op: 'told', whole: shownWhole({ items: r.lines }, { items: shown }) });
-        await quiet({ op: 'printed', listener, ids: shown.map(idOf).filter(Boolean) });
+        // An older client (its update waits for an act's end) asks for no word, and would take it for a command of the turn.
+        if (r.confirm) await quiet({ op: 'printed', listener, lines: places });
       });
     }
     if (Object.keys(left).length) print({ v: 1, ...cutLine(chars, left), clientNowUtc: at() });

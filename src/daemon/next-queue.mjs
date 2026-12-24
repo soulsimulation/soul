@@ -9,7 +9,7 @@
 // - a reader that says what it printed (`next`, soulsimulation/soulsimulation#10193): what it was handed is marked `unprinted`
 //   until its word comes (`printed`). What it did not print waits again, whatever its kind, and that hand is not
 //   counted; when no word came at all (the reader died) it may have been read, so the line says `again: true`. So an
-//   item is rarely read twice, and never lost;
+//   item is rarely read twice. Handed three times with no word, a line that is no message counts as printed;
 // - a message is handed until taken: it goes back to waiting after HAND_AGAIN_MS, and a listener that starts while
 //   it is handed is given it at once, with `again: true`;
 // - taken is not handed again: a message an act serves is not printed again (its `act-end` is the next item); one
@@ -93,10 +93,12 @@ export class NextQueue {
   saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => [i.id, i.said]); }
 
   /** soulsimulation#9773: of the line `id` a reader was handed only the start: the `rest` waits, as its part `part`. */
-  keepRest(id, rest, part) { this.unhand([id]); const i = this.items.find((x) => x.id === id); if (i) i.line = { ...i.line, words: rest, part }; }
-
-  /** A piece of words (`keepRest`) was not printed: the words are whole again from it on. */
-  rejoin(id, words, part) { const i = this.items.find((x) => x.id === id); if (i) i.line = { ...i.line, words: words + i.line.words, part }; }
+  keepRest(id, rest, part) {
+    const i = this.items.find((x) => x.id === id);
+    if (i?.unprinted) { i.rest = { words: rest, part }; return; } // once its start is printed (`printed`): until then nobody is given the rest
+    this.unhand([id]);
+    if (i) i.line = { ...i.line, words: rest, part };
+  }
 
   /** soulsimulation#9773: the waiting line `said.sequence`, or the first of `key`, was handed another way: it goes. Returns it. */
   dropSaid({ sequence = null, key = null }) {
@@ -155,7 +157,12 @@ export class NextQueue {
 
   /** The reader printed the lines `ids`: they are handed now, and those of `had`, which a turn acted on already, taken. */
   printed(ids, had = [], now = Date.now()) {
-    for (const i of this.items) if (ids.includes(i.id)) { delete i.unprinted; if (had.includes(i.id)) Object.assign(i, { state: 'taken', takenAt: now }); }
+    for (const i of this.items) if (ids.includes(i.id)) {
+      const { rest } = i;
+      delete i.unprinted;
+      if (had.includes(i.id)) Object.assign(i, { state: 'taken', takenAt: now });
+      else if (rest) { this.unhand([i.id]); i.line = { ...i.line, ...rest }; } // its start was printed: the rest waits
+    }
   }
 
   /** What is due now. souls#8006: lines said in a gathering are coalesced: they wait until GATHERING_WAKE_MS after the
@@ -181,7 +188,7 @@ export class NextQueue {
    *  handed: the next read hands them, in delivery order. `again`: the reader may have had them. Returns how many. */
   unhand(ids, { again = false } = {}) {
     let k = 0;
-    for (const i of this.items) if (ids.includes(i.id) && i.state === 'handed') { Object.assign(i, { state: 'waiting' }); delete i.handedAt; delete i.via; delete i.unprinted; i.hands--; if (again) i.maybe = true; k++; }
+    for (const i of this.items) if (ids.includes(i.id) && i.state === 'handed') { Object.assign(i, { state: 'waiting' }); delete i.handedAt; delete i.via; delete i.unprinted; delete i.rest; i.hands--; if (again) i.maybe = true; k++; }
     return k;
   }
 
