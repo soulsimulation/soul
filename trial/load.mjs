@@ -1,0 +1,5 @@
+// trial only: what the other test files of a part do to the machine: programs that start, small files written and read. Ends by itself.
+import { spawn } from 'node:child_process'; import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+const until = Date.now() + Number(process.argv[2]) * 1000, dir = mkdtempSync(join(tmpdir(), 'load-'));
+if (process.argv[3] !== 'one') { for (let i = 0; i < 5; i++) spawn(process.execPath, [import.meta.filename, process.argv[2], 'one'], { stdio: 'ignore' }); }
+else { let i = 0; const go = () => { if (Date.now() > until) { rmSync(dir, { recursive: true, force: true }); return; } for (let k = 0; k < 40; k++) { writeFileSync(join(dir, `f${i++ % 50}`), 'x'.repeat(20000)); readFileSync(join(dir, `f${(i - 1) % 50}`)); } let x = 0; for (let k = 0; k < 3e7; k++) x += k % 7; const p = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' }); p.on('close', () => setImmediate(go)); }; go(); }
