@@ -192,6 +192,14 @@ try {
     }
     const t = Date.now(); items = await next(30_000); if (!items.length) quiet += Date.now() - t;
   }
+  // the next meal at a table that was eaten at: another Soul takes the pot, one sits down, and it is served again
+  if (GOAL === 'meal' && marks.DONE) {
+    const [cook, diner] = [h.people[8], h.people[9]], t = things.meal1, a = [];
+    for (const [p, args] of [[cook, ['join', t, 'cook']], [diner, ['join', t, 'diner']]]) a.push(await cmd(p, args));
+    const lines = await next(20_000); log(`SECOND lines ${cut(lines, 700)}`);
+    a.push(await cmd(cook, ['act', `serve:${t}`, '--wait'])); await sleep(3000); const w = await read(t);
+    if (w?.f.served) mark('a second meal served'); log(`SECOND ${cut(a, 1500)} world ${JSON.stringify(w?.f)}`);
+  }
   const auto = (await h.souls(['automation'])).lines.at(-1) ?? {};
   log(`BUDGET ${JSON.stringify(auto.budget)} ${JSON.stringify(auto.spent?.lastHour)}`);
   for (const r of (auto.turns ?? []).toReversed()) log(`ROW ${r.charged ? 'CHARGED' : 'free'} ${r.at} ${r.souls.map((id) => h.people.find((p) => p.id === id)?.name).join('+')} ${r.cause}${r.why ? ` (${r.why})` : ''}`);
