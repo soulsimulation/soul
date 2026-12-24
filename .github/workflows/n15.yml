@@ -49,6 +49,11 @@ jobs:
       matrix:
         include:
           - { goal: meal, script: again, crew: 6, openers: 1, onlookers: 0, again: 1 }
+          - { goal: meal, script: again, crew: 6, openers: 1, onlookers: 0, again: 2 }
+          - { goal: game, script: again, crew: 6, openers: 1, onlookers: 0, again: 1 }
+          - { goal: game, script: again, crew: 6, openers: 1, onlookers: 0, again: 2 }
+          - { goal: bay, script: bays, crew: 6, openers: 5, onlookers: 4, again: 1 }
+          - { goal: bay, script: bays, crew: 6, openers: 5, onlookers: 4, again: 2 }
     env:
       BRAIN_MODE: fake
       ENGINE: ${{ needs.engine.outputs.sha }}
@@ -63,13 +68,13 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: '6d7b429d51e702ac6e1d148f84d2617f0e152a0d', path: client-tree }
+        with: { persist-credentials: false, ref: '1732eadfe2b0111896409ac75debb1c48a19df71', path: client-tree }
       - run: node tools/kit.mjs fetch
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
           cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
-          git checkout -q 65620859f3fa37cf9d9d1d8d0e75fda52c92b3f4 -- content/kinds/food/shared_meal.json content/kinds/play/petanque_piste.json content/kinds/poll/quiz.json && git status --short
+          git checkout -q 5533ea9c9ccc5472b63697dad3721cfcafa3c7f3 -- content/kinds/food/shared_meal.json content/kinds/play/petanque_piste.json content/kinds/poll/quiz.json && git status --short
           bash "$GITHUB_WORKSPACE/tools/trial/n15/store.sh"
           bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
           cd "$GITHUB_WORKSPACE"
@@ -84,4 +89,4 @@ jobs:
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/engine.tgz"
           { echo "V2_BIN=$RUNNER_TEMP/engine/bin"; echo "V2_REPLICA_PKG=$RUNNER_TEMP/engine/lib"; } >> "$GITHUB_ENV"
       - run: node tools/trial/n15/${{ matrix.script }}.mjs ${{ matrix.goal }}
-        env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ needs.engine.outputs.sha }}', ASKS: 'yes', ANSWER_S: '0', LIVELY_MIN: '3' }
+        env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ needs.engine.outputs.sha }}', ASKS: 'yes', ANSWER_S: '0', LIVELY_MIN: '11' }
