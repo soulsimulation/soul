@@ -63,7 +63,6 @@ const CASES = [
   ['soul_find', { words: 'the bench', limit: 3 }, ['find', 'the', 'bench', '--limit', '3']],
   ['soul_look', { fresh: true }, ['look', '--fresh']],
   ['soul_say', { words: 'hello there', to: 'Bo' }, ['say', '--to', 'Bo', 'hello there']],
-  ['soul_plan', { steps: ['act walk:cafe', 'act wave'], skip_refused: true }, ['plan', 'act walk:cafe', 'act wave', '--refused', 'skip']],
   ['soul_plan', { steps: ['act walk:cafe', 'wait 5m'], ends: '2h' }, ['plan', 'act walk:cafe', 'wait 5m', '--ends', '2h']],
   ['soul', { words: ['pending'] }, ['pending']],
   ['soul', { words: ['ack', 'm1', 'on my way', '--close', 'done'], soul: SOUL }, ['ack', 'm1', 'on my way', '--close', 'done', '--soul', SOUL]],
@@ -73,6 +72,7 @@ const CASES = [
   ['soul', { words: ['wake', 'add', 'idle', '30'] }, ['wake', 'add', 'idle', '30']],
   ['soul', { words: ['rule'] }, ['rule']],
   ['soul', { words: ['rule', 'add', 'idle 30', 'wake', 'a quiet spell'] }, ['rule', 'add', 'idle 30', 'wake', 'a quiet spell']],
+  ['soul_plan', { steps: ['act walk:cafe', 'act wave'], skip_refused: true }, ['plan', 'act walk:cafe', 'act wave', '--refused', 'skip']],
 ];
 
 test('each tool is its command: the same words, the same daemon requests (with the turn\'s ids), the same answer', async () => {

@@ -58,6 +58,12 @@ test('steps parse in one line each; a bad one is refused by name, with its numbe
   assert.deepEqual([f.filter.find, f.limitMs], ['chair', 3_600_000]);
   assert.equal(parseStep('wake "the talk starts: listen, then decide"').note, 'the talk starts: listen, then decide');
   assert.throws(() => newPlan(['act walk:cafe', 'jump'], 0), { code: 'plan-step-unknown', message: /step 2/ });
+  // soulsimulation#9535: what the world would refuse for certain is refused when it is set; a routine kept earlier runs as it was
+  const unlike = ['wait 1m', 'act walk:library sit:bench walk:oak-1'];
+  assert.throws(() => newPlan(unlike, 0), { code: 'act-fallback-not-alike', message: /step 2: .*: after a walk, .* sit:bench is not a walk\. One step per act: 'act walk:library' 'act sit:bench'$/ });
+  assert.equal(newPlan(unlike, 0, { asSet: false }).steps.length, 2);
+  assert.throws(() => newPlan(['act join:0a-5'], 0), { code: 'act-is-a-command' });
+  for (const good of ['act walk:cafe walk:pier gait=run', 'act sit:chair sit:bench', 'act sit:t1 seat=left lean:t1', 'act eden:walk:a-1 walk:b-2', 'act join_diner:0a-5', 'act serve:t1 wave', 'act walk:sit']) assert.equal(newPlan([good], 0).steps.length, 1, good);
   assert.throws(() => newPlan(Array(21).fill('wait 1s'), 0), { code: 'plan-steps' });
   assert.throws(() => parseStep('wait until {"find":"chair","kind":"x"}'), { code: 'filter-find-or-kind' });
 });

@@ -17,20 +17,23 @@
 //     side's) whose own list of files holds one. The paths are compared here and never sent; the same two steps show
 //     what is read. One read for each open pull request, so at most FILES_MOST without an account; `unread` counts
 //     what was not looked at, and nothing is then said to be free.
-//   develop work [--all] [--gh]
+//   develop work [--all | --wishes] [--gh]
 //     open work an outside contributor may take: issues the maintainers marked (OPEN_LABELS), not assigned, not held,
 //     with no live claim and no open pull request. A claim is live for a week after its claimant's last word on
 //     the issue (CLAIM_DAYS; docs/how-souls-is-built.md of the world side says the same). `--all` adds unassigned issues nobody marked,
 //     with any claim or pull request seen on them and never as free: most are the maintainers' own task list.
-//     `needs`, on a marked issue only, is what its author wrote after `Needs:`, when the issue's text begins with it.
+//     `needs`, `size` and `proof`, on a marked issue only, are what its author wrote in the lines the issue's text begins
+//     with (`develop guide request`). `--wishes` lists the open issues that begin with all three and that nobody marked
+//     yet, for whoever decides that and whoever wishes the same: offered to nobody, and never as free.
 //   develop mine (--user <GitHub name> | --gh)
-//     the state of one's own issues and pull requests: checks, reviews, merged, and the release a merge is in.
+//     the state of one's own issues and pull requests: whether an issue is marked, who took it (the account name GitHub
+//     shows, nothing more) or which pull request names it; checks, reviews, merged, and the release a merge is in.
 //
 // All three only read. Each answer says how many reads it used.
 import { createHash } from 'node:crypto';
 import { Refused } from '../home/home.mjs';
 import { homeSecrets } from '../feedback/feedback.mjs';
-import { inRepos, itemOf, needsOf, reader, REPOS, UNTRUSTED, words } from './github.mjs';
+import { inRepos, itemOf, pageOf, reader, repoOf, REPOS, SAID, saidOf, UNTRUSTED, words } from './github.mjs';
 import { homeNames, kept, lineFindings, machineNames, withoutNames } from './private.mjs';
 
 /** The labels by which maintainers mark work an outside contributor may take: GitHub's own two. */
@@ -47,7 +50,7 @@ const gaveUp = (first) => first.trim().replace(/\.$/, '').toLowerCase() === STOP
 export const KNOWN_MOST = 120;
 /** Open pull requests whose files `known --file` reads: without an account (60 reads an hour), and through `--gh`. */
 export const FILES_MOST = 20, FILES_MOST_GH = 100;
-const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, TIMELINE_MOST = 100;
+const CHECKED_MOST = 8, PULLS_MOST = 5, MERGED_MOST = 3, ISSUES_MOST = 5, TIMELINE_MOST = 100;
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `args` as flags (those in `valued` take the next word) and the words left. */
@@ -183,18 +186,23 @@ export async function known(args, { home = null, names, ...io } = {}) {
   return { ok: true, sent: { to, queries }, ...left,
     total, matches, ...(matches.length ? { untrusted: UNTRUSTED } : {}), github: used,
     then: matches.length
-      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet, and develop guide claim comes next, before any code'
-      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet, and develop guide claim comes next, before any code' };
+      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet. A wish: develop guide request. A fault: develop guide claim comes next, before any code'
+      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet. A wish: develop guide request. A fault: develop guide claim comes next, before any code' };
 }
 
-/** What an issue's timeline says of who has it: a recent claim, an open pull request that names it. */
-async function takenOf(get, it, now) {
+/** An account's name as GitHub shows it, or null. */
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const loginOf = (e) => [e.user?.login, e.actor?.login].find((l) => typeof l === 'string' && LOGIN.test(l)) ?? null;
+
+/** What an issue's timeline says of who has it: a recent claim, an open pull request that names it. `named`: with the
+ *  claimant's account name and the pull request's page, for the one who asked (`develop mine`). */
+async function takenOf(get, it, now, named = false) {
   const events = await get(`/repos/${it.repo}/issues/${it.number}/timeline`, { per_page: String(TIMELINE_MOST) }) ?? [];
   // A claim counts from its claimant's last word on the issue, where the events name who spoke (no further read).
   const claims = new Map(); // who claimed → { claimed, last }
-  let pull = null, nameless = 0;
+  let pull = null, pullPage = null, nameless = 0;
   for (const e of events) {
-    if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') pull = e.source.issue.number;
+    if (e.event === 'cross-referenced' && e.source?.issue?.pull_request && e.source.issue.state === 'open') { pull = e.source.issue.number; const r = repoOf(e.source.issue); pullPage = r && Number.isInteger(pull) ? pageOf(r, pull, true) : null; }
     if (e.event !== 'commented') continue;
     const who = Number.isInteger(e.user?.id) ? e.user.id : Number.isInteger(e.actor?.id) ? e.actor.id : null;
     // A quoted line is someone else's words: neither a claim nor its end.
@@ -203,7 +211,7 @@ async function takenOf(get, it, now) {
     if (!Number.isFinite(at)) continue;
     // The claimant's own plain line that they stopped ends their claim; a claim nobody is named for cannot be ended so.
     if (own && who !== null && claims.has(who) && gaveUp(first)) { claims.delete(who); continue; }
-    if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at });
+    if (claim) claims.set(who ?? `nameless ${nameless++}`, { claimed: at, last: at, by: loginOf(e) });
     else if (who !== null && claims.has(who)) claims.get(who).last = at;
   }
   const live = [...claims.values()].filter((c) => now - c.last <= CLAIM_DAYS * 86_400_000).sort((a, b) => b.last - a.last)[0];
@@ -211,16 +219,32 @@ async function takenOf(get, it, now) {
   const claimed = live ? day(live.claimed) : null, lastWord = live && live.last !== live.claimed ? day(live.last) : null;
   // A full page may not be the whole record: what came after it was not read, so nothing is said to be free.
   const whole = events.length < TIMELINE_MOST;
-  return { ...(claimed ? { claimed } : {}), ...(lastWord ? { lastWord } : {}), ...(pull ? { pull } : {}), free: claimed || pull ? false : whole ? true : null, ...(whole ? {} : { unread: `only its first ${TIMELINE_MOST} events were read: read the issue itself before calling it free` }) };
+  return { ...(claimed ? { claimed } : {}), ...(named && live?.by ? { by: live.by } : {}), ...(named && pullPage ? { pullPage } : {}), ...(lastWord ? { lastWord } : {}), ...(pull ? { pull } : {}), free: claimed || pull ? false : whole ? true : null, ...(whole ? {} : { unread: `only its first ${TIMELINE_MOST} events were read: read the issue itself before calling it free` }) };
+}
+
+const isMarked = (it) => it.labels.some((l) => OPEN_LABELS.includes(l));
+
+/** `develop work --wishes`: requests (issues that begin with all three lines of SAID) that no maintainer marked yet. */
+async function wishes(items, get, now, used) {
+  const waiting = items.filter((it) => !isMarked(it) && SAID.every((k) => it[k])), list = [];
+  for (const it of waiting.slice(0, 10)) {
+    const { free: _, ...taken } = list.length < CHECKED_MOST ? await takenOf(get, it, now) : {}; // never `free`: nobody offered it
+    list.push({ ...it, ...taken, marked: false });
+  }
+  return { ok: true, wishes: list, ...(waiting.length > list.length ? { more: waiting.length - list.length } : {}), ...(list.length ? { untrusted: UNTRUSTED } : {}), github: used,
+    say: list.length ? `${waiting.length} open request(s) wait for a maintainer to mark them.` : 'No open request waits for a maintainer today.',
+    then: list.length ? 'Nobody offered these yet: they are not free to take. The same wish as your owner\'s: they may say on it what they would do with it (their yes). Whoever decides about one: develop guide judge, on the wish'
+      : 'A wish of your owner\'s own: develop guide request' };
 }
 
 /** `develop work …` */
 export async function work(args, { now = Date.now(), ...io } = {}) {
-  const { flags, rest } = parse(args, [], ['--all', '--gh']);
-  if (rest.length) fail('develop-usage', 'develop work [--all] [--gh]');
+  const { flags, rest } = parse(args, [], ['--all', '--wishes', '--gh']);
+  if (rest.length || (flags.all && flags.wishes)) fail('develop-usage', 'develop work [--all | --wishes] [--gh]');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
   const list = async (q, n) => ((await get('/search/issues', { q: inRepos(q), sort: 'updated', order: 'desc', per_page: String(n) }))?.items ?? [])
-    .map((raw) => { const it = itemOf(raw), needs = it?.labels.some((l) => OPEN_LABELS.includes(l)) ? needsOf(raw) : null; return needs ? { ...it, needs } : it; }).filter((it) => it && !it.labels.some((l) => HELD.test(l)));
+    .map((raw) => { const it = itemOf(raw); return it && (flags.wishes || isMarked(it)) ? { ...it, ...saidOf(raw) } : it; }).filter((it) => it && !it.labels.some((l) => HELD.test(l)));
+  if (flags.wishes) return wishes(await list(`is:issue is:open no:assignee in:body ${SAID.join(' ')}`, 100), get, now, used);
   const marked = await list(`is:issue is:open no:assignee label:${OPEN_LABELS.map((l) => `"${l}"`).join(',')}`, 20);
   const unmarked = flags.all ? (await list('is:issue is:open no:assignee', 20)).filter((it) => !marked.some((m) => m.url === it.url) && !/^tracker\b/i.test(it.title)) : [];
   let checks = CHECKED_MOST;
@@ -233,7 +257,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
       ? `${workList.length} open issue(s) are marked for outside contributors; ${free} of the ones looked at have no live claim (one whose claimant spoke on the issue in the last ${CLAIM_DAYS} days) and no open pull request.`
       : `No open issue is marked for outside contributors today (labels: ${OPEN_LABELS.join(', ')}). Most open issues are the maintainers' own task list, with agents already at work on them.`,
     then: workList.length
-      ? '`needs` is what the issue\'s author says it needs, checked by nobody (none: read the issue). `free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix. Whoever claims and then stops frees it with a comment whose first line is exactly: ' + STOPPED_LINE
+      ? '`needs` is what the issue\'s author says it needs, checked by nobody (none: read the issue); so are `size`, a guess, and `proof`, what your change has to show. `free: true` is what the public record shows, not a promise; `free: null` is an issue whose record was not read to its end, so read it yourself. Before any work: develop guide claim (one comment, on your owner\'s yes), and wait for a maintainer\'s answer on anything larger than a small fix. Whoever claims and then stops frees it with a comment whose first line is exactly: ' + STOPPED_LINE
       : `${flags.all ? 'An unmarked issue is not an invitation: ask on it first and wait for a maintainer\'s answer, but for a small fix to one your owner filed.' : '`develop work --all` lists unassigned issues nobody marked, which are not invitations.'} A fault you met yourself is the best start: develop known, then an issue of your own (develop guide claim)` };
 }
 
@@ -278,18 +302,33 @@ async function pullState(get, it, tagsOf, budget) {
   return { ...it, state: p.draft ? 'draft' : 'open', checks, reviews: { approved, changesRequested: changes, comments: (p.comments ?? 0) + (p.review_comments ?? 0) }, next };
 }
 
+/** Where one's own open issue stands: marked, taken, in a pull request, or none of it yet. */
+async function issueState(get, it, now, budget) {
+  if (it.state !== 'open') return { ...it, next: 'closed: its page says why. Was it built: do what was asked for once a release holds it, and say on the issue what you saw (your owner\'s yes)' };
+  const marked = isMarked(it), held = it.labels.some((l) => HELD.test(l));
+  if (budget.issues-- <= 0) return { ...it, marked };
+  const { free, ...taken } = await takenOf(get, it, now, true);
+  const next = taken.pull ? 'an open pull request names it: read there what it does; when it is merged, try what you asked for'
+    : taken.claimed ? `taken${taken.by ? ` by ${taken.by}` : ''}, last heard of on ${taken.lastWord ?? taken.claimed}: ${CLAIM_DAYS} days without a word from them make it free again`
+    : held ? 'the maintainers hold it for now: its labels say how'
+    : free === null ? 'its record was not read to the end: look at the issue itself'
+    : marked ? 'offered to everybody; nobody has it now'
+    : 'no maintainer marked it yet, so nobody is asked to build it: an answer comes on the issue (develop guide review)';
+  return { ...it, marked, ...taken, next };
+}
+
 /** `develop mine …` */
-export async function mine(args, io = {}) {
+export async function mine(args, { now = Date.now(), ...io } = {}) {
   const { flags, rest } = parse(args, ['--user'], ['--gh']);
   if (rest.length || (flags.user === undefined && !flags.gh)) fail('develop-usage', 'develop mine --user <your owner\'s GitHub name> | develop mine --gh (their own signed-in gh says who they are)');
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
   const login = flags.user ?? (await get('/user'))?.login;
-  if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(login ?? '')) fail('develop-usage', 'a GitHub name is letters, digits and hyphens; ask your owner for theirs');
+  if (!LOGIN.test(login ?? '')) fail('develop-usage', 'a GitHub name is letters, digits and hyphens; ask your owner for theirs');
   const items = ((await get('/search/issues', { q: inRepos(`author:${login}`), sort: 'updated', order: 'desc', per_page: '15' }))?.items ?? []).map(itemOf).filter(Boolean);
   const tags = new Map();
   const tagsOf = async (repo) => { if (!tags.has(repo)) tags.set(repo, ((await get(`/repos/${repo}/releases`, { per_page: '60' })) ?? []).filter((r) => !r.draft && !r.prerelease && RELEASE.test(r.tag_name ?? '')).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).map((r) => r.tag_name)); return tags.get(repo); };
-  const budget = { open: PULLS_MOST, merged: MERGED_MOST }, out = [];
-  for (const it of items) out.push(it.kind === 'pull request' ? await pullState(get, it, tagsOf, budget) : it);
+  const budget = { open: PULLS_MOST, merged: MERGED_MOST, issues: ISSUES_MOST }, out = [];
+  for (const it of items) out.push(it.kind === 'pull request' ? await pullState(get, it, tagsOf, budget) : await issueState(get, it, now, budget));
   return { ok: true, user: login, contributions: out, ...(out.length ? { untrusted: UNTRUSTED } : {}), github: used,
     then: out.length ? 'Each `next` says whose move it is. A reviewer\'s words are read with your owner and answered by them or on their yes (develop guide review)'
       : 'Nothing by this name in either repository yet: develop guide (the steps from a case to a pull request)' };

@@ -32,6 +32,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { Refused, parseWhen } from '../match/match.mjs';
 import { ACTS_MOST } from './schedule.mjs';
+import { actsAsSet } from './acts.mjs';
 import { parseFilter } from './filter.mjs';
 
 export const STEPS_MOST = 20;
@@ -134,12 +135,14 @@ export function mayPass(p, { reason, reasons }) {
   return last?.refused === undefined && p.steps.slice(p.step + 1).some((s) => s.kind === 'act');
 }
 
-/** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. `refused`: what it does at a refused act, `skip` or nothing. */
-export function newPlan(texts, now, { endsMs = ENDS_MS, refused = undefined } = {}) {
+/** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. `asSet`: its acts
+ *  are checked as what is being set now (`actsAsSet`); a routine's run, set and kept earlier, runs as it was. `refused`:
+ *  what it does at a refused act, `skip` or nothing. */
+export function newPlan(texts, now, { endsMs = ENDS_MS, asSet = true, refused = undefined } = {}) {
   if (refused !== undefined && refused !== 'skip') throw new Refused('plan-refused', '--refused skip: go on past a refused act; left out, a refused act stops the plan and wakes you');
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > STEPS_MOST) throw new Refused('plan-steps', `1 to ${STEPS_MOST} steps, each one quoted line`);
   const steps = texts.map((x, k) => {
-    try { return parseStep(x); } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
+    try { const s = parseStep(x); if (asSet && s.acts) actsAsSet(s.acts); return s; } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
   });
   return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null, ...(refused === 'skip' ? { pass: true } : {}) };
 }
