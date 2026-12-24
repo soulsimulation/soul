@@ -20,7 +20,7 @@ const PAGE_MOST = 2500;
 const journey = pageText('journey'), pages = Object.fromEntries(STEPS.map((s) => [s, pageText(s)]));
 const all = [journey, ...Object.values(pages)].join('\n');
 /** Files of the world side's repository that `develop guide built` names (there on its main, 22 Dec 2026). */
-const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md'];
+const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md', 'docs/development.md', 'docs/how-souls-is-built.md'];
 const coded = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 
 test('develop prints the steps as text, and each step has a short page', async () => {
