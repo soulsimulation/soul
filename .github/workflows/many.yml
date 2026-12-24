@@ -5,42 +5,33 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-under, cancel-in-progress: true }
+concurrency: { group: many-limits, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { template: [eden-2026], souls: [2], n: [1] }
+      matrix: { template: [eden-2026, eden-district], souls: [2], n: [1] }
     env:
       BRAIN_MODE: fake
-      SOULS_TRIAL_UNDER: toJoinOf
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 8efbfd178fb866a9e170214071668c4cf6aa1029, path: before }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - name: The client before and after
-        run: |
-          for t in before; do
-            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
-            grep -c SOULS_TRIAL_ALLOC $t/src/daemon/client.mjs
-            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
-          done
       - name: The template's facts
         run: |
           corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
-      - name: What one look makes, before and after
-        if: matrix.souls == 2
+      - name: One Soul's copy, and what it weighs with short equal parts shared
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          for k in 1; do for t in before; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 1 --arms proc --repeats 1 --no-heap $STOCK
+          ls -l /tmp/m/home/.souls/souls/*/runtime | grep records
+          node --expose-gc tools/client-eval/director/share-limits.mjs "$(ls /tmp/m/home/.souls/souls/*/runtime/copy*records* | head -1)"
