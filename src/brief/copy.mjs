@@ -313,6 +313,8 @@ export const idText = (v) => `${hex(v[0])}-${v[1]}`;
 /** A field's words reference (`{21: [scope, counter]}`) as id text, else null: a map whose 21 holds other numbers is not one. */
 const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(21)[0] instanceof Uint8Array ? idText(v.get(21)) : null);
 /** A kind `namespace:name@hash` as its plain name. */
+/** What a thing that goes from stop to stop says of itself (replica `schedule::calls::F_CALLS`): its stops, which is next, whom it waits for. */
+const F_CALLS = 114;
 /** A node's course field (replica `schedule::F_COURSE`): a thing that moves on its own track. */
 export const F_COURSE = 80;
 /** A place's title (#3699): field 4, a public name's hash (named at import) or a creator's words (`{21: id}`). */
@@ -639,6 +641,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
   if (moving) Object.defineProperty(row, 'course', { value: fields.get(F_COURSE) ?? fields.get(BigInt(F_COURSE)) });
+  // soulsimulation/soulsimulation#10182: a bus's or a train's stops, read the same way (`callsOf`; not enumerable)
+  const calls = moving ? fields.get(F_CALLS) ?? fields.get(BigInt(F_CALLS)) : null;
+  if (calls instanceof Map && calls.size) Object.defineProperty(row, 'calls', { value: calls });
   // #5940: an imported thing's old id (import-eden F_ORIGIN, field 1), which the world page's Explore names it by
   // (`find/page-names.mjs`; not enumerable: never printed)
   const origin = fields.get(F_ORIGIN) ?? fields.get(BigInt(F_ORIGIN));

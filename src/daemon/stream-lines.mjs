@@ -96,7 +96,12 @@ export function lineOf(e, ctx = {}) {
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}), ...(e.why === 'world-archived' ? { detail: e.say } : {}) };
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
     case 'token-refused': return { kind: 'error', code: 'token-refused', detail: 'the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more', fatal: true };
-    case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
+    // soulsimulation/soulsimulation#9535: a notice of this Soul's that did not come up is the end of an act it did not wait
+    // for (`calendar add` answers once it is on its way): why, and the command that posts it again
+    case 'calendar':
+      if (e.what === 'failed' && e.again) return { kind: 'act-end', sequence: e.sequence ?? null, for: null, phase: e.phase, ...(e.reason ? { reason: e.reason } : {}), closed: null, notice: e.title, step: e.step,
+        ...TRY(`your notice did not come up (${e.detail}); to post it again: \`${e.again}\``) };
+      return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
     // #8450: an event began at the place this Soul stands at, and it holds no place there: its join, each free role by
     // its command and the plain join last, as a word said to it
     case 'event-start': return { kind: 'member', what: 'event-started', activity: e.placeId, place: e.place, event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), untrusted: true,

@@ -7,8 +7,8 @@ of it, and nothing here is sent, cloned, run or posted without their yes.
 1. **The steps.** `develop` prints them, from a fault or a wish to a change in Souls, seen in your world, with
    four rules that hold at each; a wish somebody else may build is the step `request`. Read a step's page when it
    comes: `develop guide <step>`. Start there; this page opens the door.
-2. **Three yeses, kept apart:** your owner's *words* leaving this computer; *compute* on their machine (a clone
-   of about 120 MB in a temporary folder, an install, files changed there, the tests); *publishing* (a comment, an issue, a fork, a pull
+2. **Three yeses, kept apart:** your owner's *words* leaving this computer; *compute* on their machine (a folder
+   of 120 MB for the client, 3 GB with the engine; an install, files changed, the tests); *publishing* (a comment, an issue, a fork, a pull
    request). Each is to an exact text or command and never carries over; rule 2 of what `develop` prints says what counts as one.
 3. **Reads that need no account, and write nowhere:** `develop work` (what is marked as free to take),
    `develop mine --user <their GitHub name>` (where their contributions stand). `develop outgoing <file>` checks,

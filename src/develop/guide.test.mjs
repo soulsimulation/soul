@@ -20,7 +20,7 @@ const PAGE_MOST = 2500;
 const journey = pageText('journey'), pages = Object.fromEntries(STEPS.map((s) => [s, pageText(s)]));
 const all = [journey, ...Object.values(pages)].join('\n');
 /** Files of the world side's repository that `develop guide built` names (there on its main, 22 Dec 2026). */
-const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md'];
+const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md', 'docs/development.md', 'docs/how-souls-is-built.md'];
 const coded = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 
 test('develop prints the steps as text, and each step has a short page', async () => {
@@ -38,7 +38,7 @@ test('develop prints the steps as text, and each step has a short page', async (
   await assert.rejects(developCommand([], { env: { SOULS_AWAY_TURN_ID: 't' } }), { code: 'develop-owner-only' });
   // Every row of the first page is a page or a command the client answers.
   const rows = [...journey.matchAll(/^\| (\w+) \| .* \| `([^`]+)` \|$/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(rows.map(([step]) => step), ['case', 'known', 'request', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release']);
+  assert.deepEqual(rows.map(([step]) => step), ['setup', 'case', 'known', 'request', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
   for (const [step, run] of rows) assert.ok(run.startsWith(STEPS.includes(step) ? `develop guide ${step}` : `develop ${step}`), `${step}: ${run}`);
 });
 
@@ -175,10 +175,27 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
   assert.ok(!/a living world|agency within physical limits/.test(all));
 });
 
+// soulsimulation/soulsimulation#10183: an agent asked "set me up" cloned both repositories, installed the client and stopped:
+// the guide began at a fault and a public claim, and the command that starts a world was on no page of it.
+test('"set me up" leads to one question and one command, before any claim, and the claim guards the official core only', () => {
+  const one = (text) => text.replace(/\s+/g, ' ');
+  assert.ok(journey.indexOf('**"Set me up", or a change of their own: `develop guide setup`.** No fault, no claim: the compute yes.') < journey.indexOf('| Step |'));
+  assert.match(one(pages.setup), /1\. \*\*One question, if they have not said: "What do you want to change\?"\*\* Wait for the answer\./);
+  assert.equal(pages.setup.match(/\?"\*\*/g).length, 1, 'one question');
+  assert.match(pages.setup, /`v2\/tools\/dev\/run\.sh --copy pond-village`/);
+  // What it takes is said, and their yes asked, before the first download.
+  assert.ok(pages.setup.indexOf('compute yes** (`develop`, rule 2)') < pages.setup.indexOf('`git clone --depth 1 https://github.com/soulsimulation/soulsimulation`'));
+  assert.match(one(pages.setup), /the sources alone are not a world/);
+  assert.match(one(pages.setup), /For everyone in Souls: `develop guide claim` comes first\./);
+  // A fork is a local folder until its owner says otherwise, and the page says what does not work.
+  assert.match(one(pages.fork), /A fork on GitHub, and any push to it, is publishing: only on their yes\./);
+  assert.match(pages.fork, /\*\*What does not work yet\*\*/);
+});
+
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
 test('the guide says what comes first, what a compute yes covers, who else is on the files, and whose name a commit carries', () => {
   assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder;/);
-  assert.match(journey, /The claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it\./);
+  assert.match(journey, /For the official core the claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /Ask, and invent nothing[^]*`nobody@example\.invalid`/);
 });
@@ -211,14 +228,14 @@ test('one question at a time, and no edit before the claim is posted or the owne
   assert.match(steps[5], /^5\. \*\*A clear no to posting it\?\*\* Then you may go on, on this computer only, on their compute yes\..*No answer is not that no: ask\./);
   assert.ok(!/Not publishing today/.test(all), 'silence about posting is no leave to edit');
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
-  assert.match(made.first, /^the claim: posted, or your owner clearly said not to post it \(develop guide claim\)\. No line below before that$/);
+  assert.match(made.first, /^the claim, for a change meant for everyone: posted, or your owner clearly said not to post it \(develop guide claim\)\. A change they keep here needs none$/);
 });
 
 // What the reader of that trial's first patch (soulsimulation/soulsimulation#9472) would have had to tell a person.
 test('what reads a changed output, a second fault, a change nobody playing sees and a small world-side fix are said where they are met', () => {
   const one = (text) => text.replace(/\s+/g, ' '), steps = pages.change.split(/\n(?=\d\. )/).map(one);
   assert.match(steps[3], /^3\. .*Before you change what a tool prints, look for what reads it\. A second fault on the way: name it in the pull request or its own issue, and leave it\./);
-  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not \(a tool, a test\), write "needs `no-changelog`" in the pull request: a maintainer sets it\./);
+  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not: "needs `no-changelog`" there\./);
   assert.match(one(pages.rehearse), /A small fix to a tool of the world side needs only a clone of it and that tool's test file\./);
   assert.match(one(pages.release), /your owner may keep a finished change\*\* \(README, "Rehearse a branch client"\)/);
   assert.match(pages.review, /own client \(`develop guide release`\)/);
@@ -227,7 +244,11 @@ test('what reads a changed output, a second fault, a change nobody playing sees 
 // That trial ran the whole check for minutes in a sandbox that refuses `ps`, and got ten failures that were none of its own.
 test('the whole check is the pull request\'s: a newcomer runs the tests they touched, may wait for a maintainer, and is told what only a sandbox makes fail', () => {
   const one = (text) => text.replace(/\s+/g, ' '), doc = one(readFileSync(new URL('../../docs/developing.md', import.meta.url), 'utf8'));
-  assert.match(one(pages.change), /`tools\/test\.mjs <files>` for what you touched\. The pull request's jobs run the whole check; here if you like \(3 to 5 min; `ps` refused: `docs\/developing\.md`\)/);
+  assert.match(one(pages.change), /`tools\/test\.mjs <files>` for what you touched; the pull request's jobs run the rest \(`ps` refused: `docs\/developing\.md`\)/);
+  // A change that passed all its author ran came back red: a test in another folder held the size of a file it had edited.
+  // The folder too: a test that reads all of src/help names none of its pages (this very change went red on that).
+  assert.match(one(pages.change), /`git grep -l -e <name> -e <folder> -- '\*test\*' tools`\. Run those; name in the pull request what was not run\./);
+  assert.match(one(pages.judge), /or one elsewhere broken \(search the tests for each changed file and folder\)\?/);
   assert.match(one(pages.rehearse), /Run the printed lines, one at a time;\*\* the whole check only if you like\./);
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   assert.ok(made.lines.some((l) => /^the whole check, only if you like: the pull request's jobs run it/.test(l.what)) && /^Run each line you need/.test(made.say));

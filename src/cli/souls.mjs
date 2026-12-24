@@ -273,7 +273,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, helpCommand, helpFor, indexLines, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -618,6 +618,8 @@ const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pag
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
+/** The most pages an unknown word's refusal names; it counts the rest. */
+const PAGES_NAMED = 3;
 export function help(home, named, topic, command = false) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${noSkill(home)}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
@@ -629,6 +631,9 @@ export function help(home, named, topic, command = false) {
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
   if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
+  // A word some pages use: those pages, all of them up to PAGES_NAMED. A long phrase is cut, so that they fit in the 200 characters shown.
+  const using = pagesUsing(topic), more = using.length - PAGES_NAMED;
+  if (using.length) throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic.length > 40 ? `${topic.slice(0, 40)}…` : topic)}: pages that use it: ${using.slice(0, PAGES_NAMED).map((p) => `\`${helpCommand(p)}\``).join(', ')}${more > 0 ? ` and ${more} more` : ''}`), { code: 'help-topics' });
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 

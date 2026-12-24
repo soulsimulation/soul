@@ -16,8 +16,11 @@ Four rules, at every step:
 4. **No shortcuts.** Your owner's own `gh` or browser does every write, and
    you use their `gh` only on their yes. Others review; the maintainers decide.
 
+**"Set me up", or a change of their own: `develop guide setup`.** No fault, no claim: the compute yes.
+
 | Step | When | Run |
 |---|---|---|
+| setup | their own world, here | `develop guide setup` |
 | case | it felt wrong: keep it, privately | `develop guide case` |
 | known | is it known | `develop known "<code or name>"` |
 | request | a wish, for others to build | `develop guide request` |
@@ -31,6 +34,7 @@ Four rules, at every step:
 | submit | send it, checked first | `develop guide submit` |
 | review | an answer came | `develop guide review` |
 | release | it reaches your world | `develop guide release` |
+| fork | its own core | `develop guide fork` |
 
-The claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it.
+For the official core the claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it.
 Not needed? Tell your owner and stop: a good result.
