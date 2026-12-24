@@ -1,15 +1,15 @@
-# A trial, not for main: a Soul's client gives its garbage back between a mind's commands, before and after (soulsimulation/soulsimulation#6444).
+# A trial, not for main: a Soul's client follows a change in the state its rules read, before and after (soulsimulation/soulsimulation#10256).
 name: many
 on:
   push:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-back, cancel-in-progress: true }
+concurrency: { group: many-state, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: { template: [eden-district, eden-2026], souls: [2, 10] }
@@ -21,31 +21,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 6ec2366107d8aa37f0e8ef1d222674a3d9411e72, path: before }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: b8a350af9708e7ae167dfd4509105def2adf66f5, path: base }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: fbfc2afc484b11617098ab462c86658a6a3deb69, path: back }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 99c4e8af12e880f6eadb941c09d3bdc53b1d2392, path: one }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 841cad270a019007137cbd1f8ecad7cdc6ef0eb7, path: once }
+        with: { persist-credentials: false, ref: cecde875a7246ef9cf0275a5dcf2b751006f1c31, path: before }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - name: The three changes in one client
+      - name: The client before and after
         run: |
-          cp -R before all
-          for x in one once; do diff -ruN base/src $x/src | (cd all && patch -p1); done
-          diff -ruN before/src back/src | (cd all && patch -p1)
-          for t in before back all; do cp -R kit $t/kit && ln -s ../node_modules $t/node_modules; done
+          cp -R before after && cp tools/client-eval/director/state-after.mjs.txt after/src/check/state.mjs
+          for t in before after; do
+            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
+            grep -c SOULS_TRIAL_ALLOC $t/src/daemon/client.mjs
+            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
+          done
       - name: The template's facts
         run: |
           corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
-      - name: Souls whose minds think
+      - name: What one look makes, before and after
+        if: matrix.souls == 2
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms tree:before,tree:back,tree:all --repeats 2 --rhythm --no-heap $STOCK
+          for k in 1 2; do for t in before after; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done
+      - name: Souls at work
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms tree:before,tree:after --repeats ${{ matrix.souls == 2 && 3 || 2 }} --no-heap $STOCK

@@ -180,7 +180,7 @@ try {
   if (process.argv.includes('--alloc')) {
     await stopAll();
     env.SOULS_TRIAL_ALLOC = join(here, 'alloc-load.mjs');
-    await startArm('proc');
+    await startArm(arg('alloc-arm', 'proc'));
     await sleep(20_000);
     log(`what one answer allocates\n${await new Promise((ok) => execFile(process.execPath, [join(here, 'alloc-one.mjs'), home, ids[0]], { maxBuffer: 1 << 26 }, (e, out, err) => ok(out + (e ? String(err).slice(-600) : ''))))}`);
     env.SOULS_TRIAL_ALLOC = '';
