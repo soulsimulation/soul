@@ -53,7 +53,7 @@ export class Keep {
     follow = none, took = none, changed = none, heard = none, log = none, near, audit = false, me = () => null, nearAfter = NEAR_AFTER, nearTries = NEAR_TRIES }) {
     Object.assign(this, { copy, on, version, comparing, joining, canAsk, hooks: { follow, took, changed, heard, log }, audit, me, nearAfter, nearTries });
     // What was applied, why the rest was not, and what each compare had to fetch (the daemon's `apply` counts).
-    this.counts = { on, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, dropped: 0, compares: 0, comparesClean: 0, repaired: 0 };
+    this.counts = { on, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearCovered: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, dropped: 0, compares: 0, comparesClean: 0, repaired: 0 };
     // The newest entry sequence seen since sign-in (-1: none).
     this.entrySeq = -1;
     // The world's last hashes answer the copy took (its scope's ids and version), and when a compare last ended (the
@@ -344,7 +344,8 @@ export class Keep {
     for (const q of this.asIs) if (q < at) this.asIs.delete(q); else this.appliedTo = Math.max(this.appliedTo, q + 1);
     appliedSince(this.copy);
     if (this.audit) try { this.#audit(at); } catch (err) { this.hooks.log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
-    if (this.nearNeed !== null && at >= this.nearNeed) this.nearWanted.clear(); // this compare brought them current
+    // This compare brought them current, before the fetch asked for them could (`nearCovered`, as `near` counts fetches).
+    if (this.nearNeed !== null && at >= this.nearNeed && this.nearWanted.size) { this.counts.nearCovered++; this.nearWanted.clear(); }
     if (done.kind === 'follow' || done.kind === 'refresh') { this.counts.compares++; if (done.fetched === 0) this.counts.comparesClean++; else this.counts.repaired += done.fetched; }
     const later = this.entries.filter((e) => Number(e.get(1)) >= at).sort(byKey);
     this.entries.splice(0, this.entries.length, ...later);
