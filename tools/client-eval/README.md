@@ -28,3 +28,8 @@ from an item to its turn) and the checks, and exits 1 if a check failed.
 world with fake minds. The default counts of one, five and ten Souls mean one, five and ten background processes.
 Each keeps its own world copy. Memory, CPU, connections and sync bytes are sampled by background process. Startup
 time runs from each Soul's `look` command to its answer.
+
+## Trials of the way to change Souls
+
+[`develop/`](develop/README.md): a fresh agent gets the client and a player's plain request, and builds the feature; a
+check it doesn't know and a second agent as judge say whether it did.
