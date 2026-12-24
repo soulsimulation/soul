@@ -1,0 +1,34 @@
+name: slow-machine
+on:
+  push:
+    branches: [trial/slow-machine]
+permissions:
+  contents: read
+concurrency: { group: "slow-machine-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  measured:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { load: [0, 4, 8] }
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Measured with ${{ matrix.load }} busy processes beside it
+        shell: bash
+        run: |
+          code=0
+          if [ "${{ matrix.load }}" != 0 ]; then node tools/trial/load.mjs ${{ matrix.load }} & fi
+          node tools/trial/rule-waits.mjs 8 || code=1
+          for k in 1 2 3 4; do node tools/test.mjs tools/trial/first-read-measured.test.mjs 2>&1 | grep -E "FIRST|NEXT|REFUSED|SLOW|ok |✔|✖|Error|WAY" || code=1; done
+          exit $code
