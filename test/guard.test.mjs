@@ -146,6 +146,18 @@ test('with no runner to tell, a refused home fails the test file itself', () => 
     `import { readFileSync } from 'node:fs'; try { readFileSync(${JSON.stringify(join(theirs, '.souls', 'credentials.json'))}); } catch { /* swallowed */ }`], { env: alone, stdio: 'ignore' }), { status: 1 });
 });
 
+test('a test file that ends red says how: its code, and who called process.exit; a green one says nothing', () => {
+  const words = (name, code) => {
+    const at = join(mine, `${name}.test.mjs`);
+    writeFileSync(at, code);
+    const { NODE_TEST_CONTEXT: _c, ...alone } = env;
+    return spawnSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, at], { env: alone, encoding: 'utf8' }).stderr;
+  };
+  assert.match(words('leaves', `function leave() { process.exit(3); } leave();`), /leaves\.test\.mjs ended with code 3 after \d+ ms; .*process\.exit was called[^]*at leave /);
+  assert.match(words('fails', `import test from 'node:test'; test('a', () => { throw new Error('no'); });`), /fails\.test\.mjs ended with code 1 .*nobody called process\.exit/);
+  assert.equal(words('passes', `import test from 'node:test'; test('a', () => {});`), '');
+});
+
 // A home of another name, as SOULS_HOME may give it: nothing in its path says it is one.
 const other = join(dir, 'my-people'), REFUSED = 'EACCES';
 mkdirSync(other); writeFileSync(join(other, 'config.json'), '{}');

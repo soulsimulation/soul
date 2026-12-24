@@ -87,15 +87,15 @@ test('#8259: while an act of this Soul\'s own is unsettled, a link of its own is
 
 /** Recorded tries (the shared form-rules cases'), each as the world holds it. The violin and petanque tries agree on main
  *  too with kit 2.41, whose rules read no link for a fix: they bind only once a kit carries the rules of
- *  soulsimulation/soulsimulation#8245 (the player's `stop`, a side's scoring, none for a side full of others). */
+ *  soulsimulation/soulsimulation#8245 (the player's `stop`, a side's leave, none for a side full of others). */
 const TRIES = [
   ['piano play while another Soul plays it', 'eden:piano', 'play', undefined, { links: { player: [2] } }],
   ['piano play_primo while this Soul plays the secondo part', 'eden:piano', 'play_primo', undefined, { links: { secondo: [100], player: [100] } }],
   ['dance floor join_the_dance while this Soul is a dancer', 'eden:dance_floor', 'join_the_dance', { spot: { node: id(THING), slot: 'on_the_floor' } }, { links: { dancer: [100] } }],
   ['violin stand play_sad while its player (this Soul) plays happy', 'eden:music_stand_violin', 'play_sad', undefined, { fields: { music: 'happy' }, links: { player: [100] } }],
   ['violin stand play_sad while another plays happy', 'eden:music_stand_violin', 'play_sad', undefined, { fields: { music: 'happy' }, links: { player: [2] } }],
-  ['petanque side_a_wins at one point, side A full of others', 'eden:petanque_piste', 'side_a_wins', undefined, { fields: { side_a_score: 1 }, links: { side_a: [2, 3, 4] } }],
-  ['petanque side_a_wins at one point, this Soul on side A', 'eden:petanque_piste', 'side_a_wins', undefined, { fields: { side_a_score: 1 }, links: { side_a: [100] } }],
+  ['petanque leave_side_a, side A full of others', 'eden:petanque_piste', 'leave_side_a', undefined, { links: { side_a: [2, 3, 4] } }],
+  ['petanque leave_side_a, this Soul on side A', 'eden:petanque_piste', 'leave_side_a', undefined, { links: { side_a: [100] } }],
 ];
 
 for (const [name, kind, form, args, world] of TRIES) {

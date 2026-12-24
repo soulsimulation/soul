@@ -12,6 +12,9 @@
 // It goes by the paths of Node's file functions, so it does not see everything. Four ways into another home stay open: a
 // hard link that is there already (the file has two names, and neither says so), `cp` with `dereference` over a folder
 // that holds a link out, a database opened with `node:sqlite`, and a socket by its path (`listen`, `connect`).
+//
+// And a test file that ends red says how, on stderr (`endsRed` below): Node's report of one that died before its first test
+// was told holds its exit code and nothing else.
 import child from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -21,7 +24,7 @@ import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const { appendFileSync, existsSync, lstatSync, readlinkSync, realpathSync } = fs;
+const { appendFileSync, existsSync, lstatSync, readlinkSync, realpathSync, writeSync } = fs;
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 /**
@@ -154,3 +157,17 @@ for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'e
   if (was[promisify.custom]) child[name][promisify.custom] = (...args) => was[promisify.custom](...carried(args));
 }
 syncBuiltinESMExports();
+
+/** A test file's last word when it ends with a code that is not 0: the code, when, what was still open, and who called
+ *  `process.exit`, if anyone did. A red file with no such word was ended from outside, or crashed below JavaScript. */
+if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
+  const exit = process.exit;
+  let by = 'nobody called process.exit';
+  process.exit = function (code) { by = String(new Error('process.exit was called').stack); return exit.call(process, code); };
+  const endsRed = (code) => {
+    code = process.exitCode ?? code;
+    if (code) try { writeSync(2, `${basename(process.argv[1])} ended with code ${code} after ${Math.round(performance.now())} ms; open: ${process.getActiveResourcesInfo().join(', ') || 'nothing'}; ${by}\n`); } catch { /* nobody reads it */ }
+  };
+  process.on('exit', endsRed);
+  setImmediate(() => { process.off('exit', endsRed); process.on('exit', endsRed); }).unref(); // after the test runner's own, which sets the code
+}

@@ -39,7 +39,8 @@ export const OWNER_ONLY = {
   cast: ['which Souls live on this computer', first('up')],
   dashboard: ['the owner\'s page, which changes settings', (w) => !w.includes('--json')],
   default: ['which Soul commands go to', always],
-  direct: ['the owner\'s wishes to a Soul', (w) => w.length > 1],
+  // one word is the Soul whose wishes are read; with a Soul named in front (soulsimulation#9535), a word that is not that Soul may be a wish
+  direct: ['the owner\'s wishes to a Soul', (w, typed) => w.length > 1 || (w.length === 1 && typed.includes('--soul') && w[0] !== typed[typed.indexOf('--soul') + 1])],
   doctor: ['the files of this home', flag('--fix', '--drop')],
   export: ['a Soul\'s files and its login', always],
   feedback: ['what is sent to the developers, on the owner\'s yes', (w, typed) => (some(w) && w[0] !== 'list') || typed.includes('--as')], // (it sends every word it does not know)
