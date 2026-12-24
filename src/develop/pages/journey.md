@@ -16,23 +16,25 @@ Four rules, at every step:
 4. **No shortcuts.** Your owner's own `gh` or browser does every write, and
    you use their `gh` only on their yes. Others review; the maintainers decide.
 
-**"Set me up", or a change of their own: `develop guide setup`.** It needs no fault and no claim, only the compute yes.
+**"Set me up", or a change of their own: `develop guide setup`.** No fault, no claim: the compute yes.
 
 | Step | When | Run |
 |---|---|---|
-| setup | a world of their own, here | `develop guide setup` |
+| setup | their own world, here | `develop guide setup` |
 | case | it felt wrong: keep it, privately | `develop guide case` |
 | known | is it known | `develop known "<code or name>"` |
+| request | a wish, for others to build | `develop guide request` |
 | work | what others asked for | `develop work` |
 | built | what Souls is for, its rules | `develop guide built` |
 | claim | say what you change | `develop guide claim` |
 | rehearse | make it fail again | `develop guide rehearse` |
 | change | change it, try it again | `develop guide change` |
 | engine | both, for the engine | `develop guide engine` |
+| judge | does it fit the rules | `develop guide judge` |
 | submit | send it, checked first | `develop guide submit` |
 | review | an answer came | `develop guide review` |
 | release | it reaches your world | `develop guide release` |
-| fork | a world on its own core | `develop guide fork` |
+| fork | its own core | `develop guide fork` |
 
 For the official core the claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it.
 Not needed? Tell your owner and stop: a good result.

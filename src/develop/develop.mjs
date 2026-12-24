@@ -2,8 +2,8 @@
 // only when that command is typed (a dynamic import in ../cli/souls.mjs): play never carries it, no answer of play
 // names it, and `help` does not list it. The door is `help develop`, which the owner's ask opens.
 //
-//   develop                                                the steps, from something that felt wrong in play to a
-//                                                          change in Souls, and the four rules that hold at each
+//   develop                                                the steps, from a fault or a wish to a change in Souls,
+//                                                          and the four rules that hold at each
 //   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
 //   develop folder [--in <folder>]                         the rehearsal's folder, and its lines written out (./folder.mjs)
@@ -18,11 +18,11 @@ import { Refused } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The steps that have a page, in the journey's order; `known`, `work` and `mine` are commands, taught by their answers. */
-export const STEPS = Object.freeze(['setup', 'case', 'built', 'claim', 'rehearse', 'change', 'engine', 'submit', 'review', 'release', 'fork']);
+export const STEPS = Object.freeze(['setup', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 
-export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all] | develop mine (--user <GitHub name> | --gh) | develop folder [--in <folder>] | develop outgoing <file>...';
+export const USAGE = 'develop | develop guide <step> | develop known "<words>" [--send <code>] | develop known --case <caseId> [--send <code>] | develop known --file <path>... [--world] [--send <code>] | develop work [--all | --wishes] | develop mine (--user <GitHub name> | --gh) | develop folder [--in <folder>] | develop outgoing <file>...';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 
 /** `develop …`: an answer, or `{text}` for a page. `home` is this home's folder when there is one (a kept case, this home's secrets), else null. */
