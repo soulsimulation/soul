@@ -1,8 +1,8 @@
-# Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-harvest
-on: { push: { branches: [trial/n15-harvest] } }
+# Trial, never merged (soulsimulation/soulsimulation#10277): made-up Souls and one scripted conductor in test worlds this job starts.
+name: trial-n12-tops
+on: { push: { branches: [trial/n12-tops] } }
 permissions: { contents: read }
-concurrency: { group: trial-harvest, cancel-in-progress: true }
+concurrency: { group: trial-n12-tops, cancel-in-progress: true }
 jobs:
   harvest:
     runs-on: ubuntu-24.04
@@ -11,8 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: before, client: 648cf4e6a80d6aa8576de3fd1ed247a90a711f14 }
-          - { which: after, client: b8a350af9708e7ae167dfd4509105def2adf66f5 }
+          - { which: after, client: 8f0dde977936bea5e88cc34239b1408b0e08e7ac }
     env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: f6c9345b1d2b05a4b83d2c6b3823e5746913b7da }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
