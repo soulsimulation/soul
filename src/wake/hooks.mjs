@@ -104,6 +104,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
   }
   if (event === 'prompt') {
     const rows = [], from = [];
+    let mails = 0, over = 0; // rows of messages to serve, and rows that tell of messages let go (soulsimulation/soulsimulation#10469)
     for (const s of souls) {
       const st = await ask(s.id, { op: 'status', cast: true }); // `cast`: a read, no arrival
       if (!st || st.ok === false) continue;
@@ -114,20 +115,24 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       if (waits && st.connected === true) t = await ask(s.id, { op: 'turn', tell: true }, true);
       if (t && t.ok !== false) {
         words = unserved(t).length ? unserved(t) : words;
-        const over = (l) => l.kind === 'mail-over'; // the owner's words before the others': told once (soulsimulation/soulsimulation#10469)
-        lines = [...(t.items ?? []).filter(over), ...(t.items ?? []).filter((l) => !over(l)), ...(t.wakes ?? [])];
+        const isOver = (l) => l.kind === 'mail-over', gone = (t.items ?? []).filter(isOver); // the owner's words before the others'
+        over += gone.length;
+        lines = [...gone, ...(t.items ?? []).filter((l) => !isOver(l)), ...(t.wakes ?? [])];
         from.push(...(t.items ?? []).map((l) => [s.id, t, { items: [l] }, line({ soul: s.name ?? s.id, ...l })]));
         if (Array.isArray(t.brief?.heard) && t.brief.heard.length) lines.push({ heard: t.brief.heard });
         if (t.inbox?.kept) lines.push({ inbox: t.inbox }); // how many kept words wait, and the read that has them
       }
       const name = s.name ?? s.id;
+      mails += words.length;
       rows.push(...words.map((m) => line({ soul: name, kind: 'mail', id: m.id, text: m.text, at: m.at })));
       rows.push(...lines.map((l) => line({ soul: name, ...l })));
       // what each read handed once (a reflex fired, a schedule missed, a restart recovered): said here, not lost
       for (const a of [st, t]) for (const k of ['missed', 'changed', 'recovered']) if (says(a?.[k])) rows.push(line({ soul: name, [k]: a[k] }));
     }
     if (!rows.length) return null;
-    return tellShown(from, fit(`Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`, rows, PROMPT_MOST));
+    const head = !mails && over ? `Souls: your owner wrote while no chat ran. Those messages are over: nothing to serve or carry out, only to tell your owner of${rows.length > over ? '. Other lines came for their Souls too' : ''}.`
+      : `Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`;
+    return tellShown(from, fit(head, rows, PROMPT_MOST));
   }
   if (event === 'stop') {
     if (paused) return null;

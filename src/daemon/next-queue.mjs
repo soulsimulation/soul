@@ -20,6 +20,8 @@
 // - not for ever: an item handed HANDS_MOST times and never taken is let go (a message is left to `automation`);
 // - coalesced: words said where this Soul is gathered (souls#8006) wait GATHERING_WAKE_MS after the first of them, and
 //   go together, or with anything else handed sooner;
+// - the line that tells of owner's messages let go (mail-over.mjs) wakes nobody: it goes with anything else handed, or to a
+//   reader that takes everything (`all`), and one that may cut it (`keepOver`) has it again until it showed it whole;
 // - bounded: at most MOST items; the oldest words of others go first, the owner's messages never.
 //
 // Wakes are not here: the wake budget (../wake/wake.mjs) keeps its own handed and taken, and `next` asks it beside.
@@ -124,12 +126,13 @@ export class NextQueue {
    * was handed to the same reader and not taken is due again at once), `via` ('next' or 'stream': the two readers of
    * this queue, so a message one handed is not handed by the other until it is due again), `open(id)` (a message is
    * still open here; one the world has not given this process yet is kept back, not dropped) and `serving(id)` (an act
-   * serves the message). Each line carries the queue's id for it in `qid` (#8472: its own `item`, a calendar line's, is left as it was) and, when handed before, `again: true`.
+   * serves the message). `beside`: only what wakes nobody by itself, for a reader handed something that is not in this
+   * queue. Each line carries the queue's id for it in `qid` (#8472: its own `item`, a calendar line's, is left as it was) and, when handed before, `again: true`.
    */
   hand(now = Date.now(), opts = {}) {
     this.#expire(now);
     const due = this.#dueNow(now, opts);
-    for (const i of due) { this.#handed(i, now, opts.via); if (opts.unprinted) i.unprinted = true; }
+    for (const i of due) if (!(opts.keepOver && i.kind === 'mail-over')) { this.#handed(i, now, opts.via); if (opts.unprinted) i.unprinted = true; }
     return due.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
       .map((i) => ({ ...i.line, qid: i.id, ...(i.hands > 1 || i.maybe ? { again: true } : {}) }));
   }
@@ -178,8 +181,8 @@ export class NextQueue {
   #dueNow(now, opts = {}) {
     const due = this.items.filter((i) => this.#due(i, now, opts));
     const at = this.wakeAt(now);
-    if (opts.all || (at !== null && now >= at) || due.some((i) => !gathered(i))) return due;
-    return due.filter((i) => !gathered(i));
+    if (opts.beside) return due.filter((i) => i.kind === 'mail-over');
+    return opts.all || (at !== null && now >= at) || due.some((i) => !gathered(i) && i.kind !== 'mail-over') ? due : [];
   }
 
   #due(i, now, { start = false, via = 'next', open = () => true, serving = () => false } = {}) {
@@ -208,6 +211,10 @@ export class NextQueue {
     return k;
   }
 
+  /** soulsimulation#10469: the agent took up the message `id` (a note, an act or a plan for it): saved with it, so that no chat
+   *  is told later that nobody answered. Returns whether that is new. */
+  takenUp(id) { const i = this.items.find((x) => x.id === id && !x.up); if (i) i.up = true; return Boolean(i); }
+
   /** The message `id` closed: it leaves the queue, and so does an act's end for it (that needs a turn only while the
    *  message is open), unless it leaves a paused plan to decide on (soulsimulation#10194, errand.mjs) and no reader
    *  said it has it. `state`: how the message closed. */
@@ -232,6 +239,9 @@ export class NextQueue {
   over() { return this.items.find((i) => i.kind === 'mail-over' && i.state === 'waiting'); }
   /** That item, taken for a reader that is no `next`; or undefined. */
   takeOver() { const i = this.over(); if (i) this.items.splice(this.items.indexOf(i), 1); return i; }
+
+  /** A reader that had it by `keepOver` showed the lines `ids` whole: told, if it is one of them. Returns whether it was. */
+  overShown(ids) { return ids.includes(this.over()?.id) && Boolean(this.takeOver()); }
 
   /** Counts by state, for `status`. */
   view() {

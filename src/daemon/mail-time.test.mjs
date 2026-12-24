@@ -125,7 +125,7 @@ async function client(t, env = {}) {
   t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
   let given = 0;
   const clocksTo = (by) => writeFileSync(join(root, 'clocks.json'), JSON.stringify(by));
-  return { ask, until, roots, logText, clocksTo, again: async () => { await ask('stop'); await gone; await start(); },
+  return { ask, until, roots, logText, clocksTo, state: () => readFileSync(rt.state, 'utf8'), again: async () => { await ask('stop'); await gone; await start(); },
     put: async (id, at) => { roots.tell({ mail: { id, text: `words of ${id}`, at } }); given++; await until(`given ${id}`, () => logText().split(/message m_\w+$/m).length > given); },
     /** The lines the next read hands that tell of messages let go. */
     over: async () => (await ask('next', { listener: 'l_1', start: true, take: true, now: true, seconds: 0 })).lines.filter((l) => l.kind === 'mail-over'),
@@ -459,7 +459,7 @@ test('#10469: one whose 15 minutes ran out while the client was closed is told o
   assert.deepEqual((await c.over()).map(said), [['words of m_1']]);
 });
 
-test('#10469: a newer message stands alone, open or answered; `pending` and a new stream tell of one as `next` does', async (t) => {
+test('#10469: a newer message stands alone, open or answered; `pending` tells of one as `next` does', async (t) => {
   const c = await client(t);
   await c.put('m_1', T0); await lapse(c, 'm_1');
   await c.put('m_2', T0 + 2000);
@@ -469,8 +469,46 @@ test('#10469: a newer message stands alone, open or answered; `pending` and a ne
   await c.put('m_3', T0 + 2010); await lapse(c, 'm_3', 2 * QUARTER);
   const p = await c.ask('pending', { within: 0, list: true });
   assert.deepEqual([said(p.over), p.open], [['words of m_3'], []]);
-  await c.put('m_4', T0 + 4000); await lapse(c, 'm_4', 3 * QUARTER);
-  const s = await c.ask('stream', { stream: 's_1', seconds: 0 });
-  assert.deepEqual(s.lines.filter((l) => l.kind === 'mail-over').map(said), [['words of m_4']]);
+});
+
+test('#10469: one the agent took up is told to nobody as unanswered, also after a restart', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await c.put('m_2', T0 + 1); await c.put('m_3', T0 + 2);
+  assert.deepEqual(await c.open(), ['m_1', 'm_2', 'm_3']); // read by `pending`: the queue has them waiting still
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'on it' })).open, true);
+  assert.equal((await c.ask('plan', { do: 'set', steps: ['wait 1s'], for: 'm_2' })).ok, true);
+  assert.equal((await c.ask('plan', { do: 'set', steps: ['no such step'], for: 'm_3' })).ok, false);
+  c.clocksTo({ wall: QUARTER, steady: 0 });
+  await c.again();
+  c.clocksTo({ wall: QUARTER + 11_000, steady: 11_000 });
+  for (const id of ['m_1', 'm_2', 'm_3']) await c.until(`${id} let go`, () => c.logText().includes(`message ${id} let go`));
+  assert.deepEqual((await c.over()).map(said), [['words of m_3']], 'only the one that nothing was done for');
+});
+
+test('#10469: the line ends no wait by itself; a reader that may cut has it until it showed it whole; an `ack` for it takes it off', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await lapse(c, 'm_1');
+  const alone = await c.ask('next', { listener: 'l_1', seconds: 1 });
+  assert.deepEqual([alone.lines, alone.timedOut], [[], true]);
+  assert.deepEqual((await c.ask('stream', { stream: 's_1', seconds: 0 })).lines, []);
+  const turn = async () => (await c.ask('turn', { tell: true })).items.filter((l) => l.kind === 'mail-over');
+  const [l] = await turn();
+  assert.deepEqual([said(l), l.messages[0].age], [['words of m_1'], '16 min']);
+  await c.ask('told', { whole: [] }); await c.again();
+  assert.equal((await turn())[0].qid, l.qid, 'it was cut away');
+  assert.equal((await c.ask('pending', { within: 0, list: true, tell: true })).over.qid, l.qid);
+  await c.ask('told', { whole: [l.qid] });
+  assert.deepEqual([await turn(), await c.over()], [[], []]);
+  await c.put('m_2', T0 + 4000); await lapse(c, 'm_2', 2 * QUARTER);
+  assert.equal((await c.ask('ack', { id: 'm_2', reply: 'here' })).code, 'mail-closed');
   assert.deepEqual(await c.over(), []);
+});
+
+test('#10469: the words of one too old to be told leave the file', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await lapse(c, 'm_1');
+  assert.equal((await c.ask('pending', { within: 0 })).over, true);
+  assert.ok(c.state().includes('words of m_1'));
+  c.clocksTo({ wall: QUARTER + 86_400_000, steady: QUARTER });
+  await c.until('gone from the file', () => !c.state().includes('words of m_1'));
 });
