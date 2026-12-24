@@ -160,7 +160,7 @@ try {
   const who = h.people, names = (l) => l.map((p) => p.name).join(', ');
   const parts = GOAL === 'meal' ? who.map((p, n) => ({ p, thing: n % 2 ? things.meal2 : things.meal1, name: n % 2 ? 'table 2' : 'table 1', role: n < 2 ? 'cook' : 'diner', host: n < 2 }))
     : GOAL === 'game' ? who.slice(0, 6).map((p, n) => ({ p, thing: things.piste, role: n % 2 ? 'side_b' : 'side_a', host: n === 0 }))
-      : who.slice(0, CREW).map((p, n) => ({ p, thing: things.bay, role: null, host: n === 0 }));
+      : who.slice(0, CREW).map((p, n) => ({ p, thing: things.bay, role: null, host: n < Number(process.env.OPENERS ?? 1) }));
   for (const { p, ...part } of parts) { mem.get(p.id).part = part; const others = names(parts.filter((q) => q.p !== p && q.thing === part.thing).map((q) => q.p));
     await c('direct', p.id, `${SAYS} Your part: ${part.role ?? 'build'} at ${part.name ?? topic} (${part.thing})${GOAL === 'meal' && part.host ? ', and you put it on the calendar' : ''}. With you: ${others}.`); }
   // 3. the first turns at once: the leads', then the others' side by side
@@ -186,6 +186,6 @@ try {
   for (const p of h.people) { const dir = join(h.home, 'souls', p.id, 'runtime'); for (const f of existsSync(dir) ? readdirSync(dir).filter((f) => /\.log$/.test(f)) : []) for (const l of readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /schedule:|plan|missed|busy:/.test(l)).slice(-12)) console.log(`LOG ${p.name} ${l.slice(0, 260)}`); }
   const by = {}; for (const t of turns) by[t.why] = (by[t.why] ?? 0) + 1;
   for (const t of turns) console.log(`TURNROW ${JSON.stringify(t)}`);
-  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
+  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
 } catch (e) { console.log(e.stack); code = 1; } finally { over = true; await recording; await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);

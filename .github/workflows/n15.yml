@@ -1,8 +1,8 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-again
-on: { push: { branches: [trial/n15-again] } }
+name: trial-bay
+on: { push: { branches: [trial/n15-bay] } }
 permissions: { contents: read }
-concurrency: { group: trial-again, cancel-in-progress: true }
+concurrency: { group: trial-bay, cancel-in-progress: true }
 jobs:
   goal:
     runs-on: ubuntu-24.04
@@ -11,10 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goal: meal, crew: 6 }
-          - { goal: game, crew: 6 }
-          - { goal: bay, crew: 4 }
-          - { goal: bay, crew: 6 }
+          - { goal: bay, crew: 10, openers: 1 }
+          - { goal: bay, crew: 4, openers: 2 }
+          - { goal: bay, crew: 6, openers: 2 }
     env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,4 +40,4 @@ jobs:
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "CLIENT_DIR=$RUNNER_TEMP/client"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
       - run: node tools/trial/n15/again.mjs ${{ matrix.goal }}
-        env: { CREW: '${{ matrix.crew }}' }
+        env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}' }
