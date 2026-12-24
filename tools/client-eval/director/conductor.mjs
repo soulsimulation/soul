@@ -181,6 +181,7 @@ export function makeConductor({ run, notesFile, gapMs, told, log, sideBySide = 5
       } else if (w.kind === 'night') newPlan ||= !(await soul('plan')).plan || why === 'directed';
     }
 
+    t.said = words.length > 0;
     // 5. end with what runs without a turn
     const plan = (await soul('plan')).plan ?? null;
     // while an act for the owner runs, a plan step would end it: the plan goes on at that act's end line
@@ -189,7 +190,7 @@ export function makeConductor({ run, notesFile, gapMs, told, log, sideBySide = 5
       if (going) words.push('on my way');
       else {
         const skip = ['refused', 'overdue', 'unconfirmed'].includes(plan.what);
-        const a = await soul('plan', 'go', ...(skip ? ['--skip'] : []));
+        const a = await soul('plan', 'go', ...(skip ? ['--skip'] : [])); t.plan = 'go';
         if (skip) { words.push(`went on past "${String(plan.on).slice(0, 60)}" (${plan.reason ?? plan.what})`); t.skipped = { on: plan.on, what: plan.what, reason: plan.reason ?? null }; }
         if (a.ok === false) words.push(`plan go: ${a.code}`);
       }
@@ -199,7 +200,7 @@ export function makeConductor({ run, notesFile, gapMs, told, log, sideBySide = 5
         const near = (look.here ?? []).map((w) => /\(([0-9a-f]{32}-\d+)/.exec(w)?.[1]).filter(Boolean);
         const out = (look.outward ?? []).filter((o) => o.id).map((o) => o.id);
         const a = await soul('plan', ...stretch({ name, now: Date.now(), gapMs, places: [...new Set([...near, ...out])], seats, night }));
-        words.push(a.ok === false ? `no plan (${a.code})` : `plan of ${a.plan?.of ?? '?'} steps`);
+        t.plan = 'new'; words.push(a.ok === false ? `no plan (${a.code})` : `plan of ${a.plan?.of ?? '?'} steps`);
         if (hash(`${name} ${Math.floor(t.at / 60_000)}`) % 3 === 0 && look.souls_near?.length) {
           const other = look.souls_near[0].split(' (')[0];
           if (/^\S+$/.test(other)) await soul('whisper', other, `${other}, how is it with you?`);

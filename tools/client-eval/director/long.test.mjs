@@ -6,8 +6,8 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { askOf, castLine, readNotes, stretch, wishOf } from './conductor.mjs';
-import { dayOf, mailPlan, stopRun } from './long.mjs';
-import { ALL_HOURS, endOf, gapOf, ledger, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
+import { dayOf, mailPlan, sendPlan, stopRun } from './long.mjs';
+import { ALL_HOURS, endOf, gapOf, ledger, stillWindows, toAct, toldOf, whole, whyStill, windows } from './records.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000, names = ['Mira', 'Bo', 'Cass'];
 
@@ -58,6 +58,21 @@ test('lost, answered twice, handed again: counted from what was handed and what 
   assert.equal(of(9000).m4.lost, false, 'one just sent is not lost yet');
 });
 
+test('an owner who only sends: each Soul every 10 to 20 minutes, no night; and how long a Soul stood after it arrived', () => {
+  const day = dayOf(2, { sends: true }), names = ['Mira', 'Bo'], plan = sendPlan(day, names);
+  assert.deepEqual(day.night, { from: day.T, to: day.T });
+  assert.equal(day.gapMs, dayOf(23.5).gapMs, 'the plans of a day');
+  for (const n of names) {
+    const at = plan.filter((m) => m.name === n).map((m) => m.after / MIN);
+    assert.ok(at.length >= 6 && at.slice(1).every((x, k) => x - at[k] >= 10 && x - at[k] <= 20), `${n}: ${at}`);
+  }
+  assert.ok(plan.every((m) => /^Go to the .*, please\.$/.test(m.text)));
+  const turn = (id, at, served = []) => ({ id, name: id, at, served }), went = (phase) => [{ how: 'act', ok: true, phase }];
+  const turns = [turn('a', 0, went('running')), turn('a', 40_000), turn('b', 0, went('done')), turn('b', 90_000, went('running')), turn('c', 0, went('running')), turn('c', 5000)];
+  const outcomes = { a: [{ at: 35_000 }], b: [{ at: 1000 }, { at: 100_000 }], c: [{ at: 9000 }] };
+  assert.deepEqual(toldOf(turns, (id) => outcomes[id], 200_000), [{ name: 'a', at: 35_000, s: 5, told: true }, { name: 'b', at: 100_000, s: 100, told: false }]);
+});
+
 test('a window with nothing begun is named; an act is the first thing begun after the words', () => {
   const rows = [{ at: 5, soul: 'a' }, { at: 25, soul: 'a' }, { at: 12, soul: 'b' }], wins = windows(0, 30, 10);
   assert.deepEqual(stillWindows(rows, ['a', 'b'], wins), [{ soul: 'a', from: 10 }, { soul: 'b', from: 0 }, { soul: 'b', from: 20 }]);
@@ -79,9 +94,10 @@ test('why a Soul with an open plan stands: a turn it waits for, its own wait, an
   const now = Date.parse('2026-12-24T05:20:00Z'), steps = Array(18).fill({}), of = (plan, o = {}) => whyStill(plan && { steps, ...plan }, { now, ...o });
   assert.equal(of(null), null); assert.equal(of({ status: 'done' }), null);
   assert.deepEqual(of({ status: 'paused', current: { n: 8 }, paused: { what: 'refused', reason: 'resource-held', at: now - 14 * MIN } }, { left: 0 }),
-    { kind: 'turn', cause: 'its plan stopped at step 9 of 18 (refused, resource-held) at 05:06Z and waits for a turn; the home has 0 left this hour' });
+    { kind: 'turn', from: now - 14 * MIN, cause: 'its plan stopped at step 9 of 18 (refused, resource-held) at 05:06Z and waits for a turn; the home has 0 left this hour' });
   assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 20 * MIN, until: now + 5 * MIN } }).kind, 'own-wait');
   assert.equal(of({ status: 'running', current: { n: 2, startedAt: now - 20 * MIN, sequence: 9, sentAt: now - 20 * MIN } }).kind, 'act');
+  assert.equal(of({ status: 'running', current: { n: 4, startedAt: now - 3000, sequence: 9, sentAt: now - 2000 } }).from, now - 2000, 'an act sent two seconds ago is no standing');
   assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 40 * MIN, until: now - 20 * MIN } }).kind, 'overdue');
   assert.equal(of({ status: 'running', current: { n: 1 } }, { up: false }).kind, 'client');
 });

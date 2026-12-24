@@ -4,7 +4,7 @@
 // commands and nothing else. No model is called; everything stays under --dir and on this machine's loopback.
 //
 //   node tools/client-eval/director/long.mjs run --dir <fresh folder> --souls <souls checkout> [--hours 24] [--port 17600]
-//        [--template worlds/templates/eden-district.json] [--no-faults] [--stands 15] [--most-mb 950] [--commit <of a client that is no checkout>]
+//        [--template worlds/templates/eden-district.json] [--no-faults] [--sends] [--stands 15] [--most-mb 950] [--commit <of a client that is no checkout>]
 //   node tools/client-eval/director/long.mjs report --dir <folder>     the report again, of a run that is going or over
 //   node tools/client-eval/director/long.mjs standing --dir <folder>   who began nothing for --stands minutes now, and why
 //   node tools/client-eval/director/long.mjs stop --dir <folder>       ends a run (a file STOP in its folder does too), and what it left
@@ -42,7 +42,7 @@ import { budgetOf, readAutomation, readTurns } from '../../../src/wake/turns.mjs
 import { command } from './home.mjs';
 import { placeBoard } from './kit.mjs';
 import { makeConductor, notesOf } from './conductor.mjs';
-import { ALL_HOURS, begun, endOf, gapOf, jsonl, ledger, middle, most, remembered, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
+import { ALL_HOURS, begun, endOf, gapOf, jsonl, ledger, middle, most, remembered, stillWindows, toAct, toldOf, whole, whyStill, windows } from './records.mjs';
 
 const HERE = fileURLToPath(import.meta.url), ROOT = resolve(dirname(HERE), '../../..');
 const MIN = 60_000, HOUR = 3_600_000, GAP_MS = 2 * MIN, STOP = 'STOP';
@@ -51,19 +51,29 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const est = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
 const clampTo = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
-/** The run's parts, in ms from its start. */
-export function dayOf(hours) {
+/** The run's parts, in ms from its start. `sends`: the Souls' plans are those of a whole day, however short the run. */
+export function dayOf(hours, { sends = false } = {}) {
   const T = hours * HOUR, at = (f) => Math.round(T * f);
-  return { T, mailMs: Math.max(4 * MIN, at(1 / 36)), gapMs: Math.round(clampTo(at(1 / 36), 5 * MIN, 40 * MIN) / MIN) * MIN, windowMs: clampTo(at(1 / 24), 10 * MIN, HOUR), lineMs: hours >= 4 ? HOUR : Math.max(5 * MIN, at(1 / 8)),
-    host: at(0.06), gather: at(0.2), chatEnds: at(0.3), chatBack: at(0.32), restart: at(0.42), kill: at(0.5), nightSaid: at(0.56), night: { from: at(0.6), to: at(0.9) } };
+  return { T, mailMs: Math.max(4 * MIN, at(1 / 36)), gapMs: sends ? 39 * MIN : Math.round(clampTo(at(1 / 36), 5 * MIN, 40 * MIN) / MIN) * MIN, windowMs: clampTo(at(1 / 24), 10 * MIN, HOUR), lineMs: hours >= 4 ? HOUR : Math.max(5 * MIN, at(1 / 8)),
+    host: at(0.06), gather: at(0.2), chatEnds: at(0.3), chatBack: at(0.32), restart: at(0.42), kill: at(0.5), nightSaid: at(0.56), night: sends ? { from: T, to: T } : { from: at(0.6), to: at(0.9) } };
+}
+
+const PLACES = ['oak-1', 'commons-pavilion', 'commons notice board', 'oak-3', 'street-lamp-1', 'festival-balloon'];
+/** `--sends`: the owner sends each Soul somewhere every 10 to 20 minutes and writes nothing else. */
+export function sendPlan(day, names) {
+  const out = [];
+  names.forEach((name, i) => {
+    for (let t = (2 + i) * MIN, k = 0; t < day.T - 6 * MIN; t += (10 + (i * 7 + k * 3) % 11) * MIN, k++) out.push({ after: t, name, text: `Go to the ${PLACES[(i + k) % PLACES.length]}, please.` });
+  });
+  return out;
 }
 
 /** The owner's page messages: every `mailMs` outside the night, to the Souls in turn; every other one a walk, the rest a question. */
 export function mailPlan(day, names) {
-  const places = ['oak-1', 'commons-pavilion', 'commons notice board', 'oak-3', 'street-lamp-1', 'festival-balloon'], out = [];
+  const out = [];
   for (let t = Math.min(2 * MIN, day.mailMs), k = 0; t < day.T - 6 * MIN; t += day.mailMs, k++) {
     if (t > day.night.from - 2 * MIN && t < day.night.to + MIN) continue;
-    out.push({ after: t, name: names[(k * 3) % names.length], text: k % 2 ? 'What are you up to?' : `Go to the ${places[(k / 2) % places.length]}, please.` });
+    out.push({ after: t, name: names[(k * 3) % names.length], text: k % 2 ? 'What are you up to?' : `Go to the ${PLACES[(k / 2) % PLACES.length]}, please.` });
   }
   return out;
 }
@@ -153,11 +163,11 @@ async function startWorld({ dir, souls, template, port, log, env = {} }) {
 }
 
 /** One run; → the report. */
-export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, stands = 15, mostMb = 950, commit = commitOf(ROOT) }) {
+export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, sends = false, stands = 15, mostMb = 950, commit = commitOf(ROOT) }) {
   mkdirSync(dir, { recursive: true });
   dir = realpathSync(dir);
   if (existsSync(join(dir, 'run.jsonl'))) throw new Error('--dir holds a run already: name a fresh folder');
-  const day = dayOf(hours), homeDir = join(dir, 'home');
+  const day = dayOf(hours, { sends }), homeDir = join(dir, 'home');
   mkdirSync(homeDir, { recursive: true });
   const log = (s) => { const l = `${est(Date.now())} ${s}`; console.log(l); appendFileSync(join(dir, 'long.log'), `${new Date().toISOString()} ${s}\n`); };
   const told = (row) => appendFileSync(join(dir, 'run.jsonl'), JSON.stringify(row) + '\n');
@@ -259,11 +269,11 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, ${versions(readJson(join(dir, 'meta.json')))}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
 
     // what happens when
-    const events = mailPlan(day, people.map((p) => p.name)).map((m) => [m.after, () => mail(m.name, m.text)]);
-    events.push([day.host, () => { conductor.direct(people[0].name, `Host a "Picnic by the notice board" in ${Math.max(5, Math.round(day.gapMs / MIN / 2))} minutes and ask everybody.`); }]);
-    events.push([day.gather, () => { conductor.direct('all', `Everybody at the commons-pavilion at ${new Date(Date.now() + Math.max(6 * MIN, day.T * 0.03)).toISOString()}, please.`); }]);
-    events.push([day.nightSaid, () => { conductor.direct('all', `Be in for the night from ${new Date(night.from).toISOString()} to ${new Date(night.to).toISOString()}.`); }]);
-    if (faults) {
+    const events = (sends ? sendPlan : mailPlan)(day, people.map((p) => p.name)).map((m) => [m.after, () => mail(m.name, m.text)]);
+    if (!sends) events.push([day.host, () => { conductor.direct(people[0].name, `Host a "Picnic by the notice board" in ${Math.max(5, Math.round(day.gapMs / MIN / 2))} minutes and ask everybody.`); }]);
+    if (!sends) events.push([day.gather, () => { conductor.direct('all', `Everybody at the commons-pavilion at ${new Date(Date.now() + Math.max(6 * MIN, day.T * 0.03)).toISOString()}, please.`); }]);
+    if (!sends) events.push([day.nightSaid, () => { conductor.direct('all', `Be in for the night from ${new Date(night.from).toISOString()} to ${new Date(night.to).toISOString()}.`); }]);
+    if (faults && !sends) {
       events.push([day.chatEnds, async () => { told({ what: 'fault', fault: 'chat-killed', at: Date.now() }); log('fault: the chat is killed'); await conductor.end(); }]);
       events.push([day.chatEnds + (day.chatBack - day.chatEnds) / 2, () => mail(people[4].name, 'Go to the oak-1, please.')]); // written while nobody listens
       events.push([day.chatBack, () => { told({ what: 'fault', fault: 'chat-new', at: Date.now() }); log('a new chat takes over from the notes'); conductor = chat(); conductor.start(); }]);
@@ -338,7 +348,9 @@ export async function standingNow(dir, seen = { last: new Map(), to: null }, now
     const since = Math.max(seen.last.get(p.id) ?? 0, meta.t0, now >= night.to ? night.to : 0, woke);
     if (now - since <= (meta.stands ?? 15) * MIN) return [];
     const pid = readJson(runtimeOf(home, p.id).lock)?.pid, why = whyStill(readJson(join(home, 'souls', p.id, 'plan.json')), { now, up: Boolean(pid && alive(pid)), left, clock: est });
-    return why ? [{ at: now, name: p.name, soul: p.id, since, ...why }] : [];
+    if (!why) return [];
+    const { from = 0, ...said } = why, stood = Math.max(since, from); // a wait the plan named before this is not its standing
+    return now - stood > (meta.stands ?? 15) * MIN ? [{ at: now, name: p.name, soul: p.id, since: stood, ...said }] : [];
   });
 }
 
@@ -404,6 +416,8 @@ export async function report(dir) {
     turns: { deliveries: deliveries.length, soulTurns: turns.length, unasked: turns.filter((t) => t.why === 'unasked').length, perSoul: Object.fromEntries(names.map((n) => [n, turns.filter((t) => t.id === people.find((p) => p.name === n).id).length])), charged: charged.length, chargedInOneMoment: most([...charged.reduce((m, c) => m.set(Math.round(c.at / 1000), (m.get(Math.round(c.at / 1000)) ?? 0) + 1), new Map()).values()]),
       bytesPerSoulTurn: middle(bytes), bytesPerDelivery: middle(dBytes), secondsPerSoulTurn: middle(turns.map((t) => t.ms)) / 1000,
       estimate: { note: 'four bytes a token, answers read once, the skill (about 1,450 tokens) read first in each Soul turn; what a model writes and re-reads is not in it', tokens: Math.round((sum(bytes) + sum(dBytes)) / 4 + turns.length * 1450) } },
+    arrivals: toldOf(turns, (id) => remembered(join(dir, 'home/.souls'), id), end),
+    idleTurns: turns.filter((t) => t.items.length && !t.plan && !t.served.length && !t.said).reduce((a, t) => { const k = [...new Set(t.items.map((i) => i.kind))].sort().join('+'); return { ...a, [k]: (a[k] ?? 0) + 1 }; }, {}),
     lines: { handedByClientsNotPrintedByNext: unseen.map((u) => ({ at: est(u.at), name: nameOf(u.soul), cause: String(u.cause).slice(0, 80), charged: u.charged })), droppedWithTheChat: rows.filter((x) => x.what === 'dropped').flatMap((x) => x.items).length },
     night: { deliveries: deliveries.filter((d) => d.at >= night.from && d.at < night.to).length, turns: turns.filter((t) => t.at >= night.from && t.at < night.to).length, begun: world.filter((x) => x.at >= night.from && x.at < night.to).length },
     memory: { perSoul: Object.fromEntries(mem.map((m) => [m.name, { first: m.mb[0] ?? null, middle: middle(m.mb), most: most(m.mb), last: m.mb.at(-1) ?? null }])), all: { first: sum(mem.map((m) => m.mb[0] ?? 0)), most: most(samples.map((s) => sum(names.map((n) => s.of[n]?.mb ?? 0)))), last: sum(mem.map((m) => m.mb.at(-1) ?? 0)) }, worldd: { first: samples[0]?.of.worldd?.mb ?? null, last: samples.at(-1)?.of.worldd?.mb ?? null } },
@@ -417,6 +431,8 @@ export async function report(dir) {
     row('owner messages', `${r.mail.sent} sent; lost ${r.mail.lost.length}, answered twice ${r.mail.twice.length}, handed again ${r.mail.handedAgain}; ${JSON.stringify(r.mail.states)}; first answer after ${r.mail.answerS.middle} s in the middle, ${r.mail.answerS.most} at most`),
     row(`waking windows of ${r.acts.windowMin} min with nothing begun`, `${r.acts.still.length} of ${r.acts.windows}: ${Object.entries(r.acts.still.reduce((a, s) => ({ ...a, [s.name]: [...(a[s.name] ?? []), s.from] }), {})).map(([n, t]) => `${n} ${t.join(' ')}`).join('; ') || 'none'}`),
     row(`stood over ${meta.stands ?? 15} min awake with an open plan`, meta.stands === undefined ? 'not looked at in this run' : `${r.stands.filter((x) => x.kind !== 'own-wait').map((x) => `${x.name} from ${x.from}, ${x.minutes} min: ${x.cause}`).join('; ') || 'none'}; besides, ${r.stands.filter((x) => x.kind === 'own-wait').length} times a wait the plan itself names`),
+    row('sent somewhere, and the turn over before the arrival', `${r.arrivals.length} times; the next turn came ${middle(r.arrivals.filter((x) => x.told).map((x) => x.s))} s after the arrival in the middle, ${most(r.arrivals.filter((x) => x.told).map((x) => x.s))} at most; over a minute: ${r.arrivals.filter((x) => x.s > 60).map((x) => `${x.name} ${est(x.at)} ${x.s} s${x.told ? '' : ', none came'}`).join('; ') || 'none'}`),
+    row('turns handed something that did nothing with it', JSON.stringify(r.idleTurns)),
     row('things begun, by the world', `${r.acts.begun}: ${Object.entries(r.acts.perSoul).map(([n, k]) => `${n} ${k}`).join(', ')}`),
     row('page message to the act, by the world', `${r.direction.pageToActS.n}: middle ${r.direction.pageToActS.middle} s, most ${r.direction.pageToActS.most} s`),
     ...directed.map((d) => row(`chat to ${d.to}: "${d.words}"`, `turn after ${middle(d.turnMs) / 1000} s (most ${most(d.turnMs) / 1000}); act after ${middle(d.actMs) == null ? '?' : middle(d.actMs) / 1000} s (most ${most(d.actMs) == null ? '?' : most(d.actMs) / 1000})`)),
@@ -453,7 +469,7 @@ if (isMain(import.meta.url)) {
     const list = await standingNow(dir);
     console.log(list.map((x) => `${x.name} since ${est(x.since)}: ${x.cause}`).join('\n') || 'nobody who is awake and has an open plan');
   } else if (argv[0] === 'run' && dir && souls && hours > 0 && hours <= 72) {
-    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), stands: Number(opt('stands') ?? 15), mostMb: Number(opt('most-mb') ?? 950), ...(opt('commit') ? { commit: opt('commit') } : {}), ...(opt('template') ? { template: opt('template') } : {}) });
+    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), sends: argv.includes('--sends'), stands: Number(opt('stands') ?? 15), mostMb: Number(opt('most-mb') ?? 950), ...(opt('commit') ? { commit: opt('commit') } : {}), ...(opt('template') ? { template: opt('template') } : {}) });
     console.log(readFileSync(join(dir, 'report.md'), 'utf8'));
     process.exit(!r.whole || r.mail.lost.length || r.mail.twice.length || r.acts.still.length ? 1 : 0);
   } else { console.error(readFileSync(HERE, 'utf8').split('\n').slice(5, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }

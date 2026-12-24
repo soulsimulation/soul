@@ -34,6 +34,10 @@ node tools/client-eval/director/long.mjs run --dir .local/<fresh> --souls <souls
 node tools/client-eval/director/long.mjs stop --dir .local/<the same>
 ```
 
+With `--sends` the owner sends each Soul somewhere every 10 to 20 minutes and nothing else happens: no question, no night,
+no fault. The report then says how long each Soul stood after it arrived until its next turn, and which turns had nothing
+to do.
+
 It runs in the foreground and stops what it started when it ends or is stopped. `hours.log` in the folder gets a line an
 hour, `pids.json` holds every process, `report.md` the result. It exits 1 if a message was lost or answered twice, or a
 Soul stood still for a waking hour. A Soul that is awake, has an open plan and begins nothing for 15 minutes (`--stands`)
