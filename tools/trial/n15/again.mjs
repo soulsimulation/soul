@@ -162,6 +162,7 @@ async function next(ms) {
 try {
   const placed = await furnish(world);
   for (const k of ['board', 'meal1', 'meal2', 'piste', 'bay']) things[k] = placed[k].names?.['1'];
+  await world.keep();
   h = await makeHome(world, castOf(N));
   for (const p of h.people) mem.set(p.id, {});
     const t0 = Date.now();
@@ -206,7 +207,7 @@ try {
   for (const r of (auto.turns ?? []).toReversed()) log(`ROW ${r.charged ? 'CHARGED' : 'free'} ${r.at} ${r.souls.map((id) => h.people.find((p) => p.id === id)?.name).join('+')} ${r.cause}${r.why ? ` (${r.why})` : ''}`);
   await c('cast'); await c('cast', '--json');
   for (const p of h.people) { const dir = join(h.home, 'souls', p.id, 'runtime'); for (const f of existsSync(dir) ? readdirSync(dir).filter((f) => /\.log$/.test(f)) : []) for (const l of readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /schedule:|plan|missed|busy:/.test(l)).slice(-12)) console.log(`LOG ${p.name} ${l.slice(0, 260)}`); }
-  const after = await lively(world, h, Number(process.env.LIVELY_MIN ?? 11)).catch((e) => { log(`lively: ${e.stack}`); return { failed: e.message }; });
+  const after = await lively(world, h, Number(process.env.LIVELY_MIN ?? 11), placed.chairs).catch((e) => { log(`lively: ${e.stack}`); return { failed: e.message }; });
   const by = {}; for (const t of turns) by[t.why] = (by[t.why] ?? 0) + 1;
   for (const t of turns) console.log(`TURNROW ${JSON.stringify(t)}`);
   console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour, after })}`);

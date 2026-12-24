@@ -1,7 +1,7 @@
 // A trial, not for main (soulsimulation/soulsimulation#9535): one local test world, made from the empty template with the
 // published programs of the world kit, and a home of made-up Souls on this checkout's client. No model is called.
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -33,6 +33,10 @@ export async function startWorld({ souls, client, port = 7400 }) {
   const folder = /^soul {2}(\S+)\/soul/m.exec(said)[1], page = /^world (\S+)/m.exec(said)[1];
   const world = { page, folder, directory: Object.assign(new URL('/', page), { port: String(port + 1) }).href, base: new URL('/', page).href, name: page.split('/').at(-2),
     async god(...words) { const r = await run(join(folder, 'god'), words); return r.lines.at(-1) ?? { unread: (r.out + r.err).slice(-600) }; },
+    // from here on the world keeps its recorded minutes: with a store only the world's record names a creator, so all placing comes first
+    async keep() { mkdirSync(join(folder, 'store')); p.kill('SIGUSR1');
+      for (const end = Date.now() + 90_000; !/^restarted worldd/m.test(said); await sleep(200)) if (p.exitCode !== null || Date.now() > end) throw new Error(`no restart: ${said.slice(-1500)}`);
+      const d = await world.god('describe'); log(`KEEPS its minutes: ${cut(d.nodes?.length ?? d.things?.length ?? d, 200)} things after the restart; history ${readdirSync(join(folder, 'world/history')).join(' ')}`); if (d.ok === false) throw new Error(cut(d)); },
     stop: () => new Promise((ok) => { p.on('exit', ok); p.kill('SIGTERM'); }) };
   return world;
 }
@@ -64,6 +68,8 @@ export async function furnish(world, { bay = resolve('tools/trial/n15/rack-bay.s
   const placed = {};
   for (const [key, kind, at, title] of [['board', 'eden:notice_board', '2,0,-4', 'notice board'], ['meal1', 'eden:shared_meal', '-12,0,-6', 'long meal table'], ['meal2', 'eden:shared_meal', '-12,0,2', 'second meal table'], ['piste', 'eden:petanque_piste', '14,0,2', 'petanque piste']]) placed[key] = await put(kind, at, title);
   placed.bay = await world.god('scene', 'place', bay, '--at', '0,-24');
+  placed.chairs = [];
+  for (let n = 0; n < 10; n++) { const r = await put('eden:chair', `${(n % 5) * 2 - 4},0,${10 + Math.floor(n / 5) * 3}`, `chair ${n + 1}`); if (!r.names?.['1']) throw new Error(`no chair: ${cut(r)}`); placed.chairs.push(r.names['1']); }
   log(`placed: ${cut(placed, 1800)}`);
   return placed;
 }

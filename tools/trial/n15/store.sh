@@ -1,5 +1,6 @@
 #!/bin/bash
-# A trial, not for main: in this trial's checkout only, each copied world keeps a store beside it, so it writes its recorded minutes.
+# A trial, not for main: in this trial's checkout only, a copied world whose folder has a `store` keeps its recorded minutes there. The
+# script makes that folder once everything is placed, and restarts the world server.
 set -euo pipefail
-sed -i -e 's|HOME="$0/home" TMPDIR|WORLDD_STORE="folder:$0/store" HOME="$0/home" TMPDIR|' -e 's|mkdir -p "$DIR/home" "$DIR/tmp"|mkdir -p "$DIR/home" "$DIR/tmp" "$DIR/store"|' v2/tools/dev/run.sh
-git diff --stat; [ "$(grep -c '\$0/store\|\$DIR/store' v2/tools/dev/run.sh)" = 2 ]
+sed -i -e 's#exec env -i PATH=#exec env -i $([ ! -d "$0/store" ] || echo "WORLDD_STORE=folder:$0/store") PATH=#' v2/tools/dev/run.sh
+grep -n 'WORLDD_STORE=folder' v2/tools/dev/run.sh; bash -n v2/tools/dev/run.sh

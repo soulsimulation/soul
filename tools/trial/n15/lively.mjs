@@ -3,9 +3,7 @@
 import { resolve } from 'node:path';
 import { cut, log, run, sleep } from './world.mjs';
 
-export async function lively(world, h, minutes) {
-  const d = await world.god('describe'), ground = (d.nodes ?? d.things ?? []).find((n) => /:ground/.test(n.kind))?.id, seats = [];
-  for (let n = 0; n < h.people.length; n++) { const r = await world.god('place', 'eden:chair', '--in', ground, '--at', `${(n % 5) * 2 - 4},0,${10 + Math.floor(n / 5) * 3}`, '--title', `chair ${n + 1}`); seats.push(r.names?.['1']); if (!seats[n]) log(`no chair: ${cut(r)}`); }
+export async function lively(world, h, minutes, seats) {
   const end = Date.now() + minutes * 60_000, n = { sat: 0, rose: 0, said: 0, refused: 0 }, why = {};
   log(`LIVELY ${minutes} min, chairs ${seats.filter(Boolean).length}`);
   await Promise.all(h.people.map(async (p, k) => {
