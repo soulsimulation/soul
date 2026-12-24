@@ -385,7 +385,7 @@ export async function report(dir) {
   // the home's list says what each daemon handed; what the conductor was given is what `next` printed
   const daemonHands = f.turnList.filter((r) => r.mode === 'live' && r.why !== 'found nothing').flatMap((r) => (r.souls ?? []).map((s) => ({ at: r.at, soul: s, cause: r.cause, charged: r.charged })));
   const kindOf = (cause) => (/^(called|invite|act-end|member|creator|mail|heard)\b/.exec(cause)?.[1] ?? null), wake = (k) => k === 'wake' || k === 'plan';
-  const near = (d, x) => x.at >= d.at - 1000 && x.at < d.at + 15_000 && x.items.some((i) => i.soul === d.soul && (kindOf(d.cause) ? i.kind === kindOf(d.cause) : wake(i.kind)));
+  const near = (d, x) => x.at >= d.at - 1000 && x.at < d.at + MIN && x.items.some((i) => i.soul === d.soul && (kindOf(d.cause) ? i.kind === kindOf(d.cause) : wake(i.kind)));
   const unseen = daemonHands.filter((d) => !rows.some((x) => (x.what === 'handed' || x.what === 'dropped') && near(d, x)));
   const pageActs = mails.filter((m) => m.acts).map((m) => ({ name: m.name, s: toAct(world, m.soul, m.at, m.at + (m.answeredAfterMs ?? 0)) })).filter((x) => x.s !== null);
   const directed = rows.filter((r) => r.what === 'directed').map((d) => ({ words: d.words.slice(0, 60), to: d.to, turnMs: d.turns.map((t) => t.at - d.at), actMs: d.turns.map((t) => toAct(world, people.find((p) => p.name === t.name)?.id, d.at, t.at)) }));
