@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { help } from '../cli/souls.mjs';
-import { activityHelp, clientHelp } from './activity.mjs';
+import { activityHelp, clientHelp, howToOf } from './activity.mjs';
 import { kindsHeld } from '../check/state.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
@@ -134,4 +134,16 @@ test('K12: the CLI asks the Soul\'s running client for help <activity>; with non
     await new Promise((ok) => server.close(ok));
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('soulsimulation#10336: help says who holds a thing in words, and drives a bicycle by the steer that goes there', () => {
+  const cup = { kind: 'eden:cup', text: { card: 'A cup.' }, card: { text: 'card' }, forms: { take: { who: 'anyone' }, sip: { who: 'holder' } } };
+  assert.deepEqual(howToOf(cup).acts, ['act take:<id>   anyone', 'act sip:<id>   whoever holds it']);
+  const bicycle = { kind: 'eden:bicycle', text: { card: 'A bicycle.', howto_ride: 'Get on, then steer.' }, card: { text: 'card' },
+    vehicle: { drive: 'saddle', steer: 'steer', ground: 'level' }, slots: { saddle: { posture: 'sit' } },
+    forms: { ride: { who: 'anyone' }, steer: { who: 'holder', takes: { toward: { type: 'thing', select: { of: 'things' } } } } },
+    howtos: { ride: { text: 'howto_ride', steps: [{ form: 'ride' }, { form: 'steer' }] } } };
+  const h = howToOf(bicycle);
+  assert.deepEqual(h.how, ['Get on, then steer. (act ride:<id>, then act carrier:steer:<id> x=<m> z=<m>)']);
+  assert.deepEqual(h.acts, ['act ride:<id>   anyone', 'act carrier:steer:<id> x=<m> z=<m>   whoever sits in its saddle']);
 });

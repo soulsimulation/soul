@@ -329,6 +329,16 @@ test('a body on the move is given where it last was, and that it moves; one that
   assert.deepEqual(rows.get('73636f7065-3').pos, rows.get('73636f7065-2').pos, 'the rows read the same place');
 });
 
+// A thing driven somewhere and put down keeps its course field (80), emptied. It was read as moving for good.
+test('soulsimulation#10336: a thing with a course is moving; one whose course is emptied stands', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
+  const ways = [[80, new Map([[1, [[[30_000_000, 0, 0], 0]]], [2, 1]])], [80, new Map()], [80, []], [28, 1]];
+  const kids = ways.map((f, k) => put(new Map([[1, [scope, 2 + k]], [2, 'eden:bicycle'], [3, [scope, 1]], [6, new Map([f])], [10, []]])));
+  const place = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, kids.map((h) => Buffer.from(h, 'hex'))]]));
+  const rows = rowsOf({ roots: () => JSON.stringify({ 0: place }), record: (h) => held.get(h) }), of = (n) => rows.get(`73636f7065-${n}`);
+  assert.deepEqual([2, 3, 4, 5].map((n) => [of(n).moving, of(n).course !== undefined]), [[true, true], [undefined, false], [undefined, false], [undefined, false]]);
+});
+
 // souls#6689: where a chunk ends is chosen by its children's ids, so chunks are uneven (8 to 256 hashes, the last
 // shorter) and a level above can be uneven too. The client reads them as it reads chunks of 64: any run, any depth.
 test('souls#6689: uneven chunks, at one and two levels, read as the same children', () => {
