@@ -37,6 +37,20 @@ export const pageOf = (topic, env = process.env) => {
   return t === 'skill' || [...INDEXED, ...SECOND].includes(t) ? t : null;
 };
 export const pageText = (page) => readFileSync(join(here, `${page}.md`), 'utf8');
+/**
+ * The pages whose text has these words, whole and in any case, best first: the page of that name, then the most uses,
+ * then the order of `PAGES`. `art` is not found in "part", and `quiet` is in "quiet-hours". The core (`help skill`) is no page.
+ */
+export function pagesUsing(words) {
+  const asked = words.trim();
+  if (!/[\p{L}\p{N}]/u.test(asked)) return [];
+  const literal = asked.split(/\s+/).map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+');
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, 'giu');
+  const rank = (page) => { const uses = pageText(page).match(whole)?.length ?? 0; return uses && page === asked.toLowerCase() ? Infinity : uses; };
+  return PAGES.map((page) => [page, rank(page)]).filter(([, uses]) => uses).sort((a, b) => b[1] - a[1]).map(([page]) => page);
+}
+/** The command that prints a page: `help find`, `help harness codex`. */
+export const helpCommand = (page) => `help ${page.replace('/', ' ')}`;
 /** The packaged core, beside the client's source in the repository. */
 export const PACKAGED_SKILL = join(here, '../../skill/SKILL.md');
 /**
