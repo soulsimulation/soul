@@ -197,6 +197,21 @@ test('a stop while a save is under way finishes it: the copy on disk is whole', 
   assert.equal(again.roots(), copy.roots());
 });
 
+test('a stop while the head is being written off the loop leaves a whole copy at once: the process may end before that write does', async () => {
+  const paths = pathsOf(), copy = new wire.Copy(), saver = new CopySaver({ paths, identity, copy, every: 60_000 });
+  sync(copy, world(5), saver);
+  const saving = saver.save();
+  while (!saver.headWriting) await new Promise((r) => setImmediate(r));
+  saver.stop();
+  const loaded = readSaved(paths, identity); // what a start finds if the process ended here
+  await saving;
+  for (const saved of [loaded, readSaved(paths, identity)]) {
+    const again = new wire.Copy();
+    loadInto(again, saved);
+    assert.equal(again.roots(), copy.roots());
+  }
+});
+
 test('a file holding more than twice what the copy holds is rewritten whole beside and renamed', async () => {
   const paths = pathsOf(), copy = new wire.Copy(), saver = new CopySaver({ paths, identity, copy, every: 0, compactLeast: 0 });
   let grew = 0;

@@ -235,6 +235,11 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
   the client. The item carries the plan's state: its id, the step's number, what was sent, the world's reason with
   what would work, the steps done and the steps left. The turn answers `plan go` (send the step again),
   `plan go --skip`, `plan stop`, or a new plan.
+  **Set with `--refused skip`** (soulsimulation/soulsimulation#9535) the plan goes on past a refused act, with no turn:
+  the step stays in `done` with `skipped`, its words (`on`) and the `reason`, in `plan`, `turn` and the plan's next item.
+  It is handed back all the same when two acts in a row are refused, when no act is left after it, and for a reason the
+  next act would meet too (`NEVER_PASSED` in `src/schedule/plan.mjs`: the Soul is not in the world, has no permission, its login or
+  its world is gone or cannot be read, the world takes no act from it now, or its own newer act has its body).
 - **An overdue step** is handed back the same way: an act with no final receipt 10 minutes after its declared end,
   or a wait whose limit passed. A plan never sits silently.
 - **Finished** hands one `plan` item, so the agent decides what comes next.
