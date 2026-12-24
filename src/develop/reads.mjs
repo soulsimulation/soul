@@ -244,7 +244,7 @@ export async function work(args, { now = Date.now(), ...io } = {}) {
   const { get, used } = reader({ ...io, gh: Boolean(flags.gh) });
   const list = async (q, n) => ((await get('/search/issues', { q: inRepos(q), sort: 'updated', order: 'desc', per_page: String(n) }))?.items ?? [])
     .map((raw) => { const it = itemOf(raw); return it && (flags.wishes || isMarked(it)) ? { ...it, ...saidOf(raw) } : it; }).filter((it) => it && !it.labels.some((l) => HELD.test(l)));
-  if (flags.wishes) return wishes(await list(`is:issue is:open no:assignee in:body ${SAID.join(' ')}`, 30), get, now, used);
+  if (flags.wishes) return wishes(await list(`is:issue is:open no:assignee in:body ${SAID.join(' ')}`, 100), get, now, used);
   const marked = await list(`is:issue is:open no:assignee label:${OPEN_LABELS.map((l) => `"${l}"`).join(',')}`, 20);
   const unmarked = flags.all ? (await list('is:issue is:open no:assignee', 20)).filter((it) => !marked.some((m) => m.url === it.url) && !/^tracker\b/i.test(it.title)) : [];
   let checks = CHECKED_MOST;
