@@ -348,7 +348,9 @@ export async function standingNow(dir, seen = { last: new Map(), to: null }, now
     const since = Math.max(seen.last.get(p.id) ?? 0, meta.t0, now >= night.to ? night.to : 0, woke);
     if (now - since <= (meta.stands ?? 15) * MIN) return [];
     const pid = readJson(runtimeOf(home, p.id).lock)?.pid, why = whyStill(readJson(join(home, 'souls', p.id, 'plan.json')), { now, up: Boolean(pid && alive(pid)), left, clock: est });
-    return why ? [{ at: now, name: p.name, soul: p.id, since, ...why }] : [];
+    if (!why) return [];
+    const { from = 0, ...said } = why, stood = Math.max(since, from); // a wait the plan named before this is not its standing
+    return now - stood > (meta.stands ?? 15) * MIN ? [{ at: now, name: p.name, soul: p.id, since: stood, ...said }] : [];
   });
 }
 

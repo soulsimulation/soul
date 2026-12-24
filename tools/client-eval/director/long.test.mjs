@@ -93,9 +93,10 @@ test('why a Soul with an open plan stands: a turn it waits for, its own wait, an
   const now = Date.parse('2026-12-24T05:20:00Z'), steps = Array(18).fill({}), of = (plan, o = {}) => whyStill(plan && { steps, ...plan }, { now, ...o });
   assert.equal(of(null), null); assert.equal(of({ status: 'done' }), null);
   assert.deepEqual(of({ status: 'paused', current: { n: 8 }, paused: { what: 'refused', reason: 'resource-held', at: now - 14 * MIN } }, { left: 0 }),
-    { kind: 'turn', cause: 'its plan stopped at step 9 of 18 (refused, resource-held) at 05:06Z and waits for a turn; the home has 0 left this hour' });
+    { kind: 'turn', from: now - 14 * MIN, cause: 'its plan stopped at step 9 of 18 (refused, resource-held) at 05:06Z and waits for a turn; the home has 0 left this hour' });
   assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 20 * MIN, until: now + 5 * MIN } }).kind, 'own-wait');
   assert.equal(of({ status: 'running', current: { n: 2, startedAt: now - 20 * MIN, sequence: 9, sentAt: now - 20 * MIN } }).kind, 'act');
+  assert.equal(of({ status: 'running', current: { n: 4, startedAt: now - 3000, sequence: 9, sentAt: now - 2000 } }).from, now - 2000, 'an act sent two seconds ago is no standing');
   assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 40 * MIN, until: now - 20 * MIN } }).kind, 'overdue');
   assert.equal(of({ status: 'running', current: { n: 1 } }, { up: false }).kind, 'client');
 });
