@@ -190,3 +190,104 @@ test('one the agent has begun to read stays open; after a restart only what the 
   await c.put('m_4', T0 + 2 * OPEN_MOST_S + 5);
   assert.deepEqual(await c.next(), ['m_4']);
 });
+
+const closesOf = (c, id) => c.roots.told.filter((f) => f.close?.id === id).map((f) => f.close);
+const again = (c) => c.until('signed in anew', async () => c.logText().split('signed in: ').length > 2 && (await c.ask('status')).connected);
+
+test('soulsimulation#10193: a message answered as the connection fell, given again: its close goes once more, and the agent is not handed it twice', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'by the oak', close: 'done' })).ok, true);
+  await c.until('the close went', () => closesOf(c, 'm_1').length === 1);
+  const give = () => c.roots.tell({ mail: { id: 'm_1', text: 'words of m_1', at: T0 } });
+  give(); // on the same connection its close is on its way
+  await c.put('m_2', T0 + 1);
+  assert.deepEqual([await c.next(), closesOf(c, 'm_1').length], [['m_2'], 1]);
+  c.roots.signedIn = give; // the close was lost with the connection: still open at the directory
+  c.roots.cut();
+  await again(c);
+  await c.until('closed once more', () => closesOf(c, 'm_1').length === 2);
+  assert.deepEqual(closesOf(c, 'm_1')[1], { id: 'm_1', state: 'done', outcome: 'replied', reply: 'by the oak' });
+  assert.deepEqual(await c.open(), ['m_2']);
+  const late = await c.ask('ack', { id: 'm_1', reply: 'by the oak' });
+  assert.deepEqual([late.ok, late.code], [false, 'mail-closed']);
+});
+
+test('soulsimulation#10193: one answered while there is no connection: its close goes once, at the sign-in that gives it again', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  c.roots.away = true; c.roots.cut();
+  await c.until('cut off', async () => !(await c.ask('status')).connected);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'here', close: 'done' })).sent, false);
+  c.roots.signedIn = () => c.roots.tell({ mail: { id: 'm_1', text: 'words of m_1', at: T0 } });
+  c.roots.away = false;
+  await again(c);
+  await c.until('the close went', () => closesOf(c, 'm_1').length > 0);
+  assert.deepEqual([await c.next(), await c.open(), closesOf(c, 'm_1').length], [[], [], 1]);
+});
+
+test('soulsimulation#10193: a reader that always ends before its word is handed the owner\'s message three times, then every ten minutes', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  const dead = async () => (await c.ask('next', { listener: 'dead', start: true, take: true, now: true, seconds: 0, confirm: true })).lines.map((l) => l.id);
+  assert.deepEqual([await dead(), await dead(), await dead(), await dead(), await dead()], [['m_1'], ['m_1'], ['m_1'], [], []]);
+  assert.deepEqual(await c.open(), ['m_1'], 'open all the while');
+  c.clocksTo({ wall: 11 * 60_000, steady: 0 });
+  await c.until('ten minutes on', async () => (await dead())[0] === 'm_1');
+  assert.deepEqual(await dead(), []);
+  c.clocksTo({ wall: 22 * 60_000, steady: 0 });
+  await c.until('and ten more', async () => (await c.next())[0] === 'm_1');
+});
+
+/** The gateway's bound: it passes on two frames at a time, each `ms` at the directory, and answers one more `mailbox.busy`. */
+function bounded(c, ms, held = 0) {
+  const seen = { taken: [], busy: 0 };
+  let n = held;
+  c.roots.told.push = (f) => {
+    if (!f.close) return Array.prototype.push.call(c.roots.told, f);
+    if (n >= 2) { seen.busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy' } }); return 0; }
+    n++; setTimeout(() => { n--; }, ms);
+    return seen.taken.push([f.close.id, f.close.reply]);
+  };
+  return Object.assign(seen, { free: () => { n = 0; } });
+}
+const giveAll = (c, ids) => { for (const [k, id] of ids.entries()) c.roots.tell({ mail: { id, text: `words of ${id}`, at: T0 + k } }); };
+
+test('soulsimulation#10193: four closes lost with the connection and repeated at once: each is taken, once', async (t) => {
+  const c = await client(t), ids = ['m_1', 'm_2', 'm_3', 'm_4'];
+  for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
+  for (const id of ids) assert.equal((await c.ask('ack', { id, reply: `to ${id}`, close: 'done' })).ok, true);
+  await c.until('all four went', () => ids.every((id) => closesOf(c, id).length === 1));
+  const seen = bounded(c, 1500);
+  c.roots.signedIn = () => giveAll(c, ids);
+  c.roots.cut();
+  await again(c);
+  await c.until('all closed', () => seen.taken.length === 4);
+  await new Promise((ok) => setTimeout(ok, 1500));
+  assert.deepEqual([seen.taken, seen.busy], [ids.map((id) => [id, `to ${id}`]), 0]);
+  assert.deepEqual([await c.next(), await c.open()], [[], []]);
+});
+
+test('soulsimulation#10193: a close the gateway had no room for goes again when it alone can be meant; of two, neither does, and the next sign-in closes it', async (t) => {
+  const c = await client(t), ids = ['m_1', 'm_2', 'm_3'], ack = (id) => c.ask('ack', { id, reply: `to ${id}`, close: 'done' });
+  for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
+  const one = bounded(c, 60_000, 2); // two others are on their way
+  await ack('m_1');
+  await c.until('refused', () => one.busy === 1);
+  one.free();
+  await c.until('taken', () => one.taken.length === 1);
+  const two = bounded(c, 60_000, 1); // room for one: the second is refused, and may be either
+  await ack('m_2'); await ack('m_3');
+  await c.until('refused', () => two.busy === 1);
+  two.free();
+  await new Promise((ok) => setTimeout(ok, 2500));
+  assert.deepEqual([one.taken, two.taken.length, two.busy], [[['m_1', 'to m_1']], 1, 1], 'nothing is repeated');
+  const open = ids.slice(1).filter((id) => id !== two.taken[0][0]);
+  c.roots.signedIn = () => giveAll(c, open);
+  c.roots.cut();
+  await again(c);
+  await c.until('closed at the next sign-in', () => two.taken.length === 2);
+  assert.deepEqual(two.taken.map(([id]) => id).sort(), ['m_2', 'm_3']);
+});

@@ -189,7 +189,7 @@ import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -271,7 +271,7 @@ import { makeBusy } from './busy.mjs';
 import { limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
-import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
+import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -554,8 +554,8 @@ const awayControl = new Away({ state, wakes, save: saveWakes, inbox, mail: () =>
   try { return JSON.parse(readFileSync(join(home, 'away', 'state.json'), 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return null; return { enabled: false, generation: null }; }
 } });
-const handWakes = () => requestAuthority.getStore() ? awayControl.brief(requestAuthority.getStore()).wakes
-  : awayControl.ownerWakes();
+const handWakes = (delivery = null) => requestAuthority.getStore() ? awayControl.brief(requestAuthority.getStore()).wakes
+  : awayControl.ownerWakes(delivery);
 const mail = new Map(); // R13: the owner's open messages given to this daemon, by id
 const serving = new Map(); // sequence → the message its act serves
 const replacedBy = new Map(); // #5670: a serving act → the agent's newer move that replaced it (served.mjs)
@@ -565,6 +565,16 @@ const replyOf = new Map(); // C15: a message's reply, sent with its close
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
+// soulsimulation/soulsimulation#10193: a closed message → its close's line, and the socket it went on (null: none yet).
+// The gateway passes on two frames of a socket at a time and answers more `mailbox.busy`, with no word which: so closes
+// go one each CLOSE_EVERY_MS, in `closesDue`'s order, and one goes again only when it alone can be meant (`closeBusy`).
+const closeSent = new Map(), closesDue = [], CLOSE_EVERY_MS = 1000;
+let closeTimer = null;
+// The frames for the directory sent on this socket that may still be answered `mailbox.busy`: a close by its message `id`,
+// a prayer's request by its `n`. A refusal comes at once, so one BUSY_WITHIN_MS old was passed on.
+let passed = [];
+const BUSY_WITHIN_MS = 10_000;
+function passOn(frame) { const now = performance.now(); passed = passed.filter((p) => now - p.at < BUSY_WITHIN_MS); passed.push({ ...frame, at: now }); }
 // First-day 27 Nov: the owner's card says "listening" only while a reader (`listen`, `wait`) is open here, and
 // "Thinking…" only once the model's turn has a message, not when this daemon was given it. Told to the gateway as
 // `{"listening": true|false}` and `{"read": {"id"}}`; it tells the owner's page.
@@ -727,6 +737,59 @@ function listDelivery(lines) {
   if (!why) return;
   const cause = [...new Set(lines.filter((l) => !l.again && !l.replay).map((l) => (l.from ? `${l.kind} from ${l.from}` : l.kind)))].join('; ');
   try { recordTurn(home, { at: Date.now(), cause, souls: [soul], mode: 'live', charged: false, why }); } catch { /* a row not kept: the delivery stands */ }
+}
+/** soulsimulation/soulsimulation#10193: what each run of `next` was handed and has not said it printed, by its listener. */
+const unprinted = new Map(), PRINTED_WITHIN_MS = 10_000;
+/** How often each line was handed with no word after it. The SILENT_MOST-th time it counts as printed (its reader prints
+ *  and always ends before its word), so it is not handed, nor its turn given back, for ever. An owner's message is never
+ *  let go: from then on it is handed HAND_AGAIN_MS apart, for each hand can start a turn of its owner's model. */
+const silent = new Map(), SILENT_MOST = 3;
+/** A line by its id in the queue or the wakes; one with neither (a build's wait, the update notice) by what it is about. */
+const lineId = (l) => l.qid ?? l.wakeId ?? [l.kind, l.what, l.activity ?? l.thing].filter(Boolean).join(' ');
+function wasSilent(l) {
+  const k = lineId(l), n = (silent.get(k) ?? 0) + 1;
+  silent.delete(k); silent.set(k, n);
+  if (silent.size > 200) silent.delete(silent.keys().next().value);
+  return n >= SILENT_MOST;
+}
+/** The reader's word: of the lines it was given, those at the places `at` (0, 1, ...) were printed. Those are taken now,
+ *  as souls#7405 has it; the rest wait again. `at` null: no word came (it died, or never will say), so all of them do,
+ *  but for a message an act serves or a note answered meanwhile: whoever did that has it. */
+function printedOf(listener, at, { again = at === null } = {}) {
+  const u = unprinted.get(listener);
+  if (!u) return;
+  unprinted.delete(listener); clearTimeout(u.timer);
+  const served = servedNow(), had = (l) => l.kind === 'mail' && (served.has(l.id) || notedMail.has(l.id));
+  const was = u.lines.map((l, k) => had(l) || (at ? at.includes(k) : again && wasSilent(l) && l.kind !== 'mail'));
+  const shown = u.lines.filter((_, k) => was[k]), back = u.lines.filter((_, k) => !was[k]), of = (ls, k) => ls.map((l) => l[k]).filter(Boolean);
+  for (const l of shown) silent.delete(lineId(l));
+  nextQueue.printed(of(shown, 'qid'), of(shown.filter(had), 'qid'));
+  if (back.length) {
+    if (!u.tell) handedBack(nextQueue.saidIn(of(back.filter((l) => !l.rest), 'qid')).map(([, l]) => l), u.letGo);
+    nextQueue.unhand(of(back, 'qid'), { again });
+    if (again) nextQueue.holdBack(back.filter((l) => l.kind === 'mail' && silent.get(lineId(l)) >= SILENT_MOST).map((l) => l.qid), Date.now() + HAND_AGAIN_MS);
+    wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
+    for (const l of back) u.untell.get(l)?.();
+  }
+  wakes.taken(of(shown, 'wakeId')); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
+  if (shown.length) {
+    for (const l of shown) if (l.kind === 'mail') handMail(l.id);
+    if (!of(shown, 'wakeId').length) listDelivery(shown.filter((l) => !u.untell.has(l)));
+    waitsHanded(shown);
+  }
+  saveNext(); saveWakes();
+  if (back.length) for (const w of wakers.splice(0)) w();
+}
+/** Adds to `lines`, handed now, what is told once beside others: the client's own update, the parts ended, Away held.
+ *  Returns how each is untold again, should it not be printed. */
+function beside(lines) {
+  const untell = new Map(), n = lines.length, parts = partsOver;
+  told(lines);
+  for (const l of lines.slice(n)) untell.set(l, () => unclaimNotice(home));
+  for (const l of partLines()) { lines.push(l); untell.set(l, () => { for (const [id, was] of parts) if (!partsOver.has(id)) partsOver.set(id, was); }); }
+  const { away_held: say } = awayHeld();
+  if (say) { const l = { kind: 'away', what: 'held', say }; lines.push(l); untell.set(l, () => awayControl.heldUntold()); }
+  return untell;
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
 const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
@@ -1141,7 +1204,7 @@ async function sendBulk(bytes, sequence) {
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1154,7 +1217,8 @@ function current() {
     wasArchived = false;
   }
   refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
-  while (closes.length > 0 && signedIn) ws.send(closes.shift());
+  while (closes.length > 0 && signedIn) { const line = closes.shift(); if (line.startsWith('{"close"')) passOn({}); ws.send(line); }
+  nextClose();
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
   if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
@@ -1278,6 +1342,7 @@ function onText(text, sock) {
   }
   // #5864: the gateway's answer to this client's own bell change, on this socket alone.
   if (f.bellAnswer) { for (const w of [...bellWaiters]) w(f.bellAnswer); return; }
+  if (f.mailbox?.refused === 'mailbox.busy') { closeBusy(); return; }
   if (onPrayerText(f)) return;
   // #4978: another client took the Soul; the gateway read this socket's intents up to `read`. One sent after never
   // reached the world: refused here by name, as the gateway refuses one it reads then.
@@ -1287,6 +1352,7 @@ function onText(text, sock) {
   }
   const m = f.mail;
   if (!m || typeof m.id !== 'string') return;
+  if (closeAgain(m.id, sock)) return;
   mailTime.given(m.id, m.at);
   letMailGo(); // its `at` tells how late it is at the directory
   if (mail.has(m.id)) {
@@ -1311,7 +1377,44 @@ function closeMail(id, state, outcome) {
   forgetMail(id, state);
   keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
   log(`message ${id} closed ${state} (${outcome})`);
-  if (ws && signedIn) ws.send(line); else closes.push(line);
+  sendClose(id, line);
+}
+/** The close of message `id` goes to the gateway now, after those that wait their turn, or at the next sign-in. */
+function sendClose(id, line) {
+  closeSent.set(id, { line, on: null });
+  if (!closesDue.includes(id)) closesDue.push(id);
+  nextClose();
+}
+function nextClose() {
+  if (closeTimer || !ws || !signedIn || !closesDue.length) return;
+  const id = closesDue.shift(), c = closeSent.get(id);
+  if (!c) return nextClose();
+  c.on = ws; passOn({ id });
+  ws.send(c.line);
+  closeTimer = setTimeout(() => { closeTimer = null; nextClose(); }, CLOSE_EVERY_MS);
+}
+/**
+ * The gateway had no room for a frame. Its close goes once more only when no other frame can be meant: a close repeated
+ * that was taken would count as the one reply after it, and a later real reply would be lost. Otherwise the message is
+ * still open at the directory, given again at the next sign-in, and closed then (`closeAgain`).
+ */
+function closeBusy() {
+  const now = performance.now(), may = passed.filter((p) => now - p.at < BUSY_WITHIN_MS);
+  if (may.length !== 1 || !may[0].id) return;
+  passed = [];
+  if (!closesDue.includes(may[0].id)) closesDue.unshift(may[0].id);
+  nextClose();
+}
+/**
+ * soulsimulation/soulsimulation#10193: whether message `id`, given on `sock`, is one this daemon closed. The gateway gives
+ * what is open again at each sign-in, so its close was lost with the connection, or is on its way: it is no new message,
+ * and the agent is not handed it again. A close that went on an earlier socket goes once more; the directory takes one.
+ */
+function closeAgain(id, sock) {
+  if (mail.has(id) || !closedMail.has(id) || closedMail.get(id) === 'expired') return false;
+  const c = closeSent.get(id);
+  if (c?.on && c.on !== sock) { log(`message ${id} given again after its close: closed again`); sendClose(id, c.line); }
+  return true;
 }
 /** The message `id` is open here no more. */
 function forgetMail(id, state) {
@@ -1323,7 +1426,10 @@ function forgetMail(id, state) {
   replyOf.delete(id);
   notedMail.delete(id);
   closedMail.set(id, state);
-  if (closedMail.size > 200) closedMail.delete(closedMail.keys().next().value);
+  if (closedMail.size > 200) {
+    const oldest = closedMail.keys().next().value;
+    closedMail.delete(oldest); closeSent.delete(oldest);
+  }
   if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
   for (const [s, m] of serving) if (m === id) { serving.delete(s); replacedBy.delete(s); } // closed once: a later answer closes nothing
   mailGot.delete(id);
@@ -2964,7 +3070,7 @@ const OPS = new Set([
   'look-set',
   'log',
   'names',
-  'next',
+  'next', 'printed',
   'now',
   'object',
   'pending',
@@ -3008,7 +3114,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['told', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -3090,7 +3196,7 @@ async function answer(req, conn = null) {
   // R13: a command from the model's turn shows that what a reader was handed was taken. (K52: `turn` takes too, once
   // it has handed what it shows: below.)
   // (soulsimulation/soulsimulation#9143: nor does a step this client asks itself, `own`: it is no command of a turn)
-  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told'].includes(req.op)) {
+  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told', 'printed'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
@@ -3138,6 +3244,7 @@ async function answer(req, conn = null) {
       }, { now: true });
     }
     case 'told': toldWhole(Array.isArray(req.whole) ? req.whole : []); return { ok: true }; // #9773: what a reader that cuts showed whole
+    case 'printed': printedOf(String(req.listener ?? ''), Array.isArray(req.lines) ? req.lines : []); return { ok: true }; // soulsimulation/soulsimulation#10193
     case 'turn': {
       // K52 (#6204): the read one Soul's turn starts from (wake/turn.mjs adds the Soul's folder and caps it): the
       // owner's open messages, what the queue holds for this Soul (waiting, or handed to a listener and not taken), the
@@ -3181,7 +3288,7 @@ async function answer(req, conn = null) {
         // close again with the reply (the gateway passes that once); `--close` cannot change how it closed.
         const line = replyAfterClose(closedEnds, id, reply, Date.now());
         if (line) {
-          if (ws && signedIn) ws.send(line); else closes.push(line);
+          sendClose(id, line);
           return { ok: true, acked: id, reply, after: closedMail.get(id), sent: signedIn,
             detail: `message ${id} was already closed (${closedMail.get(id)}) by an act's end: this reply goes under it, once`, ...ageNow() };
         }
@@ -3438,12 +3545,15 @@ async function answer(req, conn = null) {
       }
       const letGo = []; // the kept copies of the words this read hands
       let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
+      // soulsimulation/soulsimulation#10193: a reader that will say what it printed (`confirm`): until then nothing is taken
+      const delivery = req.confirm === true ? id : null;
+      if (delivery) printedOf(delivery, null); // its read before this one ended with no word
       const collect = () => {
         if (over()) return [];
         // souls#8006: a look (`--now`) is handed the lines said in a gathering at once; a listener, once they are due
-        const got = handNext({ all: req.now === true });
+        const got = handNext({ all: req.now === true, unprinted: delivery !== null });
         letGo.push(...handing(req, nextQueue.saidIn(got.map((l) => l.qid)))); // #9773: before a wake for their kept copies
-        const handed = handWakes();
+        const handed = handWakes(delivery);
         wokeHanded += handed.length;
         if (handed.length) charged = true;
         // #8310: an act's end queued before a newer act went says so when it is handed
@@ -3457,7 +3567,7 @@ async function answer(req, conn = null) {
         while (lines.length === 0 && !over() && !req.now && Date.now() < until) {
           const free = wakes.nextFree(Date.now());
           // souls#8006: or until the lines said in a gathering, held a moment for more, are due
-          const left = Math.min(until, free ?? until, nextQueue.wakeAt(Date.now()) ?? until) - Date.now();
+          const left = Math.min(until, free ?? until, nextQueue.wakeAt(Date.now()) ?? until, nextQueue.heldUntil() ?? until) - Date.now();
           let w;
           // A caller that died (a killed harness) ends its read at once, so it stops counting as a listener.
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); nextStops.push(w); conn?.once?.('close', w); });
@@ -3473,11 +3583,20 @@ async function answer(req, conn = null) {
         const back = lines.filter((l) => l.qid && !fit.lines.some((x) => x.qid === l.qid && !x.rest)).map((l) => l.qid);
         if (!req.tell) handedBack(nextQueue.saidIn(back).map(([, l]) => l), letGo); // #9773: not handed after all, or not the whole of it
         ({ lines, left } = fit);
+        if (delivery && charged && !lines.some((l) => l.wakeId)) { wakes.turns?.giveBack(delivery, Date.now()); charged = false; } // every wake was left out
         if (fit.wakesBack) wokeHanded += fit.wakesBack;
       }
       // souls#7405: the wakes this read hands are taken now; one cut to fit went back to the queue above.
-      if (wakes.taken(lines.map((l) => l.wakeId).filter(Boolean))) wokeHanded++;
-      if (lines.length) {
+      if (!delivery && wakes.taken(lines.map((l) => l.wakeId).filter(Boolean))) wokeHanded++;
+      if (delivery && lines.length) {
+        lines = lines.map((l) => (l.qid || l.wakeId || !silent.has(lineId(l)) ? l : { ...l, again: true }));
+        const untell = over() ? new Map() : beside(lines);
+        unprinted.set(delivery, { lines, untell, letGo, tell: Boolean(req.tell), timer: setTimeout(() => printedOf(delivery, null), PRINTED_WITHIN_MS) });
+        saveNext();
+        if (wokeHanded) saveWakes();
+        awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
+        if (over()) printedOf(delivery, null, { again: false }); // it goes to no reader
+      } else if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
         for (const l of lines) if (l.kind === 'mail') handMail(l.id);
@@ -3488,8 +3607,8 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); const { away_held: say } = awayHeld(); if (say) lines.push({ kind: 'away', what: 'held', say }); }
-      return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
+      if (lines.length && !delivery) { waitsHanded(lines); beside(lines); }
+      return { ok: true, lines, ...(delivery && lines.length ? { confirm: true } : {}), ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
       // #5921: the owner said stop: every stream of this Soul ends at its next read, and the presence each held goes.
@@ -4512,6 +4631,7 @@ function stop(c, said, quit = false) {
     }
     clearInterval(beating);
     clearTimeout(definedTimer);
+    if (ws && signedIn) for (const id of closesDue.splice(0)) if (closeSent.has(id)) ws.send(closeSent.get(id).line);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
@@ -4579,7 +4699,7 @@ bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null)
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
-bindPrayers({ closes, log, mail, note, save, state, daemon });
+bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,

@@ -61,7 +61,7 @@ export function fitAnswer(v, chars) {
 export const cutLine = (chars, left) => ({ kind: 'cut', chars, left, get: 'not handed yet: the next `next` hands them, oldest first' });
 const ISO = new Date(0).toISOString();
 /** A line's characters as `next` prints it (cli/stream.mjs `next`: `v`, the Soul and the client's clock added). */
-const printed = ({ n: _n, ...l }, soul) => JSON.stringify({ v: 1, ...l, soul, clientNowUtc: ISO }).length + 1;
+export const printed = ({ n: _n, ...l }, soul) => JSON.stringify({ v: 1, ...l, soul, clientNowUtc: ISO }).length + 1;
 
 /**
  * K47: which of a `next` read's handed lines fit `chars` as printed (the daemon's choice, daemon/next-queue.mjs

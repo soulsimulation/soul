@@ -112,7 +112,7 @@ export class Away {
   }
   ownerCanRead() { return !this.mode()?.enabled || this.present(); }
   // K29: one budget. A live delivery is charged whether or not Away is on; one while an owner's message is open is free.
-  ownerWakes() { this.refresh(); return this.ownerCanRead() ? this.wakes.deliver(this.now(), { charge: this.mail().length === 0 }) : []; }
+  ownerWakes(delivery = null) { this.refresh(); return this.ownerCanRead() ? this.wakes.deliver(this.now(), { charge: this.mail().length === 0, delivery }) : []; }
   // Every command of the owner's turn confirms; with nothing held it changes nothing, so it writes nothing. A write is
   // flushed to disk on the daemon's one loop, and a read waiting on it is not answered at once (K08, souls#6642).
   ownerConfirm() {
@@ -168,6 +168,8 @@ export class Away {
       `A row of its log was cut off, as by a power cut or a full disk, and may hide what a turn spent, so the owner's cost cap could ${over ? 'have been' : 'be'} passed.` +
       `${over ? '' : ' Away starts again by itself then, or sooner if the owner takes the cap away (`away cost off`).'}`;
   }
+  /** What `heldNews` said was not printed: it is said once more. */
+  heldUntold() { delete this.data.heldTold; this.commit(); }
   op(req) {
     this.refresh();
     if (req.do === 'snapshot') return this.snapshot();
