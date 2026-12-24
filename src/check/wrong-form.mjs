@@ -84,6 +84,19 @@ export function nearestOf(a) {
   return rest.every((r) => r.in !== first.in && r.metres > first.metres) ? first : null;
 }
 
+/**
+ * soulsimulation/soulsimulation#10337: a phrase that begins with an act's word (`take the blue cup`, `ride a bicycle`) as
+ * `<verb>:<the rest>`, when something the rest names offers that act: it was read as a name, so the Soul walked to the
+ * cup and the answer said done. Null for a thing whose own name has the word in it (`dance floor`), for a word that is
+ * no act, and where nothing named offers it: those are read as a name, as before.
+ */
+export function phraseAct(words, ctx) {
+  const m = /^([a-z][a-z_-]*)\s+(\S[\s\S]*)$/i.exec(String(words).trim()), verb = m?.[1].toLowerCase();
+  if (!m || verb === 'walk' || !isActWord(verb, ctx) || !actsOnFound(verb, m[2], ctx, true).length) return null;
+  const whole = nearestOf(ctx.findOne?.(String(words).trim(), null));
+  return String(whole?.name ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(verb) ? null : `${verb}:${m[2]}`;
+}
+
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
 const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${a.metres} m` : ''})`).join('; ');
 const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})`

@@ -185,3 +185,13 @@ test('soulsimulation#9218: a deck sent with no count is counted before the count
   assert.throws(() => act(served, 'sheets=A | picture: sunrise'), (e) => e.code === 'deck.picture-unknown' && e.choices.includes('picture:soul_mark'));
   assert.deepEqual(act(null, `sheets=${words}`), { sheets: { 23: words }, many: 0 }, 'as before');
 });
+
+test('soulsimulation#10337: `act "take the blue cup"` sends the take and says what the words meant', () => {
+  const cup = `${'cd'.repeat(16)}-62`, row = { id: cup, name: 'blue cup', metres: 28 };
+  const findOne = (words, verb) => (/cup/.test(words) && (!verb || verb === 'take') ? { found: [row] } : { found: [] });
+  bind({ NS: 'eden', ME: `${'cd'.repeat(16)}-1`, heldKinds: () => ({ 'eden:cup': { forms: { take: { who: 'anyone' } } } }), copy: { roots: () => '{}', record: () => null }, findOne, findRows: (w, v) => findOne(w, v).found });
+  const [one] = actsOf(['take the blue cup'], { resolve: true });
+  assert.deepEqual([one.verb, one.this, one.resolved.name], ['eden:take', cup, 'blue cup']);
+  assert.throws(() => actsOf(['take the blue cup']), (e) => e.resolvable && e.code === 'act-needs-an-id', 'on a copy not brought current yet, the words are read again once it is');
+  assert.equal(actsOf(['the blue cup'], { resolve: true })[0].verb, 'eden:walk', 'a name alone is still a walk');
+});
