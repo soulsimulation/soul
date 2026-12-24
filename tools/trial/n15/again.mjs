@@ -89,6 +89,14 @@ async function turn(p, items, why) {
   const here = own(look);
   log(`  ${p.name} sees: ${cut(here ?? { open: open(look), left: look.left, soon: look.soon ?? look.events }, 700)}`);
   let did = '';
+  // a member does what its line says: ask who stands in the way; an onlooker who is asked goes away, after ANSWER_S
+  const ask = items.map((i) => /say --to (\S+) /.exec(i.try ?? '')).find(Boolean), called = items.find((i) => i.kind === 'called');
+  if (ask && !mem.get(p.id).onlooker) { const a = await cmd(p, ['say', '--to', ask[1], 'Please step aside: you stand where the build has to pass.']); log(`ASKED by ${p.name}: ${cut(a, 200)}`); turns.push({ at: began, soul: p.name, why, kinds, did: 'asked to step aside', s: Math.round((Date.now() - t0) / 1000) }); return; }
+  if (called && mem.get(p.id).onlooker) {
+    if (!mem.get(p.id).gone) { mem.get(p.id).gone = true; const wait = Number(process.env.ANSWER_S ?? 0); log(`CALLED ${p.name}: ${cut(called, 300)}; goes in ${wait} s`);
+      void (async () => { await sleep(wait * 1000); const a = await cmd(p, ['act', `walk:${things.board}`, '--wait']); log(`STEPPED ASIDE ${p.name}: ${cut(a, 250)}`); })().catch((e) => log(e.message)); }
+    turns.push({ at: began, soul: p.name, why, kinds, did: 'was asked', s: Math.round((Date.now() - t0) / 1000) }); return;
+  }
   const invited = items.find((i) => /^invited:/.test(i.rule ?? ''));
   if (m.part && !m.did) {
     m.did = true; const { thing, role, host, name } = m.part;

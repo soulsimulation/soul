@@ -11,11 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goal: bay, arm: main, crew: 6, onlookers: 4, again: 1 }
-          - { goal: bay, arm: main, crew: 6, onlookers: 4, again: 2 }
-          - { goal: bay, arm: main, crew: 5, onlookers: 4, again: 1 }
-          - { goal: bay, arm: kit, crew: 6, onlookers: 4, again: 1 }
-          - { goal: bay, arm: kit, crew: 5, onlookers: 4, again: 1 }
+          - { goal: bay, arm: main, crew: 6, onlookers: 4, answer: 0, again: 1 }
+          - { goal: bay, arm: main, crew: 6, onlookers: 4, answer: 0, again: 2 }
+          - { goal: bay, arm: main, crew: 6, onlookers: 4, answer: 60, again: 1 }
     env:
       BRAIN_MODE: fake
       ENGINE: ${{ matrix.arm == 'main' && '2632768335b04f70a7bb38a2711a204ad807c562' || '2fc27bfb687b93a89e4118e6dbd6b5daa737a63a' }}
@@ -50,4 +48,4 @@ jobs:
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/engine.tgz"
           { echo "V2_BIN=$RUNNER_TEMP/engine/bin"; echo "V2_REPLICA_PKG=$RUNNER_TEMP/engine/lib"; } >> "$GITHUB_ENV"
       - run: node tools/trial/n15/again.mjs ${{ matrix.goal }}
-        env: { CREW: '${{ matrix.crew }}', OPENERS: '5', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ matrix.arm }}' }
+        env: { CREW: '${{ matrix.crew }}', OPENERS: '5', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ matrix.arm }}', ANSWER_S: '${{ matrix.answer }}' }
