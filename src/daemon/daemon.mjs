@@ -268,7 +268,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
-import { limitHeapGrowth } from './heap.mjs';
+import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
@@ -381,6 +381,8 @@ function readState(file) {
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
+// soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
+const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
 // #4978: a Soul's acts held when the daemon last stopped were never sent, and the other client may number into them.
 if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence > state.sent) {
   state.foreign.push([state.sent + 1, state.sequence]);
@@ -4169,7 +4171,7 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
+        return requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
@@ -4475,6 +4477,18 @@ function beat() {
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
   if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
   if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
+}
+
+/** soulsimulation/soulsimulation#6444: whether this Soul is in the middle of what a loop held for part of a second could make late: an act
+ *  or a plan of its own, a sync, an owner's message still open, a moment of its schedule about to come, or anything it
+ *  is a member of with others (a carry, a crew, a conversation, a game). */
+function midway() {
+  if (stopping || syncing || state.unanswered.length || going.length || mail.size || plans.plan?.status === 'running') return true;
+  const now = Date.now();
+  if (Object.values(state.schedule.targets ?? {}).some((t) => t?.realMs >= now - 1000 && t.realMs <= now + 2 * BEAT_MS)) return true;
+  if (copyVersion === null) return false;
+  const rows = rowsOf(copy), mine = new Set(mineIn(rows));
+  return [...rows.values()].some((r) => r.members?.some((m) => mine.has(m.body) || mine.has(m.soul)));
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
@@ -4791,7 +4805,7 @@ let copySaver;
 }
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
-const beating = setInterval(() => busy.time('beat', beat), BEAT_MS);
+const beating = setInterval(() => { busy.time('beat', beat); garbage.look(); }, BEAT_MS);
 // #4700: the command that started it waits for this word on the pipe it named, not for a fixed time.
 const READY_FD = arg('--ready-fd');
 atSocket(rt.socket, (path) => server.listen(path, () => {
