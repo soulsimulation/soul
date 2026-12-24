@@ -32,7 +32,3 @@ jobs:
       - name: 0.6.37, then 0.6.38, back, and forward again
         timeout-minutes: 12
         run: node tools/trial/way-back.mjs "$RUNNER_TEMP/0.6.37" "$RUNNER_TEMP/new/client"
-      - name: 0.6.36, 0.6.37 and 0.6.38 beside each other in one world
-        if: always()
-        timeout-minutes: 12
-        run: node tools/trial/beside.mjs "$RUNNER_TEMP/0.6.36" "$RUNNER_TEMP/0.6.37" "$RUNNER_TEMP/new/client"

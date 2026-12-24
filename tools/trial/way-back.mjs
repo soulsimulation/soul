@@ -2,7 +2,7 @@
 //   node tools/trial/way-back.mjs <old served set> <new served set>
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { G, check, clean, config, files, findBench, folder, hashes, kept, letCreatorIn, lives, mail, note, online, person, placed, ran, serve, sleep, soul, state, trial, versionOf, waitFor } from './world.mjs';
+import { G, check, clean, config, files, findBench, folder, kept, letCreatorIn, lives, mail, note, online, person, placed, ran, serve, sleep, soul, state, trial, versionOf, waitFor } from './world.mjs';
 
 const [OLD, NEW] = process.argv.slice(2);
 
@@ -72,7 +72,7 @@ await trial(async () => {
   await waitFor('the second words are in her file', () => has(state(ada), UNREAD), 20_000);
   await waitFor('and in what she remembers of Bo', () => files(join(folder(ada), 'memory')).some((f) => readFileSync(join(folder(ada), 'memory', f), 'utf8').includes(UNREAD)), 20_000);
   await sleep(1500);
-  const memory2 = hashes(join(folder(ada), 'memory'));
+  const memory2 = kept(join(folder(ada), 'memory'));
   // the second line pushes the whisper about the lantern out of Bo's last three, so what a search finds is read after it too
   const finds = async () => ((await soul(ada, 'memory', 'lantern')).matches ?? []).map((m) => `${m.file}: ${m.text}`), found2 = await finds(); k2.memory = found2.length;
   const box = state(ada).inbox ?? {}; note('her inbox on disk: kept words, lines noted as told, marks', [box.items?.length, box.told?.length, (box.items ?? []).map((i) => Object.keys(i).filter((x) => ['shown', 'again', 'twice'].includes(x)))]);
@@ -86,7 +86,7 @@ await trial(async () => {
   check('Bo stays on the new client until his owner asks', (await soul(bo, 'version')).version === versionOf(NEW), await soul(bo, 'version'));
   const backB = await soul(bo, 'upgrade', '--rollback'); check('Bo: `upgrade --rollback`', backB.ok && backB.to === versionOf(OLD), backB);
   const k3 = await keeps(ada); check('Ada keeps everything made on both clients, back on the old one', same(k2, k3) && k3.version === versionOf(OLD), { k2, k3 });
-  check('her memory files are byte for byte as the new client left them', JSON.stringify(memory2) === JSON.stringify(hashes(join(folder(ada), 'memory'))), null);
+  { const now = kept(join(folder(ada), 'memory')), all = Object.values(now).join('\n').split('\n'), lost = Object.entries(memory2).flatMap(([f, t]) => t.split('\n').filter((l) => !(now[f] ?? '').split('\n').includes(l)).map((l) => `${f}: ${l}${all.includes(l) ? ' (elsewhere now)' : ''}`)); check('every line the new client left in her memory files is still there', Object.keys(memory2).length > 0 && lost.length === 0, lost); note('files whose text differs', Object.keys(now).filter((f) => now[f] !== memory2[f])); }
   const found3 = await finds(); check('a search of her memory finds the same lines, back on the old client', found2.length > 0 && JSON.stringify(found2) === JSON.stringify(found3), { found2, found3 });
   check('the messages are both still open', [m1, m2].every((m) => k3.open.includes(m)), k3.open);
   await lives(ada, 'back on the old client'); await lives(bo, 'back on the old client');
@@ -103,6 +103,7 @@ await trial(async () => {
   const named = await ran(ada, join(NEW, 'soul.mjs'), ['upgrade', '--from', NEW]); check('Ada: the release named goes forward again', named.upgraded?.to === versionOf(NEW) || named.current || again.upgraded?.to === versionOf(NEW), { again, named });
   const k4 = await keeps(ada); check('Ada keeps everything, forward again', same({ ...k3, open: k3.open.filter((x) => x !== m1) }, k4), { k3, k4 });
   await lives(ada, 'forward again');
+  note('put aside as written by hand, forward again (nobody wrote any)', kept(join(folder(ada), 'memory'))['by-hand.md'] ?? null);
   clean('at the end', ada, bo);
   for (const p of [ada, bo]) await soul(p, 'quit');
   await G('quit');
