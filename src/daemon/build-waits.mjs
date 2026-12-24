@@ -81,11 +81,9 @@ export function waitLine(rows, row, mine, word = 'build') {
   return `this ${word} is waiting: ${w.waits}; ${w.clears} (${w.why})`;
 }
 
-/** What a member of a build that is over does next: in `events`, in `wait` and in a stream's line, whichever part it helped with. */
-const toGo = (id) => `you are free to go: \`leave ${id}\``;
 /** What says why the build `row` waits, or that it is over, as a note; `act`: there is something to try. */
 function waitNote(rows, row, mine, act, word) {
-  if (isOver(row.wait)) return { kind: 'build', what: 'over', activity: row.id, note: row.wait.name === PARTS_OUT ? `the ${word} is over: nothing is left that it may take out` : `the ${word} is done: all its places are filled, and you are still in it`, next: toGo(row.id), act: true };
+  if (isOver(row.wait)) return { kind: 'build', what: 'over', activity: row.id, note: row.wait.name === PARTS_OUT ? `the ${word} is over: nothing is left that it may take out` : `the ${word} is done: all its places are filled, and you are still in it`, act: true };
   const w = waitWords(rows, row.wait, mine, word);
   return { kind: 'build', what: 'waiting', activity: row.id, why: w.why, ...(word === 'build' ? {} : { work: word }), note: `the ${word} is waiting: ${w.waits}; ${w.clears}`,
     ...(w.body ? { body: w.body, who: nameIn(rows, w.body, mine) } : {}), ...(w.thing ? { thing: w.thing } : {}), ...(w.loose ? { loose: true } : {}), ...(act ? { act: true } : {}) };
@@ -196,11 +194,11 @@ export class BuildWaits {
 
 /** Such a note as a stream's line: a wait whose cause the world states says what to try; the rest is news. */
 export function buildLine(e) {
-  const { kind: _, act, next: __, ...rest } = e; // `try` says it
+  const { kind: _, act, ...rest } = e;
   return { ...rest, kind: 'member', untrusted: true, ...(act ? { try: tryOf(e) } : {}) };
 }
 function tryOf(e) {
-  if (e.what === 'over') return toGo(e.activity);
+  if (e.what === 'over') return `you are free to go: \`leave ${e.activity}\``;
   const work = e.work ?? 'build';
   if (e.who === 'you') return `\`leave ${e.activity}\`, walk out of the way, then \`join ${e.activity}\` again`;
   if (e.body) return `ask ${e.who} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the ${work}`;

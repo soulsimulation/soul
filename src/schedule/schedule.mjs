@@ -167,11 +167,16 @@ export function planOf(line) {
   return { text: line.trimEnd().slice(2).split(SEP).filter((p) => !e?.by || p.trim() !== `by ${e.by}`).join(SEP), by: makerOf(e) };
 }
 
+const inUse = (what, code) => new Refused('schedule-in-use', `run the same command again: ${what}, nothing was changed (${code}). Refused again: this computer's rules may block it; tell your owner`);
+/** The file's text. One that stays held for about a second (`home/held.mjs`), or that may not be read, is refused by name. */
+function textOf(file) {
+  try { return readHeld(file); } catch (e) { throw isHeld(e) ? inUse('the schedule cannot be read just now', e.code) : e; }
+}
 /** The file's entries, and the list lines that do not parse (named, inert). A missing file has none. */
 export function readSchedule(file) {
   const entries = [], bad = [];
   if (!existsSync(file)) return { entries, bad };
-  readHeld(file).split('\n').forEach((line, k) => {
+  textOf(file).split('\n').forEach((line, k) => {
     try {
       const e = parseLine(line.trimEnd());
       if (e) entries.push(e);
@@ -195,7 +200,7 @@ function alone(home, change) {
   let done;
   try { done = withHomeLock(home, 'schedule', () => ({ value: change() })); } catch (e) {
     if (e.lock) throw new Refused('home-unreadable', `the schedule cannot be written: this home's folder \`locks\` cannot be (${e.lock}); nothing was changed: make ${join(home, 'locks')} a folder you can write to, then run the same command again`);
-    if (e.syscall === 'rename' && isHeld(e)) throw new Refused('schedule-in-use', `run the same command again: another program has the schedule open, nothing was changed (${e.code}). Refused again: this computer's rules may block it; tell your owner`);
+    if (e.syscall === 'rename' && isHeld(e)) throw inUse('another program has the schedule open', e.code);
     throw e;
   }
   if (!done) throw new Refused('schedule-in-use', 'other commands are writing the schedule: nothing was changed, run the same command again');
@@ -219,7 +224,7 @@ function add(file, { when, does, until, missed, name, tellEnd, refused, by }, no
   const weekly = /^every ([a-z]{3})[a-z]* (\d{1,2})(?::(\d{2}))?$/i.exec(w);
   if (weekly) w = `every ${weekly[1].toLowerCase()} ${weekly[2].padStart(2, '0')}:${weekly[3] ?? '00'}`;
   if (w.startsWith('{')) { try { w = JSON.stringify(JSON.parse(w)); } catch { /* refused below, by name */ } }
-  const old = existsSync(file) ? readHeld(file) : HEADER;
+  const old = existsSync(file) ? textOf(file) : HEADER;
   const used = readSchedule(file).entries.map((e) => Number(e.id.slice(1)));
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(old)?.[1] ?? 1), Math.max(0, ...used) + 1);
   const id = `s${next}`;
@@ -248,7 +253,7 @@ function remove(file, id, as) {
   if (as !== 'owner' && e.by !== 'me') {
     throw new Refused('schedule-owner-only', `${e.id} ${e.by === 'owner' ? 'is your owner\'s plan' : 'does not say who made it, and may be your owner\'s'}: an away turn cannot change or remove it. Leave it, and ask your owner in a chat; rule add "<when>" <do> adds one of your own`);
   }
-  const lines = readHeld(file).split('\n');
+  const lines = textOf(file).split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
   writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));
   return e;

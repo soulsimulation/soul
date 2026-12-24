@@ -87,7 +87,7 @@ test('soulsimulation#7793: a take-down says why it waits in its own words, and o
   assert.match(first[0].try, /you are still in the take-down$/);
   w.handed(first, rowsWith(body), t0);
   // it ends a moment later: said at once, though it has just called, and never again
-  assert.deepEqual(w.notes(over, mine, t0 + 1000).map((n) => [n.what, n.note, n.next]), [['over', 'the take-down is over: nothing is left that it may take out', `you are free to go: \`leave ${BUILD}\``]]);
+  assert.deepEqual(w.notes(over, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the take-down is over: nothing is left that it may take out']]);
   const [end] = w.calls(over, mine, t0 + 1000);
   assert.deepEqual([end.what, end.try], ['over', `you are free to go: \`leave ${BUILD}\``]);
   assert.equal(w.handed([end], over, t0 + 1000), true);
@@ -348,7 +348,7 @@ test('#10034: a build with every place filled is over: told once, at once, whate
   let full = false; const w = new BuildWaits(null, () => 'build', () => full), rows = rowsWith(body), t0 = 1_000_000;
   w.notes(rows, mine, t0); w.handed(w.calls(rows, mine, t0), rows, t0, mine);
   full = true; // a moment after a wait called, and the world has not taken its reason back
-  assert.deepEqual(w.notes(rows, mine, t0 + 1000).map((n) => [n.what, n.note, n.next]), [['over', 'the build is done: all its places are filled, and you are still in it', `you are free to go: \`leave ${BUILD}\``]]);
+  assert.deepEqual(w.notes(rows, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the build is done: all its places are filled, and you are still in it']]);
   const [line, ...more] = w.calls(rows, mine, t0 + 1000);
   assert.deepEqual([more, line.kind, line.what, line.try, needsTurn(line)], [[], 'member', 'over', `you are free to go: \`leave ${BUILD}\``, true]);
   assert.equal(w.handed([line], rows, t0 + 1000, mine), true);
@@ -383,8 +383,6 @@ test('#10034: four real clients wait in one build: as its last place is filled e
   assert.deepEqual((await Promise.all(waits)).map((r) => ends(r.lines)), [told, told, told, told]);
   await Promise.all(seats.map((c) => inBuild(c, /all places are filled, and you are still joined/)));
   assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'once');
-  const heard = await Promise.all(seats.map(async (c) => (await c.ask({ op: 'events', since: 0 })).events.filter((e) => e.kind === 'build').map((e) => [e.what, e.next])));
-  assert.deepEqual(heard, seats.map(() => [['over', `you are free to go: \`leave ${BUILD}\``]]), 'in `events` and `wait` too, with its leave');
   for (const c of seats) { await c.stop(); c.start(); }
   await Promise.all(seats.map((c) => inBuild(c, /all places are filled/)));
   assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'once, also after a restart');

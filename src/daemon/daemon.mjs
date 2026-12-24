@@ -4107,12 +4107,24 @@ function dueNow() {
   return comingRead.wakes.length ? [...scheduleNow(), ...comingRead.wakes] : scheduleNow();
 }
 
+// A file there that cannot be read (held on Windows, or no longer ours to read): the entries read last stay, and it is asked
+// again after 3 s, then twice as long each time, a minute at most, as each ask can hold the loop for a second. A file that
+// changed since (`at`: its time and size then) is asked for at once: a rule removed must not run, nor one added be missed.
+const UNREAD_MS = [3_000, 60_000], unread = { at: null, until: 0, wait: 0, code: null };
 function scheduleNow() {
   let s = null;
   try { const st = statSync(SCHEDULE); s = `${st.mtimeMs} ${st.size}`; } catch { /* no file: no entries */ }
-  if (s === stamp) return entries;
-  stamp = s;
-  const read = readSchedule(SCHEDULE);
+  if (s === stamp || (s === unread.at && Date.now() < unread.until)) return entries;
+  let read;
+  try { read = readSchedule(SCHEDULE); } catch (e) {
+    if (e.code !== unread.code) log(`schedule: not read (${String(e.message ?? e).slice(0, 200)}); the ${entries.length} entries read before stay`);
+    const wait = Math.min(UNREAD_MS[1], unread.wait * 2 || UNREAD_MS[0]);
+    Object.assign(unread, { at: s, until: Date.now() + wait, wait, code: e.code });
+    return entries;
+  }
+  stamp = s; // only once it was read: a file that could not be is asked for again, also when it does not change
+  if (unread.code) log('schedule: read again');
+  Object.assign(unread, { at: null, until: 0, wait: 0, code: null });
   for (const b of read.bad) log(`schedule: line ${b.line} inert (${b.code})`);
   entries = read.entries;
   return entries;
