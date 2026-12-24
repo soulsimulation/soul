@@ -329,7 +329,7 @@ export class CopySaver {
     } finally { await fh.close(); }
   }
 
-  /** The head of the sync `last`, written beside and renamed in, off the loop. A stop meanwhile leaves it to land. */
+  /** The head of the sync `last`, written beside and renamed in, off the loop. A stop meanwhile writes its own (`stop`). */
   async writeHeadOff(last = this.last) {
     const t0 = performance.now(), text = this.headOf(this.length, last);
     this.slowest = Math.max(this.slowest, performance.now() - t0);
@@ -347,11 +347,12 @@ export class CopySaver {
     this.job = null;
   }
 
-  /** The head of the sync `last` for the file as it is, beside and renamed in. */
+  /** The head of the sync `last` for the file as it is, beside and renamed in, at once (a stop), by a name of its own:
+   *  one may be being written off the loop. */
   writeHead(last = this.last) {
     const t0 = performance.now();
-    writeFileSync(`${this.paths.copyHead}.tmp`, this.headOf(this.length, last), { mode: 0o600 });
-    renameSync(`${this.paths.copyHead}.tmp`, this.paths.copyHead);
+    writeFileSync(`${this.paths.copyHead}.stop.tmp`, this.headOf(this.length, last), { mode: 0o600 });
+    renameSync(`${this.paths.copyHead}.stop.tmp`, this.paths.copyHead);
     this.slowest = Math.max(this.slowest, performance.now() - t0);
   }
 
@@ -380,7 +381,7 @@ export class CopySaver {
     this.timer = null;
     this.stopping = true;
     const appending = this.job !== null;
-    if (!this.last || (!appending && !this.dirty && this.pending.size === 0)) return;
+    if (!this.last || (!appending && !this.headWriting && !this.dirty && this.pending.size === 0)) return;
     try {
       if (appending) {
         while (this.job.at < this.job.buf.length) this.writeChunk(this.paths.copy, this.job, this.length, Infinity);
@@ -391,9 +392,10 @@ export class CopySaver {
       if (this.fresh) { closeSync(openSync(this.paths.copy, 'w', 0o600)); this.fresh = false; }
       this.writeChunk(this.paths.copy, this.job, this.length, Infinity);
       this.finishJob();
-      // A head being written for an earlier sync is left to land: either head is whole, and names only records the
-      // file holds below its length, so a start loads it and compares for the rest.
-      if (!this.headWriting) this.writeHead();
+      // Also while one is being written off the loop: the process may end before that one lands, and the first save's
+      // copy was then lost whole. If it lands after this one, it is whole too, and names only records the file holds
+      // below its length, so a start loads it and compares for the rest.
+      this.writeHead();
     } catch (e) {
       this.log(`copy: not saved at stop (${e.code ?? e.message})`);
     }

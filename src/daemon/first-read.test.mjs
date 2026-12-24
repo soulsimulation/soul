@@ -61,7 +61,15 @@ test('the first read after a start waits for the world, at most two seconds, and
     closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
   };
   const stop = async () => { await ask('stop'); await gone; };
-  const timed = async (op, o) => { const t0 = performance.now(), a = await ask(op, o); return { a, ms: performance.now() - t0 }; };
+  // The answer to `op`, which the client must have made when a `listen` of `seconds` asked right after it is over. The
+  // client's own loop times both and its trace says which it answered first, so a slow machine holds up both alike.
+  const within = async (seconds, op, o) => {
+    await until('it listens', () => ask('status'));
+    const [a] = await Promise.all([ask(op, o), ask('listen', { seconds })]);
+    const answered = readFileSync(join(rt.dir, 'trace.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.k === 'cmd').map((l) => l.op).slice(-2);
+    assert.deepEqual(answered, [op, 'listen'], `${op} ${JSON.stringify(o)}, answered within ${seconds} s`);
+    return a;
+  };
   const filled = (a) => JSON.stringify(a).match(/(\d+) of \d+ places filled/)?.[1];
   start();
   t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
@@ -72,7 +80,7 @@ test('the first read after a start waits for the world, at most two seconds, and
   await stop();
   roots.now = rack(2, 3);
   start();
-  const { a: today } = await until('the first look', () => timed('look', { this: id(SITE) }));
+  const today = await until('the first look', () => ask('look', { this: id(SITE) }));
   assert.equal(filled(today), '3', JSON.stringify(today));
   assert.ok(!today.old_copy && !today.stale && !today.gap, JSON.stringify(today));
 
@@ -82,16 +90,15 @@ test('the first read after a start waits for the world, at most two seconds, and
     const what = `${op} ${JSON.stringify(o)}`;
     await stop();
     start();
-    const { a, ms } = await until(what, () => timed(op, o));
-    assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms`);
+    const a = await within(3, op, o);
     assert.equal(Object.keys(a)[0], 'old_copy', `${what}: ${JSON.stringify(a).slice(0, 300)}`);
     assert.match(a.old_copy, /^Old: the world has not answered .* how it was \d+ seconds? ago.*`look --fresh` asks again/, what);
     assert.equal(JSON.stringify(a).split('old_copy').length, 2, `${what}: said once`);
     assert.deepEqual([a.stale, a.gap.why], [true, 'loaded'], what);
     assert.ok(Buffer.byteLength(JSON.stringify(a)) <= 2000 || op === 'batch', `${what}: inside look's bound`);
     // only the first waits: the next answers at once, and says it too, as the world has still not confirmed the copy
-    const next = await timed('look', { this: id(SITE) });
-    assert.ok(next.ms < 1000 && Object.keys(next.a)[0] === 'old_copy' && next.a.gap.why === 'loaded', `${what}, then look: ${Math.round(next.ms)} ms, ${JSON.stringify(next.a).slice(0, 200)}`);
+    const next = await within(1, 'look', { this: id(SITE) });
+    assert.ok(Object.keys(next)[0] === 'old_copy' && next.gap.why === 'loaded', `${what}, then look: ${JSON.stringify(next).slice(0, 200)}`);
   }
 
   // Archived meanwhile: the words are the archive's, and do not say to ask again.
@@ -104,9 +111,9 @@ test('the first read after a start waits for the world, at most two seconds, and
   await stop();
   Object.assign(roots, { away: false, archived: false, outcome: 'token.refused' });
   start();
-  const refused = await until('refused', () => timed('look', { this: id(SITE) }));
-  assert.match(refused.a.old_copy, /^Old: the world refused this client's login: .* how it was \d+ seconds? ago/);
-  assert.ok(refused.ms < 1500 && !refused.a.old_copy.includes('--fresh'), `${Math.round(refused.ms)} ms: ${refused.a.old_copy}`);
+  const refused = await within(1.5, 'look', { this: id(SITE) });
+  assert.match(refused.old_copy, /^Old: the world refused this client's login: .* how it was \d+ seconds? ago/);
+  assert.ok(!refused.old_copy.includes('--fresh'), refused.old_copy);
 
   // The world answers: no read says it any more.
   await stop();

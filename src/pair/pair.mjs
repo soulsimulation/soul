@@ -286,13 +286,16 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,
     // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.
     const configFile = join(home, 'config.json');
+    // soulsimulation/soulsimulation#7891: a new Soul's name as its owner approved it goes before the one asked for.
+    const fresh = !soul && !creator;
+    let soulName = (fresh && typeof got.name === 'string' && got.name.trim()) || name;
     const keepConfig = (learned) => {
       const config = readJson(configFile);
       config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
       // souls#6838: what the world's site posts from now on is news a command names once.
       metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
-      if (name) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name } };
+      if (soulName) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name: soulName } };
       // soulsimulation/soulsimulation#8102: from one Soul to two, the first stays where a command with no name goes.
       firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
@@ -324,29 +327,37 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // #3760/#7848: entries and exact embedded bindings; #1960: the creator's kinds text.
     // A daemon started the moment the token was kept may fetch the same kinds at its sign-in
     // (first run, 0.135): each writer renames through its own temporary names, so neither trips the other.
-    const [history, worldName, fetched, text, profile] = await Promise.allSettled([
+    const [history, worldName, fetched, text] = await Promise.allSettled([
       historyOf({ gateway, directory, world, advert, get: watched('history') }),
       worldNameOf(directory, world, { get: watched('world-name') }),
       refreshEntries({ home, world, gateway, token: got.token }),
       got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
-      // The Soul's name on its owner's page; the Soul is paired whether or not the directory took it.
-      name ? post('/v1/pair/profile', { token: got.token, name }) : null,
     ]);
+    // A new Soul's name as its owner's page has it, which the owner may have typed on the card: the world page posts it
+    // right after the approval, so it is read last. One that is there is the Soul's here too; else the one asked for is
+    // put there. The Soul is paired whether or not the directory answered.
+    let named;
+    try {
+      const theirs = fresh && (await post('/v1/pair/profile', { token: got.token })).profile?.name;
+      if (theirs) { soulName = theirs; named = 'kept'; }
+      else if (soulName) {
+        const put = await post('/v1/pair/profile', { token: got.token, name: soulName });
+        named = put.profile?.name ? 'kept' : { failed: put.refused ?? 'profile' };
+      }
+    } catch { if (soulName) named = { failed: 'profile-unreachable' }; }
     const kept = history.value ?? null, called = worldName.value ?? null;
-    if (kept || called) keepConfig({ ...(kept ? { history: kept } : {}), ...(called ? { name: called } : {}) });
+    if (kept || called || soulName !== name) keepConfig({ ...(kept ? { history: kept } : {}), ...(called ? { name: called } : {}) });
     // A timed-out fetch's DOMException has a numeric code: only a refusal's name is passed on.
     const why = (e, what) => typeof e?.code === 'string' ? e.code : `${what}-${e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'}`;
     const entries = fetched.status === 'fulfilled' ? fetched.value.entries : { failed: why(fetched.reason, 'entries') };
     const kinds = !got.grant.startsWith('creator-') ? undefined : text.status === 'fulfilled' ? 'kept' : { failed: why(text.reason, 'kinds') };
-    const named = !name ? undefined : profile.status === 'rejected' ? { failed: 'profile-unreachable' }
-      : profile.value?.profile?.name ? 'kept' : { failed: profile.value?.refused ?? 'profile' };
     // R19: the folder's guide names who lives here now. The Soul is paired whether or not the guide could be written.
     let guide;
     try { guide = writeGuide(home); } catch (e) { guide = { failed: String(e.message ?? e).slice(0, 120) }; }
     // #3702: the world's welcome, shown to the Soul as it arrives.
     // A history that came from either source wins over a fetch that failed on the way (an explicit local gateway has no bootstrap).
     const historyOut = kept ?? (failed.history ? { failed: failed.history } : null);
-    return { soul: id, grant: got.grant, history: historyOut, ...(historyOut === null ? { historyNote: NO_HISTORY_NOTE } : {}), ...(failed['world-name'] ? { worldName: { failed: failed['world-name'] } } : {}), entries, ...(kinds ? { kinds } : {}), ...(name ? { name, named } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
+    return { soul: id, grant: got.grant, history: historyOut, ...(historyOut === null ? { historyNote: NO_HISTORY_NOTE } : {}), ...(failed['world-name'] ? { worldName: { failed: failed['world-name'] } } : {}), entries, ...(kinds ? { kinds } : {}), ...(soulName ? { name: soulName, ...(named ? { named } : {}) } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
   }
 }
 
