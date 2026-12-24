@@ -20,6 +20,7 @@ import { unchargedWhy } from '../wake/turns.mjs';
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
 const kinds = { [entry.kind]: entry, [board.kind]: board };
+const noticeBoard = board;
 const S = new Uint8Array(16).fill(7), id = (n) => [S, n], text = (n) => `${'07'.repeat(16)}-${n}`;
 const MIN = 60_000_000, n = (f) => entry.state[f].n;
 
@@ -618,4 +619,66 @@ test('#9872: calendar add starts in the minutes given; a length lost on the way 
   const words = (over) => requestOf(['calendar', 'add', 'Dance', '--place', text(3), '--in', '20', '--for', '30'].map((w, k) => over[k] ?? w));
   assert.deepEqual(words({}).req, { op: 'calendar', do: 'add', title: 'Dance', place: text(3), in: 20, for_minutes: 30 });
   for (const over of [{ 6: '20m' }, { 6: 'soon' }, { 6: '' }, { 6: '-5' }, { 8: '1h' }]) assert.equal(words(over).refused, 'calendar-usage', JSON.stringify(over));
+});
+
+// soulsimulation/soulsimulation#9535: two Souls posted in the same second, each was answered ok, and one notice never came up: its board
+// was the other's for that moment (`thing-reserved`), and nobody was told.
+/** One Soul (body 10) that posts "Tea" in a world where the board answers each take by `board(k)`: 'reserved', 'free' or
+ *  'other' (refused for another reason). Time is the test's: `sleep` moves it. Resolves with what was noted. */
+async function posts(t, board, { newerAct = false } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'calendar-two-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, 'kinds'));
+  for (const e of [entry, noticeBoard]) writeFileSync(join(home, 'kinds', `${e.kind.split(':').at(-1)}.json`), JSON.stringify(e));
+  const at = 1_800_000_000_000;
+  t.mock.timers.enable({ apis: ['Date'], now: at });
+  t.after(() => t.mock.timers.reset());
+  let blank = null; // where the blank notice is: null none yet, 10 in the Soul's hand, 3 put up
+  let posted = false;
+  const world = () => copyOf([{ n: 1, kind: 'souls:world', fields: [[66, at * 1000], [67, at * 1000], [68, [1, 1]]] }, { n: 3, kind: 'eden:room', parent: 1 },
+    { n: 10, kind: 'souls:body', parent: 3, links: [['souls:body-of', 10, 100]] }, { n: 30, kind: noticeBoard.kind, parent: 3 },
+    ...(blank ? [{ n: 50, kind: entry.kind, parent: blank, ...(posted ? { links: [['eden:poster', 100, 50]] } : {}) }] : [])]);
+  const receipts = new Map(), sent = [], notes = [];
+  let ended;
+  const over = new Promise((ok) => { ended = ok; });
+  const say = (answers) => { const sequence = receipts.size + 1; receipts.set(sequence, { sequence, verbs: ['eden:act'], answers }); return { ok: true, sequence }; };
+  const answer = async (req) => {
+    sent.push(req.acts?.[0] ?? req.op);
+    if (req.op === 'set-down') { blank = 3; return say([{ answer: 'receipt' }]); }
+    if (req.acts[0].startsWith('post:')) { posted = true; return say([{ answer: 'receipt' }]); }
+    const how = board(sent.length);
+    if (how === 'free') { blank = 10; return say([{ answer: 'receipt' }]); }
+    const refused = say([{ answer: 'refused', reason: how === 'reserved' ? 'thing-reserved' : 'out-of-reach' }]);
+    if (newerAct) say([{ answer: 'receipt' }]);
+    return refused;
+  };
+  bind({ copy: { roots: () => world().roots(), record: (h) => world().record(h) }, home, ME: text(100), state: {}, closing: async (a) => a, answer, receipts,
+    refresh: async () => {}, sleep: async (ms) => { t.mock.timers.tick(ms); }, note: (e) => { notes.push(e); ended(); } });
+  const out = await calendar({ op: 'calendar', do: 'add', title: 'Tea', place: text(3), in: 5, for_minutes: 30, description: 'bring a cup' });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  await over;
+  return { notes, sent, seconds: (Date.now() - at) / 1000 };
+}
+
+test('#9535: two notices posted in one second both come up: a board another Soul has just then is asked again', async (t) => {
+  const { notes, sent } = await posts(t, (k) => (k < 3 ? 'reserved' : 'free'));
+  assert.deepEqual(notes, [{ kind: 'calendar', what: 'posted', item: text(50) }]);
+  assert.deepEqual(sent.map((a) => a.split(':')[0]), ['take_notice', 'take_notice', 'take_notice', 'post', 'set-down']);
+});
+
+test('#9535: a notice that does not come up is handed by `next`, with why and the command that posts it again', async (t) => {
+  for (const [board, more, reason, tries] of [[() => 'reserved', {}, 'thing-reserved', null], [() => 'other', {}, 'out-of-reach', 1], [() => 'reserved', { newerAct: true }, 'thing-reserved', 1]]) {
+    const { notes, sent, seconds } = await posts(t, board, more);
+    assert.equal(notes.length, 1);
+    if (tries) assert.equal(sent.length, tries, 'another refusal, or an act of its own since, ends it at once'); else assert.ok(seconds > 60 && seconds < 90, `${seconds} s`);
+    const line = lineOf(notes[0], {});
+    assert.deepEqual([line.kind, line.phase, line.reason, line.notice, line.step], ['act-end', 'refused', reason, 'Tea', 'take']);
+    const again = /`(calendar add .*)`$/.exec(line.try)[1], left = tries ? 5 : 4;
+    assert.equal(again, `calendar add "Tea" --place ${text(3)} --in ${left} --for 30 "bring a cup"`);
+    const q = new NextQueue();
+    assert.equal(q.add(line), true, 'queued for `next`');
+    assert.equal(q.hand()[0].try, line.try);
+    assert.equal(unchargedWhy([line]), "an act's end", 'and costs no turn of the hour');
+    t.mock.timers.reset();
+  }
 });
