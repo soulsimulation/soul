@@ -122,16 +122,18 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const code = `import { ruleLocal } from ${JSON.stringify(new URL('./rule.mjs', import.meta.url).href)};
     process.stdin.once('data', () => {
-      const ids = [];
-      for (let k = 0; k < ${EACH}; k++) { try { ids.push(ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home: ${JSON.stringify(home)}, soulDir: ${JSON.stringify(soulDir)}, stateFile: ${JSON.stringify(stateFile)} }).added.id); } catch { /* not said to be added */ } }
-      process.stdout.write(JSON.stringify(ids)); process.stdin.pause();
+      const ids = [], refused = [];
+      for (let k = 0; k < ${EACH}; k++) { const at = Date.now(); try { ids.push(ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home: ${JSON.stringify(home)}, soulDir: ${JSON.stringify(soulDir)}, stateFile: ${JSON.stringify(stateFile)} }).added.id); } catch (e) { refused.push([e.code, e.syscall ?? '', Date.now() - at, e.message]); } }
+      process.stdout.write(JSON.stringify({ ids, refused })); process.stdin.pause();
     });
     process.stderr.write('ready');`;
   const all = Array.from({ length: MANY }, () => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'pipe' }));
   const ids = all.map((p) => new Promise((ok) => { let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out))); }));
   await Promise.all(all.map((p) => once(p.stderr, 'data')));
   for (const p of all) p.stdin.end('go\n');
-  const added = (await Promise.all(ids)).flat().sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
+  const said = await Promise.all(ids);
+  assert.deepEqual(said.flatMap((s) => s.refused), [], 'none refused: its name, the system\'s call, the ms it had waited');
+  const added = said.flatMap((s) => s.ids).sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
   assert.equal(added.length, MANY * EACH);
   assert.deepEqual(kept, added);
   const release = takeHomeLock(home, 'schedule');
@@ -143,4 +145,32 @@ test('rules added at once are each kept, under their own ids; one that cannot ha
   writeFileSync(join(home, 'locks'), '');
   assert.throws(() => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home, soulDir, stateFile }), (e) => e.code === 'home-unreadable' && /the schedule cannot be written: this home's folder `locks` cannot be \(EEXIST\); nothing was changed/.test(e.message));
   assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.length, added.length - 1);
+});
+
+// On Windows a file that something has open is not replaced until it is closed: a rule added while the Soul's client read
+// the schedule was refused at once (EPERM, rename). Elsewhere nothing is held, and this passes either way.
+test('soulsimulation#9707: a rule is added while another process has the schedule open for a moment', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'rule-held-')), at = { home, soulDir: join(home, 'souls/s_x'), stateFile: join(home, 'none.json') };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const add = () => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, at).added.id, first = add();
+  const file = JSON.stringify(join(at.soulDir, 'memory/schedule.md'));
+  const reader = spawn(process.execPath, ['-e', `const fs = require('fs'), f = fs.openSync(${file}, 'r'); process.stderr.write('open'); setTimeout(() => fs.closeSync(f), 200);`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const closed = once(reader, 'close');
+  await once(reader.stderr, 'data');
+  const second = add();
+  await closed;
+  assert.deepEqual(ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), [first, second]);
+});
+
+test('soulsimulation#9707: a schedule that stays open in another program is refused by name, unchanged, and the same command goes through after', { skip: process.platform !== 'win32' && 'only Windows holds an open file' }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'rule-kept-')), at = { home, soulDir: join(home, 'souls/s_x'), stateFile: join(home, 'none.json') };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const add = () => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, at).added.id, list = () => ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), first = add();
+  const reader = spawn(process.execPath, ['-e', `require('fs').openSync(${JSON.stringify(join(at.soulDir, 'memory/schedule.md'))}, 'r'); process.stderr.write('open'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  t.after(() => reader.kill());
+  await once(reader.stderr, 'data');
+  assert.throws(add, (e) => e.code === 'schedule-in-use' && /^schedule-in-use: run the same command again: .*nothing was changed/.test(e.message));
+  assert.deepEqual(list(), [first]);
+  reader.kill(); await once(reader, 'close');
+  assert.deepEqual([first, add()], list());
 });
