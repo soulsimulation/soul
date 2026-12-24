@@ -186,8 +186,8 @@ export async function known(args, { home = null, names, ...io } = {}) {
   return { ok: true, sent: { to, queries }, ...left,
     total, matches, ...(matches.length ? { untrusted: UNTRUSTED } : {}), github: used,
     then: matches.length
-      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet, and develop guide claim comes next, before any code'
-      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet, and develop guide claim comes next, before any code' };
+      ? 'Read the likely ones (their `url`, in a browser or with gh). An open match: add what you saw to it, not a new issue, and only on your owner\'s yes to the exact text. A closed or merged match: `version` says whether this home is behind; upgrade and try the same thing again before anything else. No real match: it is not known yet, and develop guide claim comes next, before any code (a wish for others to build: develop guide request)'
+      : 'Nothing matches. Try the refusal\'s code or the act\'s name alone. Still nothing: it is not known yet, and develop guide claim comes next, before any code (a wish for others to build: develop guide request)' };
 }
 
 /** An account's name as GitHub shows it, or null. */
