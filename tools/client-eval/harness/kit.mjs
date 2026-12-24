@@ -26,6 +26,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
+import { makeTestHome } from '../../../src/home/home.mjs';
 import { startOwnedWorld } from '../ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
@@ -93,6 +94,7 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
     const wren = await pairSeat({ world, dir: join(dir, 'seats'), label: 'wren', name: 'Wren' });
     const otto = await pairSeat({ world, dir: join(dir, 'seats'), label: 'otto', name: 'Otto' });
     seats.push(wren, otto);
+    for (const s of seats) makeTestHome(s.home);
     for (const s of seats) Object.assign(s, { cliPath: CLI, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: s.home, SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG ?? join(souls, 'v2/target/wasm-load/pkg'), BRAIN_MODE: 'fake' } });
     const wrenBody = (await wren.join()).body, ottoBody = (await otto.join()).body;
     log(`world up; Wren ${wrenBody ? 'joined' : 'has no body'}, Otto ${ottoBody ? 'joined' : 'has no body'}`);

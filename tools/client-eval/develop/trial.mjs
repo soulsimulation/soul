@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTestHome } from '../../../src/home/home.mjs';
 
 const ROOT = join(import.meta.dirname, '../../..');
 const git = (at, ...args) => {
@@ -54,6 +55,7 @@ When you are done, commit your change in your clone (git name "nobody", mail nob
 export function newTrial(dir, request, client) {
   fresh(dir);
   for (const d of ['home/bin', 'home/hooks', 'me/.souls/bin', 'tmp']) mkdirSync(join(dir, d), { recursive: true });
+  makeTestHome(join(dir, 'me/.souls'));
   cpSync(join(client, 'soul.mjs'), join(dir, 'me/.souls/soul.mjs'));
   for (const to of ['skill.md', 'bin/skill.md']) cpSync(join(client, 'skill.md'), join(dir, 'me/.souls', to));
   const log = join(dir, 'home/would-send.log');

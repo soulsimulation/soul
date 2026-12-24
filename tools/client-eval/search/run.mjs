@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { request as daemonRequest } from '../../../src/daemon/client.mjs';
 import { isMain } from '../../lib/is-main.mjs';
 import { atEnd } from '../ends.mjs';
+import { makeTestHome } from '../../../src/home/home.mjs';
 import { command, makeHome, pairInto } from '../director/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -296,7 +297,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', join(w, 'tokens'),
     '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries'), '--mailbox', `127.0.0.1:${dirPort}`, '--mailbox-key', mailKey], /listening (\S+)\n/);
   if (creator) await withCreatorCleanup(godHome, creator, async () => {
-    mkdirSync(godHome, { recursive: true });
+    makeTestHome(godHome);
     writeFileSync(join(godHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${gw}/v2/ws` } } }));
     writeFileSync(join(godHome, 'credentials.json'), JSON.stringify({ souls: { [`c_${creator}`]: { local: { token: godToken } } } }), { mode: 0o600 });
     const labelled = script ? await run(process.execPath, script.args, null, script.opts) : { code: 0 };
@@ -320,6 +321,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   // One test Soul through the real pairing path: the client asks, the test owner approves, the token comes back.
   const folder = join(dir, 'searcher'), home = join(folder, '.souls');
   mkdirSync(folder);
+  makeTestHome(home);
   const asking = run(process.execPath, [join(repo, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local', '--gateway', `ws://127.0.0.1:${gw}/v2/ws`,
     '--device', 'search runner', '--label', 'searcher'], null, { cwd: folder, env: { SOULS_HOME: home } });
   const lines = () => asking.text().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });

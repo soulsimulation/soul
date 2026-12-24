@@ -37,7 +37,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 import { EXAMPLES } from '../../../src/home/cast-up.mjs';
-import { runtimeOf } from '../../../src/home/home.mjs';
+import { makeTestHome, runtimeOf } from '../../../src/home/home.mjs';
 import { budgetOf, readAutomation, readTurns } from '../../../src/wake/turns.mjs';
 import { command } from './home.mjs';
 import { placeBoard } from './kit.mjs';
@@ -188,7 +188,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     await world.wait(/^ready /m, 15 * MIN);
     pids.programs = world.programs(); keepPids();
     const h = { folder: homeDir, home: join(homeDir, '.souls'), cli: join(homeDir, '.souls/soul.mjs'), env: { PATH: process.env.PATH, HOME: homeDir, SOULS_HOME: join(homeDir, '.souls'), BRAIN_MODE: 'fake' } };
-    mkdirSync(h.home, { recursive: true });
+    makeTestHome(h.home);
     writeFileSync(h.cli, Buffer.from(await (await fetch(`${world.page}soul.mjs`)).arrayBuffer())); // as INSTALL.md fetches it
     const looks = ['casual', 'punk', 'woman'];
     const cast = [...EXAMPLES.picnic.souls, ...EXAMPLES.workshop.souls].map(({ name, character }, k) => ({ name, character, look: looks[k % 3] }));

@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { agent, agentEnv, built, client, COMMAND, externalAgent, god, measure, PKG, seatSignedIn, setUp, task, tearDown } from './eval.mjs';
 import { seatGlb } from './glb.mjs';
 import { expandScene, loadScene } from '../../src/creator/scenes.mjs';
+import { makeTestHome } from '../../src/home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '../../src/cli/souls.mjs');
@@ -165,7 +166,7 @@ export async function soulSeat(dir, w) {
   appendFileSync(join(dir, 'tokens'), tokens.join('\n') + '\n');
   const token = readFileSync(join(w.dir, 'souls.tokens'), 'utf8').trim().split('\n')[0];
   const soul = `s_${token.split('.')[0].slice('soul-'.length)}`, home = join(dir, 'soul', '.souls');
-  mkdirSync(home, { recursive: true, mode: 0o700 });
+  makeTestHome(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: w.gateway } }, souls: { [soul]: { name: 'Tester', world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);

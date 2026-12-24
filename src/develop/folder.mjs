@@ -1,12 +1,13 @@
 // `develop folder [--in <folder>]` (soulsimulation/soulsimulation#8641): the one folder a rehearsal lives in, and every
 // line of it written out with that folder's real path. An app that runs an agent on a list of allowed commands cannot
 // read a line with a computed part (`$R`, `export`, `$(...)`, `cd … && git …`) and refuses it: a fresh agent met that on
-// the guide's own lines. It makes the folder with two empty ones in it, and nothing else; the lines are the owner's to allow.
+// the guide's own lines. It makes the folder with two in it, `home` and `tmp`, and in `home` the rehearsal's
+// Souls home, kept to itself (../home/home.mjs makeTestHome), and nothing else; the lines are the owner's to allow.
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { proxySettings } from '../home/fetch.mjs';
-import { Refused } from '../home/home.mjs';
+import { Refused, makeTestHome } from '../home/home.mjs';
 
 const REPO = 'https://github.com/soulsimulation/soul.git', WORLD = 'https://github.com/soulsimulation/soulsimulation.git';
 const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
@@ -40,7 +41,7 @@ export function folder(args, { env = process.env, platform = process.platform, n
     else if (home) no.push(`${place} lies under a folder that holds a Souls home (${home}), and a client started there would take it for its own`);
     else {
       let made = null;
-      try { made = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(made, d)); R = made; break; } catch (e) {
+      try { made = mkdtempSync(join(place, 'souls-rehearsal.')); for (const d of ['home', 'tmp']) mkdirSync(join(made, d)); makeTestHome(join(made, 'home', '.souls')); R = made; break; } catch (e) {
         no.push(`${place} cannot be written here (${e.code ?? e.message})`);
         if (made) try { rmSync(made, { recursive: true, force: true }); } catch { /* a sandbox that lets a folder be made and nothing in it */ }
       }
@@ -60,7 +61,7 @@ export function folder(args, { env = process.env, platform = process.platform, n
   const through = Object.entries(settings).map(([k, v]) => ` ${hidden.includes(k) ? `${k}="$${k}"` : word(`${k}=${v}`)}`).join('');
   const client = `${kept}${through} node ${at('soul', 'src', 'cli', 'souls.mjs')}`;
   return {
-    ok: true, folder: R, made: 'this folder with two empty ones in it, home and tmp; nothing is fetched or run',
+    ok: true, folder: R, made: 'this folder with two in it: tmp, empty, and home, with a Souls home kept to itself (its file this-home-only: daemons, reap and doctor there reach no other home\'s clients); nothing is fetched or run',
     first: 'the claim, for a change meant for everyone: posted, or your owner clearly said not to post it (develop guide claim). A change they keep here needs none',
     yes: 'each line below waits for your owner\'s compute yes (develop, rule 2): the clone (about 14 MB), the install and the kit (about 90 MB), files changed in this folder, the tests',
     lines: [

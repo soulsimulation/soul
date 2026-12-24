@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { childAlive, childRecord, sharedTable, stopOwnedChild, windowsTable } from '../away/process.mjs';
 import { alive, area } from '../away/state.mjs';
-import { clientOf, outdated, soulsWithTokens } from './home.mjs';
+import { THIS_HOME_ONLY, clientOf, outdated, soulsWithTokens } from './home.mjs';
 
 const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 // `<node> <...>/daemon/daemon.mjs --home <home> --soul <id> --pkg <pkg> [--ready-fd 3]`, quoted where Windows quotes.
@@ -88,8 +88,6 @@ const homesOf = (rows, home) => [...new Set([...(home ? [home] : []), ...rows.ma
 /** soul#316: one read of Windows' process table for the daemons and every home's away turn (`table`, unless given). */
 const shared = (options) => (options.table ? options : { ...options, table: sharedTable(options.exec) });
 
-/** The file that keeps `daemons`, `reap` and `doctor` to the home it is in. */
-export const THIS_HOME_ONLY = 'this-home-only';
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 /** The process table's `rows` that a command of `home` may reach: `{rows}`, all of them; in a home kept to itself its
  *  own alone, and `otherHomes`, how many of other homes were left out. */

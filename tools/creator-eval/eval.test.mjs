@@ -20,7 +20,7 @@ test('creator setup stays in the run scratch: a home folder holding souls/ with 
     assert.equal(f.souls, join(f.at, '.souls'));
     assert.equal(f.home, f.souls, 'souls#8099: one folder, the client in its home');
     assert.deepEqual(readdirSync(f.at), ['.souls']);
-    assert.deepEqual(readdirSync(f.souls).sort(), ['creator', 'creator.md', 'kinds', 'soul.mjs']);
+    assert.deepEqual(readdirSync(f.souls).sort(), ['.gitignore', 'creator', 'creator.md', 'kinds', 'soul.mjs', 'this-home-only']);
     assert.equal(readFileSync(join(f.souls, 'soul.mjs'), 'utf8'), '// the built client\n');
     assertMode(f.at, 0o700);
   } finally { rmSync(dir, { recursive: true, force: true }); }

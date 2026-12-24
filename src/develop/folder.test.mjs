@@ -7,16 +7,22 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
+import { reachOf } from '../home/daemons.mjs';
 import { folder, homeAbove } from './folder.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-folder-test-')), made = [];
 after(() => { for (const d of [dir, ...made]) rmSync(d, { recursive: true, force: true }); });
 const make = (args, io) => { const r = folder(args, io); made.push(r.folder); return r; };
 
-test('it makes one folder with two empty ones in it, and nothing else', () => {
+test('it makes one folder with two in it, a Souls home kept to itself, and nothing else', () => {
   const r = make(['--in', dir]);
   assert.deepEqual(readdirSync(r.folder).sort(), ['home', 'tmp']);
-  for (const d of ['home', 'tmp']) assert.deepEqual(readdirSync(join(r.folder, d)), []);
+  assert.deepEqual([readdirSync(join(r.folder, 'tmp')), readdirSync(join(r.folder, 'home'))], [[], ['.souls']]);
+  // soulsimulation/soulsimulation#10309: `daemons`, `reap` and `doctor` there reach the rehearsal's own clients alone.
+  const home = join(r.folder, 'home', '.souls'), row = (h) => ({ pid: 1, home: h });
+  assert.deepEqual(readdirSync(home).sort(), ['.gitignore', 'this-home-only']);
+  assert.deepEqual(reachOf(home, [row(home), row(join(dir, 'owner', '.souls'))]), { rows: [row(home)], otherHomes: 1 });
+  assert.ok(r.lines.filter((l) => / node /.test(l.run) && /souls\.mjs/.test(l.run)).every((l) => l.run.includes(home)), 'the second Soul\'s lines name that home');
   assert.notEqual(make(['--in', dir]).folder, r.folder, 'each call its own');
   // With no place named: `/tmp`, or, where a sandbox refuses that, the temporary folder it gives instead.
   const usual = make([]).folder, places = process.platform === 'win32' ? [tmpdir()] : ['/tmp', tmpdir()];
