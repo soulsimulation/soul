@@ -108,7 +108,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
 | `pair` | `pair <world url> --name "<Name>" [--wait [--within <s>]] [--another] [--as <alias>] [--move]`; with `--wait`, pair then start in one call (exit 2: the same call again); a home with a Soul of that world answers `step` `here`, and another name is refused `soul-here` (its `say` and `try`: the command with `--another`) unless `--another`; a name another Soul of the home has is refused `name-here`; in a home of two or more the answer adds `souls` and its commands carry `--soul <name>` | `you`, `step`, `link`, `resumed`, `next`, `say`, `name`, `paired`, `soul`, `alias`, `guide`, `memoryTransferred`, `profile`, `where`, `see`, `listen`, `running`, `souls` | help start | 0.1.0 |
 | `part` | `part take\|put\|unseat\|raise\|lower <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
-| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`, `startup`; `--check` prints nothing | core | 0.1.0 |
+| `pending` | `pending` \| `pending --check` | `connected`, `open`, `over`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`, `startup`; `--check` prints nothing | core | 0.1.0 |
 | `plan` | `plan '<step>'... [--ends <n>h] [--for <message id>] [--refused skip]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
 | `pray` | `pray "<words>"` | `id`, `prayer` | help creator | 0.1.0 |
 | `prayers` | `prayers` | `prayers`, `note` | help creator | 0.1.0 |
@@ -200,7 +200,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
 | `own` | `own <id> <soul id\|god\|group:<name>\|none> [--private\|--public]` | `names` | skills/creator.md | 0.1.0 |
 | `pair` | `pair <world url> --creator <grant> [--force] [--wait [--within <s>]]`; with `--wait`, pair then start in one call (exit 2: the same call again), connected, `next` the first build; a home that is already the world's creator answers `step` `here` | `step`, `link`, `resumed`, `next`, `say`, `connected`, `world`, `code` | skills/creator.md | 0.1.0 |
-| `pending` | `pending` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |
+| `pending` | `pending` | `connected`, `open`, `over`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |
 | `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `prayers` | `prayers [--all] [--after <place>]` \| `prayers --aside <prayer id> [--undo]` | `prayers`, `waiting`, `more`, `handled`, `more_handled`, `note`; `--aside`: `prayer` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |

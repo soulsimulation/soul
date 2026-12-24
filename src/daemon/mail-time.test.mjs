@@ -127,6 +127,8 @@ async function client(t, env = {}) {
   const clocksTo = (by) => writeFileSync(join(root, 'clocks.json'), JSON.stringify(by));
   return { ask, until, roots, logText, clocksTo, again: async () => { await ask('stop'); await gone; await start(); },
     put: async (id, at) => { roots.tell({ mail: { id, text: `words of ${id}`, at } }); given++; await until(`given ${id}`, () => logText().split(/message m_\w+$/m).length > given); },
+    /** The lines the next read hands that tell of messages let go. */
+    over: async () => (await ask('next', { listener: 'l_1', start: true, take: true, now: true, seconds: 0 })).lines.filter((l) => l.kind === 'mail-over'),
     /** The messages the next read hands, by each way in. */
     next: async () => (await ask('next', { listener: 'l_1', start: true, take: true, now: true, seconds: 0 })).lines.filter((l) => l.kind === 'mail').map((l) => l.id),
     open: async () => (await ask('pending', { within: 0, list: true })).open.map((m) => m.id) };
@@ -421,4 +423,54 @@ test('soulsimulation#6585: a close not sent yet, its reply put in its place, ref
   c.roots.away = false;
   await c.until('given up', () => /no room for its close \(open\)/.test(c.logText()));
   assert.deepEqual(await c.open(), ['m_1']);
+});
+
+// soulsimulation#10469: the chat that comes after a message was let go is told of it once.
+const said = (l) => l.messages.map((m) => m.text), QUARTER = 16 * 60_000;
+/** Time passes, awake: the messages open now are over, with no newer one from the owner. */
+const lapse = async (c, id, by = QUARTER) => { c.clocksTo({ wall: by, steady: by }); await c.until(`${id} let go`, () => c.logText().includes(`message ${id} let go`)); };
+
+test('#10469: a chat that comes after a message was let go hears of it once, with its time; also when the client was closed between', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await c.put('m_2', T0 + 60);
+  await lapse(c, 'm_2');
+  await c.again();
+  const check = await c.ask('pending', { within: 0 });
+  assert.deepEqual([check.due, check.mail, check.over], [false, 0, true], 'something to tell, and no reason to start a turn');
+  const [l, ...more] = await c.over();
+  assert.deepEqual([more.length, l.messages.map((m) => m.at), said(l), l.more], [0, [T0, T0 + 60].map((s) => new Date(s * 1000).toISOString()), ['words of m_1', 'words of m_2'], undefined]);
+  assert.match(l.try, /tell your owner/);
+  assert.deepEqual(await c.over(), [], 'once');
+  assert.equal((await c.ask('pending', { within: 0, list: true })).over, undefined, 'nor by another way in');
+  await c.again();
+  assert.deepEqual(await c.over(), [], 'nor after a restart');
+  assert.doesNotMatch(c.logText(), /words of/);
+});
+
+test('#10469: one whose 15 minutes ran out while the client was closed is told of too', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  await c.ask('look'); // the queue is saved
+  c.clocksTo({ wall: QUARTER, steady: 0 });
+  await c.again();
+  assert.deepEqual(await c.over(), [], 'the gateway may still give it');
+  c.clocksTo({ wall: QUARTER + 11_000, steady: 11_000 });
+  await c.until('let go', () => /message m_1 let go: its 15 minutes were over while this client was closed/.test(c.logText()));
+  assert.deepEqual((await c.over()).map(said), [['words of m_1']]);
+});
+
+test('#10469: a newer message stands alone, open or answered; `pending` and a new stream tell of one as `next` does', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0); await lapse(c, 'm_1');
+  await c.put('m_2', T0 + 2000);
+  assert.deepEqual([await c.over(), await c.open()], [[], ['m_2']]);
+  assert.equal((await c.ask('ack', { id: 'm_2', reply: 'here', close: 'done' })).ok, true);
+  assert.deepEqual(await c.over(), []);
+  await c.put('m_3', T0 + 2010); await lapse(c, 'm_3', 2 * QUARTER);
+  const p = await c.ask('pending', { within: 0, list: true });
+  assert.deepEqual([said(p.over), p.open], [['words of m_3'], []]);
+  await c.put('m_4', T0 + 4000); await lapse(c, 'm_4', 3 * QUARTER);
+  const s = await c.ask('stream', { stream: 's_1', seconds: 0 });
+  assert.deepEqual(s.lines.filter((l) => l.kind === 'mail-over').map(said), [['words of m_4']]);
+  assert.deepEqual(await c.over(), []);
 });

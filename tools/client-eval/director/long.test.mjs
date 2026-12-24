@@ -56,6 +56,8 @@ test('lost, answered twice, handed again: counted from what was handed and what 
   assert.deepEqual(mails.map((m) => late[m.id].twice), [false, true, false, false]);
   assert.equal(late.m2.again, 1); assert.equal(late.m1.answeredAfterMs, 5000); assert.equal(late.m3.answeredAfterMs, null);
   assert.equal(of(9000).m4.lost, false, 'one just sent is not lost yet');
+  const closed = (id, served) => ledger([{ id, at: 0 }], [turn(id, ...served)], { [id]: 'failed' }, HOUR)[0].lost;
+  assert.deepEqual([ledger([mails[0]], [], { m1: 'failed' }, HOUR)[0].lost, closed('m1', ['ack', 5000]), closed('m1', ['ack', 5000, false])], [true, false, true], 'closed as failed: lost, unless an answer said so (soulsimulation#10469)');
 });
 
 test('an owner who only sends: each Soul every 10 to 20 minutes, no night; and how long a Soul stood after it arrived', () => {

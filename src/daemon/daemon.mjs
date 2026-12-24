@@ -187,7 +187,8 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
-import { MailTime } from './mail-time.mjs';
+import { letGo, overLine, stillTold } from './mail-over.mjs';
+import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
@@ -595,14 +596,48 @@ const mailTime = new MailTime(); // soulsimulation#9976: when one nobody read is
 const handedMail = new Set(); // ids a reader handed out: read once the model's turn sends a command
 function handMail(id) { handedMail.add(id); mailTime.handed(id); }
 /** soulsimulation#9976: the messages nobody read whose 15 minutes are over at the directory (`mail-time.mjs`) are let go:
- *  it closed them, and the owner's page offers to send them again. Nothing is told as read, and no close is sent. */
+ *  it closed them, and the owner's page offers to send them again. Nothing is told as read, and no close is sent. The
+ *  chat that comes next is told once (soulsimulation#10469, mail-over.mjs). */
 function letMailGo() {
   for (const id of [...mail.keys()]) {
     if (readMail.has(id) || !mailTime.over(id)) continue;
+    const m = mail.get(id);
     forgetMail(id, 'expired');
+    tellOver(m, Date.now());
     for (const list of [events, logged]) for (let k = list.length - 1; k >= 0; k--) if (list[k].kind === 'mail' && list[k].id === id) list.splice(k, 1);
     log(`message ${id} let go: nobody read it within 15 minutes`);
   }
+  // One the queue kept from before a restart that the gateway does not give any more: over while this client was closed.
+  if (!signedIn || !mailTime.allGiven()) return;
+  for (const { id, line, at } of nextQueue.items.filter((i) => i.kind === 'mail' && i.state !== 'taken' && !mail.has(i.id))) {
+    if (Date.now() - at < OPEN_MOST_S * 1000) continue;
+    nextQueue.closed(id, 'expired'); closedMail.set(id, 'expired');
+    tellOver(line, at + OPEN_MOST_S * 1000);
+    log(`message ${id} let go: its 15 minutes were over while this client was closed`);
+  }
+}
+/** soulsimulation#10469: message `m`, let go at `gone`, waits to be told of once, in the one line for all of them. */
+function tellOver(m, gone) {
+  if (!Number.isFinite(m.at)) return;
+  const waits = nextQueue.over();
+  if (waits) waits.line.list = letGo(waits.line.list, m, gone); else nextQueue.add({ kind: 'mail-over', list: letGo([], m, gone) });
+  saveNext();
+}
+/** Of those that wait to be told, only what still holds: `newest`, the `at` of an owner's message open or answered since. */
+function overHolds(newest = Math.max(...[...mail.values()].map((m) => m.at).filter(Number.isFinite))) {
+  const waits = nextQueue.over();
+  if (!waits) return;
+  const list = stillTold(waits.line.list, { now: Date.now(), newest });
+  if (list.length === waits.line.list.length) return;
+  if (list.length) waits.line.list = list; else nextQueue.takeOver();
+  saveNext();
+}
+/** The same line for a reader that is no `next` (`pending`, a new stream): told now, and no more. */
+function overOnce() {
+  overHolds();
+  const waits = nextQueue.takeOver();
+  if (waits) saveNext();
+  return waits ? overLine(waits.line.list) : null;
 }
 /** How a message no longer open here came to that, for a later `ack` or `--for` on it. */
 const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'over: no answer came within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
@@ -688,9 +723,11 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
+const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts }))
+  .map((l) => (l.kind === 'mail-over' ? { ...overLine(l.list), qid: l.qid, ...(l.again ? { again: true } : {}) } : l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
+  overHolds();
   queue.settled((s) => errand.open(s)); // #10194
   queue.drop((l) => {
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
@@ -1378,7 +1415,11 @@ function onText(text, sock) {
     return;
   }
   mail.set(m.id, m);
-  if (closedMail.get(m.id) === 'expired') closedMail.delete(m.id); // open there after all: an act's end does not call it closed
+  if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
+    closedMail.delete(m.id);
+    const waits = nextQueue.over();
+    if (waits) { waits.line.list = waits.line.list.filter((x) => x.id !== m.id); if (!waits.line.list.length) nextQueue.takeOver(); }
+  }
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
   note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
@@ -1392,6 +1433,7 @@ function closeMail(id, state, outcome) {
   const reply = replyOf.get(id);
   const line = JSON.stringify({ close: { id, state, outcome, ...(reply ? { reply } : {}) } }), m = mail.get(id);
   forgetMail(id, state);
+  if (Number.isFinite(m?.at)) overHolds(m.at); // answered: what came before it is told no more
   keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
   log(`message ${id} closed ${state} (${outcome})`);
   sendClose(id, line, m);
@@ -3296,7 +3338,10 @@ async function answer(req, conn = null) {
       const until = Date.now() + Math.min(Number(req.within ?? 4000), 10_000);
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
-      if (!req.list) return { ok: true, due: mail.size > 0 || wakes.due(Date.now()), mail: mail.size, connected: signedIn };
+      if (!req.list) { // `over`: something to tell a chat that is here (mail-over.mjs), no reason to start a turn
+        overHolds();
+        return { ok: true, due: mail.size > 0 || wakes.due(Date.now()), mail: mail.size, ...(nextQueue.over() ? { over: true } : {}), connected: signedIn };
+      }
       // C15 (#3685): the listing a turn starts from. Every message still open (one an act serves says so), and what
       // arrived since the last read, taken as `wait 0` takes it, with the wakes the budget lets through now.
       handing(req, events.map((e) => [e.sequence, lineOfSaid(e)]), events);
@@ -3307,7 +3352,8 @@ async function answer(req, conn = null) {
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       markRead(open.map((m) => m.id));
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
-      return closing({ ok: true, connected: signedIn, open, events: got, inbox: kept, ...said, ...(handed.length ? { wakes: handed, inbox: kept } : {}),
+      const over = overOnce();
+      return closing({ ok: true, connected: signedIn, open, ...(over ? { over } : {}), events: got, inbox: kept, ...said, ...(handed.length ? { wakes: handed, inbox: kept } : {}),
         ...(open.length ? { next: 'serve each open message: act <act> --for <its id>, or answer it: ack <its id> "<reply>" --close done|failed' } : {}) },
       (rows, changes) => {
         // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
@@ -3558,6 +3604,7 @@ async function answer(req, conn = null) {
         const served = servedNow();
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
+        if (kinds.has('mail')) { const over = overOnce(); if (over) lines.push(over); }
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); wakes.freshen(); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
       lines.push(...calls());

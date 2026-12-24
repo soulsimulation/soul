@@ -33,7 +33,7 @@ export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 export const GATHERING_WAKE_MS = 3000;
 /** The order a delivery is handed in: the owner first, then people, then events; words said where this Soul is
  *  gathered last. */
-const ORDER = ['mail', 'act-end', 'member', 'creator', 'invite', 'called', 'heard'];
+const ORDER = ['mail', 'mail-over', 'act-end', 'member', 'creator', 'invite', 'called', 'heard'];
 /** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`); #8306: and the end of one whose time
  *  is up (`over`), which waits as long for the world to let this Soul out. */
 export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
@@ -77,7 +77,7 @@ export class NextQueue {
     const { n: _n, replay: _r, ...rest } = line;
     this.items.push({ id, kind: line.kind, line: rest, state: 'waiting', at: now, hands: 0, ...(said ? { said } : {}) });
     while (this.items.length > MOST) {
-      const k = this.items.findIndex((i) => i.kind !== 'mail');
+      const k = this.items.findIndex((i) => i.kind !== 'mail' && i.kind !== 'mail-over');
       if (k < 0) break;
       this.items.splice(k, 1);
     }
@@ -227,6 +227,11 @@ export class NextQueue {
     this.drop((l) => over(l) && l.closed !== null);
     for (const i of this.items) if (i.state === 'waiting' && over(i.line)) { const { plan: _p, try: t, ...rest } = i.line; i.line = t && t !== DECIDE ? { ...rest, try: t } : rest; }
   }
+
+  /** The one item that tells of owner's messages let go (mail-over.mjs), while it waits; or undefined. */
+  over() { return this.items.find((i) => i.kind === 'mail-over' && i.state === 'waiting'); }
+  /** That item, taken for a reader that is no `next`; or undefined. */
+  takeOver() { const i = this.over(); if (i) this.items.splice(this.items.indexOf(i), 1); return i; }
 
   /** Counts by state, for `status`. */
   view() {

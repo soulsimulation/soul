@@ -85,7 +85,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
     const rows = [], from = [];
     for (const s of souls) {
       const check = await ask(s.id, { op: 'pending', within: 1000 }); // a check: it takes nothing
-      if (!check?.connected || (!check.due && !(check.mail > 0))) continue;
+      if (!check?.connected || (!check.due && !(check.mail > 0) && !check.over)) continue;
       const a = await ask(s.id, { op: 'pending', list: true, within: 1000, tell: true }, true);
       if (!a || a.ok === false) continue;
       // soulsimulation/soulsimulation#8101: `offered` gives the offer only once the owner has spoken, once per home
@@ -114,7 +114,8 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       if (waits && st.connected === true) t = await ask(s.id, { op: 'turn', tell: true }, true);
       if (t && t.ok !== false) {
         words = unserved(t).length ? unserved(t) : words;
-        lines = [...(t.items ?? []), ...(t.wakes ?? [])];
+        const over = (l) => l.kind === 'mail-over'; // the owner's words before the others': told once (soulsimulation/soulsimulation#10469)
+        lines = [...(t.items ?? []).filter(over), ...(t.items ?? []).filter((l) => !over(l)), ...(t.wakes ?? [])];
         from.push(...(t.items ?? []).map((l) => [s.id, t, { items: [l] }, line({ soul: s.name ?? s.id, ...l })]));
         if (Array.isArray(t.brief?.heard) && t.brief.heard.length) lines.push({ heard: t.brief.heard });
         if (t.inbox?.kept) lines.push({ inbox: t.inbox }); // how many kept words wait, and the read that has them
