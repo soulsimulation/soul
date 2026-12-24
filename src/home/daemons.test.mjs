@@ -12,7 +12,8 @@ import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { windowsTable } from '../away/process.mjs';
-import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
+import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason, THIS_HOME_ONLY } from './daemons.mjs';
+import { doctorCommand } from './doctor.mjs';
 import { doctor } from './commands.mjs';
 import { clientOf, outdated } from './home.mjs';
 
@@ -176,4 +177,43 @@ test('a reason is read from the home: removed Soul folder, no token, retired, ol
   assert.equal(reapReason({ home: h, soul: 's_y', client: current }), 'retired');
   assert.equal(reapReason({ home: h, soul: 's_x', client: { version: '0.150.0' } }), 'old-client');
   assert.equal(reapReason({ home: h, soul: 's_x', client: { version: null } }), null, 'a source checkout is never old');
+});
+
+// soulsimulation#10300: a made-up process table; no process is read, asked or stopped.
+test('a home that holds `this-home-only` keeps daemons, reap and doctor to itself and says how many it left out; without the file all is as before', async () => {
+  const mine = makeHome('own', ['s_a', 's_b'], { client: '0.155.0' }), other = makeHome('theirs', ['s_c'], { client: '0.155.0' }), gone = join(dir, 'gone', '.souls');
+  const old = { version: '0.154.0', digest: HEX }, row = (pid, home, soul, client = old) => ({ pid, home, soul, client, rssBytes: 1, upS: 1 });
+  const table = [row(11, mine, 's_a', { version: '0.155.0', digest: HEX }), row(12, mine, 's_b'), row(13, other, 's_c'), row(14, gone, 's_d')], list = () => table;
+  // an away turn left with no dispatcher in the other home
+  mkdirSync(join(other, 'away'), { recursive: true });
+  writeFileSync(join(other, 'away', 'child.json'), JSON.stringify({ pid: 400, started: 1000, turnId: 'theirs' }));
+  const asked = [], killed = [], turns = [];
+  const options = { home: mine, list, platform: 'win32', exec: () => '400\t4\t1000\t4096\t', stopChild: async (h) => { turns.push(h); return true; } };
+  const ask = async (r) => { asked.push(r.pid); return { ok: false }; }, kill = (pid) => { killed.push(pid); };
+
+  const all = reapable(options);
+  assert.deepEqual([all.daemons.map((d) => d.pid), all.children.map((c) => c.home), 'otherHomes' in all], [[12, 13, 14], [other], false]);
+  const seenAll = await daemons({ ...options, ask });
+  assert.deepEqual([seenAll.daemons.map((d) => d.pid), seenAll.orphanTurns.length, 'otherHomes' in seenAll], [[11, 12, 13, 14], 1, false]);
+  assert.match(seenAll.note, /in every home/);
+
+  writeFileSync(join(mine, THIS_HOME_ONLY), '');
+  asked.length = 0;
+  const seen = await daemons({ ...options, ask });
+  assert.deepEqual([seen.daemons.map((d) => d.pid), seen.orphanTurns, seen.otherHomes, asked], [[11, 12], [], 2, [11, 12]]);
+  assert.match(seen.note, /left out: 2/);
+  assert.equal(JSON.stringify(seen).includes(other), false, 'the other home is not named');
+  const { otherHomes, daemons: old1, children } = reapable(options);
+  assert.deepEqual([old1.map((d) => d.pid), children, otherHomes], [[12], [], 2]);
+  asked.length = 0;
+  const done = await reap({ ...options, ask, kill });
+  assert.deepEqual([done.stopped.map((d) => d.pid), done.orphanTurnsStopped, done.otherHomes], [[12], [], 2]);
+  assert.deepEqual([asked, killed, turns], [[12], [12], []], 'no client or turn of another home is asked or stopped');
+  assert.match(done.say, /left out: 2/);
+
+  // doctor: the same reach, said also where there is nothing to reap; the other home is held by the file of its own only
+  const told = await doctorCommand(mine, [], { list, platform: 'win32', exec: options.exec });
+  assert.deepEqual([told.reap.daemons.map((d) => d.pid), told.reap.children, told.otherHomes], [[12], [], 2]);
+  assert.equal(JSON.stringify(told).includes(other), false);
+  assert.deepEqual(reapable({ ...options, home: other }).daemons.map((d) => d.pid), [12, 13, 14], 'a home without the file reaches as before');
 });

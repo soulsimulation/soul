@@ -40,6 +40,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `chats.json` | mode 0600, which Soul each recent chat acted as last (`acting`, soulsimulation/soulsimulation#8283), the last 50; written whole, then renamed | `home/acting.mjs` | client | no | none |
 | `agent-session.json` | mode 0600, the agent app's session the last hook named (its transcript file, the app, when) | `wake/hooks.mjs` | client | no | none |
 | `other-homes.json` | the folders of older homes a command ran in, so `doctor` names them and `import` finds them (folder names only, each written once) | `home/elsewhere.mjs` | client | no | none |
+| `this-home-only` | nothing that is read. While it is there, `daemons`, `reap` and `doctor` reach the clients of this home alone and say how many of other homes they left out; without it they reach every client of the computer's user. For a test's home, or a second person's (soulsimulation/soulsimulation#10300) | whoever keeps the home: no command makes or removes it | owner | no | empty |
 | `startup/answer.json` | mode 0600, the owner's answer to starting with the computer (`automation startup yes` or `no`), and when | `home/startup.mjs` | owner | no | none |
 | `startup/launch.mjs` | what the start entry runs: finds the current client, runs `automation startup run` | `away/install.mjs` | client | no | script |
 | `startup/launch.sh` | the start entry's launcher (macOS, Linux) | `away/install.mjs` | client | no | script |
