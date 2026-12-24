@@ -92,6 +92,11 @@ export function lineOf(e, ctx = {}) {
       return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
         ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
     }
+    // soulsimulation#6585: a message's close, or the reply after it, that the gateway had no room for in over a minute
+    case 'close-refused': return { kind: 'act-end', sequence: null, for: e.id, phase: 'refused', reason: 'mailbox.busy', closed: null,
+      note: e.open ? `the end of message ${e.id} did not reach your owner, whatever its command said: the world was too busy for over a minute. The message is open again; what you did for it stands, so only answer it`
+        : `your reply to message ${e.id} did not reach your owner, whatever its command said: the world was too busy for over a minute`,
+      ...TRY(`ack ${e.id} "<the same reply>"${e.open ? ' --close done|failed' : ''}`) };
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}), ...(e.why === 'world-archived' ? { detail: e.say } : {}) };
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };

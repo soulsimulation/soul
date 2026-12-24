@@ -41,7 +41,7 @@ function lineText(l, name) {
     case 'mail': return { title: `owner's message ${l.id}`, text: text(l.text) };
     case 'called': case 'heard': return { title: `${l.whisper ? 'whisper from' : l.kind === 'called' ? 'called by' : 'heard'} ${who}`, text: text(l.words ?? ''), untrusted: true };
     case 'invite': return { title: `${l.word} ${l.what}${l.from ? ` · ${l.from}` : ''}`, text: text(l.try ?? l.offer ?? l.conversation ?? ''), untrusted: true };
-    case 'act-end': return { title: `act ${l.sequence} ended ${l.phase}`, text: text(`for message ${l.for}${l.reason ? ` · ${l.reason}` : ''}${l.closed ? ` · closed ${l.closed}` : ''}`) };
+    case 'act-end': return { title: l.sequence === null ? 'an answer did not reach the owner' : `act ${l.sequence} ended ${l.phase}`, text: text(`for message ${l.for}${l.reason ? ` · ${l.reason}` : ''}${l.closed ? ` · closed ${l.closed}` : ''}`) };
     case 'member': return { title: `${l.what} · ${l.activity}`, text: text([l.who, l.why].filter(Boolean).join(' · ')), untrusted: true };
     case 'calendar': return { title: `calendar ${l.what}`, text: text(JSON.stringify(l.item ?? l.step ?? '')) };
     case 'daemon': return { title: `client ${l.what}`, text: text(l.why ?? (l.gap_ms != null ? `after ${l.gap_ms} ms` : l.detail ?? '')) };

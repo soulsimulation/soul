@@ -78,13 +78,15 @@ const MOVED = `data:text/javascript,${encodeURIComponent(`import { readFileSync 
 let by = { wall: 0, steady: 0 };
 setInterval(() => { try { by = JSON.parse(readFileSync(process.env.CLOCKS, 'utf8')); } catch {} }, 20).unref();
 const now = Date.now, steady = performance.now.bind(performance);
-Date.now = () => now() + by.wall; performance.now = () => steady() + by.steady;`)}`;
+Date.now = () => now() + by.wall; performance.now = () => steady() + by.steady;
+const later = setTimeout; // QUICK: the waits of 1, 2, 4 ... 32 s before a refused close goes again, twenty times shorter
+if (process.env.QUICK) globalThis.setTimeout = (f, ms, ...a) => later(f, [1000, 2000, 4000, 8000, 16000, 32000].includes(ms) ? ms / 20 : ms, ...a);`)}`;
 
 const HEX = '2b'.repeat(16), SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 
 /** A client of Wren's in the least world (a ground), signed in. `put(id, at)`: the gateway gives a message. */
-async function client(t) {
+async function client(t, env = {}) {
   const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
   wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
   const ground = encode(new Map([[1, [SCOPE, 1]], [2, 'eden:ground'], [5, new Map([[1, 1]])], [6, new Map()], [7, new Map([[2, [0, 0, 0]]])], [10, []]]));
@@ -107,7 +109,7 @@ async function client(t) {
   };
   const start = async () => {
     const out = openSync(rt.log, 'a', 0o600);
-    child = spawn(process.execPath, ['--import', MOVED, fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', CLOCKS: join(root, 'clocks.json') } });
+    child = spawn(process.execPath, ['--import', MOVED, fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...env, CLOCKS: join(root, 'clocks.json') } });
     closeSync(out); gone = new Promise((ok) => child.on('exit', ok));
     await until('signed in', async () => (await ask('status')).connected);
   };
@@ -241,13 +243,13 @@ test('soulsimulation#10193: a reader that always ends before its word is handed 
   await c.until('and ten more', async () => (await c.next())[0] === 'm_1');
 });
 
-/** The gateway's bound: it passes on two frames at a time, each `ms` at the directory, and answers one more `mailbox.busy`. */
-function bounded(c, ms, held = 0) {
+/** The gateway's bound: it passes on two frames at a time, each `ms` at the directory, and answers one more `mailbox.busy`; `names`: and says which. */
+function bounded(c, ms, held = 0, names = false) {
   const seen = { taken: [], busy: 0 };
   let n = held;
   c.roots.told.push = (f) => {
     if (!f.close) return Array.prototype.push.call(c.roots.told, f);
-    if (n >= 2) { seen.busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy' } }); return 0; }
+    if (n >= 2) { seen.busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy', ...(names ? { of: 'close', id: f.close.id } : {}) } }); return 0; }
     n++; setTimeout(() => { n--; }, ms);
     return seen.taken.push([f.close.id, f.close.reply]);
   };
@@ -290,4 +292,52 @@ test('soulsimulation#10193: a close the gateway had no room for goes again when 
   await again(c);
   await c.until('closed at the next sign-in', () => two.taken.length === 2);
   assert.deepEqual(two.taken.map(([id]) => id).sort(), ['m_2', 'm_3']);
+});
+
+test('soulsimulation#6585: the gateway names the close it had no room for: that one goes again and no other, and the reply after a close still counts', async (t) => {
+  const c = await client(t), ids = ['m_1', 'm_2', 'm_3'], ack = (id) => c.ask('ack', { id, reply: `to ${id}`, close: 'done' });
+  for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
+  const seen = bounded(c, 60_000, 1, true); // room for one: the second and the third are refused, each by its id
+  for (const id of ids) assert.equal((await ack(id)).ok, true);
+  await c.until('two refused', () => seen.busy >= 2);
+  seen.free();
+  await c.until('taken', () => seen.taken.length === 3);
+  await new Promise((ok) => setTimeout(ok, 2500));
+  assert.deepEqual(seen.taken.map(([id]) => id).sort(), ids, 'each once');
+  assert.deepEqual([await c.next(), await c.open()], [[], []]);
+});
+
+test('soulsimulation#6585: a close refused for good: its message is open again, the agent is told so, and can answer it', async (t) => {
+  const c = await client(t, { QUICK: '1' });
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  const seen = bounded(c, 60_000, 2, true), ack = () => c.ask('ack', { id: 'm_1', reply: 'by the oak', close: 'done' });
+  assert.equal((await ack()).ok, true);
+  await c.until('open again', async () => (await c.open())[0] === 'm_1');
+  assert.equal(seen.busy, 7, 'sent, and six times more');
+  const { lines } = await c.ask('next', { listener: 'l_1', take: true, now: true, seconds: 0 }), told = lines.find((l) => l.kind === 'act-end');
+  assert.deepEqual([told?.for, told?.phase, told?.reason, told?.closed], ['m_1', 'refused', 'mailbox.busy', null], JSON.stringify(lines));
+  assert.match(told.note, /did not reach your owner/);
+  assert.match(told.try, /^ack m_1 /);
+  seen.free();
+  assert.equal((await ack()).ok, true);
+  await c.until('taken', () => seen.taken.length === 1);
+  assert.deepEqual([seen.taken, await c.open()], [[['m_1', 'by the oak']], []]);
+});
+
+test('soulsimulation#6585: a request the gateway had no room for goes once more; refused again, it is answered so, not as one with no reply', async (t) => {
+  const c = await client(t), sent = [];
+  let room = false;
+  c.roots.told.push = (f) => {
+    if (!f.now) return Array.prototype.push.call(c.roots.told, f);
+    sent.push(f.now.n);
+    c.roots.tell(room ? { reply: { n: f.now.n, now: { text: f.now.text } } } : { mailbox: { refused: 'mailbox.busy', of: 'now', n: f.now.n } });
+    room = !room;
+    return sent.length;
+  };
+  assert.equal((await c.ask('now', { text: 'at the oak' })).ok, true);
+  assert.deepEqual(sent, [1, 1]);
+  c.roots.told.push = (f) => (f.now ? c.roots.tell({ mailbox: { refused: 'mailbox.busy', of: 'now', n: f.now.n } }) : Array.prototype.push.call(c.roots.told, f));
+  const no = await c.ask('now', { text: 'by the well' });
+  assert.deepEqual([no.ok, no.code], [false, 'mailbox.busy']);
 });
