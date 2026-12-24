@@ -369,7 +369,7 @@ export function waitOf(v) {
   const is = (n) => get(n) !== undefined && Number(get(n)), id = (n) => (activityId(get(n)) ? idText(get(n)) : null);
   if (is(4) === 1) return { name: word, tested: 'body', ...(id(5) ? { body: id(5) } : {}) };
   if (is(4) === 0) return { name: word, tested: 'at-rest', ...(id(6) ? { thing: id(6) } : {}), ...(is(7) === 1 ? { loose: true } : {}) };
-  return { name: word };
+  return { name: word, ...(is(10) > 0 ? { more: is(10) } : {}) }; // soulsimulation/soulsimulation#10180: how many more members its next step takes
 }
 /** An assembly's field (sim `structure::F_BRACED`, E209): its filled places whose standing parts are braced now. */
 export const F_BRACED = 150;

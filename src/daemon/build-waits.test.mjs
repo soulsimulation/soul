@@ -49,6 +49,23 @@ test('a body is named only where the world names one, and each wait says what wo
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
 });
 
+test('soulsimulation#10180: a build that has too few says how many more it takes, each number once; an older world says it as before', () => {
+  const wait = (n) => waitOf(new Map([[2, Buffer.from('member.crew-missing')], [3, Buffer.from('words')], ...(n === null ? [] : [[10, n]])]));
+  const said = (n) => { const w = wait(n), { waits, clears } = waitWords(rowsWith(w), w, mine); return `${waits}; ${clears}`; };
+  assert.equal(said(2), 'its next step takes 2 more Souls than are in it; it can go on once 2 more join it');
+  assert.equal(said(1), 'its next step takes 1 more Soul than are in it; it can go on once one more joins it');
+  assert.equal(said(3n), said(3));
+  for (const none of [null, 0]) {
+    assert.deepEqual(wait(none), { name: 'member.crew-missing' });
+    assert.equal(said(none), 'it has too few free members for its next step; it goes on when more Souls join it or a busy member is free');
+  }
+  const waits = new BuildWaits(), notes = (n, at) => waits.notes(rowsWith(wait(n)), mine, at).map((x) => x.note);
+  assert.equal(notes(2, 0).length, 1);
+  assert.deepEqual(notes(2, 1000), []);
+  assert.match(notes(1, 2000)[0], /takes 1 more Soul/);
+  assert.deepEqual(waits.calls(rowsWith(wait(1)), mine, 3000), [], 'nobody is called to a turn for it');
+});
+
 test('soulsimulation#7793: every member hears why the work waits, also when the world writes it on one crew of it', () => {
   // Bo and another carry; this Soul holds a frame in a crew of its own
   const CREW = id(7), HOLD = id(8), both = [{ body: ME, soul: MY_SOUL }, { body: BO, soul: BO_SOUL }];
