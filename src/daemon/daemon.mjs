@@ -288,6 +288,7 @@ const SIGN_IN_WITHIN = 5000;
 const EVENTS_KEPT = 1000;
 
 limitHeapGrowth(); // before the copy is read
+import './heap-probe.mjs'; // measuring only
 const arg = (name) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
 const home = arg('--home'), soul = arg('--soul'), pkg = arg('--pkg');
 if (!home || !soul || !pkg) {
