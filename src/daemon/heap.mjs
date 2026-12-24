@@ -34,16 +34,28 @@ export async function collector() {
   } catch { return null; }
 }
 
+/** A collection that held the loop longer than this is the process's last: the beat is due every second. */
+export const HELD_MOST_MS = 500;
+/** One not answered by then is the last too. */
+export const ANSWER_MS = 5000;
+
 /**
  * A mind thinks for ten seconds and more between two commands, and its client held the last answers' garbage and the room
  * for more meanwhile. Once nothing was asked for `quietMs` both go back, one time until something is asked again.
- * `during(op, run)` runs a command; `underWay()`: whether an act waits for the world's answer. It is never done during
- * either, and a command that reached the socket in the same moment goes first (`setImmediate` runs once the sockets are
- * read). One that comes while it runs waits for its end; `count(name, ms)` is told how long it took.
+ * `during(op, run)` runs a command. `look()` is called as each beat ends, so the whole time to the next one is free.
+ * `inUse()`: whether the Soul is in the middle of something a held loop could make late; then another `quietMs` pass
+ * first. A command that reached the socket in the same moment goes first too (`setImmediate` runs once the sockets are
+ * read); one that comes while the loop is held waits for its end. `count(name, ms)` is told how long it took.
  */
-export function givesBack({ underWay = () => false, count = () => {}, quietMs = QUIET_MS, tickMs = 1000, collect = collector(), room = roomNow } = {}) {
+export function givesBack({ inUse = () => false, count = () => {}, log = () => {}, quietMs = QUIET_MS, answerMs = ANSWER_MS, mostMs = HELD_MOST_MS, collect = collector(), room = roomNow } = {}) {
   let commands = 0, last = performance.now(), done = false, off = false;
-  const quiet = () => !off && !done && commands === 0 && performance.now() - last >= quietMs && !underWay();
+  const never = (why) => { off = true; log(`memory: ${why}; this client keeps its garbage until it is started anew`); };
+  const quiet = () => {
+    if (off || done || commands > 0 || performance.now() - last < quietMs) return false;
+    if (!inUse()) return true;
+    last = performance.now();
+    return false;
+  };
   const goBack = async () => {
     const run = await collect;
     if (!quiet()) return;
@@ -51,15 +63,20 @@ export function givesBack({ underWay = () => false, count = () => {}, quietMs = 
     if (!run) { off = true; return; }
     if (room() < ROOM_WORTH) return;
     const t0 = performance.now();
-    try { await run(); count('give-back', performance.now() - t0); } catch { off = true; }
+    let late;
+    try {
+      await Promise.race([run(), new Promise((_, no) => { late = setTimeout(() => no(new Error(`no answer in ${answerMs} ms`)), answerMs); })]);
+      const ms = performance.now() - t0;
+      count('give-back', ms);
+      if (ms > mostMs) never(`giving it back held the client for ${Math.round(ms)} ms`);
+    } catch (e) { never(`giving it back failed (${String(e?.message ?? e).slice(0, 120)})`); } finally { clearTimeout(late); }
   };
-  const timer = setInterval(() => { if (quiet()) setImmediate(goBack); }, tickMs).unref();
   return {
     async during(op, run) {
       if (WAITING.has(op)) return run();
       commands++;
       try { return await run(); } finally { commands--; last = performance.now(); done = false; }
     },
-    stop: () => clearInterval(timer),
+    look() { if (quiet()) setImmediate(goBack); },
   };
 }

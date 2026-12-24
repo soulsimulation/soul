@@ -36,11 +36,12 @@ test('the daemon sets it before anything else', () => {
 
 // soulsimulation/soulsimulation#6444: between two commands of a mind the garbage goes back.
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
-/** A giver-back whose collections are counted, quiet after 60 ms, its room worth it. */
+/** A giver-back whose collections are counted, quiet after 60 ms, its room worth it, asked after each beat of 5 ms. */
 const counted = (t, more = {}) => {
-  const c = { runs: 0 };
-  Object.assign(c, givesBack({ quietMs: 60, tickMs: 5, room: () => 32 * 1048576, collect: Promise.resolve(async () => { c.runs++; }), ...more }));
-  t.after(c.stop);
+  const c = { runs: 0, said: [], counts: [] };
+  Object.assign(c, givesBack({ quietMs: 60, room: () => 32 * 1048576, collect: Promise.resolve(async () => { c.runs++; }), log: (l) => c.said.push(l), count: (name, ms) => c.counts.push(name), ...more }));
+  const beat = setInterval(c.look, 5);
+  t.after(() => clearInterval(beat));
   return c;
 };
 
@@ -51,20 +52,22 @@ test('a quiet time gives back once, and again only after another command', async
   await c.during('look', async () => {});
   await pause(200);
   assert.equal(c.runs, 2);
+  assert.deepEqual([c.counts, c.said], [['give-back', 'give-back'], []], 'its time is counted, and nothing logged');
 });
 
-test('never while a command runs, nor while an act waits for the world; a Soul that waits for its next event is quiet', async (t) => {
-  let acting = true, letGo;
-  const c = counted(t, { underWay: () => acting });
+test('never while a command runs or the Soul is in the middle of something; one that waits for its next event is quiet', async (t) => {
+  let inUse = true, letGo;
+  const c = counted(t, { inUse: () => inUse });
   const long = c.during('act', () => new Promise((ok) => { letGo = ok; }));
   await pause(150);
   assert.equal(c.runs, 0, 'a command runs');
   letGo(); await long;
   await pause(150);
-  assert.equal(c.runs, 0, 'its act waits for the world');
-  acting = false;
-  const waits = c.during('next', () => pause(150));
-  await waits;
+  assert.equal(c.runs, 0, 'its act goes on');
+  inUse = false;
+  await pause(20);
+  assert.equal(c.runs, 0, 'the quiet time begins when it is over');
+  await c.during('next', () => pause(150));
   assert.equal(c.runs, 1, 'the mind waits in `next`');
 });
 
@@ -74,15 +77,24 @@ test('a Soul asked again before the quiet time is up never gives back', async (t
   assert.equal(c.runs, 0);
 });
 
-test('a small room is left as it is, and a Node that cannot collect is asked once', async (t) => {
-  const small = counted(t, { room: () => 1048576 });
-  let asked = 0;
-  const cannot = counted(t, { collect: Promise.resolve(async () => { asked++; throw new Error('not here'); }) }), without = counted(t, { collect: Promise.resolve(null) });
-  for (const c of [small, cannot, without]) await c.during('look', async () => {});
+test('a small room is left as it is, and a Node without the collection says nothing', async (t) => {
+  const small = counted(t, { room: () => 1048576 }), without = counted(t, { collect: Promise.resolve(null) });
   await pause(150);
-  await cannot.during('look', async () => {});
-  await pause(150);
-  assert.deepEqual([small.runs, asked, without.runs], [0, 1, 0]);
+  assert.deepEqual([small.runs, small.said, without.runs, without.said], [0, [], 0, []]);
+});
+
+test('one that does not answer, fails, or holds the client too long is the last, said once; the beats go on meanwhile', async (t) => {
+  const never = () => new Promise(() => {}), fails = async () => { throw new Error('not here'); }, slow = () => pause(80);
+  for (const [how, want] of [[never, /failed \(no answer in 100 ms\)/], [fails, /failed \(not here\)/], [slow, /held the client for \d+ ms/]]) {
+    let asked = 0, beats = 0;
+    const c = counted(t, { answerMs: 100, mostMs: 50, collect: Promise.resolve(() => { asked++; return how(); }) }), beat = setInterval(() => { beats++; }, 5);
+    for (let k = 0; k < 3; k++) { await c.during('look', async () => {}); await pause(200); }
+    clearInterval(beat);
+    assert.equal(asked, 1);
+    assert.equal(c.said.length, 1, c.said.join('; '));
+    assert.match(c.said[0], want);
+    assert.ok(beats > 20, `${beats} beats`);
+  }
 });
 
 test('on this Node the collection is there without a flag, and gives back what answers left', async () => {
