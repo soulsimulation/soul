@@ -5,14 +5,14 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-timing, cancel-in-progress: true }
+concurrency: { group: many-copy, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { template: [eden-district, eden-2026], souls: [2, 10] }
+      matrix: { template: [eden-2026] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -32,5 +32,6 @@ jobs:
       - name: Ten Souls, as processes and as threads
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms proc,procyoung2,procyoung4,procyoung8 --repeats ${{ matrix.souls == 2 && 3 || 2 }} $STOCK
-
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 1 --arms proc --repeats 1 $STOCK
+          ls -l /tmp/m/home/.souls/souls/*/runtime
+          node --expose-gc --max-old-space-size=4000 tools/client-eval/director/share-read.mjs "$(ls /tmp/m/home/.souls/souls/*/runtime/copy*records* | head -1)"
