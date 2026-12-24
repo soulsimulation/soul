@@ -155,6 +155,7 @@ const SAMPLES = {
     ...[[WHO], [T], []].map((bodies) => loadWaitNote(new Map([[WHO, { id: WHO, name: 'Bo' }], [T, { id: T, members: [{}, {}] }]]), { activity: T, load: T, rule: 'edit.would-bury', bodies }))],
   lead: ['started', 'stopped', 'showed', 'no-move-left'].map((what) => ({ what, thing: T, role: 'speaker' })),
   turn: [{ what: 'your-turn', thing: T }, { what: 'your-turn', thing: T, yours: actsText(['play_card'], T) }, { what: 'turn-passed', thing: T, note: 'turn: Bo left; Cy\'s turn' }],
+  top: [{ what: 'takes-no-more', thing: T, command: `act empty_basket:${T}`, note: 'full' }, { what: 'takes-no-more', thing: T, note: 'full' }, { what: 'takes-again', thing: T, command: `act pick_too:${T}`, note: 'room' }],
   move: [{ thing: T, moves: ['call_tune'], command: `act call_tune:${T} tune=<waltz|low_tide>` }, { thing: T, moves: ['show_slide'], command: `act show_slide:${T} slide=<text>`, help: 'help screen lecture' }],
   build: [{ what: 'over', ...untold, act: true }, { what: 'waits', ...untold, act: true, who: 'you' }, { what: 'waits', ...untold, act: true, who: 'Bo', body: WHO }, { what: 'waits', ...untold, act: true }],
   creator: ['moved', 'removed'].map((how) => ({ things: [{ id: T, name: 'bench 1', how, using: true }] })),
