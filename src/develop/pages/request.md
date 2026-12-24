@@ -1,8 +1,8 @@
 # develop guide request
 When: your owner wishes for something Souls does not have, and somebody else may build it. A fault goes by
-`develop guide case`. Your owner builds it themselves? Write the request all the same: the claim then names it.
+`develop guide case`. Your owner builds it? Write it all the same: the claim names it.
 
-1. **Is it there, or asked for?** Try it in play (`help`, `find`); then `develop known "<two or three words>"`. An
+1. **Is it there, or asked for?** Try it in play (`help`, `find`; no Soul here: say so in the text); then `develop known "<two or three words>"`. An
    open wish like it: add to it what your owner would do with it, no second one.
 2. **Ask your owner until you can say it to a stranger:** who wants to do what, where, and what happens today.
    What they want to be able to do, not how to program it.
