@@ -60,6 +60,7 @@ test('souls#6929: help dance floor names `join <id>` and `leave <id>` for its ro
     assert.ok(floor.how.every((h) => h.includes('leave <id>')), floor.how.join('\n'));
     assert.ok(floor.acts.includes('act stop_the_music:<id>   the dj'), floor.acts.join('\n'));
     assert.ok(floor.acts.includes('leave <id>   a member'));
+    assert.match(floor.in_a_rule, /with no turn: (act [a-z_]+:<id>( \| )?)+$/, 'soulsimulation#9535: the acts for a rule or a step stand apart');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
