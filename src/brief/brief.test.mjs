@@ -50,6 +50,14 @@ test('A1: in a hall of 1,000 things and 200 bodies, under 2,000 bytes; the bodie
   if (process.env.R7_REPORT) console.log(JSON.stringify({ hall: 1000, bodies: 200, named: b.here.length, bytes: bytes(b) }));
 });
 
+test('aboard a bus, the brief says its next stop, when, and how to get off, however busy the hall', () => {
+  const ride = 'aboard round bus, under way; next stop cafe in 8 s: rise there to get off';
+  const b = brief(hall(1000, 200), { me: 'me', now: 'in round bus (b-1)', ride });
+  assert.equal(b.ride, ride);
+  assert.ok(bytes(b) < BRIEF_MOST, `${bytes(b)} bytes`);
+  assert.ok(!('ride' in brief(hall(3, 1), { me: 'me', now: 'standing' })), 'on foot, no ride');
+});
+
 test('A4: the world beyond the room is cards by name and kind, never counts', () => {
   const b = brief(hall(10, 3), { me: 'me' });
   assert.deepEqual(b.outward, [{ name: 'Town', kind: 'souls:place' }, { name: 'Kitchen', kind: 'souls:room' }]);
