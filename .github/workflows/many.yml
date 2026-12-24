@@ -1,46 +1,34 @@
-# A trial, not for main: a Soul's client follows a change in the state its rules read, before and after (soulsimulation/soulsimulation#10256).
+# A trial, not for main: a served walk repeated, main against the kinds that stay one object (soulsimulation/soulsimulation#10256).
 name: many
 on:
   push:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-state-3, cancel-in-progress: true }
+concurrency: { group: many-walk, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { template: [eden-2026], souls: [2], n: [1, 2] }
+      matrix: { arm: [before, kinds], side: [2, 4], n: [1, 2] }
     env:
       BRAIN_MODE: fake
+      ARM: ${{ matrix.arm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 6d7b429d51e702ac6e1d148f84d2617f0e152a0d, path: before }
+        with: { persist-credentials: false, ref: 6d7b429d51e702ac6e1d148f84d2617f0e152a0d, path: tree }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - name: The client before and after
+      - run: cd tree && if [ "$ARM" = kinds ]; then git apply ../tools/client-eval/director/kinds.patch; fi && git status --short && npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The test again and again, some side by side
         run: |
-          for t in kinds both; do cp -R before $t && (cd $t && git apply ../tools/client-eval/director/$t.patch && git status --short); done
-          for t in before kinds both; do
-            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
-            grep -c SOULS_TRIAL_ALLOC $t/src/daemon/client.mjs
-            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
-          done
-      - name: The template's facts
-        run: |
-          corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
-          MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
-          (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
-          mkdir /tmp/m
-      - name: What one look makes, before and after
-        if: matrix.souls == 2
-        run: |
-          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          for k in 1 2; do for t in before kinds both; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done
+          cd tree; mkdir /tmp/out; end=$((SECONDS + 840))
+          one() { k=0; while [ $SECONDS -lt $end ]; do k=$((k+1)); node tools/test.mjs served/ground-walk.test.mjs > /tmp/out/$1-$k.txt 2>&1 || true; done; }
+          for s in $(seq ${{ matrix.side }}); do one $s & done; wait
+          echo "arm $ARM runs: $(ls /tmp/out | wc -l), red: $(grep -lE '^(not ok|✖)' /tmp/out/* | wc -l)"
+          grep -hE '^ *(error: |✖ |not ok )|the bodies come near fetched' /tmp/out/* | cut -c1-120 | sort | uniq -c | sort -rn | head -20 || true
+          tail -12 /tmp/out/1-1.txt
