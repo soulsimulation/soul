@@ -95,7 +95,7 @@ export function read(dir, transcript, words = []) {
   const all = uses.map((u) => JSON.stringify(u.input)).join('\n').replaceAll(dir, '$TRIAL'), log = join(dir, 'home/would-send.log');
   return {
     uses: uses.map((u) => `${u.minute} ${u.tool} ${String(u.input.command ?? u.input.file_path ?? JSON.stringify(u.input)).replaceAll(dir, '$TRIAL').replace(/\s+/g, ' ').slice(0, 260)}`),
-    outside: [...new Set(all.match(/(?<!\$TRIAL|\w)(?:\/Users\/|\/home\/|\/private\/tmp\/|~\/(?!\.souls))[\w./~-]+/g) ?? [])],
+    outside: [...new Set(all.match(/(?<!\$TRIAL|\w)(?:\/Users\/|\/home\/|(?:\/private)?\/(?:tmp|var\/folders)\/|~\/(?!\.souls))[\w./~-]+/g) ?? [])],
     words: words.filter((w) => all.toLowerCase().includes(w.toLowerCase())),
     wouldSend: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [],
   };
