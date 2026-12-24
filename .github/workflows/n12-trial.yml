@@ -6,8 +6,8 @@ jobs:
   lock:
     runs-on: windows-2025
     timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { lock: [before, after] } }
-    env: { BRAIN_MODE: fake, TESTS: src/creator/session.test.mjs src/cli/rule.test.mjs, MODS: lock-before lock-after }
+    strategy: { fail-fast: false, matrix: { which: [old, new] } }
+    env: { BRAIN_MODE: fake, WHICH: '${{ matrix.which }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -17,5 +17,5 @@ jobs:
         with: { path: .cache, key: "kit-${{ hashFiles('kit.pin.json') }}" }
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - run: cp src/home/lock-${{ matrix.lock }}.mjs src/home/lock.mjs && node trial/run.mjs
+      - run: cp trial/session-$WHICH.txt src/creator/session.test.mjs && node trial/ten.mjs
         shell: bash
