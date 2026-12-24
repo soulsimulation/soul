@@ -25,6 +25,22 @@ async function sampled(what, run) {
     own.set(w, (own.get(w) ?? 0) + node.selfSize);
     return b;
   };
+  if (process.env.SOULS_TRIAL_UNDER) {
+    // What is under one function, as a tree: each callee's share with all it calls, from 0.4 MB.
+    const size = (n) => (n.sum ??= n.selfSize + n.children.reduce((x, c) => x + size(c), 0)), roots = [];
+    const seek = (n) => { if (n.callFrame.functionName === process.env.SOULS_TRIAL_UNDER) roots.push(n); else n.children.forEach(seek); };
+    seek(head);
+    const show = (nodes, depth) => {
+      const by = new Map();
+      for (const n of nodes) for (const c of n.children) { const k = where(c.callFrame); (by.get(k) ?? by.set(k, []).get(k)).push(c); }
+      for (const [k, list] of [...by].sort((x, y) => y[1].reduce((q, n) => q + size(n), 0) - x[1].reduce((q, n) => q + size(n), 0))) {
+        const m = list.reduce((q, n) => q + size(n), 0) / 1048576;
+        if (m >= 0.4) { console.log(`under ${'  '.repeat(depth)}${m.toFixed(1)} MB ${k}`); if (depth < 6) show(list, depth + 1); }
+      }
+    };
+    console.log(`under ${process.env.SOULS_TRIAL_UNDER} (${what}): ${(roots.reduce((q, n) => q + size(n), 0) / 1048576).toFixed(1)} MB, itself ${(roots.reduce((q, n) => q + n.selfSize, 0) / 1048576).toFixed(1)}`);
+    show(roots, 0);
+  }
   const total = walk(head, new Set()), mb = (b) => (b / 1048576).toFixed(1), top = (m, k) => [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(([w, b]) => `    ${mb(b)} MB ${w}`).join('\n');
   console.log(`== ${what}: ${ms} ms, ${mb(total)} MB allocated, answer ${JSON.stringify(said ?? null).length} characters${said?.code ? ` (${said.code})` : ''}\n  with what they call:\n${top(all, 34)}\n  themselves:\n${top(own, 14)}`);
 }
