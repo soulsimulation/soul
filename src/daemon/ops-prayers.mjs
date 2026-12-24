@@ -34,8 +34,9 @@ const BUSY_AGAIN_MS = 1500;
 /** soulsimulation/soulsimulation#6585: the gateway had no room for request `n`, so nothing came of it: it goes once more, and
  *  refused again it is answered so at once, not as one with no reply. */
 export function prayerRefused(n) {
-  const a = asked.get(n);
-  if (!a) { replies.get(n)?.({ ok: false, code: 'mailbox.busy', detail: 'the world is too busy for this just now; nothing was changed: run the same command again in a minute' }); return; }
+  const a = asked.get(n), answer = replies.get(n);
+  if (typeof answer !== 'function') return; // over, or none of this client's
+  if (!a) { answer({ ok: false, code: 'mailbox.busy', detail: 'the world is too busy for this just now; nothing was changed: run the same command again in a minute' }); return; }
   asked.delete(n);
   setTimeout(() => { if (replies.has(n) && daemon.ws === a.on && daemon.signedIn) { passOn({ n }); a.on.send(a.line); } }, BUSY_AGAIN_MS).unref();
 }
