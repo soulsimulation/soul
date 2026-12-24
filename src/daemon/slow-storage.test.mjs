@@ -63,7 +63,7 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   assert.ok(late.worst < LATE_MS, `the daemon makes no beat ${LATE_MS} ms late: ${JSON.stringify(late)}; ${
     JSON.stringify(seen.map((b) => [b.gap, b.active]))} [time since the beat before, of it busy or held]`);
   // The holds were real: the saver's writes, on its own thread, each took the stall.
-  assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'fsyncSync' && r.ms >= WRITE_MS - 50), 'the saver\'s flush was held');
+  assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'sync (promise)' && r.file === 'daemon.json.tmp' && r.ms >= WRITE_MS - 50), 'the saver\'s flush was held');
   assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && isAppend(r) && r.call === 'writeSync' && r.file === 'daemon.log' && r.ms >= WRITE_MS - 50), 'the log\'s appends were held, off the loop');
 
   // A stop under the same holds: answered within STOP_MS, its own line last, every line in the order written.

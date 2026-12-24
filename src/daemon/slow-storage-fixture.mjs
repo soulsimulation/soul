@@ -104,7 +104,13 @@ for (const [name, kind] of Object.entries({ readFile: 'read', writeFile: 'write'
       emit({ k: 'call', thread, call: name + ' (promise)', site: site(), ms });
       await new Promise((ok) => setTimeout(ok, ms));
     }
-    return f.call(this, p, ...rest);
+    const got = await f.call(this, p, ...rest);
+    // soulsimulation/soulsimulation#6444: a file opened so is written and flushed by calls of its own, held likewise.
+    if (name === 'open' && mine(p)) for (const own of ['writeFile', 'appendFile', 'write', 'sync', 'datasync']) {
+      const g = got[own].bind(got), file = nameOf(p);
+      got[own] = async (...a) => { const t0 = performance.now(), at = site(); await new Promise((ok) => setTimeout(ok, writeMs)); emit({ k: 'call', thread, call: own + ' (promise)', site: at, file, ms: Math.round(performance.now() - t0) }); return g(...a); };
+    }
+    return got;
   };
 }
 syncBuiltinESMExports();

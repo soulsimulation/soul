@@ -25,6 +25,13 @@ import { syncBuiltinESMExports } from 'node:module';
 const open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
 fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
 fs.fsyncSync = (fd) => { if (held.has(fd)) while (!fs.existsSync(process.env.DISK_FREE)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); return fsync(fd); };
+// The thread beside the loop asks for the same flush by promise: held as long, its thread left free.
+const openAside = fs.promises.open, later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+fs.promises.open = async (path, ...rest) => {
+  const f = await openAside(path, ...rest);
+  if (String(path).endsWith('daemon.json.tmp')) { const sync = f.sync.bind(f); f.sync = async () => { while (!fs.existsSync(process.env.DISK_FREE)) await later(20); return sync(); }; }
+  return f;
+};
 syncBuiltinESMExports();
 `)}`;
 after(async () => {

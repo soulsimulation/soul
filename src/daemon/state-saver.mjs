@@ -1,4 +1,4 @@
-// soulsimulation/soulsimulation#8391: daemon.json written by a thread of its own, so a slow disk never holds the loop
+// soulsimulation/soulsimulation#8391: daemon.json written on a thread beside (`helper.mjs`), so a slow disk never holds the loop
 // that answers commands. Measured on a busy machine: one fsync of daemon.json took 2 to 9 s, and each was made inside
 // the command or the beat that saved, so every command waited behind it.
 //
@@ -21,24 +21,21 @@
 // an exit) leaves the saves to the loop, which writes at once what was under way or waiting.
 
 import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
-import { Worker } from 'node:worker_threads';
+import { helperPart } from './helper.mjs';
 
 export const SLOW_WRITE_MS = 1000, STUCK_WRITE_MS = 30_000;
 /** The thread's state, shared: idle, a write under way, its rename under way, or closed by a stop. */
 export const IDLE = 0, WRITING = 1, CLOSED = 2, RENAMING = 3;
-const RENAME_HELD = ['EPERM', 'EACCES', 'EBUSY'], RENAME_WAITS_MS = [10, 20, 40, 80, 160];
+export const RENAME_HELD = ['EPERM', 'EACCES', 'EBUSY'], RENAME_WAITS_MS = [10, 20, 40, 80, 160];
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/**
- * Writes `json` to `file` beside (`tmp`), flushed, and renames it in; the rename tries held, or throws with `tries`.
- * `mayRename()`, asked once before the rename: false removes the file beside and renames nothing (`skipped`).
- */
-export function writeFlushed(file, json, tmp = `${file}.tmp`, mayRename = () => true) {
+/** Writes `json` to `file` beside (`tmp`), flushed, and renames it in; the rename tries held, or throws with `tries`.
+ *  The thread's own, which holds nothing meanwhile: `state-saver-thread.mjs`. */
+export function writeFlushed(file, json, tmp = `${file}.tmp`) {
   const fd = openSync(tmp, 'w', 0o600);
   try { writeSync(fd, json); fsyncSync(fd); } finally { closeSync(fd); }
-  if (!mayRename()) { rmSync(tmp, { force: true }); return { tries: 0, skipped: true }; }
   for (let tries = 0; ; tries++) {
-    try { renameSync(tmp, file); return { tries, skipped: false }; } catch (e) {
+    try { renameSync(tmp, file); return { tries }; } catch (e) {
       if (!RENAME_HELD.includes(e.code) || tries >= RENAME_WAITS_MS.length) throw Object.assign(e, { tries: tries + 1 });
       pause(RENAME_WAITS_MS[tries]);
     }
@@ -52,8 +49,6 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
   // What a stop or a crash left beside.
   for (const f of [`${file}.tmp`, `${file}.stop.tmp`]) rmSync(f, { force: true });
   const writing = new Int32Array(new SharedArrayBuffer(4));
-  const worker = new Worker(new URL('./state-saver-thread.mjs', import.meta.url), { workerData: { file, writing } });
-  worker.unref();
   // `under`: the write under way, `waiting`: the one after it, each { json, settle: [promise resolvers] }
   let under = null, waiting = null, stopped = false, dead = false, stuckTimer = null;
   let minute = { worstMs: 0, writes: 0, coalesced: 0 }, last = { worstMs: 0, writes: 0, coalesced: 0 }, since = clock();
@@ -65,7 +60,7 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
     clearTimeout(stuckTimer);
     stuckTimer = setTimeout(() => { if (under === job) log(`save: daemon.json still being written after ${Math.round(stuck / 1000)} s, off the command path`); }, stuck);
     stuckTimer.unref?.();
-    worker.postMessage(job.json);
+    thread.postMessage(job.json);
   }
   const tried = (json, tmp) => {
     try { return { ms: 0, tries: writeFlushed(file, json, tmp).tries, error: null }; } catch (e) { return { ms: 0, tries: 0, error: { code: e.code ?? null, message: String(e.message ?? e).slice(0, 200), tries: e.tries ?? null } }; }
@@ -76,7 +71,7 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
     const result = tried(job.json);
     done(result); settle(job, result);
   }
-  worker.on('message', (m) => {
+  const written = (m) => {
     const job = under;
     under = null; startedAt = null; clearTimeout(stuckTimer);
     roll();
@@ -85,7 +80,7 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
     if (!stopped) done(m);
     settle(job, m);
     if (waiting !== null && !stopped) { const j = waiting; waiting = null; post(j); }
-  });
+  };
   const ended = (why) => {
     if (dead || stopped) return;
     dead = true; clearTimeout(stuckTimer);
@@ -96,8 +91,7 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
     under = null; waiting = null;
     hereNow(job);
   };
-  worker.on('error', (e) => ended(String(e?.message ?? e).slice(0, 120)));
-  worker.on('exit', (code) => ended(`exit ${code}`));
+  const thread = helperPart('saves', { file, writing }, { message: written, error: (e) => ended(String(e?.message ?? e).slice(0, 120)), exit: (code) => ended(`exit ${code}`) });
   return {
     /** Hands `json` over to be written; a newer one replaces any waiting. → a promise of the write that holds it, or
      *  null once the thread is gone or stopped (write it here). */
@@ -119,13 +113,17 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
         if (was === IDLE || was === CLOSED) break;
         // Past the wait, a write still flushing is closed: it removes its file and renames nothing. A rename under
         // way is a moment: it is waited for.
-        if (was === WRITING && Date.now() >= until && Atomics.compareExchange(writing, 0, WRITING, CLOSED) === WRITING) break;
+        if (was === WRITING && Date.now() >= until && Atomics.compareExchange(writing, 0, WRITING, CLOSED) === WRITING) {
+          // The thread may end before it does so itself; what cannot be removed now, the next start removes.
+          try { rmSync(`${file}.tmp`, { force: true }); } catch { /* held (Windows) */ }
+          break;
+        }
         Atomics.wait(writing, 0, was, 100);
       }
       const result = tried(json, `${file}.stop.tmp`);
       for (const job of left) settle(job, result);
       if (result.error) try { rmSync(`${file}.stop.tmp`, { force: true }); } catch { /* the next start removes it */ }
-      worker.terminate().catch(() => {});
+      thread.end();
       return result;
     },
     snapshot() {
