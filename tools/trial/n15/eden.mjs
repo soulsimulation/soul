@@ -19,17 +19,18 @@ try {
   mkdirSync(join(dir, 'seats/ada2/.souls'), { recursive: true }); writeFileSync(join(dir, 'seats/ada2/.souls/this-home-only'), '');
   s = await pairSeat({ world, dir: join(dir, 'seats'), label: 'ada2', name: 'Mira', pkg: process.env.V2_REPLICA_PKG });
   const c = async (...w) => { const t = Date.now(), a = await s.cli(...w); log(`Mira $ ${w.join(' ')} [${Math.round((Date.now() - t) / 100) / 10}s] ${cut(a, 1800)}`); return a; };
-  log(`joined ${cut(await s.join())}`);
+  await c('profile', 'name', 'Mira'); log(`joined ${cut(await s.join())}`); await c('look');
+  const done = async (...w) => { let a = await c(...w, '--wait'); for (let n = 0; n < 50 && a.stillRunning; n++) { await sleep(3000); const x = await s.cli('receipt', String(a.sequence)), one = x.receipt ?? x.receipts?.[0] ?? x; if (one.going === false || (one.answers ?? []).some((y) => y.answer === 'receipt')) { log(`END ${cut(one, 900)}`); break; } } return a; };
   const cup = (await c('find', 'a cup')).found; const inCafe = (await c('find', 'a cup in the cafe')).found;
   await c('find', 'cup of coffee'); await c('find', 'a coffee'); await c('look');
   for (const x of [...(cup ?? []).slice(0, 2), ...(inCafe ?? []).slice(0, 3)].filter((x, k, all) => all.findIndex((y) => y.id === x.id) === k)) {
     await c('inspect', x.id);
-    let a = await c('act', `take:${x.id}`, '--wait'); for (let n = 0; n < 4 && a.stillRunning; n++) { await sleep(20_000); a = await c('look'); }
-    const l = await c('look'); const held = l.holding && l.holding !== 'nothing' ? (await c('receipt')).holding?.[0]?.id ?? x.id : null;
-    if (held) { await c('act', `sip:${held}`, '--wait'); await c('set-down', held, 'here', '--wait'); await c('look'); }
+    await done('act', `take:${x.id}`);
+    const l = await c('look'); const held = Array.isArray(l.holding) ? l.holding[0]?.id : null;
+    if (held) { await done('act', `sip:${held}`); await done('set-down', held, 'next_to', x.parent ?? x.id); await c('look'); }
   }
   await c('act', 'take a cup', '--wait'); await c('look');
   const bike = (await c('find', 'a bicycle')).found?.[0]?.id;
-  if (bike) { await c('inspect', bike); await c('act', `ride:${bike}`, '--wait'); await sleep(30_000); await c('look'); await c('inspect', bike); await c('act', 'rise', '--wait'); }
+  if (bike) { await c('inspect', bike); await done('act', `ride:${bike}`); await c('look'); await c('inspect', bike); await done('act', 'rise'); }
 } catch (e) { console.log(e.stack); code = 1; } finally { await s?.stop?.().catch(() => {}); await W.stopWorld(world).catch((e) => log(e.message)); }
 process.exit(code);

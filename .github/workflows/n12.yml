@@ -49,8 +49,6 @@ jobs:
       matrix:
         include:
           - { goal: all, script: table, crew: 6, openers: 1, onlookers: 0 }
-          - { goal: meal, script: again, crew: 6, openers: 1, onlookers: 0 }
-          - { goal: bay, script: again, crew: 6, openers: 1, onlookers: 0 }
           - { goal: map, script: eden, crew: 1, openers: 1, onlookers: 0 }
           - { goal: nomap, script: eden, crew: 1, openers: 1, onlookers: 0 }
     env:

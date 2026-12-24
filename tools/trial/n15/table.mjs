@@ -24,6 +24,10 @@ try {
     log(`${name} $ ${w.join(' ')} [${Math.round(r.ms / 100) / 10}s] ${cut(a, a.ok === false ? 1800 : 1300)}`); return a; };
   const w = async (k) => { const r = await world.god('describe', T[k] ?? k); log(`WORLD ${k} ${cut(r, 900)}`); return r; };
   const first = (a) => a.found?.[0]?.id;
+  // an act, and then its end: a Soul that waits for one thing to be done before the next (`receipt`, as its listener would tell it)
+  const act = async (name, ...words) => { let a = await c(name, ...words, '--wait'); const n = a.sequence;
+    for (const end = Date.now() + 150_000; a.stillRunning && Date.now() < end;) { await sleep(2500); const r = await h.souls([name, 'receipt', String(n)], { ms: 30_000 }), x = r.lines.at(-1) ?? {}, one = x.receipt ?? x.receipts?.[0] ?? x; if (one.going === false || (one.answers ?? []).some((y) => y.answer === 'receipt')) { log(`${name} END of ${words.join(' ')}: ${cut(one, 900)}`); return { ...a, ...one, stillRunning: false }; } }
+    return a; };
   // what `next` says to anybody meanwhile
   let over = false; const listening = (async () => { while (!over) { let kid; const r = await Promise.race([h.souls(['next'], { ms: 40_000, onChild: (k) => { kid = k; } }), sleep(20_000).then(() => null)]); if (!r) { kid?.kill('SIGTERM'); continue; }
     for (const l of r.lines.filter((x) => x.soul && x.kind)) log(`NEXT ${h.people.find((p) => p.id === l.soul)?.name} ${cut(l, 700)}`); } })();
@@ -32,36 +36,38 @@ try {
   const parts = {
     'ride the bicycle to the far bench and get off': async () => {
       const id = first(await c('Mira', 'find', 'a bicycle')) ?? T.bike;
-      await c('Mira', 'inspect', id); await c('Mira', 'help', 'bicycle');
-      await c('Mira', 'act', `ride:${id}`, '--wait'); await c('Mira', 'look'); await c('Mira', 'inspect', id);
+      await act('Mira', 'act', `ride:${id}`); await c('Mira', 'look'); const i = await c('Mira', 'inspect', id);
+      log(`OFFERS seated: ${(i.offers ?? []).map((o) => o.usage).join(' ; ')}`);
       const bench = first(await c('Mira', 'find', 'far bench')) ?? T.bench;
-      await w('bike');
-      await c('Mira', 'act', `steer:${id}`, `toward=${bench}`, '--wait'); await sleep(5000); await w('bike'); // the entry's own words
-      await c('Mira', 'act', `carrier:steer:${id}`, 'x=-57', 'z=57', '--wait');
-      for (let n = 0; n < 8; n++) { await sleep(10_000); const r = await c('Mira', 'look'); if (n % 3 === 2) await w('bike'); if (!/going|under way|aboard|riding/i.test(JSON.stringify(r)) && n > 4) break; }
-      await w('bike');
-      await c('Mira', 'act', 'rise', '--wait'); await c('Mira', 'look'); await c('Mira', 'act', `walk:${bench}`, '--wait'); await w('bike');
-      await c('Mira', 'inspect', id); await c('Mira', 'act', `ride:${id}`, '--wait'); await c('Mira', 'act', 'rise', '--wait');
+      await act('Mira', 'act', `steer:${id}`, `toward=${bench}`); await w('bike'); // the entry's own words
+      await act('Mira', 'act', `carrier:steer:${id}`, 'x=-57', 'z=57');
+      for (let n = 0; n < 9; n++) { await sleep(8000); const r = await c('Mira', 'look'); if (n === 1) { const j = await c('Mira', 'inspect', id); log(`OFFERS under way: ${(j.offers ?? []).map((o) => o.usage).join(' ; ')}`); } const b = await w('bike'); if (Math.abs(b.at?.[0] + 57) < 3 && Math.abs(b.at?.[2] - 57) < 3) break; void r; }
+      await act('Mira', 'act', 'rise'); await c('Mira', 'look'); await act('Mira', 'act', `walk:${bench}`); await c('Mira', 'look'); await w('bike');
+      // and the way back, stopped half way
+      await act('Mira', 'act', `ride:${id}`); await act('Mira', 'act', `carrier:steer:${id}`, 'x=0', 'z=30'); await sleep(6000); await act('Mira', 'act', `carrier:stop:${id}`); await sleep(4000); await w('bike'); await act('Mira', 'act', 'rise'); await c('Mira', 'look');
+      // the words a person would use
+      await c('Mira', 'act', 'ride the bicycle', '--wait'); await c('Mira', 'act', `steer:${id}`, 'x=5', 'z=5', '--wait');
     },
     'set a cup beside another': async () => {
       const table = first(await c('Cass', 'find', 'the long table')) ?? T.t1;
-      const one = first(await c('Cass', 'find', 'the blue cup')) ?? T.c1; await c('Cass', 'act', `take:${one}`, '--wait'); await c('Cass', 'look');
-      await c('Cass', 'set-down', one, 'on', table, '--wait'); await w('c1');
-      const two = first(await c('Cass', 'find', 'the white cup')) ?? T.c2; await c('Cass', 'act', `take:${two}`, '--wait');
-      await c('Cass', 'set-down', two, 'next_to', one, '--wait'); await w('c1'); await w('c2'); await c('Cass', 'look'); await c('Cass', 'find', 'cup');
-      // and a table is a thing to set on, by its bare name
-      await c('Dov', 'act', `take:${one}`, '--wait'); await c('Dov', 'set-down', one, 'next_to', T.t2, '--wait'); await w('c1');
+      await c('Cass', 'act', 'take a cup', '--wait'); await c('Cass', 'act', 'take the blue cup', '--wait');
+      const one = first(await c('Cass', 'find', 'the blue cup')) ?? T.c1; await act('Cass', 'act', `take:${one}`); await c('Cass', 'look');
+      await act('Cass', 'set-down', one, 'on', table); await w('c1'); await c('Cass', 'look');
+      const two = first(await c('Cass', 'find', 'the white cup')) ?? T.c2; await act('Cass', 'act', `take:${two}`);
+      await act('Cass', 'set-down', two, 'next_to', one); await w('c1'); await w('c2'); await c('Cass', 'look'); await c('Cass', 'find', 'cup');
+      // the first one again, beside the small table, by somebody else
+      await act('Dov', 'act', `take:${one}`); await act('Dov', 'set-down', one, 'next_to', T.t2); await w('c1'); await c('Dov', 'help', 'cup');
     },
     'pin a notice while somebody stands at the board': async () => {
       await c('Juno', 'act', `walk:${T.board}`, '--wait'); await c('Juno', 'look');
       const a = await c('Tamsin', 'calendar', 'add', 'Evening walk', '--place', T.bench, '--in', '5', '--for', '10'); await c('Tamsin', 'look');
-      await sleep(25_000); await c('Tamsin', 'calendar'); await c('Juno', 'calendar'); await w('board');
+      await sleep(25_000); await c('Tamsin', 'calendar'); await c('Juno', 'calendar'); await w('board'); await c('Juno', 'look');
       if (a.ok === false) { await c('Juno', 'act', 'walk:10,0', '--wait'); await c('Tamsin', 'calendar', 'add', 'Evening walk', '--place', T.bench, '--in', '5', '--for', '10'); await sleep(20_000); await c('Tamsin', 'calendar'); }
     },
     'follow somebody, then stop': async () => {
-      await c('Dov', 'follow', 'Eli'); await sleep(6000); await c('Dov', 'look');
-      await c('Eli', 'act', 'walk:10,30', '--wait'); await sleep(3000); await c('Dov', 'look'); await c('Eli', 'look'); await w(P.Dov.body ?? 'bike');
-      await c('Dov', 'stop'); await sleep(2000); await c('Dov', 'look'); await c('Eli', 'act', 'walk:10,45', '--wait'); await c('Dov', 'look');
+      await c('Dov', 'follow', 'Eli'); await sleep(12_000); await c('Dov', 'look');
+      await act('Eli', 'act', 'walk:10,30'); await sleep(3000); await c('Dov', 'look'); await c('Eli', 'look'); await w(P.Dov.body ?? 'bike');
+      await c('Dov', 'stop'); await sleep(2000); await c('Dov', 'look'); await act('Eli', 'act', 'walk:10,45'); await c('Dov', 'look'); await c('Eli', 'look');
     },
     'a message from the owner, and the answer': async () => {
       const key = P.Ravi.id.replace(/^s_/, 'soul-'), post = async (path, body) => { const r = await fetch(new URL(path, world.directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: 'conductor-owner' }) }); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -83,14 +89,14 @@ try {
     },
     'pick a basket together': async () => {
       const b = first(await c('Mira', 'find', 'the harvest basket')) ?? T.basket;
-      for (const n of ['Mira', 'Bo']) await c(n, 'act', `walk:${b}`, '--wait');
+      for (const n of ['Mira', 'Bo']) await act(n, 'act', `walk:${b}`);
       await c('Mira', 'together', 'offer', 'harvest', 'Bo'); await sleep(3000); await c('Bo', 'together', 'accept', 'harvest'); await sleep(4000);
       for (let n = 0; n < 12; n++) { await c(n % 2 ? 'Bo' : 'Mira', 'act', `${n % 2 ? 'eden:pick_too' : 'eden:pick'}:${b}`, '--wait'); await sleep(1500); }
       await w('basket'); await sleep(12_000); await c('Bo', 'act', `eden:pick_too:${b}`, '--wait'); await c('Mira', 'act', `eden:empty_basket:${b}`, '--wait'); await w('basket');
-      for (const n of ['Mira', 'Bo']) { await c(n, 'leave', b); await c(n, 'look'); }
+      for (const n of ['Mira', 'Bo']) { await c(n, 'leave', b); const l = await c(n, 'look'), id = /leave (\S+)/.exec(JSON.stringify(l.in ?? []))?.[1]?.replace(/\W+$/, ''); if (id) await c(n, 'leave', id); await c(n, 'look'); }
     },
   };
   for (const [title, f] of Object.entries(parts)) await part(title, f);
-  over = true; await listening; await c('Mira', 'cast');
+  over = true; await listening; 
 } catch (e) { console.log(e.stack); code = 1; } finally { await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);
