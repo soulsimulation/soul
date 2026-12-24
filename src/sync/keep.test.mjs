@@ -114,6 +114,22 @@ test('soulsimulation#8796: `look` is behind for a change the copy lacks, never f
   assert.equal(said(), false);
 });
 
+test('a compare that ends the fetch of a body come near has brought it, and is counted; one before the fetch is not', async () => {
+  const moved = (j) => (j === 1 ? { x: 5000, f: 9 } : still(j)), w2 = sealed(moved, 60);
+  const k = kept(sealed(still)), counts = () => [k.keep.counts.near, k.keep.counts.nearCovered, k.keep.nearWanted.size];
+  k.keep.item(2, came(1));
+  k.compare(sealed(still));
+  assert.deepEqual(counts(), [0, 0, 1], 'not asked for yet: wanted still');
+  await sleep(20);
+  assert.equal(k.asks.filter((q) => !q.hs).length, 1, 'the fetch began');
+  k.keep.begin('command');
+  k.compare(w2);
+  assert.equal(rootOf(k.copy), w2.root, 'the body as the world holds it');
+  assert.deepEqual(counts(), [0, 1, 0]);
+  k.compare(w2);
+  assert.deepEqual(counts(), [0, 1, 0], 'nothing was wanted');
+});
+
 test('a body that leaves and comes back while it is fetched is fetched again', async () => {
   const w = sealed(still), k = kept(w);
   // While away, body 1 walked and its field changed.
