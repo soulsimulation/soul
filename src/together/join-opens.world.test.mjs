@@ -8,7 +8,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -29,7 +29,6 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-10042-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ...['carry', 'deck_single', 'deck_beam', 'rack_upright_12ft', 'two_by_four', 'plywood_sheet'].map((k) => [`construction-${k}.json`, `construction/${k}.json`])];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -58,12 +57,10 @@ const cli = (path, home, args) => {
 };
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
-  mkdirSync(join(home, 'kinds'), { recursive: true });
+  mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, souls: { [id]: { name, world: 'local' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
-  // the world's entries, as a pairing keeps them (`<home>/kinds/*.json`)
-  for (const [to, from] of ENTRIES) writeFileSync(join(home, 'kinds', to), readFileSync(resolve(v2, 'kit/share/content/kinds', from)));
   return home;
 }
 
@@ -72,8 +69,7 @@ before(async () => {
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   assert.equal(made.code, 0, made.out);
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
-  mkdirSync(entries);
-  for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(resolve(v2, 'kit/share/content/kinds', from)));
+  cpSync(resolve(v2, 'kit/share/content/kinds'), entries, { recursive: true }); // the whole library, as a new world is given it
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const soulTokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
@@ -90,6 +86,8 @@ before(async () => {
   cli(GOD, godHome, ['status']);
   for (const d of daemons.slice(0, -1)) await waitFor(async () => { const s = await request(d.socket, { op: 'status' }); return s.connected && !s.syncing; });
   await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
+  // No kind is laid in a home: each gets them from its world at its sign-in, as a real Soul's does; the mark comes last.
+  for (const h of [...homes, godHome]) await waitFor(() => existsSync(join(h, 'kinds', '.entries-local.json')));
 });
 
 after(async () => {
