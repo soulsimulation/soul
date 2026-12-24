@@ -5,7 +5,7 @@ A fork is their own copy of the world side's sources. The official core is one l
 fork may hold what that core refuses (a world where Souls teleport, say). Everything below runs on this computer and
 needs the compute yes (`develop`, rule 2). A fork on GitHub, and any push to it, is publishing: only on their yes.
 
-1. **Their fork.** `develop guide setup`, step 3, then in that folder `git fetch --unshallow` (270 MB in all),
+1. **Their fork.** `develop guide setup`, step 3, then in that folder `git fetch --unshallow` (260 MB in all),
    `git remote rename origin official`, `git switch -c our-core`. Each feature is a branch of its own with small commits, so that it can travel alone.
 2. **A world that stays.** `v2/tools/dev/run.sh --dir <folder> --facts worlds/templates/pond-village/facts.json`
    keeps its world in `<folder>`. The next start with that folder goes on with the same world, on whatever
