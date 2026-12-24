@@ -12,7 +12,7 @@ import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
 import { argDefaults, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
-import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch } from '../check/wrong-form.mjs';
+import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -321,6 +321,9 @@ export function actsOf(words, { resolve = false } = {}) {
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}), ...(b.bodiless ? { bodiless: true } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
         notACommand(w);
+        // soulsimulation#10337: `act "take the blue cup"` is that act on the thing the rest names, never a walk to it
+        const phrase = phraseAct(w, wrongCtx());
+        if (phrase) { list.splice(i, 1, phrase); i--; continue; }
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
