@@ -122,7 +122,7 @@ const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', MALLOC_ARENA_M
 function launch(home, soul, pkg, ready) {
   const rt = runtimeOf(home, soul);
   const out = openSync(rt.log, 'a', 0o600);
-  const child = spawn(process.execPath, [...(process.env.SOULS_TRIAL_YOUNG ? [`--max-semi-space-size=${process.env.SOULS_TRIAL_YOUNG}`] : []), ...(process.env.SOULS_TRIAL_SNAP ? ['--heapsnapshot-signal=SIGUSR2'] : []), join(here, 'daemon.mjs'), '--home', home, '--soul', soul, '--pkg', pkg, ...(ready ? ['--ready-fd', '3'] : [])], {
+  const child = spawn(process.execPath, [...(process.env.SOULS_TRIAL_YOUNG ? [`--max-semi-space-size=${process.env.SOULS_TRIAL_YOUNG}`] : []), ...(process.env.SOULS_TRIAL_ALLOC ? ['--import', process.env.SOULS_TRIAL_ALLOC] : []), ...(process.env.SOULS_TRIAL_SNAP ? ['--heapsnapshot-signal=SIGUSR2'] : []), join(here, 'daemon.mjs'), '--home', home, '--soul', soul, '--pkg', pkg, ...(ready ? ['--ready-fd', '3'] : [])], {
     detached: true,
     cwd: rt.dir,
     stdio: ['ignore', out, out, ...(ready ? ['pipe'] : [])],

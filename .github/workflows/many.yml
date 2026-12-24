@@ -5,14 +5,14 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-idle, cancel-in-progress: true }
+concurrency: { group: many-trees, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { template: [eden-district, eden-2026], souls: [2, 10] }
+      matrix: { template: [eden-district, eden-2026], what: [helper] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -20,6 +20,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 40621bf3243c476e5404e0b5aa7d14548748d57e, path: before }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: e60f8c261e6a1e2a1406315de1a38f2d41f1f965, path: after }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
@@ -32,4 +36,5 @@ jobs:
       - name: Ten Souls, as processes and as threads
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms proc,procidle,procidleyoung8 --repeats ${{ matrix.souls == 2 && 3 || 2 }} $STOCK
+          for t in before after; do cp -R kit $t/kit && ln -s ../node_modules $t/node_modules; done
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 10 --arms tree:before,tree:after --repeats 2 --alloc --no-heap $STOCK

@@ -15,7 +15,7 @@ import { KIT, programs } from '../../kit.mjs';
 const here = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(here, '../../..');
 const arg = (n, d) => { const k = process.argv.indexOf(`--${n}`); return k > 0 ? process.argv[k + 1] : d; };
 const dir = resolve(arg('dir')), N = Number(arg('souls', 10)), arms = arg('arms', 'proc,thread').split(','), repeats = Number(arg('repeats', 2));
-const PKG = join(KIT, 'lib'), CLI = join(ROOT, 'src/cli/souls.mjs'), folder = join(dir, 'home'), home = join(folder, '.souls');
+const PKG = join(KIT, 'lib'), folder = join(dir, 'home'), home = join(folder, '.souls');
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const procs = [], t0 = Date.now(), log = (...x) => console.log(`[${Math.round((Date.now() - t0) / 1000)} s]`, ...x);
 mkdirSync(folder, { recursive: true });
@@ -31,9 +31,11 @@ function run(path, args, ready, opts = {}) {
     p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out.slice(-600)}`)) : ok({ p, code: c, out })));
   });
 }
+// `tree:<folder>` as an arm: the Souls' clients are that checkout's own.
+let tree = ROOT;
 const cli = (...args) => new Promise((ok) => {
   const at = Date.now();
-  execFile(process.execPath, [CLI, ...args], { cwd: folder, timeout: 300_000, env, maxBuffer: 1 << 24 }, (e, out, err) => ok({ code: e ? e.code ?? 1 : 0, out, err, ms: Date.now() - at }));
+  execFile(process.execPath, [join(tree, 'src/cli/souls.mjs'), ...args], { cwd: folder, timeout: 300_000, env, maxBuffer: 1 << 24 }, (e, out, err) => ok({ code: e ? e.code ?? 1 : 0, out, err, ms: Date.now() - at }));
 });
 const mb = (kb) => Math.round(kb / 102.4) / 10;
 function memOf(pid) {
@@ -79,6 +81,7 @@ async function stopAll() {
 }
 async function startArm(arm) {
   const at = Date.now();
+  tree = arm.startsWith('tree:') ? resolve(arm.slice(5)) : ROOT;
   env.SOULS_TRIAL_YOUNG = arm.startsWith('proc') ? /young(\d*)/.exec(arm)?.[0].slice(5) || (arm.includes('young') ? '2' : '') : '';
   env.SOULS_TRIAL_LEAN = arm.includes('lean') ? '1' : '';
   env.SOULS_TRIAL_IDLE = arm.includes('idle') ? '1' : '';
@@ -132,6 +135,15 @@ try {
       }
     }
   }
+  if (process.argv.includes('--alloc')) {
+    await stopAll();
+    env.SOULS_TRIAL_ALLOC = join(here, 'alloc-load.mjs');
+    await startArm('proc');
+    await sleep(20_000);
+    log(`what one answer allocates\n${await new Promise((ok) => execFile(process.execPath, [join(here, 'alloc-one.mjs'), home, ids[0]], { maxBuffer: 1 << 26 }, (e, out, err) => ok(out + (e ? String(err).slice(-600) : ''))))}`);
+    env.SOULS_TRIAL_ALLOC = '';
+  }
+  if (process.argv.includes('--no-heap')) throw Object.assign(new Error('done'), { done: true });
   // What holds one Soul's heap, after thirty seconds of acts: a snapshot of one process, read by `heap-read.mjs`.
   await stopAll();
   env.SOULS_TRIAL_SNAP = '1';
@@ -143,7 +155,7 @@ try {
   for (let k = 0, size = -1; k < 120; k++) { await sleep(2000); const now = file() ? statSync(join(at, file())).size : -1; if (now > 0 && now === size) break; size = now; }
   const read = await new Promise((ok) => execFile(process.execPath, ['--max-old-space-size=8000', join(here, 'heap-read.mjs'), join(at, file())], { maxBuffer: 1 << 26 }, (e, out, err) => ok(e ? String(err).slice(-600) : out)));
   log(`the heap of one Soul\n${read}`);
-} catch (e) { result.error = String(e?.stack ?? e); log(result.error); process.exitCode = 1; } finally {
+} catch (e) { if (!e?.done) { result.error = String(e?.stack ?? e); log(result.error); process.exitCode = 1; } } finally {
   await stopAll().catch(() => {});
   for (const p of procs) if (p.exitCode === null) p.kill('SIGTERM');
   if (arg('out')) writeFileSync(arg('out'), JSON.stringify(result, null, 1));
