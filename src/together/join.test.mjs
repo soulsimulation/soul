@@ -1544,6 +1544,34 @@ const without = (() => { const { member_steps: _, ...state } = kinds['mars:carry
 const entryWithout = (r) => (r ? without[r.entry ?? r.kind] : null);
 const buildRow = (members = [], parent = bay, pos = undefined) => [crew, { id: crew, name: 'carry 10', kind: 'mars:carry_activity', parent, started: false, members, ...(pos ? { pos } : {}) }];
 
+test('soulsimulation/soulsimulation#10228: what is offered is what a plain join gets: a place apart from the crew is offered to nobody, a full crew is not offered, and it is taken by name', () => {
+  const apart = { ...served, activities: served.activities.map((a) => (a.kind === 'mars:carry' ? { ...a, roles: [...a.roles, { role: 'mars:stay', most: 4, crew: false }] } : a)) };
+  const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null), six = ['front', 'back', 'side', 'side', 'side', 'side'].map((r, i) => ({ role: `mars:${r}`, body: id(40 + i) }));
+  const look = (members) => { const rows = rowsOf([buildRow(members)]), ctx = { served: apart, kinds: wk, mine, me, at: atOf(rows), entryOf: ek };
+    const open = openNear(rows, { ...ctx, at: null, metres: metresOf(rows), slotOf: () => null });
+    return { lines: toJoinLines(open, [], { nameOf: (k) => k }), join: joinPlan(rows, { activity: crew }, ctx), stay: joinPlan(rows, { activity: crew, place: 'stay' }, ctx), side: joinPlan(rows, { activity: crew, place: 'side' }, ctx) }; };
+  // six in: a seventh is offered nothing and told so before it walks; a member apart from them takes none of their places
+  for (const members of [six, [...six, { role: 'mars:stay', body: id(50) }]]) {
+    const full = look(members);
+    assert.deepEqual(full.lines, []);
+    assert.deepEqual(full.join, { code: 'activity-full', detail: `build (${crew}) has no free place` });
+    assert.match(full.side.detail, /; free: none$/);
+    assert.equal(full.stay.role, 'mars:stay');
+  }
+  // one leaves: its place is offered, and the plain join takes it
+  const five = look(six.slice(0, 5));
+  assert.match(five.lines[0], new RegExp(`has free places: side \\(1\\): \`join ${crew}\`$`));
+  assert.equal(five.join.role, 'souls:any');
+  assert.equal(five.stay.role, 'mars:stay');
+  // a crew a Soul opened: who is apart from it is none of its hands
+  const goal = (members) => rowsOf([[crew, withGoal({ id: crew, kind: 'mars:carry_activity', parent: ground, members }, { bay, slot: 1 })]]), one = [{ role: 'mars:front', body: ada }, { role: 'mars:stay', body: bo }];
+  const at = (rows) => ({ served: apart, mine, me, at: atOf(rows), entryOf, kinds }), rows = goal(one), two = goal([...one, { role: 'mars:back', body: cy }]);
+  assert.match(toJoinLines(openNear(rows, { ...at(rows), metres: metresOf(rows) }), [], { nameOf: (k) => k })[0], /1 of 2 hands\); free places: back, side \(4\): /);
+  assert.equal(joinPlan(rows, { activity: crew }, at(rows)).role, 'mars:back');
+  assert.equal(joinPlan(two, { activity: crew }, at(two)).code, 'carry-crew-full');
+  assert.equal(joinPlan(two, { activity: crew, place: 'stay' }, at(two)).role, 'mars:stay');
+});
+
 test('souls#6498 A1: an assembly\'s build the world runs is listed with no member, its filled places and its one join', () => {
   const rows = rowsOf([buildRow()]), metres = metresOf(rows), wk = runs('assembly');
   const ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
