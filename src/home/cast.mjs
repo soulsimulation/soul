@@ -9,6 +9,8 @@
 //                   home's line starts `UNATTENDED: <k> Souls, <n> items waiting, no listener since <span> ago`.
 //                   souls#6437: a running Soul's line says `up <span>` (its process's time since start), and the
 //                   home's line ends `memory <n> MB in <k> processes` (what the running processes hold in all)
+//                   soulsimulation#9535: a line that would be cut leaves out what is as usual first, never its end. Where
+//                   the lines do not fit the answer, each is the short one, so ten Souls are all shown
 //   cast --json     the same facts as data
 //
 // A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
@@ -23,11 +25,13 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from './home.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
-import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, sharesOf } from '../wake/turns.mjs';
+import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, readWishes, sharesOf } from '../wake/turns.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { alive } from '../away/state.mjs';
 
 export const LINE_MOST = 200, ANSWER_MOST = 2000, ASK_MS = 700;
+/** The least room a short line has: with less each, the last Souls are counted, not shown. */
+export const SHORT_LEAST = 90;
 const DAY_MS = 86_400_000;
 const ask = (home) => (soul, req) => request(runtimeOf(home, soul).socket, req, ASK_MS);
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { return {}; } };
@@ -80,8 +84,10 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
   const by = !running ? null : status.listener?.next ? 'next' : (status.listener?.streams ?? 0) > 0 ? 'stream' : null;
   // souls#6439: the last moment one was attached, and the owner's answer (`listening no`: off, by their choice).
   const last = running ? status.listener?.last ?? null : iso(saved.listenerLast);
+  // `next --now` holds a Soul with no moment it began: none is said, never one since 1970.
+  const began = (t) => (Date.parse(t) > 0 ? t : null);
   const answer = (running ? status.listener?.answer : listeningOf(join(home, 'souls', soul))?.answer) ?? null;
-  const listener = { attached: by !== null, by, since: by === 'next' ? status.listener.next.since ?? null : by === 'stream' ? status.listener.since ?? null : null, last, answer };
+  const listener = { attached: by !== null, by, since: by === 'next' ? began(status.listener.next.since) : by === 'stream' ? status.listener.since ?? null : null, last, answer };
   // What waits for a listener: the `next` queue's items not yet taken (waiting, handed) and the wakes queued or held.
   const wakesSaved = (saved.wake?.queue ?? []).length + (saved.wake?.held ?? []).reduce((n, g) => n + (g.wakes?.length ?? 0), 0);
   const waiting = running && status.waiting ? { items: status.waiting.items ?? 0, wakes: status.waiting.wakes ?? 0 }
@@ -92,7 +98,7 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
     ...(running ? {} : { lastKnownAt: iso(known.at) }),
     plan: plan && (plan.status === 'running' || plan.status === 'paused')
       ? { id: plan.id, status: plan.status, ...(plan.step ? { step: plan.step } : {}), of: plan.of, ends: plan.ends } : null,
-    nextWake: iso(next), waiting, missed,
+    nextWake: iso(next), waiting, missed, wishes: readWishes(join(home, 'souls', soul)).wishes.map(({ n, words }) => ({ n, words })),
     lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length, share,
     copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
     clientVersion: running ? status.daemonClient?.version ?? null : null, // #6436: the client this Soul's process runs
@@ -121,20 +127,45 @@ function listenerWords(s, now) {
   return l.last ? `listener: none since ${span(now - Date.parse(l.last))} ago` : 'listener: never';
 }
 
-/** One Soul's line, at most LINE_MOST bytes. */
-export function lineOf(s, now, homeClient = null) {
-  const where = `${clip(s.place ?? 'place unknown', 48)}; ${clip(s.doing ?? 'doing unknown', 48)}`;
+/** `parts` (`{text, go?}`) as one line of at most `most` bytes: while it is over, the part with the highest `go` is left
+ *  out (none: never). */
+function fitted(parts, most) {
+  let left = parts.filter(Boolean);
+  const line = () => `${left[0].text}: ${left.slice(1).map((p) => p.text).join(' | ')}`;
+  while (Buffer.byteLength(line()) > most) {
+    const go = Math.max(...left.map((p) => p.go ?? 0));
+    if (go <= 0) break;
+    left = left.filter((p) => (p.go ?? 0) !== go);
+  }
+  return line();
+}
+
+/**
+ * One Soul's line, at most `most` bytes. Over it, what is as usual goes first (its process's time, a fresh copy, no
+ * plan, no wake), then its turns and its wish; whether it is listened to stays. `short`: the line of a home whose Souls
+ * do not all fit: the same facts in fewer words, no ids of things, no id where its name is its alone (`named`), and no
+ * world where the home's line says it (`world` false).
+ */
+export function lineOf(s, now, homeClient = null, { most = LINE_MOST, short = false, named = false, world = true, wide = 48 } = {}) {
+  const bare = (t) => (short ? t.replace(/ \([0-9a-f]{8,}-\d+\)/g, '') : t);
+  const where = `${clip(bare(s.place ?? 'place unknown'), wide)}; ${clip(bare(s.doing ?? 'doing unknown'), wide)}`;
   const state = s.client === 'running' ? where : `${s.client === 'not answering' ? 'NOT ANSWERING' : 'DOWN'}, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
   const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
-  const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
-  const heard = listenerWords(s, now);
-  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, ...(s.upMs !== null ? [`up ${span(s.upMs)}`] : []), plan, wake, `${s.waiting.items + s.waiting.wakes} waiting`,
-    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(heard ? [heard] : []),
-    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : []),
+  const ago = s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never';
+  const last = short ? `turn ${ago}, ${s.share.charged} of ${s.share.n} charged` : `last turn ${ago}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
+  const heard = listenerWords(s, now), waiting = s.waiting.items + s.waiting.wakes, wish = s.wishes?.at(-1);
+  const who = `${clip(s.name ?? s.id, 32)}${short && named ? '' : ` ${s.id}`}${world ? ` ${clip(s.world ?? 'no world', 24)}` : ''}`;
+  const line = fitted([{ text: who }, { text: state }, s.upMs !== null && { text: `up ${span(s.upMs)}`, go: 9 },
+    { text: plan, go: s.plan ? 0 : 7 }, { text: wake, go: s.nextWake ? 2 : 6 }, { text: `${waiting} waiting`, go: waiting ? 0 : 5 },
+    s.missed && { text: `${s.missed} missed` }, { text: last, go: 3 }, heard && { text: heard },
+    wish && { text: `wish ${wish.n}: ${clip(wish.words, 40)}`, go: 1 },
+    s.copyAgeMs !== null && { text: `copy ${span(s.copyAgeMs)}`, go: s.copyAgeMs < 60_000 ? 8 : 4 },
     // #6436: named only when the process runs another client than the home's installed one
-    ...(s.clientVersion && homeClient && s.clientVersion !== homeClient ? [`client ${s.clientVersion}`] : [])];
-  return clip(parts.join(' | '), LINE_MOST);
+    s.clientVersion && homeClient && s.clientVersion !== homeClient && { text: `client ${s.clientVersion}`, go: 4 }], most);
+  // still over: the short words, then its place and doing cut shorter; the end is cut only where that is not enough
+  if (Buffer.byteLength(line) > most && (!short || wide > 16)) return lineOf(s, now, homeClient, { most, short: true, named, world, wide: short ? wide - 8 : wide });
+  return clip(line, most);
 }
 
 /** The whole view. `souls` are listSouls's rows; `askSoul` and `now` are for tests. */
@@ -151,7 +182,9 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
     listener: { attached: listening.length > 0, souls: listening }, unattended: unattendedOf(each), souls: each };
 }
 
-/** The lines: the home's once, then one per Soul while the answer fits ANSWER_MOST characters; the rest are counted. */
+/** The lines: the home's once, then one per Soul, in at most ANSWER_MOST characters (an agent app can hand a turn no
+ *  more of a command's output: help/harness/hermes.md). soulsimulation#9535: where they do not fit, each is the short
+ *  line, in an even share of the room, so ten Souls are all shown; with under SHORT_LEAST each, the last are counted. */
 export function castLines(view, now, homeClient = null) {
   const { budget: b, unattended: u } = view;
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -159,15 +192,24 @@ export function castLines(view, now, homeClient = null) {
   const home = `${alone}${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
     ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.unread ? `stopped: ${view.unread}` : view.paused ? 'paused' : 'running'}` +
     ` | memory ${Math.round(view.memory.bytes / 1048576)} MB in ${view.memory.processes} process${view.memory.processes === 1 ? '' : 'es'}`;
-  const answer = { ok: true, home, souls: [] };
-  const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;
-  for (const [k, s] of view.souls.entries()) {
-    const more = view.souls.length - k - 1;
-    const next = { ...answer, souls: [...answer.souls, lineOf(s, now, homeClient)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
-    if (!fits(next)) { answer.more = `${view.souls.length - k} more Souls: cast --json`; break; }
-    answer.souls = next.souls;
-  }
-  return answer;
+  const whole = { ok: true, home, souls: view.souls.map((s) => lineOf(s, now, homeClient)) };
+  const size = (a) => JSON.stringify(a).length;
+  if (size(whole) <= ANSWER_MOST) return whole;
+  const first = view.souls[0].world, one = first && view.souls.every((s) => s.world === first) ? `world ${clip(first, 48)} | ` : '';
+  const single = (s) => Boolean(s.name) && view.souls.filter((o) => o.name?.toLowerCase() === s.name.toLowerCase()).length === 1;
+  const answerOf = (n) => {
+    const more = view.souls.length - n, base = { ok: true, home: `${home} | ${one}short lines: \`cast --json\` has all`, souls: [], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
+    // each line's own quotes and comma; a quote in a name or a wish is two characters in JSON, hence the loop
+    let most = Math.min(LINE_MOST, Math.floor((ANSWER_MOST - size(base)) / n) - 3);
+    if (n > 1 && most < SHORT_LEAST) return null;
+    for (;; most--) {
+      const a = { ...base, souls: view.souls.slice(0, n).map((s) => lineOf(s, now, homeClient, { most, short: true, named: single(s), world: !one })) };
+      if (size(a) <= ANSWER_MOST) return a;
+    }
+  };
+  let n = view.souls.length, a = answerOf(n);
+  while (!a) a = answerOf(--n);
+  return a;
 }
 
 /** `cast [--json]`. `souls` are the home's Souls (commands.mjs listSouls). */

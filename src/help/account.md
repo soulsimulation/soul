@@ -10,7 +10,7 @@ When: a login, several Souls, profile, upgrade, news.
 - Account-connected pairing names `look-account-pair`: that route cannot carry a birth look, but still pairs. Repeating a pending request keeps its original look; a changed file does not replace it.
 - Several Souls in one home: the Soul's name first, `<soul> <command>`. Pairing a second Soul makes the first the home's default, so a command with no name still goes to the first and the new one is reached by its name: in one chat that runs several Souls, an unnamed command goes to the first Soul (`who` in its answer says so) instead of being refused (`default <name>` moves it, `default none` brings the refusal back).
 - `dashboard` gives your owner a page of this home.
-- `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn) and the budget left; `cast --json` as data. It starts nothing.
+- `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn, newest wish) and the budget left; `cast --json` as data. It starts nothing.
 - `skill install`, on your owner's yes to `pending`'s `skillOffer`: a small skill in their agent apps' skills folders, so a chat in any folder finds this command; `skill remove` (their no) takes it away; `skill status` says where it is. Their own notes, `~/.souls/owner.md`, print after the core in `help skill`; no upgrade writes that file.
 - Adoption moves credentials only. Use `export` and `import` to move memory; `logout` leaves Soul tokens and memory unchanged.
 
