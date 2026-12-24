@@ -286,8 +286,9 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // from what is already known, then credentials.json; only then the world's history address, name and kinds,
     // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.
     const configFile = join(home, 'config.json');
-    // soulsimulation/soulsimulation#7891: the name its owner approved goes before the one asked for, when the poll says it.
-    let soulName = (typeof got.name === 'string' && got.name.trim()) || name;
+    // soulsimulation/soulsimulation#7891: a new Soul's name as its owner approved it goes before the one asked for.
+    const fresh = !soul && !creator;
+    let soulName = (fresh && typeof got.name === 'string' && got.name.trim()) || name;
     const keepConfig = (learned) => {
       const config = readJson(configFile);
       config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
@@ -337,7 +338,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // put there. The Soul is paired whether or not the directory answered.
     let named;
     try {
-      const theirs = !soul && !creator && (await post('/v1/pair/profile', { token: got.token })).profile?.name;
+      const theirs = fresh && (await post('/v1/pair/profile', { token: got.token })).profile?.name;
       if (theirs) { soulName = theirs; named = 'kept'; }
       else if (soulName) {
         const put = await post('/v1/pair/profile', { token: got.token, name: soulName });
