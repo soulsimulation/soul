@@ -9,7 +9,7 @@ import { nameIn } from '../together/members.mjs';
 const REASONS = {
   // soulsimulation/soulsimulation#10180: `more`, how many are missing; an older world does not say it
   'member.crew-missing': ({ more } = {}) => (more
-    ? [`its next step takes ${more} more ${more === 1 ? 'Soul' : 'Souls'} than are in it`, `it can go on once ${more === 1 ? 'one more joins' : `${more} more join`} it`]
+    ? [`it needs ${more} more ${more === 1 ? 'Soul' : 'Souls'} for its next step`, `it can go on once ${more === 1 ? 'one more joins' : `${more} more join`} it`]
     : ['it has too few free members for its next step', 'it goes on when more Souls join it or a busy member is free']),
   'member.part-missing': () => ['no loose part that fits its next open place is there to take', 'it goes on when one is put down on its ground'],
   'member.part-assigned': () => ['another crew of its members already has its next part', 'it goes on when that crew is done with it'],
