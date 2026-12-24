@@ -191,7 +191,7 @@
 //                                             `in 10m`), a world time (`20:00`), or R9's pattern as JSON. The daemon
 //                                             sends it, with no model turn
 //   souls.mjs schedule [list] | schedule remove <id>   the entries and what became of each
-//   souls.mjs plan '<step>' ... [--ends <n>h] | plan | plan go [--skip] | plan stop
+//   souls.mjs plan '<step>' ... [--ends <n>h] [--refused skip] | plan | plan go [--skip] | plan stop
 //                                             K28: steps run in order by the daemon, with no model turn between them:
 //                                             `act <act> [<fallback>...]`, `wait <n>s|m|h`, `wait until <ISO>|world HH:MM`,
 //                                             `wait for <pattern JSON>`, `wait until <filter JSON>` (`within <n>m`; an hour
@@ -273,7 +273,7 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { COMMAND_PAGES, helpFor, indexLines, pageOf, pageText, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { COMMAND_PAGES, helpCommand, helpFor, indexLines, pageOf, pageText, pagesUsing, noSkill, skillFile, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
@@ -335,7 +335,7 @@ export function nextArgs(words) {
  */
 export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
   const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
-  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
+  const flushed = () => (signal ? null : new Promise((ok, no) => process.stdout.write('', (e) => (e ? no(e) : ok()))));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -364,8 +364,10 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
     // handed them again at once.
     const budget = chars ?? RELAY_CHARS;
-    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget, tell: 'never' }); return { code, lines: got }; },
+    const later = []; // the clients are told once the chat has them
+    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget, tell: 'never', later }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
+    if (!r.failed) await Promise.all(later.map((f) => f()));
     for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
     await flushed();
@@ -374,8 +376,9 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) write(fitLines(lines, chars));
+  const written = async () => { if (lines.length) write(fitLines(lines.splice(0), chars)); await flushed(); };
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), { ...opts, flush: written });
+  await written();
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
   await flushed();
@@ -615,6 +618,8 @@ const pageAsked = (topic, command) => (command && topic === 'skill' ? null : pag
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
+/** The most pages an unknown word's refusal names; it counts the rest. */
+const PAGES_NAMED = 3;
 export function help(home, named, topic, command = false) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${noSkill(home)}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
@@ -626,6 +631,9 @@ export function help(home, named, topic, command = false) {
   if (howto) return howto;
   // soulsimulation/soulsimulation#9437: a command's name: the page that teaches it, or that none does.
   if (COMMAND_WORDS.has(topic)) throw Object.assign(new Error(`${JSON.stringify(topic)} is a command, not a page: ${[COMMAND_PAGES.has(topic) && `\`help ${COMMAND_PAGES.get(topic)}\` teaches it`, USAGES[topic]].filter(Boolean).join('; ') || `no page teaches it; its words are in ${COMMAND_TABLE}`}`), { code: 'help-topics' });
+  // A word some pages use: those pages, all of them up to PAGES_NAMED. A long phrase is cut, so that they fit in the 200 characters shown.
+  const using = pagesUsing(topic), more = using.length - PAGES_NAMED;
+  if (using.length) throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic.length > 40 ? `${topic.slice(0, 40)}…` : topic)}: pages that use it: ${using.slice(0, PAGES_NAMED).map((p) => `\`${helpCommand(p)}\``).join(', ')}${more > 0 ? ` and ${more} more` : ''}`), { code: 'help-topics' });
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 

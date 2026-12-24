@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { COMMAND_PAGES, helpFor, pageOf } from '../help/pages.mjs';
+import { COMMAND_PAGES, PAGES, helpFor, pageOf, pageText } from '../help/pages.mjs';
 import { runFast } from '../mcp/door.mjs';
 import { USAGES } from './request.mjs';
 import { COMMAND_WORDS, UNLISTED, commandFirst, help, local, requestOf } from './souls.mjs';
@@ -68,6 +68,41 @@ test('a command no page teaches says so; a word that is no command, page or kind
   }
   assert.match((await asked('help', 'frobnicate')).detail, /^no page or kind "frobnicate": /);
   assert.equal(requestOf(commandFirst(['frobnicate', '--help'], () => [])).refused, 'unknown-command');
+});
+
+test('help <word> names the pages that use a word which is no page, command or kind, as the commands that open them', async () => {
+  // Each page's own words, read apart from the client's search: a word is letters, with a hyphen or an apostrophe inside.
+  const wordsOf = (page) => new Set(pageText(page).toLowerCase().match(/(?<![\w'’-])[a-z]+(?:[-'’][a-z]+)*(?![\w'’-])/g));
+  const words = new Map(PAGES.map((p) => [p, wordsOf(p)])), all = [...new Set([...words.values()].flatMap((w) => [...w]))];
+  const users = (w) => PAGES.filter((p) => words.get(p).has(w)), opens = (p) => `help ${p.replace('/', ' ')}`;
+  const free = all.filter((w) => !pageOf(w) && !COMMAND_WORDS.has(w));
+  const seen = { one: 0, few: 0, many: 0 };
+  for (const w of free.filter((_, i) => i % 7 === 0)) {
+    const a = await asked('help', w), named = [...a.detail.matchAll(/`(help [^`]+)`/g)].map((m) => m[1]), more = Number(/ and (\d+) more$/.exec(a.detail)?.[1] ?? 0);
+    assert.deepEqual([a.ok, a.code, a.help], [false, 'help-topics', undefined], w);
+    assert.ok(a.detail.length <= 200, a.detail);
+    for (const c of named) {
+      const page = PAGES.find((p) => opens(p) === c);
+      assert.ok(page && pageText(page).toLowerCase().includes(w), `${c} opens a page that has "${w}"`);
+      assert.equal(pageOf(c.replace(/^help /, '')), page, `${c} is a command that prints it`);
+    }
+    // Inside a longer word ("quiet" in "quiet-hours") it counts too, so there can be more pages than those read above.
+    assert.equal(new Set(named).size, Math.min(3, named.length + more), a.detail);
+    if (named.length + more <= 3) for (const p of users(w)) assert.ok(named.includes(opens(p)), `${w}: ${opens(p)} is left out: ${a.detail}`);
+    else assert.ok(named.length + more >= users(w).length, a.detail);
+    seen[named.length === 1 ? 'one' : more ? 'many' : 'few']++;
+  }
+  assert.ok(seen.one && seen.few && seen.many, JSON.stringify(seen));
+
+  // Capital or small letters are the same question, but for the word as it was typed.
+  const word = free.find((w) => w.length > 6 && users(w).length === 1), tail = (a) => a.detail.slice(a.detail.indexOf(': '));
+  for (const typed of [word.toUpperCase(), word[0].toUpperCase() + word.slice(1)]) assert.equal(tail(await asked('help', typed)), tail(await asked('help', word)), typed);
+  assert.match((await asked('help', 'Together')).detail, /^no page or kind "Together": pages that use it: `help together`/, 'the page of that name is first');
+  // Words in a row are looked for as they stand, over a line's end too; a long row of them leaves room for the pages.
+  const row = pageText('safety').split('\n').slice(3).join('\n').match(/[A-Za-z]+(?:\s[A-Za-z]+){9,}/)[0].split(/\s+/);
+  assert.match((await asked('help', ...row)).detail, /…": pages that use it: `help safety`$/);
+  // Not a use: a part of a longer word, a sign, a word no page has. Each is refused as before.
+  for (const none of [word.slice(1, -1), '.', '(', `${word}zz`]) assert.match((await asked('help', none)).detail, /: `help` lists the pages; help <activity>: its how-to/, none);
 });
 
 test('a kind with a command\'s name keeps its how-to, which names the command\'s page too; --help asks for the command', async (t) => {

@@ -56,10 +56,10 @@ and `stream --next` become other names for `next` and leave the skill.
 
 One JSON object per line, in the form `stream` prints today (`v`, `kind`, `soul`, the item's own fields, `n`,
 `clientNowUtc`). Words from the world carry `untrusted: true`. Every item has an `id` that stays the same across
-restarts, and items handed again carry `again: true`. Only an owner's message is handed again, until an act serves it
-or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called) has no message
-to close: it is handed once and counts as taken when it is handed, so a turn that reads it and leaves it is not woken
-by it again (souls#7405).
+restarts, and items handed again carry `again: true`. Only an owner's message is handed again once it was printed, until
+an act serves it or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called)
+has no message to close: printed once, it counts as taken, so a turn that reads it and leaves it is not woken by it
+again (souls#7405). What several Souls have at one moment is printed together.
 
 Exit codes tell a harness what to do without reading the lines:
 
@@ -100,8 +100,9 @@ replaces the running plan in one command, `plan '<step>' ... --for <message id>`
 (`done` when it finished, `failed` at its end time).
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
-people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides
-with it.
+people, then plans and promises, then events. One run of `next` is one delivery, however many
+Souls have something in it, and costs one turn at most. A Soul's part that holds an owner's message is free, whatever
+else rides with it.
 
 ### What never causes a turn
 
@@ -136,11 +137,22 @@ outlives the client's process and the harness. An item is in one of three states
 
 The rules that follow from it:
 
+- **Handed means printed** (soulsimulation/soulsimulation#10193). `next` tells each Soul's client which lines it printed,
+  after it has written them out. What it says it left out (its character budget) waits for the next run. When no word
+  comes within 10 seconds, or the client itself ended first, every line of that hand waits again, whatever its kind; the
+  hand does not count, and the turn it was charged is given back. The trade: a reader that printed and ended before its
+  word gets those lines twice, the second time with `again: true`. That is rare, and none is lost. A reader that always
+  ends before its word does not get them for ever: a line handed three times with no word counts as printed, and its turn
+  is spent. An owner's message is never let go: after three such hands `next` hands it again every 10 minutes, until it
+  was printed.
+- **An answered message is not new again** (soulsimulation/soulsimulation#10193). The gateway gives what is still open at each
+  sign-in. One the client closed as its connection fell is not handed to the agent again: its close goes once more,
+  several of them a second apart. One the gateway had no room for goes again at once only when it alone can be meant.
 - **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
   the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
   handed is given it at once, so a restarted harness loses no message.
 - **Anything else is handed once** (souls#7405). A line with no message to close (a wake, a plan's end, an act's
-  end, an invitation, a name called) is taken as it is handed. The trade: a harness killed between a hand and its
+  end, an invitation, a name called) is taken once it is printed. The trade: a harness killed between the print and its
   turn loses that line; a chat that reads a notice and leaves it is never woken by it again.
 - **Words said to the Soul are told once, though they come twice** (soulsimulation/soulsimulation#9773). A whisper, or a
   line with its name, comes live and in the inbox its gateway keeps. Whichever way hands it to the agent first counts
@@ -225,6 +237,11 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
   the client. The item carries the plan's state: its id, the step's number, what was sent, the world's reason with
   what would work, the steps done and the steps left. The turn answers `plan go` (send the step again),
   `plan go --skip`, `plan stop`, or a new plan.
+  **Set with `--refused skip`** (soulsimulation/soulsimulation#9535) the plan goes on past a refused act, with no turn:
+  the step stays in `done` with `skipped`, its words (`on`) and the `reason`, in `plan`, `turn` and the plan's next item.
+  It is handed back all the same when two acts in a row are refused, when no act is left after it, and for a reason the
+  next act would meet too (`NEVER_PASSED` in `src/schedule/plan.mjs`: the Soul is not in the world, has no permission, its login or
+  its world is gone or cannot be read, the world takes no act from it now, or its own newer act has its body).
 - **An overdue step** is handed back the same way: an act with no final receipt 10 minutes after its declared end,
   or a wait whose limit passed. A plan never sits silently.
 - **Finished** hands one `plan` item, so the agent decides what comes next.

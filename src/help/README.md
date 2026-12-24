@@ -72,7 +72,7 @@ See also: `help <a>`, `help <b>`
 
 - The voice is the skill's: imperative, exact forms, no explanation of internals, no history.
 - `help` with no topic prints the index lines (from each page's `When:`), then the command list. An unknown topic
-  prints the same index and is refused as today (`help-topics`).
+  is refused (`help-topics`), naming up to 3 pages with the word.
 - A test checks: every index line has a file and every indexed file a line; the `When:` matches the index line; the
   size limit; every command a page teaches exists and parses.
 - Adding a page is one file, its name in `pages.mjs` and one index line.

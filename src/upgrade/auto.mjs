@@ -293,6 +293,9 @@ export function claimNotice(home) {
   return { kind: 'update', from: r.from ?? null, to: r.to, ...(r.ok ? {} : r.waiting ? { waiting: true } : { ok: false }), say };
 }
 
+/** The line `claimNotice` gave was not printed: it is given once more. */
+export function unclaimNotice(home) { rmSync(join(home, AUTO_TOLD), { force: true }); }
+
 if (isMain(import.meta.url)) {
   const arg = (n) => { const k = process.argv.indexOf(n); return k >= 0 ? process.argv[k + 1] : undefined; };
   const home = arg('--home');

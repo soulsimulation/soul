@@ -52,7 +52,7 @@ const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: `plan 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
-    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}),
+    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}), ...(w.again ? { again: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
     ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}), ...(w.invitation ? { invitation: w.invitation } : {}),
     // souls#7174: a wake is a change the agent asked to hear of; a plan's hand-back says what it asks

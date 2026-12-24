@@ -20,7 +20,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { REFUSED, addEntry, addingAs, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { REFUSED, addEntry, addingAs, listed, parseDo, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { actsAsSet } from '../schedule/acts.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
 import { reflexRequest } from './reflex.mjs';
@@ -206,6 +207,7 @@ export function ruleLocal(asked, { home, soulDir, stateFile, now = Date.now(), e
   }
   if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id, { as: addingAs(env), home })) };
   if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
+  else actsAsSet(parseDo(asked.does ?? '').acts ?? []); // soulsimulation#9535: refused now, not when due
   const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
     until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused, by: addingAs(env) }, now, { home });
   const added = fromSchedule(shown(e));

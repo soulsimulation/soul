@@ -59,10 +59,16 @@ const HOMES = process.env.SOULS_TEST_HOMES ? JSON.parse(process.env.SOULS_TEST_H
 /**
  * Where `path` is when it is no link: in its folder. Asked when the disk names a place outside: on Windows a file that
  * another process removes at that moment (a lock two clients take in turn) can be named somewhere else for that one call.
- * Null for a link.
+ * Null for a link. The lock's own folder may be removed in the same moment (Windows then names it, too, under
+ * `$Extend\\$Deleted`): it is asked the same way, up to the first folder that is there.
  */
+const REMOVED = /[\\/]\$Extend[\\/]\$Deleted[\\/]/;
 function inFolder(path) {
-  const at = join(onDisk(dirname(path)), basename(path)); // with no slash at its end, which would look through a link
+  if (basename(path) === '..') return null;
+  let folder = onDisk(dirname(path));
+  if (REMOVED.test(folder) && dirname(path) !== path) folder = inFolder(dirname(path));
+  if (folder === null) return null;
+  const at = join(folder, basename(path)); // with no slash at its end, which would look through a link
   return leads(at) === null ? at : null;
 }
 const persons = (at) => HOMES.some((h) => within(h, at));

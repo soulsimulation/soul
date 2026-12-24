@@ -59,6 +59,9 @@ export function howToOf(e) {
   if (slots.length) out.slots = slots.map(([n, s]) => `${n}: takes ${s.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')}`);
   const acts = [...new Set(Object.entries(forms).filter(([, f]) => f?.who !== 'world').map(([n, f]) => `${commandOf(n)}   ${plain.has(n) ? 'a member' : whoOf(f.who)}`))];
   if (acts.length) out.acts = acts;
+  // soulsimulation#9535: `join` is a command, and a rule or a plan sends acts: what takes each place there, with no turn
+  const enters = [...new Set(roles.map((r) => `act ${r.enter}:<id>`))];
+  if (enters.length) out.in_a_rule = `a place taken by a rule or a plan's step, with no turn: ${enters.join(' | ')}`;
   out.find = `find ${local(e.kind).replace(/_/g, ' ')}`;
   // A creator's kind may come with no how-to: what it has is shown, and that it has none is said (K12).
   if (!how.length) out.note = 'its entry has no how-to text: its card, places and acts are all it says';

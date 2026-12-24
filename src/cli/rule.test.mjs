@@ -82,6 +82,11 @@ test('rule lists every rule of the Soul with what it costs; add and remove keep 
   assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile: join(dir, 'none.json'), now }).rules.length, 0);
   const a = ruleLocal(requestOf(['rule', 'add', 'every day 07:30', 'act', 'sit:bench']), { soulDir, stateFile, now });
   assert.equal(a.added.do, 'acts');
+  // soulsimulation#9535: acts that would be refused when due are refused now, and nothing is kept
+  for (const [acts, code] of [[['walk:pier', 'sit:bench'], 'act-fallback-not-alike'], [['join:0a-5'], 'act-is-a-command']]) {
+    assert.throws(() => ruleLocal(requestOf(['rule', 'add', 'every day 08:00', 'act', ...acts]), { soulDir, stateFile, now }), { code });
+  }
+  assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile: join(dir, 'none.json'), now }).rules.length, 1);
   assert.equal(a.added.costs, COSTS.acts);
   assert.match(a.then, /no turn of yours/);
   const b = ruleLocal(requestOf(['rule', 'add', 'world 08:00', 'act wave', 'wait 5m', '--name', 'morning']), { soulDir, stateFile, now });

@@ -2,9 +2,10 @@
 // process runs by itself, with no model turn between them. One plan per Soul, at most 20 steps, dropped at its end time
 // (24 hours unless given).
 //
-//   plan '<step>' '<step>' ... [--ends <n>s|m|h] [--for <message id>]
+//   plan '<step>' '<step>' ... [--ends <n>s|m|h] [--for <message id>] [--refused skip]
 //                                                    a new plan (it replaces the one before); `--for`: it serves that
-//                                                    owner's message, closed done at its end (failed at its end time)
+//                                                    owner's message, closed done at its end (failed at its end time);
+//                                                    `--refused skip`: it goes on past a refused act (`mayPass`)
 //   plan                                             the plan and the step it is on
 //   plan go [--skip]                                 answer a hand-back: carry on (send a refused step again), or skip it
 //   plan stop                                        end it
@@ -21,7 +22,8 @@
 //   wake <note>                           a wake point: a note to the agent's own future turn
 //
 // An event or a condition waits one hour unless `within` says otherwise. What the plan hands back (`handBack`) is one
-// item for the agent's next turn, with the plan's state; the client never retries or skips a step by itself.
+// item for the agent's next turn, with the plan's state. The client never retries a step by itself, and skips one only
+// in a plan set with `--refused skip` (soulsimulation#9535), which its state then says, with the reason.
 //
 // The file, `<home>/souls/<soul>/plan.json`, is written whole (a temporary file, then a rename) before each step
 // starts and when it ends. `now` is the caller's clock in ms; this module reads none.
@@ -30,6 +32,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { Refused, parseWhen } from '../match/match.mjs';
 import { ACTS_MOST } from './schedule.mjs';
+import { actsAsSet } from './acts.mjs';
 import { parseFilter } from './filter.mjs';
 
 export const STEPS_MOST = 20;
@@ -108,13 +111,40 @@ export function parseStep(text) {
   throw new Refused('plan-step-wait', 'wait <n>s|m|h | wait until <time> | wait until world HH:MM | wait for <pattern> | wait until <filter>');
 }
 
-/** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. */
-export function newPlan(texts, now, { endsMs = ENDS_MS } = {}) {
+/**
+ * soulsimulation#9535: the refusals a plan set with `--refused skip` never passes: the next act would meet the same, or
+ * would undo what the Soul does now. Every other refusal is about the one thing or place the step names.
+ */
+export const NEVER_PASSED = new Set([
+  'soul-not-embodied', 'soul-retired', 'body-missing', 'body-gone', 'body-unknown', 'name-first', 'no-copy-yet', // the Soul is not in the world
+  'not-permitted', 'not-entitled', 'object.private', // it has no permission
+  'token-refused', 'replaced', 'agent.replaced', 'client-too-old', // the world no longer takes this client
+  'world-archived', 'copy-not-current', // the world is gone, or cannot be read
+  'soul.slow-down', 'agent.slow-down', 'intent.ids-exhausted', // the world takes no act from it now
+  'claim-taken', 'left', // the Soul's own newer act has its body: the next step would take it back
+]);
+
+/**
+ * Whether plan `p` goes on past the act it is on, refused for `reason` (`reasons`: each act's own, where the local check
+ * stopped them all): only when set so, never twice in a row (waits between them do not count; an act done does), and
+ * only while an act is left after it.
+ */
+export function mayPass(p, { reason, reasons }) {
+  if (p.pass !== true || NEVER_PASSED.has(reason) || (reasons?.length && reasons.every((r) => NEVER_PASSED.has(String(r).replaceAll('_', '-'))))) return false;
+  const last = p.done.findLast((d) => p.steps[d.n]?.kind === 'act');
+  return last?.refused === undefined && p.steps.slice(p.step + 1).some((s) => s.kind === 'act');
+}
+
+/** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. `asSet`: its acts
+ *  are checked as what is being set now (`actsAsSet`); a routine's run, set and kept earlier, runs as it was. `refused`:
+ *  what it does at a refused act, `skip` or nothing. */
+export function newPlan(texts, now, { endsMs = ENDS_MS, asSet = true, refused = undefined } = {}) {
+  if (refused !== undefined && refused !== 'skip') throw new Refused('plan-refused', '--refused skip: go on past a refused act; left out, a refused act stops the plan and wakes you');
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > STEPS_MOST) throw new Refused('plan-steps', `1 to ${STEPS_MOST} steps, each one quoted line`);
   const steps = texts.map((x, k) => {
-    try { return parseStep(x); } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
+    try { const s = parseStep(x); if (asSet && s.acts) actsAsSet(s.acts); return s; } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
   });
-  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null };
+  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null, ...(refused === 'skip' ? { pass: true } : {}) };
 }
 
 export function readPlan(file) {
@@ -145,7 +175,8 @@ export function stateOf(p) {
     ...(p.paused?.detail ? { detail: p.paused.detail } : {}), ...(p.paused?.reasons ? { reasons: p.paused.reasons } : {}), ...(p.paused?.try ? { try: p.paused.try } : {}),
     ...(p.paused?.choices ? { choices: p.paused.choices } : {}),
     ...(p.paused?.lateMs ? { lateMs: p.paused.lateMs } : {}),
-    done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
+    ...(p.pass ? { refused: 'skip' } : {}),
+    done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.refused !== undefined ? { on: p.steps[d.n].text, reason: d.refused, ...(d.detail ? { detail: d.detail } : {}) } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
       ...(d.resolved ? { resolved: d.resolved } : {}) })),
     left: p.steps.slice(p.step + (p.status === 'done' ? 0 : 1)).map((x) => x.text),
     ends: iso(p.endsAt), ...(p.for !== undefined ? { for: p.for } : {}),
@@ -172,7 +203,8 @@ export function handBack(p, what, extra, now) {
   if (what === 'finished') p.status = 'done';
   else if (what === 'ended') p.status = 'ended';
   else p.status = 'paused';
-  const plan = { ...stateOf(p), say: SAY[what] };
+  const passed = p.done.filter((d) => d.refused !== undefined).length;
+  const plan = { ...stateOf(p), say: `${passed ? `${passed} refused step${passed === 1 ? ' was' : 's were'} skipped (\`done\` says which and why); ` : ''}${SAY[what]}` };
   return { rule: `plan:${p.id}`, intentionId: p.id, why: `plan ${p.id}: ${what}${p.paused.note ? `: ${p.paused.note}` : ''}`, count: 1, at: now,
     plan, priority: 'promises', ...(p.by ? { intention: { setAt: iso(p.setAt), by: p.by } } : {}) };
 }

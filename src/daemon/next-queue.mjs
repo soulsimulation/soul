@@ -6,6 +6,11 @@
 // - a line with no message to close (an act's end, an invitation, a name called, a member line) is handed once: it
 //   counts as taken when handed, and no later read or new listener is given it again (souls#7405: a chat that read
 //   a notice and left it was handed it back at once by each `next`, 218 times in eight minutes);
+// - a reader that says what it printed (`next`, soulsimulation/soulsimulation#10193): what it was handed is marked `unprinted`
+//   until its word comes (`printed`). What it did not print waits again, whatever its kind, and that hand is not
+//   counted; when no word came at all (the reader died) it may have been read, so the line says `again: true`. So an
+//   item is rarely read twice. Handed three times with no word, a line that is no message counts as printed, and a
+//   message is handed again HAND_AGAIN_MS later (`holdBack`);
 // - a message is handed until taken: it goes back to waiting after HAND_AGAIN_MS, and a listener that starts while
 //   it is handed is given it at once, with `again: true`;
 // - taken is not handed again: a message an act serves is not printed again (its `act-end` is the next item); one
@@ -50,6 +55,7 @@ export class NextQueue {
   /** `saved`: a former `snapshot()`, or nothing. */
   constructor(saved = null) {
     this.items = Array.isArray(saved?.items) ? saved.items.filter((i) => i && typeof i.id === 'string' && i.line) : [];
+    this.unhand(this.items.filter((i) => i.unprinted).map((i) => i.id), { again: true }); // this process ended before the reader's word
     this.n = Number.isSafeInteger(saved?.n) ? saved.n : 0;
   }
   snapshot() { return { items: this.items, n: this.n }; }
@@ -88,7 +94,12 @@ export class NextQueue {
   saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => [i.id, i.said]); }
 
   /** soulsimulation#9773: of the line `id` a reader was handed only the start: the `rest` waits, as its part `part`. */
-  keepRest(id, rest, part) { this.unhand([id]); const i = this.items.find((x) => x.id === id); if (i) i.line = { ...i.line, words: rest, part }; }
+  keepRest(id, rest, part) {
+    const i = this.items.find((x) => x.id === id);
+    if (i?.unprinted) { i.rest = { words: rest, part }; return; } // once its start is printed (`printed`): until then nobody is given the rest
+    this.unhand([id]);
+    if (i) i.line = { ...i.line, words: rest, part };
+  }
 
   /** soulsimulation#9773: the waiting line `said.sequence`, or the first of `key`, was handed another way: it goes. Returns it. */
   dropSaid({ sequence = null, key = null }) {
@@ -117,9 +128,9 @@ export class NextQueue {
   hand(now = Date.now(), opts = {}) {
     this.#expire(now);
     const due = this.#dueNow(now, opts);
-    for (const i of due) this.#handed(i, now, opts.via);
+    for (const i of due) { this.#handed(i, now, opts.via); if (opts.unprinted) i.unprinted = true; }
     return due.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
-      .map((i) => ({ ...i.line, qid: i.id, ...(i.hands > 1 ? { again: true } : {}) }));
+      .map((i) => ({ ...i.line, qid: i.id, ...(i.hands > 1 || i.maybe ? { again: true } : {}) }));
   }
 
   /** Whether reader `via` may print the owner's message `id` now (and it is marked handed if so): a message is
@@ -134,15 +145,30 @@ export class NextQueue {
     return true;
   }
 
-  #handed(i, now, via = 'next') { Object.assign(i, { state: 'handed', handedAt: now, via }); i.hands++; }
+  /** The waiting messages `ids` are not due before `until`: their readers never said that they printed them. */
+  holdBack(ids, until) { for (const i of this.items) if (ids.includes(i.id) && i.state === 'waiting') i.notBefore = until; }
+  /** When the next message held back is due again, or null. One whose time is past is due, or not open here: no wait ends by it. */
+  heldUntil(now = Date.now()) { const t = this.items.filter((i) => i.state === 'waiting' && i.notBefore > now).map((i) => i.notBefore); return t.length ? Math.min(...t) : null; }
+
+  #handed(i, now, via = 'next') { Object.assign(i, { state: 'handed', handedAt: now, via }); delete i.notBefore; i.hands++; }
 
   /** Handed its last time and never taken, after ten minutes: words of others go; a message stays out of `next` (left
    *  to `automation`), not dropped, so a sign-in that gives it again does not queue it anew. */
   #expire(now) {
-    for (const i of this.items) if (i.state === 'handed' && i.hands >= HANDS_MOST && now - i.handedAt >= HAND_AGAIN_MS) Object.assign(i, { state: 'taken', left: true });
+    for (const i of this.items) if (i.state === 'handed' && !i.unprinted && i.hands >= HANDS_MOST && now - i.handedAt >= HAND_AGAIN_MS) Object.assign(i, { state: 'taken', left: true });
     // souls#7405: a line with no message to close was taken when a read handed it (a read that cut it to fit put it
     // back to waiting before this runs again).
-    this.items = this.items.filter((i) => i.kind === 'mail' || i.state === 'waiting');
+    this.items = this.items.filter((i) => i.kind === 'mail' || i.state === 'waiting' || i.unprinted);
+  }
+
+  /** The reader printed the lines `ids`: they are handed now, and those of `had`, which a turn acted on already, taken. */
+  printed(ids, had = [], now = Date.now()) {
+    for (const i of this.items) if (ids.includes(i.id)) {
+      const { rest } = i;
+      delete i.unprinted;
+      if (had.includes(i.id)) Object.assign(i, { state: 'taken', takenAt: now });
+      else if (rest) { this.unhand([i.id]); i.line = { ...i.line, ...rest }; } // its start was printed: the rest waits
+    }
   }
 
   /** What is due now. souls#8006: lines said in a gathering are coalesced: they wait until GATHERING_WAKE_MS after the
@@ -156,8 +182,8 @@ export class NextQueue {
   }
 
   #due(i, now, { start = false, via = 'next', open = () => true, serving = () => false } = {}) {
-    if ((i.kind === 'mail' && !open(i.id)) || i.hands >= HANDS_MOST) return false;
-    if (i.state === 'waiting') return true;
+    if ((i.kind === 'mail' && !open(i.id)) || i.hands >= HANDS_MOST || i.unprinted) return false;
+    if (i.state === 'waiting') return !(i.notBefore > now);
     const ten = now - (i.state === 'handed' ? i.handedAt : i.takenAt ?? now) >= HAND_AGAIN_MS;
     if (i.state === 'handed') return i.kind === 'mail' && (ten || (start && (i.via ?? 'next') === via));
     // Taken, neither served nor closed: handed once more after ten minutes, at most HANDS_MOST times in all.
@@ -165,10 +191,10 @@ export class NextQueue {
   }
 
   /** K47 (#6181): items handed and left out of what the reader prints (its character budget) wait again, as if never
-   *  handed: the next read hands them, in delivery order. Returns how many. */
-  unhand(ids) {
+   *  handed: the next read hands them, in delivery order. `again`: the reader may have had them. Returns how many. */
+  unhand(ids, { again = false } = {}) {
     let k = 0;
-    for (const i of this.items) if (ids.includes(i.id) && i.state === 'handed') { Object.assign(i, { state: 'waiting' }); delete i.handedAt; delete i.via; i.hands--; k++; }
+    for (const i of this.items) if (ids.includes(i.id) && i.state === 'handed') { Object.assign(i, { state: 'waiting' }); delete i.handedAt; delete i.via; delete i.unprinted; delete i.rest; i.hands--; if (again) i.maybe = true; k++; }
     return k;
   }
 
@@ -176,7 +202,7 @@ export class NextQueue {
    *  closes (handed again only if no act serves it and it is still open ten minutes later). Returns how many. */
   take(now = Date.now()) {
     let k = 0;
-    for (const i of this.items) if (i.state === 'handed') { Object.assign(i, { state: 'taken', takenAt: now }); k++; }
+    for (const i of this.items) if (i.state === 'handed' && !i.unprinted) { Object.assign(i, { state: 'taken', takenAt: now }); k++; }
     this.items = this.items.filter((i) => i.kind === 'mail' || i.state !== 'taken');
     return k;
   }
