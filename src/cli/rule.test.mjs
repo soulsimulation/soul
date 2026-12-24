@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
 import { takeHomeLock } from '../home/lock.mjs';
 import { COSTS, MOVED, ruleLocal, ruleOf, whenOf } from './rule.mjs';
@@ -117,25 +118,42 @@ test('souls#7216: a steps rule\'s skipped runs are counted by its name, or by it
 });
 
 // soulsimulation/soulsimulation#9707: two rules added at once both said "added", under one id, and one was lost.
+// Each process adds one rule and is done, as a command is, and the next round begins when all six are: a process adding
+// ten without a pause took the lock back each time it let go, and could keep another out for its whole two seconds.
 test('rules added at once are each kept, under their own ids; one that cannot have its turn is refused by name', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'rule-many-')), soulDir = join(home, 'souls/s_x'), stateFile = join(home, 'none.json'), MANY = 6, EACH = 10;
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const code = `import { ruleLocal } from ${JSON.stringify(new URL('./rule.mjs', import.meta.url).href)};
-    process.stdin.once('data', () => {
-      const ids = [], refused = [];
-      for (let k = 0; k < ${EACH}; k++) { const at = Date.now(); try { ids.push(ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, { home: ${JSON.stringify(home)}, soulDir: ${JSON.stringify(soulDir)}, stateFile: ${JSON.stringify(stateFile)} }).added.id); } catch (e) { refused.push([e.code, e.syscall ?? '', Date.now() - at, e.message]); } }
-      process.stdout.write(JSON.stringify({ ids, refused })); process.stdin.pause();
+    process.stdin.on('data', () => {
+      const at = Date.now(), said = {};
+      try { said.id = ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, ${JSON.stringify({ home, soulDir, stateFile })}).added.id; } catch (e) { said.refused = [e.code, e.syscall ?? '', e.message]; }
+      process.stdout.write(JSON.stringify({ ...said, ms: Date.now() - at }) + '\\n');
     });
     process.stderr.write('ready');`;
-  const all = Array.from({ length: MANY }, () => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'pipe' }));
-  const ids = all.map((p) => new Promise((ok) => { let out = ''; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => ok(JSON.parse(out))); }));
+  const all = Array.from({ length: MANY }, () => spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'pipe' })), ended = all.map((p) => once(p, 'close'));
+  t.after(() => { for (const p of all) p.kill(); });
+  const lines = all.map((p) => createInterface({ input: p.stdout })[Symbol.asyncIterator]());
   await Promise.all(all.map((p) => once(p.stderr, 'data')));
-  for (const p of all) p.stdin.end('go\n');
-  const said = await Promise.all(ids);
-  assert.deepEqual(said.flatMap((s) => s.refused), [], 'none refused: its name, the system\'s call, the ms it had waited');
-  const added = said.flatMap((s) => s.ids).sort(), kept = ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort();
-  assert.equal(added.length, MANY * EACH);
-  assert.deepEqual(kept, added);
+  const add = async (k) => { all[k].stdin.write('go\n'); return JSON.parse((await lines[k].next()).value); };
+  const added = [], waits = [];
+  for (let round = 0; round < EACH; round++) {
+    for (const [k, said] of (await Promise.all(all.map((_, i) => add(i)))).entries()) {
+      waits.push(said.ms);
+      if (said.id) { added.push(said.id); continue; }
+      // A machine so slow that five adds before it took two seconds: refused for that alone, and never sooner. The same
+      // command again, with nobody before it now, has its turn.
+      assert.deepEqual(said.refused, ['schedule-in-use', '', 'schedule-in-use: other commands are writing the schedule: nothing was changed, run the same command again']);
+      assert.ok(said.ms >= 2000, `refused after ${said.ms} ms`);
+      const again = await add(k);
+      assert.ok(again.id, `the same command again: ${JSON.stringify(again)}`);
+      added.push(again.id);
+    }
+  }
+  for (const p of all) p.stdin.end();
+  await Promise.all(ended);
+  t.diagnostic(`the longest an add took: ${Math.max(...waits)} ms`);
+  assert.equal(new Set(added).size, MANY * EACH);
+  assert.deepEqual(ruleLocal({ do: 'list' }, { soulDir, stateFile }).rules.map((r) => r.id).sort(), added.sort());
   const release = takeHomeLock(home, 'schedule');
   assert.throws(() => ruleLocal({ do: 'remove', id: added[0] }, { home, soulDir, stateFile }), { code: 'schedule-in-use' });
   release();
