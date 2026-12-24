@@ -1,0 +1,37 @@
+name: slow-machine
+on:
+  push:
+    branches: [trial/slow-machine-2]
+permissions:
+  contents: read
+concurrency: { group: "slow-machine-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  again:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { how: [part, load8, load16], again: [1, 2] }
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: The part of the check that turned red
+        if: matrix.how == 'part'
+        run: npm run check -- --part=2/3
+      - name: The three files again and again beside busy processes
+        if: matrix.how != 'part'
+        shell: bash
+        run: |
+          how=${{ matrix.how }}; code=0
+          node tools/trial/load.mjs "${how#load}" &
+          for k in 1 2 3 4 5 6 7 8; do node tools/test.mjs src/cli/rule.test.mjs src/daemon/first-read.test.mjs src/daemon/saved-copy.test.mjs || code=1; done
+          exit $code
