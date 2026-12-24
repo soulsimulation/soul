@@ -61,6 +61,7 @@ test('lost, answered twice, handed again: counted from what was handed and what 
 test('an owner who only sends: each Soul every 10 to 20 minutes, no night; and how long a Soul stood after it arrived', () => {
   const day = dayOf(2, { sends: true }), names = ['Mira', 'Bo'], plan = sendPlan(day, names);
   assert.deepEqual(day.night, { from: day.T, to: day.T });
+  assert.equal(day.gapMs, dayOf(23.5).gapMs, 'the plans of a day');
   for (const n of names) {
     const at = plan.filter((m) => m.name === n).map((m) => m.after / MIN);
     assert.ok(at.length >= 6 && at.slice(1).every((x, k) => x - at[k] >= 10 && x - at[k] <= 20), `${n}: ${at}`);

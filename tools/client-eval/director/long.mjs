@@ -51,10 +51,10 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const est = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
 const clampTo = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
-/** The run's parts, in ms from its start. */
+/** The run's parts, in ms from its start. `sends`: the Souls' plans are those of a whole day, however short the run. */
 export function dayOf(hours, { sends = false } = {}) {
   const T = hours * HOUR, at = (f) => Math.round(T * f);
-  return { T, mailMs: Math.max(4 * MIN, at(1 / 36)), gapMs: Math.round(clampTo(at(1 / 36), 5 * MIN, 40 * MIN) / MIN) * MIN, windowMs: clampTo(at(1 / 24), 10 * MIN, HOUR), lineMs: hours >= 4 ? HOUR : Math.max(5 * MIN, at(1 / 8)),
+  return { T, mailMs: Math.max(4 * MIN, at(1 / 36)), gapMs: sends ? 39 * MIN : Math.round(clampTo(at(1 / 36), 5 * MIN, 40 * MIN) / MIN) * MIN, windowMs: clampTo(at(1 / 24), 10 * MIN, HOUR), lineMs: hours >= 4 ? HOUR : Math.max(5 * MIN, at(1 / 8)),
     host: at(0.06), gather: at(0.2), chatEnds: at(0.3), chatBack: at(0.32), restart: at(0.42), kill: at(0.5), nightSaid: at(0.56), night: sends ? { from: T, to: T } : { from: at(0.6), to: at(0.9) } };
 }
 
