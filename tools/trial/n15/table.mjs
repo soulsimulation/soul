@@ -45,16 +45,17 @@ try {
       await act('Mira', 'act', 'rise'); await c('Mira', 'look'); await act('Mira', 'act', `walk:${bench}`); await c('Mira', 'look'); await w('bike');
       // and the way back, stopped half way
       await act('Mira', 'act', `ride:${id}`); await act('Mira', 'act', `carrier:steer:${id}`, 'x=0', 'z=30'); await sleep(6000); await act('Mira', 'act', `carrier:stop:${id}`); await sleep(4000); await w('bike'); await act('Mira', 'act', 'rise'); await c('Mira', 'look');
-      // the words a person would use
-      await c('Mira', 'act', 'ride the bicycle', '--wait'); await c('Mira', 'act', `steer:${id}`, 'x=5', 'z=5', '--wait');
+      // the words a person would use, then the act the client itself offers there
+      await act('Mira', 'act', 'ride the bicycle'); const k = await c('Mira', 'inspect', id), go = (k.offers ?? []).find((o) => /^act carrier:steer:/.test(o.usage)); log(`OFFERS standing, seated: ${(k.offers ?? []).map((o) => o.usage).join(' ; ')}`); await c('Mira', 'help', 'bicycle');
+      if (go) { await act('Mira', ...go.usage.replace('x=<m>', 'x=-20').replace('z=<m>', 'z=40').split(' ')); await sleep(12_000); await w('bike'); await act('Mira', 'act', 'rise'); } await c('Mira', 'act', `steer:${id}`, 'x=5', 'z=5', '--wait');
     },
     'set a cup beside another': async () => {
       const table = first(await c('Cass', 'find', 'the long table')) ?? T.t1;
-      await c('Cass', 'act', 'take a cup', '--wait'); await c('Cass', 'act', 'take the blue cup', '--wait');
-      const one = first(await c('Cass', 'find', 'the blue cup')) ?? T.c1; await act('Cass', 'act', `take:${one}`); await c('Cass', 'look');
+      await c('Cass', 'act', 'take a cup', '--wait'); await act('Cass', 'act', 'take the blue cup'); await c('Cass', 'look');
+      const one = first(await c('Cass', 'find', 'the blue cup')) ?? T.c1; if (!JSON.stringify((await c('Cass', 'look')).holding ?? '').includes(one)) await act('Cass', 'act', `take:${one}`);
       await act('Cass', 'set-down', one, 'on', table); await w('c1'); await c('Cass', 'look');
       const two = first(await c('Cass', 'find', 'the white cup')) ?? T.c2; await act('Cass', 'act', `take:${two}`);
-      await act('Cass', 'set-down', two, 'next_to', one); await w('c1'); await w('c2'); await c('Cass', 'look'); await c('Cass', 'find', 'cup');
+      await act('Cass', 'set-down', two, 'next_to', one); await w('c1'); await w('c2'); await act('Cass', 'act', `take:${two}`); await act('Cass', 'set-down', two, 'on', table); await w('c2'); await c('Cass', 'look'); await c('Cass', 'find', 'cup');
       // the first one again, beside the small table, by somebody else
       await act('Dov', 'act', `take:${one}`); await act('Dov', 'set-down', one, 'next_to', T.t2); await w('c1'); await c('Dov', 'help', 'cup');
     },

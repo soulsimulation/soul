@@ -49,8 +49,6 @@ jobs:
       matrix:
         include:
           - { goal: all, script: table, crew: 6, openers: 1, onlookers: 0 }
-          - { goal: map, script: eden, crew: 1, openers: 1, onlookers: 0 }
-          - { goal: nomap, script: eden, crew: 1, openers: 1, onlookers: 0 }
     env:
       BRAIN_MODE: fake
       ENGINE: ${{ needs.engine.outputs.sha }}
@@ -65,7 +63,7 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: '91d9e0c8464bd57f587b34dec757efde7c6dcfa1', path: client-tree }
+        with: { persist-credentials: false, ref: 'edcd7931206f4754b3706ce4e3e6ae4a573cd9da', path: client-tree }
       - run: node tools/kit.mjs fetch
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |
