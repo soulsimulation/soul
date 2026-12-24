@@ -172,6 +172,7 @@ import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
+import { roamsBy } from '../brief/roams.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
 import { randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
