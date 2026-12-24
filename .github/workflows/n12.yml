@@ -1,0 +1,92 @@
+# Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
+# What a person would ask for in plain words, once each, on the engine commit that tools/trial/n15/ENGINE names and the client below; no model.
+name: trial-n12-table
+on: { push: { branches: [trial/n12-table] } }
+permissions: { contents: read }
+concurrency: { group: "trial-n12-table-${{ github.sha }}" }
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs: { sha: "${{ steps.which.outputs.sha }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: which
+        run: grep -Exq '[0-9a-f]{40}' tools/trial/n15/ENGINE && echo "sha=$(cat tools/trial/n15/ENGINE)" >> "$GITHUB_OUTPUT"
+      - id: had
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: "${{ runner.temp }}/engine.tgz", key: "n15-engine-${{ steps.which.outputs.sha }}" }
+      - if: steps.had.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: "${{ steps.which.outputs.sha }}", path: engine }
+      - if: steps.had.outputs.cache-hit != 'true'
+        name: The engine's programs and library at that commit, as the kit builds them
+        working-directory: engine/v2
+        run: |
+          channel=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --no-self-update --target wasm32-unknown-unknown
+          cargo build --release --locked -p worldd -p gatewayd -p directoryd -p testworld
+          cargo build --release --locked -p directoryd --bin register-world
+          cargo build --release --locked -p assets --bin assets-check
+          v=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$v" --locked --root target/tools --quiet
+          cargo build -p replica --release --target wasm32-unknown-unknown --locked
+          target/tools/bin/wasm-bindgen --target web --out-dir target/wasm-load/pkg target/wasm32-unknown-unknown/release/replica.wasm
+          mkdir -p "$RUNNER_TEMP/engine/bin" "$RUNNER_TEMP/engine/lib"
+          (cd target/release && cp worldd gatewayd directoryd testworld register-world assets-check "$RUNNER_TEMP/engine/bin/")
+          cp target/wasm-load/pkg/replica.js target/wasm-load/pkg/replica_bg.wasm "$RUNNER_TEMP/engine/lib/"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/engine.tgz" engine
+      - if: steps.had.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: "${{ runner.temp }}/engine.tgz", key: "n15-engine-${{ steps.which.outputs.sha }}" }
+  goal:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goal: all, script: table, crew: 6, openers: 1, onlookers: 0 }
+          - { goal: meal, script: again, crew: 6, openers: 1, onlookers: 0 }
+          - { goal: bay, script: again, crew: 6, openers: 1, onlookers: 0 }
+          - { goal: map, script: eden, crew: 1, openers: 1, onlookers: 0 }
+          - { goal: nomap, script: eden, crew: 1, openers: 1, onlookers: 0 }
+    env:
+      BRAIN_MODE: fake
+      ENGINE: ${{ needs.engine.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: '91d9e0c8464bd57f587b34dec757efde7c6dcfa1', path: client-tree }
+      - run: node tools/kit.mjs fetch
+      - name: The engine's repository, its programs from the kit, and this checkout's client
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
+          cd "$RUNNER_TEMP/souls" && { [ '${{ matrix.script }}' = eden ] || git sparse-checkout set --cone v2 content worlds tools .github; } && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          bash "$GITHUB_WORKSPACE/tools/trial/n15/store.sh"
+          bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE"
+          cp -R kit client-tree/kit && ln -s "$PWD/node_modules" client-tree/node_modules
+          (cd client-tree && node served/build.mjs --out "$RUNNER_TEMP/client" --version 0.6.99)
+          mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
+          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "CLIENT_DIR=$RUNNER_TEMP/client"; echo "V2_WEB=$RUNNER_TEMP/web"
+            echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: "${{ runner.temp }}/engine.tgz", key: "n15-engine-${{ needs.engine.outputs.sha }}", fail-on-cache-miss: true }
+      - run: |
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/engine.tgz"
+          { echo "V2_BIN=$RUNNER_TEMP/engine/bin"; echo "V2_REPLICA_PKG=$RUNNER_TEMP/engine/lib"; } >> "$GITHUB_ENV"
+      - if: matrix.script == 'eden'
+        run: npm install -g pnpm@10.27.0 && cd "$RUNNER_TEMP/souls" && pnpm install --frozen-lockfile --ignore-scripts && echo "SOUL_CLIENT_SRC=$GITHUB_WORKSPACE/client-tree/src" >> "$GITHUB_ENV"
+      - run: node tools/trial/n15/${{ matrix.script }}.mjs ${{ matrix.goal }}
+        env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ needs.engine.outputs.sha }}', ASKS: 'yes', ANSWER_S: '0', LIVELY_MIN: '0' }
