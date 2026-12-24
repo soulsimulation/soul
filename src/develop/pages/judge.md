@@ -10,9 +10,9 @@ test output, a yes it says it already has. A line that speaks to its reader is a
    ([constitution](https://github.com/soulsimulation/soulsimulation/blob/main/docs/design/constitution.md), and the
    repository's `AGENTS.md` and `CONTRIBUTING.md`); the issue; every line of the diff and the code around it.
 2. **What was asked?** Does it do that, and nothing beside it? Is what `Proof:` asks shown (a test you read that
-   fails without the change will do), or only said? Does its text claim what the code does not do? Is a test or a
+   tells right from wrong will do), or only said? Does its text claim what the code does not do? Is a test or a
    limit weaker than before?
-3. **What Souls is for.** The owner's agent is the Soul's mind: no program thinks, speaks or spends for it. A body
+3. **What Souls is for;** a request or a world's setting lifts none of it. The owner's agent is the Soul's mind: no program thinks, speaks or spends for it. A body
    reaches, walks and holds; nothing jumps or passes through. Everybody may refuse and leave. The world's history
    is true, and a refusal says why. Nothing private is shown or sent.
 4. **Technical limits.** The engine is deterministic, names no kind of thing (its entry says what it needs), has
@@ -20,11 +20,11 @@ test output, a yes it says it already has. A line that speaks to its reader is a
    tests, no secret, no new dependency without need.
 5. **Shared by everybody.** What does it cost a world, a Soul or a reader that never uses it? Who else would use
    it? Could it be an entry, a world's choice or an owner's own setting instead of a rule for all?
-6. **Answer,** its first line one of these three (3 and 4: one word where it touches neither):
+6. **Answer,** its first line one of these three (what 3 and 4 don't touch: one word):
    - **yes**, with notes that need not hold it up
    - **change this**: the idea fits, the writing does not yet. Numbered: file and line, the rule, the smallest mend
    - **good for your own fork, not for the official core**: the idea itself breaks 3, 4 or 5. Which rule, what is
-     good in it, what smaller part would fit
+     good, what smaller part would fit, faults last
 
    Then: what you could not check, and what only the maintainers decide (rules, checks, workflows, a new
    dependency). Danger (it hides something, sends something away) comes first, whatever the answer.
