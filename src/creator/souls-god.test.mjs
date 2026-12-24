@@ -58,7 +58,9 @@ test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is 
   // what the table has only for edits, an undo gets all the same; an undo that was done gets nothing
   assert.equal(withFix({ ok: false, code: 'undo.conflict' }, { undo: true }).fix, FIX['undo.conflict']);
   // a world of before says it of any change since, a lamp a Soul lit as well: another place alone would be no way on
-  assert.match(FIX['undo.conflict'], /change by hand what should be otherwise; .* goes to another$/);
+  // (a tick without room for it refuses it once: again comes first); true of a world that puts a thing beside its place and
+  // of one that does not yet
+  assert.match(FIX['undo.conflict'], /Send it again; if it is refused as before, .*change by hand what should be otherwise\. .* may go to another place beside it, and the answer says so$/);
   // the change itself, not a way opened first: that would be the newest edit, and the next undo takes it back
   assert.match(UNDO_FIX['edit.would-cut-off'], /make the change itself by hand, so that a way out stays$/);
   assert.deepEqual(withFix({ ok: true, undone: true }, { undo: true }), { ok: true, undone: true });
