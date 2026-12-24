@@ -1,9 +1,9 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-# Six rack bays with four onlookers, on the engine commit that tools/trial/n15/ENGINE names. A push that changes that file starts it.
-name: trial-bays
-on: { push: { branches: [trial/n15-bays] } }
+# The three goals twice each with everything in: the engine commit that tools/trial/n15/ENGINE names, the entries and the client below.
+name: trial-last
+on: { push: { branches: [trial/n15-last] } }
 permissions: { contents: read }
-concurrency: { group: "trial-bays-${{ github.sha }}" }
+concurrency: { group: "trial-last-${{ github.sha }}" }
 jobs:
   engine:
     runs-on: ubuntu-24.04
@@ -43,17 +43,13 @@ jobs:
   goal:
     needs: engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'no', again: 1 }
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'no', again: 2 }
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'no', again: 3 }
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'yes', again: 1 }
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'yes', again: 2 }
-          - { goal: bay, crew: 6, onlookers: 4, asks: 'yes', again: 3 }
+          - { goal: meal, script: again, crew: 6, openers: 1, onlookers: 0, again: 1 }
+          - { goal: bay, script: bays, crew: 6, openers: 5, onlookers: 4, again: 1 }
     env:
       BRAIN_MODE: fake
       ENGINE: ${{ needs.engine.outputs.sha }}
@@ -68,12 +64,13 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 'trial/n15-client', path: client-tree }
+        with: { persist-credentials: false, ref: '7981a506b5cdc0b55cbcba06e5a2216aac17e07d', path: client-tree }
       - run: node tools/kit.mjs fetch
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
           cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          git checkout -q d0b839e8ec7e0caf8acdfe7412ceb2cadaad71a3 -- content/kinds/food/shared_meal.json content/kinds/play/petanque_piste.json content/kinds/poll/quiz.json && git status --short
           bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
           cd "$GITHUB_WORKSPACE"
           cp -R kit client-tree/kit && ln -s "$PWD/node_modules" client-tree/node_modules
@@ -86,5 +83,5 @@ jobs:
       - run: |
           tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/engine.tgz"
           { echo "V2_BIN=$RUNNER_TEMP/engine/bin"; echo "V2_REPLICA_PKG=$RUNNER_TEMP/engine/lib"; } >> "$GITHUB_ENV"
-      - run: node tools/trial/n15/again.mjs ${{ matrix.goal }}
-        env: { CREW: '${{ matrix.crew }}', OPENERS: '5', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ needs.engine.outputs.sha }}', ASKS: '${{ matrix.asks }}', ANSWER_S: '0' }
+      - run: node tools/trial/n15/${{ matrix.script }}.mjs ${{ matrix.goal }}
+        env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}', ONLOOKERS: '${{ matrix.onlookers }}', ENGINE_ARM: '${{ needs.engine.outputs.sha }}', ASKS: 'yes', ANSWER_S: '0' }

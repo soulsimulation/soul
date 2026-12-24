@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { castOf, clock, cut, furnish, log, makeHome, sleep, startWorld } from './world.mjs';
+import { lively } from './lively.mjs';
 
 const GOAL = process.argv[2], N = 10, SIDE_BY_SIDE = 5, THINK_MS = 4000, QUIET_MS = 120_000, CREW = Number(process.env.CREW ?? 6);
 const LIMIT_MS = { meal: 20, game: 45, bay: 25 }[GOAL] * 60_000;
@@ -89,24 +90,20 @@ async function turn(p, items, why) {
   const here = own(look);
   log(`  ${p.name} sees: ${cut(here ?? { open: open(look), left: look.left, soon: look.soon ?? look.events }, 700)}`);
   let did = '';
-  // a member does what its line says: ask who stands in the way; an onlooker who is asked goes away, after ANSWER_S
-  const ask = items.map((i) => /say --to (\S+) /.exec(i.try ?? '')).find(Boolean), called = items.find((i) => i.kind === 'called');
-  if (ask && !mem.get(p.id).onlooker && process.env.ASKS === 'no') log(`TOLD TO ASK ${p.name}, and does not: ${ask[1]}`);
-  else if (ask && !mem.get(p.id).onlooker) { const a = await cmd(p, ['say', '--to', ask[1], 'Please step aside: you stand where the build has to pass.']); log(`ASKED by ${p.name}: ${cut(a, 200)}`); turns.push({ at: began, soul: p.name, why, kinds, did: 'asked to step aside', s: Math.round((Date.now() - t0) / 1000) }); return; }
-  if (called && mem.get(p.id).onlooker) {
-    if (!mem.get(p.id).gone) { mem.get(p.id).gone = true; const wait = Number(process.env.ANSWER_S ?? 0); log(`CALLED ${p.name}: ${cut(called, 300)}; goes in ${wait} s`);
-      void (async () => { await sleep(wait * 1000); const a = await cmd(p, ['act', `walk:${things.board}`, '--wait']); log(`STEPPED ASIDE ${p.name}: ${cut(a, 250)}`); })().catch((e) => log(e.message)); }
-    turns.push({ at: began, soul: p.name, why, kinds, did: 'was asked', s: Math.round((Date.now() - t0) / 1000) }); return;
-  }
   const invited = items.find((i) => /^invited:/.test(i.rule ?? ''));
-  if (m.part && !m.did) {
+  // the line of a notice that did not come up prints the command that posts it again
+  const again = items.flatMap((i) => printed(i.try)).find((c) => c.startsWith('calendar add '));
+  if (again && m.did) log(`AGAIN ${p.name} posts its notice again`);
+  if (m.part && (!m.did || again)) {
     m.did = true; const { thing, role, host, name } = m.part;
     if (GOAL === 'meal') {
-      if (host) await cmd(p, ['calendar', 'add', `Supper at ${name}`, '--place', thing, '--in', '3', '--for', '15']);
+      if (host) await cmd(p, again ? tokens(again) : ['calendar', 'add', `Supper at ${name}`, '--place', thing, '--in', '3', '--for', '15']);
       let item = null;
       for (let n = 0; !item && n < 8; n++) { if (n) await sleep(2000); item = ((await cmd(p, ['calendar'])).items ?? []).find((i) => (i.title ?? '').startsWith(`Supper at ${name}`)); }
       if (!item) stumble('the notice never came up', name);
-      else { const a = await cmd(p, ['rule', 'add', `item ${item.id}`, 'act', `join_${role}:${thing}`]); did = a.ok === false ? 'rule refused' : `follows ${name}`; if (a.ok === false) stumble('a rule that takes a place is refused', a); }
+      else { const a = await cmd(p, ['rule', 'add', `item ${item.id}`, 'act', `join_${role}:${thing}`]); did = a.ok === false ? 'rule refused' : `follows ${name}`; if (a.ok === false) stumble('a rule that takes a place is refused', a);
+        // the page: a host that has posted walks to that thing, away from the board
+        if (host) await cmd(p, ['act', `walk:${thing}`, '--wait']); }
     } else { const a = await cmd(p, ['join', thing, ...(role ? [role] : [])]); did = a.ok === false ? 'join refused' : `joined as ${a.role ?? a.word}`; if (a.ok === false) stumble('the named place is refused', a);
       const g = a.ok !== false && printed(a.next).find((x) => x.startsWith('act ')); if (g) await cmd(p, [...tokens(g), '--wait']); }
   } else if (invited) {
@@ -120,9 +117,16 @@ async function turn(p, items, why) {
     const c = printed(mine?.try).find((x) => x.startsWith('act ')) ?? (mine?.what === 'your-turn' ? (/yours to send here: (\w+)/.exec(mine.yours ?? '')?.[1] && `act ${/yours to send here: (\w+)/.exec(mine.yours)[1]}:${mine.activity}`) : null)
       ?? (GOAL === 'game' && /your turn: send/.test(here) ? `act ${/yours to send here: (\w+)/.exec(here)[1]}:${/\(([0-9a-f]{32}-\d+)/.exec(here)[1]}` : null)
       ?? (GOAL === 'meal' && /the cook/.test(here) && !/\([0-9a-f]{32}-\d+, served/.test(here) ? `act serve:${/\(([0-9a-f]{32}-\d+)/.exec(here)[1]}` : null);
-    const ended = marks.DONE && (GOAL !== 'meal' || !/, served/.test(here));
+    // over only when a line or the look says so, never by this script's own reading of the world
+    const said = items.some((i) => ['ended', 'no-move-left', 'stopped'].includes(i.what));
+    const ended = GOAL === 'bay' ? marks.DONE : said || (GOAL === 'game' ? /over \(phase\)/ : /eaten/).test(here);
+    if (ended && GOAL !== 'bay') { log(`OVER ${p.name} ${said ? 'was told by a line' : 'read it in look'}: ${cut(items, 700)}`);
+      if (!marks.probed && m.part?.host) { mark('probed'); for (const f of GOAL === 'game' ? ['side_a_wins', 'side_b_wins', 'score_side_a', 'score_side_b'] : ['serve']) log(`PROBE ${f} ${cut(await cmd(p, ['act', `${f}:${m.part.thing}`, '--wait']), 900)}`); } }
     if (ended) { const go = printed(here).find((x) => x.startsWith('leave ')); if (go) { await cmd(p, tokens(go)); did = 'let go'; for (const w of wishes) await h.souls(['direct', p.id, '--done', String(w.n)]); } else stumble('no way out printed', here); }
-    else if (c) { let a = await cmd(p, [...tokens(c), '--wait']); did = `${c.split(':')[0]}${a.ok === false ? ' refused' : ''}`;
+    else if (c) { let a = await cmd(p, [...tokens(c), '--wait']);
+      // the answer says what to do: wait until the thing is free, then ask again
+      for (let n = 0; n < 5 && a.ok === false && /thing-reserved/.test(JSON.stringify(a)); n++) { log(`AGAIN ${p.name} ${c.split(':')[0]}`); await sleep(2000); a = await cmd(p, [...tokens(c), '--wait']); }
+      did = `${c.split(':')[0]}${a.ok === false ? ' refused' : ''}`;
       for (let n = 0; n < 2 && a.ok !== false && GOAL === 'game'; n++) { const g = printed(a.next).find((x) => x.startsWith('act ')); if (!g) break; a = await cmd(p, [...tokens(g), '--wait']); } }
     else did = 'stays';
   } else if (m.part && !marks.DONE && why !== 'next') { const a = await cmd(p, ['join', m.part.thing, ...(m.part.role ? [m.part.role] : [])]); did = a.ok === false ? 'late: refused' : 'late: joined';
@@ -173,31 +177,9 @@ try {
   for (const { p, ...part } of parts) { mem.get(p.id).part = part; const others = names(parts.filter((q) => q.p !== p && q.thing === part.thing).map((q) => q.p));
     await c('direct', p.id, `${SAYS} Your part: ${part.role ?? 'build'} at ${part.name ?? topic} (${part.thing})${GOAL === 'meal' && part.host ? ', and you put it on the calendar' : ''}. With you: ${others}.`); }
   // 3. the first turns at once: the leads', then the others' side by side
-  let quiet = 0, items = [], watched = '';
-  for (const lead of [true, false]) await sideBySide(parts.filter((x) => x.host === lead).map(({ p }) => () => turn(p, [], 'a first turn')));
-  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), find = async () => { for (let n = 0; n < 40; n++) { // the build the members are in: several joins in one second can open more than one, and the rest are empty
-    const open = []; for (const x of (await world.god('describe', things.bay)).holds ?? []) if (/activity/.test(x.kind)) { const f = (await world.god('describe', x.id).catch(() => ({}))).fields ?? {}; open.push({ id: x.id, n: (f[4] ?? []).length }); }
-    open.sort((a, b) => b.n - a.n); if (open.length > 1) log(`BUILDS ${JSON.stringify(open.map((o) => o.n))} members`); if (open[0]?.n) return open[0].id; await sleep(3000); } throw new Error('no build at the bay'); }, build = looking.length ? await find() : null;
-  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const t = Date.now(), a = await cmd(p, ['join', things.bay]), s = Math.round((Date.now() - t) / 1000); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'} after ${s} s`);
-    if (a.ok === false) { const w = await cmd(p, ['act', `walk:${things.bay}`, '--wait']); log(`ONLOOKER ${p.name} walked to the bay: ${cut(w, 300)}`); } }));
-  // the build's own record each time it changes, and where everyone stands once a minute
-  log(`WATCHING build ${build}`);
-  // for a reader: each stop with its reason, who is named and what that one holds, and where everyone stands then
-  const bodies = new Map(), spot = async (p) => { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}, near = [l.me ?? l.you ?? l.here ?? []].flat().find((x) => /^rack bay/.test(x)); return `${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${/, ([\d.]+ m)\)/.exec(near ?? '')?.[1] ?? 'far'} ${l.doing ?? ''}`; };
-  const bodyName = async (id) => { if (!bodies.has(id)) { const d = JSON.stringify(await world.god('describe', id).catch(() => null), (k, v) => typeof v === 'bigint' ? String(v) : v) ?? ''; bodies.set(id, h.people.find((p) => d.includes(p.id))?.name ?? id.slice(-6)); } return bodies.get(id); };
-  let stopped = '';
-  const stopLine = async (r) => { try {
-    const words = JSON.stringify(r.fields?.[162] ?? r.fields?.['162'] ?? null, (k, v) => typeof v === 'bigint' ? String(v) : v) ?? '';
-    let said = [...words.matchAll(/\[[23],"([0-9a-f]+)"\]/g)].map((m) => Buffer.from(m[1], 'hex').toString()).join(' | ');
-    for (const [all, scope, n] of [...said.matchAll(/([0-9a-f]{32})[:-](\d+)/g)]) said = said.replaceAll(all, await bodyName(`${scope}-${n}`));
-    if (said === stopped) return; stopped = said; log(`STOP ${said || 'none: it goes on'}`);
-    if (said) log(`SPOTS ${(await Promise.all(who.slice(0, CREW + looking.length).map(spot))).join('; ')}`);
-  } catch (e) { log(`stop line: ${e.message}`); } };
-  const watching = build === null ? null : (async () => { for (let n = 0; !over && !marks['everyone let go']; n++) {
-    const r = await world.god('describe', build).catch(() => ({})), f = JSON.stringify({ fields: r.fields, text: r.text });
-    if (f !== watched) { watched = f; log(`BUILD ${cut(f, 2500)}`); await stopLine(r); }
-    if (n % 20 === 0) for (const p of who.slice(0, CREW + looking.length)) { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}; log(`WHERE ${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${cut({ me: l.me ?? l.you ?? l.here, at: l.at_m ?? l.pos, doing: l.doing, in: own(l) }, 900)}`); }
-    await sleep(3000); } })().catch((e) => log(`watching: ${e.message}`));
+  let quiet = 0, items = [];
+  for (const { p } of parts.filter((x) => x.host)) await turn(p, [], 'a first turn');
+  await sideBySide(parts.filter((x) => !x.host).map(({ p }) => () => turn(p, [], 'a first turn')));
   while (Date.now() - t0 < LIMIT_MS && !marks['everyone let go']) {
     if (items.length) {
       const by = Map.groupBy(items, (i) => i.soul); log(`NEXT ${items.length} line(s) for ${by.size} Soul(s): ${[...by.keys()].map((id) => h.people.find((p) => p.id === id)?.name).join(', ')}`);
@@ -211,13 +193,22 @@ try {
     }
     const t = Date.now(); items = await next(30_000); if (!items.length) quiet += Date.now() - t;
   }
+  // the next meal at a table that was eaten at: another Soul takes the pot, one sits down, and it is served again
+  if (GOAL === 'meal' && marks.DONE) {
+    const [cook, diner] = [h.people[8], h.people[9]], t = things.meal1, a = [];
+    for (const [p, args] of [[cook, ['join', t, 'cook']], [diner, ['join', t, 'diner']]]) a.push(await cmd(p, args));
+    const lines = await next(20_000); log(`SECOND lines ${cut(lines, 700)}`);
+    a.push(await cmd(cook, ['act', `serve:${t}`, '--wait'])); await sleep(3000); const w = await read(t);
+    if (w?.f.served) mark('a second meal served'); log(`SECOND ${cut(a, 1500)} world ${JSON.stringify(w?.f)}`);
+  }
   const auto = (await h.souls(['automation'])).lines.at(-1) ?? {};
   log(`BUDGET ${JSON.stringify(auto.budget)} ${JSON.stringify(auto.spent?.lastHour)}`);
   for (const r of (auto.turns ?? []).toReversed()) log(`ROW ${r.charged ? 'CHARGED' : 'free'} ${r.at} ${r.souls.map((id) => h.people.find((p) => p.id === id)?.name).join('+')} ${r.cause}${r.why ? ` (${r.why})` : ''}`);
   await c('cast'); await c('cast', '--json');
   for (const p of h.people) { const dir = join(h.home, 'souls', p.id, 'runtime'); for (const f of existsSync(dir) ? readdirSync(dir).filter((f) => /\.log$/.test(f)) : []) for (const l of readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /schedule:|plan|missed|busy:/.test(l)).slice(-12)) console.log(`LOG ${p.name} ${l.slice(0, 260)}`); }
+  const after = await lively(world, h, Number(process.env.LIVELY_MIN ?? 11)).catch((e) => { log(`lively: ${e.stack}`); return { failed: e.message }; });
   const by = {}; for (const t of turns) by[t.why] = (by[t.why] ?? 0) + 1;
   for (const t of turns) console.log(`TURNROW ${JSON.stringify(t)}`);
-  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, onlookers: process.env.ONLOOKERS, engine: process.env.ENGINE_ARM, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
+  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour, after })}`);
 } catch (e) { console.log(e.stack); code = 1; } finally { over = true; await recording; await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);
