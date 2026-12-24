@@ -1,0 +1,76 @@
+// The long run's own arithmetic (long.mjs, conductor.mjs, records.mjs): no world and no client is started here.
+import { TEST_HOME } from '../../../test/home.mjs';
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { askOf, castLine, readNotes, stretch, wishOf } from './conductor.mjs';
+import { dayOf, mailPlan, stopRun } from './long.mjs';
+import { ledger, stillWindows, toAct, windows } from './records.mjs';
+
+const MIN = 60_000, HOUR = 3_600_000, names = ['Mira', 'Bo', 'Cass'];
+
+test('the day: 24 hours hold every fault once, an hour a line, and no message in the night', () => {
+  const d = dayOf(24);
+  assert.deepEqual([d.lineMs, d.windowMs, d.gapMs, d.mailMs], [HOUR, HOUR, 40 * MIN, 40 * MIN]);
+  assert.ok(d.chatEnds < d.chatBack && d.chatBack < d.restart && d.restart < d.kill && d.kill < d.nightSaid && d.nightSaid < d.night.from);
+  const mails = mailPlan(d, names);
+  assert.ok(mails.length > 20);
+  assert.ok(mails.every((m) => m.after < d.night.from - 2 * MIN || m.after > d.night.to));
+  assert.equal(windows(0, 24 * HOUR, HOUR, d.night).length, 16, 'the hours that touch the night are not counted');
+});
+
+test('the owner\'s words are read as they are written', () => {
+  assert.deepEqual(askOf('Go to the commons notice board, please.'), { kind: 'go', place: 'commons notice board' });
+  assert.equal(askOf('What are you up to?').kind, 'answer');
+  assert.deepEqual(wishOf('Everybody at the commons-pavilion at 2026-12-24T04:41:08.017Z, please.'), { kind: 'gather', at: Date.parse('2026-12-24T04:41:08.017Z'), place: 'commons-pavilion' });
+  assert.equal(wishOf('Be in for the night from 2026-12-24T04:18:37.935Z to 2026-12-24T04:21:19.935Z.').kind, 'night');
+  assert.deepEqual(wishOf('Host a "Picnic by the notice board" in 5 minutes and ask everybody.'), { kind: 'host', title: 'Picnic by the notice board', in: 5 });
+});
+
+test('a stretch is a plan the client takes: twenty steps at most, and the night one wait', () => {
+  const now = Date.parse('2026-12-24T00:00:00Z'), night = { from: now + 2 * HOUR, to: now + 8 * HOUR };
+  const steps = stretch({ name: 'Mira', now, gapMs: 40 * MIN, places: ['oak-1', 'oak-2'], seats: ['bench'], night });
+  assert.ok(steps.length <= 20);
+  assert.equal(steps.filter((s) => s === 'wait until 2026-12-24T08:00:00Z').length, 1);
+  assert.deepEqual(steps, stretch({ name: 'Mira', now, gapMs: 40 * MIN, places: ['oak-1', 'oak-2'], seats: ['bench'], night }), 'the same each time');
+});
+
+test('what the conductor reads: a cast line, and the notes of a chat before it', () => {
+  assert.equal(castLine('Mira s_ab-0 commons | no plan | no wake | home').idle, true);
+  assert.equal(castLine('a line of something else'), null);
+  const file = join(mkdtempSync(join(TEST_HOME, 'notes-')), 'NOTES.md');
+  writeFileSync(file, '# Notes\n\n## Cast\n- Mira (s_ab-0): kind\n\n## Standing directions\n- be in at night\n\n## Story so far\nThey met.\n');
+  const n = readNotes(file);
+  assert.deepEqual([n.cast, n.directions, n.story], [[{ name: 'Mira', id: 's_ab-0' }], ['- be in at night'], ['They met.']]);
+});
+
+test('lost, answered twice, handed again: counted from what was handed and what was taken, and the directory\'s word', () => {
+  const mails = ['m1', 'm2', 'm3', 'm4'].map((id, k) => ({ id, at: k * 1000 }));
+  const item = (id, again = false) => ({ what: 'handed', items: [{ kind: 'mail', id, again }] }), turn = (id, how, at, ok = true) => ({ what: 'turn', at, served: [{ id, how, ok, at }] });
+  const rows = [item('m1'), turn('m1', 'act', 5000), item('m2'), item('m2', true), turn('m2', 'ack', 6000), turn('m2', 'ack', 7000), item('m3'), turn('m3', 'act', 8000, false)];
+  const of = (now) => Object.fromEntries(ledger(mails, rows, { m1: 'done', m2: 'done', m3: 'open', m4: null }, now).map((m) => [m.id, m]));
+  const late = of(HOUR);
+  assert.deepEqual(mails.map((m) => late[m.id].lost), [false, false, true, true]);
+  assert.deepEqual(mails.map((m) => late[m.id].twice), [false, true, false, false]);
+  assert.equal(late.m2.again, 1); assert.equal(late.m1.answeredAfterMs, 5000); assert.equal(late.m3.answeredAfterMs, null);
+  assert.equal(of(9000).m4.lost, false, 'one just sent is not lost yet');
+});
+
+test('a window with nothing begun is named; an act is the first thing begun after the words', () => {
+  const rows = [{ at: 5, soul: 'a' }, { at: 25, soul: 'a' }, { at: 12, soul: 'b' }], wins = windows(0, 30, 10);
+  assert.deepEqual(stillWindows(rows, ['a', 'b'], wins), [{ soul: 'a', from: 10 }, { soul: 'b', from: 0 }, { soul: 'b', from: 20 }]);
+  assert.equal(toAct([{ at: 90_000, soul: 'a' }, { at: 104_000, soul: 'a' }], 'a', 100_000, 100_000), 4000);
+  assert.equal(toAct([], 'a', 100_000, 100_000), null);
+});
+
+test('stopping a run touches only processes whose command names its folder', async () => {
+  const dir = realpathSync(mkdtempSync(join(TEST_HOME, 'run-'))), up = (...more) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...more], { stdio: 'ignore' });
+  const ours = up(join(dir, 'home')), other = up('another'), gone = new Promise((ok) => ours.on('exit', () => ok(true)));
+  try {
+    writeFileSync(join(dir, 'pids.json'), JSON.stringify({ world: ours.pid, clients: { Mira: other.pid, Bo: null } }));
+    const stopped = await stopRun(dir);
+    assert.deepEqual(stopped, [`${ours.pid} SIGTERM`]); assert.equal(await gone, true); assert.equal(other.exitCode, null);
+  } finally { ours.kill('SIGKILL'); other.kill('SIGKILL'); }
+});
