@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { STILL_MS, folderStamp, keptKinds, keptOne } from './kept.mjs';
+import { STILL_MS, folderStamp, keptKinds, keptOne, sameKinds } from './kept.mjs';
 
 /** The folder last changed long enough ago to be still. */
 const still = (dir) => { const t = new Date(Date.now() - 10 * STILL_MS); utimesSync(dir, t, t); };
@@ -82,4 +82,29 @@ test("#5010 follow-up: the stamp is one look at the folder, and its entries are 
     syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('soulsimulation/soulsimulation#10256: kinds that say the same are the same object, also when the world was asked for its bindings again; other files, body, names or lent entries are not', () => {
+  const lamp = { kind: 'a:lamp', v: 1 }, full = 'b:door@12', door = () => ({ kind: 'b:door', state: { open: { n: 1 } } });
+  const same = sameKinds(), first = { 'a:lamp': lamp }, none = {};
+  assert.equal(same('s', 'a:body', first, none), first);
+  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, none), first, 'nothing was asked');
+  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, {}), first, 'asked again, and nothing lent');
+  const lent = (d) => [{ 'a:lamp': lamp, [full]: d }, { [full]: d }];
+  const one = same('s', 'a:body', ...lent(door()));
+  assert.ok(one[full], 'an entry lent now is there');
+  assert.equal(same('s', 'a:body', ...lent(door())), one, 'the same entry, read again');
+  const other = same('s', 'a:body', ...lent({ ...door(), state: { shut: { n: 1 } } }));
+  assert.deepEqual(other[full].state, { shut: { n: 1 } }, 'the same name lent another entry');
+  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, {})[full], undefined, 'an entry lent no more is gone');
+  const written = { 'a:lamp': lamp, [full]: { ...door(), v: 2 } }, was = same('s', 'a:body', ...lent(door()));
+  assert.equal(same('s', 'a:body', written, {}), written, 'the name says something else than what was lent');
+  assert.notEqual(was, written);
+  const more = { ...written, 'b:bell@34': { kind: 'b:bell' } };
+  assert.equal(same('s', 'a:body', more, {}), more, 'the copy defines one more kind');
+  const next = { 'a:lamp': { ...lamp, v: 2 } };
+  same('s', 'a:body', first, none);
+  assert.equal(same('t', 'a:body', next, none), next, 'the folder changed');
+  const body = { 'a:lamp': lamp };
+  assert.equal(same('t', 'b:body', body, none), body, "another body's kind");
 });
