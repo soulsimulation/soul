@@ -740,7 +740,7 @@ const handLines = (opts) => heldNow(nextQueue).hand(Date.now(), queueOpts({ star
   .map((l) => (l.kind === 'mail-over' ? { ...overLine(l.list), qid: l.qid, ...(l.again ? { again: true } : {}) } : l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l));
 function handNext(opts) {
   const got = handLines(opts), calls = waitCalls();
-  return [...got, ...(calls.length ? handLines({ ...opts, beside: true }) : []), ...calls]; // soulsimulation#10469: what wakes nobody goes beside these too
+  return [...got, ...(calls.length && !opts.all ? handLines({ ...opts, beside: true }) : []), ...calls]; // soulsimulation#10469: what wakes nobody goes beside these too (`all` has it already)
 }
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
@@ -3332,6 +3332,7 @@ async function answer(req, conn = null) {
   if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told', 'printed'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
+    for (const x of [req.id, req.for]) if (typeof x === 'string') notOver(x); // soulsimulation#10469: a chat that names it (`ack`, `--for`) knows of it
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
     // owner's stop takes nothing: a stream started again later is given what is still open.
     if (!req.away && req.op !== 'stream-stop') {
@@ -3429,7 +3430,6 @@ async function answer(req, conn = null) {
           return { ok: true, acked: id, reply, after: closedMail.get(id), sent: signedIn,
             detail: `message ${id} was already closed (${closedMail.get(id)}) by an act's end: this reply goes under it, once`, ...ageNow() };
         }
-        notOver(id); // soulsimulation#10469: this chat knows of it
         // Q1: a second reply, or one after 10 minutes: nothing is sent, and the agent is told its owner will not see it
         return { ok: false, code: 'mail-closed', closed: closedMail.get(id), shown: false, sent: false,
           detail: `message ${id} was ${closedHow(id, 'an act\'s end')}${closedMail.get(id) === 'expired' ? '' : `, and it takes one reply within ${REPLY_AFTER_CLOSE_MS / 60_000} minutes of its close`}: your owner will not see this one; say it in your report` };

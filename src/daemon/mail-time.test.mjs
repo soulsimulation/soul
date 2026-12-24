@@ -137,9 +137,9 @@ const reads = (c) => c.roots.told.filter((f) => f.read).map((f) => f.read.id);
 
 test('an owner who sends it again is heard once: the old one is let go, said in the log, never told as read', async (t) => {
   const c = await client(t);
-  await c.put('m_1', T0); await c.put('m_2', T0 + 1);
+  await c.put('m_1', T0); await c.put('m_2', T0 + 60);
   await c.put('m_3', T0 + OPEN_MOST_S); // the same words again, 15 minutes after the first
-  assert.deepEqual(await c.next(), ['m_2', 'm_3'], 'a second younger: still open');
+  assert.deepEqual(await c.next(), ['m_2', 'm_3'], 'a minute younger: still open');
   const got = await c.ask('listen', { seconds: 0 });
   assert.deepEqual(got.mail.map((m) => m.id), ['m_2', 'm_3'], 'nor by another way in');
   assert.ok(!(await c.ask('wait', { seconds: 0 })).events.some((e) => e.id === 'm_1'));
@@ -485,7 +485,7 @@ test('#10469: one the agent took up is told to nobody as unanswered, also after 
   assert.deepEqual((await c.over()).map(said), [['words of m_3']], 'only the one that nothing was done for');
 });
 
-test('#10469: the line ends no wait by itself; a reader that may cut has it until it showed it whole; an `ack` for it takes it off', async (t) => {
+test('#10469: the line ends no wait by itself; a reader that may cut has it until it showed it whole; an `ack`, an act or a plan for it takes it off', async (t) => {
   const c = await client(t);
   await c.put('m_1', T0); await lapse(c, 'm_1');
   const alone = await c.ask('next', { listener: 'l_1', seconds: 1 });
@@ -501,6 +501,13 @@ test('#10469: the line ends no wait by itself; a reader that may cut has it unti
   assert.deepEqual([await turn(), await c.over()], [[], []]);
   await c.put('m_2', T0 + 4000); await lapse(c, 'm_2', 2 * QUARTER);
   assert.equal((await c.ask('ack', { id: 'm_2', reply: 'here' })).code, 'mail-closed');
+  assert.deepEqual(await c.over(), []);
+  // so does an act or a plan `--for` it, also when a restart has forgotten how it closed
+  await c.put('m_3', T0 + 8000); await lapse(c, 'm_3', 3 * QUARTER);
+  assert.equal((await c.ask('act', { verb: 'wait', for: 'm_3' })).ok, false);
+  assert.deepEqual(await c.over(), []);
+  await c.put('m_4', T0 + 12_000); await lapse(c, 'm_4', 4 * QUARTER); await c.again();
+  assert.equal((await c.ask('plan', { do: 'set', steps: ['wait 1s'], for: 'm_4' })).code, 'mail-not-found');
   assert.deepEqual(await c.over(), []);
 });
 
