@@ -12,9 +12,9 @@ const within = (n, v) => (n.at_least === undefined || v >= n.at_least) && (n.at_
 
 /**
  * The counts with a top that an act of this Soul's raises, at each thing where it holds the link that sends the act:
- * `Map<thing id, {form, full, says, room}>`, for the first such act in the entry's order. `full`: the count is over what the
+ * `Map<thing id, {form, full, says, room, ever}>`, for the first such act in the entry's order. `full`: the count is over what the
  * act needs; `says`: the kind's words for that; `room`: this Soul's own act that brings the count down and can be sent as
- * the count stands, or null. A link whose role has a turn is left out: its holder is told its turn. `mine`: this Soul's ids.
+ * the count stands (one of its links', or one anyone sends), or null; `ever`: whether any act there brings it down. A link whose role has a turn is left out: its holder is told its turn. `mine`: this Soul's ids.
  */
 export function topsHeld(rows, { mine, entryOf }) {
   const out = new Map();
@@ -29,9 +29,10 @@ export function topsHeld(rows, { mine, entryOf }) {
       const top = needsOf(forms[form]).find((n) => n.at_most !== undefined && setsOf(forms[form], n.field).some((e) => e.by > 0)), def = entry.state?.[top?.field];
       if (!def) continue;
       const got = r.fields instanceof Map ? r.fields.get(def.n) ?? r.fields.get(BigInt(def.n)) : undefined, count = Number(got ?? def.default ?? 0);
-      const lowers = (k) => setsOf(forms[k], top.field).some((e) => e.by < 0 || (typeof e.to === 'number' && e.to <= top.at_most))
+      const makesRoom = (k) => setsOf(forms[k], top.field).some((e) => e.by < 0 || (typeof e.to === 'number' && e.to <= top.at_most));
+      const lowers = (k) => makesRoom(k)
         && needsOf(forms[k]).filter((n) => n.field === top.field).every((n) => within(n, count)) && !mustWords(entry, k);
-      out.set(r.id, { form, full: count > top.at_most, says: entry.text?.[top.says] ?? null, room: own.find(lowers) ?? null });
+      out.set(r.id, { form, full: count > top.at_most, says: entry.text?.[top.says] ?? null, room: [...own, ...Object.keys(forms).filter((k) => forms[k]?.who === 'anyone')].find(lowers) ?? null, ever: Object.keys(forms).some(makesRoom) });
       break;
     }
   }
@@ -40,7 +41,7 @@ export function topsHeld(rows, { mine, entryOf }) {
 
 /**
  * The notes for what changed since `before` (`topsHeld` then): `takes-no-more` when a count reached its top, with this
- * Soul's own act that makes room (`command`) if it has one; `takes-again` when there is room again, with the act that was
+ * Soul's own act that makes room (`command`) if it has one, or that none there does (`stays`); `takes-again` when there is room again, with the act that was
  * shut, to those who could not make the room themselves. A thing joined since has none.
  */
 export function topNotes(rows, before, now, entryOf = () => null) {
@@ -50,7 +51,7 @@ export function topNotes(rows, before, now, entryOf = () => null) {
     if (!was || was.full === t.full || (was.full && was.room)) continue;
     const name = rows.get(id)?.name, form = t.full ? t.room : t.form;
     out.push({ kind: 'top', what: t.full ? 'takes-no-more' : 'takes-again', thing: id, ...(name ? { name } : {}),
-      ...(form ? { command: printedAct(id, entryOf(rows.get(id)), form) } : {}), note: t.full ? t.says ?? 'it takes no more' : 'there is room again' });
+      ...(form ? { command: printedAct(id, entryOf(rows.get(id)), form) } : {}), ...(t.full && !t.ever ? { stays: true } : {}), note: t.full ? t.says ?? 'it takes no more' : 'there is room again' });
   }
   return out;
 }

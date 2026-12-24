@@ -8,7 +8,11 @@ import { topNotes, topOver, topsHeld } from './tops.mjs';
 
 const id = (n) => `${'cd'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, thing] = [1, 2, 3, 4, 5].map(id);
-const HARVEST = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/together/harvest_together.json', import.meta.url), 'utf8'));
+const KIT = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/together/harvest_together.json', import.meta.url), 'utf8'));
+// the harvest as the world serves it now: the first of the two empties the basket. The kit's copy may be older, with no such act.
+const FREE = { need: 'hand', free: true }, empty = { who: { link: 'one' }, starts: 'act', needs: [{ need: 'state', field: 'picked', at_least: 1 }, FREE], effects: [{ change: 'set', field: 'picked', to: 0 }] };
+const HARVEST = { ...KIT, forms: { ...KIT.forms, empty_basket: empty } };
+const { empty_basket: _none, ...picks } = KIT.forms, NO_ROOM = { ...KIT, forms: picks };
 /** Two at a thing of kind `entry`, `me` by the link `mine`, the other by `theirs`, its count as `fields` has it. */
 const rowsAt = (entry, fields, { one = 'one', other = 'other' } = {}) => new Map([
   [meBody, { id: meBody, name: 'Mira', kind: 'souls:body', soul: me }], [boBody, { id: boBody, name: 'Bo', kind: 'souls:body', soul: bo }],
@@ -41,6 +45,16 @@ test('a basket of twelve: full, each picker is told once, the one who can empty 
     assert.equal(new NextQueue().add(line, 0), true, 'it wakes a listener');
   }
   assert.match(lineOf(full).try, /empty_basket/);
+});
+
+test('where no act makes room each is told so once, and is not told to wait for one; an act for anyone makes room for each', () => {
+  for (const mine of [[me, meBody], [bo, boBody]]) {
+    const [full, ...more] = told(NO_ROOM, mine, [11, 12, 12]).flat();
+    assert.deepEqual([full.what, full.stays, full.command, more], ['takes-no-more', true, undefined, []]);
+    assert.match(lineOf(full).try, new RegExp(`leave ${thing}`));
+  }
+  const anyone = { ...KIT, forms: { ...picks, empty_basket: { ...empty, who: 'anyone' } } };
+  assert.equal(told(anyone, [bo, boBody], [11, 12]).flat()[0].command, `act empty_basket:${thing}`);
 });
 
 test('joined when it is full already, or holding no link there: nothing is told', () => {
