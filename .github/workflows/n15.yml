@@ -1,8 +1,8 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-fourth
-on: { push: { branches: [trial/n15-fourth] } }
+name: trial-fifth
+on: { push: { branches: [trial/n15-fifth] } }
 permissions: { contents: read }
-concurrency: { group: trial-fourth, cancel-in-progress: true }
+concurrency: { group: trial-fifth, cancel-in-progress: true }
 jobs:
   goal:
     runs-on: ubuntu-24.04
@@ -13,9 +13,7 @@ jobs:
         include:
           - { goal: meal, crew: 6, openers: 1, again: 1 }
           - { goal: meal, crew: 6, openers: 1, again: 2 }
-          - { goal: game, crew: 6, openers: 1, again: 1 }
-          - { goal: bay, crew: 6, openers: 1, again: 1 }
-    env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: f6c9345b1d2b05a4b83d2c6b3823e5746913b7da }
+    env: { STAYS_S: '100', BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: f6c9345b1d2b05a4b83d2c6b3823e5746913b7da }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

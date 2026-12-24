@@ -102,7 +102,8 @@ async function turn(p, items, why) {
       if (!item) stumble('the notice never came up', name);
       else { const a = await cmd(p, ['rule', 'add', `item ${item.id}`, 'act', `join_${role}:${thing}`]); did = a.ok === false ? 'rule refused' : `follows ${name}`; if (a.ok === false) stumble('a rule that takes a place is refused', a);
         // the page: a host that has posted walks to that thing, away from the board
-        if (host) await cmd(p, ['act', `walk:${thing}`, '--wait']); }
+        if (host && process.env.STAYS_S && !again) void (async () => { await sleep(Number(process.env.STAYS_S) * 1000); log(`${p.name} leaves the board after ${process.env.STAYS_S} s`); await cmd(p, ['act', `walk:${thing}`, '--wait']); })().catch((e) => log(e.message));
+        else if (host) await cmd(p, ['act', `walk:${thing}`, '--wait']); }
     } else { const a = await cmd(p, ['join', thing, ...(role ? [role] : [])]); did = a.ok === false ? 'join refused' : `joined as ${a.role ?? a.word}`; if (a.ok === false) stumble('the named place is refused', a);
       const g = a.ok !== false && printed(a.next).find((x) => x.startsWith('act ')); if (g) await cmd(p, [...tokens(g), '--wait']); }
   } else if (invited) {
