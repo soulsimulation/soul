@@ -11,6 +11,7 @@ import { isHoldWord } from '../together/members.mjs';
 import { valuesText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
+import { DECIDE } from './errand.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -104,8 +105,9 @@ export function lineOf(e, ctx = {}) {
       const phase = PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
+      const plan = ctx.planAt?.(e.sequence) ?? null; // soulsimulation#10194: the paused plan it leaves to decide on
       return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
-        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
+        ...(plan ? { plan } : {}), ...(failed ? TRY(`receipt ${e.sequence}`) : plan ? TRY(DECIDE) : {}) }, ctx.newer);
     }
     // soulsimulation#6585: a message's close, or the reply after it, that the gateway had no room for in over a minute
     case 'close-refused': return { kind: 'act-end', sequence: null, for: e.id, phase: 'refused', reason: 'mailbox.busy', closed: null,
