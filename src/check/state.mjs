@@ -9,6 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -121,51 +122,142 @@ const NODE = new Map([[1, null]]);
  * The copy (R5's `Copy`) as `{actor, nodes}` for `me`, walked from its roots. `memo` (an object the caller keeps) holds
  * each record's reading by its hash between calls (G-late): the copy is addressed by hash, so a record already read
  * reads the same while the kinds are the same, and only what a sync changed is read and decoded again.
+ *
+ * soulsimulation/soulsimulation#10256: with a memo the state follows the change too. A node's record names its children's by hash, so an
+ * unchanged hash is an unchanged subtree: only what differs from the state before is worked out again (`followed`), and
+ * the rest of its nodes are the same objects, which nobody may change. Whenever that cannot account for something the
+ * whole state is built, as without a memo.
  */
 export function stateOf(copy, kinds, me, memo = null) {
-  const nodes = { [me]: {} }, parents = new Map(), read = [];
-  if (memo && memo.kinds !== kinds) Object.assign(memo, { kinds, byHash: new Map() });
-  const seen = memo ? new Map() : null;
+  const m = memo ?? {}, roots = Object.values(JSON.parse(copy.roots()));
+  if (m.kinds !== kinds) Object.assign(m, { kinds, byHash: new Map(), known: null });
+  const known = m.known?.me === me ? followed(copy, kinds, m, roots) : null;
+  if (memo) memo.last = known ? 'followed' : 'whole';
+  m.known = known ?? built(copy, kinds, me, m, roots);
+  return { actor: me, nodes: m.known.nodes };
+}
+
+/** One record's reading: what it says of its node by itself. `read(hash)` is a child's record, for its chunks. */
+function readingOf(copy, kinds, m, read) {
+  const kind = entryKind(m);
+  // A creator's kind by its full name first (#3697): its own revision's state numbering.
+  const state = (kinds[String(m.get(2))] ?? kinds[kind])?.state ?? {};
+  const byN = Object.fromEntries(Object.entries(state).map(([name, def]) => [def.n, name]));
+  const fields = {};
+  // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
+  const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
+  if (m.get(6) instanceof Map) for (const [n, v] of fieldsButGround(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
+  return { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
+    children: childrenOf(copy, m, read), owned: ownedOf(m), entry: String(m.get(2)) };
+}
+
+/** The whole state, from every record. `{me, roots, nodes, byId, at, body, sure}`: `at` the links by the node at an end
+ *  (`joined`), `sure` false when a record is missing or two are one node's, which a change cannot be followed from. */
+function built(copy, kinds, me, memo, roots) {
+  const byHash = new Map(), byId = new Map();
+  let sure = true;
   // A record decoded once per walk: a node's first child is read to tell its chunks (souls#6675), then walked; one
   // the memo holds was a node's.
   const decoded = new Map(), readM = (h) => { if (!decoded.has(h)) decoded.set(h, heldRecord(copy, h)); return decoded.get(h); };
-  const todo = Object.values(JSON.parse(copy.roots()));
+  const child = (h) => { if (memo.byHash.has(h)) return NODE; const m = readM(h); if (!m) sure = false; return m; };
+  const todo = [...roots];
   while (todo.length) {
     const h = todo.pop();
-    let r = memo?.byHash.get(h);
+    let r = memo.byHash.get(h);
     if (!r) {
       const m = readM(h);
-      if (!m) continue;
-      const kind = entryKind(m);
-      // A creator's kind by its full name first (#3697): its own revision's state numbering.
-      const state = (kinds[String(m.get(2))] ?? kinds[kind])?.state ?? {};
-      const byN = Object.fromEntries(Object.entries(state).map(([name, def]) => [def.n, name]));
-      const fields = {};
-      // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
-      const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
-      if (m.get(6) instanceof Map) for (const [n, v] of fieldsButGround(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
-      r = { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
-        children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))), owned: ownedOf(m), entry: String(m.get(2)) };
+      if (!m) { sure = false; continue; }
+      r = readingOf(copy, kinds, m, child);
     }
-    seen?.set(h, r);
-    read.push(r);
-    nodes[r.id] = { ...nodes[r.id], kind: r.kind, ...(r.fields ? { fields: r.fields } : {}) };
-    if (r.parent !== null) parents.set(r.id, r.parent);
+    if (byId.has(r.id)) sure = false;
+    byHash.set(h, r); byId.set(r.id, r);
     todo.push(...r.children);
   }
-  if (memo) memo.byHash = seen; // only the records of this walk are kept
+  memo.byHash = byHash; // only the records of this walk are kept
+  const at = new Map(), known = { me, roots, nodes: { [me]: {} }, byId, at, body: null, sure };
+  for (const r of byId.values()) { if (ownsBody(r, me)) known.body = r.id; joined(at, r); }
+  for (const r of byId.values()) known.nodes[r.id] = nodeOf(r, kinds, known);
+  return known;
+}
+
+/** Whether a reading says which body is `me`'s (`BODY_OF`). */
+const ownsBody = (r, me) => (r.owned ?? []).some(([ty, ends]) => ty === BODY_OF && ends.length === 2 && ends.includes(r.id) && ends.includes(me));
+/** A reading's links put at both their ends: `[type, other end, the record that owns it, its place there]`. */
+function joined(at, r) {
+  (r.owned ?? []).forEach(([ty, ends], n) => {
+    if (ends.length !== 2) return;
+    for (const [end, other] of [ends, [ends[1], ends[0]]]) (at.get(end) ?? at.set(end, []).get(end)).push([ty, other, r.id, n]);
+  });
+}
+
+/** The state after the one the memo knows, from what differs: null when it cannot be told that way. */
+function followed(copy, kinds, memo, roots) {
+  const was = memo.known, { byHash } = memo, { me, byId, at } = was;
+  if (!was.sure) return null;
+  let lacking = false;
+  const read = (h) => { if (byHash.has(h)) return NODE; const m = heldRecord(copy, h); if (!m) lacking = true; return m; };
+  // New records, down to the first known one of each branch; then the known ones no longer reached.
+  const kept = new Set(), come = new Map(), todo = [...roots];
+  while (todo.length) {
+    const h = todo.pop();
+    if (byHash.has(h)) { kept.add(h); continue; }
+    if (come.has(h)) return null;
+    const m = heldRecord(copy, h);
+    if (!m || !m.has(1)) return null;
+    const r = readingOf(copy, kinds, m, read);
+    if (lacking) return null;
+    come.set(h, r);
+    todo.push(...r.children);
+  }
+  const gone = new Map(), old = [...was.roots];
+  while (old.length) {
+    const h = old.pop();
+    if (kept.has(h) || gone.has(h)) continue;
+    const r = byHash.get(h);
+    if (!r) return null;
+    gone.set(h, r);
+    old.push(...r.children);
+  }
+  const before = new Map([...gone.values()].map((r) => [r.id, r])), after = new Map([...come.values()].map((r) => [r.id, r]));
+  if (after.size !== come.size || [...after.keys()].some((id) => byId.has(id) && !before.has(id))) return null; // one node, two records
+  const work = new Set(), appeared = new Set(), nodes = { ...was.nodes };
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(id), b = after.get(id);
+    if (a && b && sameReading(a, b)) continue; // only what is under it changed
+    if (id === me && !b) return null;
+    if ((a && ownsBody(a, me)) || (b && ownsBody(b, me))) return null; // whose body: every link that names it
+    if (a?.kind !== b?.kind) appeared.add(id);
+    for (const r of [a, b]) for (const [, ends] of r?.owned ?? []) if (ends.length === 2) ends.forEach((e) => work.add(e));
+    for (const end of (a?.owned ?? []).flatMap(([, ends]) => ends)) {
+      const here = at.get(end)?.filter((l) => l[2] !== id);
+      if (here?.length) at.set(end, here); else at.delete(end);
+    }
+    if (b) { joined(at, b); work.add(id); } else delete nodes[id];
+  }
+  for (const [h, r] of gone) { byHash.delete(h); if (!after.has(r.id)) byId.delete(r.id); }
+  for (const [h, r] of come) { byHash.set(h, r); byId.set(r.id, r); }
+  // A posture is the slot's of what holds the body: again under each node that came, went or is of another kind.
+  if (appeared.size) for (const r of byId.values()) if (appeared.has(r.parent)) work.add(r.id);
+  const now = { ...was, roots, nodes };
+  for (const id of work) if (byId.has(id)) nodes[id] = nodeOf(byId.get(id), kinds, now);
+  return now;
+}
+const sameReading = (a, b) => a.kind === b.kind && a.entry === b.entry && a.parent === b.parent && isDeepStrictEqual(a.fields, b.fields) && isDeepStrictEqual(a.owned, b.owned);
+
+/** A node of the state: its reading, its posture and its links. */
+function nodeOf(r, kinds, known) {
+  const n = { kind: r.kind, ...(r.fields ? { fields: r.fields } : {}) }, links = linksOf(r, n, kinds, known);
   // D8: a body taken into a seat or a bed by the thing's own form (a reparent into its slot) holds no posture field;
   // its posture is the slot's, when the thing's body slots all give one (an armchair's `sit`, a bed's `lie`).
   // D10: nor does that form write over a `stand` a rise wrote before, so a seat's posture wins over a written `stand`.
-  for (const [id, parent] of parents) {
-    const n = nodes[id], def = kinds[n.kind]?.state?.posture;
-    if (!def || (n.fields?.posture !== undefined && n.fields.posture !== 'stand')) continue;
-    const slots = Object.values(kinds[nodes[parent]?.kind]?.slots ?? {}).filter((t) => t?.admits === 'body' && typeof t.posture === 'string');
+  const def = r.parent === null ? null : kinds[n.kind]?.state?.posture;
+  if (def && (n.fields?.posture === undefined || n.fields.posture === 'stand')) {
+    const slots = Object.values(kinds[known.byId.get(r.parent)?.kind]?.slots ?? {}).filter((t) => t?.admits === 'body' && typeof t.posture === 'string');
     const postures = [...new Set(slots.map((t) => t.posture))];
     if (postures.length === 1 && (def.values ?? []).includes(postures[0])) n.fields = { ...n.fields, posture: postures[0] };
   }
-  linksOf(read, kinds, me, nodes);
-  return { actor: me, nodes };
+  if (links) n.links = links;
+  return n;
 }
 
 /** The links a node's record owns (key 9, `[[id, {1: type, 2: [end, end]}], ...]`): `[[type, [end ids]]]`. */
@@ -179,33 +271,22 @@ function ownedOf(m) {
 }
 
 /**
- * #8259: each node's links as the world's rules read them (worldd `needs.rs`): for each link its kind's entry declares,
+ * #8259: a node's links as the world's rules read them (worldd `needs.rs`): for each link its kind's entry declares,
  * the other ends of the links of that type at the node (`<namespace>:<name>`, `souls:owns` for `owner`), stated empty
- * when there are none. A link is held by the record of the node that owns it, and a link a form makes is owned by its
- * thing (sim `forms::links`), so every held record's links are read, at both ends. The world names the acting Soul's
- * end by its body; here the actor is the Soul (`me`), so its body's end is `me`. A node whose entry is not held gets
- * no links: they are not stated, and the rules never read an empty copy as no links. Nor does one whose entry declares
- * an `owner` while the copy holds no declared link of it at all: no form makes an owner's link, so it may be one the
- * copy was not told of. One link held (a door another Soul holds open) is stated.
+ * when there are none, in the order of the records that own them. A link is held by the record of the node that owns it,
+ * and a link a form makes is owned by its thing (sim `forms::links`), so every held record's links are read, at both
+ * ends. The world names the acting Soul's end by its body; here the actor is the Soul (`me`), so its body's end is `me`.
+ * A node whose entry is not held gets no links: they are not stated, and the rules never read an empty copy as no links.
+ * Nor does one whose entry declares an `owner` while the copy holds no declared link of it at all: no form makes an
+ * owner's link, so it may be one the copy was not told of. One link held (a door another Soul holds open) is stated.
  */
-function linksOf(read, kinds, me, nodes) {
-  const at = new Map(), add = (id, ty, other) => (at.get(id) ?? at.set(id, []).get(id)).push([ty, other]);
-  let body = null;
-  for (const r of read) for (const [ty, ends] of r.owned ?? []) {
-    if (ends.length !== 2) continue;
-    if (ty === BODY_OF && ends.includes(r.id) && ends.includes(me)) body = r.id;
-    add(ends[0], ty, ends[1]);
-    add(ends[1], ty, ends[0]);
-  }
-  const entryOf = new Map(read.map((r) => [r.id, kinds[r.entry] ?? kinds[r.kind]]));
-  for (const [id, n] of Object.entries(nodes)) {
-    const declared = entryOf.get(id)?.links;
-    if (!n.kind || !declared || typeof declared !== 'object') continue;
-    const ns = n.kind.split(':')[0], here = at.get(id) ?? [];
-    const links = Object.fromEntries(Object.keys(declared).map((name) => {
-      const ty = name === 'owner' ? OWNS : `${ns}:${name}`;
-      return [name, here.filter(([t]) => t === ty).map(([, other]) => (other === body ? me : other))];
-    }));
-    if (!Object.hasOwn(declared, 'owner') || Object.values(links).some((ends) => ends.length)) n.links = links;
-  }
+function linksOf(r, n, kinds, { me, body, at }) {
+  const declared = (kinds[r.entry] ?? kinds[r.kind])?.links;
+  if (!n.kind || !declared || typeof declared !== 'object') return null;
+  const ns = n.kind.split(':')[0], here = (at.get(r.id) ?? []).toSorted((x, y) => (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : x[3] - y[3]));
+  const links = Object.fromEntries(Object.keys(declared).map((name) => {
+    const ty = name === 'owner' ? OWNS : `${ns}:${name}`;
+    return [name, here.filter(([t]) => t === ty).map(([, other]) => (other === body ? me : other))];
+  }));
+  return !Object.hasOwn(declared, 'owner') || Object.values(links).some((ends) => ends.length) ? links : null;
 }
