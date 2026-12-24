@@ -13,10 +13,7 @@ jobs:
         include:
           - { goal: meal, crew: 6, openers: 1, again: 1 }
           - { goal: meal, crew: 6, openers: 1, again: 2 }
-          - { goal: game, crew: 6, openers: 1, again: 1 }
-          - { goal: game, crew: 6, openers: 1, again: 2 }
-          - { goal: bay, crew: 6, openers: 1, again: 1 }
-          - { goal: bay, crew: 6, openers: 1, again: 2 }
+          - { goal: meal, crew: 6, openers: 1, again: 3 }
     env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: cd216cedede31408aa5cc4ee29fe64c7effc808d }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

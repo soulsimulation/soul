@@ -90,14 +90,19 @@ async function turn(p, items, why) {
   log(`  ${p.name} sees: ${cut(here ?? { open: open(look), left: look.left, soon: look.soon ?? look.events }, 700)}`);
   let did = '';
   const invited = items.find((i) => /^invited:/.test(i.rule ?? ''));
-  if (m.part && !m.did) {
+  // the line of a notice that did not come up prints the command that posts it again
+  const again = items.flatMap((i) => printed(i.try)).find((c) => c.startsWith('calendar add '));
+  if (again && m.did) log(`AGAIN ${p.name} posts its notice again`);
+  if (m.part && (!m.did || again)) {
     m.did = true; const { thing, role, host, name } = m.part;
     if (GOAL === 'meal') {
-      if (host) await cmd(p, ['calendar', 'add', `Supper at ${name}`, '--place', thing, '--in', '3', '--for', '15']);
+      if (host) await cmd(p, again ? tokens(again) : ['calendar', 'add', `Supper at ${name}`, '--place', thing, '--in', '3', '--for', '15']);
       let item = null;
       for (let n = 0; !item && n < 8; n++) { if (n) await sleep(2000); item = ((await cmd(p, ['calendar'])).items ?? []).find((i) => (i.title ?? '').startsWith(`Supper at ${name}`)); }
       if (!item) stumble('the notice never came up', name);
-      else { const a = await cmd(p, ['rule', 'add', `item ${item.id}`, 'act', `join_${role}:${thing}`]); did = a.ok === false ? 'rule refused' : `follows ${name}`; if (a.ok === false) stumble('a rule that takes a place is refused', a); }
+      else { const a = await cmd(p, ['rule', 'add', `item ${item.id}`, 'act', `join_${role}:${thing}`]); did = a.ok === false ? 'rule refused' : `follows ${name}`; if (a.ok === false) stumble('a rule that takes a place is refused', a);
+        // the page: a host that has posted walks to that thing, away from the board
+        if (host) await cmd(p, ['act', `walk:${thing}`, '--wait']); }
     } else { const a = await cmd(p, ['join', thing, ...(role ? [role] : [])]); did = a.ok === false ? 'join refused' : `joined as ${a.role ?? a.word}`; if (a.ok === false) stumble('the named place is refused', a);
       const g = a.ok !== false && printed(a.next).find((x) => x.startsWith('act ')); if (g) await cmd(p, [...tokens(g), '--wait']); }
   } else if (invited) {
