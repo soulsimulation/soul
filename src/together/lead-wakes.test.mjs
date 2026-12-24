@@ -1,7 +1,10 @@
 // souls#7976: a member is woken by what its lead does: the thing starting, its lead speaking, its lead acting on it.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { movesHeld } from './join.mjs';
 import { leadNotes, leadsWatched, ledBy } from './lead-wakes.mjs';
+import { moveNotes } from './members.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 import { NextQueue } from '../daemon/next-queue.mjs';
 
@@ -68,4 +71,53 @@ test('words of the speaker are said to its members: a `called` line every time; 
   const ctx = { name: 'Ezra', leads: (from) => ledBy(leads, from) !== null };
   for (const words of ['Welcome, everyone.', 'Questions after.']) assert.equal(lineOf({ kind: 'heard', from: nellBody, words }, ctx).kind, 'called', words);
   assert.equal(lineOf({ kind: 'heard', from: id(9), words: 'Nice hall.' }, ctx).kind, 'heard');
+});
+
+// ---- soulsimulation/soulsimulation#9535: a role with a move of its own is called by that move -------------------------
+const kindOf = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
+/** What a holder of `role` hears as the thing's `states` follow one another, its lead held by Nell: each note's word, `quiet`
+ *  ones in brackets. `links`: more of the thing's links. */
+function hears(entry, role, states, links = {}) {
+  const lead = Object.keys(entry.roles).find((k) => ['required', 'replaceable'].includes(entry.roles[k].need)), of = () => entry, out = [];
+  let before = null, open = new Map();
+  for (const s of states) {
+    const rows = rowsWith({ [`w:${lead}`]: [nellBody], [`w:${role}`]: [meBody], ...links }, new Map(Object.entries(s).map(([k, v]) => [entry.state[k].n, v])));
+    for (const r of rows.values()) if (r.id !== talk) r.linked = undefined;
+    const now = leadsWatched(rows, { mine, entryOf: of }), moves = movesHeld(rows, { mine, entryOf: of });
+    if (before) out.push([...moveNotes(rows, open, moves, of).map((n) => n.what), ...leadNotes(rows, before, now, of).map((n) => { assert.equal(Boolean(lineOf(n).try), !n.quiet); return n.quiet ? `(${n.what})` : n.what; })].join(' '));
+    before = now; open = moves;
+  }
+  return out;
+}
+const laid = { served: false, bread_to_lay: false }, served = { served: true, bread_to_lay: true }, bread = { served: true, bread_to_lay: false };
+
+test('#9535: a diner is called by her move; the bread laid is news; the meal\'s end wakes her once, with what changed', () => {
+  const meal = kindOf('food/shared_meal');
+  assert.deepEqual(hears(meal, 'diner', [laid, served, bread, laid, laid]), ['your-move (showed)', '(showed)', 'no-move-left', '']);
+  const rows = (s) => rowsWith({ 'w:cook': [nellBody], 'w:diner': [meBody] }, new Map(Object.entries(s).map(([k, v]) => [meal.state[k].n, v]))), at = (s) => leadsWatched(rows(s), { mine, entryOf: () => meal });
+  const [over] = leadNotes(rows(laid), at(bread), at(laid), () => meal), line = lineOf(over);
+  assert.deepEqual([line.what, line.changed], ['no-move-left', { served: false }]);
+  assert.match(line.try, new RegExp(`leave ${talk}`));
+  assert.equal(new NextQueue().add(line, 0), true, 'queued for `next`');
+  assert.equal(new NextQueue().add(lineOf(leadNotes(rows(bread), at(served), at(bread), () => meal)[0]), 0), false, 'the bread laid is not');
+  // an entry whose own form says it is over (`ends`): the world tells every holder, so this line is not a second wake
+  const ends = structuredClone(meal);
+  ends.forms.finish.ends = 'meal_is_over';
+  assert.deepEqual(hears(ends, 'diner', [served, bread, laid]), ['(showed)', '(showed)']);
+});
+
+test('#9535: a move that counts: news until the last can be sent, then one wake; the second picker is in no role a lead is watched at', () => {
+  const basket = { ...ENTRY, state: { picked: { n: 34, type: 'int', default: 0, audience: { rule: 'everyone' } } },
+    forms: { ...ENTRY.forms, pick: { who: { link: 'listener' }, starts: 'act', needs: [{ need: 'state', field: 'picked', at_most: 11 }], effects: [{ change: 'set', field: 'picked', by: 1 }] } } };
+  const fruits = [0, 1, 2, 11, 12, 12].map((picked) => ({ picked }));
+  assert.deepEqual(hears(basket, 'listener', fruits), ['(showed)', '(showed)', '(showed)', 'no-move-left', '']);
+  const harvest = kindOf('together/harvest_together'); // joined by an offer, never by an enter form: nothing here before or now
+  assert.deepEqual(hears(harvest, 'other', fruits), ['', '', '', '', '']);
+});
+
+test('#9535: a panel\'s moderator is called when the floor is held, not by each change of its state; a listener as before', () => {
+  const panel = kindOf('hall/panel'), field = Object.keys(panel.state)[0], [a, b] = panel.state[field].values.map((v) => ({ [field]: `w:${v}` }));
+  assert.deepEqual(hears(panel, 'moderator', [a, b], { 'w:floor': [nellBody] }), ['(showed)']);
+  assert.deepEqual(hears(panel, 'listener', [a, b]), ['showed']);
+  assert.deepEqual(hears(ENTRY, 'listener', [{ slide: 'One' }, { slide: 'Two' }]), ['showed']);
 });

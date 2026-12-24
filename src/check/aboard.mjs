@@ -53,7 +53,8 @@ function stopOf(course) {
 /**
  * What a line says of itself (`row.calls`, replica `schedule::calls`): its stops in the order it makes them, each the
  * station of its course and the thing it stands at; the one it stands at and the one it makes next, by their place in
- * that list; whom or what it waits for, until when at most (world µs; none: for as long as it takes). Null for no line.
+ * that list; whom or what it waits for (`who` null: one that not everybody may be told of, `souls:somebody`), until when
+ * at most (world µs; none: for as long as it takes). Null for no line.
  */
 export function callsOf(row) {
   const m = row?.calls, rows = m instanceof Map ? m.get(1) : null;
@@ -62,7 +63,7 @@ export function callsOf(row) {
   const waits = m.get(4);
   return {
     calls: rows.map(([station, stop]) => ({ station: Number(station), stop: id(stop) })), at: n(2), next: n(3),
-    ...(Array.isArray(waits) ? { waits: { who: id(waits[0]), until: waits[1] == null ? null : Number(waits[1]) } } : {}),
+    ...(Array.isArray(waits) ? { waits: { who: id(waits[0]), somebody: waits[0] === 'souls:somebody', until: waits[1] == null ? null : Number(waits[1]) } } : {}),
   };
 }
 
@@ -81,7 +82,7 @@ function onLine(on, said, { here, first, secs, rows, stop }) {
   const stations = on.course.get(1), name = (id) => (id && rows?.get(id)?.name) || null;
   const stands = (s, k) => { const p = stations?.[said.calls[k]?.station]?.[0]?.map(Number); return Boolean(s?.still && p && Math.hypot(...s.p.map((v, i) => v - p[i])) <= AT_STOP_UM); };
   const k = said.calls.findIndex((_, i) => stands(here, i)), atStop = k >= 0 && said.at !== null;
-  const waits = said.waits ? { for: name(said.waits.who) ?? 'something in its way', ...(said.waits.until === null ? {} : { upToS: secs(said.waits.until) }) } : null;
+  const waits = said.waits ? { for: name(said.waits.who) ?? (atStop || said.waits.somebody ? 'somebody' : 'something in its way'), ...(said.waits.until === null ? {} : { upToS: secs(said.waits.until) }) } : null;
   const next = said.next === null ? null : { stop: name(said.calls[said.next].stop), inS: null };
   const out = { id: on.id, name: on.name, line: true, atStop, mayLeave: atStop, ...(waits ? { waits } : {}), ...(next ? { next } : {}) };
   // Asked for one stop of its round (`nextReturn`): when it next comes to stand there.
