@@ -164,8 +164,16 @@ try {
   for (const { p, ...part } of parts) { mem.get(p.id).part = part; const others = names(parts.filter((q) => q.p !== p && q.thing === part.thing).map((q) => q.p));
     await c('direct', p.id, `${SAYS} Your part: ${part.role ?? 'build'} at ${part.name ?? topic} (${part.thing})${GOAL === 'meal' && part.host ? ', and you put it on the calendar' : ''}. With you: ${others}.`); }
   // 3. the first turns at once: the leads', then the others' side by side
-  let quiet = 0, items = [];
+  let quiet = 0, items = [], watched = '';
   for (const lead of [true, false]) await sideBySide(parts.filter((x) => x.host === lead).map(({ p }) => () => turn(p, [], 'a first turn')));
+  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), build = mem.get(who[0].id).joined;
+  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const a = await cmd(p, ['join', build]); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'}`); }));
+  // the build's own record each time it changes, and where everyone stands once a minute
+  const watching = (async () => { for (let n = 0; !over && !marks['everyone let go']; n++) {
+    const r = await world.god('describe', build).catch(() => ({})), f = JSON.stringify({ fields: r.fields, text: r.text });
+    if (f !== watched) { watched = f; log(`BUILD ${cut(f, 2500)}`); }
+    if (n % 20 === 0) for (const p of who.slice(0, CREW + looking.length)) { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}; log(`WHERE ${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${cut({ me: l.me ?? l.you ?? l.here, at: l.at_m ?? l.pos, doing: l.doing, in: own(l) }, 900)}`); }
+    await sleep(3000); } })().catch((e) => log(`watching: ${e.message}`));
   while (Date.now() - t0 < LIMIT_MS && !marks['everyone let go']) {
     if (items.length) {
       const by = Map.groupBy(items, (i) => i.soul); log(`NEXT ${items.length} line(s) for ${by.size} Soul(s): ${[...by.keys()].map((id) => h.people.find((p) => p.id === id)?.name).join(', ')}`);
@@ -186,6 +194,6 @@ try {
   for (const p of h.people) { const dir = join(h.home, 'souls', p.id, 'runtime'); for (const f of existsSync(dir) ? readdirSync(dir).filter((f) => /\.log$/.test(f)) : []) for (const l of readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /schedule:|plan|missed|busy:/.test(l)).slice(-12)) console.log(`LOG ${p.name} ${l.slice(0, 260)}`); }
   const by = {}; for (const t of turns) by[t.why] = (by[t.why] ?? 0) + 1;
   for (const t of turns) console.log(`TURNROW ${JSON.stringify(t)}`);
-  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
+  console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, onlookers: process.env.ONLOOKERS, engine: process.env.ENGINE_ARM, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
 } catch (e) { console.log(e.stack); code = 1; } finally { over = true; await recording; await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);
