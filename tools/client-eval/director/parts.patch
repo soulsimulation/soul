@@ -1,0 +1,63 @@
+diff --git a/src/brief/copy.mjs b/src/brief/copy.mjs
+index f34be3c7e..6a41b2080 100644
+--- a/src/brief/copy.mjs
++++ b/src/brief/copy.mjs
+@@ -26,8 +26,22 @@ function sharedScope(b) {
+   return one;
+ }
+ 
++// soulsimulation/soulsimulation#6444: a kept record is mostly short lists and maps that others hold too (a frame, a
++// turn, a colour, a link's kind): in Eden's copy they are a third of what it holds. Equal bytes are an equal value, so each
++// is kept as one object, which nothing writes to. Longer ones are seldom equal. Bounded: begun again when full, and what
++// was given out stays.
++const PART_BYTES = 32, PARTS_MOST = 8192;
++let parts = new Map();
++function sharedPart(bytes, from, to, value) {
++  const key = Buffer.from(bytes.buffer, bytes.byteOffset + from, to - from).toString('latin1'), one = parts.get(key);
++  if (one !== undefined) return one;
++  if (parts.size >= PARTS_MOST) parts = new Map();
++  parts.set(key, value);
++  return value;
++}
++
+ /** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by.
+- *  `kept`: the values are kept, so their scopes are shared (`sharedScope`). */
++ *  `kept`: the values are kept, so their scopes and short parts are shared (`sharedScope`, `sharedPart`). */
+ function reader(bytes, kept = false, views = false) {
+   const r = { at: 0 };
+   const arg = (info) => {
+@@ -41,17 +55,18 @@ function reader(bytes, kept = false, views = false) {
+     return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
+   };
+   const text = (at, n) => (bytes.buffer ? Buffer.from(bytes.buffer, bytes.byteOffset + at, n) : Buffer.from(bytes.slice(at, at + n))).toString('utf8');
++  const part = (from, value) => (kept && bytes.buffer && r.at - from <= PART_BYTES ? sharedPart(bytes, from, r.at, value) : value);
+   r.item = () => {
+-    const b = bytes[r.at++], major = b >> 5, info = b & 31;
++    const from = r.at, b = bytes[r.at++], major = b >> 5, info = b & 31;
+     if (major === 7) { if (!(info in SIMPLE)) throw new Error('cbor: not in the profile'); return SIMPLE[info]; }
+     const n = arg(info);
+     switch (major) {
+       case 0: return n;
+       case 1: return typeof n === 'bigint' ? -1n - n : -1 - n;
+       case 2: { const out = views && bytes.subarray ? bytes.subarray(r.at, r.at + n) : bytes.slice(r.at, r.at + n); r.at += n; return kept && n === SCOPE_BYTES && out.buffer ? sharedScope(out) : out; }
+-      case 3: { const out = text(r.at, n); r.at += n; return out; }
+-      case 4: return Array.from({ length: n }, r.item);
+-      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return m; }
++      case 3: { const out = text(r.at, n); r.at += n; return part(from, out); }
++      case 4: return part(from, Array.from({ length: n }, r.item));
++      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return part(from, m); }
+       default: throw new Error('cbor: not in the profile');
+     }
+   };
+@@ -70,8 +85,9 @@ function reader(bytes, kept = false, views = false) {
+ }
+ 
+ /** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array.
+- *  `kept`: the caller keeps it, so its scopes are shared. `views`: the caller keeps none of it, so its bytes are views of
+- *  `bytes`, not copies (a records answer holds up to 64 records, each decoded on its own after). */
++ *  `kept`: the caller keeps it and never writes to it, so its scopes and short parts are shared. `views`: the caller
++ *  keeps none of it, so its bytes are views of `bytes`, not copies (a records answer holds up to 64 records, each decoded
++ *  on its own after). */
+ export function decode(bytes, { kept = false, views = false } = {}) {
+   const r = reader(bytes, kept, views);
+   const v = r.item();

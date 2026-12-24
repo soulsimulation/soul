@@ -1,37 +1,118 @@
-# A trial, not for main: a Soul's client follows a change in the state its rules read, before and after (soulsimulation/soulsimulation#10256).
+# Measuring only (soulsimulation/soulsimulation#6444): never merges.
 name: many
 on:
   push:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-limits, cancel-in-progress: true }
+concurrency: { group: many-two-pieces, cancel-in-progress: true }
 jobs:
-  many:
+  ten:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 110
     strategy:
       fail-fast: false
-      matrix: { template: [eden-2026, eden-district], souls: [2], n: [1] }
+      matrix: { template: [eden-2026, eden-district], mode: ['--rhythm', ''] }
     env:
       BRAIN_MODE: fake
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 8efbfd178fb866a9e170214071668c4cf6aa1029, path: before }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The client before and after
+        run: |
+          for t in poses parts both; do cp -R before $t; done
+          for t in poses both; do (cd $t && git apply ../tools/client-eval/director/poses.patch); done
+          for t in parts both; do (cd $t && git apply ../tools/client-eval/director/parts.patch); done
+          for t in before poses parts both; do
+            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
+            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
+            (cd $t && git diff --stat | tail -1)
+          done
       - name: The template's facts
         run: |
           corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
-      - name: One Soul's copy, and what it weighs with short equal parts shared
+      - name: Ten Souls, thinking or at work
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 10 --arms tree:before,tree:poses,tree:parts,tree:both --repeats 2 ${{ matrix.mode }} --no-heap $STOCK
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { template: [eden-2026, eden-district], n: [1, 2] }
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 8efbfd178fb866a9e170214071668c4cf6aa1029, path: before }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The client before and after
+        run: |
+          for t in poses parts both; do cp -R before $t; done
+          for t in poses both; do (cd $t && git apply ../tools/client-eval/director/poses.patch); done
+          for t in parts both; do (cd $t && git apply ../tools/client-eval/director/parts.patch); done
+          for t in before poses parts both; do
+            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
+            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
+            (cd $t && git diff --stat | tail -1)
+          done
+      - name: The template's facts
+        run: |
+          corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
+          MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
+          (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
+          mkdir /tmp/m
+      - name: What one look makes
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          for k in 1 2; do for t in before poses parts both; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done
+      - name: One copy read by the old and the new client
+        if: matrix.n == 1
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
           node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 1 --arms proc --repeats 1 --no-heap $STOCK
-          ls -l /tmp/m/home/.souls/souls/*/runtime | grep records
-          node --expose-gc tools/client-eval/director/share-limits.mjs "$(ls /tmp/m/home/.souls/souls/*/runtime/copy*records* | head -1)"
+          for t in poses parts both; do node tools/client-eval/director/old-new.mjs before $t "$(ls -d /tmp/m/home/.souls/souls/*/runtime | head -1)" 300; done
+  frozen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 8efbfd178fb866a9e170214071668c4cf6aa1029, path: before }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The client before and after
+        run: |
+          for t in poses parts both; do cp -R before $t; done
+          for t in poses both; do (cd $t && git apply ../tools/client-eval/director/poses.patch); done
+          for t in parts both; do (cd $t && git apply ../tools/client-eval/director/parts.patch); done
+          for t in before poses parts both; do
+            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
+            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
+            (cd $t && git diff --stat | tail -1)
+          done
+      - name: The whole suite, every shared part refusing a write
+        run: |
+          node tools/client-eval/director/freeze.patch.mjs both
+          cd both && node tools/test.mjs
