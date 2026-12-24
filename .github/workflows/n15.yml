@@ -24,10 +24,11 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: The engine's repository and its programs from the kit
+      - name: The engine's repository with its packages (the export of the template reads them), its programs from the kit
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
-          cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          cd "$RUNNER_TEMP/souls" && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          corepack enable && pnpm install --frozen-lockfile --ignore-scripts --silent
           bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "V2_WEB=$RUNNER_TEMP/web"; echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
