@@ -23,13 +23,14 @@ export function makeHome(dir, pkg) {
 }
 
 /**
- * The client's command in the home's folder, as a child; → { code, signal, lines, out, bytes, ms }. `bytes` is what it
+ * The client's command in the home's folder, as a child (`h.cli`: another client file than this checkout's, such as the
+ * home's own `soul.mjs`); → { code, signal, lines, out, bytes, ms }. `bytes` is what it
  * printed on stdout, the part an agent reads. `onChild` gets the child's handle; `meter(words, bytes)` is told each run.
  */
 export function command(h, words, { onChild, timeoutMs = 120_000, meter } = {}) {
   return new Promise((ok) => {
     const t0 = Date.now();
-    const child = spawn(process.execPath, [CLI, ...words], { cwd: h.folder, env: h.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [h.cli ?? CLI, ...words], { cwd: h.folder, env: h.env, stdio: ['ignore', 'pipe', 'pipe'] });
     onChild?.(child);
     let out = '', err = '';
     const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs);

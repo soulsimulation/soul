@@ -1554,7 +1554,7 @@ test('soulsimulation/soulsimulation#10228: what is offered is what a plain join 
   for (const members of [six, [...six, { role: 'mars:stay', body: id(50) }]]) {
     const full = look(members);
     assert.deepEqual(full.lines, []);
-    assert.deepEqual(full.join, { code: 'activity-full', detail: `build (${crew}) has no free place` });
+    assert.deepEqual(full.join, { code: 'activity-full', detail: `build (${crew}) has no free place: stay away from it while they build` });
     assert.match(full.side.detail, /; free: none$/);
     assert.equal(full.stay.role, 'mars:stay');
   }

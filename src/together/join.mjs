@@ -333,7 +333,8 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   const p = asked === null ? offeredOf(places)[0] : places.find((x) => x.place === asked);
   if (asked !== null && !p) return no('role-unknown', `${word} has no place ${asked}: its places are ${places.map((x) => x.place).join(', ')}`);
-  if (!p) return no('activity-full', `${word} (${id}) has no free place`);
+  // soulsimulation/soulsimulation#9535: who stands at a thing the world builds is in the builders' way
+  if (!p) return no('activity-full', `${word} (${id}) has no free place${worldRunOf(rows, row, { kinds, entryOf })?.assembly ? ': stay away from it while they build' : ''}`);
   if (p.free === 0) {
     const by = row.members.filter((m) => m.role === p.role).map((m) => nameIn(rows, m.body, mine)).join(', ');
     return no('role-taken', `${p.place} by ${by}; free: ${freeText(places) || 'none'}`);
