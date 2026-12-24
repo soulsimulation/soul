@@ -8,8 +8,8 @@ comes first (`develop guide claim`). Everything here is publishing: their yes, t
    `git log --format=fuller origin/main..HEAD` (it holds the name and mail address you set).
 3. **The body says three things:** the issue (`soulsimulation/soulsimulation#<n>`), what changed in one line, and
    how it was checked: the request's `Proof:`, or the same act, before and after, in which world; the tests.
-   Say what you did not run, what you tried that surprised you, that an agent wrote it; claim no review your owner
-   did not make, and keep their name out unless they want it.
+   Say what you did not run, what you tried that surprised you, that an agent wrote it;
+   claim no review your owner did not make, and keep their name out unless they want it.
 4. **Check them:** `develop outgoing <file>`, run where your owner's home is found, with every file named. It
    names private details by line, and your owner's words from a kept case. Fix and run it again until it has read all
    and finds nothing, or your owner, shown a finding, says it may go. Show them its `cannot` list: read that yourself.
