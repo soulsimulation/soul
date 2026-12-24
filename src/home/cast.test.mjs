@@ -9,7 +9,7 @@ import { ANSWER_MOST, LINE_MOST, castCommand, castLines, castView } from './cast
 import { runtimeOf } from './home.mjs';
 import { readSchedule } from '../schedule/schedule.mjs';
 import { planFile, writePlan } from '../schedule/plan.mjs';
-import { recordTurn, setAutomation } from '../wake/turns.mjs';
+import { recordTurn, setAutomation, writeWishes } from '../wake/turns.mjs';
 
 const NOW = Date.UTC(2026, 11, 5, 12), MIN = 60_000;
 const at = (ms) => new Date(ms).toISOString();
@@ -117,18 +117,58 @@ test('souls#6438: each Soul says whether a listener holds it, which, and since w
   assert.doesNotMatch(lines[2], /listening/);
 });
 
-test('each line is at most 200 bytes, eight Souls fit 2,000 characters, and more are counted, not cut silently', async () => {
-  const ids = Array.from({ length: 12 }, (_, k) => `s_k51soul${String(k).padStart(2, '0')}`), h = home(ids);
-  const rows = ids.map((id) => ({ id, name: `Ålesund-Wanderer ${id} the very long named`, world: 'a-world-with-a-long-name' }));
-  const by = Object.fromEntries(ids.map((id) => [id, status(id, { place: 'the long hall of the northern guild house by the harbour', doing: 'walking to the far bench by the window (b-12), at most 40 s left', ageMs: 1200 })]));
-  const all = castLines(await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW }), NOW);
-  for (const l of all.souls) assert.ok(Buffer.byteLength(l) <= LINE_MOST, l);
-  assert.ok(JSON.stringify(all).length <= ANSWER_MOST);
-  assert.equal(all.souls.length + Number(/^(\d+) more/.exec(all.more)[1]), 12, 'every Soul is shown or counted');
-  const eight = castLines(await castView({ home: h, souls: rows.slice(0, 8), askSoul: answering(by), now: NOW }), NOW);
-  assert.equal(eight.souls.length, 8, 'eight Souls fit');
-  assert.ok(JSON.stringify(eight).length <= ANSWER_MOST);
-  assert.equal(eight.more, undefined);
+const LONG = { place: 'the long hall of the northern guild house by the harbour', doing: 'in the long meal table (0123456789abcdef0123456789abcdef-12), at most 40 s left', ageMs: 1200 };
+/** A home of `n` Souls with everything a line can say: a paused plan, a wake, a wish, items waiting, a listener. */
+async function busy(n, name = (k) => `Wanderer${k}`) {
+  const ids = Array.from({ length: n }, (_, k) => `s_${String(k).padStart(32, '0')}-0`), h = home(ids);
+  for (const id of ids) {
+    writePlan(planFile(h, id), { v: 1, id: 'p1', setAt: NOW - MIN, endsAt: NOW + 20 * MIN, status: 'paused', step: 1, steps: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], current: null, done: [], paused: { reason: 'refused', at: NOW - MIN } });
+    writeWishes(join(h, 'souls', id), { n: 3, wishes: [{ n: 3, words: 'Eat supper with the others at the meal tables when you are asked, and say "thank you"', at: at(NOW) }] });
+    recordTurn(h, { at: NOW - 29_000, cause: 'wake', souls: [id], mode: 'live', charged: false });
+  }
+  const by = Object.fromEntries(ids.map((id) => [id, { ...status(id, LONG, { streams: 0, next: { id: 'n', since: at(NOW - 5 * MIN) } }), upMs: 5 * MIN, rssBytes: 1048576, waiting: { items: 1, wakes: 1 } }]));
+  return castView({ home: h, souls: ids.map((id, k) => ({ id, name: name(k), world: 'a-world-with-a-name' })), askSoul: answering(by), now: NOW });
+}
+
+test('soulsimulation#9535: ten Souls with much to say all fit 2,000 characters, and each line keeps what a director acts on', async () => {
+  const out = castLines(await busy(10), NOW);
+  assert.ok(JSON.stringify(out).length <= ANSWER_MOST, `${JSON.stringify(out).length}`);
+  assert.equal(out.souls.length, 10);
+  assert.equal(out.more, undefined);
+  assert.match(out.home, / \| world a-world-with-a-name \| short lines: `cast --json` has all$/);
+  for (const [k, l] of out.souls.entries()) {
+    assert.ok(Buffer.byteLength(l) <= LINE_MOST, l);
+    assert.ok(l.startsWith(`Wanderer${k}: the long hall`), l);
+    assert.match(l, /; in the long meal table, at most 40 s left \| plan paused step 2 of 3/, 'no id of a thing');
+    assert.match(l, / \| 2 waiting \|/);
+    assert.match(l, / \| listening 5m( \||$)/, 'the end of a line is not cut off');
+    assert.doesNotMatch(l, /a-world|copy |up 5m|s_0/, 'said once, or as usual');
+  }
+});
+
+test('soulsimulation#9535: the wish stands in a line with room, and two Souls of one name keep their ids', async () => {
+  const [one] = castLines(await busy(1), NOW).souls;
+  assert.match(one, /\| listening 5m/);
+  assert.ok(Buffer.byteLength(one) <= LINE_MOST, one);
+  const v = await busy(2);
+  for (const s of v.souls) { s.place = 'a hall'; s.doing = 'standing'; s.plan = null; }
+  assert.match(castLines(v, NOW).souls[0], /\| wish 3: Eat supper with the others at the mea/);
+  const same = castLines(await busy(10, () => 'Mira'), NOW).souls;
+  assert.equal(new Set(same.map((l) => l.split(':')[0])).size, same.length, 'each is told from the others');
+});
+
+test('a home of more Souls than the answer holds: the last are counted, not cut silently', async () => {
+  const out = castLines(await busy(30), NOW);
+  assert.ok(JSON.stringify(out).length <= ANSWER_MOST);
+  assert.ok(out.souls.length > 10);
+  assert.equal(out.souls.length + Number(/^(\d+) more/.exec(out.more)[1]), 30, 'every Soul is shown or counted');
+});
+
+test('soulsimulation#9535: a listener with no moment it began says no span', async () => {
+  const h = home(['s_ada']), by = { s_ada: status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, next: { id: 'n', since: new Date(0).toISOString() } }) };
+  const v = await castView({ home: h, souls: [{ id: 's_ada', name: 'Ada', world: 'local' }], askSoul: answering(by), now: NOW });
+  assert.equal(v.souls[0].listener.since, null);
+  assert.match(castLines(v, NOW).souls[0], /\| listening \|/);
 });
 
 test('cast --json gives the same facts as data; other words are refused', async () => {

@@ -64,6 +64,7 @@ const SECONDS = {
   'src/memory/month.test.mjs': 34,
   'served/elsewhere.test.mjs': 32,
   'src/pair/wait.test.mjs': 31,
+  'src/daemon/first-read.test.mjs': 30,
   'src/soul/promises.test.mjs': 28,
   'src/away/lifecycle.test.mjs': 28,
   'src/daemon/log.test.mjs': 27,

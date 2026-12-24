@@ -219,3 +219,28 @@ test('automation.json let go within a second is changed as asked; one that canno
   mock.restoreAll(); syncBuiltinESMExports();
   assert.equal(readAutomation(home).paused, true);
 });
+
+test('soulsimulation/soulsimulation#10193: one delivery of several Souls is one turn; what was not printed gives its charge back', () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-one-delivery-')), t = Date.now(), left = () => budgetOf(readAutomation(home), readTurns(home), t + 100).hourLeft;
+  const of = (soul) => { const w = new Wakes(soul, { home }); w.merge([{ rule: 'r', why: 'x', count: 1, at: t }]); return w; };
+  try {
+    const [a, b, c] = ['s_a', 's_b', 's_c'].map(of), ids = (ws) => ws.map((w) => w.wakeId);
+    const got = [a, b, c].map((w) => w.deliver(t, { delivery: 'L1' }));
+    assert.deepEqual(got.map((g) => g.length), [1, 1, 1]);
+    assert.equal(left(), 3, 'three Souls, one turn');
+    a.confirm();
+    assert.equal(a.notPrinted('L1', ids(got[0]), t + 1, { again: true }), 1, 'a command of a turn does not take it');
+    assert.equal(left(), 3, 'the charge stays with what was printed');
+    b.taken(ids(got[1]));
+    c.notPrinted('L1', ids(got[2]), t + 2);
+    assert.equal(left(), 3);
+    const again = a.deliver(t + 3, { delivery: 'L2' });
+    assert.equal(again[0].again, true); assert.equal(left(), 2);
+    // Its client ended before the word came: the wake waits again at its next start, and nothing was charged for it.
+    const back = new Wakes('s_a', { home, saved: a.snapshot() });
+    assert.equal(left(), 3);
+    assert.equal(back.deliver(t + 4, { delivery: 'L3' }).length, 1);
+    // A run with no word to give is charged as before.
+    assert.equal(c.deliver(t + 5).length, 1); assert.equal(left(), 1);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

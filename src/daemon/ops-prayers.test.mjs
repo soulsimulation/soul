@@ -16,7 +16,7 @@ function directory(of) {
     onPrayerText({ reply: { n, ...of(kind, body) } });
   } };
   sent.length = 0;
-  bind({ closes: [], log() {}, mail: new Map(), note() {}, save() {}, state: {}, daemon: { ws, signedIn: true } });
+  bind({ closes: [], log() {}, mail: new Map(), note() {}, passOn() {}, answeredPrayer() {}, save() {}, state: {}, daemon: { ws, signedIn: true } });
 }
 const asks = (...words) => prayerOp(requestOf(words).req);
 const p = { id: 'p_1', soul: 'soul-1', text: 'rain', at: 1, state: 'waiting', answer: null, answered_at: null };

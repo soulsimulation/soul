@@ -49,6 +49,11 @@ test('the owner is told of the hold in the next look, once', async () => {
 
 test('or beside the lines the next `next` hands', async () => {
   const ask = await heldHome('next'), next = () => ask({ op: 'next', listener: 'l1', start: true, now: true });
+  // soulsimulation#10193: a reader whose word never comes has told nobody; the next one is given it
+  const unsaid = () => ask({ op: 'next', listener: 'l0', start: true, now: true, confirm: true });
+  assert.deepEqual((await unsaid()).lines.map((l) => l.kind), ['called', 'away']);
+  assert.deepEqual((await unsaid()).lines.map((l) => l.kind), ['called', 'away']);
+  await ask({ op: 'printed', listener: 'l0', lines: [] });
   const { lines } = await next();
   assert.equal(lines[0].kind, 'called', JSON.stringify(lines));
   const told = lines.filter((l) => l.kind === 'away');
