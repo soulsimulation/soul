@@ -319,9 +319,9 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
       say: words.waiting(bound), exit: 2 };
   }
   removeHeld(join(home, file));
-  const { soul, history, entries, kinds, named, guide, welcome } = out, name = held.name ?? undefined;
+  const { soul, history, entries, kinds, name, named, guide, welcome } = out; // the name: its owner may have typed another on the card
   await stopRunning(home, soul);
-  return { ok: true, step: 'approved', soul, ...(name ? { name, named } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
+  return { ok: true, step: 'approved', soul, ...(name ? { name, ...(named ? { named } : {}) } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
     ...(words.approved ? { say: words.approved } : {}), exit: 0 };
 }
 
