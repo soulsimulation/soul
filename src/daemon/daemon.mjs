@@ -231,6 +231,7 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { holdPast, holdSaid } from '../carry/hold-words.mjs';
 import { blockedNext, crewNeeds, crewWork, crewWorkText, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
+import { topNotes, topOver, topsHeld } from '../together/tops.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
@@ -2370,6 +2371,8 @@ function onEntry(e, raw = null) {
 let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
+/** soulsimulation#10277: the counts with a top that this Soul's own acts raise (`topsHeld`), as `turnsSeen` last read them. */
+let myTops = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
 /** soulsimulation#8122: the ends of acts heard that may pass a turn (`ActsTold`), the turns as last read with the notes
@@ -2470,8 +2473,15 @@ function turnsSeen() {
   movesAtStart(soon);
   // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
   const leads = leadsWatched(rows, { mine, entryOf });
-  for (const n of leadNotes(rows, myLeads, leads, entryOf)) { if (n.quiet) quietly.add(n); note(n); }
+  const shut = new Set(); // told `no-move-left`: not told the same twice
+  for (const n of leadNotes(rows, myLeads, leads, entryOf)) { if (n.quiet) quietly.add(n); if (n.what === 'no-move-left') shut.add(n.thing); note(n); }
   myLeads = leads;
+  // soulsimulation#10277: what this Soul puts into takes no more, or takes again; of the two only what is so now is said
+  const tops = topsHeld(rows, { mine, entryOf }), past = topOver(tops);
+  if (nextQueue.drop(past)) saveNext();
+  for (let i = events.length - 1; i >= 0; i--) if (past(events[i])) events.splice(i, 1);
+  for (const n of topNotes(rows, myTops, tops, entryOf)) if (!shut.has(n.thing)) note(n);
+  myTops = tops;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
   partsSeen(rows, mine, entryOf);
   for (const n of memberWaits.caught(rows, mine, saysItself(rows))) note(n);

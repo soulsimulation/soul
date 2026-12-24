@@ -167,6 +167,9 @@ export function lineOf(e, ctx = {}) {
     // state its move needs come): the move's command, as a word said to it
     case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
       ...TRY(`your move: \`${e.command}\`${valuesText(e.help)}`) };
+    // soulsimulation#10277: a thing this Soul puts into takes no more, in its kind's words, or takes again
+    case 'top': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), note: e.note, untrusted: true,
+      ...TRY(e.what === 'takes-again' ? `there is room again: \`${e.command}\`` : e.command ? `it takes no more: \`${e.command}\` makes room` : e.stays ? `it takes no more, and no act there makes room: \`look ${e.thing}\`, then stay, or go with \`leave ${e.thing}\`` : 'it takes no more, and another there makes room: you are told when it does; end the turn') };
     // #8743: a build this Soul is in waits, and why, or goes on
     case 'build': return buildLine(e);
     // soulsimulation#8823: what a creator changed near this Soul, one line an edit; a turn when it is what it uses
