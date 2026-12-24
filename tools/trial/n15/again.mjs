@@ -112,12 +112,15 @@ async function turn(p, items, why) {
       ?? (GOAL === 'game' && /your turn: send/.test(here) ? `act ${/yours to send here: (\w+)/.exec(here)[1]}:${/\(([0-9a-f]{32}-\d+)/.exec(here)[1]}` : null)
       ?? (GOAL === 'meal' && /the cook/.test(here) && !/\([0-9a-f]{32}-\d+, served/.test(here) ? `act serve:${/\(([0-9a-f]{32}-\d+)/.exec(here)[1]}` : null);
     // over only when a line or the look says so, never by this script's own reading of the world
-    const said = items.flatMap((i) => [i.try, i.why, i.words, i.next].flatMap(printed)).some((x) => x.startsWith('leave '));
+    const said = items.some((i) => ['ended', 'no-move-left', 'stopped'].includes(i.what));
     const ended = GOAL === 'bay' ? marks.DONE : said || (GOAL === 'game' ? /over \(phase\)/ : /eaten/).test(here);
     if (ended && GOAL !== 'bay') { log(`OVER ${p.name} ${said ? 'was told by a line' : 'read it in look'}: ${cut(items, 700)}`);
       if (!marks.probed && m.part?.host) { mark('probed'); for (const f of GOAL === 'game' ? ['side_a_wins', 'side_b_wins', 'score_side_a', 'score_side_b'] : ['serve']) log(`PROBE ${f} ${cut(await cmd(p, ['act', `${f}:${m.part.thing}`, '--wait']), 900)}`); } }
     if (ended) { const go = printed(here).find((x) => x.startsWith('leave ')); if (go) { await cmd(p, tokens(go)); did = 'let go'; for (const w of wishes) await h.souls(['direct', p.id, '--done', String(w.n)]); } else stumble('no way out printed', here); }
-    else if (c) { let a = await cmd(p, [...tokens(c), '--wait']); did = `${c.split(':')[0]}${a.ok === false ? ' refused' : ''}`;
+    else if (c) { let a = await cmd(p, [...tokens(c), '--wait']);
+      // the answer says what to do: wait until the thing is free, then ask again
+      for (let n = 0; n < 5 && a.ok === false && /thing-reserved/.test(JSON.stringify(a)); n++) { log(`AGAIN ${p.name} ${c.split(':')[0]}`); await sleep(2000); a = await cmd(p, [...tokens(c), '--wait']); }
+      did = `${c.split(':')[0]}${a.ok === false ? ' refused' : ''}`;
       for (let n = 0; n < 2 && a.ok !== false && GOAL === 'game'; n++) { const g = printed(a.next).find((x) => x.startsWith('act ')); if (!g) break; a = await cmd(p, [...tokens(g), '--wait']); } }
     else did = 'stays';
   } else if (m.part && !marks.DONE && why !== 'next') { const a = await cmd(p, ['join', m.part.thing, ...(m.part.role ? [m.part.role] : [])]); did = a.ok === false ? 'late: refused' : 'late: joined';
