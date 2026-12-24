@@ -335,7 +335,7 @@ export function nextArgs(words) {
  */
 export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
   const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
-  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
+  const flushed = () => (signal ? null : new Promise((ok, no) => process.stdout.write('', (e) => (e ? no(e) : ok()))));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -364,8 +364,10 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
     // handed them again at once.
     const budget = chars ?? RELAY_CHARS;
-    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget, tell: 'never' }); return { code, lines: got }; },
+    const later = []; // the clients are told once the chat has them
+    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget, tell: 'never', later }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
+    if (!r.failed) await Promise.all(later.map((f) => f()));
     for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
     await flushed();
@@ -374,8 +376,9 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) write(fitLines(lines, chars));
+  const written = async () => { if (lines.length) write(fitLines(lines.splice(0), chars)); await flushed(); };
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), { ...opts, flush: written });
+  await written();
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
   await flushed();
