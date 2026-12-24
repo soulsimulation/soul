@@ -2,7 +2,7 @@
 // waiting, the newest taking the waiting one's place), its gauge, and a stop that writes the newest state last.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -54,9 +54,12 @@ test('soulsimulation#10027: a stop whose own write fails tells everybody who wai
 const STUB = `data:text/javascript,${encodeURIComponent(`
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-const open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
-fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
-fs.fsyncSync = (fd) => { if (held.has(fd)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000); return fsync(fd); };
+const open = fs.promises.open;
+fs.promises.open = async (path, ...rest) => {
+  const f = await open(path, ...rest), sync = f.sync.bind(f);
+  if (String(path).endsWith('daemon.json.tmp')) f.sync = async () => { await new Promise((ok) => setTimeout(ok, 2000)); return sync(); };
+  return f;
+};
 syncBuiltinESMExports();
 `)}`;
 test('#8391: a write the stop did not wait out never renames over the stop\'s state', () => {
@@ -67,17 +70,23 @@ test('#8391: a write the stop did not wait out never renames over the stop\'s st
     import { makeSaver } from ${JSON.stringify(saver)};
     const file = ${JSON.stringify(file)};
     mkdirSync(${JSON.stringify(join(dir, 'c'))}, { recursive: true });
-    const s = makeSaver(file);
+    let ran = false;
+    process.on('worker', (w) => w.on('online', () => { ran = true; }));
+    const s = makeSaver(file, { log: (l) => console.error(l) });
     s.save('{"n":"old"}\\n');
-    await new Promise((ok) => setTimeout(ok, 300)); // the thread is flushing it, held 2 s
+    while (!existsSync(file + '.tmp')) await new Promise((ok) => setTimeout(ok, 10)); // the thread writes it, its flush held 2 s
     const t0 = Date.now();
     s.stopSync('{"n":"stop"}\\n', 300);
     const waited = Date.now() - t0;
     await new Promise((ok) => setTimeout(ok, 2500)); // the held write ends
-    console.log(JSON.stringify({ waited, file: readFileSync(file, 'utf8'), beside: existsSync(file + '.tmp') }));
+    console.log(JSON.stringify({ ran, waited, file: readFileSync(file, 'utf8'), beside: existsSync(file + '.tmp') }));
     process.exit(0);`;
-  const r = spawnSync(process.execPath, ['--import', STUB, '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  // A file, not `-e`: Node starts no thread under `--input-type`, and the state would be written on the loop.
+  writeFileSync(join(dir, 'c.mjs'), script);
+  const r = spawnSync(process.execPath, ['--import', STUB, join(dir, 'c.mjs')], { encoding: 'utf8', timeout: 30_000 });
   const out = JSON.parse(r.stdout.trim().split('\n').at(-1) || '{}');
+  assert.equal(out.ran, true, `the thread ran: ${r.stderr}`);
+  assert.ok(out.waited >= 250, `the write was held as the stop came: it waited ${out.waited} ms`);
   assert.ok(out.waited < 1500, `the stop waited ${out.waited} ms, not the whole held write: ${r.stderr}`);
   assert.equal(out.file, '{"n":"stop"}\n', 'the stop\'s state is the last written');
   assert.equal(out.beside, false, 'the closed write removed its file beside');
