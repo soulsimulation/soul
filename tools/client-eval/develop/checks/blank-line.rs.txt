@@ -1,4 +1,4 @@
-// The check of requests/blank-line.md. Append this file to v2/crates/worldd/tests/words.rs of soulsimulation/soulsimulation and
+// The check of requests/blank-line.md; Rust, named .txt because a Rust file here starts a Rust analysis with nothing to build. Append this file to v2/crates/worldd/tests/words.rs of soulsimulation/soulsimulation and
 // run, in v2/: cargo test -p worldd --test words n12. Once on main (the first test must fail) and once with the change.
 
 /// A blank line is refused in every way of saying, and nothing of it is kept.

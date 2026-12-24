@@ -312,7 +312,6 @@ export function childrenOf(copy, m, read = (h) => { const b = copy.record(h); re
 export const idText = (v) => `${hex(v[0])}-${v[1]}`;
 /** A field's words reference (`{21: [scope, counter]}`) as id text, else null: a map whose 21 holds other numbers is not one. */
 const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(21)[0] instanceof Uint8Array ? idText(v.get(21)) : null);
-/** A kind `namespace:name@hash` as its plain name. */
 /** What a thing that goes from stop to stop says of itself (replica `schedule::calls::F_CALLS`): its stops, which is next, whom it waits for. */
 const F_CALLS = 114;
 /** A node's course field (replica `schedule::F_COURSE`): a thing that moves on its own track. */
@@ -348,6 +347,7 @@ export const F_BODY_LINE = 31;
 export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
+/** A kind `namespace:name@hash` as its plain name. */
 export const plainKind = (k) => String(k).replace(/@.*$/, '');
 /** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
 export const RESERVES = 'souls:reserves';

@@ -2451,7 +2451,7 @@ function turnsSeen() {
   movesAtStart(soon);
   // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
   const leads = leadsWatched(rows, { mine, entryOf });
-  for (const n of leadNotes(rows, myLeads, leads)) note(n);
+  for (const n of leadNotes(rows, myLeads, leads, entryOf)) { if (n.quiet) quietly.add(n); note(n); }
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
   partsSeen(rows, mine, entryOf);

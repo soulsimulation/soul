@@ -22,6 +22,27 @@ board added). `--day` shortens the day; the table's first line gives the length 
 director reads per delivery and a Soul's turn reads, deliveries and turns, each background process's memory, seconds
 from an item to its turn) and the checks, and exits 1 if a check failed.
 
+The long run is the same kind of world for hours: ten Souls, a scripted owner who writes now and then, and a scripted
+conductor that uses the published commands only and keeps nothing but the notes the pages keep. In 24 hours its chat is
+ended once and a new one takes over from the notes, the world restarts once, one Soul's client is killed, and a night
+passes in which nobody writes. It counts, from the world's and the Souls' own records, the owner's messages lost or
+answered twice, waking hours in which a Soul began nothing, the time from a direction to the act, and memory and
+processor time for each Soul.
+
+```sh
+node tools/client-eval/director/long.mjs run --dir .local/<fresh> --souls <souls checkout> [--hours 24]
+node tools/client-eval/director/long.mjs stop --dir .local/<the same>
+```
+
+It runs in the foreground and stops what it started when it ends or is stopped. `hours.log` in the folder gets a line an
+hour, `pids.json` holds every process, `report.md` the result. It exits 1 if a message was lost or answered twice, or a
+Soul stood still for a waking hour. A Soul that is awake, has an open plan and begins nothing for 15 minutes (`--stands`)
+is written down with the cause its own records show, and the run goes on; `standing --dir …` asks the same at any moment.
+If the machine sleeps, `hours.log` and the head of the report say from when to when, and the waking hours it touched are not
+counted. If it restarts, `hours.log` has no `ENDED` line and `report` says the run broke off. The run ends itself when its
+folder holds more than 950 MB (`--most-mb`). In all three cases it is not reported as a whole run, and it exits 1.
+No model is called; its count of tokens is an estimate from bytes, and says so.
+
 ## Measure background processes
 
 [`director/copies.mjs`](director/copies.mjs) starts one background process per Soul in a single home on a local

@@ -79,7 +79,7 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
+| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). A notice of `calendar add` that did not come up is one too, with `notice`, its title, the step that failed and the command that posts it again (soulsimulation/soulsimulation#9535). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due; another Soul invited this one to an event of its own: once for an event, at most once a day from one host, and not within a day of a no to that host. Its `why` is always `an invitation to an event`; the host's words are only in `invitation` (`event`, `host`, `title` cut to one line, `place`, `at`, `startsInMinutes`), read as the calendar stands when it is handed, and `try` is its two answers; over, gone or answered by then, it is not handed (soulsimulation/soulsimulation#9132) | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
@@ -90,7 +90,7 @@ A line that needs a turn carries `try`, the one command to send (souls#7174): an
 yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
 newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
 `wake` and a `plan` hand-back. A `member` line `part-ended` (this Soul's own act ended its part in something, with the
-command that takes it again) wakes nobody: it comes beside other lines. So does an `away` line `held`, once: a row of Away's log that cannot be read held Away
+command that takes it again) wakes nobody: it comes beside other lines. Nor does `showed` (what a thing's lead changed there) wake a Soul whose role has a move of its own: that move calls it (`your-move`), and the change that leaves it none does once (`no-move-left`, with what `changed`; soulsimulation/soulsimulation#9535). So does an `away` line `held`, once: a row of Away's log that cannot be read held Away
 under the owner's cost cap, and its `say` is for the owner. A default `stream` prints only those, of every kind, and a fatal error;
 news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
 An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
