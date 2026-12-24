@@ -215,7 +215,7 @@ import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs'
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
-import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
+import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
@@ -2997,15 +2997,13 @@ function heldKinds() {
     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
     const entries = folderKinds(dir, me?.kind);
     const kinds = { ...definedIn(copy, markerBindings.value), ...entries };
-    // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
-    // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
-    // world's words for them, so `find`'s index (kept per kinds object) is not built again.
-    const sig = `${stamp}\n${markerBindings.revision}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
-    if (sig !== kindsSame.sig) Object.assign(kindsSame, { sig, kinds });
-    return worldWords(kindsSame.kinds, said);
+    // Kinds that say the same are the same object (`sameKinds`), so the state's memo of records holds across a changed
+    // copy and a bindings answer that brought nothing new; and so do the same world's words for them, so `find`'s index
+    // (kept per kinds object) is not built again.
+    return worldWords(kindsSame(stamp, me?.kind, kinds, markerBindings.value), said);
   });
 }
-const kindsSame = { sig: null, kinds: null }, worldWords = keptWorldWords();
+const kindsSame = sameKinds(), worldWords = keptWorldWords();
 const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
 /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */

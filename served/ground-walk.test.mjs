@@ -250,9 +250,10 @@ const groundWalk=apply=>async t=>{
     // every change the walk's own end needed (its version above), as `--fresh` does.
     const st=await request(c.rt.socket,{op:'status'});reports.apply=st.apply;save();
     assert.ok(st.apply.on&&st.apply.applied>0,'the daemon applied the walk\'s entries');
-    // It joined beside the other two: they came near it, and were fetched alone (`sync/near.mjs`), not by a compare.
-    // Whether the fetch placed a record depends on what the copy held by then (none, once, in CI): fetched is enough.
-    assert.ok(st.apply.near>=1,`the bodies come near fetched: ${JSON.stringify(st.apply)}`);
+    // It joined beside the other two: they came near it, and were asked for alone (`sync/near.mjs`). That fetch brought
+    // them, or a compare that began meanwhile did and ended it (once in 1,041 runs). Whether the fetch placed a
+    // record depends on what the copy held by then (none, once, in CI): fetched is enough.
+    assert.ok(st.apply.near>=1||st.apply.nearCovered>=1,`the bodies come near were brought: ${JSON.stringify(st.apply)}`);
   }else{const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();}
   // Bodies are committed in K4 field 4, not written back into the structural R5 tree.
   const {log,parts,recordCount}=readK4();

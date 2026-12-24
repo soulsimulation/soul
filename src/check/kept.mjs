@@ -4,6 +4,7 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { kindsIn, withBody } from './state.mjs';
 
 /** One value kept for one key: `get(key, make)` makes it again only when an element of `key` (a list) differs. */
@@ -42,4 +43,22 @@ export function folderStamp(dir) {
 export function keptKinds() {
   const kept = keptOne();
   return (dir, body) => withBody(kept.get([dir, folderStamp(dir)], () => kindsIn(dir)), body);
+}
+
+/**
+ * A Soul's kinds as one object while they say the same: `(stamp, body, kinds, served)` gives `kinds`, or the object it
+ * gave before when the folder (`folderStamp`), the body's kind, the names (a creator kind's full name names its bytes)
+ * and the entries lent by the world's bindings (`served`, for an empty release marker) are the same. What is kept by the
+ * object (the state's records, `find`'s index) then holds when the copy changed, and when the world was only asked for
+ * its bindings again and answered the same: that made every record be read again (soulsimulation/soulsimulation#10256).
+ */
+export function sameKinds() {
+  let was = null;
+  return (stamp, body, kinds, served = {}) => {
+    const names = Object.keys(kinds).sort().join(' '), lent = Object.keys(served).filter((n) => kinds[n] === served[n]);
+    const same = was && was.stamp === stamp && was.body === body && was.names === names
+      && (was.served === served || [...new Set([...was.lent, ...lent])].every((n) => isDeepStrictEqual(was.kinds[n], kinds[n])));
+    was = { stamp, body, names, served, lent, kinds: same ? was.kinds : kinds };
+    return was.kinds;
+  };
 }
