@@ -30,6 +30,7 @@ function search(issues, q) {
     else if (m?.[1] === 'no' && m[2] === 'assignee') unassigned = true;
     else if (m?.[1] === 'label') labels.push(...m[2].split('","').map((l) => l.replaceAll('"', '')));
     else if (m?.[1] === 'author') author = m[2];
+    else if (m?.[1] === 'in') continue; // `in:body`: the words are looked for in the title too
     else terms.push(p.replaceAll('"', '').toLowerCase());
   }
   return issues.filter((i) => (!repos.length || repos.includes(i.repo)) && (kind === null || (kind === 'pr') === Boolean(i.pull)) && (!open || (i.state ?? 'open') === 'open')
