@@ -91,7 +91,8 @@ async function turn(p, items, why) {
   let did = '';
   // a member does what its line says: ask who stands in the way; an onlooker who is asked goes away, after ANSWER_S
   const ask = items.map((i) => /say --to (\S+) /.exec(i.try ?? '')).find(Boolean), called = items.find((i) => i.kind === 'called');
-  if (ask && !mem.get(p.id).onlooker) { const a = await cmd(p, ['say', '--to', ask[1], 'Please step aside: you stand where the build has to pass.']); log(`ASKED by ${p.name}: ${cut(a, 200)}`); turns.push({ at: began, soul: p.name, why, kinds, did: 'asked to step aside', s: Math.round((Date.now() - t0) / 1000) }); return; }
+  if (ask && !mem.get(p.id).onlooker && process.env.ASKS === 'no') log(`TOLD TO ASK ${p.name}, and does not: ${ask[1]}`);
+  else if (ask && !mem.get(p.id).onlooker) { const a = await cmd(p, ['say', '--to', ask[1], 'Please step aside: you stand where the build has to pass.']); log(`ASKED by ${p.name}: ${cut(a, 200)}`); turns.push({ at: began, soul: p.name, why, kinds, did: 'asked to step aside', s: Math.round((Date.now() - t0) / 1000) }); return; }
   if (called && mem.get(p.id).onlooker) {
     if (!mem.get(p.id).gone) { mem.get(p.id).gone = true; const wait = Number(process.env.ANSWER_S ?? 0); log(`CALLED ${p.name}: ${cut(called, 300)}; goes in ${wait} s`);
       void (async () => { await sleep(wait * 1000); const a = await cmd(p, ['act', `walk:${things.board}`, '--wait']); log(`STEPPED ASIDE ${p.name}: ${cut(a, 250)}`); })().catch((e) => log(e.message)); }
@@ -179,9 +180,20 @@ try {
     if (a.ok === false) { const w = await cmd(p, ['act', `walk:${things.bay}`, '--wait']); log(`ONLOOKER ${p.name} walked to the bay: ${cut(w, 300)}`); } }));
   // the build's own record each time it changes, and where everyone stands once a minute
   log(`WATCHING build ${build}`);
+  // for a reader: each stop with its reason, who is named and what that one holds, and where everyone stands then
+  const bodies = new Map(), spot = async (p) => { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}, near = [l.me ?? l.you ?? l.here ?? []].flat().find((x) => /^rack bay/.test(x)); return `${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${/, ([\d.]+ m)\)/.exec(near ?? '')?.[1] ?? 'far'} ${l.doing ?? ''}`; };
+  const bodyName = async (id) => { if (!bodies.has(id)) { const d = JSON.stringify(await world.god('describe', id).catch(() => null), (k, v) => typeof v === 'bigint' ? String(v) : v) ?? ''; bodies.set(id, h.people.find((p) => d.includes(p.id))?.name ?? id.slice(-6)); } return bodies.get(id); };
+  let stopped = '';
+  const stopLine = async (r) => { try {
+    const words = JSON.stringify(r.fields?.[162] ?? r.fields?.['162'] ?? null, (k, v) => typeof v === 'bigint' ? String(v) : v) ?? '';
+    let said = [...words.matchAll(/\[[23],"([0-9a-f]+)"\]/g)].map((m) => Buffer.from(m[1], 'hex').toString()).join(' | ');
+    for (const [all, scope, n] of [...said.matchAll(/([0-9a-f]{32})[:-](\d+)/g)]) said = said.replaceAll(all, await bodyName(`${scope}-${n}`));
+    if (said === stopped) return; stopped = said; log(`STOP ${said || 'none: it goes on'}`);
+    if (said) log(`SPOTS ${(await Promise.all(who.slice(0, CREW + looking.length).map(spot))).join('; ')}`);
+  } catch (e) { log(`stop line: ${e.message}`); } };
   const watching = build === null ? null : (async () => { for (let n = 0; !over && !marks['everyone let go']; n++) {
     const r = await world.god('describe', build).catch(() => ({})), f = JSON.stringify({ fields: r.fields, text: r.text });
-    if (f !== watched) { watched = f; log(`BUILD ${cut(f, 2500)}`); }
+    if (f !== watched) { watched = f; log(`BUILD ${cut(f, 2500)}`); await stopLine(r); }
     if (n % 20 === 0) for (const p of who.slice(0, CREW + looking.length)) { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}; log(`WHERE ${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${cut({ me: l.me ?? l.you ?? l.here, at: l.at_m ?? l.pos, doing: l.doing, in: own(l) }, 900)}`); }
     await sleep(3000); } })().catch((e) => log(`watching: ${e.message}`));
   while (Date.now() - t0 < LIMIT_MS && !marks['everyone let go']) {
