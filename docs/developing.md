@@ -143,6 +143,8 @@ change that needs the world side too lands there first ([AGENTS.md](../AGENTS.md
 - A client you run by hand from the checkout (`node src/cli/souls.mjs …`) is not a test: it uses `SOULS_HOME`, else
   the nearest `.souls` above the folder it is run in. So the shell names a throwaway `SOULS_HOME`, and the folder is
   outside your home.
+  `daemons`, `reap` and `doctor` reach every client on the computer all the same, unless that home holds a file
+  `this-home-only` (make it empty; soulsimulation/soulsimulation#10300).
 - The world's programs listen on `127.0.0.1` only, on ports the system chose; their sockets and data are in the
   test's own folder. No port or file of a running Soul or world is reused.
 - The rehearsal's only address is its own world. It holds no credentials, so it could not reach a real one.

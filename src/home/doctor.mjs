@@ -47,7 +47,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { isAbsolute, join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { loginFaults } from './keeps.mjs';
-import { processes, reapable } from './daemons.mjs';
+import { processes, reachOf, reapable } from './daemons.mjs';
 import { holding } from './holder.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
@@ -656,9 +656,11 @@ export async function doctorCommand(home, args = [], options = {}) {
   // trees (on Windows each look starts a PowerShell); an unreadable table is said by each, as before.
   const table = options.table ?? sharedTable(options.exec);
   const list = once(options.list ?? ((o) => processes({ ...o, table })));
-  const before = await diagnose(home, { ...options, list });
+  const near = (o) => reachOf(home, list(o)).rows; // soulsimulation#10300: a home kept to itself reads of no other's
+  const before = await diagnose(home, { ...options, list: near });
   let reap; try { reap = reapable({ home, ...options, list, table }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
-  const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
+  const { otherHomes, ...toReap } = reap;
+  const reaping = { ...(reap.daemons?.length || reap.children?.length ? { reap: { ...toReap, then: 'reap' } } : {}), ...(otherHomes === undefined ? {} : { otherHomes }) };
   const client = clientSaid(home), copies = copiesSaid(options.env ?? process.env);
   if (!fix) {
     return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), copies, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
@@ -672,7 +674,7 @@ export async function doctorCommand(home, args = [], options = {}) {
     chmodSync(join(home, CREDENTIALS), 0o600);
     done.fixed.push({ case: 'credentials-open', did: 'made credentials.json readable by its owner alone' });
   }
-  const after = await diagnose(home, { ...options, list }); // a repair starts and stops no process: the same table
+  const after = await diagnose(home, { ...options, list: near }); // a repair starts and stops no process: the same table
   after.problems.push(...await startProblems(home, done.fixed, options));
   return { ok: done.refused.length === 0, healthy: !after.problems.length, fixed: done.fixed, ...(done.refused.length ? { refused: done.refused } : {}),
     kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...elsewhereOf(after), ...reaping,

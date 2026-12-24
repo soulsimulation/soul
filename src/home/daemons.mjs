@@ -8,9 +8,12 @@
 // Reaped: a daemon whose home, Soul folder or token is gone, or whose Soul is retired (stopped as the owner's `quit`
 // stops it, so Away does not start it again); one running a client older than its home's (stopped; its next command
 // or Away's next dispatch starts the home's); and an Away turn's process group left running with no dispatcher.
+//
+// soulsimulation#10300: a home that holds a file `this-home-only` (its content is not read) keeps all three to itself: a
+// client of any other home is not asked, named or stopped, and the answer says how many were left out (`otherHomes`).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { childAlive, childRecord, sharedTable, stopOwnedChild, windowsTable } from '../away/process.mjs';
 import { alive, area } from '../away/state.mjs';
@@ -85,17 +88,30 @@ const homesOf = (rows, home) => [...new Set([...(home ? [home] : []), ...rows.ma
 /** soul#316: one read of Windows' process table for the daemons and every home's away turn (`table`, unless given). */
 const shared = (options) => (options.table ? options : { ...options, table: sharedTable(options.exec) });
 
-/** What `reap` would stop, read only: `{daemons: [{soul, home, pid, client, reason}], children: [{home, pid}]}`. */
+/** The file that keeps `daemons`, `reap` and `doctor` to the home it is in. */
+export const THIS_HOME_ONLY = 'this-home-only';
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+/** The process table's `rows` that a command of `home` may reach: `{rows}`, all of them; in a home kept to itself its
+ *  own alone, and `otherHomes`, how many of other homes were left out. */
+export function reachOf(home, rows) {
+  if (!home || !existsSync(join(home, THIS_HOME_ONLY))) return { rows };
+  const at = real(home), own = rows.filter((r) => real(r.home) === at);
+  return { rows: own, otherHomes: rows.length - own.length };
+}
+const leftOut = (n) => `Only this home's clients: its file \`${THIS_HOME_ONLY}\` keeps \`daemons\`, \`reap\` and \`doctor\` to it. Clients of other homes left out: ${n}.`;
+
+/** What `reap` would stop, read only: `{daemons: [{soul, home, pid, client, reason}], children: [{home, pid}]}`, and
+ *  `otherHomes` in a home kept to itself (`reachOf`). */
 export function reapable({ home, list = processes, ...given } = {}) {
-  const options = shared(given), rows = list(options);
+  const options = shared(given), { rows, otherHomes } = reachOf(home, list(options));
   const daemons = rows.flatMap((r) => { const reason = reapReason(r); return reason ? [{ soul: r.soul, home: r.home, pid: r.pid, client: r.client, reason }] : []; });
   const children = homesOf(rows, home).map((h) => orphanChild(h, options)).filter(Boolean);
-  return { daemons, children };
+  return { daemons, children, ...(otherHomes === undefined ? {} : { otherHomes }) };
 }
 
-/** `daemons`: every daemon across homes, each asked for its status when it answers. Starts none, stops none. */
+/** `daemons`: every daemon across homes (`reachOf`), each asked for its status when it answers. Starts none, stops none. */
 export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status' }, 1500), ...given } = {}) {
-  const options = shared(given), rows = list(options);
+  const options = shared(given), { rows, otherHomes } = reachOf(home, list(options));
   const out = await Promise.all(rows.map(async (r) => {
     let s = null;
     try { s = await ask(r); } catch { /* not answering */ }
@@ -113,7 +129,8 @@ export async function daemons({ home, list = processes, ask = (r) => request(soc
   const children = homesOf(rows, home).map((h) => orphanChild(h, options)).filter(Boolean);
   return { ok: true, daemons: out, orphanTurns: children,
     ...(out.some((d) => d.reap) || children.length ? { then: 'reap stops each daemon with a reason and each orphaned turn' } : {}),
-    note: 'Every Souls daemon of this computer\'s user, in every home. lastCommand is null for a daemon from before 0.155 or one not answering.' };
+    ...(otherHomes === undefined ? {} : { otherHomes }),
+    note: `${otherHomes === undefined ? 'Every Souls daemon of this computer\'s user, in every home.' : leftOut(otherHomes)} lastCommand is null for a daemon from before 0.155 or one not answering.` };
 }
 
 /**
@@ -121,7 +138,7 @@ export async function daemons({ home, list = processes, ask = (r) => request(soc
  * its pid when it does not answer; and each orphaned turn's process group. Gives what it stopped.
  */
 export async function reap({ home, list = processes, ask = (r, req) => request(socketOf(r.home, r.soul), req, 5000), kill = process.kill, ...options } = {}) {
-  const found = reapable({ home, list, ...options }), stopped = [], failed = [];
+  const found = reapable({ home, list, ...options }), stopped = [], failed = [], { otherHomes } = found;
   for (const d of found.daemons) {
     try {
       const a = await ask(d, { op: 'stop', ...(d.reason === 'retired' ? { quit: true } : {}) });
@@ -137,6 +154,6 @@ export async function reap({ home, list = processes, ask = (r, req) => request(s
     const ok = await (options.stopChild ?? stopOwnedChild)(c.home, options);
     (ok ? children : failed).push({ ...c, ...(ok ? {} : { code: 'away-child-still-running' }) });
   }
-  return { ok: failed.length === 0, stopped, orphanTurnsStopped: children, failed,
-    say: stopped.length || children.length ? `Stopped ${stopped.length} daemon(s) and ${children.length} orphaned away turn(s). A Soul whose client was old starts the home's own at its next command.` : 'Nothing to reap.' };
+  return { ok: failed.length === 0, stopped, orphanTurnsStopped: children, failed, ...(otherHomes === undefined ? {} : { otherHomes }),
+    say: (stopped.length || children.length ? `Stopped ${stopped.length} daemon(s) and ${children.length} orphaned away turn(s). A Soul whose client was old starts the home's own at its next command.` : 'Nothing to reap.') + (otherHomes === undefined ? '' : ` ${leftOut(otherHomes)}`) };
 }
