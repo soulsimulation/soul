@@ -1,6 +1,6 @@
 // R15b (#3517): resolve a client's occurrence from the calendar published on its copy's root (E6/E7), then invert
 // E7b's clock mapping for one real deadline. This reads no clock and keeps no world clock of its own.
-import { allFields, byRoots, decode, publicWordsOf, recordsOf } from '../brief/copy.mjs';
+import { byRoots, decode, fieldsButGround, publicWordsOf, recordsOf } from '../brief/copy.mjs';
 import { worldNow } from '../clock/clock.mjs';
 import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
@@ -19,7 +19,7 @@ export const calendarOf = byRoots((copy) => {
     // souls#6687: the offsets (field 62, about 5 KB) are a record of their own (key 0).
     const m = decode(bytes);
     if (!(m instanceof Map) || !(m.get(6) instanceof Map)) continue;
-    const fields = allFields(copy, m);
+    const fields = fieldsButGround(copy, m);
     const day = fields.get(60), origin = fields.get(61), offsets = fields.get(62);
     if (!integer(day) || day <= 0 || !integer(origin) || !Array.isArray(offsets) || !offsets.length) continue;
     if (!offsets.every((p, i) => Array.isArray(p) && p.length === 2 && p.every(integer)
@@ -167,7 +167,7 @@ export function calendarItems(copy, kinds) {
   for (const m of recordsOf(copy)) {
     const id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
     if (!id || !isCalendarEntry(entry)) continue;
-    const fields = allFields(copy, m);
+    const fields = fieldsButGround(copy, m);
     const field = (name) => fields.get(entry.state[name].n) ?? fields.get(BigInt(entry.state[name].n));
     const ns = kind.split(':')[0], byType = Object.fromEntries(Object.keys(entry.links ?? {}).map((l) => [`${ns}:${l}`, l]));
     const links = Object.fromEntries(Object.keys(entry.links ?? {}).map((l) => [l, []]));

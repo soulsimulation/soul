@@ -305,7 +305,9 @@ test('soulsimulation/soulsimulation#9581: an edit the world made, and a check, n
   const east = [759250125, 0, 759250125, 0], pose = (x, y, z) => new Map([[2, [x, y, z]], [3, east]]);
   const bench = put(new Map([[1, id(3)], [2, 'eden:bench@1220aa'], [3, id(2)], [7, pose(4_000_000, 2_000_000, 4_000_000)]]));
   const tiles = [[0, 0, new Uint8Array(new Int32Array(25).fill(2000).buffer), new Uint8Array(16)]];
-  const ground = put(new Map([[1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000], [25, tiles]])], [10, [bench]]]));
+  // the tiles a record of their own, as every ground past 64 KiB has them (soulsimulation/soulsimulation#10197: the rows leave it closed)
+  const apart = put(new Map([[1, id(2)], [5, new Map([[1, 1]])], [6, new Map([[25, tiles]])]]));
+  const ground = put(new Map([[0, [[25, apart]]], [1, id(2)], [2, 'eden:ground@1220bb'], [3, id(1)], [6, new Map([[24, 32_000]])], [10, [bench]]]));
   const room = put(new Map([[1, id(4)], [2, 'eden:room@1220cc'], [3, id(1)]]));
   const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground, room]]]))).toString('hex');
   const editsWaiting = new Map(), copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
