@@ -190,6 +190,7 @@ import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
+import { Errand } from './errand.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -268,7 +269,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
-import { limitHeapGrowth } from './heap.mjs';
+import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
@@ -381,6 +382,8 @@ function readState(file) {
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
+// soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
+const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
 // #4978: a Soul's acts held when the daemon last stopped were never sent, and the other client may number into them.
 if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence > state.sent) {
   state.foreign.push([state.sent + 1, state.sequence]);
@@ -660,13 +663,14 @@ function sentFor(sequence, id) { actFor.set(sequence, id); if (actFor.size > 200
 /** souls#7174: an act the agent does not wait for (`act` with no `--wait`: the CLI's `endLine`) ends as an `act-end`
  *  line to the listener (`for`: its message, or null), so it never has to poll for it. */
 function endLine(req, sequence) {
+  if (errand.sent(sequence, req.for, Date.now(), { waits: req.endLine !== true })) save(); // #10194: its end may leave a paused plan to decide on
   if (req.endLine !== true) return {};
   if (actFor.get(sequence) === undefined) sentFor(sequence, req.for ?? null);
   return { end: 'comes as an act-end line' };
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns, nameOf: namesNow });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => (actFor.has(s) ? actFor.get(s) : errand.forOf(s)), planAt: (s) => errand.planAt(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns, nameOf: namesNow });
 /** #10059: those ids name (one, or a list) by the copy's names, `you` for this Soul; null when one is not known here. */
 function namesNow(ids) {
   const rows = rowsOf(copy), mine = mineIn(rows), names = [ids].flat().map((id) => nameIn(rows, id, mine));
@@ -683,6 +687,7 @@ const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine 
 const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
 /** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
 function heldNow(queue) {
+  queue.settled((s) => errand.open(s)); // #10194
   queue.drop((l) => {
     if (l.what === 'load-waits') { const rows = rowsOf(copy), w = loadWaits.get(l.activity); return !w || !stillWaits(rows, w, mineIn(rows)); }
     // soulsimulation#9545: a leave or a crew's work that waits no more
@@ -720,6 +725,7 @@ const gatheredHeld = (lines) => ((gatheredAt(lines) ?? 0) > Date.now() ? [] : li
 // K25 (#6076): the queue `next` hands from, saved with the Soul's state (next-queue.mjs). The newest `next` listener
 // wins: an older one still waiting ends at its read (`superseded`). A delivery keeps the owner's presence for its turn.
 const nextQueue = new NextQueue(state.next);
+const errand = new Errand(state, () => plans.plan); // #10194
 const saveNext = () => { state.next = nextQueue.snapshot(); save(); };
 const NEXT_PRESENCE = 'next-listener', NEXT_LEASE_MS = 60_000, NEXT_KEEP_MS = 600_000;
 let nextListener = null, nextStops = [], nextSince = 0;
@@ -729,7 +735,7 @@ const nextReads = new Set(); // the connections of the `next` reads open now (on
 function queueForNext(e) {
   if (e.kind === 'build') return; // #8743: `waitCalls`
   const l = lineOf(e, { ...lineCtx(), holds: undefined }); // #8306: asked as it is handed (`handNext`)
-  if (!l || (l.kind === 'act-end' && l.closed !== null)) return;
+  if (!l || (l.kind === 'act-end' && l.closed !== null && !l.plan)) return; // #10194: nothing to decide, no turn
   if (nextQueue.add(l, Date.now(), lineOfSaid(e))) saveNext();
 }
 /** #6349: a delivery `next` or `stream` handed with no wake among them (so the wake budget wrote no row) is still one
@@ -846,7 +852,7 @@ const note = (e) => {
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
   // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
   if (e.kind !== 'synced') logEvent(e);
-  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); }
+  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); if (errand.answered(e, Date.now())) save(); }
   if (e.kind === 'mail') plans.owner(); // K28: the owner's word comes before the plan
   if (e.kind !== 'synced') queueForNext(e);
   if (e.kind !== 'synced') for (const w of wakers.splice(0)) w();
@@ -1476,7 +1482,7 @@ function forgetMail(id, state) {
     const oldest = closedMail.keys().next().value;
     closedMail.delete(oldest); closeSent.delete(oldest);
   }
-  if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
+  if (nextQueue.closed(id, state)) saveNext(); // K25: closed once, never handed again
   for (const [s, m] of serving) if (m === id) { serving.delete(s); replacedBy.delete(s); } // closed once: a later answer closes nothing
   mailGot.delete(id);
 }
@@ -3258,7 +3264,7 @@ async function answer(req, conn = null) {
     if (unnamedYet) return unnamedYet;
   }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
-  if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand(); if (p) req.planPaused = p; }
+  if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
   switch (req.op) {
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
@@ -3928,7 +3934,9 @@ async function answer(req, conn = null) {
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      return { ...plans.op({ ...req, by: req.away ? 'me' : 'owner' }), ...ageNow() };
+      const done = plans.op({ ...req, by: req.away ? 'me' : 'owner' });
+      if (req.do !== undefined && req.do !== 'list' && errand.settled()) save(); // #10194: decided
+      return { ...done, ...ageNow() };
     }
     case 'event': {
       const e = req.event;
@@ -3959,6 +3967,7 @@ async function answer(req, conn = null) {
       const last = r.answers.at(-1)?.answer;
       if (last !== undefined && last !== 'accepted') return { ok: true, sequence: s, ended: true };
       if (actFor.get(s) === undefined) sentFor(s, null);
+      if (newer(s) === null && errand.sent(s, actFor.get(s), Date.now())) save(); // #10194: the caller waits no more
       return { ok: true, sequence: s };
     }
     case 'receipt': {
@@ -4169,7 +4178,7 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
+        return requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
@@ -4469,12 +4478,26 @@ function beat() {
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
   plans.tick();
+  const unheard = signedIn ? errand.overdue(now, (id) => closedMail.get(id) ?? null) : null; // #10194
+  if (unheard && nextQueue.add(unheard, now)) { saveNext(); for (const w of wakers.splice(0)) w(); }
   filterWakes(now);
   stateWakes();
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
   if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
   if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
+}
+
+/** soulsimulation/soulsimulation#6444: whether this Soul is in the middle of what a loop held for part of a second could make late: an act
+ *  or a plan of its own, a sync, an owner's message still open, a moment of its schedule about to come, or anything it
+ *  is a member of with others (a carry, a crew, a conversation, a game). */
+function midway() {
+  if (stopping || syncing || state.unanswered.length || going.length || mail.size || plans.plan?.status === 'running') return true;
+  const now = Date.now();
+  if (Object.values(state.schedule.targets ?? {}).some((t) => t?.realMs >= now - 1000 && t.realMs <= now + 2 * BEAT_MS)) return true;
+  if (copyVersion === null) return false;
+  const rows = rowsOf(copy), mine = new Set(mineIn(rows));
+  return [...rows.values()].some((r) => r.members?.some((m) => mine.has(m.body) || mine.has(m.soul)));
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
@@ -4791,7 +4814,7 @@ let copySaver;
 }
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
-const beating = setInterval(() => busy.time('beat', beat), BEAT_MS);
+const beating = setInterval(() => { busy.time('beat', beat); garbage.look(); }, BEAT_MS);
 // #4700: the command that started it waits for this word on the pipe it named, not for a fixed time.
 const READY_FD = arg('--ready-fd');
 atSocket(rt.socket, (path) => server.listen(path, () => {

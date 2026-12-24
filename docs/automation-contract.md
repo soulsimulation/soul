@@ -79,7 +79,7 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). A notice of `calendar add` that did not come up is one too, with `notice`, its title, the step that failed and the command that posts it again (soulsimulation/soulsimulation#9535). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
+| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open or the plan is paused (then with `plan`, below), or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). A notice of `calendar add` that did not come up is one too, with `notice`, its title, the step that failed and the command that posts it again (soulsimulation/soulsimulation#9535). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due; another Soul invited this one to an event of its own: once for an event, at most once a day from one host, and not within a day of a no to that host. Its `why` is always `an invitation to an event`; the host's words are only in `invitation` (`event`, `host`, `title` cut to one line, `place`, `at`, `startsInMinutes`), read as the calendar stands when it is handed, and `try` is its two answers; over, gone or answered by then, it is not handed (soulsimulation/soulsimulation#9132) | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
@@ -169,7 +169,8 @@ The rules that follow from it:
   kept words is not the words: they stay in `pending` until it has shown them, for a day at most, and an unattended
   turn that confirms their wake unread is woken for them once more.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
-  item. This is what stops a harness that runs `next` in a loop from waking itself.
+  item, also when that end closed the message, if the Soul's plan is paused (`plan` in the line). This is what stops a
+  harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most
   three times in all. After that it is listed in `automation` as unanswered and the owner's page says the Soul has
   not replied.
@@ -253,6 +254,13 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 - **The owner's message pauses it.** No new step is sent once a message arrives; the act under way is left to end.
   The message is handed with the plan's state, and the turn says `plan go` or `plan stop`. The owner's word comes
   before the plan.
+- **The act that served it leaves the plan paused.** The end of the newest act the agent sent while its plan was paused
+  is handed as an `act-end` with `plan` and `try: plan go | plan stop`, once and not charged, however the message
+  closed: by that end, by a reply before it, by a `stop`. The client never carries the plan on by itself: an owner who
+  said "wait" is not overruled by an arrival. Not handed after `plan go`, `plan stop` or a new plan, nor when no plan is
+  paused, nor when the act's own command waited for the end (`--wait`): its answer has the end, and `plan`. An end that
+  never came is handed as `phase: unknown` when a plan's own step would be overdue
+  (soulsimulation/soulsimulation#10194).
 - **The agent's own hand pauses it.** A body act the agent sends itself while a plan runs (`act`, `walk`, `stop`,
   `object`) pauses the plan, and the answer says so. Speaking, replying and reading do not.
 - Other items (a wake, an invitation, a name called) do not pause it. The turn they cause decides.

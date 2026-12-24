@@ -25,6 +25,7 @@
 // Wakes are not here: the wake budget (../wake/wake.mjs) keeps its own handed and taken, and `next` asks it beside.
 
 import { pickLines, pieceOf } from '../cli/fit.mjs';
+import { DECIDE } from './errand.mjs';
 
 export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 /** souls#8006: how long a line said in a gathering this Soul is in waits for more before it wakes a listener: at most
@@ -208,11 +209,23 @@ export class NextQueue {
   }
 
   /** The message `id` closed: it leaves the queue, and so does an act's end for it (that needs a turn only while the
-   *  message is open). */
-  closed(id) {
+   *  message is open), unless it leaves a paused plan to decide on (soulsimulation#10194, errand.mjs) and no reader
+   *  said it has it. `state`: how the message closed. */
+  closed(id, state = null) {
     const before = this.items.length;
-    this.items = this.items.filter((i) => i.id !== id && !(i.kind === 'act-end' && i.line.for === id));
-    return before !== this.items.length;
+    const kept = (i) => i.line.plan && (i.state === 'waiting' || i.unprinted);
+    this.items = this.items.filter((i) => i.id !== id && !(i.kind === 'act-end' && i.line.for === id && !kept(i)));
+    const open = this.items.filter((i) => i.kind === 'act-end' && i.line.for === id);
+    for (const i of open) i.line = { ...i.line, closed: state };
+    return before !== this.items.length || open.length > 0;
+  }
+
+  /** soulsimulation#10194: a waiting act's end that says the plan is paused, once that is `open(sequence)` no more (the
+   *  agent decided on the plan, or sent a newer act): it goes, or, while its message is open, says it no more. */
+  settled(open) {
+    const over = (l) => l.kind === 'act-end' && l.plan && !open(l.sequence);
+    this.drop((l) => over(l) && l.closed !== null);
+    for (const i of this.items) if (i.state === 'waiting' && over(i.line)) { const { plan: _p, try: t, ...rest } = i.line; i.line = t && t !== DECIDE ? { ...rest, try: t } : rest; }
   }
 
   /** Counts by state, for `status`. */

@@ -3,7 +3,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
+import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
@@ -524,8 +524,8 @@ async function grounded(ops) {
   return lifted.ok === false ? lifted : groundedOps(ops, lifted, (id) => rowsOf(copy).get(id));
 }
 
-/** The open ground's field that holds its tiles, and a floor's its walked surfaces (`v2/tools/import-eden`). */
-const F_TILES = 25, F_SURFACES = 14;
+/** A floor's walked surfaces (`v2/tools/import-eden`). */
+const F_SURFACES = 14;
 /** soulsimulation/soulsimulation#9581: what the edit's `ops` (`batch`: as the library read them) put wholly under the
  *  open ground, as `{ under_ground }` (`creator/under-ground.mjs`), a placed thing by its new id (`names`); `{}` for
  *  nothing. It asks the world nothing, and words that cannot be made never turn an edit the world made into a refusal. */
@@ -534,7 +534,7 @@ async function underGroundOf(ops, batch, names = {}) {
     const read = JSON.parse(batch), list = Array.isArray(read) ? read : read.ops;
     const rows = rowsOf(copy), fieldsOf = (r) => new Map([...(r?.fields ?? [])].map(([n, v]) => [Number(n), v]));
     // the ground's heights are read only for an edit that puts something straight in the node that holds them
-    const onIt = (o) => Array.isArray(o.at) && fieldsOf(rows.get(String(o.op === 'place' ? o.in : o.op === 'move' ? rows.get(String(o.node))?.parent : ''))).has(F_TILES);
+    const onIt = (o) => Array.isArray(o.at) && isGround(rows.get(String(o.op === 'place' ? o.in : o.op === 'move' ? rows.get(String(o.node))?.parent : '')));
     if (!list.some(onIt)) return {};
     const lifted = await liftOf();
     if (!lifted.lift) return {};
@@ -559,7 +559,7 @@ async function offTopOf(batch) {
     const rows = rowsOf(copy), kinds = heldKinds(), seen = new Map();
     const rowAt = (id) => {
       const r = rows.get(id);
-      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])) });
+      if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: { ...Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])), ...(isGround(r) ? { [F_TILES]: true } : {}) } });
       return seen.get(id);
     };
     const { things, more } = await offTop(list, {
