@@ -4,7 +4,7 @@
 // kernel: `pss` counts a page several processes share once in all (/proc/<pid>/smaps_rollup), `own` the pages of one alone.
 //   node many.mjs --dir <fresh> --facts <facts.json> --entries <kinds folder> [--souls 10] [--arms proc,thread] [--repeats 2] [--stock <json>] [--out <json>]
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -130,6 +130,17 @@ try {
       }
     }
   }
+  // What holds one Soul's heap, after thirty seconds of acts: a snapshot of one process, read by `heap-read.mjs`.
+  await stopAll();
+  env.SOULS_TRIAL_SNAP = '1';
+  await startArm('proc');
+  await busy(ids, 30_000);
+  const { pid } = await status(ids[0]), at = runtimeOf(home, ids[0]).dir;
+  process.kill(pid, 'SIGUSR2');
+  const file = () => readdirSync(at).find((f) => f.endsWith('.heapsnapshot'));
+  for (let k = 0, size = -1; k < 120; k++) { await sleep(2000); const now = file() ? statSync(join(at, file())).size : -1; if (now > 0 && now === size) break; size = now; }
+  const read = await new Promise((ok) => execFile(process.execPath, ['--max-old-space-size=8000', join(here, 'heap-read.mjs'), join(at, file())], { maxBuffer: 1 << 26 }, (e, out, err) => ok(e ? String(err).slice(-600) : out)));
+  log(`the heap of one Soul\n${read}`);
 } catch (e) { result.error = String(e?.stack ?? e); log(result.error); process.exitCode = 1; } finally {
   await stopAll().catch(() => {});
   for (const p of procs) if (p.exitCode === null) p.kill('SIGTERM');
