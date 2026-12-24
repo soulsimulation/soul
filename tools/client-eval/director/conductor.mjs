@@ -224,9 +224,10 @@ export function makeConductor({ run, notesFile, gapMs, told, log, sideBySide = 5
     told({ ...d, what: 'handed' });
     const cast = answer(await cmd(['cast']));
     const souls = (cast.souls ?? []).map(castLine).filter(Boolean);
+    const known = readNotes(notesFile).cast; // `cast` leaves out the last Souls of ten (its 2,000 characters): their names are in the notes
     const by = new Map();
     for (const l of r.lines) if (l.soul) by.set(l.soul, [...(by.get(l.soul) ?? []), l]);
-    const list = [...by].map(([id, items]) => [souls.find((s) => s.id === id)?.name ?? id, id, items, 'items']);
+    const list = [...by].map(([id, items]) => [(souls.find((s) => s.id === id) ?? known.find((s) => s.id === id))?.name ?? id, id, items, 'items']);
     if (first) for (const s of souls) if (s.idle && !by.has(s.id)) list.push([s.name, s.id, [], 'unasked']);
     const done = await turns(list);
     d.cast = Buffer.byteLength(JSON.stringify(cast)); d.home = cast.home ?? null; d.idle = souls.filter((s) => s.idle).map((s) => s.name); d.ms = Date.now() - d.at; d.turns = done.length;

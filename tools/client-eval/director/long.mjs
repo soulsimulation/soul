@@ -292,7 +292,9 @@ export async function report(dir) {
   const charged = f.turnList.filter((r) => r.charged);
   // the home's list says what each daemon handed; what the conductor was given is what `next` printed
   const daemonHands = f.turnList.filter((r) => r.mode === 'live' && r.why !== 'found nothing').flatMap((r) => (r.souls ?? []).map((s) => ({ at: r.at, soul: s, cause: r.cause, charged: r.charged })));
-  const unseen = daemonHands.filter((d) => !handed.some((x) => Math.abs(x.at - d.at) < 5000 && x.items.some((i) => i.soul === d.soul)) && !rows.some((x) => x.what === 'dropped' && Math.abs(x.at - d.at) < 5000 && x.items.some((i) => i.soul === d.soul)));
+  const kindOf = (cause) => (/^(called|invite|act-end|member|creator|mail|heard)\b/.exec(cause)?.[1] ?? null), wake = (k) => k === 'wake' || k === 'plan';
+  const near = (d, x) => x.at >= d.at - 1000 && x.at < d.at + 15_000 && x.items.some((i) => i.soul === d.soul && (kindOf(d.cause) ? i.kind === kindOf(d.cause) : wake(i.kind)));
+  const unseen = daemonHands.filter((d) => !rows.some((x) => (x.what === 'handed' || x.what === 'dropped') && near(d, x)));
   const pageActs = mails.filter((m) => m.acts).map((m) => ({ name: m.name, s: toAct(world, m.soul, m.at, m.at + (m.answeredAfterMs ?? 0)) })).filter((x) => x.s !== null);
   const directed = rows.filter((r) => r.what === 'directed').map((d) => ({ words: d.words.slice(0, 60), to: d.to, turnMs: d.turns.map((t) => t.at - d.at), actMs: d.turns.map((t) => toAct(world, people.find((p) => p.name === t.name)?.id, d.at, t.at)) }));
   const mem = memoryOf(samples, names), hoursRun = (end - meta.t0) / HOUR;
@@ -306,7 +308,7 @@ export async function report(dir) {
     acts: { begun: world.filter((x) => x.at >= meta.t0 && x.at < end).length, windowMin: day.windowMs / MIN, windows: wins.length * names.length, still: still.map((s) => ({ name: nameOf(s.soul), from: est(s.from) })),
       perSoul: Object.fromEntries(people.map((p) => [p.name, world.filter((x) => x.soul === p.id && x.at >= meta.t0 && x.at < end).length])), finishedBySoulsOwnMemory: Object.fromEntries(people.map((p) => [p.name, remembered(join(dir, 'home/.souls'), p.id).filter((x) => x.phase === 'completed' && x.at >= meta.t0).length])) },
     direction: { pageToActS: { n: pageActs.length, middle: middle(pageActs.map((x) => x.s)) / 1000, most: most(pageActs.map((x) => x.s)) / 1000 }, chat: directed },
-    turns: { deliveries: deliveries.length, soulTurns: turns.length, unasked: turns.filter((t) => t.why === 'unasked').length, perSoul: Object.fromEntries(names.map((n) => [n, turns.filter((t) => t.name === n).length])), charged: charged.length, chargedInOneMoment: most([...charged.reduce((m, c) => m.set(Math.round(c.at / 1000), (m.get(Math.round(c.at / 1000)) ?? 0) + 1), new Map()).values()]),
+    turns: { deliveries: deliveries.length, soulTurns: turns.length, unasked: turns.filter((t) => t.why === 'unasked').length, perSoul: Object.fromEntries(names.map((n) => [n, turns.filter((t) => t.id === people.find((p) => p.name === n).id).length])), charged: charged.length, chargedInOneMoment: most([...charged.reduce((m, c) => m.set(Math.round(c.at / 1000), (m.get(Math.round(c.at / 1000)) ?? 0) + 1), new Map()).values()]),
       bytesPerSoulTurn: middle(bytes), bytesPerDelivery: middle(dBytes), secondsPerSoulTurn: middle(turns.map((t) => t.ms)) / 1000,
       estimate: { note: 'four bytes a token, answers read once, the skill (about 1,450 tokens) read first in each Soul turn; what a model writes and re-reads is not in it', tokens: Math.round((sum(bytes) + sum(dBytes)) / 4 + turns.length * 1450) } },
     lines: { handedByClientsNotPrintedByNext: unseen.map((u) => ({ at: est(u.at), name: nameOf(u.soul), cause: String(u.cause).slice(0, 80), charged: u.charged })), droppedWithTheChat: rows.filter((x) => x.what === 'dropped').flatMap((x) => x.items).length },
