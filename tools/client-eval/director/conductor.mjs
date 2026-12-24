@@ -198,7 +198,7 @@ export function makeConductor({ run, notesFile, gapMs, told, log, sideBySide = 5
         const seats = asleep ? [] : ((await soul('find', 'seat', '--limit', '12')).found ?? []).map((f) => f.id);
         const near = (look.here ?? []).map((w) => /\(([0-9a-f]{32}-\d+)/.exec(w)?.[1]).filter(Boolean);
         const out = (look.outward ?? []).filter((o) => o.id).map((o) => o.id);
-        const a = await soul('plan', ...stretch({ name, now: Date.now(), gapMs, places: [...new Set([...near, ...out])], seats, night }));
+        const a = await soul('plan', ...stretch({ name, now: Date.now(), gapMs, places: [...new Set([...near, ...out])], seats, night }), ...(process.env.LONG_REFUSED ? ['--refused', process.env.LONG_REFUSED] : []));
         words.push(a.ok === false ? `no plan (${a.code})` : `plan of ${a.plan?.of ?? '?'} steps`);
         if (hash(`${name} ${Math.floor(t.at / 60_000)}`) % 3 === 0 && look.souls_near?.length) {
           const other = look.souls_near[0].split(' (')[0];
