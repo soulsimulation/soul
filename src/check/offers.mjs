@@ -11,7 +11,9 @@
 //            A parameter with a `select` is chosen by the world when it is left out.
 //   steer, stop, land   a thing that moves on a course (a punt, #3603) with seats for bodies: the engine's own verbs
 //            `carrier:steer`, `carrier:stop` and `carrier:land` for a rider seated in it. steer takes the point to row
-//            toward, `x=<m> z=<m>` in the world's metres; land rows home, and a point given must be by its home.
+//            toward, `x=<m> z=<m>` in the world's metres; land rows home, and a point given must be by its home. A thing
+//            its entry says is driven on level ground (a bicycle, soulsimulation/soulsimulation#10336) is steered from
+//            standing too, and stopped under way; its own gesture of the same name moves nothing and is left out.
 // Each carries `act`, its word for `act`, and `usage`, the whole command with each parameter as `<name>=<...>`; a form
 // with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false"),
 // and one that takes a role the thing cannot start without, `needs_others`: the other such roles (souls#7326).
@@ -99,6 +101,13 @@ function carrierOffers(id) {
   ];
 }
 
+/** What entry `e` says of being driven on level ground: the place it is driven from, and its form that only turns the
+ *  handlebar while the engine's `carrier:steer` drives it; else null (a boat, a ride, a parked car). */
+export function drivenOf(e) {
+  const v = e?.vehicle;
+  return v?.ground === 'level' && e.slots?.[v.drive] ? { drive: v.drive, form: v.steer ?? null } : null;
+}
+
 const kindWords = (k) => String(k ?? '').split('@')[0].replace(/^[^:]*:/, '').replace(/_/g, ' ');
 const valueWord = (v) => (v?.arg ? `the ${v.arg} given` : typeof v === 'string' ? v : JSON.stringify(v));
 /** Whose field or point a need reads: the thing an argument names, the place it is linked to, or the thing's own. */
@@ -151,7 +160,7 @@ export function needsOf(entry, f) {
  */
 export function offersOf(id, entry, { moving = false, part = false, unreached = null } = {}) {
   const out = [{ name: 'walk', act: `walk:${id}`, usage: `act ${id}` }];
-  const forms = entry?.forms ?? {};
+  const forms = entry?.forms ?? {}, driven = part ? null : drivenOf(entry);
   // souls#7326: a form that takes one of the thing's roles it cannot start without (`need: required`) names the
   // others, which other Souls must hold before it starts (`needs_others`: a chess table's white waits for a black)
   const roles = rolesOf(entry), required = roles.filter((r) => r.need === 'required').map((r) => r.role);
@@ -165,6 +174,7 @@ export function offersOf(id, entry, { moving = false, part = false, unreached = 
     if (!askable(f)) continue;
     // souls#7462: nor is one whose walk point the world says no body reaches (`no-reach.mjs`): it would be refused.
     if (unreached?.has(name)) continue;
+    if (driven?.form === name) continue; // the engine's own steer, below, is the one that goes anywhere
     const takes = f?.takes ?? {};
     // A form named as a move (`sit` on a picnic table) is that form only when it is given its arguments; bare, the
     // word is the move, which does not walk there first. So its slot is not left to the world: the first is named.
@@ -188,7 +198,8 @@ export function offersOf(id, entry, { moving = false, part = false, unreached = 
     const needs = needsOf(entry, f), others = othersOf(name);
     out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}), ...(others.length ? { needs_others: others } : {}) });
   }
-  if (moving && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
+  if (driven) out.push(...carrierOffers(id).filter((o) => o.name === 'steer' || (moving && o.name === 'stop')).map((o) => ({ ...o, needs: [`you sit in its ${kindWords(driven.drive)}`] })));
+  else if (moving && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
   return out;
 }
 
