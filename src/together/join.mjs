@@ -314,7 +314,11 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
 export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {}, applies }) {
   if (req.leave && req.activity === undefined) return leaveOne(rows, { mine, entryOf, kinds });
   const id = req.activity, row = rows.get(id);
-  if (!ID.test(String(id ?? ''))) return req.leave ? no('leave-usage', LEAVE_USAGE) : no('join-usage', 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command');
+  // soulsimulation#10351: `leave` with the words for what it is in, or with the thing that is played at
+  if (req.leave && !ID.test(String(id ?? ''))) return leaveSaid(rows, id, { mine, entryOf, kinds, served });
+  const played = req.leave && row ? insOf(rows, { mine, entryOf, kinds }).find((x) => playedAt(rows, x, served)?.id === id) : null;
+  if (played && !heldRole(row, { mine, entryOf })) return leaveIn(rows, played, { mine, entryOf, kinds });
+  if (!ID.test(String(id ?? ''))) return no('join-usage', 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command');
   // #5673: a thing with roles: its own forms join and leave it
   if (row && !row.members && rolesOf(entryOf(row)).length) return rolePlan(rows, { ...req, skip: undefined }, { mine, me, at, entryOf, applies, skip: Array.isArray(req.skip) ? req.skip : [] });
   // #10042: an assembly's id stands for its build, to join and to leave
@@ -377,7 +381,7 @@ function openPlan(rows, row, req, { served, mine, kinds, entryOf }) {
 }
 
 /** `leave`'s usage: what it takes. */
-const LEAVE_USAGE = 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)';
+const LEAVE_USAGE = 'leave [<id> | <its name>]: what you joined; none: the one thing you are in (`look` shows it)';
 
 /** Whether a row with members holds this Soul. */
 const holdsMe = (row, mine) => Boolean(row?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
@@ -399,23 +403,62 @@ function leavePlan(rows, row, id, mine, ctx = null) {
   return { leave: id, word, send, ...(ctx && worldRunOf(rows, row, ctx) ? { world_run: true } : {}) };
 }
 
-/**
- * The one thing this Soul is in, for `leave` with no id (souls#6477): a role it holds at a thing, an activity, a crew,
- * a conversation or an offer it is a member of. One: its leave (`leavePlan`, or the role's exit form). None, or more
- * than one: refused, naming each `leave <id>` (`leave-which`, one per line).
- */
-export function leaveOne(rows, { mine, entryOf, kinds = {} }) {
+/** The role of thing `row` this Soul holds, or undefined. */
+const heldRole = (row, { mine, entryOf }) => rolesOf(entryOf(row)).find((x) => holdersOf(row, x.role).some((b) => mine.includes(b)));
+
+/** Everything this Soul is in: a role it holds at a thing (`thing`), an activity, a crew, a conversation or an offer it
+ *  is a member of: `[{id, word, thing?}]`. */
+function insOf(rows, { mine, entryOf, kinds = {} }) {
   const ins = [], run = worldRunIn(rows, mine, { kinds, entryOf });
   for (const r of rows.values()) {
     // souls#6498: in one the world runs, the crews it forms for its steps are its own, not another thing to leave
     if (r.members) { if (holdsMe(r, mine) && !(run && r !== run.row && isCrew(r.kind))) ins.push({ id: r.id, word: wordOfRow(rows, r, { kinds, entryOf }) }); continue; }
-    const role = rolesOf(entryOf(r)).find((x) => holdersOf(r, x.role).some((b) => mine.includes(b)));
+    const role = heldRole(r, { mine, entryOf });
     if (role) ins.push({ id: r.id, word: `${role.role} at the ${local(plainKind(r.kind)).replace(/_/g, ' ')}`, thing: true });
   }
+  return ins;
+}
+
+/** The thing one of `insOf` is played at (a harvest's basket): the one it stands on, of the kind the world serves it for
+ *  (`at`). Null for one played anywhere, which stands on the ground or in a place. */
+function playedAt(rows, x, served) {
+  const row = rows.get(x.id), on = x.thing ? null : rows.get(row?.parent), at = servedOf(served, row?.kind)?.at;
+  return on && at && plainKind(on.entry ?? on.kind) === at ? on : null;
+}
+
+/** The leave of `one` of `insOf`: `leavePlan`, or the role's exit form. */
+const leaveIn = (rows, one, { mine, entryOf, kinds }) => (one.thing ? rolePlan(rows, { activity: one.id, leave: true }, { mine, entryOf, at: () => null }) : leavePlan(rows, rows.get(one.id), one.id, mine, { kinds, entryOf }));
+
+/** `leave-which`: each of `ins` with its own command, one per line. */
+const leaveWhich = (ins) => no('leave-which', `you are in ${ins.length}: leave one by its id:\n${ins.map((x) => `${x.word} (${x.id}): \`leave ${x.id}\``).join('\n')}`);
+
+/**
+ * The one thing this Soul is in, for `leave` with no id (souls#6477): one of `insOf`. One: its leave. None, or more than
+ * one: refused, naming each `leave <id>` (`leave-which`, one per line).
+ */
+export function leaveOne(rows, ctx) {
+  const ins = insOf(rows, ctx);
   if (!ins.length) return no('not-joined', 'you are in nothing to leave: `look`');
-  if (ins.length > 1) return no('leave-which', `you are in ${ins.length}: leave one by its id:\n${ins.map((x) => `${x.word} (${x.id}): \`leave ${x.id}\``).join('\n')}`);
-  const [one] = ins, row = rows.get(one.id);
-  return one.thing ? rolePlan(rows, { activity: one.id, leave: true }, { mine, entryOf, at: () => null }) : leavePlan(rows, row, one.id, mine, { kinds, entryOf });
+  return ins.length > 1 ? leaveWhich(ins) : leaveIn(rows, ins[0], ctx);
+}
+
+const wordsIn = (v) => String(v ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const LITTLE = new Set(['the', 'a', 'an', 'my', 'our', 'this', 'that', 'at', 'in', 'on', 'of', 'from']);
+
+/**
+ * soulsimulation#10351: `leave the harvest basket`: the one thing this Soul is in that goes by all of `said`'s words: its own
+ * word or name, or the name of the thing it is played at (`playedAt`). Never one it is not in: with none, or several, it
+ * is refused with the command of each it is in.
+ */
+function leaveSaid(rows, said, ctx) {
+  const words = wordsIn(said).filter((w) => !LITTLE.has(w)), ins = insOf(rows, ctx);
+  if (!words.length) return no('leave-usage', LEAVE_USAGE);
+  if (!ins.length) return no('not-joined', 'you are in nothing to leave: `look`');
+  const goesBy = (x) => new Set([x.word, rows.get(x.id)?.name, playedAt(rows, x, ctx.served)?.name].flatMap(wordsIn));
+  const found = ins.filter((x) => { const its = goesBy(x); return words.every((w) => its.has(w)); });
+  if (found.length === 1) return leaveIn(rows, found[0], ctx);
+  if (found.length) return leaveWhich(found);
+  return no('not-joined', `you are in no ${words.join(' ')}; you are in ${ins.map((x) => `${x.word}: \`leave ${x.id}\``).join('; ')}`);
 }
 
 /**

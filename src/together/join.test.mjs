@@ -1275,6 +1275,30 @@ test('souls#6477 A3: four plain joins at the tennis court are four players; two 
   assert.deepEqual(took, ['red', 'blue', 'red', 'blue']);
 });
 
+// soulsimulation#10351: two pick into a basket; what `look` names is the activity on it, what anybody says is the basket.
+test('soulsimulation#10351: leave by the thing an activity is played at, or by its words, is the leave of that activity', () => {
+  const basket = id(60), pick = id(61), talkId = id(62), other = id(63);
+  const list = { ...served, activities: [...served.activities, { kind: 'eden:harvest_together', name: 'eden:harvest_together', word: 'harvest-together', at: 'eden:harvest_together', roles: [{ role: 'eden:one', most: 1 }, { role: 'eden:other', most: 1 }] }] };
+  const thing = (n) => [n, { id: n, name: 'harvest basket', kind: 'eden:harvest_together', parent: ground, pos: [0, 0, 4e6] }];
+  const picking = (who) => [pick, { id: pick, kind: 'eden:harvest_together_activity', parent: basket, started: true, members: [{ role: 'eden:one', body: who, soul: id(98) }, { role: 'eden:other', body: ada }] }];
+  const talk = [talkId, { id: talkId, kind: 'souls:conversation', parent: ground, members: [{ role: 'souls:opener', body: me, soul: id(99) }, { role: 'souls:member', body: bo }] }];
+  const leave = (activity, more) => { const rows = rowsOf(more); return joinPlan(rows, { activity, leave: true }, { served: list, kinds, mine, me, at: atOf(rows), entryOf }); };
+  const gone = { leave: pick, word: 'harvest-together', send: { op: 'give', do: 'leave', offer: pick } }, both = [thing(basket), thing(other), picking(me), talk];
+  for (const said of [pick, basket, 'harvest', 'the harvest basket', 'Harvest-together']) assert.deepEqual(leave(said, both), gone, said);
+  // where it is not in one: another basket, one others pick at, the ground a talk stands on
+  assert.equal(leave(other, both).code, 'not-joined');
+  assert.equal(leave(basket, [thing(basket), picking(bo), talk]).code, 'not-joined');
+  assert.equal(leave(ground, both).code, 'not-joined');
+  // words that fit nothing it is in name what does; in nothing, or no word at all: refused too
+  const none = leave('the piano', both);
+  assert.equal(none.code, 'not-joined');
+  for (const n of [pick, talkId]) assert.ok(none.detail.includes(`\`leave ${n}\``), none.detail);
+  assert.equal(leave('basket', [thing(basket)]).code, 'not-joined');
+  assert.equal(leave('the', both).code, 'leave-usage');
+  assert.deepEqual(requestOf(['leave', 'the', 'harvest', 'basket']).req, { op: 'join', activity: 'the harvest basket', leave: true });
+  assert.equal(requestOf(['leave', basket, 'one']).refused, 'leave-usage');
+});
+
 // One `leave` for each row a Soul can be in, routed by what the row is to that row's own leave; none: the one it is in.
 test('souls#6477 A4: leave with no id leaves a dance floor, an offered dance, a carry crew and a conversation; in two it answers leave-which', async () => {
   const FLOOR = entryAt('together/dance_floor.json'), floor = id(50), talkId = id(51);
