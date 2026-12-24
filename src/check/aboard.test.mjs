@@ -2,7 +2,7 @@
 // First-day round 4: aboard a balloon, the answer says when it takes off, and a refusal when the Soul can get off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aboardOf, aboardWords, courseSpot, encodeCourse } from './aboard.mjs';
+import { aboardOf, aboardWords, callsOf, courseSpot, encodeCourse, nextReturn } from './aboard.mjs';
 import { decode } from '../brief/copy.mjs';
 
 const S = 1_000_000;
@@ -53,4 +53,55 @@ test('where a thing on a course is now, beside the place it was put: under way, 
   assert.deepEqual(courseSpot(balloon, [0, 0, 0], { courseAt: () => { throw new Error('before-track-start'); }, now: 0 }), {}, 'a course the world does not move it by: it stands where it was put');
   assert.deepEqual(courseSpot(balloon, [0, 0, 0], { now: 0 }), { moving: true }, 'no library to ask: never said to stand');
   assert.deepEqual(courseSpot({ id: 't-1' }, [0, 0, 0], { courseAt, now: 100 * S }), {}, 'a thing with no course');
+});
+
+// soulsimulation/soulsimulation#10182: a bus goes from stop to stop. Four stops 100 m apart in a line, 20 s at each and
+// 10 s between them; what it says of itself is field 114 as the world writes it.
+const ID = (n) => [Buffer.from('scope'), n];
+const LAP = 120 * S;
+const round = new Map([[1, [0, 1, 2, 3].map((k) => [[k * 100_000_000, 0, 0], 20 * S])], [2, 1], [3, 10_000_000], [4, 0], [5, 10 * S]]);
+/** Its place by its own clock; `held`: the world µs its clock stands still at, as the world holds it. */
+const busAt = (held) => (field, t) => {
+  assert.deepEqual(decode(field), round);
+  const k = (held ?? Number(t)) % LAP, n = Math.floor(k / (30 * S)), on = k % (30 * S), goes = on >= 20 * S;
+  return [BigInt(n * 100_000_000 + (goes ? 1 + Math.floor((on - 20 * S) / 10) : 0)), 0n, 0n, goes && held === undefined ? 10_000_000n : 0n, 0n, 0n];
+};
+const street = (calls, body = {}) => {
+  const bus = { id: '73636f7065-9', name: 'round bus', parent: 'g' };
+  Object.defineProperty(bus, 'course', { value: round });
+  Object.defineProperty(bus, 'calls', { value: new Map([[1, [0, 1, 2, 3].map((k) => [k, ID(k + 1)])], ...calls]) });
+  const stops = ['inn', 'beach', 'cafe', 'camp'].map((name, k) => [`73636f7065-${k + 1}`, { id: `73636f7065-${k + 1}`, name, parent: 'g' }]);
+  return new Map([['73636f7065-9', bus], ...stops, ['73636f7065-20', { id: '73636f7065-20', name: 'Ada', parent: 'g' }], ['w', { id: 'w', name: 'Wren', soul: 'me', parent: '73636f7065-9', ...body }]]);
+};
+const said = (rows, now, held, o) => { const a = aboardOf({ rows, me: 'me', courseAt: busAt(held), now }); return [a, aboardWords(a, o)]; };
+
+test('a bus at its second stop: which stop it is, when it leaves and which is next, and a rise gets off there', () => {
+  const [a, words] = said(street([[2, 1], [3, 2]]), 35 * S, undefined, { refused: true });
+  assert.equal(a.mayLeave, true, 'not only at the first stop of its course');
+  assert.equal(words, 'aboard round bus, at beach: rise to get off; it leaves in 15 s; next stop cafe in 25 s');
+});
+
+test('a bus under way: the next stop by name and when it is there', () => {
+  const [a, words] = said(street([[3, 2]]), 52 * S);
+  assert.deepEqual([a.atStop, a.mayLeave, a.backInS], [false, false, 8]);
+  assert.equal(words, 'aboard round bus, under way; next stop cafe in 8 s: rise there to get off');
+});
+
+test('a bus that waits says for whom, and on its way from when its riders may get off', () => {
+  const boards = said(street([[2, 1], [3, 2], [4, [ID(20)]]]), 45 * S, 45 * S);
+  assert.equal(boards[1], 'aboard round bus, at beach; it waits for Ada; next stop cafe');
+  const [a, stands] = said(street([[3, 2], [4, [ID(20), 72 * S]]]), 60 * S, 55 * S);
+  assert.deepEqual([a.mayLeave, a.backInS], [false, 12]);
+  assert.equal(stands, 'aboard round bus, which stands on its way for Ada; if it still stands in 12 s, you can get off here; next stop cafe');
+  const [b, down] = said(street([[3, 2], [4, [ID(20)]]]), 80 * S, 55 * S);
+  assert.deepEqual([b.atStop, b.mayLeave, b.backInS], [false, true, 0]);
+  assert.equal(down, 'aboard round bus, which stands on its way for Ada; rise to get off here, or stay; next stop cafe');
+});
+
+test('waiting for a bus: it is back at the stop this Soul stands at, not at the next one it makes', () => {
+  const at = (x, calls, now, held) => nextReturn(street(calls, { parent: 'g', pos: [x, 0, 3_000_000] }).get('73636f7065-9'), { courseAt: busAt(held), now, rows: street(calls, { parent: 'g', pos: [x, 0, 3_000_000] }), me: 'me' }).backInS;
+  assert.equal(at(302_000_000, [[3, 2]], 52 * S), 38, 'the last stop, one after the next');
+  assert.equal(at(99_000_000, [[2, 1], [3, 2]], 49 * S), 101, 'it leaves this stop in a second: once round');
+  assert.equal(at(302_000_000, [[3, 2], [4, [ID(20)]]], 60 * S, 55 * S), 20, 'it stands for somebody: look again');
+  assert.deepEqual(callsOf({}), null);
 });

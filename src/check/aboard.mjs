@@ -3,10 +3,16 @@
 // while it is away, a refusal says when it is back at its stop, where `rise` gets off. Worked out from the copy alone:
 // the thing's course (replica `schedule::F_COURSE`, field 80) read by the replica's own `courseAt`, the formula the
 // world moves it by, so nothing is asked of the world.
+// soulsimulation/soulsimulation#10182: a thing that goes from stop to stop (a bus, a train) says its stops itself (field
+// 114, `callsOf`): every stop is one to get off at, and the answer names the next and says when it is there. Standing
+// between two stops for somebody in its way, it says for whom, and from when a rider may get off there.
+import { idText } from '../brief/copy.mjs';
 
 /** How far ahead it looks for a take-off or a return to the stop, world µs: a balloon's lap is a few minutes. */
 export const LOOK_US = 30 * 60_000_000;
 const STEP_US = 1_000_000;
+/** A line that stands for something in its way cannot say when it goes on: look again after so long, s. */
+const AGAIN_S = 20;
 /** How near its stop a still thing counts as standing there, µm (its stop is a station: it stands exactly on it). */
 const AT_STOP_UM = 500_000;
 
@@ -45,17 +51,60 @@ function stopOf(course) {
 }
 
 /**
+ * What a line says of itself (`row.calls`, replica `schedule::calls`): its stops in the order it makes them, each the
+ * station of its course and the thing it stands at; the one it stands at and the one it makes next, by their place in
+ * that list; whom or what it waits for, until when at most (world µs; none: for as long as it takes). Null for no line.
+ */
+export function callsOf(row) {
+  const m = row?.calls, rows = m instanceof Map ? m.get(1) : null;
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const id = (v) => (Array.isArray(v) && v[0] instanceof Uint8Array ? idText(v) : null), n = (k) => (m.get(k) == null ? null : Number(m.get(k)));
+  const waits = m.get(4);
+  return {
+    calls: rows.map(([station, stop]) => ({ station: Number(station), stop: id(stop) })), at: n(2), next: n(3),
+    ...(Array.isArray(waits) ? { waits: { who: id(waits[0]), until: waits[1] == null ? null : Number(waits[1]) } } : {}),
+  };
+}
+
+/**
  * Where this Soul is aboard, or null: `rows` the copy's rows, `me` this Soul (its body is the row with `soul: me`),
  * `courseAt` the replica's, `now` world µs. → `{id, name, atStop, takesOffInS?, backInS?}`: at its stop, how long until
- * it leaves; away, how long until it is back at its stop (null when not within LOOK_US).
+ * it leaves; away, how long until it is back at its stop (null when not within LOOK_US). A line's says its stops too, and `mayLeave`: a rise gets off now.
  */
 export function aboardOf({ rows, me, courseAt, now }) {
   const body = [...rows.values()].find((r) => r.id === me || r.soul === me);
-  return onCourse(body?.parent ? rows.get(body.parent) : null, { courseAt, now });
+  return onCourse(body?.parent ? rows.get(body.parent) : null, { courseAt, now, rows });
+}
+
+/** Line `on` (`said`, its `callsOf`) at `now`, as `onCourse` answers, with its stops: `first` finds a time, `here` is where it is. */
+function onLine(on, said, { here, first, secs, rows, stop }) {
+  const stations = on.course.get(1), name = (id) => (id && rows?.get(id)?.name) || null;
+  const stands = (s, k) => { const p = stations?.[said.calls[k]?.station]?.[0]?.map(Number); return Boolean(s?.still && p && Math.hypot(...s.p.map((v, i) => v - p[i])) <= AT_STOP_UM); };
+  const k = said.calls.findIndex((_, i) => stands(here, i)), atStop = k >= 0 && said.at !== null;
+  const waits = said.waits ? { for: name(said.waits.who) ?? 'something in its way', ...(said.waits.until === null ? {} : { upToS: secs(said.waits.until) }) } : null;
+  const next = said.next === null ? null : { stop: name(said.calls[said.next].stop), inS: null };
+  const out = { id: on.id, name: on.name, line: true, atStop, mayLeave: atStop, ...(waits ? { waits } : {}), ...(next ? { next } : {}) };
+  // Asked for one stop of its round (`nextReturn`): when it next comes to stand there.
+  if (stop !== undefined) {
+    const leaves = stands(here, stop) && !waits ? first((s) => s && !s.still) : null;
+    const there = waits ? null : first((s) => stands(s, stop), leaves ?? undefined);
+    return { ...out, atStop: false, backInS: waits ? Math.max(waits.upToS ?? 0, AGAIN_S) : there === null ? null : secs(there) };
+  }
+  if (atStop) {
+    // One that waits says how long at most, not when it leaves.
+    const leaves = waits ? null : first((s) => s && !s.still);
+    if (next && leaves !== null) { const there = first((s) => stands(s, said.next), leaves); next.inS = there === null ? null : secs(there); }
+    return { ...out, stop: name(said.calls[said.at].stop), takesOffInS: leaves === null ? null : secs(leaves) };
+  }
+  // Put down between two stops (no `until`): its riders may get off there.
+  if (waits) return { ...out, between: true, mayLeave: waits.upToS === undefined, backInS: waits.upToS ?? 0 };
+  const there = next ? first((s) => stands(s, said.next)) : null;
+  if (next) next.inS = there === null ? null : secs(there);
+  return { ...out, backInS: there === null ? null : secs(there) };
 }
 
 /** Row `on` on its course at `now`, as `aboardOf` answers for the thing a Soul is in; null when it has no course. */
-export function onCourse(on, { courseAt, now }) {
+export function onCourse(on, { courseAt, now, rows = null, stop: call }) {
   if (!on?.course || typeof courseAt !== 'function' || !Number.isFinite(now)) return null;
   let field;
   try { field = encodeCourse(on.course); } catch { return null; }
@@ -65,9 +114,9 @@ export function onCourse(on, { courseAt, now }) {
   const here = at(now);
   if (!here) return null;
   const secs = (t) => Math.max(Math.ceil((t - now) / 1_000_000), 0);
-  // The first time after `now` when `want` holds, to the second (a step, then halved down to a tenth of a second).
-  const first = (want) => {
-    for (let t = now + STEP_US; t <= now + LOOK_US; t += STEP_US) {
+  // The first time after `from` when `want` holds, to the second (a step, then halved down to a tenth of a second).
+  const first = (want, from = now) => {
+    for (let t = from + STEP_US; t <= now + LOOK_US; t += STEP_US) {
       if (!want(at(t))) continue;
       let lo = t - STEP_US, hi = t;
       while (hi - lo > 100_000) { const mid = Math.floor((lo + hi) / 2); if (want(at(mid))) hi = mid; else lo = mid; }
@@ -75,6 +124,8 @@ export function onCourse(on, { courseAt, now }) {
     }
     return null;
   };
+  const said = callsOf(on);
+  if (said) return onLine(on, said, { here, first, secs, rows, stop: call });
   if (atStop(here)) {
     const leaves = first((s) => s && !s.still);
     return { id: on.id, name: on.name, atStop: true, takesOffInS: leaves === null ? null : secs(leaves) };
@@ -102,12 +153,28 @@ export function courseSpot(row, at, { courseAt, now }) {
 /** What an answer says of it: on boarding (`done`) when it takes off; on a refusal, when the Soul can get off. */
 export function aboardWords(a, { refused = false } = {}) {
   if (!a) return null;
+  if (a.line) return lineWords(a, refused);
   if (a.atStop) {
     const off = a.takesOffInS == null ? null : `takes off in ${a.takesOffInS} s`;
     return refused ? `aboard ${a.name}, at its stop: rise to get off${off ? ` (it ${off})` : ''}` : `aboard ${a.name}; ${off ?? 'at its stop'}`;
   }
   const back = a.backInS == null ? 'when it is back at its stop' : `at its stop in ${a.backInS} s`;
   return refused ? `aboard ${a.name}; you can get off ${back} (rise then)` : `aboard ${a.name}, under way; you can get off ${back}`;
+}
+
+/** `aboardWords` of a line: where it stands or which stop is next and in how long, and where this Soul can get off. */
+function lineWords(a, refused) {
+  const next = a.next?.stop ? `next stop ${a.next.stop}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
+  const say = (...parts) => parts.filter(Boolean).join('; ');
+  if (a.atStop) {
+    const stays = a.waits ? `it waits for ${a.waits.for}${a.waits.upToS === undefined ? '' : `, ${a.waits.upToS} s at most`}` : a.takesOffInS == null ? null : `it leaves in ${a.takesOffInS} s`;
+    return say(`aboard ${a.name}, at ${a.stop ?? 'a stop'}${refused ? ': rise to get off' : ''}`, stays, next);
+  }
+  if (a.between) {
+    const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
+    return say(`aboard ${a.name}, which stands on its way for ${a.waits.for}`, off, next);
+  }
+  return say(`aboard ${a.name}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 
 /** The row `id` names, or the first row above it that moves on a course (a basket's seat is in its balloon). */
@@ -118,9 +185,17 @@ export function courseRowOf(rows, id) {
 
 /**
  * When `row` is next back at its stop to get on or off, as `onCourse` answers (`backInS`, null when not within
- * LOOK_US): at its stop now but refused (its stop ends before a crossing would), the return after it next leaves.
+ * LOOK_US): at its stop now but refused (its stop ends before a crossing would), the return after it next leaves. A line
+ * is waited for at the one of its stops nearest to where `me` stands (`rows`), or at its next when the copy cannot say.
  */
-export function nextReturn(row, { courseAt, now }) {
+export function nextReturn(row, { courseAt, now, rows, me }) {
+  const said = callsOf(row);
+  if (said) {
+    const body = rows && [...rows.values()].find((r) => r.id === me || r.soul === me), stations = row.course?.get(1);
+    const far = said.calls.map((c) => { const p = stations?.[c.station]?.[0]; return body?.pos && body.parent === row.parent && p ? Math.hypot(...body.pos.map((v, i) => v - Number(p[i]))) : null; });
+    const near = far.includes(null) ? said.next : far.indexOf(Math.min(...far));
+    return onCourse(row, { courseAt, now, rows, stop: near ?? 0 });
+  }
   const a = onCourse(row, { courseAt, now });
   if (!a?.atStop) return a;
   const gone = a.takesOffInS == null ? null : onCourse(row, { courseAt, now: now + (a.takesOffInS + 1) * 1_000_000 });

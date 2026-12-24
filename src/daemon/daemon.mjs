@@ -3516,7 +3516,7 @@ async function answer(req, conn = null) {
         let v = moveVerdict(wire.move_check, intent, { nodes, seated });
         // Aboard a thing on a course that is away from its stop, a rise is refused until it is back: say when.
         const aboard = aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
-        if (aboard && moveForm(intent?.verb) === 'rise' && !aboard.atStop) v = { verdict: 'no', reason: 'boarding-frame-away' };
+        if (aboard && moveForm(intent?.verb) === 'rise' && !(aboard.mayLeave ?? aboard.atStop)) v = { verdict: 'no', reason: 'boarding-frame-away' };
         return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
       }
       const c = Array.isArray(req.acts) ? actsOf(req.acts)[0] ?? candidateOf(null) : candidateOf(req.intent);
@@ -3908,7 +3908,7 @@ async function answer(req, conn = null) {
         // long), when the copy (else the world's own words, `in n s`) says when; else `stop` and who can change it.
         const last = r.answers.at(-1), verb = String(r.verbs[0] ?? '').replace(/^.*:/, '');
         const away = refused && last?.reason === 'boarding-frame-away' ? (() => {
-          const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal() });
+          const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal(), rows, me: ME });
           const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(sentOf(last) ?? ''))?.[1]) || null);
           return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
         })() : null;
