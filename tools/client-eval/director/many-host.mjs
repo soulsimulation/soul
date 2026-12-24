@@ -9,13 +9,13 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 const arg = (n) => { const k = process.argv.indexOf(n); return k > 0 ? process.argv[k + 1] : undefined; };
-const home = arg('--home'), pkg = arg('--pkg'), souls = arg('--souls').split(','), limit = Number(arg('--limit')) || undefined;
+const home = arg('--home'), pkg = arg('--pkg'), souls = arg('--souls').split(','), limit = Number(arg('--limit')) || undefined, young = Number(arg('--young')) || undefined;
 const library = new WebAssembly.Module(readFileSync(join(pkg, 'replica_bg.wasm')));
 const say = (o) => process.stdout.write(`${JSON.stringify({ t: Date.now(), ...o })}\n`);
 const threads = new Map();
 function start(k) {
   const w = new Worker(new URL('./many-thread.mjs', import.meta.url), { argv: ['--home', home, '--soul', souls[k], '--pkg', pkg], workerData: { library },
-    env: { ...process.env }, stdout: false, stderr: false, ...(limit ? { resourceLimits: { maxOldGenerationSizeMb: limit } } : {}) });
+    env: { ...process.env }, stdout: false, stderr: false, resourceLimits: { ...(limit ? { maxOldGenerationSizeMb: limit } : {}), ...(young ? { maxYoungGenerationSizeMb: young } : {}) } });
   threads.set(k, w);
   w.on('error', (e) => say({ thread: k, error: e.code ?? e.message }));
   w.on('exit', (code) => { threads.delete(k); say({ thread: k, exit: code }); });

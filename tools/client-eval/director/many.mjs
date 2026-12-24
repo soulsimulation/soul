@@ -38,7 +38,8 @@ const cli = (...args) => new Promise((ok) => {
 const mb = (kb) => Math.round(kb / 102.4) / 10;
 function memOf(pid) {
   const t = readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'), kb = (k) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(t)?.[1] ?? 0);
-  return { rss: mb(kb('Rss')), pss: mb(kb('Pss')), own: mb(kb('Private_Clean') + kb('Private_Dirty')), dirty: mb(kb('Private_Dirty')) };
+  const cpu = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ');
+  return { cpuS: (Number(cpu[11]) + Number(cpu[12])) / 100, rss: mb(kb('Rss')), pss: mb(kb('Pss')), own: mb(kb('Private_Clean') + kb('Private_Dirty')), dirty: mb(kb('Private_Dirty')) };
 }
 const status = (id, ms = 5000) => request(runtimeOf(home, id).socket, { op: 'status', peek: true }, ms);
 const M = (b) => (typeof b === 'number' ? Math.round(b / 104857.6) / 10 : null);
@@ -46,7 +47,7 @@ async function sample(ids, what) {
   const st = await Promise.all(ids.map((id) => status(id).catch(() => null)));
   const pids = [...new Set(st.filter(Boolean).map((s) => s.pid))], mem = pids.map((p) => memOf(p));
   const sum = (k) => Math.round(mem.reduce((a, m) => a + m[k], 0)), mean = (k) => Math.round(st.filter(Boolean).reduce((a, s) => a + (s[k] ?? 0), 0) / st.filter(Boolean).length / 104857.6) / 10;
-  const r = { what, answered: st.filter(Boolean).length, processes: pids.length, pss: sum('pss'), rss: sum('rss'), own: sum('own'), dirty: sum('dirty'),
+  const r = { what, answered: st.filter(Boolean).length, processes: pids.length, pss: sum('pss'), rss: sum('rss'), own: sum('own'), dirty: sum('dirty'), cpuS: sum('cpuS'),
     each: { heap: mean('heapBytes'), heapReserved: mean('heapTotalBytes'), external: mean('externalBytes'), buffers: mean('buffersBytes'), wasm: mean('wasmBytes') }, load: Math.round(loadavg()[0] * 10) / 10 };
   log(what, JSON.stringify(r));
   return r;
@@ -78,10 +79,11 @@ async function stopAll() {
 }
 async function startArm(arm) {
   const at = Date.now();
+  env.SOULS_TRIAL_YOUNG = arm === 'procyoung' ? '2' : '';
   if (arm.startsWith('thread')) {
     hostSaid = [];
-    env.SOULS_TRIAL_LEAN = arm === 'threadlean' ? '1' : '';
-    const r = await run(process.execPath, [join(here, 'many-host.mjs'), '--home', home, '--pkg', PKG, '--souls', ids.join(','), '--limit', '400'], /"host":\d+/, { stdin: true, onLine: (l) => hostSaid.push(l) });
+    env.SOULS_TRIAL_LEAN = arm.startsWith('threadlean') ? '1' : '';
+    const r = await run(process.execPath, [join(here, 'many-host.mjs'), '--home', home, '--pkg', PKG, '--souls', ids.join(','), '--limit', '400', ...(arm.endsWith('young') ? ['--young', '6'] : [])], /"host":\d+/, { stdin: true, onLine: (l) => hostSaid.push(l) });
     host = r.p;
     for (const id of ids) for (let k = 0; k < 600 && !(await status(id).catch(() => null))?.connected; k++) await sleep(100);
   }
@@ -132,8 +134,8 @@ try {
   await stopAll().catch(() => {});
   for (const p of procs) if (p.exitCode === null) p.kill('SIGTERM');
   if (arg('out')) writeFileSync(arg('out'), JSON.stringify(result, null, 1));
-  const row = (s, k) => `| ${s.arm} | ${s.repeat} | ${k} | ${s[k].answered} | ${s[k].pss} | ${s[k].own} | ${s[k].rss} | ${s[k].each.heap} / ${s[k].each.heapReserved} | ${s[k].each.external} | ${s[k].each.wasm} |`;
-  console.log(['', '| arm | repeat | when | answering | pss MB, all | own | rss | heap / reserved, each | external | library memory |', '|---|---|---|---|---|---|---|---|---|---|',
+  const row = (s, k) => `| ${s.arm} | ${s.repeat} | ${k} | ${s[k].answered} | ${s[k].pss} | ${s[k].own} | ${s[k].rss} | ${s[k].cpuS} | ${s[k].each.heap} / ${s[k].each.heapReserved} | ${s[k].each.external} | ${s[k].each.wasm} |`;
+  console.log(['', '| arm | repeat | when | answering | pss MB, all | own | rss | cpu s so far | heap / reserved, each | external | library memory |', '|---|---|---|---|---|---|---|---|---|---|---|',
     ...result.samples.flatMap((s) => ['start', 'busy', 'quiet'].map((k) => row(s, k))), '', JSON.stringify(result.samples.map((s) => [s.arm, s.startMs, s.reply])), JSON.stringify(result.faults ?? null)].join('\n'));
   setTimeout(() => process.exit(), 3000).unref();
 }

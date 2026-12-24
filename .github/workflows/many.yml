@@ -9,7 +9,7 @@ concurrency: { group: many, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: { template: [eden-district, eden-2026] }
@@ -29,7 +29,9 @@ jobs:
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
+      - name: Which faults of one thread end the whole process
+        run: node tools/client-eval/director/thread-faults.mjs
       - name: Ten Souls, as processes and as threads
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms proc,thread,threadlean --repeats 2 $STOCK
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms proc,procyoung,threadlean,threadleanyoung --repeats 2 $STOCK
