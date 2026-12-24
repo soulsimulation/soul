@@ -70,6 +70,36 @@ async function busy(ids, ms) {
   late.sort((a, b) => a - b);
   return { rounds: late.length, midMs: late[late.length >> 1], nineTenthsMs: late[Math.floor(late.length * 0.9)], worstMs: late.at(-1), load: Math.round(loadavg()[0] * 10) / 10 };
 }
+const rhythm = process.argv.includes('--rhythm');
+/** The longest hold of the loop by the give-back and by anything else, over the Souls, this minute and the last. */
+async function heldBy(ids) {
+  const all = (await Promise.all(ids.map((id) => status(id).catch(() => null)))).filter(Boolean).flatMap((s) => [s.busy?.sections, s.busy?.last]).filter(Boolean);
+  const g = all.map((x) => x['give-back']).filter(Boolean);
+  return { gaveBack: g.reduce((a, x) => a + x.runs, 0), worstMs: Math.max(0, ...g.map((x) => x.worstMs)), meanMs: Math.round(g.reduce((a, x) => a + x.totalMs, 0) / Math.max(1, g.reduce((a, x) => a + x.runs, 0))) };
+}
+/** Each Soul as a mind plays it: a look, a walk, a look, then `think` ms of nothing, the Souls spread over that time. Memory is
+ *  read every 5 s; the first command after the thinking is timed apart from the last look. */
+async function paced(ids, think, ms) {
+  const at = await Promise.all(ids.map((id) => request(runtimeOf(home, id).socket, { op: 'status', peek: true, map: true }).then((s) => s?.map?.me?.at ?? [0, 0], () => [0, 0])));
+  const end = Date.now() + ms, first = [], usual = [], mem = [], held = [];
+  const ask = async (id, r) => { const t = performance.now(); await request(runtimeOf(home, id).socket, r, 20_000).catch(() => {}); return performance.now() - t; };
+  const one = async (id, k) => {
+    await sleep((think * k) / ids.length);
+    for (let n = 0; Date.now() < end; n++) {
+      const t = await ask(id, { op: 'look' }); if (n) first.push(t);
+      await ask(id, { op: 'act', acts: [`walk:${Math.round((at[k][0] + (n % 2 ? 2 : -2)) * 10) / 10},${Math.round(at[k][1] * 10) / 10}`] });
+      await sleep(1500); usual.push(await ask(id, { op: 'look' }));
+      await sleep(think);
+    }
+  };
+  const pids = (await Promise.all(ids.map((id) => status(id)))).map((x) => x.pid);
+  let on = true;
+  const watch = (async () => { while (on) { await sleep(5000); mem.push(pids.reduce((a, p) => a + memOf(p).pss, 0)); if (mem.length % 10 === 0) held.push(await heldBy(ids)); } })();
+  await Promise.all(ids.map(one)); on = false; await watch;
+  const q = (a) => { a.sort((x, y) => x - y); return { n: a.length, midMs: Math.round(a[a.length >> 1]), nineTenthsMs: Math.round(a[Math.floor(a.length * 0.9)]), worstMs: Math.round(a.at(-1)) }; };
+  const half = mem.slice(mem.length >> 1);
+  return { thinkMs: think, mbMean: Math.round(half.reduce((a, b) => a + b, 0) / half.length), mbMost: Math.round(Math.max(...half)), firstLook: q(first), lookAfterWalk: q(usual), pauseWorstMs: Math.max(0, ...held.map((h) => h.worstMs)) };
+}
 /** Thirty looks of one Soul, one after the other, with nothing asked of the others: ms each. */
 async function looksOf(id) {
   const late = [];
@@ -129,6 +159,7 @@ try {
     const s = { arm, repeat: r + 1, startMs };
     await sleep(45_000); s.start = await sample(ids, 'quiet after the start');
     s.reply = await busy(ids, 90_000); s.busy = await sample(ids, 'after 90 s of acts');
+    if (rhythm) { s.often = await paced(ids, 9_000, 90_000); s.often.held = await heldBy(ids); s.thinks = await paced(ids, 30_000, 190_000); s.thinks.held = await heldBy(ids); log('rhythm', arm, r + 1, JSON.stringify({ often: s.often, thinks: s.thinks })); result.samples.push(s); continue; }
     s.looks = await looksOf(ids[0]);
     await sleep(45_000); s.quiet = await sample(ids, 'quiet again');
     result.samples.push(s);
@@ -172,6 +203,6 @@ try {
   if (arg('out')) writeFileSync(arg('out'), JSON.stringify(result, null, 1));
   const row = (s, k) => `| ${s.arm} | ${s.repeat} | ${k} | ${s[k].answered} | ${s[k].pss} | ${s[k].own} | ${s[k].rss} | ${s[k].cpuS} | ${s[k].each.heap} / ${s[k].each.heapReserved} | ${s[k].each.external} | ${s[k].each.wasm} |`;
   console.log(['', '| arm | repeat | when | answering | pss MB, all | own | rss | cpu s so far | heap / reserved, each | external | library memory |', '|---|---|---|---|---|---|---|---|---|---|---|',
-    ...result.samples.flatMap((s) => ['start', 'busy', 'quiet'].map((k) => row(s, k))), '', JSON.stringify(result.samples.map((s) => [s.arm, s.startMs, s.reply])), JSON.stringify(result.faults ?? null)].join('\n'));
+    ...result.samples.flatMap((s) => ['start', 'busy', 'quiet'].filter((k) => s[k]).map((k) => row(s, k))), '', JSON.stringify(result.samples.map((s) => [s.arm, s.startMs, s.reply])), JSON.stringify(result.faults ?? null)].join('\n'));
   setTimeout(() => process.exit(), 3000).unref();
 }
