@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch } from './wrong-form.mjs';
+import { answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from './wrong-form.mjs';
 
 const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
 const kinds = { 'eden:humanoid': kind('body/humanoid'), 'eden:practice_mat': kind('camp/practice_mat'), 'eden:guitar_stool': kind('music/guitar_stool'), 'eden:kettle': kind('kitchen/kettle') };
@@ -250,4 +250,20 @@ test('souls#7288: a word no act goes by, on a thing\'s name (music:practice mat)
   assert.match(e.message, /^practice mat 2 offers no music \(it offers walk, .*unroll/);
   assert.notEqual(answerOf(e).code, 'intent.not-a-form-on-a-node');
   assert.equal(noSuchAct('fly', 'cinema', named), null, 'words that name nothing go to the world as they are');
+});
+
+test('soulsimulation#10337: "take the blue cup" is that act on the cup, not a walk to it; a thing with the word in its name, and a word nothing there offers, are names as before', () => {
+  const cup = { id: id(20), name: 'blue cup', kind: 'eden:cup', metres: 28 }, other = { id: id(21), name: 'white cup', kind: 'eden:cup', metres: 31 };
+  const floor = { id: id(22), name: 'dance floor', kind: 'eden:floor', metres: 5 };
+  const cups = { rows, me, extra: new Set(['walk', 'sit']), kinds: { 'eden:cup': { forms: { take: {}, sip: {} } }, 'eden:floor': { forms: { dance: {} } } } };
+  cups.findOne = (words, verb) => {
+    const ws = String(words).toLowerCase().split(/\s+/), found = [cup, other, floor].filter((r) => r.name.split(' ').some((n) => ws.includes(n)) && (!verb || Object.hasOwn(cups.kinds[r.kind].forms, verb)));
+    const best = found.filter((r) => r.name.split(' ').every((n) => ws.includes(n)));
+    return best.length ? { found: best } : { found, ...(found.length > 1 ? { tied: found.length } : {}) };
+  };
+  cups.find = (w, v) => cups.findOne(w, v).found;
+  assert.equal(phraseAct('take the blue cup', cups), 'take:the blue cup');
+  assert.equal(phraseAct('Take a cup', cups), 'take:a cup', 'several: the refusal then names each as a take');
+  assert.deepEqual(needsAnId('take', 'a cup', cups).choices.map((c) => c.act), [`take:${cup.id}`, `take:${other.id}`]);
+  for (const name of ['dance floor', 'blue cup', 'sip', 'take the pond', 'walk to the blue cup', 'dance the blue cup']) assert.equal(phraseAct(name, cups), null, name);
 });
