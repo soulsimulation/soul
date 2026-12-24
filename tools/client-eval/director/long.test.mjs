@@ -65,7 +65,7 @@ test('a window with nothing begun is named; an act is the first thing begun afte
   assert.equal(toAct([], 'a', 100_000, 100_000), null);
 });
 
-test('stopping a run touches only processes whose command names its folder', async () => {
+test('stopping a run touches only processes whose command names its folder', { skip: process.platform === 'win32' && 'the run starts a world with bash and finds its processes with ps: it is not for Windows' }, async () => {
   const dir = realpathSync(mkdtempSync(join(TEST_HOME, 'run-'))), up = (...more) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...more], { stdio: 'ignore' });
   const ours = up(join(dir, 'home')), other = up('another'), gone = new Promise((ok) => ours.on('exit', () => ok(true)));
   try {

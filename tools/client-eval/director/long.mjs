@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 import { EXAMPLES } from '../../../src/home/cast-up.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
+import { readTurns } from '../../../src/wake/turns.mjs';
 import { command } from './home.mjs';
 import { placeBoard } from './kit.mjs';
 import { makeConductor, notesOf } from './conductor.mjs';
@@ -254,7 +255,7 @@ async function facts(dir, now = Date.now()) {
     keep(join(dir, 'world-rows.json'), kept);
   } catch (e) { if (kept.to === meta.t0) throw e; } // the world is gone: what was kept last
   const mails = ledger(rows.filter((r) => r.what === 'mail' && r.id), rows, kept.states, end);
-  return { meta, rows, samples, end, world: kept.rows, mails, turnList: [...jsonl(join(dir, 'home/.souls/turns.1.jsonl')), ...jsonl(join(dir, 'home/.souls/turns.jsonl'))].filter((r) => r.at >= meta.t0) };
+  return { meta, rows, samples, end, world: kept.rows, mails, turnList: readTurns(join(dir, 'home/.souls')).filter((r) => r.at >= meta.t0 && !r.back && !r.gone) }; // without what was given back as not printed
 }
 
 const memoryOf = (samples, names) => names.map((n) => ({ name: n, mb: samples.map((s) => s.of[n]?.mb).filter(Number.isFinite) }));
