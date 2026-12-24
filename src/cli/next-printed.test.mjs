@@ -21,8 +21,8 @@ const CLI = resolve(dirname(fileURLToPath(import.meta.url)), 'souls.mjs');
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const NAMES = ['Juniper', 'Mira', 'Bo', 'Wren', 'Pell'];
 
-/** A home of `n` Souls, each with an invitation, a name called and a wake waiting, its client up; then `body`. */
-async function withHome(n, body) {
+/** A home of `n` Souls, each with an invitation, a name called and a wake (or `wakes`) waiting, its client up; then `body`. */
+async function withHome(n, body, { wakes = 1 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'souls-printed-')), home = join(dir, '.souls'), pids = [];
   const ids = NAMES.slice(0, n).map((x) => `s_${x.toLowerCase()}6207`), at = Date.now();
   const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
@@ -43,7 +43,7 @@ async function withHome(n, body) {
       const rt = runtimeOf(home, id), item = (kind, line) => ({ id: `${kind}-1`, kind, line: { kind, ...line }, state: 'waiting', at, hands: 0 });
       mkdirSync(dirname(rt.state), { recursive: true, mode: 0o700 });
       writeFileSync(rt.state, JSON.stringify({ cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, next: { n: 1, items: [item('invite', { from: 'Otto', activity: 'a1' }), item('called', { from: 'Otto', words: 'come over', untrusted: true })] },
-        wake: { queue: [{ rule: 'plan', wakeId: 'wake-1', why: 'plan p1: refused', count: 1, at }], nextWake: 2 } }));
+        wake: { queue: Array.from({ length: wakes }, (_, k) => ({ rule: k ? `w${k}` : 'plan', wakeId: `wake-${k + 1}`, why: `plan p${k + 1}: refused`, count: 1, at })), nextWake: wakes + 1 } }));
     }
     await Promise.all(ids.map(up));
     await body({ ids, next, ask, left, up, home });
@@ -116,6 +116,18 @@ test('a reader that always ends before its word: three hands, the last one spend
   assert.equal(left(), 3);
   assert.equal((await next('next', '--now')).code, 3);
 }));
+
+test('two wakes in one hand, one printed: the hand keeps its turn, and the other wake comes again', async () => withHome(1, async ({ ids: [id], next, ask, left }) => {
+  const got = await ask(id, { op: 'next', listener: 'l-1', start: true, now: true, confirm: true }), at = got.lines.findIndex((l) => l.wakeId === 'wake-1');
+  assert.equal(got.lines.filter((l) => l.wakeId).length, 2);
+  await ask(id, { op: 'printed', listener: 'l-1', lines: [at] });
+  assert.equal(left(), 3, 'spent: one of its wakes was printed');
+  const r = await next('next', '--now');
+  assert.deepEqual(items(r.lines), [`${id} called-1`, `${id} invite-1`, `${id} wake-2`], r.out);
+  assert.equal(left(), 2);
+  const none = await ask(id, { op: 'next', listener: 'l-2', start: true, now: true, confirm: true });
+  assert.deepEqual(none.lines, []);
+}, { wakes: 2 }));
 
 test('a client that ends before the word came hands its items again when it is back', async () => withHome(1, async ({ ids: [id], next, ask, left, up }) => {
   assert.equal((await ask(id, { op: 'next', listener: 'dead-1', start: true, seconds: 5, confirm: true })).lines.length, 3);

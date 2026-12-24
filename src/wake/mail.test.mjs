@@ -240,6 +240,7 @@ test('soulsimulation#10193: the world\'s gateway ends between a message\'s answe
   const next = async () => (await ask({ op: 'next', listener: 'l_1', start: true, take: true, now: true, seconds: 0 }, 15_000)).lines.filter((l) => l.id === id);
   await waitFor(async () => (await ask({ op: 'pending', list: true, within: 0 })).open.some((m) => m.id === id));
   assert.equal((await next()).length, 1);
+  await sleep(1100); // the close of the test before went more than a second ago: this one goes at once
   const was = procs.at(-1);
   was.kill('SIGSTOP'); // it reads nothing more, so the close never gets past it
   const a = await ask({ op: 'ack', id, reply: 'past the oak', close: 'done' });

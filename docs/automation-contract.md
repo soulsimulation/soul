@@ -143,9 +143,11 @@ The rules that follow from it:
   hand does not count, and the turn it was charged is given back. The trade: a reader that printed and ended before its
   word gets those lines twice, the second time with `again: true`. That is rare, and none is lost. A reader that always
   ends before its word does not get them for ever: a line handed three times with no word counts as printed, and its turn
-  is spent. An owner's message has no such limit: `next` hands it, free, until it was printed.
+  is spent. An owner's message is never let go: after three such hands `next` hands it again every 10 minutes, until it
+  was printed.
 - **An answered message is not new again** (soulsimulation/soulsimulation#10193). The gateway gives what is still open at each
-  sign-in. One the client closed as its connection fell is not handed to the agent again: its close goes once more.
+  sign-in. One the client closed as its connection fell is not handed to the agent again: its close goes once more,
+  several of them a second apart.
 - **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
   the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
   handed is given it at once, so a restarted harness loses no message.

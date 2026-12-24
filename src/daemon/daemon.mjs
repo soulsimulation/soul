@@ -189,7 +189,7 @@ import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -565,7 +565,11 @@ const replyOf = new Map(); // C15: a message's reply, sent with its close
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
-const closeSent = new Map(); // soulsimulation/soulsimulation#10193: a closed message → its close's line, and the socket it went on (null: in `closes`)
+// soulsimulation/soulsimulation#10193: a closed message → its close's line, and the socket it went on (null: none yet).
+// The gateway passes on two frames of a socket at a time and answers more `mailbox.busy`, with no word which: so closes
+// go one each CLOSE_EVERY_MS, in `closesDue`'s order, and the last one goes again when it answers so.
+const closeSent = new Map(), closesDue = [], CLOSE_EVERY_MS = 1000;
+let closeTimer = null, closeLast = null, closeLastAt = 0;
 // First-day 27 Nov: the owner's card says "listening" only while a reader (`listen`, `wait`) is open here, and
 // "Thinking…" only once the model's turn has a message, not when this daemon was given it. Told to the gateway as
 // `{"listening": true|false}` and `{"read": {"id"}}`; it tells the owner's page.
@@ -732,8 +736,8 @@ function listDelivery(lines) {
 /** soulsimulation/soulsimulation#10193: what each run of `next` was handed and has not said it printed, by its listener. */
 const unprinted = new Map(), PRINTED_WITHIN_MS = 10_000;
 /** How often each line was handed with no word after it. The SILENT_MOST-th time it counts as printed (its reader prints
- *  and always ends before its word), so it is not handed, nor its turn given back, for ever. An owner's message has no
- *  such limit: it stays in `next` while it is open. */
+ *  and always ends before its word), so it is not handed, nor its turn given back, for ever. An owner's message is never
+ *  let go: from then on it is handed HAND_AGAIN_MS apart, for each hand can start a turn of its owner's model. */
 const silent = new Map(), SILENT_MOST = 3;
 /** A line by its id in the queue or the wakes; one with neither (a build's wait, the update notice) by what it is about. */
 const lineId = (l) => l.qid ?? l.wakeId ?? [l.kind, l.what, l.activity ?? l.thing].filter(Boolean).join(' ');
@@ -754,13 +758,15 @@ function printedOf(listener, at, { again = at === null } = {}) {
   const was = u.lines.map((l, k) => had(l) || (at ? at.includes(k) : again && wasSilent(l) && l.kind !== 'mail'));
   const shown = u.lines.filter((_, k) => was[k]), back = u.lines.filter((_, k) => !was[k]), of = (ls, k) => ls.map((l) => l[k]).filter(Boolean);
   for (const l of shown) silent.delete(lineId(l));
-  nextQueue.printed(of(shown, 'qid'), of(shown.filter(had), 'qid')); wakes.taken(of(shown, 'wakeId'));
+  nextQueue.printed(of(shown, 'qid'), of(shown.filter(had), 'qid'));
   if (back.length) {
     if (!u.tell) handedBack(nextQueue.saidIn(of(back.filter((l) => !l.rest), 'qid')).map(([, l]) => l), u.letGo);
     nextQueue.unhand(of(back, 'qid'), { again });
+    if (again) nextQueue.holdBack(back.filter((l) => l.kind === 'mail' && silent.get(lineId(l)) >= SILENT_MOST).map((l) => l.qid), Date.now() + HAND_AGAIN_MS);
     wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
     for (const l of back) u.untell.get(l)?.();
   }
+  wakes.taken(of(shown, 'wakeId')); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
   if (shown.length) {
     for (const l of shown) if (l.kind === 'mail') handMail(l.id);
     if (!of(shown, 'wakeId').length) listDelivery(shown.filter((l) => !u.untell.has(l)));
@@ -1206,11 +1212,8 @@ function current() {
     wasArchived = false;
   }
   refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
-  while (closes.length > 0 && signedIn) {
-    const line = closes.shift();
-    ws.send(line);
-    for (const c of closeSent.values()) if (c.line === line) c.on = ws;
-  }
+  while (closes.length > 0 && signedIn) ws.send(closes.shift());
+  nextClose();
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
   if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
@@ -1334,6 +1337,7 @@ function onText(text, sock) {
   }
   // #5864: the gateway's answer to this client's own bell change, on this socket alone.
   if (f.bellAnswer) { for (const w of [...bellWaiters]) w(f.bellAnswer); return; }
+  if (f.mailbox?.refused === 'mailbox.busy') { closeBusy(); return; }
   if (onPrayerText(f)) return;
   // #4978: another client took the Soul; the gateway read this socket's intents up to `read`. One sent after never
   // reached the world: refused here by name, as the gateway refuses one it reads then.
@@ -1370,11 +1374,25 @@ function closeMail(id, state, outcome) {
   log(`message ${id} closed ${state} (${outcome})`);
   sendClose(id, line);
 }
-/** The close of message `id` goes to the gateway now, or at the next sign-in. */
+/** The close of message `id` goes to the gateway now, after those that wait their turn, or at the next sign-in. */
 function sendClose(id, line) {
-  const on = ws && signedIn ? ws : null;
-  closeSent.set(id, { line, on });
-  if (on) on.send(line); else closes.push(line);
+  closeSent.set(id, { line, on: null });
+  if (!closesDue.includes(id)) closesDue.push(id);
+  nextClose();
+}
+function nextClose() {
+  if (closeTimer || !ws || !signedIn || !closesDue.length) return;
+  const id = closesDue.shift(), c = closeSent.get(id);
+  if (!c) return nextClose();
+  c.on = ws; closeLast = id; closeLastAt = performance.now();
+  ws.send(c.line);
+  closeTimer = setTimeout(() => { closeTimer = null; nextClose(); }, CLOSE_EVERY_MS);
+}
+/** The gateway had no room for a frame: the close that went last, if just now, goes once more, first. */
+function closeBusy() {
+  if (closeLast === null || performance.now() - closeLastAt > 10_000 || closesDue.includes(closeLast)) return;
+  closesDue.unshift(closeLast); closeLast = null;
+  nextClose();
 }
 /**
  * soulsimulation/soulsimulation#10193: whether message `id`, given on `sock`, is one this daemon closed. The gateway gives
@@ -1384,7 +1402,7 @@ function sendClose(id, line) {
 function closeAgain(id, sock) {
   if (mail.has(id) || !closedMail.has(id) || closedMail.get(id) === 'expired') return false;
   const c = closeSent.get(id);
-  if (c?.on && c.on !== sock) { c.on = sock; sock.send(c.line); log(`message ${id} given again after its close: closed again`); }
+  if (c?.on && c.on !== sock) { log(`message ${id} given again after its close: closed again`); sendClose(id, c.line); }
   return true;
 }
 /** The message `id` is open here no more. */
@@ -3538,7 +3556,7 @@ async function answer(req, conn = null) {
         while (lines.length === 0 && !over() && !req.now && Date.now() < until) {
           const free = wakes.nextFree(Date.now());
           // souls#8006: or until the lines said in a gathering, held a moment for more, are due
-          const left = Math.min(until, free ?? until, nextQueue.wakeAt(Date.now()) ?? until) - Date.now();
+          const left = Math.min(until, free ?? until, nextQueue.wakeAt(Date.now()) ?? until, nextQueue.heldUntil() ?? until) - Date.now();
           let w;
           // A caller that died (a killed harness) ends its read at once, so it stops counting as a listener.
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); nextStops.push(w); conn?.once?.('close', w); });
@@ -4602,6 +4620,7 @@ function stop(c, said, quit = false) {
     }
     clearInterval(beating);
     clearTimeout(definedTimer);
+    if (ws && signedIn) for (const id of closesDue.splice(0)) if (closeSent.has(id)) ws.send(closeSent.get(id).line);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save

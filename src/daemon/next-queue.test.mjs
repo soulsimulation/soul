@@ -278,3 +278,13 @@ test('soulsimulation#10193: the rest of words cut in pieces waits until their st
   const back = new NextQueue(cut()[0].snapshot()); // the process ended in between
   assert.deepEqual(back.hand(t + 2, start).map((l) => [l.words, l.again]), [[words, true]]);
 });
+
+test('soulsimulation#10193: a message held back is due again at its time, and is never let go', () => {
+  const q = new NextQueue(), t = 1e12, start = { start: true, via: 'next', unprinted: true };
+  q.add({ kind: 'mail', id: 'm1', text: 'hi' }, t);
+  q.unhand(q.hand(t, start).map((l) => l.qid), { again: true }); q.holdBack(['m1'], t + HAND_AGAIN_MS);
+  const r = new NextQueue(q.snapshot());
+  assert.deepEqual([r.hand(t + HAND_AGAIN_MS - 1, start), r.heldUntil()], [[], t + HAND_AGAIN_MS]);
+  assert.deepEqual(r.hand(t + HAND_AGAIN_MS, start).map((l) => [l.id, l.again]), [['m1', true]]);
+  assert.equal(r.heldUntil(), null);
+});

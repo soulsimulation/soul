@@ -227,3 +227,40 @@ test('soulsimulation#10193: one answered while there is no connection: its close
   await c.until('the close went', () => closesOf(c, 'm_1').length > 0);
   assert.deepEqual([await c.next(), await c.open(), closesOf(c, 'm_1').length], [[], [], 1]);
 });
+
+test('soulsimulation#10193: a reader that always ends before its word is handed the owner\'s message three times, then every ten minutes', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  const dead = async () => (await c.ask('next', { listener: 'dead', start: true, take: true, now: true, seconds: 0, confirm: true })).lines.map((l) => l.id);
+  assert.deepEqual([await dead(), await dead(), await dead(), await dead(), await dead()], [['m_1'], ['m_1'], ['m_1'], [], []]);
+  assert.deepEqual(await c.open(), ['m_1'], 'open all the while');
+  c.clocksTo({ wall: 11 * 60_000, steady: 0 });
+  await c.until('ten minutes on', async () => (await dead())[0] === 'm_1');
+  assert.deepEqual(await dead(), []);
+  c.clocksTo({ wall: 22 * 60_000, steady: 0 });
+  await c.until('and ten more', async () => (await c.next())[0] === 'm_1');
+});
+
+test('soulsimulation#10193: four closes lost with the connection and repeated at once: each is taken once, also by a gateway that has room for two', async (t) => {
+  const c = await client(t), ids = ['m_1', 'm_2', 'm_3', 'm_4'];
+  for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
+  for (const id of ids) assert.equal((await c.ask('ack', { id, reply: `to ${id}`, close: 'done' })).ok, true);
+  await c.until('all four went', () => ids.every((id) => closesOf(c, id).length === 1));
+  // as the gateway: two frames at a time, here 2.5 s each at the directory, and `mailbox.busy` for one more
+  let held = 0, busy = 0;
+  const taken = [];
+  c.roots.told.push = (f) => {
+    if (!f.close) return Array.prototype.push.call(c.roots.told, f);
+    if (held === 2) { busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy' } }); return 0; }
+    held++; setTimeout(() => { held--; }, 2500);
+    return taken.push([f.close.id, f.close.reply]);
+  };
+  c.roots.signedIn = () => { for (const [k, id] of ids.entries()) c.roots.tell({ mail: { id, text: `words of ${id}`, at: T0 + k } }); };
+  c.roots.cut();
+  await again(c);
+  await c.until('all closed', () => taken.length === 4);
+  await new Promise((ok) => setTimeout(ok, 1500));
+  assert.deepEqual(taken.sort(), ids.map((id) => [id, `to ${id}`]));
+  assert.ok(busy > 0, 'it was busy for one');
+  assert.deepEqual([await c.next(), await c.open()], [[], []]);
+});
