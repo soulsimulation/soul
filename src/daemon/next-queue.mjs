@@ -153,8 +153,10 @@ export class NextQueue {
     this.items = this.items.filter((i) => i.kind === 'mail' || i.state === 'waiting' || i.unprinted);
   }
 
-  /** The reader printed the lines `ids`: they are handed now. */
-  printed(ids) { for (const i of this.items) if (ids.includes(i.id)) delete i.unprinted; }
+  /** The reader printed the lines `ids`: they are handed now, and those of `had`, which a turn acted on already, taken. */
+  printed(ids, had = [], now = Date.now()) {
+    for (const i of this.items) if (ids.includes(i.id)) { delete i.unprinted; if (had.includes(i.id)) Object.assign(i, { state: 'taken', takenAt: now }); }
+  }
 
   /** What is due now. souls#8006: lines said in a gathering are coalesced: they wait until GATHERING_WAKE_MS after the
    *  first of them (`wakeAt`), or until anything else is handed (`all`: a turn's read takes everything), and then go

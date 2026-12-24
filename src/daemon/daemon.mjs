@@ -731,14 +731,15 @@ function listDelivery(lines) {
 /** soulsimulation/soulsimulation#10193: what each run of `next` was handed and has not said it printed, by its listener. */
 const unprinted = new Map(), PRINTED_WITHIN_MS = 10_000;
 /** The reader's word: of its delivery, the lines `ids` (`qid` or `wakeId`) were printed. Those are taken now, as
- *  souls#7405 has it; the rest wait again. `ids` null: no word came (it died, or never will say), so all of them do. */
+ *  souls#7405 has it; the rest wait again. `ids` null: no word came (it died, or never will say), so all of them do,
+ *  but for a message an act serves or a note answered meanwhile: whoever did that has it. */
 function printedOf(listener, ids, { again = ids === null } = {}) {
   const u = unprinted.get(listener);
   if (!u) return;
   unprinted.delete(listener); clearTimeout(u.timer);
-  const idOf = (l) => l.qid ?? l.wakeId, was = (l) => ids !== null && (idOf(l) === undefined ? ids.length > 0 : ids.includes(String(idOf(l))));
+  const idOf = (l) => l.qid ?? l.wakeId, served = servedNow(), had = (l) => l.kind === 'mail' && (served.has(l.id) || notedMail.has(l.id)), was = (l) => had(l) || ids !== null && (idOf(l) === undefined ? ids.length > 0 : ids.includes(String(idOf(l))));
   const shown = u.lines.filter(was), back = u.lines.filter((l) => !was(l)), of = (ls, k) => ls.map((l) => l[k]).filter(Boolean);
-  nextQueue.printed(of(shown, 'qid')); wakes.taken(of(shown, 'wakeId'));
+  nextQueue.printed(of(shown, 'qid'), of(shown.filter(had), 'qid')); wakes.taken(of(shown, 'wakeId'));
   if (back.length) {
     if (!u.tell) handedBack(nextQueue.saidIn(of(back, 'qid')).map(([, l]) => l), u.letGo);
     nextQueue.unhand(of(back, 'qid'), { again });

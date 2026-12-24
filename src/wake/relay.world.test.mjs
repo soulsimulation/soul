@@ -154,4 +154,12 @@ test('soulsimulation/soulsimulation#10193: an owner\'s message handed again and 
   const r = souls(['next', '--soul', 'Wren', '--within', '20s']);
   assert.equal(r.status, 0, r.stdout);
   assert.deepEqual(lines(r.stdout).filter((l) => l.id === put.id).map((l) => l.again), [true], r.stdout);
+  // A reader's word was lost, but its turn answered: whoever answered has the message, and no `next` hands it again.
+  assert.equal(souls(['ack', put.id, 'yes', '--close', 'done']).status, 0);
+  const more = await mailbox('put', { soul: GRANT, text: 'and now?' });
+  assert.ok((await ask({ op: 'next', listener: 'mute', start: true, take: true, seconds: 20, confirm: true })).lines.some((l) => l.id === more.id));
+  assert.equal(souls(['ack', more.id, 'one moment']).status, 0);
+  await sleep(10_500);
+  const quiet = souls(['next', '--now']);
+  assert.ok(!lines(quiet.stdout).some((l) => l.id === more.id), quiet.stdout);
 });

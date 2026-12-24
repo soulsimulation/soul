@@ -59,7 +59,7 @@ const all = (ids) => ids.flatMap((id) => ['called-1', 'invite-1', 'wake-1'].map(
 
 for (const n of [2, 5]) {
   test(`${n} Souls with items at one moment: one \`next\` prints them all, once, for one turn of the budget`, async () => withHome(n, async ({ ids, next, left }) => {
-    const r = await next('next', '--within', '15s');
+    const r = await next('next', '--now');
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(items(r.lines), all(ids), r.out);
     assert.ok(r.lines.every((l) => l.again === undefined), r.out);
@@ -68,6 +68,12 @@ for (const n of [2, 5]) {
     assert.equal(later.code, 3, `nothing is handed again: ${later.out}`);
   }));
 }
+
+test('a waiting `next` gives slower clients a moment only: what came too late comes with the next ones, each item once', async () => withHome(5, async ({ ids, next }) => {
+  const seen = [];
+  for (const until = Date.now() + 60_000; seen.length < 15 && Date.now() < until;) seen.push(...(await next('next', '--within', '15s')).lines);
+  assert.deepEqual(items(seen), all(ids));
+}));
 
 test('one Soul: its output is to the letter what it was before a client was told what was printed', async () => withHome(1, async ({ ids: [id], next }) => {
   const r = await next('next', '--within', '15s');
