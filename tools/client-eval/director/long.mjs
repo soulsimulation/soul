@@ -4,10 +4,10 @@
 // commands and nothing else. No model is called; everything stays under --dir and on this machine's loopback.
 //
 //   node tools/client-eval/director/long.mjs run --dir <fresh folder> --souls <souls checkout> [--hours 24] [--port 17600]
-//        [--template worlds/templates/eden-district.json] [--no-faults] [--stands 15] [--most-mb 950]
+//        [--template worlds/templates/eden-district.json] [--no-faults] [--stands 15] [--most-mb 950] [--commit <of a client that is no checkout>]
 //   node tools/client-eval/director/long.mjs report --dir <folder>     the report again, of a run that is going or over
 //   node tools/client-eval/director/long.mjs standing --dir <folder>   who began nothing for --stands minutes now, and why
-//   node tools/client-eval/director/long.mjs stop --dir <folder>       stops everything a run of that folder left behind
+//   node tools/client-eval/director/long.mjs stop --dir <folder>       ends a run (a file STOP in its folder does too), and what it left
 //
 // It runs in the foreground until the hours are over, or until it is stopped (Ctrl-C, SIGTERM), and stops what it
 // started either way; a small second process (`mind-the-end`) does that if this one is killed outright. In --dir:
@@ -44,7 +44,7 @@ import { makeConductor, notesOf } from './conductor.mjs';
 import { ALL_HOURS, begun, endOf, gapOf, jsonl, ledger, middle, most, remembered, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
 
 const HERE = fileURLToPath(import.meta.url), ROOT = resolve(dirname(HERE), '../../..');
-const MIN = 60_000, HOUR = 3_600_000, GAP_MS = 2 * MIN;
+const MIN = 60_000, HOUR = 3_600_000, GAP_MS = 2 * MIN, STOP = 'STOP';
 export const OWNER = 'kitowner';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const est = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -88,7 +88,15 @@ const psOf = (pids) => {
   }));
 };
 /** When this machine last started (`boottime`) or woke (`waketime`), in ms, or null where it does not say. */
-const machine = (what) => { try { const m = /sec = (\d+)/.exec(execFileSync('sysctl', ['-n', `kern.${what}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); return m && Number(m[1]) ? Number(m[1]) * 1000 : null; } catch { return null; } };
+const machine = (what) => {
+  try {
+    const text = process.platform === 'linux' ? (what === 'boottime' ? readFileSync('/proc/stat', 'utf8') : '') : execFileSync('sysctl', ['-n', `kern.${what}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const m = /sec = (\d+)|^btime (\d+)/m.exec(text), sec = Number(m?.[1] ?? m?.[2] ?? 0);
+    return sec ? sec * 1000 : null;
+  } catch { return null; }
+};
+/** The commit a checkout is at, or null outside one. */
+const commitOf = (dir) => { try { return execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
 /** What the folder takes on the disk, in MB, or null. */
 const sizeOf = (dir) => { try { return Math.round(Number(execFileSync('du', ['-sk', dir], { encoding: 'utf8', timeout: MIN, stdio: ['ignore', 'pipe', 'ignore'] }).split('\t')[0]) / 1024); } catch (e) { const k = Number(String(e.stdout ?? '').split('\t')[0]); return k ? Math.round(k / 1024) : null; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -144,7 +152,7 @@ async function startWorld({ dir, souls, template, port, log, env = {} }) {
 }
 
 /** One run; → the report. */
-export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, stands = 15, mostMb = 950 }) {
+export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, stands = 15, mostMb = 950, commit = commitOf(ROOT) }) {
   mkdirSync(dir, { recursive: true });
   dir = realpathSync(dir);
   if (existsSync(join(dir, 'run.jsonl'))) throw new Error('--dir holds a run already: name a fresh folder');
@@ -190,7 +198,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     log(`cast up: ${people.length} Souls in ${Math.round(up.ms / 1000)} s${up.lines.at(-1).ok ? '' : ` (${String(up.lines.at(-1).say).slice(0, 200)})`}`);
     const idOf = Object.fromEntries(people.map((p) => [p.name, p.id]));
     const t0 = Date.now(), at = (ms) => t0 + ms, night = { from: at(day.night.from), to: at(day.night.to) };
-    keep(join(dir, 'meta.json'), { t0, hours, stands, mostMb, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: readJson(join(dir, 'client/soul-client.json'))?.commit ?? null });
+    keep(join(dir, 'meta.json'), { t0, hours, stands, mostMb, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: commit });
 
     const post = (path, body) => fetch(new URL(path, world.directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: OWNER }), signal: AbortSignal.timeout(20_000) }).then((r) => r.json());
     const mail = async (name, text) => {
@@ -216,6 +224,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     const ticks = () => {
       const now = Date.now(), from = tick;
       tick = now;
+      if (existsSync(join(dir, STOP)) && !over) { why = 'stopped by request'; over = true; }
       if (now - from <= GAP_MS) return;
       const g = gapOf(from, now, machine('waketime')), l = `${est(now)} GAP: ${g.asleep ? 'the machine slept' : 'nothing ran (the machine slept or stood)'} from ${est(from)}, ${Math.round((now - from) / MIN)} min`;
       told(g); appendFileSync(join(dir, 'hours.log'), l + '\n'); log(l);
@@ -246,7 +255,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
 
     conductor = chat(); conductor.start();
     log(`the run begins: ${hours} h, night ${est(night.from)} to ${est(night.to)}, a line each ${Math.round(day.lineMs / MIN)} min in hours.log`);
-    appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, client ${readJson(join(dir, 'client/soul-client.json'))?.commit ?? 'commit not known'}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
+    appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, client ${commit ?? 'commit not known'}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
 
     // what happens when
     const events = mailPlan(day, people.map((p) => p.name)).map((m) => [m.after, () => mail(m.name, m.text)]);
@@ -383,7 +392,7 @@ export async function report(dir) {
   };
   keep(join(dir, 'report.json'), r);
   const row = (a, b) => `| ${a} | ${b} |`;
-  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '',
+  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '', `Client ${meta.client ?? 'commit not known'}, from ${new Date(meta.t0).toISOString()}.`, '',
     ...(r.gaps.length ? [`**NOT A WHOLE RUN: nothing ran for ${sum(r.gaps.map((g) => g.min))} minutes** (${r.gaps.map((g) => `${g.from} to ${g.to}${g.asleep ? ', asleep' : ''}`).join('; ')}). Waking windows that touch these are left out; messages and events around them came late.`, ''] : []), '| measure | |', '|---|---|',
     row('owner messages', `${r.mail.sent} sent; lost ${r.mail.lost.length}, answered twice ${r.mail.twice.length}, handed again ${r.mail.handedAgain}; ${JSON.stringify(r.mail.states)}; first answer after ${r.mail.answerS.middle} s in the middle, ${r.mail.answerS.most} at most`),
     row(`waking windows of ${r.acts.windowMin} min with nothing begun`, `${r.acts.still.length} of ${r.acts.windows}: ${Object.entries(r.acts.still.reduce((a, s) => ({ ...a, [s.name]: [...(a[s.name] ?? []), s.from] }), {})).map(([n, t]) => `${n} ${t.join(' ')}`).join('; ') || 'none'}`),
@@ -412,13 +421,18 @@ if (isMain(import.meta.url)) {
     await new Promise((ok) => { process.stdin.on('end', ok); process.stdin.on('error', ok); });
     const stopped = await stopRun(dir);
     if (stopped.length) console.log(`${new Date().toISOString()} the runner was gone; stopped ${stopped.join(', ')}`);
-  } else if (argv[0] === 'stop' && dir) console.log((await stopRun(dir)).join('\n') || 'nothing of that run is up');
+  } else if (argv[0] === 'stop' && dir) {
+    // asked first, so that it writes its report and ends its own; then whatever is left
+    const runs = () => /long\.mjs/.test(commandOf(readJson(join(dir, 'pids.json'))?.runner));
+    if (runs()) { writeFileSync(join(dir, STOP), ''); for (const end = Date.now() + 2 * MIN; runs() && Date.now() < end;) await sleep(500); }
+    console.log([runs() ? 'its runner has not ended' : 'its runner has ended', ...(await stopRun(dir))].join('\n'));
+  }
   else if (argv[0] === 'report' && dir) { await report(dir); console.log(readFileSync(join(dir, 'report.md'), 'utf8')); }
   else if (argv[0] === 'standing' && dir) {
     const list = await standingNow(dir);
     console.log(list.map((x) => `${x.name} since ${est(x.since)}: ${x.cause}`).join('\n') || 'nobody who is awake and has an open plan');
   } else if (argv[0] === 'run' && dir && souls && hours > 0 && hours <= 72) {
-    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), stands: Number(opt('stands') ?? 15), mostMb: Number(opt('most-mb') ?? 950), ...(opt('template') ? { template: opt('template') } : {}) });
+    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), stands: Number(opt('stands') ?? 15), mostMb: Number(opt('most-mb') ?? 950), ...(opt('commit') ? { commit: opt('commit') } : {}), ...(opt('template') ? { template: opt('template') } : {}) });
     console.log(readFileSync(join(dir, 'report.md'), 'utf8'));
     process.exit(!r.whole || r.mail.lost.length || r.mail.twice.length || r.acts.still.length ? 1 : 0);
   } else { console.error(readFileSync(HERE, 'utf8').split('\n').slice(5, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
