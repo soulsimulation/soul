@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { allFields, childrenOf, decode, entryKind, heldRecord, idText, plainKind } from '../brief/copy.mjs';
+import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
 const BODY_OF = 'souls:body-of', OWNS = 'souls:owns';
@@ -56,7 +56,7 @@ export function definedIn(copy, bindings = {}) {
       if (!bytes) continue;
       const m = decode(bytes);
       if (plainKind(m.get(2)) !== 'souls:kind') continue;
-      const f = allFields(copy, m), b = f.get(2) ?? f.get(2n), full = f.get(1) ?? f.get(1n);
+      const f = fieldsButGround(copy, m), b = f.get(2) ?? f.get(2n), full = f.get(1) ?? f.get(1n);
       if (!(b instanceof Uint8Array) || typeof full !== 'string') continue;
       // #7848: only an atomic world binding supplies the entry for an empty release marker. Shared plain-name
       // cache files and independently fetched pin maps cannot establish which entry bytes the runtime uses.
@@ -143,7 +143,7 @@ export function stateOf(copy, kinds, me, memo = null) {
       const fields = {};
       // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
       const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
-      if (m.get(6) instanceof Map) for (const [n, v] of allFields(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
+      if (m.get(6) instanceof Map) for (const [n, v] of fieldsButGround(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
       r = { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
         children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))), owned: ownedOf(m), entry: String(m.get(2)) };
     }

@@ -275,12 +275,14 @@ export function publicNameRecords(copy, missingOnly = true) {
  * `tree::BIG_FIELD`, #4713), and so is any field of 1 KiB or more (`tree::FIELD_APART`, souls#6687:
  * a change below a node re-sends its record, never these). One whose record the copy does not hold is left out.
  * `was`: the node's row as last read, whose field under the same hash is the same field, taken without decoding it again
- * (soulsimulation/soulsimulation#8109: with 50 Souls about, 17 % of a client's time).
+ * (soulsimulation/soulsimulation#8109: with 50 Souls about, 17 % of a client's time). `ground: false` leaves the open
+ * ground's tiles out unread (`fieldsButGround`).
  */
-export function allFields(copy, m, was = null) {
+export function allFields(copy, m, was = null, { ground = true } = {}) {
   if (!m.has(0)) return m.get(6) instanceof Map ? m.get(6) : new Map();
   const f = new Map(m.get(6) instanceof Map ? m.get(6) : []);
   for (const [n, h] of m.get(0) ?? []) {
+    if (!ground && Number(n) === F_TILES) continue;
     const hash = hex(h);
     if (was?.apart?.get(n) === hash && was.fields.has(n)) { f.set(n, was.fields.get(n)); continue; }
     const bytes = copy.record(hash);
@@ -289,6 +291,14 @@ export function allFields(copy, m, was = null) {
   }
   return f;
 }
+
+/** The open ground's terrain tiles (`v2/tools/import-eden`): the one field as large as the world. */
+export const F_TILES = 25;
+/** `allFields` but the open ground's tiles, for every reader but a creator's commands on the land: at 4 km a side they
+ *  are 86 MB, which each Soul's client held only to pass them over (soulsimulation/soulsimulation#10197). */
+export const fieldsButGround = (copy, m, was = null) => allFields(copy, m, was, { ground: false });
+/** Whether a row (`rowsOf`) is the open ground: the node holding the tiles, which its `fields` leave out. */
+export const isGround = (row) => Boolean(row && (row.fields?.has(F_TILES) || row.apart?.has(F_TILES)));
 
 /** souls#6675 (replica `tree::CHUNK`): a node with more than 64 children lists in field 10 the hashes of chunk records
  *  `{5: audience, 10: [hash, ...]}`, each the next run of its children's hashes (and chunks of chunks past 64 chunks).
@@ -433,7 +443,7 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
     for (const c of childrenOf(copy, root, read)) {
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
-      const f = allFields(copy, m), full = f.get(1) ?? f.get(1n);
+      const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
       if (typeof full === 'string') out.add(full);
     }
   }
@@ -586,7 +596,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
   // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
-  const fields = allFields(copy, m, rowsWas?.get(id));
+  const fields = fieldsButGround(copy, m, rowsWas?.get(id));
   const text = [];
   for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
@@ -755,7 +765,7 @@ export function shapesOf(copy) {
   while (todo.length) {
     const d = walk.read(todo.pop());
     if (!d) continue;
-    const { m } = d, f = allFields(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
+    const { m } = d, f = fieldsButGround(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
     if (m.has(4)) s.slot = Number(m.get(4));
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (get(23) !== undefined) s.scale = Number(get(23));

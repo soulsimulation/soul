@@ -8,15 +8,20 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, definedKey, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, isGround, posesOf, publicNames, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 import { brief } from './brief.mjs';
+import { definedIn } from '../check/state.mjs';
+import { clockOf } from '../clock/clock.mjs';
+import { worldOf } from '../creator/world.mjs';
 import { find } from '../find/find.mjs';
+import { calendarItems, calendarOf } from '../schedule/world.mjs';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc');
 const heap = () => { gc(); gc(); return process.memoryUsage().heapUsed; };
 
 const scope = Buffer.from('scope');
+const hex = (b) => Buffer.from(b).toString('hex');
 const hashOf = (raw) => `1220${createHash('sha256').update(raw).digest('hex')}`;
 
 /** A copy as replica's `Copy` keeps it after a sync: only the records its roots reach. */
@@ -97,6 +102,26 @@ test('a node\'s fields read its big field from its own record', () => {
   assert.equal(f.get(24), 64000);
   assert.deepEqual(f.get(25).map(([x, z]) => [x, z]), [[0, 0]]);
   assert.equal(allFields({ record: () => undefined }, ground).has(25), false, 'not held: left out');
+});
+
+// soulsimulation/soulsimulation#10197: at 4 km a side the tiles are 86 MB, and every Soul's client held them to pass them over.
+test('a Soul reads the world without opening the open ground\'s tiles; what reads the land opens them, and its row says it is the ground', () => {
+  const held = new Map(), opened = [], put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
+  const apart = (id, n, v) => [n, Buffer.from(put(new Map([[1, id], [5, new Map([[1, 1]])], [6, new Map([[n, v]])]])), 'hex')];
+  const tiles = apart([scope, 2], 25, [[0, 0, Buffer.from('heights'), Buffer.from('classes')]]), outline = apart([scope, 3], 11, [[0, 0], [4000, 0], [4000, 4000]]);
+  const place = put(new Map([[0, [outline]], [1, [scope, 3]], [2, 'eden:place'], [3, [scope, 2]], [6, new Map()], [10, []]]));
+  const ground = put(new Map([[0, [tiles]], [1, [scope, 2]], [2, 'eden:ground'], [3, [scope, 1]], [6, new Map([[24, 64000]])], [10, [Buffer.from(place, 'hex')]]]));
+  const root = put(new Map([[1, [scope, 1]], [2, 'souls:place'], [6, new Map([[60, 86400]])], [10, [Buffer.from(ground, 'hex')]]]));
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => { opened.push(h); return held.get(h); } };
+  const rows = [...rowsOf(copy).values()], shapes = shapesOf(copy);
+  calendarOf(copy); calendarItems(copy, {}); clockOf(copy); definedIn(copy);
+  const land = rows.find((r) => r.kind === 'eden:ground');
+  assert.deepEqual(rows.filter(isGround), [land]);
+  assert.deepEqual([land.fields.get(24), land.fields.has(25)], [64000, false]);
+  assert.equal(shapes.get(rows.find((r) => r.kind === 'eden:place').id).outline.length, 3, 'every other field held apart is read');
+  assert.equal(opened.includes(hex(tiles[1])), false, 'the tiles were opened');
+  assert.equal(worldOf(copy).ground.fields.get(25).length, 1, 'a creator\'s command on the land');
+  assert.equal(opened.includes(hex(tiles[1])), true);
 });
 
 // #5006 finding 5: a creator's where, clear and free read each node's shape from the copy, with no browser.
