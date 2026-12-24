@@ -172,7 +172,8 @@ test('the open build is read once, at a command\'s first edit: nothing stops or 
 });
 
 // soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
-// written, so of 96 edits said to be noted 28 were not.
+// written, so of 96 edits said to be noted 28 were not. These ask again without a pause, as no command does, and may take
+// the turn back before one that waits has looked: on a slow machine that one waits its whole two seconds and is refused.
 test('edits sent at once are each kept, or said not to be', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'r8e-many-')), EACH = 12, MANY = 8;
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -181,9 +182,9 @@ test('edits sent at once are each kept, or said not to be', async (t) => {
   const code = `import { inSession, recordEdit } from ${JSON.stringify(new URL('./session.mjs', import.meta.url).href)};
     process.stdout.write('ready\\n');
     process.stdin.once('data', () => {
-      let kept = 0;
-      for (let k = 0; k < ${EACH}; k++) { try { if (!recordEdit(${JSON.stringify(home)}, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: k }).not_recorded) kept++; } catch { /* not said to be kept */ } }
-      process.stdout.write('kept ' + kept + '\\n'); process.exit();
+      let kept = 0; const refused = [];
+      for (let k = 0; k < ${EACH}; k++) { const at = Date.now(), why = recordEdit(${JSON.stringify(home)}, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: k }).not_recorded; if (why) refused.push([Date.now() - at, why]); else kept++; }
+      process.stdout.write(JSON.stringify({ kept, refused }) + '\\n', () => process.exit());
     });`;
   const all = Array.from({ length: MANY }, () => {
     const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -193,11 +194,17 @@ test('edits sent at once are each kept, or said not to be', async (t) => {
     return p;
   });
   await Promise.all(all.map((p) => p.said(/ready/)));
-  const said = all.map((p) => p.said(/kept (\d+)/));
+  const said = all.map((p) => p.said(/(\{.*\})\n/));
   for (const p of all) p.stdin.write('go\n');
-  const kept = (await Promise.all(said)).reduce((n, m) => n + Number(m[1]), 0);
+  const told = (await Promise.all(said)).map((m) => JSON.parse(m[1])), kept = told.reduce((n, x) => n + x.kept, 0), refused = told.flatMap((x) => x.refused);
   assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, kept, 'every edit said to be kept is there');
-  assert.equal(kept, EACH * MANY, 'and none waited in vain');
+  assert.equal(kept + refused.length, EACH * MANY);
+  for (const [ms, why] of refused) {
+    assert.match(why, /^the edit is done: do not send it again\. .*builds\.json is in use by other commands\)/);
+    assert.ok(ms >= 2000, `refused after ${ms} ms`);
+  }
+  t.diagnostic(`refused after the whole wait: ${refused.length} of ${EACH * MANY}`);
+  assert.deepEqual(recordEdit(home, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: 97 }), {}, 'with nobody before it, a note has its turn');
 });
 
 test('sessions in use by other commands: a change is refused by name, an answered edit is not told to be sent again', (t) => {
