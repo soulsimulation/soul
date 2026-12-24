@@ -44,6 +44,21 @@ export function stillWindows(rows, souls, wins) {
 }
 
 /**
+ * Why a Soul with the plan `plan` (its `plan.json`) begins nothing at `now`: `{ kind, cause }`, or null when it has no open
+ * plan. `turn`: the plan handed itself back and waits for a turn; `own-wait`: a wait the plan itself names; `act`: its act
+ * has no end yet; `client`: its process is gone; `overdue`: none of these. `left`: the turns the home may still spend this hour.
+ */
+export function whyStill(plan, { now, up = true, left = null, clock = (ms) => `${new Date(ms).toISOString().slice(11, 16)}Z` }) {
+  if (!plan || !['running', 'paused'].includes(plan.status)) return null;
+  const step = `step ${(plan.current?.n ?? plan.step ?? 0) + 1} of ${plan.steps?.length ?? '?'}`;
+  if (!up) return { kind: 'client', cause: 'its client is not running' };
+  if (plan.status === 'paused') return { kind: 'turn', cause: `its plan stopped at ${step} (${[plan.paused?.what, plan.paused?.reason].filter(Boolean).join(', ')})${plan.paused?.at ? ` at ${clock(plan.paused.at)}` : ''} and waits for a turn${left === null ? '' : `; the home has ${left} left this hour`}` };
+  if (plan.current?.until > now - 60_000) return { kind: 'own-wait', cause: `its plan waits by itself until ${clock(plan.current.until)} (${step})` };
+  if (plan.current?.sequence !== undefined) return { kind: 'act', cause: `its act of ${step}, sent at ${clock(plan.current.sentAt ?? plan.current.startedAt)}, has no end yet` };
+  return { kind: 'overdue', cause: `${step} is due and was not begun` };
+}
+
+/**
  * The owner's messages: each with how often it was handed, answered (an act sent for it that the world took, or an `ack`
  * the client took) and what the directory says of it. `lost`: still open, or closed by the directory's own time limit,
  * `graceMs` after it was sent. `twice`: two answers of the same kind, or an act that closed it done and an `ack` too.

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { askOf, castLine, readNotes, stretch, wishOf } from './conductor.mjs';
 import { dayOf, mailPlan, stopRun } from './long.mjs';
-import { ledger, stillWindows, toAct, windows } from './records.mjs';
+import { ledger, stillWindows, toAct, whyStill, windows } from './records.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000, names = ['Mira', 'Bo', 'Cass'];
 
@@ -73,4 +73,15 @@ test('stopping a run touches only processes whose command names its folder', { s
     const stopped = await stopRun(dir);
     assert.deepEqual(stopped, [`${ours.pid} SIGTERM`]); assert.equal(await gone, true); assert.equal(other.exitCode, null);
   } finally { ours.kill('SIGKILL'); other.kill('SIGKILL'); }
+});
+
+test('why a Soul with an open plan stands: a turn it waits for, its own wait, an act with no end, its client gone, or none of these', () => {
+  const now = Date.parse('2026-12-24T05:20:00Z'), steps = Array(18).fill({}), of = (plan, o = {}) => whyStill(plan && { steps, ...plan }, { now, ...o });
+  assert.equal(of(null), null); assert.equal(of({ status: 'done' }), null);
+  assert.deepEqual(of({ status: 'paused', current: { n: 8 }, paused: { what: 'refused', reason: 'resource-held', at: now - 14 * MIN } }, { left: 0 }),
+    { kind: 'turn', cause: 'its plan stopped at step 9 of 18 (refused, resource-held) at 05:06Z and waits for a turn; the home has 0 left this hour' });
+  assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 20 * MIN, until: now + 5 * MIN } }).kind, 'own-wait');
+  assert.equal(of({ status: 'running', current: { n: 2, startedAt: now - 20 * MIN, sequence: 9, sentAt: now - 20 * MIN } }).kind, 'act');
+  assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 40 * MIN, until: now - 20 * MIN } }).kind, 'overdue');
+  assert.equal(of({ status: 'running', current: { n: 1 } }, { up: false }).kind, 'client');
 });

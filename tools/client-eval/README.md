@@ -36,7 +36,9 @@ node tools/client-eval/director/long.mjs stop --dir .local/<the same>
 
 It runs in the foreground and stops what it started when it ends or is stopped. `hours.log` in the folder gets a line an
 hour, `pids.json` holds every process, `report.md` the result. It exits 1 if a message was lost or answered twice, or a
-Soul stood still for a waking hour. No model is called; its count of tokens is an estimate from bytes, and says so.
+Soul stood still for a waking hour. A Soul that is awake, has an open plan and begins nothing for 15 minutes (`--stands`)
+is written down with the cause its own records show, and the run goes on; `standing --dir …` asks the same at any moment.
+No model is called; its count of tokens is an estimate from bytes, and says so.
 
 ## Measure background processes
 
