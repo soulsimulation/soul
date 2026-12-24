@@ -3216,7 +3216,7 @@ async function answer(req, conn = null) {
     if (unnamedYet) return unnamedYet;
   }
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
-  if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand(); if (p) req.planPaused = p; }
+  if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
   switch (req.op) {
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It

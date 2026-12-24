@@ -129,6 +129,32 @@ test('the walk an owner asked for ends and closes the message: its end is handed
   assert.equal(souls('plan', 'go').answer.plan.status, 'running');
 });
 
+test('sent with --wait: the turn over before the arrival is handed the end, the command that still waits has it in its answer', { timeout: 240_000 }, async () => {
+  // As it was in the long run: a listener waits, so the command answers while a long walk goes on, and the turn ends.
+  const id = await asked('Go to the chair in the square.');
+  let heard = '';
+  const listener = spawn(process.execPath, [CLI, 'next', '--within', '90s'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const over = new Promise((ok) => { listener.on('exit', ok); });
+  listener.stdout.on('data', (d) => { heard += d; });
+  await waitFor(async () => (await status())?.listener?.next?.waiting, 15_000, 'the listener to wait');
+  const act = await new Promise((ok) => {
+    let said = '';
+    const p = spawn(process.execPath, [CLI, 'act', `walk:${named[square]}`, '--for', id, '--wait'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    p.stdout.on('data', (d) => { said += d; }); p.on('exit', () => ok(lines(said).at(-1)));
+  });
+  assert.deepEqual([act.phase, act.end, act.plan?.what], ['running', 'comes as an act-end line', 'owner'], JSON.stringify(act));
+  await over;
+  const got = lines(heard);
+  assert.deepEqual(got.map((l) => [l.kind, l.sequence, l.for, l.phase, l.closed, l.plan?.what]), [['act-end', act.sequence, id, 'done', 'done', 'owner']], JSON.stringify(got));
+  assert.deepEqual(quiet(), [3, []], 'once');
+
+  // A short walk (under 20 s): the command waits for the arrival itself.
+  const two = await asked('And into the square.');
+  const done = souls('act', `walk:${named['the square']}`, '--for', two, '--wait').answer;
+  assert.deepEqual([done.phase, done.plan?.status, done.plan?.what], ['done', 'paused', 'owner'], JSON.stringify(done));
+  assert.deepEqual(quiet(), [3, []], 'its answer had the end');
+});
+
 test('the end is not handed when the agent said `plan go`, nor when no plan is paused', { timeout: 240_000 }, async () => {
   const id = await asked('Go to the chair in the square.');
   souls('act', `walk:${named[square]}`, '--for', id);

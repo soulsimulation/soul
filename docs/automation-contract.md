@@ -253,7 +253,8 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
   is handed as an `act-end` with `plan` and `try: plan go | plan stop`, once and not charged, however the message
   closed: by that end, by a reply before it, by a `stop`. The client never carries the plan on by itself: an owner who
   said "wait" is not overruled by an arrival. Not handed after `plan go`, `plan stop` or a new plan, nor when no plan is
-  paused. An end that never came is handed as `phase: unknown` when a plan's own step would be overdue
+  paused, nor when the act's own command waited for the end (`--wait`): its answer has the end, and `plan`. An end that
+  never came is handed as `phase: unknown` when a plan's own step would be overdue
   (soulsimulation/soulsimulation#10194).
 - **The agent's own hand pauses it.** A body act the agent sends itself while a plan runs (`act`, `walk`, `stop`,
   `object`) pauses the plan, and the answer says so. Speaking, replying and reading do not.

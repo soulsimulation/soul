@@ -4,7 +4,8 @@
 // nobody, the plan stayed paused and the Soul stood where the act left it until something else came.
 //
 // - Only the newest such act counts, and only while the plan is paused: `plan go`, `plan stop` or a new plan settles it
-//   (`settled`), and an act the agent waits for itself (`--wait`) is no errand. With no paused plan nothing is handed.
+//   (`settled`). An act the agent waits for itself (`--wait`) is no errand: that command's answer has the end, and the
+//   paused plan. With no paused plan nothing is handed.
 // - The end is handed, never acted on: the client does not carry the plan on, whatever the owner said.
 // - Kept in the Soul's state beside the queue and the cursor, in one write: a restart neither loses the end nor hands it twice.
 // - An end that never comes (lost while the client was off, or never sent) is handed as `unknown` once it is overdue,
@@ -38,9 +39,13 @@ export class Errand {
 
   /** The paused plan the end of act `sequence` leaves to decide on, as its line says it, or null. */
   planAt(sequence) {
+    return this.open(sequence) && !this.state.errand.unknown ? this.paused() : null;
+  }
+
+  /** The paused plan as the end's line says it, and the answer of an act sent meanwhile; null when none is paused. */
+  paused() {
     const p = this.#paused;
-    if (!this.open(sequence) || this.state.errand.unknown) return null;
-    return { id: p.id, status: p.status, what: p.paused?.what ?? null, ...(p.steps?.[p.step] ? { on: p.steps[p.step].text } : {}),
+    return p && { id: p.id, status: p.status, what: p.paused?.what ?? null, ...(p.steps?.[p.step] ? { on: p.steps[p.step].text } : {}),
       say: 'your plan is still paused: plan go carries on, plan stop ends it; what your owner asked comes first' };
   }
 
