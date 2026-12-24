@@ -1,8 +1,8 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-bay
-on: { push: { branches: [trial/n15-bay] } }
+name: trial-third
+on: { push: { branches: [trial/n15-third] } }
 permissions: { contents: read }
-concurrency: { group: trial-bay, cancel-in-progress: true }
+concurrency: { group: trial-third, cancel-in-progress: true }
 jobs:
   goal:
     runs-on: ubuntu-24.04
@@ -11,10 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goal: bay, crew: 10, openers: 1 }
-          - { goal: bay, crew: 4, openers: 2 }
-          - { goal: bay, crew: 6, openers: 2 }
-    env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a }
+          - { goal: meal, crew: 6, openers: 1, again: 1 }
+          - { goal: meal, crew: 6, openers: 1, again: 2 }
+          - { goal: game, crew: 6, openers: 1, again: 1 }
+          - { goal: game, crew: 6, openers: 1, again: 2 }
+          - { goal: bay, crew: 6, openers: 1, again: 1 }
+          - { goal: bay, crew: 6, openers: 1, again: 2 }
+    env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: 96121715ab1899eeca46d26f6ae327d698c506ff }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -32,6 +35,7 @@ jobs:
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
           cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          git checkout -q "$ENTRIES" -- content/kinds/food/shared_meal.json content/kinds/play/petanque_piste.json content/kinds/poll/quiz.json && git status --short
           bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
           cd "$GITHUB_WORKSPACE"
           cp -R kit client-tree/kit && ln -s "$PWD/node_modules" client-tree/node_modules
