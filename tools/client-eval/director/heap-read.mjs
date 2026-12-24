@@ -38,6 +38,10 @@ for (const v of post) if (v && kept[v] >= LEAST) below.set(dom[v], [...(below.ge
 const mb = (b) => (b / 1048576).toFixed(1);
 const edgeTo = (v) => { for (let p = predN[v]; p < predN[v + 1]; p++) if (pred[p] === dom[v]) for (let e = first[dom[v]]; e < first[dom[v] + 1]; e++) if (to(e) === v && real(e)) { const k = et[edges[e * EF]], x = edges[e * EF + 1]; return k === 'element' || k === 'hidden' ? `[${x}]` : strings[x]; } return '~'; };
 console.log(`heap ${mb(total)} MB, ${n} nodes; by type: ${Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, b]) => `${k} ${mb(b)}`).join(', ')}`);
+// What the objects themselves weigh, by their maker's name, and the arrays by what holds them.
+const byName = new Map(), add = (k, b) => { const r = byName.get(k) ?? [0, 0]; r[0] += b; r[1]++; byName.set(k, r); };
+for (let v = 0; v < n; v++) { const t = nt[nodes[v * NF + T]], own = nodes[v * NF + SELF]; if (t === 'object' || t === 'native') add(`${t} ${strings[nodes[v * NF + NAME]].slice(0, 40)}`, own); else if (t === 'array' && dom[v] > 0) { const u = dom[v]; add(`array of ${nt[nodes[u * NF + T]]} ${strings[nodes[u * NF + NAME]].slice(0, 30).replace(/\s+/g, ' ')}, ${edgeTo(v).slice(0, 20)}`, own); } }
+console.log([...byName].sort((a, b) => b[1][0] - a[1][0]).slice(0, 25).map(([k, [b, c]]) => `  ${mb(b)} MB, ${c} of ${k}`).join('\n'));
 const show = (v, depth) => {
   for (const c of (below.get(v) ?? []).sort((a, b) => kept[b] - kept[a]).slice(0, 14)) {
     console.log(`${'  '.repeat(depth)}${mb(kept[c])} ${edgeTo(c).slice(0, 60)} <${nt[nodes[c * NF + T]]} ${strings[nodes[c * NF + NAME]].slice(0, 60).replace(/\s+/g, ' ')}>`);

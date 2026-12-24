@@ -38,12 +38,12 @@ say('older `export` of the first', out);
 process.kill(marks[1], 'SIGTERM'); await sleep(2000); say('TERM to the second one\'s small process', '');
 process.kill(marks[2], 'SIGKILL'); await sleep(2000); say('KILL to the third one\'s small process', '');
 const again = await old('status', '--soul', ids[2]);
-say('older `status` of the third', { code: again.code, started: again.r.started, pid: again.r.pid });
+say('older `status` of the third', { code: again.code, started: again.r.started, own: again.r.pid !== marks[2], why: again.r.detail });
 const quit = await old('quit', '--soul', ids[3]);
 say('older `quit` of the fourth', { code: quit.code, ok: quit.r.ok });
 const doc = await old('doctor');
 say('older `doctor`', { code: doc.code, problems: doc.r.problems?.map((p) => [p.case, ids.indexOf(p.subject)]) });
 house.kill('SIGKILL'); await sleep(500); say('KILL to the house', { small: marks.filter(alive).length });
 const back = await old('status', '--soul', ids[5]);
-say('older `status` of the sixth', { code: back.code, started: back.r.started });
+say('older `status` of the sixth', { code: back.code, started: back.r.started, why: back.r.detail });
 for (const id of ids) { const p = pidOf(id); if (p && alive(p)) process.kill(p, 'SIGTERM'); }

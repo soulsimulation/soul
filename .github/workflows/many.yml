@@ -34,7 +34,7 @@ jobs:
       - name: Ten Souls, as processes and as threads
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms proc,procyoung,threadlean,threadleanyoung --repeats 2 $STOCK
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms procyoung,procleanyoung,procleanyoung4,threadleanyoung --repeats 2 $STOCK
 
   # What a real older client does with Souls that are threads of one process, each with a small process of its own.
   mark:
@@ -53,4 +53,4 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - run: node tools/client-eval/director/mark-try.mjs older /tmp/k
+      - run: cp -R kit older/kit && ln -s ../node_modules older/node_modules && node tools/client-eval/director/mark-try.mjs older /tmp/k

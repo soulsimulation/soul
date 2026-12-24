@@ -79,10 +79,10 @@ async function stopAll() {
 }
 async function startArm(arm) {
   const at = Date.now();
-  env.SOULS_TRIAL_YOUNG = arm === 'procyoung' ? '2' : '';
+  env.SOULS_TRIAL_YOUNG = arm.startsWith('proc') ? /young(\d*)/.exec(arm)?.[0].slice(5) || (arm.includes('young') ? '2' : '') : '';
+  env.SOULS_TRIAL_LEAN = arm.includes('lean') ? '1' : '';
   if (arm.startsWith('thread')) {
     hostSaid = [];
-    env.SOULS_TRIAL_LEAN = arm.startsWith('threadlean') ? '1' : '';
     const r = await run(process.execPath, [join(here, 'many-host.mjs'), '--home', home, '--pkg', PKG, '--souls', ids.join(','), '--limit', '400', ...(arm.endsWith('young') ? ['--young', '6'] : [])], /"host":\d+/, { stdin: true, onLine: (l) => hostSaid.push(l) });
     host = r.p;
     for (const id of ids) for (let k = 0; k < 600 && !(await status(id).catch(() => null))?.connected; k++) await sleep(100);
