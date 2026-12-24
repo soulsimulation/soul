@@ -1,0 +1,50 @@
+// What the commands say on the way to the three goals, with three Souls: every command and its answer, in order.
+import { resolve } from 'node:path';
+import { castOf, cut, furnish, log, makeHome, sleep, startWorld } from './world.mjs';
+const world = await startWorld({ souls: resolve(process.env.SOULS_CHECKOUT), client: resolve(process.env.CLIENT_DIR) });
+log(`world ${world.name}`);
+let h = null, code = 0;
+try {
+  const placed = await furnish(world);
+  h = await makeHome(world, castOf(3));
+  const c = async (...words) => { const r = await h.souls(words); console.log(`\n$ ${words.join(' ')}   [${r.ms} ms, exit ${r.code}, ${r.bytes} B]\n${cut(r.lines.length ? r.lines.map((l) => JSON.stringify(l)).join('\n') : r.out + r.err, 3500)}`); return r.lines.at(-1) ?? {}; };
+  const [mira, bo, cass] = h.people;
+  await c('direct', 'all', 'Eat together at the long meal table.');
+  await c('next', '--now'); await c('cast');
+  await c('Mira', 'direct', mira.id); await c('direct', mira.id); await c('Mira', 'pending');
+  const look = await c('Mira', 'look');
+  await c('Mira', 'find', 'something to join'); await c('Mira', 'find', 'meal table');
+  const found = async (words) => (await c('Mira', 'find', words)).found?.[0]?.id;
+  await c('Mira', 'help', 'shared meal'); await c('Mira', 'help', 'petanque piste'); await c('Mira', 'help', 'deck single');
+  const table = await found('long meal table'), piste = await found('petanque piste'), board = await found('notice board');
+  await c('Mira', 'inspect', table);
+  await c('Mira', 'calendar', 'add', 'Supper together', '--place', table, '--in', '2', '--for', '15');
+  await sleep(4000);
+  const cal = await c('Mira', 'calendar');
+  const item = (cal.items ?? [])[0]?.id;
+  if (item) { await c('Mira', 'invite', 'Bo', '--to', item); await c('Bo', 'rule', 'add', `item ${item}`, 'act', `join_diner:${table}`); await c('Bo', 'rule', 'add', `item ${item}`, 'act', `join:${table}`); }
+  await c('Cass', 'plan', `act join_diner:${table}`, `act join:${table}`);
+  await sleep(3000); await c('next', '--now'); await c('Cass', 'plan');
+  await c('Mira', 'join', table, 'cook'); await sleep(8000);
+  await c('Mira', 'look'); await c('Mira', 'act', `serve:${table}`, '--wait');
+  await c('Bo', 'look'); await c('Bo', 'join', table, 'diner'); await sleep(9000);
+  await c('Bo', 'look'); await c('Cass', 'look'); await c('next', '--now');
+  console.log('god inspect table', cut(await world.god('describe', table), 2500));
+  await c('Mira', 'whatson');
+  const t = Date.now(); await sleep(120_000);
+  console.log(`${Math.round((Date.now() - t) / 1000)} s later`);
+  await c('next', '--now'); await c('Mira', 'look'); await c('Bo', 'look');
+  for (const s of ['Mira', 'Bo', 'Cass']) await c(s, 'leave', table);
+  await c('Mira', 'join', piste, 'side_a'); await c('Bo', 'join', piste, 'side_b'); await c('Cass', 'join', piste); await sleep(25_000);
+  await c('Mira', 'look'); await c('Bo', 'look'); await c('next', '--now');
+  await c('Mira', 'act', `score_side_a:${piste}`, '--wait'); await c('Bo', 'act', `score_side_a:${piste}`, '--wait'); await sleep(2000);
+  await c('next', '--now'); await c('Mira', 'act', `score_side_a:${piste}`, '--wait'); await c('Bo', 'act', `score_side_b:${piste}`, '--wait'); await sleep(1500); await c('next', '--now');
+  console.log('god inspect piste', cut(await world.god('describe', piste), 2500));
+  for (const s of ['Mira', 'Bo', 'Cass']) await c(s, 'leave', piste);
+  const bay = await found('rack bay'); await c('Mira', 'inspect', bay); await c('Mira', 'look', bay); await c('Mira', 'join', bay); await c('Bo', 'join', bay); await sleep(20_000); await c('Mira', 'look'); await c('Bo', 'look');
+  console.log('god inspect bay', cut(await world.god('describe', bay), 3000));
+  await c('Mira', 'converse', 'start', 'Bo', 'Shall we go on?'); await c('next', '--now');
+  await c('cast'); await c('automation');
+  console.log('god help', cut(await world.god('history', '--thing', table), 1500));
+} catch (e) { console.log(e.stack); code = 1; } finally { await h?.stop().catch(() => {}); await world.stop(); }
+process.exit(code);
