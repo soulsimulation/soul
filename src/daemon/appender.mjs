@@ -1,6 +1,6 @@
-// soulsimulation/soulsimulation#8723: the daemon's own log (`daemon.log`) and trace (`trace.jsonl`) appended by a thread
-// of their own, so a slow disk never holds the loop that beats and answers. Measured with each write held 1 s
-// (`slow-storage-fixture.mjs`, #8668): the beat came 2 to 4 s apart, held by these appends, and a late beat logged that
+// soulsimulation/soulsimulation#8723: the daemon's own log (`daemon.log`) and trace (`trace.jsonl`) appended on a
+// thread beside (`helper.mjs`), so a slow disk never holds the loop that beats and answers. Measured with each write
+// held 1 s (`slow-storage-fixture.mjs`, #8668): the beat came 2 to 4 s apart, held by these appends, and a late beat logged that
 // it was late, so the next was late too. The state file already had its thread (#8391, `state-saver.mjs`).
 //
 // The loop hands each line over (a string, at once) and goes on. The thread writes them in the order handed over,
@@ -19,7 +19,7 @@
 // at most what came since the append under way began. A thread that ends leaves the appends to the loop likewise.
 // Nothing bounds the lines waiting while a disk stalls (the daemon logs well under 50 KB a minute).
 
-import { Worker } from 'node:worker_threads';
+import { helperPart } from './helper.mjs';
 import { writeLogLines } from './log.mjs';
 import { writeTraceLines } from '../stats/trace.mjs';
 
@@ -44,7 +44,7 @@ export const STOP_WAIT_MS = 10_000;
 export function makeAppender({ thread = true } = {}) {
   const kept = new Map();
   // Lines waiting, by file, in the order the files were first handed lines: [{ file, kind, limit, text }].
-  let waiting = new Map(), handed = 0, written = 0, batch = 0, under = null, worker = null, here = !thread;
+  let waiting = new Map(), handed = 0, written = 0, batch = 0, under = null, helper = null, here = !thread;
   const shared = new Int32Array(new SharedArrayBuffer(8));
   const promised = []; // [{ upto, ok }]
   const settle = () => { while (promised.length && promised[0].upto <= written) promised.shift().ok(); };
@@ -53,7 +53,7 @@ export function makeAppender({ thread = true } = {}) {
   function post() {
     const jobs = take();
     under = { id: ++batch, upto: handed, jobs };
-    worker.postMessage({ id: under.id, jobs });
+    helper.postMessage({ id: under.id, jobs });
   }
   /** On the loop: what was under way (if the thread did not write it) and what waits, in order; then here for good. */
   function writeHere(skipUnder = false) {
@@ -65,17 +65,14 @@ export function makeAppender({ thread = true } = {}) {
     settle();
   }
   function start() {
-    worker = new Worker(new URL('./appender-thread.mjs', import.meta.url), { workerData: { shared } });
-    worker.unref();
-    worker.on('message', (id) => {
+    const message = (id) => {
       if (here || !under || under.id !== id) return;
       written = under.upto; under = null;
       settle();
       if (waiting.size) post();
-    });
-    const ended = () => { if (!here) { Atomics.store(shared, STATE, CLOSED); writeHere(); worker = null; } };
-    worker.on('error', ended);
-    worker.on('exit', ended);
+    };
+    const ended = () => { if (!here) { Atomics.store(shared, STATE, CLOSED); writeHere(); helper = null; } };
+    helper = helperPart('lines', { shared }, { message, error: ended, exit: ended });
     // A graceful end (`process.exit`, a stop, an error that ends the process) writes what is left first.
     process.on('exit', () => stopSync());
   }
@@ -91,7 +88,7 @@ export function makeAppender({ thread = true } = {}) {
       Atomics.wait(shared, STATE, was, 100);
     }
     writeHere(skipUnder);
-    worker?.terminate().catch(() => {});
+    helper?.end();
   }
 
   return {
@@ -100,7 +97,7 @@ export function makeAppender({ thread = true } = {}) {
       if (here) { writeJobs([{ file, kind, limit, text }], kept); written = handed; return; }
       const w = waiting.get(file);
       if (w) w.text += text; else waiting.set(file, { file, kind, limit, text });
-      if (!worker) start();
+      if (!helper) start();
       if (!under) post();
     },
     /** A promise that every line handed over so far is written, or null when none waits. */
