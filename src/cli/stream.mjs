@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
-import { cutLine, shownWhole } from './fit.mjs';
+import { cutLine, printed, shownWhole } from './fit.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -133,38 +133,47 @@ export const NEXT_EXIT = { items: 0, nothing: 3, stopped: 4, cannot: 1, usage: 2
 /** How long one read of `next` waits at the daemon before it asks again (a daemon that restarted is found by then). */
 export const NEXT_READ_S = 45;
 
+/** How long the first Soul's items wait for what the others have at the same moment (`--now`: for a slow client's answer). */
+const TOGETHER_MS = 250, NOW_TOGETHER_MS = 6000;
+/** Characters kept for the line that counts what was left out. */
+const CUT_ROOM = 250;
+
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
  * (`[{ soul, name, ask }]`), prints those items once and resolves 0; run again, it continues from the daemon's saved
  * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits); ended by `signal`, 3. 4: stopped (the owner said stop, or
  * no Soul is left to listen for); 1: the Soul cannot go on (not paired, token refused). A daemon that restarts, a lost
- * connection or a sleeping computer are waited through. With several Souls the first to answer wins and the other
- * reads are dropped: a reader that closed takes nothing, and what was handed to it is handed again at once to the next
- * run. K47 (#6181): `chars`, a character budget: the daemon hands only what fits it and leaves the rest waiting for
+ * connection or a sleeping computer are waited through. With several Souls what they have at the same
+ * moment is printed together, as one delivery: the first items give the other reads `togetherMs` more, and a read that
+ * is dropped after that is still printed when it answers before this run ends. A client counts an item as handed only on this run's
+ * word that it was printed (`printed`, after `flush`): with no word it hands it again, `again: true`, so an item is
+ * rarely read twice and never lost. `later`: that word is left to the caller, as functions pushed there. K47 (#6181): `chars`, a character budget: the daemon hands only what fits it and leaves the rest waiting for
  * the next run; a last `cut` line counts what it left.
  * souls#6438: `take` (the Souls were named) takes each from whoever listens for it; without it a Soul another listener
  * waits for now is `held` and left to it. A Soul taken later by a newer listener is `lost`. Either drops that Soul
  * alone: the others are still listened for, and the delivery starts with one `listener` line naming what was dropped.
  * Only a run left with no Soul ends, 4, saying who holds them.
  */
-export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, readS = NEXT_READ_S,
-  patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
+export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, flush = async () => {}, later = null, readS = NEXT_READ_S,
+  togetherMs = now ? NOW_TOGETHER_MS : TOGETHER_MS, patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
   const done = new AbortController();
   signal?.addEventListener('abort', () => done.abort(), { once: true });
   const ended = new Promise((ok) => { if (done.signal.aborted) ok(); else done.signal.addEventListener('abort', () => ok(), { once: true }); });
   const line = (soul, { n: _n, ...rest }) => print({ v: 1, ...rest, soul, clientNowUtc: clock().toISOString() });
+  const itemsOf = (soul, got) => ({ code: NEXT_EXIT.items, soul, confirm: got.confirm === true, lines: got.left ? [...got.lines, cutLine(chars, got.left)] : got.lines });
+  const late = []; // a Soul's items that came after the wait for them ended
+  let together = null;
   const one = async ({ soul, ask }) => {
     let start = true, backoff = 1000;
     for (;;) {
       const left = until === null ? Infinity : until - Date.now();
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
-      const got = await Promise.race([
-        ask({ op: 'next', listener, start, now, seconds, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
-          .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) })),
-        ended.then(() => null)]);
-      if (got === null) return null;
+      const asked = ask({ op: 'next', listener, start, now, seconds, confirm: true, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
+        .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+      const got = await Promise.race([asked, ended.then(() => null)]);
+      if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
       if (got?.ok !== true) {
         if (STREAM_FATAL.has(String(got?.code))) return { code: NEXT_EXIT.cannot, soul, error: { kind: 'error', code: got.code, detail: got.detail ?? null, fatal: true } };
         // The daemon restarted or is not answering yet: wait through it, as a new listener of the next one.
@@ -177,12 +186,18 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (got.held) return { dropped: 'held', soul, since: got.since ?? null };
       if (got.superseded) return { dropped: 'lost', soul };
       if (got.stopped) return { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'listening-off', say: 'your owner said stop: run next again only when they ask' } };
-      if (got.lines?.length) return { code: NEXT_EXIT.items, soul, lines: got.left ? [...got.lines, cutLine(chars, got.left)] : got.lines };
+      if (got.lines?.length) return itemsOf(soul, got);
       if (now) return { code: NEXT_EXIT.nothing, soul };
     }
   };
-  const runs = souls.map((s) => one(s).then((r) => { if (r && !r.dropped && r.code !== NEXT_EXIT.nothing) done.abort(); return r; }));
+  const runs = souls.map((s) => one(s).then((r) => {
+    // What several Souls have at once is one delivery: the first items give the other reads a moment more.
+    if (r?.code === NEXT_EXIT.items && souls.length > 1) together ??= setTimeout(() => done.abort(), togetherMs);
+    else if (r && !r.dropped && r.code !== NEXT_EXIT.nothing && !(now && souls.length > 1)) done.abort();
+    return r;
+  }));
   const all = (await Promise.all(runs)).filter(Boolean);
+  clearTimeout(together);
   const nameOf = (id) => souls.find((s) => s.soul === id)?.name ?? id;
   const dropped = all.filter((r) => r.dropped), results = all.filter((r) => !r.dropped);
   const held = dropped.filter((r) => r.dropped === 'held').map((r) => nameOf(r.soul)), lost = dropped.filter((r) => r.dropped === 'lost').map((r) => nameOf(r.soul));
@@ -202,8 +217,34 @@ export async function next(souls, print, { within = null, now = false, chars = n
   }
   // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
   if (!first) return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
-  for (const l of first.lines ?? [first.error]) line(first.soul, l);
-  // soulsimulation#9773: of several Souls that had lines at once, one's are printed: the words of the others wait on
-  if (tell === true) await Promise.all(results.filter((r) => r.lines).map((r) => souls.find((s) => s.soul === r.soul).ask({ op: 'told', whole: r === first ? shownWhole({ items: r.lines }, { items: r.lines }) : [] }, patienceMs).catch(() => null)));
+  if (!first.lines) { line(first.soul, first.error); return first.code; }
+  // One delivery: every Soul's items are printed, whoever answered first. Within a character budget the first Soul's
+  // fit; beside them others' that do not fit are left, and wait on. Only then is each client told what was printed: what
+  // no word comes for (this process was killed, its output closed) is handed again.
+  let used = 0, k = 0;
+  const mails = (r) => r.lines.some((l) => l.kind === 'mail');
+  for (let list = results.filter((r) => r.lines); list.length; list = late.splice(0)) {
+    list.sort((a, b) => mails(b) - mails(a)); // the owner first
+    const said = [], left = {};
+    for (const r of list) {
+      const shown = [], places = []; // the lines printed, and their places in the client's answer
+      for (const [n, l] of r.lines.entries()) {
+        const size = printed(l, r.soul);
+        if (chars && k > 0 && used + size > chars - CUT_ROOM) { left[l.kind] = (left[l.kind] ?? 0) + 1; continue; }
+        used += size; shown.push(l); places.push(n); line(r.soul, l);
+      }
+      k++;
+      const { ask } = souls.find((s) => s.soul === r.soul), quiet = (req) => ask(req, patienceMs).catch(() => null);
+      said.push(async () => {
+        if (tell === true) await quiet({ op: 'told', whole: shownWhole({ items: r.lines }, { items: shown }) });
+        // An older client (its update waits for an act's end) asks for no word, and would take it for a command of the turn.
+        if (r.confirm) await quiet({ op: 'printed', listener, lines: places });
+      });
+    }
+    if (Object.keys(left).length) print({ v: 1, ...cutLine(chars, left), clientNowUtc: at() });
+    if (later) { later.push(...said); continue; }
+    await flush();
+    await Promise.all(said.map((f) => f()));
+  }
   return first.code;
 }

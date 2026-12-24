@@ -1,0 +1,126 @@
+// soulsimulation/soulsimulation#10193: nothing a Soul's client hands `next` is lost. Real background processes (no world:
+// each keeps trying to connect while it answers), whose saved queue holds an invitation, a name called and a wake from the
+// start, and `next` as separate programs: several Souls with something at the same moment, two chats at once, and a
+// reader that dies between the hand and the print.
+import { TEST_HOME } from '../../test/home.mjs';
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_PKG, request, start } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { budgetOf, readAutomation, readTurns } from '../wake/turns.mjs';
+import { ended, killIfRunning, removeDir } from '../../tools/lib/remove.mjs';
+
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), 'souls.mjs');
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const NAMES = ['Juniper', 'Mira', 'Bo', 'Wren', 'Pell'];
+
+/** A home of `n` Souls, each with an invitation, a name called and a wake waiting, its client up; then `body`. */
+async function withHome(n, body) {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-printed-')), home = join(dir, '.souls'), pids = [];
+  const ids = NAMES.slice(0, n).map((x) => `s_${x.toLowerCase()}6207`), at = Date.now();
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+  const sock = (id) => runtimeOf(home, id).socket, ask = (id, req) => request(sock(id), req, 15_000);
+  const up = async (id) => { pids.push(start(home, id, PKG)); for (const until = Date.now() + 20_000; !(await request(sock(id), { op: 'status' }, 3000).catch(() => null))?.ok;) { assert.ok(Date.now() < until, `${id} did not answer`); await sleep(50); } };
+  const next = (...args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('exit', (code) => ok({ code, out, lines: out.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)) }));
+  });
+  const left = () => budgetOf(readAutomation(home), readTurns(home), Date.now()).hourLeft;
+  try {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: 'ws://127.0.0.1:1/v2/ws' } }, souls: Object.fromEntries(ids.map((id, k) => [id, { name: NAMES[k], world: 'local' }])) }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(ids.map((id) => [id, { local: { token: `soul-${randomBytes(16).toString('hex')}-2.${randomBytes(32).toString('hex')}` } }])) }), { mode: 0o600 });
+    for (const id of ids) {
+      const rt = runtimeOf(home, id), item = (kind, line) => ({ id: `${kind}-1`, kind, line: { kind, ...line }, state: 'waiting', at, hands: 0 });
+      mkdirSync(dirname(rt.state), { recursive: true, mode: 0o700 });
+      writeFileSync(rt.state, JSON.stringify({ cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, next: { n: 1, items: [item('invite', { from: 'Otto', activity: 'a1' }), item('called', { from: 'Otto', words: 'come over', untrusted: true })] },
+        wake: { queue: [{ rule: 'plan', wakeId: 'wake-1', why: 'plan p1: refused', count: 1, at }], nextWake: 2 } }));
+    }
+    await Promise.all(ids.map(up));
+    await body({ ids, next, ask, left, up, home });
+  } finally {
+    for (const id of ids) await request(sock(id), { op: 'stop' }, 3000).catch(() => {});
+    for (const pid of pids) killIfRunning(pid);
+    await ended(pids);
+    await removeDir(dir);
+  }
+}
+const items = (lines) => lines.filter((l) => l.soul).map((l) => `${l.soul} ${l.qid ?? l.wakeId}`).sort();
+const all = (ids) => ids.flatMap((id) => ['called-1', 'invite-1', 'wake-1'].map((x) => `${id} ${x}`)).sort();
+
+for (const n of [2, 5]) {
+  test(`${n} Souls with items at one moment: one \`next\` prints them all, once, for one turn of the budget`, async () => withHome(n, async ({ ids, next, left }) => {
+    const r = await next('next', '--now');
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(items(r.lines), all(ids), r.out);
+    assert.ok(r.lines.every((l) => l.again === undefined), r.out);
+    assert.equal(left(), 3);
+    const later = await next('next', '--now');
+    assert.equal(later.code, 3, `nothing is handed again: ${later.out}`);
+  }));
+}
+
+test('a waiting `next` gives slower clients a moment only: what came too late comes with the next ones, each item once', async () => withHome(5, async ({ ids, next }) => {
+  const seen = [];
+  for (const until = Date.now() + 60_000; seen.length < 15 && Date.now() < until;) seen.push(...(await next('next', '--within', '15s')).lines);
+  assert.deepEqual(items(seen), all(ids));
+}));
+
+test('one Soul: its output is to the letter what it was before a client was told what was printed', async () => withHome(1, async ({ ids: [id], next }) => {
+  const r = await next('next', '--within', '15s');
+  assert.equal(r.out.replaceAll(id, 'ID').replace(/"clientNowUtc":"[^"]+"/g, '"clientNowUtc":"T"'), [
+    '{"v":1,"kind":"invite","from":"Otto","activity":"a1","qid":"invite-1","soul":"ID","clientNowUtc":"T"}',
+    '{"v":1,"kind":"called","from":"Otto","words":"come over","untrusted":true,"qid":"called-1","soul":"ID","clientNowUtc":"T"}',
+    '{"v":1,"kind":"wake","wakeId":"wake-1","rule":"plan","why":"plan p1: refused","count":1,"try":"look, then act on why, or end the turn","soul":"ID","clientNowUtc":"T"}', ''].join('\n'));
+}));
+
+test('two chats look at one moment: between them each item is printed once', async () => withHome(2, async ({ ids, next }) => {
+  const [a, b] = await Promise.all([next('next', '--now'), next('next', '--now')]);
+  assert.deepEqual([...items(a.lines), ...items(b.lines)].sort(), all(ids), a.out + b.out);
+}));
+
+test('a character budget too small for every Soul: what is left out is said, comes next, and is not marked again', async () => withHome(2, async ({ ids, next }) => {
+  const seen = [];
+  for (let k = 0; k < 8; k++) {
+    const r = await next('next', '--now', '--chars', '1000');
+    if (r.code === 3) break;
+    assert.ok(r.out.length <= 1000, `${r.out.length}`);
+    seen.push(...r.lines.filter((l) => l.soul && l.kind !== 'cut'));
+  }
+  assert.deepEqual(items(seen), all(ids)); assert.ok(seen.every((l) => l.again === undefined));
+}));
+
+test('a reader that dies between the hand and the print: every item comes again, marked, and its turn is given back', async () => withHome(1, async ({ ids: [id], next, ask, left }) => {
+  const got = await ask(id, { op: 'next', listener: 'dead-1', start: true, seconds: 5, confirm: true });
+  assert.equal(got.lines.length, 3); assert.equal(left(), 3);
+  const r = await next('next', '--within', '20s'); // waits until the client has given up on the dead one's word
+  assert.deepEqual(items(r.lines), all([id]), r.out);
+  assert.ok(r.lines.every((l) => l.again === true), r.out);
+  assert.equal(left(), 3, 'the dead reader\'s turn was given back');
+  assert.equal((await next('next', '--now')).code, 3);
+}));
+
+test('a reader that always ends before its word: three hands, the last one spends its turn, then nothing', async () => withHome(1, async ({ ids: [id], next, ask, left }) => {
+  const hand = async () => { const got = await ask(id, { op: 'next', listener: 'dead-1', start: true, now: true, confirm: true }); return [got.lines.length, got.lines.every((l) => l.again === true)]; };
+  assert.deepEqual([await hand(), await hand(), await hand()], [[3, false], [3, true], [3, true]]);
+  assert.deepEqual(await hand(), [0, true]);
+  assert.equal(left(), 3);
+  assert.equal((await next('next', '--now')).code, 3);
+}));
+
+test('a client that ends before the word came hands its items again when it is back', async () => withHome(1, async ({ ids: [id], next, ask, left, up }) => {
+  assert.equal((await ask(id, { op: 'next', listener: 'dead-1', start: true, seconds: 5, confirm: true })).lines.length, 3);
+  await ask(id, { op: 'stop' }); await sleep(500); await up(id);
+  const r = await next('next', '--now');
+  assert.deepEqual(items(r.lines), all([id]), r.out); assert.ok(r.lines.every((l) => l.again === true), r.out);
+  assert.equal(left(), 3);
+}));

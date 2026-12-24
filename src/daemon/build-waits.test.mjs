@@ -297,6 +297,12 @@ test('the real client: look and events carry the reason while the build waits, a
 
   // a wait nobody read leaves no mark: the same cause again is handed to `next`, once, as it stands when it is read
   const next = async () => (await ask({ op: 'next', listener: 'one', now: true })).lines.filter((l) => l.what === 'waiting').map((l) => l.thing ?? l.body ?? 'unnamed');
+  // soulsimulation#10193: as the command asks it, saying which lines it printed: every one, or none (left out for room)
+  const asCommand = async (listener, printed) => {
+    const got = await ask({ op: 'next', listener, now: true, confirm: true });
+    if (got.confirm) await ask({ op: 'printed', listener, lines: printed ? got.lines.map((_, k) => k) : [] });
+    return got.lines.filter((l) => l.what === 'waiting').map((l) => l.thing ?? l.body ?? 'unnamed');
+  };
   const stream = async (seconds = 0) => (await ask({ op: 'stream', stream: 'two', since: 0, kinds: ['member'], turns: true, seconds })).lines.filter((l) => l.what === 'waiting').map((l) => l.thing ?? l.body ?? 'unnamed');
   const crate = [[2, Buffer.from('part.way-blocked')], [4, 0], [6, [SCOPE, 6]], [7, 1]], bo = [[2, Buffer.from('part.way-blocked')], [4, 1], [5, [SCOPE, 5]]], rest = [[2, Buffer.from('part.way-blocked')], [4, 0]];
   let version = 4;
@@ -304,7 +310,8 @@ test('the real client: look and events carry the reason while the build waits, a
   const over = async () => { const ends = async () => (await told()).filter((e) => e.what === 'going-on').length, n = await ends(); await gives('gone', [], (l) => l.length === 1); await until('over', async () => (await ends()) > n); };
   assert.deepEqual([await next(), await stream()], [[], []], 'after the end');
   await gives('the same cause again', bo, (l) => l.length === 2);
-  assert.deepEqual([await next(), await next(), await stream()], [[BO], [], []], 'once, over both kinds of listener');
+  assert.deepEqual([await asCommand('a', false), await asCommand('b', true), await asCommand('c', true)], [[BO], [BO], []], 'left out: it comes again; printed: once');
+  assert.deepEqual([await next(), await stream()], [[], []], 'once, over every kind of listener');
   await gives('another cause in the same wait', crate, (l) => l[1]?.includes(CRATE));
   assert.deepEqual([(await told()).at(-1).thing, await next()], [CRATE, []], 'news, and no second turn in a minute');
   // the client begun again, its calls `ms` older
