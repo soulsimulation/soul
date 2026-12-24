@@ -489,7 +489,7 @@ export const FIX = {
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
-  'undo.conflict': 'something the undo would change was changed since: describe, then put it back by hand',
+  'undo.conflict': 'the world does not take that edit back as it was: `detail` says why. Describe, then change it by hand',
   'edit.arrival-unknown': 'name a place of the world: an area or a line on the open ground (describe lists them), or --clear',
   'arrival.unknown-place': 'name a place of the world: an area or a line on the open ground (its id from describe, or its facts id), or --clear',
   'edit.arrival-cut-off': 'that place is walled in: Souls born there could not leave. Open a way in from the entry, or name another place',

@@ -17,7 +17,7 @@ import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { offTop } from '../creator/off-top.mjs';
-import { noteIn, noteOf } from '../creator/receipt-note.mjs';
+import { leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -269,12 +269,12 @@ export async function keptEdits(from = 0) {
 }
 /** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
  *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
- *  ended since). */
+ *  ended since), and as facts (`staysIn`). */
 const TURNED = Symbol('the edit an undo or a redo turned'); // null when not known; for this file, no part of the answer
 async function turnedWhat(op, frame) {
   const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
-  return { [TURNED]: e, ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...noteIn(frame) };
+  return { [TURNED]: e, ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...noteIn(frame), ...staysIn(frame) };
 }
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
@@ -374,7 +374,8 @@ async function undoBuild(build, to, dry) {
   const its = (e) => e.build === build && !(to !== null && e.step === to), isTo = (e) => e.build === build && e.step === to;
   const what = [];
   let steps = 0, last = null, meant = null;
-  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}) });
+  const undone = []; // the answers of the steps undone: what each left is said, not the last one's alone
+  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOf(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
   const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
@@ -408,6 +409,7 @@ async function undoBuild(build, to, dry) {
     }
     last = await editOnce({ op: 'undo' });
     if (!last.ok) return { ...last, ...sum() };
+    undone.push(last);
     const went = last[TURNED];
     if (went && !its(went)) return another(went);
     meant = went ? null : top.first;
@@ -433,15 +435,16 @@ async function undoBuildOwn(build, to, dry) {
     return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
   }
   let steps = 0, last = null;
-  const what = [];
+  const what = [], undone = [];
   while (newest()?.build === build && !(to !== null && newest().step === to)) {
     last = await editOnce({ op: 'undo' });
     if (!last.ok) break;
+    undone.push(last);
     if (last.what) what.push(last.what);
     steps++;
   }
   if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
-  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...(to !== null ? { to } : {}) });
+  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOf(undone), ...(to !== null ? { to } : {}) });
 }
 
 function batchOf(ops, claim, meant) {
