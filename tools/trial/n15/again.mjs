@@ -5,6 +5,7 @@
 //   node again.mjs meal|game|bay
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { watchPage } from './page.mjs';
 import { castOf, clock, cut, furnish, log, makeHome, sleep, startWorld } from './world.mjs';
 
 const GOAL = process.argv[2], N = 10, SIDE_BY_SIDE = 5, THINK_MS = 4000, QUIET_MS = 120_000, CREW = Number(process.env.CREW ?? 6);
@@ -16,7 +17,8 @@ const world = await startWorld({ souls: resolve(process.env.SOULS_CHECKOUT), cli
 let h = null, code = 0, over = false;
 const stumbles = [], turns = [], cmds = { n: 0, refused: 0 }, marks = {};
 const stumble = (what, words) => { stumbles.push({ at: clock(), what }); log(`STUMBLE ${what}: ${cut(words ?? '', 900)}`); };
-const mark = (k) => { if (!(k in marks)) { marks[k] = clock(); log(`WORLD ${k}`); } };
+let eye = null;
+const mark = (k) => { if (!(k in marks)) { marks[k] = clock(); log(`WORLD ${k}`); void eye?.mark(k).catch((e) => log(`PAGE ${e.message}`)); } };
 
 // ---- the world's record -------------------------------------------------------------------------------------------
 const things = {}, seen = {};
@@ -170,6 +172,7 @@ try {
   await cmd(first, ['help', ...topic.split(' ')]); log(`look: ${cut(await cmd(first, ['look', { meal: things.meal1, game: things.piste, bay: things.bay }[GOAL]]), 2500)}`);
   // 2. a wish each: the thing, that Soul's place, who else comes
   const who = h.people, names = (l) => l.map((p) => p.name).join(', ');
+  if (process.env.PAGE) eye = await watchPage(world, { souls: resolve(process.env.SOULS_CHECKOUT), over: () => over });
   const parts = GOAL === 'meal' ? who.map((p, n) => ({ p, thing: n % 2 ? things.meal2 : things.meal1, name: n % 2 ? 'table 2' : 'table 1', role: n < 2 ? 'cook' : 'diner', host: n < 2 }))
     : GOAL === 'game' ? who.slice(0, 6).map((p, n) => ({ p, thing: things.piste, role: n % 2 ? 'side_b' : 'side_a', host: n === 0 }))
       : who.slice(0, CREW).map((p, n) => ({ p, thing: things.bay, role: null, host: n < Number(process.env.OPENERS ?? 1) }));
@@ -208,5 +211,5 @@ try {
   const by = {}; for (const t of turns) by[t.why] = (by[t.why] ?? 0) + 1;
   for (const t of turns) console.log(`TURNROW ${JSON.stringify(t)}`);
   console.log(`RESULT ${JSON.stringify({ goal: GOAL, crew: GOAL === 'bay' ? CREW : undefined, openers: process.env.OPENERS, client: process.env.CLIENT_REF, done: marks.DONE ?? null, marks, minutes: Math.round((Date.now() - t0) / 6000) / 10, turns: turns.length, by, commands: cmds, stumbles, last: seen.last, budget: auto.spent?.lastHour })}`);
-} catch (e) { console.log(e.stack); code = 1; } finally { over = true; await recording; await h?.stop().catch(() => {}); await world.stop(); }
+} catch (e) { console.log(e.stack); code = 1; } finally { over = true; await recording; await eye?.end().catch(() => {}); await h?.stop().catch(() => {}); await world.stop(); }
 process.exit(code);

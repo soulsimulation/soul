@@ -1,8 +1,8 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-fourth
-on: { push: { branches: [trial/n15-fourth] } }
+name: trial-page
+on: { push: { branches: [trial/n15-page] } }
 permissions: { contents: read }
-concurrency: { group: trial-fourth, cancel-in-progress: true }
+concurrency: { group: trial-page, cancel-in-progress: true }
 jobs:
   goal:
     runs-on: ubuntu-24.04
@@ -11,11 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goal: meal, crew: 6, openers: 1, again: 1 }
-          - { goal: meal, crew: 6, openers: 1, again: 2 }
-          - { goal: game, crew: 6, openers: 1, again: 1 }
-          - { goal: bay, crew: 6, openers: 1, again: 1 }
-    env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: f6c9345b1d2b05a4b83d2c6b3823e5746913b7da }
+          - { goal: meal, crew: 6, openers: 1 }
+          - { goal: game, crew: 6, openers: 1 }
+          - { goal: bay, crew: 6, openers: 1 }
+    env: { PAGE: '1', BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a, ENTRIES: f6c9345b1d2b05a4b83d2c6b3823e5746913b7da }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -32,14 +31,16 @@ jobs:
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
-          cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          cd "$RUNNER_TEMP/souls" && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
           git checkout -q "$ENTRIES" -- content/kinds/food/shared_meal.json content/kinds/play/petanque_piste.json content/kinds/poll/quiz.json && git status --short
           bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
+          npx --yes pnpm@10.27.0 install --frozen-lockfile 2>&1 | tail -3
+          npx --yes pnpm@10.27.0 assets:pull --quiet 2>&1 | tail -3
+          npx --yes pnpm@10.27.0 --filter @souls/web exec playwright install --with-deps --only-shell chromium 2>&1 | grep -v "%" | tail -3
           cd "$GITHUB_WORKSPACE"
           cp -R kit client-tree/kit && ln -s "$PWD/node_modules" client-tree/node_modules
           (cd client-tree && node served/build.mjs --out "$RUNNER_TEMP/client" --version 0.6.99)
-          mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
-          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "CLIENT_DIR=$RUNNER_TEMP/client"; echo "V2_WEB=$RUNNER_TEMP/web"
+          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "CLIENT_DIR=$RUNNER_TEMP/client";
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
       - run: node tools/trial/n15/again.mjs ${{ matrix.goal }}
         env: { CREW: '${{ matrix.crew }}', OPENERS: '${{ matrix.openers }}' }

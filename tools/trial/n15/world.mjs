@@ -26,10 +26,10 @@ export function run(file, args, { cwd, env, ms = 120_000, onChild } = {}) {
 
 /** The world of `souls` (a checkout of the engine's repository), its programs from the environment (V2_BIN, V2_REPLICA_PKG, V2_WEB). */
 export async function startWorld({ souls, client, port = 7400 }) {
-  const p = spawn('bash', [join(souls, 'v2/tools/dev/run.sh'), '--copy', 'empty', '--port', String(port), '--client', client], { cwd: souls, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn('bash', [join(souls, 'v2/tools/dev/run.sh'), '--copy', 'empty', ...(process.env.PAGE ? ['--page'] : []), '--port', String(port), '--client', client], { cwd: souls, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   p.stdout.on('data', (d) => { said += d; }); p.stderr.on('data', (d) => { said += d; });
-  for (const end = Date.now() + 180_000; !/^end /m.test(said); await sleep(200)) if (p.exitCode !== null || Date.now() > end) throw new Error(`no world: ${said.slice(-1500)}`);
+  for (const end = Date.now() + (process.env.PAGE ? 600_000 : 180_000); !/^end /m.test(said); await sleep(200)) if (p.exitCode !== null || Date.now() > end) throw new Error(`no world: ${said.slice(-1500)}`);
   const folder = /^soul {2}(\S+)\/soul/m.exec(said)[1], page = /^world (\S+)/m.exec(said)[1];
   const world = { page, folder, directory: Object.assign(new URL('/', page), { port: String(port + 1) }).href, base: new URL('/', page).href, name: page.split('/').at(-2),
     async god(...words) { const r = await run(join(folder, 'god'), words); return r.lines.at(-1) ?? { unread: (r.out + r.err).slice(-600) }; },
