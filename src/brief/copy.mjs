@@ -10,6 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { F_HOURS, hoursText } from '../schedule/hours.mjs';
+import { roamOf } from './roams.mjs';
 
 const SIMPLE = { 20: false, 21: true, 22: null };
 /** Names in the order a person reads them (`brief.mjs` `byName`, which imports this module). */
@@ -651,6 +652,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
   if (moving) Object.defineProperty(row, 'course', { value: fields.get(F_COURSE) ?? fields.get(BigInt(F_COURSE)) });
+  // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
+  const roam = roamOf(fields);
+  if (roam) Object.defineProperty(row, 'roam', { value: roam });
   // soulsimulation/soulsimulation#10182: a bus's or a train's stops, read the same way (`callsOf`; not enumerable)
   const calls = moving ? fields.get(F_CALLS) ?? fields.get(BigInt(F_CALLS)) : null;
   if (calls instanceof Map && calls.size) Object.defineProperty(row, 'calls', { value: calls });

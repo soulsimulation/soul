@@ -7,6 +7,8 @@
 // (`geometry.bounds_mm`) fitted to the box round the outline, each axis stretched, a quarter turn when their long sides
 // lie across each other (never on a square). A slot the node has a row for (field 13) is where that row says: the world
 // has worked it out already. A thing with no outline is never touched: its places are read as before.
+import { ownPlace } from './roams.mjs';
+
 const F_OUTLINE = 11;
 const field = (r, n) => r?.fields?.get?.(n) ?? r?.fields?.get?.(BigInt(n));
 const um = (mm) => Number(mm) * 1000;
@@ -45,11 +47,12 @@ export function laidSlot(r, n, entry = undefined) {
   return Array.isArray(at) ? laid.lay(at) : null;
 }
 
-/** Row `r`'s place in its parent's frame, µm: its own, from its slot's point when its parent is laid on an outline. The
- *  row's own array when nothing is added. */
+/** Row `r`'s place in its parent's frame, µm: its own (`roams.mjs`: one the world itself moves, where it is now), from
+ *  its slot's point when its parent is laid on an outline. The row's own array when nothing is added. */
 export function placeIn(rows, r) {
   const at = r.slot != null && r.parent ? laidSlot(rows.get(r.parent), r.slot) : null;
-  return at ? at.map((c, k) => c + (r.pos?.[k] ?? 0)) : r.pos;
+  const own = ownPlace(r);
+  return at ? at.map((c, k) => c + (own?.[k] ?? 0)) : own;
 }
 
 /** Where a thing on an outline is, `[x, z]` µm in its own frame, for how far it is: its outline's middle. Only for one

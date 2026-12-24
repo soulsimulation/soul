@@ -71,13 +71,14 @@ export function insideOf(rows) {
   const done = DONE.get(rows);
   if (done) return done;
   const was = kept, frames = new Map();
-  /** A row's frame in the world's (µm, a unit quaternion), the same object while its pose and its parents' are. */
+  /** A row's frame in the world's (µm, a unit quaternion), the same object while its pose and its parents' are. A thing
+   *  the world itself moves is in the places its home is in. */
   const frameOf = (id, depth = 0) => {
     const has = frames.get(id);
     if (has) return has.f;
     const r = rows.get(id);
     if (!r || depth > 64) return null;
-    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = placeIn(rows, r), rot = r.rot, level = r.level;
+    const up = r.parent ? frameOf(r.parent, depth + 1) : null, pos = r.roam ? r.pos : placeIn(rows, r), rot = r.rot, level = r.level;
     const old = was.frames.get(id);
     if (old && old.up === up && old.level === level && same(old.pos, pos) && same(old.rot, rot)) { frames.set(id, old); return old.f; }
     const p = pos ?? [0, 0, 0], q = rot ?? [ONE, 0, 0, 0];

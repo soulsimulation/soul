@@ -48,6 +48,7 @@
 
 import { createHash } from 'node:crypto';
 import { laidSlot, middleOn, onOutline } from '../brief/laid.mjs';
+import { ownPlace } from '../brief/roams.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 
@@ -348,7 +349,7 @@ export function placer(rows, slotOf, entryOf) {
     if (!r) return null;
     const over = r.parent ? place(r.parent) : null, up = over?.frame ?? over, n = r.parent ? slotOf(id) : null, holder = n != null ? rows.get(r.parent) : null;
     const s = holder ? Object.values(entryOf(holder)?.slots ?? {})[n - 1] : null, laid = holder && laidSlot(holder, n, entryOf(holder));
-    const pos = (r.pos ?? [0, 0, 0]).map((c, k) => c + (laid ? laid[k] : Array.isArray(s?.at_mm) ? s.at_mm[k] * 1000 : 0)), rot = r.rot ?? [ONE, 0, 0, 0];
+    const pos = (ownPlace(r) ?? [0, 0, 0]).map((c, k) => c + (laid ? laid[k] : Array.isArray(s?.at_mm) ? s.at_mm[k] * 1000 : 0)), rot = r.rot ?? [ONE, 0, 0, 0];
     const own = up ? { pos: turn(up.rot, pos).map((c, k) => c + up.pos[k]), rot: times(up.rot, rot) } : { pos, rot }, m = middleOn(r, entryOf(r));
     const out = m ? { pos: turn(own.rot, [m[0], 0, m[1]]).map((c, k) => c + own.pos[k]), rot: own.rot, frame: own } : own;
     memo.set(id, out);

@@ -172,6 +172,7 @@ import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
+import { roamsBy } from '../brief/roams.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
 import { randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
@@ -356,6 +357,8 @@ try {
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
 // soul#321: its exports, the WASM memory's size among them (`status`'s `wasmBytes`)
 const wasmOf = wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+// soulsimulation/soulsimulation#10179: where a thing the world itself moves is, by the world's own reading at its time
+roamsBy({ roamAt: wire.roamAt, now: () => worldNowOrReal() });
 const hex = (b) => Buffer.from(b).toString('hex');
 const unhex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
 const scope = unhex(seat.grant.scope);
