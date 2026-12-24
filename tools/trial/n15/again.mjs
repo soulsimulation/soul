@@ -166,10 +166,12 @@ try {
   // 3. the first turns at once: the leads', then the others' side by side
   let quiet = 0, items = [], watched = '';
   for (const lead of [true, false]) await sideBySide(parts.filter((x) => x.host === lead).map(({ p }) => () => turn(p, [], 'a first turn')));
-  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), build = mem.get(who[0].id).joined;
-  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const a = await cmd(p, ['join', build]); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'}`); }));
+  const looking = who.slice(CREW, CREW + Number(process.env.ONLOOKERS ?? 0)), find = async () => { for (let n = 0; n < 40; n++) { const b = (await world.god('describe', things.bay)).holds?.find((x) => /activity/.test(x.kind)); if (b) return b.id; await sleep(3000); } throw new Error('no build at the bay'); }, build = looking.length ? await find() : null;
+  await sideBySide(looking.map((p) => async () => { mem.get(p.id).onlooker = true; await cmd(p, ['look']); const t = Date.now(), a = await cmd(p, ['join', build]), s = Math.round((Date.now() - t) / 1000); log(`ONLOOKER ${p.name} ${a.ok === false ? `refused ${a.code ?? a.reason}` : 'got in'} after ${s} s`);
+    if (a.ok === false) { const w = await cmd(p, ['act', `walk:${things.bay}`, '--wait']); log(`ONLOOKER ${p.name} walked to the bay: ${cut(w, 300)}`); } }));
   // the build's own record each time it changes, and where everyone stands once a minute
-  const watching = (async () => { for (let n = 0; !over && !marks['everyone let go']; n++) {
+  log(`WATCHING build ${build}`);
+  const watching = build === null ? null : (async () => { for (let n = 0; !over && !marks['everyone let go']; n++) {
     const r = await world.god('describe', build).catch(() => ({})), f = JSON.stringify({ fields: r.fields, text: r.text });
     if (f !== watched) { watched = f; log(`BUILD ${cut(f, 2500)}`); }
     if (n % 20 === 0) for (const p of who.slice(0, CREW + looking.length)) { const l = (await h.souls([p.name, 'look'])).lines.at(-1) ?? {}; log(`WHERE ${p.name}${mem.get(p.id).onlooker ? ' (onlooker)' : ''} ${cut({ me: l.me ?? l.you ?? l.here, at: l.at_m ?? l.pos, doing: l.doing, in: own(l) }, 900)}`); }
