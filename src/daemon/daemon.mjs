@@ -188,7 +188,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
@@ -598,7 +598,7 @@ function letMailGo() {
   }
 }
 /** How a message no longer open here came to that, for a later `ack` or `--for` on it. */
-const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'let go: nobody read it within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
+const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'over: no answer came within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
 const readMail = new Set(); // ids the model's turn has (read)
 const toldRead = new Set(); // of those, the ids told on this sign-in
 function sayListening() {
@@ -1382,10 +1382,11 @@ function closeMail(id, state, outcome) {
   sendClose(id, line, m);
 }
 /** The close of message `id` goes to the gateway now, after those that wait their turn, or at the next sign-in. One with
- *  the reply that came after it takes the place of a close that waits to go again, and is then that message's first. */
+ *  the reply that came after it takes the place of a close that has not gone, or waits to go again, and is then that
+ *  message's first. */
 function sendClose(id, line, m) {
   const before = closeSent.get(id);
-  closeSent.set(id, { line, on: null, m: m ?? (before?.waits ? before.m : undefined) });
+  closeSent.set(id, { line, on: null, m: m ?? (before?.waits || before?.on === null ? before.m : undefined) });
   if (!closesDue.includes(id)) closesDue.push(id);
   nextClose();
 }
@@ -1400,8 +1401,8 @@ function nextClose() {
 /**
  * soulsimulation/soulsimulation#6585: the gateway had no room for a frame and says which: `of`, its first key, and the `id` of
  * a close or the `n` of a request. Nothing came of it, so that one goes again and no other: a close after 1, 2, 4 ... 32
- * seconds on the same sign-in, longer than the minute the gateway counts (a new sign-in gives the message again:
- * `closeAgain`). Refused still, the agent, whose `ack` said `ok`, is told that it was not taken.
+ * seconds, longer than the minute the gateway counts, or at the next sign-in when there is none then. Refused still, the
+ * agent, whose `ack` said `ok`, is told that it was not taken.
  */
 function frameRefused({ id, n }, sock) {
   if (Number.isInteger(n)) { passed = passed.filter((p) => p.n !== n); prayerRefused(n); return; }
@@ -1413,18 +1414,30 @@ function frameRefused({ id, n }, sock) {
   if (c.refused > CLOSE_TRIES) { closeLost(id, c); return; }
   c.waits = true;
   setTimeout(() => {
-    if (closeSent.get(id) !== c || c.on !== ws || closesDue.includes(id)) return;
+    if (closeSent.get(id) !== c || closesDue.includes(id)) return; // sent anew since, as at a new sign-in (`closeAgain`)
     closesDue.push(id); nextClose();
   }, CLOSE_EVERY_MS * 2 ** (c.refused - 1)).unref();
 }
-/** The close `c` of message `id` was refused every time: a message still open there is open here again, and the agent told. */
+/**
+ * The close `c` of message `id` was refused every time, and the agent is told (`closeRefusedSay`). `what` came of it: the
+ * message is `open` again; `over`, its 15 minutes ran out meanwhile and the directory closed it, so it is not opened, or
+ * this would go round once a minute for as long as the gateway is full; or the message was closed before and its `reply`
+ * was lost, which may go once more while its time lasts (`reply-over`: no more).
+ */
 function closeLost(id, c) {
   closeSent.delete(id);
   const end = closedEnds.get(id);
-  if (c.m) { closedMail.delete(id); closedEnds.delete(id); mail.set(id, c.m); readMail.add(id); toldRead.add(id); mailTime.given(id, c.m.at); }
-  else if (end) end.replied = false; // closed there before: the reply alone was lost, and one may still go
-  log(`message ${id}: the gateway had no room for its ${c.m ? 'close; it is open again' : 'reply'}`);
-  note({ kind: 'close-refused', id, open: Boolean(c.m) });
+  let what;
+  if (!c.m) {
+    what = end && Date.now() - end.at < REPLY_AFTER_CLOSE_MS ? 'reply' : 'reply-over';
+    if (end) end.replied = false;
+  } else {
+    closedEnds.delete(id);
+    if (mailTime.late(c.m.at)) { what = 'over'; closedMail.set(id, 'expired'); }
+    else { what = 'open'; closedMail.delete(id); mail.set(id, c.m); readMail.add(id); toldRead.add(id); mailTime.given(id, c.m.at); }
+  }
+  log(`message ${id}: the gateway had no room for its ${c.m ? 'close' : 'reply'} (${what})`);
+  note({ kind: 'close-refused', id, what, say: closeRefusedSay(id, what) });
 }
 /**
  * The gateway had no room for a frame. Its close goes once more only when no other frame can be meant: a close repeated
@@ -4664,7 +4677,7 @@ function stop(c, said, quit = false) {
     }
     clearInterval(beating);
     clearTimeout(definedTimer);
-    if (ws && signedIn) for (const [id, c] of closeSent) if (closesDue.includes(id) || (c.waits && c.on === ws)) ws.send(c.line);
+    if (ws && signedIn) for (const [id, c] of closeSent) if (closesDue.includes(id) || c.waits) ws.send(c.line);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save

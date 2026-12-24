@@ -151,8 +151,8 @@ The rules that follow from it:
 - **An answer the world had no room for goes again, and is never lost in silence** (soulsimulation/soulsimulation#6585). The
   gateway takes a few frames of a client at a time and names the one it refused (`mailbox.busy`): that one goes again,
   after 1, 2, 4 and up to 32 seconds, and no other. Refused all the while, the agent gets an `act-end` line (`sequence`
-  null, `reason` `mailbox.busy`): the message is open again, and `try` says how to answer it. A gateway of an older world
-  names none: a close then goes again only when it alone can be meant, or at the next sign-in.
+  null, `reason` `mailbox.busy`): the message is open again, and `try` says how to answer it; once its 15 minutes are over
+  it stays closed, and the line says that the owner was told no answer came. A gateway of an older world names none: a close then goes again only when it alone can be meant, or at the next sign-in.
 - **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
   the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
   handed is given it at once, so a restarted harness loses no message.

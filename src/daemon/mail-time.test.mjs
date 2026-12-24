@@ -58,6 +58,14 @@ test('a machine that slept: over once a new sign-in has not given it, and not be
   assert.equal(b.mail.over('m_1'), false);
 });
 
+test('late: a message\'s 15 minutes are over by its own time, given here or not; one with no time never is', () => {
+  const { mail, run } = clocks();
+  assert.equal(mail.late(T0), false, 'nothing heard yet');
+  mail.given('m_1', T0); run(OPEN_MOST_S - 1);
+  assert.equal(mail.late(T0), false); run(1);
+  assert.deepEqual([mail.late(T0), mail.late(T0 + 1), mail.late(undefined)], [true, false, false]);
+});
+
 test('one in an agent\'s hand is kept for its turn, and is not handed once more after it', () => {
   const { mail, run } = clocks();
   mail.given('m_1', T0); run(OPEN_MOST_S - 10); mail.handed('m_1'); run(IN_HAND_MS / 1000 - 1);
@@ -340,4 +348,77 @@ test('soulsimulation#6585: a request the gateway had no room for goes once more;
   c.roots.told.push = (f) => (f.now ? c.roots.tell({ mailbox: { refused: 'mailbox.busy', of: 'now', n: f.now.n } }) : Array.prototype.push.call(c.roots.told, f));
   const no = await c.ask('now', { text: 'by the well' });
   assert.deepEqual([no.ok, no.code], [false, 'mailbox.busy']);
+});
+
+/** Message `m_1` closed `done` by the end of a plan set for it: with no reply, so one may follow. */
+async function closedByPlan(c) {
+  assert.equal((await c.ask('plan', { do: 'set', steps: ['wait 1s'], for: 'm_1' })).ok, true);
+  await c.until('closed by the plan', () => /message m_1 closed done/.test(c.logText()));
+}
+const endLine = async (c) => (await c.ask('next', { listener: 'l_1', take: true, now: true, seconds: 0 })).lines.find((l) => l.kind === 'act-end' && l.for === 'm_1');
+
+test('soulsimulation#6585: a reply after a close, refused, and the connection gone before it goes again: it goes at the next sign-in, once', async (t) => {
+  const c = await client(t);
+  await c.put('m_1', T0);
+  const first = bounded(c, 50, 0, true);
+  await closedByPlan(c);
+  await c.until('the close is taken', () => first.taken.length === 1);
+  const full = bounded(c, 60_000, 2, true);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'by the oak' })).ok, true);
+  await c.until('refused', () => full.busy === 1);
+  c.roots.cut(); // the gateway gives no closed message again
+  full.free();
+  await again(c);
+  await c.until('taken', () => full.taken.length === 1);
+  await new Promise((ok) => setTimeout(ok, 2500));
+  assert.deepEqual([full.taken, full.busy, await c.open()], [[['m_1', 'by the oak']], 1, []]);
+});
+
+test('soulsimulation#6585: a reply after a close, refused for good: the agent is told, and may send it once more', async (t) => {
+  const c = await client(t, { QUICK: '1' }), ack = () => c.ask('ack', { id: 'm_1', reply: 'by the oak' });
+  await c.put('m_1', T0);
+  const first = bounded(c, 50, 0, true);
+  await closedByPlan(c);
+  await c.until('the close is taken', () => first.taken.length === 1);
+  const full = bounded(c, 60_000, 2, true);
+  assert.equal((await ack()).ok, true);
+  assert.equal((await ack()).code, 'mail-closed', 'one reply');
+  await c.until('given up', () => /no room for its reply \(reply\)/.test(c.logText()));
+  const said = (await c.ask('events', { since: 0 })).events.find((e) => e.kind === 'close-refused');
+  assert.match(said.say, /your reply to message m_1 did not reach your owner.*ack m_1 "/, 'in words to a reader of events too');
+  assert.match((await endLine(c)).try, /^ack m_1 "[^"]*"$/);
+  full.free();
+  assert.equal((await ack()).ok, true);
+  await c.until('taken', () => full.taken.length === 1);
+  assert.deepEqual([full.taken, full.busy, (await ack()).code, await c.open()], [[['m_1', 'by the oak']], 7, 'mail-closed', []]);
+});
+
+test('soulsimulation#6585: refused for good once the message\'s 15 minutes are over: it stays closed, is told once, and nothing goes round', async (t) => {
+  const c = await client(t, { QUICK: '1' });
+  await c.put('m_1', T0);
+  assert.deepEqual(await c.next(), ['m_1']);
+  const full = bounded(c, 60_000, 2, true), ack = () => c.ask('ack', { id: 'm_1', reply: 'by the oak', close: 'done' });
+  assert.equal((await ack()).ok, true);
+  await c.put('m_2', T0 + 20 * 60); // it is twenty minutes later at the directory
+  await c.until('given up', () => /no room for its close \(over\)/.test(c.logText()));
+  const told = await endLine(c);
+  assert.match(told.note, /15 minutes are over/);
+  assert.doesNotMatch(told.try, /ack/);
+  const late = await ack();
+  assert.deepEqual([late.ok, late.code, late.closed, await c.open()], [false, 'mail-closed', 'expired', ['m_2']]);
+  await new Promise((ok) => setTimeout(ok, 1000));
+  assert.deepEqual([full.busy, await endLine(c)], [7, undefined]);
+});
+
+test('soulsimulation#6585: a close not sent yet, its reply put in its place, refused for good: the message is open again', async (t) => {
+  const c = await client(t, { QUICK: '1' });
+  await c.put('m_1', T0);
+  c.roots.away = true; c.roots.cut();
+  await c.until('cut off', async () => !(await c.ask('status')).connected);
+  await closedByPlan(c);
+  assert.equal((await c.ask('ack', { id: 'm_1', reply: 'by the oak' })).ok, true);
+  bounded(c, 60_000, 2, true);
+  c.roots.away = false;
+  await c.until('given up', () => /no room for its close \(open\)/.test(c.logText()));
+  assert.deepEqual(await c.open(), ['m_1']);
 });
