@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -173,4 +173,17 @@ test('soulsimulation#9707: a schedule that stays open in another program is refu
   assert.deepEqual(list(), [first]);
   reader.kill(); await once(reader, 'close');
   assert.deepEqual([first, add()], list());
+});
+
+test('soulsimulation#9707: a schedule that may not be read is refused by name in every command, unchanged', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'a file mode refuses nobody here' }, (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'rule-shut-')), at = { home, soulDir: join(home, 'souls/s_x'), stateFile: join(home, 'none.json') };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const add = () => ruleLocal({ do: 'add', when: 'every 5m', does: 'act wave' }, at).added.id, list = () => ruleLocal({ do: 'list' }, at).rules.map((r) => r.id), first = add();
+  const file = join(at.soulDir, 'memory/schedule.md');
+  chmodSync(file, 0o000);
+  for (const command of [list, add, () => ruleLocal({ do: 'remove', id: first }, at)]) {
+    assert.throws(command, (e) => e.code === 'schedule-in-use' && /^schedule-in-use: run the same command again: the schedule cannot be read just now, nothing was changed \(EACCES\)/.test(e.message));
+  }
+  chmodSync(file, 0o600);
+  assert.deepEqual(list(), [first]);
 });

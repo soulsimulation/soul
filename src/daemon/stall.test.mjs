@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -129,6 +129,28 @@ test('soulsimulation#9975: the answer that says what was missed is given once th
   const file = JSON.parse(saved(rt)).schedule.marks ?? {};
   assert.deepEqual(rt.first.missed?.entries.map((e) => e.id), ['s1'], JSON.stringify(rt.first));
   assert.deepEqual(Object.values(file).map((m) => m.missed), [true], 'the file had it when the answer came');
+});
+
+// The beat reads the schedule each time the file changed. A read refused there ended the client; caught, it must not
+// count as read, or the entries stay old until the file changes once more.
+test('soulsimulation#9707: a schedule that cannot be read for a while ends nothing: the entries stay, and the new ones come by themselves', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'a file mode refuses nobody here' }, async () => {
+  let file; const entry = (id) => `- ${id} · every day 09:00 · act wave\n`;
+  const rt = await start('unread', (home) => {
+    file = join(home, 'souls', SOUL, 'memory', 'schedule.md');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, entry('s1'));
+  }, 0);
+  const ids = async () => (await request(rt.socket, { op: 'away', do: 'snapshot' }, 15_000)).intentions.map((i) => i.intentionId);
+  const log = () => readFileSync(rt.log, 'utf8');
+  const until = async (what, ok) => { for (const end = Date.now() + 30_000; !(await ok());) { assert.equal(rt.child.exitCode, null, `the client ended: ${log().slice(-600)}`); assert.ok(Date.now() < end, `${what}: ${log().slice(-600)}`); await new Promise((go) => setTimeout(go, 100)); } };
+  assert.deepEqual(await ids(), ['s1']);
+  writeFileSync(`${file}.new`, entry('s1') + entry('s2'), { mode: 0o000 });
+  renameSync(`${file}.new`, file);
+  await until('it says that it could not read', () => /schedule: not read \(schedule-in-use/.test(log()));
+  assert.deepEqual(await ids(), ['s1'], 'what it read before stays');
+  chmodSync(file, 0o600); // its time and size are the same: only the permission to read came back
+  await until('the new entry is there', async () => (await ids()).length === 2);
+  assert.equal(log().match(/schedule: not read/g).length, 1, 'said once');
 });
 
 test('soulsimulation#10027: a stop whose last writes fail answers all who wait, says what it could not save, and ends', async () => {
