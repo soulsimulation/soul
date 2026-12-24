@@ -18,7 +18,7 @@ export const INDEXED = ['find', 'acts', 'talk', 'together', 'time', 'awake', 'me
 // creator (by talk) left the index to make room for the core's "Your part".
 // soulsimulation/soulsimulation#8663: `develop` (by safety) is for an owner who asks to change Souls itself; the
 // core has one line for that ask (#8664), `help start` and every answer's `help` none, so play never reads it (develop.test.mjs).
-export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard', 'develop'];
+export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'director-together', 'wakes', 'names', 'dashboard', 'develop'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
 export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];

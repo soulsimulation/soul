@@ -16,7 +16,7 @@ import { PLACE_VERBS } from '../creator/places.mjs';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { homeCommand } from '../home/commands.mjs';
 import { outputCommand } from '../home/output.mjs';
-import { COMMAND_TABLE, COMMAND_WORDS, help, pairingState, runViews } from './souls.mjs';
+import { COMMAND_TABLE, COMMAND_WORDS, directWords, help, pairingState, runViews } from './souls.mjs';
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const PAGE = readFileSync(join(CLIENT, 'docs/commands.md'), 'utf8');
@@ -134,4 +134,14 @@ test('an answer made here carries no top-level field its row does not list', asy
   assert.deepEqual(wrong, [], 'fields in an answer that its row does not list');
   // The check is not vacuous: a field no row names is caught.
   assert.deepEqual(unlisted(SOUL, 'list', { ok: true, souls: [], surprise: 1 }), ['list: surprise']);
+});
+
+test('soulsimulation#9535: a Soul named in front is the one whose wishes `direct` reads or keeps; another one after it is not guessed', () => {
+  const souls = [{ id: 's_a', name: 'Mira' }, { id: 's_b', name: 'Bo' }], front = (...w) => directWords([...w, '--soul', 's_a'], souls);
+  assert.deepEqual([front(), front('mira'), front('s_a')], [['s_a'], ['s_a'], ['s_a']]);
+  assert.deepEqual(front('--done', '2'), ['s_a', '--done', '2']);
+  assert.deepEqual(front('Mira', 'rest', 'now'), ['s_a', 'rest', 'now']);
+  assert.deepEqual(front('rest now'), ['s_a', 'rest now']);
+  for (const w of [['Bo', 'rest'], ['all', 'rest'], ['s_b']]) assert.deepEqual(front(...w), [...w, '--soul', 's_a'], 'refused as before');
+  assert.deepEqual(directWords(['Bo', 'rest'], souls), ['Bo', 'rest']);
 });

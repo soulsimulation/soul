@@ -51,7 +51,7 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build`,
-   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away` by `awake`; `away-turn`, `away-setup`, `wakes` by `time`; `director-turn`, `director-notes` by `director`. `start` (the core's own line)
+   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away` by `awake`; `away-turn`, `away-setup`, `wakes` by `time`; `director-turn`, `director-notes`, `director-together` by `director`. `start` (the core's own line)
    counts as indexed: it names `approve`. An app's page (#6427, from `harness.mjs`) is one level
    further, via `help harness`; each names `harnesses`.
    `help automation`, `help listening`: other names of `awake`.

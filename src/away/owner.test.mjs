@@ -86,7 +86,8 @@ test('every command the client answers is listed: the owner\'s, in some form, or
   for (const [words] of THEIRS) assert.equal(ownerOnly(words, {}), null, `the owner's chat runs it: ${words.join(' ')}`);
   for (const words of [...OTHER, ...[...MAY].map((c) => [c, 'stop'])]) assert.equal(ownerOnly(words, AWAY), null, words.join(' '));
   for (const env of [{ SOULS_AWAY_TURN_ID: 't1' }, { SOULS_AWAY_GENERATION: 'g1' }]) assert.equal(ownerOnly(['quit'], env)?.code, 'owner-only', 'half a tag is an away turn too');
-  for (const words of [['direct', SOUL, '--soul', SOUL, 'x'], ['stream', '--soul', SOUL, 'stop'], ['listening', '--soul', SOUL, 'no']]) assert.equal(ownerOnly(words, AWAY)?.code, 'owner-only', words.join(' '));
+  for (const words of [['direct', '--soul', SOUL], ['direct', SOUL, '--soul', SOUL]]) assert.equal(ownerOnly(words, AWAY), null, words.join(' '));
+  for (const words of [['direct', 'rest', '--soul', SOUL], ['direct', '--clear', '--soul', SOUL], ['direct', SOUL, '--soul', SOUL, 'x'], ['stream', '--soul', SOUL, 'stop'], ['listening', '--soul', SOUL, 'no']]) assert.equal(ownerOnly(words, AWAY)?.code, 'owner-only', words.join(' '));
 });
 
 test('no flag in front of a command, or between its words, gets it past the owner', () => {
