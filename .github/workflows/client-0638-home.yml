@@ -1,0 +1,38 @@
+# A trial, not for main: the client on main, built as 0.6.38 would be, against the two clients released before it, on a
+# real world started here from the pinned kit. One job. Nothing is published.
+name: client-0638-home
+on:
+  push:
+    branches: ['trial/client-0638-home']
+permissions:
+  contents: read
+concurrency: { group: client-0638-home, cancel-in-progress: true }
+jobs:
+  home:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The two released clients, by hash, and this commit's as 0.6.38
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd "$RUNNER_TEMP"
+          printf '%s\n' 'a2659167e19311d09eaeb8450d5e4ef93abb616cd55af71248229197eace46f4  soul-client-0.6.36.tar' \
+            'c0ae484ae8a2cd6b5411ab508792b1684cc4dab8fa518a623b7aeb4950535ccb  soul-client-0.6.37.tar' > sums
+          for v in 0.6.36 0.6.37; do gh release download "v$v" --repo soulsimulation/soul --pattern "soul-client-$v.tar"; done
+          sha256sum -c sums
+          for v in 0.6.36 0.6.37; do mkdir "$v" && tar -xf "soul-client-$v.tar" -C "$v"; done
+          cd "$GITHUB_WORKSPACE" && node tools/release.mjs build --version 0.6.38 --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/new"
+      - name: 0.6.37, then 0.6.38, back, and forward again
+        timeout-minutes: 12
+        run: node tools/trial/way-back.mjs "$RUNNER_TEMP/0.6.37" "$RUNNER_TEMP/new/client"
+      - name: 0.6.36, 0.6.37 and 0.6.38 beside each other in one world
+        if: always()
+        timeout-minutes: 12
+        run: node tools/trial/beside.mjs "$RUNNER_TEMP/0.6.36" "$RUNNER_TEMP/0.6.37" "$RUNNER_TEMP/new/client"
