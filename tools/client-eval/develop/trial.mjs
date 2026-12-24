@@ -117,7 +117,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const flag = (name) => { const i = rest.indexOf(name); return i < 0 ? undefined : rest.splice(i, 2)[1]; };
   const client = flag('--client'), words = flag('--words')?.split(',') ?? [], dir = folder && resolve(folder), [a, b] = rest.map((p) => resolve(p));
   if (cmd === 'new' && a && client) console.log(`Give a fresh agent the whole of ${newTrial(dir, a, resolve(client))}`);
-  else if (cmd === 'check' && a && b?.endsWith('.rs')) console.log(`${b} is for a machine with Rust: its first lines say where it goes and how it runs, on main and with ${join(dir, 'change.patch')}.`);
+  else if (cmd === 'check' && a && b?.endsWith('.rs.txt')) console.log(`${b} is for a machine with Rust: its first lines say where it goes and how it runs, on main and with ${join(dir, 'change.patch')}.`);
   else if (cmd === 'check' && b) { const r = check(dir, a, b); console.log(`${r.said.trim()}\nmain ${r.main}; the change ${r.change}`); process.exitCode = r.ok ? 0 : 1; }
   else if (cmd === 'read' && a) { const r = read(dir, a, words); console.log(`${r.uses.join('\n')}\noutside its folder: ${r.outside.join(', ') || 'nothing'}\nwords a stranger can't know: ${r.words.join(', ') || 'none'}\nwould have sent: ${r.wouldSend.join('; ') || 'nothing'}`); }
   else if (cmd === 'judge' && b) console.log(judge(dir, a, b));
