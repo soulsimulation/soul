@@ -268,7 +268,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
-import { limitHeapGrowth } from './heap.mjs';
+import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
@@ -381,6 +381,8 @@ function readState(file) {
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
+// soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
+const garbage = givesBack({ count: busy.count, underWay: () => state.unanswered.length > 0 });
 // #4978: a Soul's acts held when the daemon last stopped were never sent, and the other client may number into them.
 if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence > state.sent) {
   state.foreign.push([state.sent + 1, state.sequence]);
@@ -4123,7 +4125,7 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
+        return requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))

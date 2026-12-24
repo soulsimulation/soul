@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { givesBack } from './heap.mjs';
 
 const HEAP = new URL('./heap.mjs', import.meta.url).href, DAEMON = fileURLToPath(new URL('./daemon.mjs', import.meta.url));
 const node = (...args) => spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH ?? '' } });
@@ -31,4 +32,72 @@ test('the daemon sets it before anything else', () => {
   const r = node('--import', told, DAEMON);
   assert.match(r.stderr, /^usage: daemon\.mjs/);
   assert.equal(r.stdout, '--heap-growing-percent=30');
+});
+
+// soulsimulation/soulsimulation#6444: between two commands of a mind the garbage goes back.
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** A giver-back whose collections are counted, quiet after 60 ms, its room worth it. */
+const counted = (t, more = {}) => {
+  const c = { runs: 0 };
+  Object.assign(c, givesBack({ quietMs: 60, tickMs: 5, room: () => 32 * 1048576, collect: Promise.resolve(async () => { c.runs++; }), ...more }));
+  t.after(c.stop);
+  return c;
+};
+
+test('a quiet time gives back once, and again only after another command', async (t) => {
+  const c = counted(t);
+  await pause(200);
+  assert.equal(c.runs, 1, 'once, however long nothing is asked');
+  await c.during('look', async () => {});
+  await pause(200);
+  assert.equal(c.runs, 2);
+});
+
+test('never while a command runs, nor while an act waits for the world; a Soul that waits for its next event is quiet', async (t) => {
+  let acting = true, letGo;
+  const c = counted(t, { underWay: () => acting });
+  const long = c.during('act', () => new Promise((ok) => { letGo = ok; }));
+  await pause(150);
+  assert.equal(c.runs, 0, 'a command runs');
+  letGo(); await long;
+  await pause(150);
+  assert.equal(c.runs, 0, 'its act waits for the world');
+  acting = false;
+  const waits = c.during('next', () => pause(150));
+  await waits;
+  assert.equal(c.runs, 1, 'the mind waits in `next`');
+});
+
+test('a Soul asked again before the quiet time is up never gives back', async (t) => {
+  const c = counted(t, { quietMs: 120 });
+  for (let k = 0; k < 10; k++) { await c.during('look', async () => {}); await pause(40); }
+  assert.equal(c.runs, 0);
+});
+
+test('a small room is left as it is, and a Node that cannot collect is asked once', async (t) => {
+  const small = counted(t, { room: () => 1048576 });
+  let asked = 0;
+  const cannot = counted(t, { collect: Promise.resolve(async () => { asked++; throw new Error('not here'); }) }), without = counted(t, { collect: Promise.resolve(null) });
+  for (const c of [small, cannot, without]) await c.during('look', async () => {});
+  await pause(150);
+  await cannot.during('look', async () => {});
+  await pause(150);
+  assert.deepEqual([small.runs, asked, without.runs], [0, 1, 0]);
+});
+
+test('on this Node the collection is there without a flag, and gives back what answers left', async () => {
+  const r = node('--input-type=module', '-e', `
+    import { collector, limitHeapGrowth, ROOM_WORTH } from ${JSON.stringify(HEAP)};
+    import { getHeapSpaceStatistics } from 'node:v8';
+    limitHeapGrowth();
+    const room = () => getHeapSpaceStatistics().find((s) => s.space_name === 'new_space').space_size;
+    const kept = []; for (let k = 0; k < 4000 && room() < ROOM_WORTH; k++) { kept[k % 40] = Array.from({ length: 5000 }, (_, i) => ({ id: 'x' + i, at: [i, k] })); await new Promise((ok) => setImmediate(ok)); }
+    kept.length = 0;
+    const was = room(), heap = process.memoryUsage().heapTotal, run = await collector();
+    await run();
+    console.log(JSON.stringify({ worth: was >= ROOM_WORTH, was, room: room() / was, heap: process.memoryUsage().heapTotal / heap }));`);
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout);
+  assert.equal(r.stderr, '', 'nothing is said of a debugger');
+  assert.ok(got.worth && got.room < 0.5 && got.heap < 0.6, r.stdout);
 });
