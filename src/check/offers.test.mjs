@@ -95,6 +95,29 @@ test('#3603: a thing moving on a course with seats offers its rider steer, stop 
     ['walk', 'brush', 'fill', 'rake'], 'a moving thing with no seat has no rider');
 });
 
+test('soulsimulation#10336: a thing driven on level ground offers its rider the steer that goes there, standing too', () => {
+  const cart = { format: 'souls-entry/1', kind: 'eden:cart', vehicle: { drive: 'front_seat', steer: 'steer', speed_mm_s: 5000, ground: 'level' },
+    slots: { front_seat: { posture: 'sit', kinds: ['souls:body'] }, basket: { kinds: ['eden:cup'] } },
+    forms: { ride: { who: 'anyone' }, steer: { who: 'holder', takes: { toward: { type: 'thing', select: { of: 'things' } } } }, sell: { who: 'anyone' } } };
+  const standing = offersOf(ID, cart), going = offersOf(ID, cart, { moving: true });
+  assert.deepEqual(standing.map((o) => o.usage), [`act ${ID}`, `act sit:${ID}`, `act ride:${ID}`, `act sell:${ID}`, `act carrier:steer:${ID} x=<m> z=<m>`]);
+  assert.deepEqual(standing.at(-1).needs, ['you sit in its front seat']);
+  assert.deepEqual(going.map((o) => o.name), ['walk', 'sit', 'ride', 'sell', 'steer', 'stop'], 'under way it is stopped too; it has no home to land at');
+  const boat = { ...cart, vehicle: { ...cart.vehicle, ground: 'deep_water' } };
+  assert.deepEqual(offersOf(ID, boat).map((o) => o.act), [`walk:${ID}`, `sit:${ID}`, `ride:${ID}`, `steer:${ID}`, `sell:${ID}`], 'a boat as before');
+});
+
+// The open bus's own seats, act and ride (content/kinds/vehicles/open_bus.json; no kit has it yet). It names no `vehicle`.
+test('soulsimulation#10336: nobody aboard a bus is offered the steer: it goes from stop to stop by itself', () => {
+  const bus = { format: 'souls-entry/1', kind: 'eden:open_bus',
+    slots: { seat_1: { admits: 'body', posture: 'sit', most: 1, stand: 'step_1' }, seat_2: { admits: 'body', posture: 'sit', most: 1, stand: 'step_2' }, seat_3: { admits: 'body', posture: 'sit', most: 1, stand: 'step_3' }, seat_4: { admits: 'body', posture: 'sit', most: 1, stand: 'step_4' } },
+    forms: { board: { who: 'anyone', starts: 'act', takes: { seat: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } }, needs: [{ need: 'slot_free', slot: { arg: 'seat' } }], steps: [{ step: 'walk_to', point: { arg: 'seat' } }, { step: 'sit', slot: { arg: 'seat' } }], effects: [{ change: 'reparent', what: 'actor', into: { arg: 'seat' }, event: 'boarded' }] } },
+    ride: { seats: ['seat_1', 'seat_2', 'seat_3', 'seat_4'], line: { along: ['eden:road', 'eden:street', 'eden:track'], calls_at: ['eden:tram_stop'], stands_ms: 20000, waits_ms: 60000 }, returns: false, speed_mm_s: 8000, turn_mm: 10000, ground: 'level' } };
+  for (const moving of [true, false]) assert.deepEqual(offersOf(ID, bus, { moving }).map((o) => o.name), ['walk', 'sit', 'board'], `moving: ${moving}`);
+  const { line, ...loop } = bus.ride;
+  assert.deepEqual(offersOf(ID, { ...bus, ride: loop }, { moving: true }).map((o) => o.name), ['walk', 'sit', 'board', 'steer', 'stop', 'land'], 'a ride with no line as before');
+});
+
 test('continuous activities: a held activity says it goes on until the next act, a gesture that it is done once, each with `for=<seconds>`', () => {
   const humanoid = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/body/humanoid.json', import.meta.url), 'utf8'));
   const offers = offersOf(ID, humanoid), of = (n) => offers.find((o) => o.name === n);

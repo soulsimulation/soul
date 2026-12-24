@@ -8,6 +8,7 @@
 // running client answers `help <activity>` from every kind it holds (`clientHelp`); with none running, the folder.
 
 import { join } from 'node:path';
+import { drivenOf } from '../check/offers.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
@@ -21,11 +22,12 @@ export const HOWTO_MOST = 3;
 /** A text key's words in the entry (`text[key]`), else the key itself. */
 const said = (e, key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
 
-/** Who may send a form, in plain words: anyone, the holder of a place, or the world itself. */
-function whoOf(who) {
+/** Who may send a form, in plain words: anyone, whoever has the thing, the holder of a place, or the world itself. */
+function whoOf(who, e) {
   if (who === 'anyone') return 'anyone';
   if (who === 'world') return 'the world';
-  if (who?.link) return `the ${who.link}`;
+  if (who === 'holder') return e.vehicle?.drive ? `whoever sits in its ${e.vehicle.drive.replace(/_/g, ' ')}` : 'whoever holds it';
+  if (typeof who?.link === 'string') return `the ${who.link}`;
   return JSON.stringify(who ?? 'anyone');
 }
 
@@ -42,6 +44,9 @@ export function howToOf(e) {
   // souls#6929: a role's own enter and exit forms are this client's one `join <id>` and `leave <id>` (souls#6477), so
   // help names those and never a second way in or out.
   const roles = rolesOf(e), plain = new Map([...roles.map((r) => [r.enter, 'join <id>']), ...roles.map((r) => [r.exit, 'leave <id>'])]);
+  // A thing driven on level ground goes by the engine's own steer; its form of that name only turns the handlebar.
+  const driven = drivenOf(e);
+  if (driven?.form) plain.set(driven.form, 'act carrier:steer:<id> x=<m> z=<m>');
   const commandOf = (f) => plain.get(f) ?? actOf(f, forms[f]);
   const how = [], used = new Set();
   for (const h of Object.values(e.howtos ?? {})) {
@@ -57,7 +62,7 @@ export function howToOf(e) {
   if (places.length) out.places = places;
   const slots = Object.entries(e.slots ?? {}).filter(([, s]) => s?.kinds?.length);
   if (slots.length) out.slots = slots.map(([n, s]) => `${n}: takes ${s.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')}`);
-  const acts = [...new Set(Object.entries(forms).filter(([, f]) => f?.who !== 'world').map(([n, f]) => `${commandOf(n)}   ${plain.has(n) ? 'a member' : whoOf(f.who)}`))];
+  const acts = [...new Set(Object.entries(forms).filter(([, f]) => f?.who !== 'world').map(([n, f]) => `${commandOf(n)}   ${plain.has(n) && n !== driven?.form ? 'a member' : whoOf(f.who, e)}`))];
   if (acts.length) out.acts = acts;
   // soulsimulation#9535: `join` is a command, and a rule or a plan sends acts: what takes each place there, with no turn
   const enters = [...new Set(roles.map((r) => `act ${r.enter}:<id>`))];

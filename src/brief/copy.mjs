@@ -639,7 +639,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const uses = wordsAt(copy, fields, F_USES)?.split('\n').map((u) => u.trim()).filter(Boolean) ?? [];
   const children = childrenOf(copy, m, readM);
   // #3603: a thing on a course (replica's F_COURSE, field 80) moves by itself; a rider in it may steer it.
-  const moving = fields.has(F_COURSE) || fields.has(BigInt(F_COURSE));
+  // soulsimulation#10336: one put down again keeps the field with nothing in it (a bicycle once ridden): it stands.
+  const course = fields.get(F_COURSE) ?? fields.get(BigInt(F_COURSE)), moving = (course?.size ?? course?.length ?? 0) > 0;
   // #3699: a place's opening hours (replica's F_HOURS, field 81), as its creator wrote them.
   const hours = hoursText(fields.get(F_HOURS) ?? fields.get(BigInt(F_HOURS)));
   const pose = poseOf(m);
@@ -667,7 +668,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (members.members) { row.members = members.members; row.started = members.started; }
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
-  if (moving) Object.defineProperty(row, 'course', { value: fields.get(F_COURSE) ?? fields.get(BigInt(F_COURSE)) });
+  if (moving) Object.defineProperty(row, 'course', { value: course });
   // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
   const roam = roamOf(fields);
   if (roam) Object.defineProperty(row, 'roam', { value: roam });
