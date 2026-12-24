@@ -189,6 +189,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(r?.receipt?.sat_in ? { sat_in: r.receipt.sat_in } : {}),
           // First-day round 4: aboard a balloon, when it takes off (done) or when this Soul can get off (refused).
           ...(r?.receipt?.aboard ? { aboard: r.receipt.aboard } : {}),
+          // soulsimulation/soulsimulation#10182: got off a bus: where it stands now, and that the bus goes on
+          ...(r?.receipt?.off ? { off: r.receipt.off } : {}),
           // #5946: a walk to a place, whether this Soul is in it now
           ...(typeof r?.receipt?.in_place === 'boolean' ? { in_place: r.receipt.in_place } : {}),
           // R1b: refused, one offer of the same thing that would work instead; #5946: not in a raised place, its way up.

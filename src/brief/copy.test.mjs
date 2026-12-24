@@ -92,6 +92,19 @@ test('a sync\'s records taken as they come are not decoded again when the rows a
 });
 
 // #4713: the open ground's terrain tiles are a record of their own, named by the ground's key 0.
+test('a record that is kept shares its short equal parts with the others, reads the same, and lets the table begin again', () => {
+  const one = (n) => encode(new Map([[1, [scope, n]], [2, 'eden:chair'], [6, new Map([[12, [0, 0, 250, 250, 0]], [20, n], [21, Array.from({ length: 40 }, (_, k) => k * 1000)]])], [7, new Map([[2, [n * 1000, 0, 0]], [3, [1, 0, 0, 0]]])]]));
+  const [a, b] = [1, 2].map((n) => decode(one(n), { kept: true }));
+  assert.equal(a.get(6).get(12), b.get(6).get(12), 'the same solids are one list');
+  assert.equal(a.get(7).get(3), b.get(7).get(3), 'the same turn is one list');
+  assert.notEqual(a.get(6).get(21), b.get(6).get(21), 'a long list is its own');
+  const c = decode(one(1)), d = decode(one(1));
+  assert.notEqual(c.get(6).get(12), d.get(6).get(12), 'what a caller may write to is its own');
+  // more different parts than the table holds: each record still reads as one decoded alone
+  for (let n = 1; n < 12_000; n++) assert.deepEqual(decode(one(n), { kept: true }), decode(one(n)));
+  assert.deepEqual(a, decode(one(1)), 'what was given out before stays as it was');
+});
+
 test('a node\'s fields read its big field from its own record', () => {
   const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
   const copy = { record: (h) => held.get(h) };

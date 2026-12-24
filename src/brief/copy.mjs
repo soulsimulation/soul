@@ -27,8 +27,22 @@ function sharedScope(b) {
   return one;
 }
 
+// soulsimulation/soulsimulation#6444: a kept record is mostly short lists and maps that others hold too (a frame, a
+// turn, a colour, a link's kind): in Eden's copy they are a third of what it holds. Equal bytes are an equal value, so each
+// is kept as one object, which nothing writes to. Longer ones are seldom equal. Bounded: begun again when full, and what
+// was given out stays.
+const PART_BYTES = 32, PARTS_MOST = 8192;
+let parts = new Map();
+function sharedPart(bytes, from, to, value) {
+  const key = Buffer.from(bytes.buffer, bytes.byteOffset + from, to - from).toString('latin1'), one = parts.get(key);
+  if (one !== undefined) return one;
+  if (parts.size >= PARTS_MOST) parts = new Map();
+  parts.set(key, value);
+  return value;
+}
+
 /** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by.
- *  `kept`: the values are kept, so their scopes are shared (`sharedScope`). */
+ *  `kept`: the values are kept, so their scopes and short parts are shared (`sharedScope`, `sharedPart`). */
 function reader(bytes, kept = false, views = false) {
   const r = { at: 0 };
   const arg = (info) => {
@@ -42,17 +56,18 @@ function reader(bytes, kept = false, views = false) {
     return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
   };
   const text = (at, n) => (bytes.buffer ? Buffer.from(bytes.buffer, bytes.byteOffset + at, n) : Buffer.from(bytes.slice(at, at + n))).toString('utf8');
+  const part = (from, value) => (kept && bytes.buffer && r.at - from <= PART_BYTES ? sharedPart(bytes, from, r.at, value) : value);
   r.item = () => {
-    const b = bytes[r.at++], major = b >> 5, info = b & 31;
+    const from = r.at, b = bytes[r.at++], major = b >> 5, info = b & 31;
     if (major === 7) { if (!(info in SIMPLE)) throw new Error('cbor: not in the profile'); return SIMPLE[info]; }
     const n = arg(info);
     switch (major) {
       case 0: return n;
       case 1: return typeof n === 'bigint' ? -1n - n : -1 - n;
       case 2: { const out = views && bytes.subarray ? bytes.subarray(r.at, r.at + n) : bytes.slice(r.at, r.at + n); r.at += n; return kept && n === SCOPE_BYTES && out.buffer ? sharedScope(out) : out; }
-      case 3: { const out = text(r.at, n); r.at += n; return out; }
-      case 4: return Array.from({ length: n }, r.item);
-      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return m; }
+      case 3: { const out = text(r.at, n); r.at += n; return part(from, out); }
+      case 4: return part(from, Array.from({ length: n }, r.item));
+      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return part(from, m); }
       default: throw new Error('cbor: not in the profile');
     }
   };
@@ -71,8 +86,9 @@ function reader(bytes, kept = false, views = false) {
 }
 
 /** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array.
- *  `kept`: the caller keeps it, so its scopes are shared. `views`: the caller keeps none of it, so its bytes are views of
- *  `bytes`, not copies (a records answer holds up to 64 records, each decoded on its own after). */
+ *  `kept`: the caller keeps it and never writes to it, so its scopes and short parts are shared. `views`: the caller
+ *  keeps none of it, so its bytes are views of `bytes`, not copies (a records answer holds up to 64 records, each decoded
+ *  on its own after). */
 export function decode(bytes, { kept = false, views = false } = {}) {
   const r = reader(bytes, kept, views);
   const v = r.item();
@@ -746,22 +762,20 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
  * now is `check/aboard.mjs` `courseSpot`'s. Rows never carry this; only the creator's describe does.
  */
 export const posesOf = byRoots((copy) => {
+  // From the nodes the rows were just read from, each node's place worked out once: walking the tree again for them made
+  // 13 MB of garbage in Eden at every change (soulsimulation/soulsimulation#6444).
+  rowsOf(copy);
   const out = new Map();
-  const walk = walkOf(copy);
-  const todo = Object.values(JSON.parse(copy.roots()));
-  while (todo.length) {
-    const d = walk.read(todo.pop());
-    if (!d) continue;
-    const { m } = d, still = m.get(7) instanceof Map, pose = still ? m.get(7) : poseOf(m), p = pose?.get(2);
-    out.set(idText(m.get(1)), {
-      ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)), ...(still ? {} : { moving: true }) } : {}),
-      ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
-    });
-    todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));
-  }
-  walk.done();
+  for (const n of ROWS.get(copy).nodes.values()) out.set(n.row.id, (n.place ??= placeOf(n.d.m)));
   return out;
 });
+function placeOf(m) {
+  const still = m.get(7) instanceof Map, p = (still ? m.get(7) : poseOf(m))?.get(2);
+  return {
+    ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)), ...(still ? {} : { moving: true }) } : {}),
+    ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
+  };
+}
 
 /**
  * The shape facts a creator's `where`, `clear`, `free` and words-`look` read (#5006 finding 5; the fields replica

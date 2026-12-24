@@ -199,7 +199,9 @@ export function offersOf(id, entry, { moving = false, part = false, unreached = 
     out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}), ...(others.length ? { needs_others: others } : {}) });
   }
   if (driven) out.push(...carrierOffers(id).filter((o) => o.name === 'steer' || (moving && o.name === 'stop')).map((o) => ({ ...o, needs: [`you sit in its ${kindWords(driven.drive)}`] })));
-  else if (moving && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
+  // soulsimulation#10182: a bus or a train goes from stop to stop by itself (its entry's `ride.line`): nobody aboard steers,
+  // stops or lands it, and the world refuses each `on-its-course`.
+  else if (moving && !entry?.ride?.line && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
   return out;
 }
 
