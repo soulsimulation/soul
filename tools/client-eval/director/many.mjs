@@ -81,6 +81,7 @@ async function startArm(arm) {
   const at = Date.now();
   env.SOULS_TRIAL_YOUNG = arm.startsWith('proc') ? /young(\d*)/.exec(arm)?.[0].slice(5) || (arm.includes('young') ? '2' : '') : '';
   env.SOULS_TRIAL_LEAN = arm.includes('lean') ? '1' : '';
+  env.SOULS_TRIAL_IDLE = arm.includes('idle') ? '1' : '';
   if (arm.startsWith('thread')) {
     hostSaid = [];
     const r = await run(process.execPath, [join(here, 'many-host.mjs'), '--home', home, '--pkg', PKG, '--souls', ids.join(','), '--limit', '400', ...(arm.endsWith('young') ? ['--young', '6'] : [])], /"host":\d+/, { stdin: true, onLine: (l) => hostSaid.push(l) });
@@ -117,6 +118,7 @@ try {
     s.reply = await busy(ids, 90_000); s.busy = await sample(ids, 'after 90 s of acts');
     await sleep(45_000); s.quiet = await sample(ids, 'quiet again');
     result.samples.push(s);
+    if (arm.includes('idle')) for (const id of ids.slice(0, 3)) log('gave back', readFileSync(runtimeOf(home, id).log, 'utf8').split('\n').filter((l) => l.includes('trial gave back')).slice(-3).join(' | '));
     if (existsSync(runtimeOf(home, ids[0]).copy)) result.copyBytes = readFileSync(runtimeOf(home, ids[0]).copy).length;
     if (arm.startsWith('thread') && r === repeats - 1 && !result.faults) {
       result.faults = [];

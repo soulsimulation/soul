@@ -269,7 +269,7 @@ import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
-import { limitHeapGrowth } from './heap.mjs';
+import { giveBackWhenIdle, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
@@ -4292,6 +4292,7 @@ function startRoutine(e, now, late) {
 /** Each second: the beat (a gap is the daemon off or the machine asleep), then the real times that have come. */
 /** R5: when this Soul's agent last sent a command (any but a reader's), and each idle rule's last firing. */
 let lastCommand = Date.now();
+if (process.env.SOULS_TRIAL_IDLE) giveBackWhenIdle(() => lastCommand, log);
 let lastAsked = null; // #5893: the last command asked of this daemon but `status`, and when, for `daemons`
 const idleFired = new Map();
 /** R5: an idle rule (`wake add idle <minutes>`: `client:idle` with field 1 the quiet in seconds) fires once per quiet
