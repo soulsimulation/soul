@@ -9,8 +9,8 @@ export async function lively(world, h, minutes) {
   const end = Date.now() + minutes * 60_000, n = { sat: 0, rose: 0, said: 0, refused: 0 }, why = {};
   log(`LIVELY ${minutes} min, chairs ${seats.filter(Boolean).length}`);
   await Promise.all(h.people.map(async (p, k) => {
-    const go = async (key, ...words) => { const r = await h.souls([p.name, ...words], { ms: 60_000 }), a = r.lines.at(-1) ?? { ok: false, code: 'unread' };
-      if (a.ok === false) { n.refused++; const w = `${key}: ${a.code ?? a.reason ?? cut(a, 160)}`; why[w] = (why[w] ?? 0) + 1; } else n[key]++; };
+    let before = null; const go = async (key, ...words) => { const r = await h.souls([p.name, ...words], { ms: 60_000 }), a = r.lines.at(-1) ?? { ok: false, code: 'unread' };
+      if (a.ok === false) { n.refused++; const w = `${key}: ${a.code ?? a.reason ?? cut(a, 160)}`; why[w] = (why[w] ?? 0) + 1; if (why[w] <= 4) log(`LIVELY refused ${p.name} ${key}: ${cut(a, 600)} after ${cut(before, 600)}`); } else n[key]++; if (key !== 'said') before = a; };
     await sleep(k * 700);
     for (let i = 0; Date.now() < end; i++) {
       await go('sat', 'act', `sit:${seats[k]}`, '--wait'); await go('said', 'say', `Sitting for the ${i + 1}. time, and glad of it.`); await sleep(1000 + k * 300);
