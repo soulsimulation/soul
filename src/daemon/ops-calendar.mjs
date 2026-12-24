@@ -10,6 +10,7 @@ import { arrivingNow, joinsNow, metresNow, placesNow, rolesNow, startFacts } fro
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, wakeNow } from '../schedule/invites.mjs';
 import { soulNamed } from './intents.mjs';
+import { newerActOf } from './stream-lines.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, comingWords, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
@@ -71,7 +72,12 @@ export async function calendar(req) {
   if (!held && !board) return closing({ ok: false, code: 'calendar.no-board', detail: 'no notice board in this Soul\'s copy: nowhere to take a blank notice from' }, null, { now: true });
   const first = held ? null : await answer({ op: 'act', acts: [`${board.form}:${board.id}`], ...served });
   if (first && first.ok !== true) return first;
-  putUp({ first: first?.sequence ?? null, body, words, start, end }).catch((e) => note({ kind: 'calendar', what: 'failed', step: 'put-up', detail: String(e?.message ?? e).slice(0, 200) }));
+  const quoted = (w) => JSON.stringify(String(w).replace(/\s+/g, ' '));
+  // the same command for later: what is left of the minutes until its start, never before now
+  const again = () => `calendar add ${quoted(title)} --place ${place} --in ${Math.max(0, Math.round(inMin - (Date.now() - nowMs) / 60_000))} --for ${forMin}${req.description ? ` ${quoted(req.description)}` : ''}`;
+  const failed = (e) => note({ kind: 'calendar', what: 'failed', step: e?.step ?? 'put-up', detail: String(e?.message ?? e).slice(0, 200), title, again: again(),
+    sequence: e?.sequence ?? first?.sequence ?? null, phase: e?.phase ?? 'refused', ...(e?.reason ? { reason: e.reason } : {}) });
+  putUp({ take: first && { act: `${board.form}:${board.id}`, sequence: first.sequence }, body, words, start, end }).catch(failed);
   return { ok: true, sent: first ? `${board.form}:${board.id}` : null, ...(first ? { sequence: first.sequence } : {}), board: board?.id ?? null, then: 'the notice is written and put up as each step lands; wait reports a calendar event (posted, or failed and why)' };
 }
 
@@ -248,10 +254,13 @@ function endingOf(sequence) {
 /**
  * #3703: the rest of `calendar add` from a notice board: once the blank notice is in this Soul's hand, it is written
  * (`post`) and set down where the Soul stands. Each step waits for its effect in the copy, or its act's refusal, at
- * most CALENDAR_STEP_MS; the outcome is a `calendar` event.
+ * most CALENDAR_STEP_MS; the outcome is a `calendar` event. A board that another Soul's act has just then
+ * (`thing-reserved`: two post in the same moment) is asked again, as `join` asks a thing again, for BOARD_FREE_MS at
+ * most and only while this Soul sent no newer act of its own: two notices are no conflict, so both come up. A notice
+ * that does not come up is a line with a command (`lineOf`), so `next` hands it (soulsimulation/soulsimulation#9535).
  */
-const CALENDAR_STEP_MS = 180_000;
-async function putUp({ first, body, words, start, end }) {
+const CALENDAR_STEP_MS = 180_000, BOARD_AGAIN_MS = 1000, BOARD_FREE_MS = 60_000;
+async function putUp({ take, body, words, start, end }) {
   const kinds = kindsIn(join(home, 'kinds'));
   const step = async (name, sequence, done) => {
     let ended = null; // when its receipt came: its effect then has a few seconds to reach the copy
@@ -261,25 +270,32 @@ async function putUp({ first, body, words, start, end }) {
       const e = sequence === null ? null : endingOf(sequence);
       // Its effect is in the copy, and its act has ended (the body's next act would be refused `form-running`).
       if (got && (sequence === null || e?.done)) return got;
-      if (e?.refused) throw Object.assign(new Error(`${name}: ${e.reason}`), { step: name });
+      if (e?.refused) throw Object.assign(new Error(`${name}: ${e.reason}`), { step: name, sequence, phase: 'refused', reason: e.reason });
       if (e?.done) ended ??= Date.now();
-      if (ended !== null && Date.now() - ended > 8000) throw Object.assign(new Error(`${name}: ended ${e.reason ?? 'without its effect'}`), { step: name });
+      if (ended !== null && Date.now() - ended > 8000) throw Object.assign(new Error(`${name}: ended ${e.reason ?? 'without its effect'}`), { step: name, sequence, phase: 'resolved' });
       await sleep(250);
     }
-    throw Object.assign(new Error(`${name}: not done within ${CALENDAR_STEP_MS / 1000} s`), { step: name });
+    throw Object.assign(new Error(`${name}: not done within ${CALENDAR_STEP_MS / 1000} s`), { step: name, sequence, phase: 'accepted' });
   };
-  try {
-    const me = body ?? [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id;
-    const blank = await step('take', first, (items, rows) => heldBlank(items, rows, me));
-    const posting = await answer({ op: 'act', acts: [`post:${blank.id}`, `words=${words}`, `start=${start}`, `end=${end}`] });
-    if (posting.ok !== true) throw Object.assign(new Error(`post: ${posting.code ?? 'refused'}`), { step: 'post' });
-    await step('post', posting.sequence, (items) => items.find((i) => i.id === blank.id && i.links.poster?.includes(ME)));
-    const down = await answer({ op: 'set-down', this: blank.id, word: 'here' });
-    if (down.ok !== true) throw Object.assign(new Error(`set-down: ${down.code ?? 'refused'}`), { step: 'set-down' });
-    await step('set-down', down.sequence, (items, rows) => !heldBlank(items, rows, me) && !(() => { for (let r = rows.get(rows.get(blank.id)?.parent); r; r = rows.get(r.parent)) if (r.id === me) return true; return false; })());
-    note({ kind: 'calendar', what: 'posted', item: blank.id });
-  } catch (e) {
-    note({ kind: 'calendar', what: 'failed', step: e.step ?? 'put-up', detail: String(e.message ?? e).slice(0, 200) });
-  }
+  const me = body ?? [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id;
+  const taken = async () => {
+    for (const until = Date.now() + BOARD_FREE_MS; ;) {
+      try { return await step('take', take?.sequence ?? null, (items, rows) => heldBlank(items, rows, me)); } catch (e) {
+        if (e.reason !== 'thing-reserved' || Date.now() > until || newerActOf(receipts.values(), take.sequence)) throw e;
+      }
+      await sleep(BOARD_AGAIN_MS);
+      const next = await answer({ op: 'act', acts: [take.act] });
+      if (next.ok !== true && next.code !== 'thing-reserved') throw Object.assign(new Error(`take: ${next.code ?? 'refused'}`), { step: 'take' });
+      take = { ...take, sequence: next.sequence ?? take.sequence };
+    }
+  };
+  const blank = await taken();
+  const posting = await answer({ op: 'act', acts: [`post:${blank.id}`, `words=${words}`, `start=${start}`, `end=${end}`] });
+  if (posting.ok !== true) throw Object.assign(new Error(`post: ${posting.code ?? 'refused'}`), { step: 'post' });
+  await step('post', posting.sequence, (items) => items.find((i) => i.id === blank.id && i.links.poster?.includes(ME)));
+  const down = await answer({ op: 'set-down', this: blank.id, word: 'here' });
+  if (down.ok !== true) throw Object.assign(new Error(`set-down: ${down.code ?? 'refused'}`), { step: 'set-down' });
+  await step('set-down', down.sequence, (items, rows) => !heldBlank(items, rows, me) && !(() => { for (let r = rows.get(rows.get(blank.id)?.parent); r; r = rows.get(r.parent)) if (r.id === me) return true; return false; })());
+  note({ kind: 'calendar', what: 'posted', item: blank.id });
 }
 const CALENDAR_USAGE = 'calendar | calendar add "<title>" --place <placeId> --in <minutes> --for <minutes> ["description"] | calendar interest|not-coming <id>';
