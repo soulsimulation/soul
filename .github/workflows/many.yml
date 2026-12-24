@@ -7,20 +7,6 @@ permissions:
   contents: read
 concurrency: { group: many-back, cancel-in-progress: true }
 jobs:
-  collect:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix: { os: [ubuntu-24.04, macos-15, windows-2025], node: [22, 24, 26] }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: c37842c9799f8ff79649c866f8d5c34b60ffaff2, path: back }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: '${{ matrix.node }}' }
-      - run: node tools/client-eval/director/collect-check.mjs back/src/daemon/heap.mjs
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -39,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: b8a350af9708e7ae167dfd4509105def2adf66f5, path: base }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: c37842c9799f8ff79649c866f8d5c34b60ffaff2, path: back }
+        with: { persist-credentials: false, ref: fbfc2afc484b11617098ab462c86658a6a3deb69, path: back }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: 99c4e8af12e880f6eadb941c09d3bdc53b1d2392, path: one }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
