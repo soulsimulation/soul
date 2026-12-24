@@ -188,7 +188,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { MailTime } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
@@ -256,7 +256,7 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
-import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
+import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
@@ -566,9 +566,11 @@ const closedMail = new Map(); // Q1: messages this daemon closed (id → state),
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
 // soulsimulation/soulsimulation#10193: a closed message → its close's line, and the socket it went on (null: none yet).
-// The gateway passes on two frames of a socket at a time and answers more `mailbox.busy`, with no word which: so closes
-// go one each CLOSE_EVERY_MS, in `closesDue`'s order, and one goes again only when it alone can be meant (`closeBusy`).
-const closeSent = new Map(), closesDue = [], CLOSE_EVERY_MS = 1000;
+// The gateway passes on two frames of a socket at a time, thirty a minute, and answers more `mailbox.busy`: so closes go
+// one each CLOSE_EVERY_MS, in `closesDue`'s order. It names the one it refused, which goes again (`frameRefused`); an older
+// one does not, and one goes again only when it alone can be meant (`closeBusy`). `m`: the message, while its first close
+// is not known to be taken; `waits`: refused, and to go again; `refused`: how often.
+const closeSent = new Map(), closesDue = [], CLOSE_EVERY_MS = 1000, CLOSE_TRIES = 6;
 let closeTimer = null;
 // The frames for the directory sent on this socket that may still be answered `mailbox.busy`: a close by its message `id`,
 // a prayer's request by its `n`. A refusal comes at once, so one BUSY_WITHIN_MS old was passed on.
@@ -596,7 +598,7 @@ function letMailGo() {
   }
 }
 /** How a message no longer open here came to that, for a later `ack` or `--for` on it. */
-const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'let go: nobody read it within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
+const closedHow = (id, by) => (closedMail.get(id) === 'expired' ? 'over: no answer came within its 15 minutes, and its owner was told so' : `already closed (${closedMail.get(id)}) by ${by}`);
 const readMail = new Set(); // ids the model's turn has (read)
 const toldRead = new Set(); // of those, the ids told on this sign-in
 function sayListening() {
@@ -1342,7 +1344,7 @@ function onText(text, sock) {
   }
   // #5864: the gateway's answer to this client's own bell change, on this socket alone.
   if (f.bellAnswer) { for (const w of [...bellWaiters]) w(f.bellAnswer); return; }
-  if (f.mailbox?.refused === 'mailbox.busy') { closeBusy(); return; }
+  if (f.mailbox?.refused === 'mailbox.busy') { frameRefused(f.mailbox, sock); return; }
   if (onPrayerText(f)) return;
   // #4978: another client took the Soul; the gateway read this socket's intents up to `read`. One sent after never
   // reached the world: refused here by name, as the gateway refuses one it reads then.
@@ -1373,15 +1375,18 @@ function onText(text, sock) {
  */
 function closeMail(id, state, outcome) {
   const reply = replyOf.get(id);
-  const line = JSON.stringify({ close: { id, state, outcome, ...(reply ? { reply } : {}) } });
+  const line = JSON.stringify({ close: { id, state, outcome, ...(reply ? { reply } : {}) } }), m = mail.get(id);
   forgetMail(id, state);
   keepEnd(closedEnds, id, state, outcome, Boolean(reply), Date.now()); // #5924: for one reply after the close
   log(`message ${id} closed ${state} (${outcome})`);
-  sendClose(id, line);
+  sendClose(id, line, m);
 }
-/** The close of message `id` goes to the gateway now, after those that wait their turn, or at the next sign-in. */
-function sendClose(id, line) {
-  closeSent.set(id, { line, on: null });
+/** The close of message `id` goes to the gateway now, after those that wait their turn, or at the next sign-in. One with
+ *  the reply that came after it takes the place of a close that has not gone, or waits to go again, and is then that
+ *  message's first. */
+function sendClose(id, line, m) {
+  const before = closeSent.get(id);
+  closeSent.set(id, { line, on: null, m: m ?? (before?.waits || before?.on === null ? before.m : undefined) });
   if (!closesDue.includes(id)) closesDue.push(id);
   nextClose();
 }
@@ -1389,9 +1394,50 @@ function nextClose() {
   if (closeTimer || !ws || !signedIn || !closesDue.length) return;
   const id = closesDue.shift(), c = closeSent.get(id);
   if (!c) return nextClose();
-  c.on = ws; passOn({ id });
+  c.on = ws; c.waits = false; passOn({ id });
   ws.send(c.line);
   closeTimer = setTimeout(() => { closeTimer = null; nextClose(); }, CLOSE_EVERY_MS);
+}
+/**
+ * soulsimulation/soulsimulation#6585: the gateway had no room for a frame and says which: `of`, its first key, and the `id` of
+ * a close or the `n` of a request. Nothing came of it, so that one goes again and no other: a close after 1, 2, 4 ... 32
+ * seconds, longer than the minute the gateway counts, or at the next sign-in when there is none then. Refused still, the
+ * agent, whose `ack` said `ok`, is told that it was not taken.
+ */
+function frameRefused({ id, n }, sock) {
+  if (Number.isInteger(n)) { passed = passed.filter((p) => p.n !== n); prayerRefused(n); return; }
+  if (typeof id !== 'string') { closeBusy(); return; } // an older gateway names nothing
+  passed = passed.filter((p) => p.id !== id);
+  const c = closeSent.get(id);
+  if (c?.on !== sock || c.waits) return; // a prayer's answer noted (it is given again), or one sent anew since
+  c.refused = (c.refused ?? 0) + 1;
+  if (c.refused > CLOSE_TRIES) { closeLost(id, c); return; }
+  c.waits = true;
+  setTimeout(() => {
+    if (closeSent.get(id) !== c || closesDue.includes(id)) return; // sent anew since, as at a new sign-in (`closeAgain`)
+    closesDue.push(id); nextClose();
+  }, CLOSE_EVERY_MS * 2 ** (c.refused - 1)).unref();
+}
+/**
+ * The close `c` of message `id` was refused every time, and the agent is told (`closeRefusedSay`). `what` came of it: the
+ * message is `open` again; `over`, its 15 minutes ran out meanwhile and the directory closed it, so it is not opened, or
+ * this would go round once a minute for as long as the gateway is full; or the message was closed before and its `reply`
+ * was lost, which may go once more while its time lasts (`reply-over`: no more).
+ */
+function closeLost(id, c) {
+  closeSent.delete(id);
+  const end = closedEnds.get(id);
+  let what;
+  if (!c.m) {
+    what = end && Date.now() - end.at < REPLY_AFTER_CLOSE_MS ? 'reply' : 'reply-over';
+    if (end) end.replied = false;
+  } else {
+    closedEnds.delete(id);
+    if (mailTime.late(c.m.at)) { what = 'over'; closedMail.set(id, 'expired'); }
+    else { what = 'open'; closedMail.delete(id); mail.set(id, c.m); readMail.add(id); toldRead.add(id); mailTime.given(id, c.m.at); }
+  }
+  log(`message ${id}: the gateway had no room for its ${c.m ? 'close' : 'reply'} (${what})`);
+  note({ kind: 'close-refused', id, what, say: closeRefusedSay(id, what) });
 }
 /**
  * The gateway had no room for a frame. Its close goes once more only when no other frame can be meant: a close repeated
@@ -1413,7 +1459,7 @@ function closeBusy() {
 function closeAgain(id, sock) {
   if (mail.has(id) || !closedMail.has(id) || closedMail.get(id) === 'expired') return false;
   const c = closeSent.get(id);
-  if (c?.on && c.on !== sock) { log(`message ${id} given again after its close: closed again`); sendClose(id, c.line); }
+  if (c?.on && c.on !== sock) { log(`message ${id} given again after its close: closed again`); sendClose(id, c.line, c.m); }
   return true;
 }
 /** The message `id` is open here no more. */
@@ -4631,7 +4677,7 @@ function stop(c, said, quit = false) {
     }
     clearInterval(beating);
     clearTimeout(definedTimer);
-    if (ws && signedIn) for (const id of closesDue.splice(0)) if (closeSent.has(id)) ws.send(closeSent.get(id).line);
+    if (ws && signedIn) for (const [id, c] of closeSent) if (closesDue.includes(id) || c.waits) ws.send(c.line);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save

@@ -59,6 +59,21 @@ export function wakeLine(w, { replay = false } = {}) {
     ...TRY(w.plan ? planTry(w.plan) : w.try ?? 'look, then act on why, or end the turn') };
 }
 
+/** soulsimulation#6585: what to do about an answer the gateway never took, by what came of it (daemon.mjs `closeLost`). */
+const CLOSE_REFUSED_TRY = {
+  open: (id) => `ack ${id} "<the same reply>" --close done|failed`,
+  reply: (id) => `ack ${id} "<the same reply>"`,
+  over: () => 'tell your owner in your report, or end the turn',
+  'reply-over': () => 'tell your owner in your report, or end the turn',
+};
+/** The same in words, for the line's `note` and the event's `say`. */
+export function closeRefusedSay(id, what) {
+  const lost = `did not reach your owner, whatever its command said: the world was too busy for over a minute.`, send = `Send it again: \`${CLOSE_REFUSED_TRY[what](id)}\``;
+  if (what === 'open') return `the end of message ${id} ${lost} The message is open again; what you did for it stands, so only answer it. ${send}`;
+  if (what === 'over') return `the end of message ${id} ${lost} Its 15 minutes are over, so your owner was told that no answer came. What you did for it stands: say so in your report.`;
+  return `your reply to message ${id} ${lost} ${what === 'reply' ? send : 'It is too late for another: say it in your report.'}`;
+}
+
 /**
  * One logged event `e` as a line, or null when no line shows it. `ctx`: `name` (this Soul's given name, for words
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
@@ -92,6 +107,9 @@ export function lineOf(e, ctx = {}) {
       return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
         ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
     }
+    // soulsimulation#6585: a message's close, or the reply after it, that the gateway had no room for in over a minute
+    case 'close-refused': return { kind: 'act-end', sequence: null, for: e.id, phase: 'refused', reason: 'mailbox.busy', closed: null,
+      note: closeRefusedSay(e.id, e.what), ...TRY(CLOSE_REFUSED_TRY[e.what](e.id)) };
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}), ...(e.why === 'world-archived' ? { detail: e.say } : {}) };
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
