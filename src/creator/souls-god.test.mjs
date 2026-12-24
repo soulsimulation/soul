@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { creatorPageText, ENTRY_FORMAT, FIX, opsOf } from './souls-god.mjs';
+import { creatorPageText, ENTRY_FORMAT, FIX, opsOf, UNDO_FIX, withFix } from './souls-god.mjs';
 
 const HERE = new URL('.', import.meta.url);
 const KINDS = new URL('../../kit/share/content/kinds/construction/', HERE);
@@ -46,4 +46,17 @@ test('#10090: `help acts` holds a whole record to copy, and it and the refusal g
   for (const text of [page, FIX['kind.invalid']]) assert.ok(text.includes(ENTRY_FORMAT), text);
   assert.ok(!FIX['kind.invalid'].includes('content/kinds'), 'a folder a creator does not have');
   for (const topic of ['acts', 'kinds']) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= 2500, topic);
+});
+
+test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
+  for (const code of ['edit.would-bury', 'edit.would-cut-off', 'edit.in-use']) {
+    const no = { ok: false, code, detail: 'held' };
+    assert.match(withFix(no).fix, /--when-clear/, `${code}: an edit can wait`);
+    assert.equal(withFix(no, { undo: true }).fix, UNDO_FIX[code]);
+    assert.doesNotMatch(UNDO_FIX[code], /--when-clear/, `${code}: an undo cannot`);
+  }
+  // what the table has only for edits, an undo gets all the same; an undo that was done gets nothing
+  assert.equal(withFix({ ok: false, code: 'undo.conflict' }, { undo: true }).fix, FIX['undo.conflict']);
+  assert.deepEqual(withFix({ ok: true, undone: true }, { undo: true }), { ok: true, undone: true });
+  assert.match(FIX['undo.not-the-build'], /by hand; else undo/, 'to keep the newer edit comes first');
 });

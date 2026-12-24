@@ -206,7 +206,8 @@ test('soulsimulation/soulsimulation#10439: the undo of a build says what stayed 
     await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof'); await w.step('lamp', 'hut', 'lamp');
     w.left = [left('the roof stays', roof), left('the wall\'s lamp stays', wall, roof), []];
     const a = await creatorOp({ op: 'undo', build: 'hut' });
-    assert.deepEqual([a.ok, a.steps, a.stays, w.stands()], [true, 3, said.stays, []], JSON.stringify(a));
+    // the last step's undo took the wall away: nothing is said of it as a fact, where the world tells what an undo took
+    assert.deepEqual([a.ok, a.steps, a.stays, w.stands()], [true, 3, tells ? said.stays.slice(0, 1) : said.stays, []], JSON.stringify(a));
     assert.ok(a.note.startsWith(said.note), a.note);
   }
   // refused at the second step: what stayed at the first is said all the same

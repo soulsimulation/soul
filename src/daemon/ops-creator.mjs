@@ -17,7 +17,7 @@ import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { offTop } from '../creator/off-top.mjs';
-import { leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
+import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -277,6 +277,9 @@ async function turnedWhat(op, frame) {
   return { [TURNED]: e, ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...noteIn(frame), ...staysIn(frame) };
 }
 
+/** What the undos of a build's steps left, as one: a thing that a later step's undo took away is in it no more. */
+const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things ?? []).filter((t) => t.did === 'placed').map((t) => t.id), a.stays));
+
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
 async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
@@ -375,7 +378,7 @@ async function undoBuild(build, to, dry) {
   const what = [];
   let steps = 0, last = null, meant = null;
   const undone = []; // the answers of the steps undone: what each left is said, not the last one's alone
-  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOf(undone) });
+  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
   const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
@@ -444,7 +447,7 @@ async function undoBuildOwn(build, to, dry) {
     steps++;
   }
   if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
-  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOf(undone), ...(to !== null ? { to } : {}) });
+  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}) });
 }
 
 function batchOf(ops, claim, meant) {

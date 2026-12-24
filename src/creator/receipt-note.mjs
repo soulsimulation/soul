@@ -27,16 +27,29 @@ export function noteOf(answers) {
  *  that does not say. */
 export function staysIn(frame) {
   const said = frame?.get(2)?.get(12), id = (v) => Array.isArray(v) && v[0] instanceof Uint8Array;
+  const has = (m, key, name, as) => ((m.get(key) ?? null) === null ? {} : { [name]: as(m.get(key)) });
   const stays = (Array.isArray(said) ? said : []).filter((m) => m instanceof Map && id(m.get(1))).map((m) => ({
-    thing: idText(m.get(1)), fact: String(m.get(2)), ...(m.has(3) ? { field: Number(m.get(3)) } : {}), why: String(m.get(4)),
+    thing: idText(m.get(1)), ...has(m, 2, 'fact', String), ...has(m, 3, 'field', Number), ...has(m, 4, 'why', String),
     ...(id(m.get(5)) ? { other: idText(m.get(5)) } : {}),
   }));
   return stays.length ? { stays } : {};
 }
 
-/** `{ note, stays }` of several undos' answers as one: each different note and each fact once, facts over `STAYS_MOST`
- *  counted in `stays_more`. */
-export function leftOf(answers) {
-  const each = new Map(answers.flatMap((a) => a?.stays ?? []).map((s) => [JSON.stringify(s), s])), more = each.size - STAYS_MOST;
+/** Of the things an undo's edit had `placed`, those the undo took away: each it says nothing of. An undo that says as many
+ *  facts as one can may have left more, so nothing is known to be gone. */
+export const goneOf = (placed, stays = []) => (stays.length >= STAYS_MOST ? [] : placed.filter((id) => !stays.some((s) => s.thing === id)));
+
+/** `{ note, stays }` of several undos' answers as one, oldest first: each different note and each fact once, facts over
+ *  `STAYS_MOST` counted in `stays_more`. What one says of a thing that a later one took away (`gone(answer)`: the ids)
+ *  is left out of the facts: there is nothing of it to look at. The world says no more than `STAYS_MOST` of one undo as
+ *  facts and counts the rest in its words, so `stays_more` is the least there are. */
+export function leftOf(answers, gone = () => []) {
+  const each = new Map();
+  for (const a of answers) {
+    const away = new Set(gone(a));
+    for (const [key, s] of each) if (away.has(s.thing)) each.delete(key);
+    for (const s of a?.stays ?? []) each.set(JSON.stringify(s), s);
+  }
+  const more = each.size - STAYS_MOST;
   return { ...noteOf(answers), ...(each.size ? { stays: [...each.values()].slice(0, STAYS_MOST) } : {}), ...(more > 0 ? { stays_more: more } : {}) };
 }

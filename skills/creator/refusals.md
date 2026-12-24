@@ -16,7 +16,7 @@ When: every refusal code, and `trace`.
 | `kind.audience` · `kind.namespace` | a kind is defined for everyone; that namespace is not yours |
 | `kind.collision` · `kind.in-use` | defined already: place it by the name `describe` lists; things of it still placed, or a form still creates it |
 | `kit.invalid`, `kit.program` | not a kit `define-kit` reads, or it uses a program |
-| `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: an edit or undo is refused, never forced (`--when-clear` waits) |
+| `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: refused, undo too, never forced (an edit can wait: `--when-clear`) |
 | `undo.nothing`, `undo.nothing-to-redo` · `undo.before-start`, `undo.conflict` | nothing to undo or redo · from before the world's last start, or no way back: change it by hand |
 | `solid-into-slot` | a Soul's form would put your kind's solid thing into a fixed slot unjudged: it goes to a hand, set down judged |
 | `edit.arrival-unknown`, `arrival.unknown-place` | not a place of the world (an area or a line on the open ground): one `describe` lists, or `--clear` |
