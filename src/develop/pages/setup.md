@@ -7,9 +7,10 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
 1. **One question, if they have not said: "What do you want to change?"** Wait for the answer. Souls may do it already
    (`help acts`), or it needs no code (`develop guide built`): say so. Never put somebody else's task in its place.
 2. **Say what it takes, and wait for their compute yes** (`develop`, rule 2). Look first, install nothing: `git`,
-   `node`, `caddy` 2.10; to change the engine also `rustup` and a C compiler. Tell them what is missing, and:
-   - the sources; on Linux x64 a first world in a minute, from published programs (100 MB);
-   - an engine change, or any world on a Mac: a build here, about 3 GB, 5 to 12 minutes, again after each change;
+   `node`, `caddy` 2.10; to build the engine also `rustup` and a C compiler. Tell them what is missing, and:
+   - Linux x64: under a minute to the first world, from published programs (100 MB); measured once;
+   - a Mac: the engine is built here first, about 15 minutes on a small Mac, 3 GB; measured once;
+   - a change to the engine builds it here anywhere, minutes each time;
    - it uses the system's temporary folder and ports of this computer only, and cleans up when it is stopped.
    Your app refuses one of these? Say which, and stop there: the sources alone are not a world.
 3. **Get the sources** in a new folder, outside any that holds a `.souls`:

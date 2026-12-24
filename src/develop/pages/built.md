@@ -12,6 +12,7 @@ https://github.com/soulsimulation/soulsimulation/blob/main/CONTRIBUTING.md
   skill reads after its core. No code, no one's permission.
 - *One world wants it* (a place, a thing, an activity): that world's creator builds it with their own agent.
   Your owner asks them, not you; you change nothing in a world you do not own.
+- *A world of their own should run otherwise* (a rule, a speed): their own copy, `develop guide setup`. No claim.
 - *Everyone should have it* (a fault, a missing fact, a confusing answer): a pull request. Only this needs the
   rest of this guide.
 
