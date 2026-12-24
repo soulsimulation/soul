@@ -5,14 +5,14 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-why, cancel-in-progress: true }
+concurrency: { group: many-state-2, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { template: [eden-district, eden-2026], souls: [2] }
+      matrix: { template: [eden-district, eden-2026], souls: [2, 10] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -27,9 +27,8 @@ jobs:
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
       - name: The client before and after
         run: |
-          cp -R before after && cp tools/client-eval/director/state-after.mjs.txt after/src/check/state.mjs
-          node tools/client-eval/director/state-why.mjs after
-          for t in after; do
+          cp -R before after && (cd after && git apply ../tools/client-eval/director/state-after.patch && git status --short)
+          for t in before after; do
             sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
             grep -c SOULS_TRIAL_ALLOC $t/src/daemon/client.mjs
             cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
@@ -40,9 +39,12 @@ jobs:
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
-      - name: Why the state is built whole
+      - name: What one look makes, before and after
+        if: matrix.souls == 2
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          mkdir /tmp/after1; node tools/client-eval/director/many.mjs --dir /tmp/after1 --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:after --no-heap $STOCK | grep '^=='
-          wc -l /tmp/why.txt; cut -c1-900 /tmp/why.txt | grep -v missing | head -80
-          grep -c missing /tmp/why.txt; grep missing /tmp/why.txt | head -10
+          for k in 1 2; do for t in before after; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done
+      - name: Souls at work
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms tree:before,tree:after --repeats ${{ matrix.souls == 2 && 3 || 2 }} --no-heap $STOCK

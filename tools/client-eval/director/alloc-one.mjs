@@ -38,3 +38,8 @@ await sleep(4000);
 await sampled('an act, a walk back', () => ask(walkTo(-2)));
 await sleep(4000);
 await sampled('a look after it walked', () => ask({ op: 'look' }));
+for (const k of [2, 3]) {
+  await sleep(20_000);
+  await ask(walkTo(2)); await sleep(4000); await ask(walkTo(-2)); await sleep(4000);
+  await sampled(`a look after walk ${k}`, () => ask({ op: 'look' }));
+}
