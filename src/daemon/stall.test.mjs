@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ruleLocal } from '../cli/rule.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -133,24 +134,46 @@ test('soulsimulation#9975: the answer that says what was missed is given once th
 
 // The beat reads the schedule each time the file changed. A read refused there ended the client; caught, it must not
 // count as read, or the entries stay old until the file changes once more.
-test('soulsimulation#9707: a schedule that cannot be read for a while ends nothing: the entries stay, and the new ones come by themselves', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'a file mode refuses nobody here' }, async () => {
-  let file; const entry = (id) => `- ${id} · every day 09:00 · act wave\n`;
-  const rt = await start('unread', (home) => {
-    file = join(home, 'souls', SOUL, 'memory', 'schedule.md');
+const NO_MODES = (process.platform === 'win32' || process.getuid?.() === 0) && 'a file mode refuses nobody here';
+/** A client with the rule s1, whose schedule was then written anew as `next` and may not be read: it has just been refused. */
+async function shutOut(name, next) {
+  let at, file;
+  const rt = await start(name, (home) => {
+    at = { home, soulDir: join(home, 'souls', SOUL), stateFile: join(home, 'none.json') };
+    file = join(at.soulDir, 'memory', 'schedule.md');
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, entry('s1'));
+    writeFileSync(file, RULE('s1'));
   }, 0);
   const ids = async () => (await request(rt.socket, { op: 'away', do: 'snapshot' }, 15_000)).intentions.map((i) => i.intentionId);
   const log = () => readFileSync(rt.log, 'utf8');
   const until = async (what, ok) => { for (const end = Date.now() + 30_000; !(await ok());) { assert.equal(rt.child.exitCode, null, `the client ended: ${log().slice(-600)}`); assert.ok(Date.now() < end, `${what}: ${log().slice(-600)}`); await new Promise((go) => setTimeout(go, 100)); } };
   assert.deepEqual(await ids(), ['s1']);
-  writeFileSync(`${file}.new`, entry('s1') + entry('s2'), { mode: 0o000 });
+  writeFileSync(`${file}.new`, next, { mode: 0o000 });
   renameSync(`${file}.new`, file);
   await until('it says that it could not read', () => /schedule: not read \(schedule-in-use/.test(log()));
   assert.deepEqual(await ids(), ['s1'], 'what it read before stays');
   chmodSync(file, 0o600); // its time and size are the same: only the permission to read came back
+  return { at, ids, log, until };
+}
+const RULE = (id) => `- ${id} · every day 09:00 · act wave\n`;
+
+test('soulsimulation#9707: a schedule that cannot be read for a while ends nothing: the entries stay, and the new ones come by themselves', { skip: NO_MODES }, async () => {
+  const { ids, log, until } = await shutOut('unread', RULE('s1') + RULE('s2'));
   await until('the new entry is there', async () => (await ids()).length === 2);
   assert.equal(log().match(/schedule: not read/g).length, 1, 'said once');
+});
+
+// The client waits before it asks for a refused file again. A file changed since is read at its next look, not after that wait.
+test('soulsimulation#9707: a rule removed once the schedule can be read again is gone at the next look', { skip: NO_MODES }, async () => {
+  const { at, ids } = await shutOut('unread-removed', `${RULE('s1')}\n`);
+  ruleLocal({ do: 'remove', id: 's1' }, at);
+  assert.deepEqual(await ids(), []);
+});
+
+test('soulsimulation#9707: a rule added once the schedule can be read again is there at the next look', { skip: NO_MODES }, async () => {
+  const { at, ids } = await shutOut('unread-added', `${RULE('s1')}\n`);
+  const { added } = ruleLocal({ do: 'add', when: 'every day 10:00', does: 'act wave' }, at);
+  assert.deepEqual(await ids(), ['s1', added.id]);
 });
 
 test('soulsimulation#10027: a stop whose last writes fail answers all who wait, says what it could not save, and ends', async () => {
