@@ -8,7 +8,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { proxySettings } from '../home/fetch.mjs';
 import { Refused } from '../home/home.mjs';
 
-const REPO = 'https://github.com/soulsimulation/soul.git';
+const REPO = 'https://github.com/soulsimulation/soul.git', WORLD = 'https://github.com/soulsimulation/soulsimulation.git';
 const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
 /**
  * The nearest Souls home in `dir` or a folder above it, or null: what a client run there would take for its own
@@ -61,7 +61,7 @@ export function folder(args, { env = process.env, platform = process.platform, n
   const client = `${kept}${through} node ${at('soul', 'src', 'cli', 'souls.mjs')}`;
   return {
     ok: true, folder: R, made: 'this folder with two empty ones in it, home and tmp; nothing is fetched or run',
-    first: 'the claim: posted, or your owner clearly said not to post it (develop guide claim). No line below before that',
+    first: 'the claim, for a change meant for everyone: posted, or your owner clearly said not to post it (develop guide claim). A change they keep here needs none',
     yes: 'each line below waits for your owner\'s compute yes (develop, rule 2): the clone (about 14 MB), the install and the kit (about 90 MB), files changed in this folder, the tests',
     lines: [
       ['clone main', `git clone --depth 1 --branch main ${REPO} ${soul}`],
@@ -75,6 +75,7 @@ export function folder(args, { env = process.env, platform = process.platform, n
       ['a second Soul: ask for it', `${client} pair <world> --name <Name>`],
       ['start it, once approved', `${client} start`],
       ['anything else it does, `quit` last', `${client} <command>`],
+      ['the world side too, for a change in the world, a thing in it or its engine (34 MB to download, 175 MB on disk; develop guide engine)', `git clone --depth 1 --branch main ${WORLD} ${at('world')}`],
       ['take it all down', `rm -rf ${word(R)}`],
     ].map(([what, run]) => ({ what, run })),
     say: 'Run each line you need as it is written, one at a time: the paths are written out so that an app that checks commands can read them.',
