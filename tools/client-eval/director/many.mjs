@@ -70,6 +70,16 @@ async function busy(ids, ms) {
   late.sort((a, b) => a - b);
   return { rounds: late.length, midMs: late[late.length >> 1], nineTenthsMs: late[Math.floor(late.length * 0.9)], worstMs: late.at(-1), load: Math.round(loadavg()[0] * 10) / 10 };
 }
+/** Thirty looks of one Soul, one after the other, with nothing asked of the others: ms each. */
+async function looksOf(id) {
+  const late = [];
+  await sleep(5000);
+  for (let k = 0; k < 30; k++) { const t1 = performance.now(); await request(runtimeOf(home, id).socket, { op: 'look' }, 10_000).catch(() => {}); late.push(performance.now() - t1); await sleep(200); }
+  late.sort((a, b) => a - b);
+  const r = { midMs: Math.round(late[15] * 10) / 10, nineTenthsMs: Math.round(late[27] * 10) / 10, worstMs: Math.round(late.at(-1) * 10) / 10 };
+  log('looks alone', JSON.stringify(r));
+  return r;
+}
 const free = async () => { const { createServer } = await import('node:net'); return new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); }); };
 
 const result = { node: process.version, cpus: cpus().length, model: cpus()[0].model, souls: N, samples: [] };
@@ -119,6 +129,7 @@ try {
     const s = { arm, repeat: r + 1, startMs };
     await sleep(45_000); s.start = await sample(ids, 'quiet after the start');
     s.reply = await busy(ids, 90_000); s.busy = await sample(ids, 'after 90 s of acts');
+    s.looks = await looksOf(ids[0]);
     await sleep(45_000); s.quiet = await sample(ids, 'quiet again');
     result.samples.push(s);
     if (arm.includes('idle')) for (const id of ids.slice(0, 3)) log('gave back', readFileSync(runtimeOf(home, id).log, 'utf8').split('\n').filter((l) => l.includes('trial gave back')).slice(-3).join(' | '));
