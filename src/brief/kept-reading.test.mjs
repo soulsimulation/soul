@@ -82,12 +82,12 @@ test('what is kept of a copy reads as every record read afresh, over a stream wi
   const place = () => { const k = next++; nodes.set(k, k % 9 ? { kind: 'eden:lamp', parent: ROOM, x: k * 1000, ...(k % 4 ? {} : { slot: k }), fields: new Map([[12, [k, 0, 100, 100, 0]], [20, k]]) }
     : { kind: entry.kind, parent: ROOM, x: 0, fields: new Map([[at('start'), k * 1e6], [at('end'), k * 2e6]]) }); };
   for (let k = 0; k < 80; k++) place();
-  let copy = new wire.Copy(), w = sealed(nodes, 1), hashes = w.answer, was = null, rowsWas = null;
+  let copy = new wire.Copy(), w = sealed(nodes, 1), hashes = w.answer, was = null, rowsWas = null, posesWas = null;
   const did = { applied: 0, synced: 0, removed: 0, placed: 0, again: 0 };
   sync(copy, w);
   for (let seq = 2; seq < 162; seq++) {
     const things = [...nodes.keys()].filter((k) => k >= 10), one = things[rand(things.length)], what = rand(10);
-    let e = null;
+    let e = null, fresh = false; // fresh: a copy begun again keeps nothing
     if (what < 5) { const v = rand(1e6); nodes.get(one).fields.set(20, v); e = [new Map([[1, 4], [2, id(one)], [3, 20], [4, v]])]; }
     else if (what === 5) nodes.get(one).x = rand(1e6) * 1000;
     else if (what === 6) { nodes.delete(one); did.removed++; }
@@ -96,11 +96,14 @@ test('what is kept of a copy reads as every record read afresh, over a stream wi
     else nodes.get(ROOM).big = nodes.get(ROOM).big.map((v) => v + 1);
     w = sealed(nodes, seq);
     const put = e && applyEntry(copy, new Map([[1, seq], [6, id(one)], [7, e]]), hashes);
-    if (put?.ok) { hashes = put.hashes; did.applied++; } else { if (seq % 40 === 0) { copy = new wire.Copy(); did.again++; } sync(copy, w); hashes = w.answer; did.synced++; }
+    if (put?.ok) { hashes = put.hashes; did.applied++; } else { if (seq % 40 === 0) { copy = new wire.Copy(); did.again++; fresh = true; } sync(copy, w); hashes = w.answer; did.synced++; }
     assert.equal(Object.values(JSON.parse(copy.roots()))[0], w.root, `the copy is the world's at ${seq}`);
 
     const want = afresh(copy), rows = rowsOf(copy), said = `after change ${seq} (${what})`;
     assert.deepEqual([...posesOf(copy)], [...want.poses], said);
+    // soulsimulation/soulsimulation#6444: a place is worked out again only for a thing whose record changed
+    if (posesWas && !fresh) for (const [n, p] of posesOf(copy)) if (rowsWas.get(n) === rows.get(n)) assert.equal(p, posesWas.get(n), said);
+    posesWas = posesOf(copy);
     assert.deepEqual(clockOf(copy), want.clock, said);
     assert.equal(calendarOf(copy).day, want.day, said);
     assert.deepEqual(calendarItems(copy, KINDS).map((i) => [i.id, i.start, i.end]), want.items, said);

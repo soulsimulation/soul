@@ -43,7 +43,7 @@ export function noReachOf(unreached, thing, form) {
  * what reads a thing's forms from its entry (a role's enter form, `together/join.mjs` `rolesOf`) never takes one.
  */
 export function reachableEntry(entry, unreached, id) {
+  if (!entry?.forms || !unreached?.has(String(id))) return entry; // asked of every thing in each answer: most have none
   const gone = unreachedForms(unreached, id);
-  if (!entry?.forms || !gone.size) return entry;
   return { ...entry, forms: Object.fromEntries(Object.entries(entry.forms).filter(([name]) => !gone.has(name))) };
 }

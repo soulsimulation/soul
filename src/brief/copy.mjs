@@ -745,22 +745,20 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
  * now is `check/aboard.mjs` `courseSpot`'s. Rows never carry this; only the creator's describe does.
  */
 export const posesOf = byRoots((copy) => {
+  // From the nodes the rows were just read from, each node's place worked out once: walking the tree again for them made
+  // 13 MB of garbage in Eden at every change (soulsimulation/soulsimulation#6444).
+  rowsOf(copy);
   const out = new Map();
-  const walk = walkOf(copy);
-  const todo = Object.values(JSON.parse(copy.roots()));
-  while (todo.length) {
-    const d = walk.read(todo.pop());
-    if (!d) continue;
-    const { m } = d, still = m.get(7) instanceof Map, pose = still ? m.get(7) : poseOf(m), p = pose?.get(2);
-    out.set(idText(m.get(1)), {
-      ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)), ...(still ? {} : { moving: true }) } : {}),
-      ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
-    });
-    todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));
-  }
-  walk.done();
+  for (const n of ROWS.get(copy).nodes.values()) out.set(n.row.id, (n.place ??= placeOf(n.d.m)));
   return out;
 });
+function placeOf(m) {
+  const still = m.get(7) instanceof Map, p = (still ? m.get(7) : poseOf(m))?.get(2);
+  return {
+    ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)), ...(still ? {} : { moving: true }) } : {}),
+    ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
+  };
+}
 
 /**
  * The shape facts a creator's `where`, `clear`, `free` and words-`look` read (#5006 finding 5; the fields replica
