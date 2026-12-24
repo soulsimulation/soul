@@ -167,7 +167,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks`, `note` | skills/creator.md | 0.1.0 |
 | `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `batch` | `batch '<json list>' [--build <b> --step <s>]` | `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
-| `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone` | skills/creator.md | 0.1.0 |
+| `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone`; a rewind's are as `undo` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
 | `check` | `check <any edit's words>` \| `check batch '<json>'` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
@@ -206,7 +206,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
-| `redo` | `redo` | `redone`, `what`, `closed`, `note` | skills/creator.md | 0.1.0 |
+| `redo` | `redo` | `redone`, `what`, `closed`, `note`, `stays` (read as undo's) | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
@@ -223,7 +223,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note`, `build`, `steps`, `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note` (the world's words of what is not as it was before the edit), `stays` (the same as facts, in the world's own names: `thing`, `fact`, `why`, `field`, `other`. The fact was left as it is now, but for `there`, why `gone-on`: the thing is back, by itself, for `other` has gone on without it), `stays_more` (how many more a build's undo left, at least: of one undo the world says 32 as facts and counts the rest in `note`), `build`, `steps`, `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

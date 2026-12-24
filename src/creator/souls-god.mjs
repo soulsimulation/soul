@@ -489,13 +489,13 @@ export const FIX = {
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
-  'undo.conflict': 'something the undo would change was changed since: describe, then put it back by hand',
+  'undo.conflict': 'the world does not take that edit back as it was: `detail` says why. Describe, then change by hand what should be otherwise; a thing that cannot go back to its place goes to another',
   'edit.arrival-unknown': 'name a place of the world: an area or a line on the open ground (describe lists them), or --clear',
   'arrival.unknown-place': 'name a place of the world: an area or a line on the open ground (its id from describe, or its facts id), or --clear',
   'edit.arrival-cut-off': 'that place is walled in: Souls born there could not leave. Open a way in from the entry, or name another place',
   'edit.arrival-no-ground': 'there is no ground to stand on within 16 m of that place\'s middle: name another place',
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
-  'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps: undo takes the newer edit back too, then send this again; to keep it, remove the build\'s things by hand',
+  'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps. Is the newer one to stay (you made it to clear the way, say), remove or change what is left of the build by hand; else undo takes it back, then send this again',
   'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another (history lists the edits that stand), or it is from before the world\'s last start: then it stands, and its things are removed by id',
   'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
@@ -1759,8 +1759,16 @@ async function askDirectory(home, creator, path, body) {
   return got.refused ? { ok: false, code: got.refused } : { ok: true, ...got };
 }
 
-/** An answer with its fix, when it is a refusal the table knows. */
-export const withFix = (out) => (out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
+/** The same of an undo or a redo, which neither waits (`--when-clear`) nor goes to another place. */
+export const UNDO_FIX = {
+  'edit.would-bury': 'a Soul stands there now: send it again once the Soul has moved, or bring the thing back by hand at another place',
+  'edit.would-cut-off': 'that would shut a Soul in: send it again once the Soul has moved, or make the change itself by hand, so that a way out stays',
+  'edit.in-use': '`detail` says what holds it. Is a Soul using it, send this again once it is done; does something lie on it, bring it back by hand at another place',
+};
+
+/** An answer with its fix, when it is a refusal the table knows; `undo`: the answer of an undo or a redo. */
+export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === false && UNDO_FIX[out.code] ? { ...out, fix: UNDO_FIX[out.code] }
+  : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
@@ -2360,7 +2368,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')), answer)), ...(answer.build === undefined ? went() : {}) }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')), answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

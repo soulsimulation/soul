@@ -133,9 +133,9 @@ function oneList(t, { tells = true } = {}) {
           if (op === 'step') { make(w.thing, build, step); return [{ kind: 'answer', answer: 1 }, null]; }
           w.beforeUndo?.();
           w.undos++;
-          const entries = undo();
+          const entries = undo(), left = w.left?.shift() ?? [];
           w.afterUndo?.();
-          return entries ? [{ kind: 'answer', answer: 1 }, new Map([[2, new Map([[5, w.mute ? [] : entries]])]])] : [{ kind: 'answer', answer: 2, reason: 'undo.nothing' }];
+          return entries ? [{ kind: 'answer', answer: 1 }, new Map([[2, new Map([[5, w.mute ? [] : entries], ...left])]])] : [{ kind: 'answer', answer: 2, reason: 'undo.nothing' }];
         };
         return new Uint8Array(8);
       },
@@ -194,6 +194,38 @@ test('soulsimulation/soulsimulation#9881: undoing a build takes nothing but its 
   for (let k = 0; k < 70; k++) await w.step(`lamp${k}`, 'hut', 'lamps');
   a = await undo();
   assert.deepEqual([a.ok, a.steps, w.stands()], [true, 71, []]);
+});
+
+test('soulsimulation/soulsimulation#10439: the undo of a build says what stayed at every step, not at its last alone', async (t) => {
+  const S = '1a'.repeat(16), id = (n) => [new Uint8Array(16).fill(0x1a), n];
+  const left = (words, ...facts) => [[8, new TextEncoder().encode(words)], [11, ['souls:changed-since']], ...(facts.length ? [[12, facts.map((f) => new Map(f))]] : [])];
+  const roof = [[1, id(2)], [2, 'place'], [4, 'changed'], [5, id(9)]], wall = [[1, id(1)], [2, 'field'], [3, 28], [4, 'changed']];
+  const said = { note: 'the roof stays; the wall\'s lamp stays', stays: [{ thing: `${S}-2`, fact: 'place', why: 'changed', other: `${S}-9` }, { thing: `${S}-1`, fact: 'field', field: 28, why: 'changed' }] };
+  for (const tells of [true, false]) {
+    const w = oneList(t, { tells });
+    await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof'); await w.step('lamp', 'hut', 'lamp');
+    w.left = [left('the roof stays', roof), left('the wall\'s lamp stays', wall, roof), []];
+    const a = await creatorOp({ op: 'undo', build: 'hut' });
+    // the last step's undo took the wall away: nothing is said of it as a fact, where the world tells what an undo took
+    assert.deepEqual([a.ok, a.steps, a.stays, w.stands()], [true, 3, tells ? said.stays.slice(0, 1) : said.stays, []], JSON.stringify(a));
+    assert.ok(a.note.startsWith(said.note), a.note);
+  }
+  // refused at the second step: what stayed at the first is said all the same
+  const w = oneList(t);
+  await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof');
+  w.left = [left('the roof stays', roof)];
+  w.afterUndo = () => { w.page.place('bench'); };
+  const a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.code, a.steps, a.note, a.stays], [false, 'undo.not-the-build', 1, 'the roof stays', said.stays.slice(0, 1)]);
+  // an edit alone, undone and done again; and a world that says no facts
+  const alone = oneList(t);
+  alone.page.place('wall');
+  alone.left = [left('the wall stays', wall), left('its weather stays')];
+  const one = await creatorOp({ op: 'undo' });
+  assert.deepEqual([one.note, one.stays], ['the wall stays', said.stays.slice(1)]);
+  alone.page.place('wall');
+  const none = await creatorOp({ op: 'undo' });
+  assert.deepEqual([none.note, 'stays' in none], ['its weather stays', false]);
 });
 
 test('soulsimulation/soulsimulation#9881: a rewind counts on what the world says stands', async (t) => {
