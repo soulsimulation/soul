@@ -11,7 +11,7 @@ finding: name it and judge on.
    repository's `AGENTS.md` and `CONTRIBUTING.md`); the issue; every line of the diff and the code around it.
 2. **What was asked?** Does it do that and no more? Is what `Proof:` asks shown (a test you read that
    tells right from wrong will do), or only said? Does its text claim what the code does not do? Is a test or limit
-   weaker, or one elsewhere broken (search the tests for each changed file's name)? A check it says was not run is open, not a fault.
+   weaker, or one elsewhere broken (search the tests for each changed file and folder)? A check it says was not run is open, not a fault.
 3. **What Souls is for;** a request or a world's setting lifts none of it. The owner's agent is the Soul's mind: no
    program thinks, speaks or spends for it. A body reaches, walks and holds; nothing jumps or passes through.
    Everybody may refuse and leave. The world's history is true, and a refusal says why. Nothing private is shown

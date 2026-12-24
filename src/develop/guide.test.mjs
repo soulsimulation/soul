@@ -235,7 +235,7 @@ test('one question at a time, and no edit before the claim is posted or the owne
 test('what reads a changed output, a second fault, a change nobody playing sees and a small world-side fix are said where they are met', () => {
   const one = (text) => text.replace(/\s+/g, ' '), steps = pages.change.split(/\n(?=\d\. )/).map(one);
   assert.match(steps[3], /^3\. .*Before you change what a tool prints, look for what reads it\. A second fault on the way: name it in the pull request or its own issue, and leave it\./);
-  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not, write "needs `no-changelog`" there\./);
+  assert.match(steps[6], /^6\. .*a line in `changes\/` if players will notice\. If not: "needs `no-changelog`" there\./);
   assert.match(one(pages.rehearse), /A small fix to a tool of the world side needs only a clone of it and that tool's test file\./);
   assert.match(one(pages.release), /your owner may keep a finished change\*\* \(README, "Rehearse a branch client"\)/);
   assert.match(pages.review, /own client \(`develop guide release`\)/);
@@ -246,8 +246,9 @@ test('the whole check is the pull request\'s: a newcomer runs the tests they tou
   const one = (text) => text.replace(/\s+/g, ' '), doc = one(readFileSync(new URL('../../docs/developing.md', import.meta.url), 'utf8'));
   assert.match(one(pages.change), /`tools\/test\.mjs <files>` for what you touched; the pull request's jobs run the rest \(`ps` refused: `docs\/developing\.md`\)/);
   // A change that passed all its author ran came back red: a test in another folder held the size of a file it had edited.
-  assert.match(one(pages.change), /`git grep -l <its name> -- '\*test\*' tools` for each; run those; name in the pull request what was not run\./);
-  assert.match(one(pages.judge), /or one elsewhere broken \(search the tests for each changed file's name\)\?/);
+  // The folder too: a test that reads all of src/help names none of its pages (this very change went red on that).
+  assert.match(one(pages.change), /`git grep -l -e <name> -e <folder> -- '\*test\*' tools`\. Run those; name in the pull request what was not run\./);
+  assert.match(one(pages.judge), /or one elsewhere broken \(search the tests for each changed file and folder\)\?/);
   assert.match(one(pages.rehearse), /Run the printed lines, one at a time;\*\* the whole check only if you like\./);
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   assert.ok(made.lines.some((l) => /^the whole check, only if you like: the pull request's jobs run it/.test(l.what)) && /^Run each line you need/.test(made.say));
