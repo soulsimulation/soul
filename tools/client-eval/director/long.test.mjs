@@ -6,8 +6,8 @@ import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { askOf, castLine, readNotes, stretch, wishOf } from './conductor.mjs';
-import { dayOf, mailPlan, stopRun } from './long.mjs';
-import { ALL_HOURS, endOf, gapOf, ledger, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
+import { dayOf, mailPlan, sendPlan, stopRun } from './long.mjs';
+import { ALL_HOURS, endOf, gapOf, ledger, stillWindows, toAct, toldOf, whole, whyStill, windows } from './records.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000, names = ['Mira', 'Bo', 'Cass'];
 
@@ -56,6 +56,20 @@ test('lost, answered twice, handed again: counted from what was handed and what 
   assert.deepEqual(mails.map((m) => late[m.id].twice), [false, true, false, false]);
   assert.equal(late.m2.again, 1); assert.equal(late.m1.answeredAfterMs, 5000); assert.equal(late.m3.answeredAfterMs, null);
   assert.equal(of(9000).m4.lost, false, 'one just sent is not lost yet');
+});
+
+test('an owner who only sends: each Soul every 10 to 20 minutes, no night; and how long a Soul stood after it arrived', () => {
+  const day = dayOf(2, { sends: true }), names = ['Mira', 'Bo'], plan = sendPlan(day, names);
+  assert.deepEqual(day.night, { from: day.T, to: day.T });
+  for (const n of names) {
+    const at = plan.filter((m) => m.name === n).map((m) => m.after / MIN);
+    assert.ok(at.length >= 6 && at.slice(1).every((x, k) => x - at[k] >= 10 && x - at[k] <= 20), `${n}: ${at}`);
+  }
+  assert.ok(plan.every((m) => /^Go to the .*, please\.$/.test(m.text)));
+  const turn = (id, at, served = []) => ({ id, name: id, at, served }), went = (phase) => [{ how: 'act', ok: true, phase }];
+  const turns = [turn('a', 0, went('running')), turn('a', 40_000), turn('b', 0, went('done')), turn('b', 90_000, went('running')), turn('c', 0, went('running')), turn('c', 5000)];
+  const outcomes = { a: [{ at: 35_000 }], b: [{ at: 1000 }, { at: 100_000 }], c: [{ at: 9000 }] };
+  assert.deepEqual(toldOf(turns, (id) => outcomes[id], 200_000), [{ name: 'a', at: 35_000, s: 5, told: true }, { name: 'b', at: 100_000, s: 100, told: false }]);
 });
 
 test('a window with nothing begun is named; an act is the first thing begun after the words', () => {

@@ -92,6 +92,19 @@ export function ledger(mails, rows, states, now, graceMs = 10 * 60_000) {
   });
 }
 
+/**
+ * For each act an owner asked for that still went when its turn ended: when it ended, by the Soul's own memory
+ * (`outcomes(id)`), and how long until the Soul's next turn (`told`), or until `end` when none came:
+ * `[{ name, at, s, told }]`. A Soul whose plan the message paused stands for that long.
+ */
+export function toldOf(turns, outcomes, end) {
+  return turns.flatMap((t) => (t.served.some((s) => s.how === 'act' && s.ok && s.phase === 'running') ? [t] : [])).flatMap((t) => {
+    const at = outcomes(t.id).filter((o) => o.at >= t.at).map((o) => o.at).sort((a, b) => a - b)[0];
+    const next = turns.filter((u) => u.id === t.id && u.at > t.at).map((u) => u.at).sort((a, b) => a - b)[0];
+    return at === undefined || (next !== undefined && next <= at) ? [] : [{ name: t.name, at, s: Math.round(((next ?? end) - at) / 1000), told: next !== undefined }];
+  });
+}
+
 /** Milliseconds from an owner's words to the first thing each Soul began for them, by the world's index. */
 export function toAct(rows, soul, saidAt, turnAt, withinMs = 10 * 60_000) {
   const r = rows.find((x) => x.soul === soul && x.at >= (turnAt ?? saidAt) - 1000 && x.at <= saidAt + withinMs);
