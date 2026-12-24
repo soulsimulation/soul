@@ -9,7 +9,8 @@
 // - **floor**: who has the floor at a thing near whose floor goes with a held thing (#8648), and how it passes.
 // - **work**: group work near that wants hands (crew offers to me, crews short of carriers), as the client reads it
 //   from the copy (`../carry/carry.mjs` `workLines`).
-// - **me**: what my body is doing (its act still going, else seated or standing) and what it holds.
+// - **me**: what my body is doing (its act still going, else seated or standing) and what it holds; aboard a thing on a
+//   course (a bus), `ride`: its next stop, in how many seconds, and how to get off (`../check/aboard.mjs`).
 // - **place**: the named place my body is in by the places' outlines (K16, `inside.mjs`), a cinema in a hall.
 // - **cards outward**: the places around my room by name and kind: its parent and the parent's other places, then the
 //   named places near my body (K16). The world beyond the room is never shown as counts and never shown whole: it is
@@ -205,12 +206,12 @@ export function inSight(rows, me) {
  * The brief, as an object whose JSON is under `most` bytes: `{ room, here, bodies, outward, changed, age, left }`.
  * `rows` are the copy's rows by id, `me` my body's id (if the copy holds it), `changes` what changed since my last
  * turn (`copy.mjs` `changedBetween`), `doing` the activities I am in, as lines (`in`), `ageMs` the copy's age. `now`
- * is what my body is doing (a line), `holding` what is in its hands, `metres(row)` how far a row is from my body
- * (undefined when the copy does not place it): then the room's things go nearest first, each `<name> (<id>, <n> m)`.
+ * is what my body is doing (a line), `ride` the thing it rides in (a line), `holding` what is in its hands,
+ * `metres(row)` how far a row is from my body (undefined when the copy does not place it): then the room's things go nearest first, each `<name> (<id>, <n> m)`.
  * `events`: the posted events on now or starting soon that this Soul can join (`../schedule/world.mjs` `eventsSoon`), as
  * `events_soon`, and how many more there are (`eventsMore`), said in `left`; `ended`: those that ended lately (`eventsEnded`), as `events_ended`.
  */
-export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], now, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
+export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], now, ride, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
@@ -243,6 +244,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     ...(named?.place ? { place: named.place } : {}),
     ...(at?.seat ? { seat: { name: at.seat.name, kind: at.seat.kind, id: at.seat.id } } : {}),
     ...(now ? { doing: now } : {}),
+    ...(ride ? { ride } : {}),
     ...(holding ? { holding: holding.length ? holding : 'nothing' } : {}),
     ...(doing.length ? { in: doing } : {}),
     ...(toJoin.length ? { to_join: toJoin } : {}),

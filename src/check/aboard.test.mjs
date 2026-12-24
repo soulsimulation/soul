@@ -2,7 +2,7 @@
 // First-day round 4: aboard a balloon, the answer says when it takes off, and a refusal when the Soul can get off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aboardOf, aboardWords, callsOf, courseSpot, encodeCourse, nextReturn } from './aboard.mjs';
+import { aboardOf, aboardWords, callsOf, courseSpot, encodeCourse, nextReturn, offWords, onCourse } from './aboard.mjs';
 import { decode } from '../brief/copy.mjs';
 
 const S = 1_000_000;
@@ -96,6 +96,16 @@ test('a bus that waits says for whom, and on its way from when its riders may ge
   const [b, down] = said(street([[3, 2], [4, [ID(20)]]]), 80 * S, 55 * S);
   assert.deepEqual([b.atStop, b.mayLeave, b.backInS], [false, true, 0]);
   assert.equal(down, 'aboard round bus, which stands on its way for Ada; rise to get off here, or stay; next stop cafe');
+});
+
+test('off a bus: where this Soul stands, and that the bus goes on', () => {
+  const off = (calls, now, held) => offWords(onCourse(street(calls, { parent: 'g' }).get('73636f7065-9'), { courseAt: busAt(held), now, rows: street(calls) }));
+  assert.equal(off([[2, 1], [3, 2]], 35 * S), 'off round bus, on the ground at beach; it goes on to cafe in 15 s');
+  assert.equal(off([[2, 1], [3, 2], [4, [ID(20)]]], 45 * S, 45 * S), 'off round bus, on the ground at beach; it waits for Ada, then goes on to cafe');
+  assert.equal(off([[3, 2], [4, [ID(20)]]], 80 * S, 55 * S), 'off round bus, on the ground between two stops; it goes on to cafe once its way is free');
+  assert.equal(off([[3, 2]], 52 * S), 'off round bus, on the ground; it has gone on to cafe');
+  assert.equal(offWords({ id: 'b', name: 'the balloon', atStop: true, takesOffInS: 9 }), 'off the balloon, on the ground at its stop; it goes on in 9 s');
+  assert.equal(offWords(null), null);
 });
 
 test('one that not everybody may be told of is somebody', () => {

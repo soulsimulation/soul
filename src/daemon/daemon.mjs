@@ -204,7 +204,7 @@ import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
-import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
+import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn, offWords, onCourse } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
@@ -905,6 +905,11 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
   }
   receipts.set(sequence, { sequence, verbs: ranked, ...(target ? { target: String(target) } : {}), ...(replaces !== undefined ? { replaces } : {}), sentAt: new Date().toISOString(), answers: [] });
   if (words !== undefined) Object.defineProperty(receipts.get(sequence), 'words', { value: true }); // #8310: a word said, no act
+  // soulsimulation/soulsimulation#10182: what a rise gets this Soul off when it moves on a course (a bus), for its answer
+  if (ranked.some((v) => moveForm(v) === 'rise')) {
+    const on = rideNow(rowsOf(copy));
+    if (on) Object.defineProperty(receipts.get(sequence), 'rodeIn', { value: on.id });
+  }
   // souls#6498: a leave of an activity the world runs, known when sent (the activity may be gone by its receipt): its
   // answers say it pending until the world lets this Soul go
   if (ranked.includes('activity:leave') && target) {
@@ -2631,6 +2636,11 @@ function endedPlaces(rows) {
 /** #8522: the event a notice of an end names (its field 5), as the copy's calendar has it: id, title, end time. */
 const eventOf = (id) => (id ? eventFacts(calendarNow(), id, calendarOf(copy)) ?? { id } : null);
 
+/** What this Soul is aboard now, when that moves on a course: a bus, a balloon (`../check/aboard.mjs`); else null. */
+function rideNow(rows) {
+  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+}
+
 function meNow(rows) {
   const body = [...rows.values()].find((r) => r.soul === ME);
   if (!body) return {};
@@ -2643,7 +2653,9 @@ function meNow(rows) {
     const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
     now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
-  return { now, holding: [...(holdingOf(rows).holding ?? []), ...(work && !work.up ? [{ ...work.part, with: work.with }] : [])], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
+  // soulsimulation/soulsimulation#10182: aboard a bus, where it is, its next stop and when, and how to get off
+  const ride = aboardWords(rideNow(rows), { refused: true });
+  return { now, ...(ride ? { ride } : {}), holding: [...(holdingOf(rows).holding ?? []), ...(work && !work.up ? [{ ...work.part, with: work.with }] : [])], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
 
 /**
@@ -3634,7 +3646,7 @@ async function answer(req, conn = null) {
         const seated = inBodySlot(rows) || (state.seated ?? null);
         let v = moveVerdict(wire.move_check, intent, { nodes, seated });
         // Aboard a thing on a course that is away from its stop, a rise is refused until it is back: say when.
-        const aboard = aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+        const aboard = rideNow(rows);
         if (aboard && moveForm(intent?.verb) === 'rise' && !(aboard.mayLeave ?? aboard.atStop)) v = { verdict: 'no', reason: 'boarding-frame-away' };
         return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
       }
@@ -4013,7 +4025,9 @@ async function answer(req, conn = null) {
         const h = done ? heldBy(rows, ME, r) : null;
         // First-day round 4: aboard a thing on a course (a balloon), the answer says when it takes off (on boarding) or
         // when this Soul can get off (on a refusal), worked out from the copy (`check/aboard.mjs`).
-        const on = aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() }), aboard = aboardWords(on, { refused });
+        const on = rideNow(rows), aboard = aboardWords(on, { refused });
+        // soulsimulation/soulsimulation#10182: off a thing on a course, where this Soul stands and that it goes on
+        const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows })) : null;
         // A dance or a workout with something in hand is refused `hand_not_empty`: name it and how to put it down.
         const held = refused && r.answers.at(-1)?.reason === 'hand_not_empty' ? holdingOf(rows, () => false).holding?.[0] : null;
         const why = aboard ?? (held ? `holding ${held.name} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
@@ -4033,7 +4047,7 @@ async function answer(req, conn = null) {
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
-        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
+        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(off ? { off } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
       } : null, { now: !done });

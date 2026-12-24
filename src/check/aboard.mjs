@@ -178,6 +178,20 @@ function lineWords(a, refused) {
   return say(`aboard ${a.name}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 
+/**
+ * What a rise off thing `a` on a course answers (soulsimulation/soulsimulation#10182), `onCourse`'s answer for it: where
+ * this Soul stands now, and that the thing goes on without it.
+ */
+export function offWords(a) {
+  if (!a) return null;
+  const to = a.next?.stop ? ` to ${a.next.stop}` : '';
+  if (a.between) return `off ${a.name}, on the ground between two stops; it goes on${to} once its way is free`;
+  if (!a.atStop) return `off ${a.name}, on the ground; it has gone on${to}`;
+  const on = `off ${a.name}, on the ground at ${a.line ? a.stop ?? 'its stop' : 'its stop'}`;
+  if (a.waits) return `${on}; it waits for ${a.waits.for}, then goes on${to}`;
+  return a.takesOffInS == null ? on : `${on}; it goes on${to} in ${a.takesOffInS} s`;
+}
+
 /** The row `id` names, or the first row above it that moves on a course (a basket's seat is in its balloon). */
 export function courseRowOf(rows, id) {
   for (let r = rows.get(id), k = 0; r && k < 8; r = rows.get(r.parent), k++) if (r.course) return r;
