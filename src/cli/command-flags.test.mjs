@@ -57,6 +57,9 @@ test('reflex add keeps its hours and its most times, wherever they stand', () =>
     assert.deepEqual([req?.rule.expires, req?.rule.max], [10_800, 4], words.join(' '));
   }
   assert.equal(requestOf(['plan', 'walk:park', '--for', 'm-1', '--ends', '5m']).req.for, 'm-1');
+  assert.deepEqual(requestOf(['plan', 'act walk:park', '--refused', 'skip', 'act wave']).req, { op: 'plan', do: 'set', steps: ['act walk:park', 'act wave'], refused: 'skip' });
+  assert.equal(requestOf(['plan', 'act walk:park', '--refused', 'wake']).refused, 'plan-refused');
+  assert.equal(requestOf(['plan', '--refused', 'skip']).refused, 'plan-refused', 'no step after it: nothing is set, and nothing is read as if it were');
 });
 
 test('a word too many after give, and a number after listen, are refused', () => {
