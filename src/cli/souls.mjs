@@ -396,11 +396,25 @@ async function turnCommand(home, words) {
   return turn;
 }
 
+/**
+ * soulsimulation#9535: a Soul named in front (`Mira direct`, as in every other command; it arrives as `--soul <id>`) is
+ * the Soul the wishes are of: `Mira direct`, `Mira direct Mira`, `Mira direct --done 2`. With another Soul or `all`
+ * after it the words are left as they came, and refused: which of the two was meant is not known.
+ */
+export function directWords(words, souls) {
+  const k = words.indexOf('--soul');
+  if (k < 0 || words.length !== k + 2) return words;
+  const id = words[k + 1], [first, ...rest] = words.slice(0, k), named = (s) => first === s.id || first?.toLowerCase() === s.name?.toLowerCase();
+  if (first === undefined || first.startsWith('--')) return [id, ...words.slice(0, k)];
+  if (first === 'all' || souls.some((s) => s.id !== id && named(s))) return words;
+  return souls.some((s) => s.id === id && named(s)) ? [id, ...rest] : [id, first, ...rest];
+}
+
 /** K52: `direct <Soul|all> "<words>" | direct <Soul> [--done <n> | --clear]`: the owner's wishes, in each Soul's folder. */
 function directCommand(home, words) {
-  const a = directArgs(words);
+  const rows = listSouls(home), a = directArgs(directWords(words, rows));
   if (a.refused) throw Object.assign(new Error(a.refused), { code: 'direct-usage' });
-  const rows = listSouls(home), ids = a.who === 'all' ? rows.map((s) => s.id) : [chooseSoul(home, a.who)];
+  const ids = a.who === 'all' ? rows.map((s) => s.id) : [chooseSoul(home, a.who)];
   if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
   return direct(a, ids.map((id) => ({ id, name: rows.find((r) => r.id === id)?.name ?? null, dir: soulDirOf(home, id) })));
 }
