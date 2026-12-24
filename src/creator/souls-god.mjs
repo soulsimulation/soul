@@ -489,7 +489,7 @@ export const FIX = {
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
-  'undo.conflict': 'the world does not take that edit back as it was: `detail` says why. Describe, then bring it back by hand at another place',
+  'undo.conflict': 'the world does not take that edit back as it was: `detail` says why. Describe, then change by hand what should be otherwise; a thing that cannot go back to its place goes to another',
   'edit.arrival-unknown': 'name a place of the world: an area or a line on the open ground (describe lists them), or --clear',
   'arrival.unknown-place': 'name a place of the world: an area or a line on the open ground (its id from describe, or its facts id), or --clear',
   'edit.arrival-cut-off': 'that place is walled in: Souls born there could not leave. Open a way in from the entry, or name another place',
@@ -1762,7 +1762,7 @@ async function askDirectory(home, creator, path, body) {
 /** The same of an undo or a redo, which neither waits (`--when-clear`) nor goes to another place. */
 export const UNDO_FIX = {
   'edit.would-bury': 'a Soul stands there now: send it again once the Soul has moved, or bring the thing back by hand at another place',
-  'edit.would-cut-off': 'that would shut a Soul in: send it again once the Soul has moved, or do by hand what leaves it a way out',
+  'edit.would-cut-off': 'that would shut a Soul in: send it again once the Soul has moved, or make the change itself by hand, so that a way out stays',
   'edit.in-use': '`detail` says what holds it. Is a Soul using it, send this again once it is done; does something lie on it, bring it back by hand at another place',
 };
 

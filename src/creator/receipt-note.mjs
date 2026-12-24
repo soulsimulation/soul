@@ -36,7 +36,8 @@ export function staysIn(frame) {
 }
 
 /** Of the things an undo's edit had `placed`, those the undo took away: each it says nothing of. An undo that says as many
- *  facts as one can may have left more, so nothing is known to be gone. */
+ *  facts as one can may have left more, so nothing is known to be gone. The world names at most 8 things of an edit, and
+ *  none that was placed inside another it placed: of those nothing is known either, and facts about them stay in `stays`. */
 export const goneOf = (placed, stays = []) => (stays.length >= STAYS_MOST ? [] : placed.filter((id) => !stays.some((s) => s.thing === id)));
 
 /** `{ note, stays }` of several undos' answers as one, oldest first: each different note and each fact once, facts over
