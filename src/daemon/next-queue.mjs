@@ -147,8 +147,8 @@ export class NextQueue {
 
   /** The waiting messages `ids` are not due before `until`: their readers never said that they printed them. */
   holdBack(ids, until) { for (const i of this.items) if (ids.includes(i.id) && i.state === 'waiting') i.notBefore = until; }
-  /** When the first message held back is due again, or null. */
-  heldUntil() { const t = this.items.filter((i) => i.state === 'waiting' && i.notBefore).map((i) => i.notBefore); return t.length ? Math.min(...t) : null; }
+  /** When the next message held back is due again, or null. One whose time is past is due, or not open here: no wait ends by it. */
+  heldUntil(now = Date.now()) { const t = this.items.filter((i) => i.state === 'waiting' && i.notBefore > now).map((i) => i.notBefore); return t.length ? Math.min(...t) : null; }
 
   #handed(i, now, via = 'next') { Object.assign(i, { state: 'handed', handedAt: now, via }); delete i.notBefore; i.hands++; }
 

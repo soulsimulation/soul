@@ -241,26 +241,53 @@ test('soulsimulation#10193: a reader that always ends before its word is handed 
   await c.until('and ten more', async () => (await c.next())[0] === 'm_1');
 });
 
-test('soulsimulation#10193: four closes lost with the connection and repeated at once: each is taken once, also by a gateway that has room for two', async (t) => {
+/** The gateway's bound: it passes on two frames at a time, each `ms` at the directory, and answers one more `mailbox.busy`. */
+function bounded(c, ms, held = 0) {
+  const seen = { taken: [], busy: 0 };
+  let n = held;
+  c.roots.told.push = (f) => {
+    if (!f.close) return Array.prototype.push.call(c.roots.told, f);
+    if (n >= 2) { seen.busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy' } }); return 0; }
+    n++; setTimeout(() => { n--; }, ms);
+    return seen.taken.push([f.close.id, f.close.reply]);
+  };
+  return Object.assign(seen, { free: () => { n = 0; } });
+}
+const giveAll = (c, ids) => { for (const [k, id] of ids.entries()) c.roots.tell({ mail: { id, text: `words of ${id}`, at: T0 + k } }); };
+
+test('soulsimulation#10193: four closes lost with the connection and repeated at once: each is taken, once', async (t) => {
   const c = await client(t), ids = ['m_1', 'm_2', 'm_3', 'm_4'];
   for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
   for (const id of ids) assert.equal((await c.ask('ack', { id, reply: `to ${id}`, close: 'done' })).ok, true);
   await c.until('all four went', () => ids.every((id) => closesOf(c, id).length === 1));
-  // as the gateway: two frames at a time, here 2.5 s each at the directory, and `mailbox.busy` for one more
-  let held = 0, busy = 0;
-  const taken = [];
-  c.roots.told.push = (f) => {
-    if (!f.close) return Array.prototype.push.call(c.roots.told, f);
-    if (held === 2) { busy++; c.roots.tell({ mailbox: { refused: 'mailbox.busy' } }); return 0; }
-    held++; setTimeout(() => { held--; }, 2500);
-    return taken.push([f.close.id, f.close.reply]);
-  };
-  c.roots.signedIn = () => { for (const [k, id] of ids.entries()) c.roots.tell({ mail: { id, text: `words of ${id}`, at: T0 + k } }); };
+  const seen = bounded(c, 1500);
+  c.roots.signedIn = () => giveAll(c, ids);
   c.roots.cut();
   await again(c);
-  await c.until('all closed', () => taken.length === 4);
+  await c.until('all closed', () => seen.taken.length === 4);
   await new Promise((ok) => setTimeout(ok, 1500));
-  assert.deepEqual(taken.sort(), ids.map((id) => [id, `to ${id}`]));
-  assert.ok(busy > 0, 'it was busy for one');
+  assert.deepEqual([seen.taken, seen.busy], [ids.map((id) => [id, `to ${id}`]), 0]);
   assert.deepEqual([await c.next(), await c.open()], [[], []]);
+});
+
+test('soulsimulation#10193: a close the gateway had no room for goes again when it alone can be meant; of two, neither does, and the next sign-in closes it', async (t) => {
+  const c = await client(t), ids = ['m_1', 'm_2', 'm_3'], ack = (id) => c.ask('ack', { id, reply: `to ${id}`, close: 'done' });
+  for (const [k, id] of ids.entries()) await c.put(id, T0 + k);
+  const one = bounded(c, 60_000, 2); // two others are on their way
+  await ack('m_1');
+  await c.until('refused', () => one.busy === 1);
+  one.free();
+  await c.until('taken', () => one.taken.length === 1);
+  const two = bounded(c, 60_000, 1); // room for one: the second is refused, and may be either
+  await ack('m_2'); await ack('m_3');
+  await c.until('refused', () => two.busy === 1);
+  two.free();
+  await new Promise((ok) => setTimeout(ok, 2500));
+  assert.deepEqual([one.taken, two.taken.length, two.busy], [[['m_1', 'to m_1']], 1, 1], 'nothing is repeated');
+  const open = ids.slice(1).filter((id) => id !== two.taken[0][0]);
+  c.roots.signedIn = () => giveAll(c, open);
+  c.roots.cut();
+  await again(c);
+  await c.until('closed at the next sign-in', () => two.taken.length === 2);
+  assert.deepEqual(two.taken.map(([id]) => id).sort(), ['m_2', 'm_3']);
 });

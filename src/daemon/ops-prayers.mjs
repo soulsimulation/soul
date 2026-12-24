@@ -3,9 +3,9 @@
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn, ws).
-let closes, log, mail, note, save, state, daemon;
+let closes, log, mail, note, passOn, answeredPrayer, save, state, daemon;
 export function bind(d) {
-  ({ closes, log, mail, note, save, state, daemon } = d);
+  ({ closes, log, mail, note, passOn, answeredPrayer, save, state, daemon } = d);
 }
 
 // --- G11 (#3335): prayers ------------------------------------------------------------------------------------------
@@ -23,6 +23,7 @@ function askDirectory(kind, body) {
   return new Promise((ok) => {
     const t = setTimeout(() => { replies.delete(n); ok({ ok: false, code: `${kind === 'now' ? 'now' : 'prayer'}.unanswered`, detail: 'no reply within 10 s' }); }, PRAYER_WITHIN);
     replies.set(n, (r) => { clearTimeout(t); replies.delete(n); ok(r); });
+    passOn({ n });
     daemon.ws.send(JSON.stringify({ [kind]: { n, ...body } }));
   });
 }
@@ -46,6 +47,7 @@ export function nowLine(raw, open = [...mail.values()].map((m) => String(m.text)
 export function onPrayerText(f) {
   if (f.reply) {
     const { n, refused, ...rest } = f.reply;
+    answeredPrayer(n);
     replies.get(n)?.(refused ? { ok: false, code: refused } : rest);
     return true;
   }
@@ -59,7 +61,7 @@ export function onPrayerText(f) {
     note({ kind: 'prayer-answered', id: a.id, at: a.at, line: `The creator of this world answered your prayer ("${clip(text, 80)}")`, quoted: { prayer: text, answer: answerText } });
   }
   const line = JSON.stringify({ close: { id: a.id, state: 'done', outcome: 'taken' } });
-  if (daemon.ws && daemon.signedIn) daemon.ws.send(line); else closes.push(line);
+  if (daemon.ws && daemon.signedIn) { passOn({}); daemon.ws.send(line); } else closes.push(line);
   return true;
 }
 

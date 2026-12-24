@@ -147,7 +147,7 @@ The rules that follow from it:
   was printed.
 - **An answered message is not new again** (soulsimulation/soulsimulation#10193). The gateway gives what is still open at each
   sign-in. One the client closed as its connection fell is not handed to the agent again: its close goes once more,
-  several of them a second apart.
+  several of them a second apart. One the gateway had no room for goes again at once only when it alone can be meant.
 - **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
   the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
   handed is given it at once, so a restarted harness loses no message.

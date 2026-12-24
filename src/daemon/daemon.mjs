@@ -567,9 +567,14 @@ const closedEnds = new Map(); // #5924: the same closes with outcome and time, f
 const closes = []; // closes not yet sent, for the next sign-in
 // soulsimulation/soulsimulation#10193: a closed message → its close's line, and the socket it went on (null: none yet).
 // The gateway passes on two frames of a socket at a time and answers more `mailbox.busy`, with no word which: so closes
-// go one each CLOSE_EVERY_MS, in `closesDue`'s order, and the last one goes again when it answers so.
+// go one each CLOSE_EVERY_MS, in `closesDue`'s order, and one goes again only when it alone can be meant (`closeBusy`).
 const closeSent = new Map(), closesDue = [], CLOSE_EVERY_MS = 1000;
-let closeTimer = null, closeLast = null, closeLastAt = 0;
+let closeTimer = null;
+// The frames for the directory sent on this socket that may still be answered `mailbox.busy`: a close by its message `id`,
+// a prayer's request by its `n`. A refusal comes at once, so one BUSY_WITHIN_MS old was passed on.
+let passed = [];
+const BUSY_WITHIN_MS = 10_000;
+function passOn(frame) { const now = performance.now(); passed = passed.filter((p) => now - p.at < BUSY_WITHIN_MS); passed.push({ ...frame, at: now }); }
 // First-day 27 Nov: the owner's card says "listening" only while a reader (`listen`, `wait`) is open here, and
 // "Thinking…" only once the model's turn has a message, not when this daemon was given it. Told to the gateway as
 // `{"listening": true|false}` and `{"read": {"id"}}`; it tells the owner's page.
@@ -1199,7 +1204,7 @@ async function sendBulk(bytes, sequence) {
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1212,7 +1217,7 @@ function current() {
     wasArchived = false;
   }
   refusals = 0; // not `attempt`: a resumed stream is current before its first sync, which may still be refused (`syncAnswer`)
-  while (closes.length > 0 && signedIn) ws.send(closes.shift());
+  while (closes.length > 0 && signedIn) { const line = closes.shift(); if (line.startsWith('{"close"')) passOn({}); ws.send(line); }
   nextClose();
   hearing();
   // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
@@ -1384,14 +1389,20 @@ function nextClose() {
   if (closeTimer || !ws || !signedIn || !closesDue.length) return;
   const id = closesDue.shift(), c = closeSent.get(id);
   if (!c) return nextClose();
-  c.on = ws; closeLast = id; closeLastAt = performance.now();
+  c.on = ws; passOn({ id });
   ws.send(c.line);
   closeTimer = setTimeout(() => { closeTimer = null; nextClose(); }, CLOSE_EVERY_MS);
 }
-/** The gateway had no room for a frame: the close that went last, if just now, goes once more, first. */
+/**
+ * The gateway had no room for a frame. Its close goes once more only when no other frame can be meant: a close repeated
+ * that was taken would count as the one reply after it, and a later real reply would be lost. Otherwise the message is
+ * still open at the directory, given again at the next sign-in, and closed then (`closeAgain`).
+ */
 function closeBusy() {
-  if (closeLast === null || performance.now() - closeLastAt > 10_000 || closesDue.includes(closeLast)) return;
-  closesDue.unshift(closeLast); closeLast = null;
+  const now = performance.now(), may = passed.filter((p) => now - p.at < BUSY_WITHIN_MS);
+  if (may.length !== 1 || !may[0].id) return;
+  passed = [];
+  if (!closesDue.includes(may[0].id)) closesDue.unshift(may[0].id);
   nextClose();
 }
 /**
@@ -4688,7 +4699,7 @@ bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null)
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
-bindPrayers({ closes, log, mail, note, save, state, daemon });
+bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,

@@ -283,8 +283,12 @@ test('soulsimulation#10193: a message held back is due again at its time, and is
   const q = new NextQueue(), t = 1e12, start = { start: true, via: 'next', unprinted: true };
   q.add({ kind: 'mail', id: 'm1', text: 'hi' }, t);
   q.unhand(q.hand(t, start).map((l) => l.qid), { again: true }); q.holdBack(['m1'], t + HAND_AGAIN_MS);
-  const r = new NextQueue(q.snapshot());
-  assert.deepEqual([r.hand(t + HAND_AGAIN_MS - 1, start), r.heldUntil()], [[], t + HAND_AGAIN_MS]);
+  const kept = JSON.stringify(q.snapshot()), r = new NextQueue(JSON.parse(kept));
+  assert.deepEqual([r.hand(t + HAND_AGAIN_MS - 1, start), r.heldUntil(t)], [[], t + HAND_AGAIN_MS]);
   assert.deepEqual(r.hand(t + HAND_AGAIN_MS, start).map((l) => [l.id, l.again]), [['m1', true]]);
-  assert.equal(r.heldUntil(), null);
+  assert.equal(r.heldUntil(t + HAND_AGAIN_MS), null);
+  // After a restart, one the gateway gives no more (not open here) ends no wait once its time is past.
+  const gone = new NextQueue(JSON.parse(kept)), later = t + HAND_AGAIN_MS + 1;
+  assert.equal(gone.heldUntil(t), t + HAND_AGAIN_MS);
+  assert.deepEqual([gone.hand(later, { ...start, open: () => false }), gone.heldUntil(later)], [[], null]);
 });
