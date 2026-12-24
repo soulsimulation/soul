@@ -98,6 +98,14 @@ test('a bus that waits says for whom, and on its way from when its riders may ge
   assert.equal(down, 'aboard round bus, which stands on its way for Ada; rise to get off here, or stay; next stop cafe');
 });
 
+test('one that not everybody may be told of is somebody', () => {
+  assert.equal(said(street([[2, 1], [3, 2], [4, ['souls:somebody', 90 * S]]]), 45 * S, 45 * S)[1], 'aboard round bus, at beach; it waits for somebody, 45 s at most; next stop cafe');
+  assert.equal(said(street([[3, 2], [4, ['souls:somebody']]]), 80 * S, 55 * S)[1], 'aboard round bus, which stands on its way for somebody; rise to get off here, or stay; next stop cafe');
+  // A name this Soul's copy does not have: at a stop only somebody holds it, on its way a thing may too.
+  assert.match(said(street([[2, 1], [3, 2], [4, [ID(77)]]]), 45 * S, 45 * S)[1], /it waits for somebody;/);
+  assert.match(said(street([[3, 2], [4, [ID(77)]]]), 80 * S, 55 * S)[1], /stands on its way for something in its way;/);
+});
+
 test('waiting for a bus: it is back at the stop this Soul stands at, not at the next one it makes', () => {
   const at = (x, calls, now, held) => nextReturn(street(calls, { parent: 'g', pos: [x, 0, 3_000_000] }).get('73636f7065-9'), { courseAt: busAt(held), now, rows: street(calls, { parent: 'g', pos: [x, 0, 3_000_000] }), me: 'me' }).backInS;
   assert.equal(at(302_000_000, [[3, 2]], 52 * S), 38, 'the last stop, one after the next');
