@@ -253,6 +253,8 @@ export class Wakes {
     if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded', 'dropped']) {
       if (saved[key] !== undefined) this[key] = structuredClone(saved[key]);
     }
+    // Handed when this process ended, and no word that they were printed: they wait again (soulsimulation/soulsimulation#10193).
+    for (const g of this.held.filter((x) => x.delivery)) this.notPrinted(g.delivery, g.wakes.map((w) => w.wakeId), g.at, { again: true });
   }
 
   snapshot() {
@@ -416,21 +418,22 @@ export class Wakes {
 
   /** What a reader is handed now: the whole queue, as one delivery charged once, if the budget allows; else none. */
   // K29: `charge: false` is a delivery that holds an owner's message: listed on the home's turns, free. Paused, none.
-  deliver(now, { charge = true } = {}) {
+  // `delivery`: the run of `next` that will say what it printed (`notPrinted`, `taken`); its Souls' wakes are one turn.
+  deliver(now, { charge = true, delivery = null } = {}) {
     this.expire(now);
     this.freshen();
     // Another Soul's client may have spent the budget a moment ago: a charge is checked against the list as it is.
     // souls#6433: a rule's entry in its cooldown stays in the queue; the rest go.
     const ready = this.queue.filter((w) => this.coolsUntil(w.rule, now, w) === null);
     if (this.turns && charge && ready.length) this.turns.read = null;
-    if (!ready.length || (charge && this.over(now)) || this.turns?.paused(now)) return [];
+    if (!ready.length || (charge && this.over(now) && !this.turns?.rides(delivery, now)) || this.turns?.paused(now)) return [];
     const wakes = ready.sort((a, b) => rankOf(a) - rankOf(b));
     // #6349: checked and charged as one step under the home's lock; refused (another Soul took the turn a moment
     // ago) or the lock not had in time, nothing is handed and the queue stays as it is.
-    if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
+    if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge, delivery,
       ...(charge ? {} : { why: 'with an owner message' }) })) return [];
     this.queue = this.queue.filter((w) => !wakes.includes(w));
-    this.held.push({ at: now, wakes });
+    this.held.push({ at: now, wakes, ...(delivery ? { delivery } : {}) });
     this.turns?.want(0); // K59: handed, so it waits no more
     if (charge) this.delivered.push(now);
     this.handed(wakes, now, { charge });
@@ -485,9 +488,21 @@ export class Wakes {
     return back.length;
   }
 
+  /** soulsimulation/soulsimulation#10193: of a `delivery`, the wakes `ids` were not printed: they wait again, their charge given
+   *  back when none of it was. `again`: no word came, so the reader may have had them after all, and the next line says so. */
+  notPrinted(delivery, ids, now, { again = false } = {}) {
+    const g = this.held.find((x) => x.delivery === delivery);
+    if (!g) return 0;
+    const whole = g.wakes.length > 0 && g.wakes.every((w) => ids.includes(w.wakeId));
+    if (again) for (const w of g.wakes) if (ids.includes(w.wakeId)) w.again = true;
+    const n = this.unhand(ids);
+    if (whole && n) { this.turns?.giveBack(delivery, now); const k = this.delivered.indexOf(g.at); if (k >= 0) this.delivered.splice(k, 1); }
+    return n;
+  }
+
   /** A command from the model's turn: what was handed was taken. */
   confirm() {
-    this.held = [];
+    this.held = this.held.filter((g) => g.delivery); // those wait for their reader's own word
     this.inboxTaken = [];
   }
 

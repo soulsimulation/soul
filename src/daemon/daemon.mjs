@@ -554,8 +554,8 @@ const awayControl = new Away({ state, wakes, save: saveWakes, inbox, mail: () =>
   try { return JSON.parse(readFileSync(join(home, 'away', 'state.json'), 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return null; return { enabled: false, generation: null }; }
 } });
-const handWakes = () => requestAuthority.getStore() ? awayControl.brief(requestAuthority.getStore()).wakes
-  : awayControl.ownerWakes();
+const handWakes = (delivery = null) => requestAuthority.getStore() ? awayControl.brief(requestAuthority.getStore()).wakes
+  : awayControl.ownerWakes(delivery);
 const mail = new Map(); // R13: the owner's open messages given to this daemon, by id
 const serving = new Map(); // sequence → the message its act serves
 const replacedBy = new Map(); // #5670: a serving act → the agent's newer move that replaced it (served.mjs)
@@ -727,6 +727,31 @@ function listDelivery(lines) {
   if (!why) return;
   const cause = [...new Set(lines.filter((l) => !l.again && !l.replay).map((l) => (l.from ? `${l.kind} from ${l.from}` : l.kind)))].join('; ');
   try { recordTurn(home, { at: Date.now(), cause, souls: [soul], mode: 'live', charged: false, why }); } catch { /* a row not kept: the delivery stands */ }
+}
+/** soulsimulation/soulsimulation#10193: what each run of `next` was handed and has not said it printed, by its listener. */
+const unprinted = new Map(), PRINTED_WITHIN_MS = 10_000;
+/** The reader's word: of its delivery, the lines `ids` (`qid` or `wakeId`) were printed. Those are taken now, as
+ *  souls#7405 has it; the rest wait again. `ids` null: no word came (it died, or never will say), so all of them do. */
+function printedOf(listener, ids, { again = ids === null } = {}) {
+  const u = unprinted.get(listener);
+  if (!u) return;
+  unprinted.delete(listener); clearTimeout(u.timer);
+  const idOf = (l) => l.qid ?? l.wakeId, was = (l) => ids !== null && (idOf(l) === undefined ? ids.length > 0 : ids.includes(String(idOf(l))));
+  const shown = u.lines.filter(was), back = u.lines.filter((l) => !was(l)), of = (ls, k) => ls.map((l) => l[k]).filter(Boolean);
+  nextQueue.printed(of(shown, 'qid')); wakes.taken(of(shown, 'wakeId'));
+  if (back.length) {
+    if (!u.tell) handedBack(nextQueue.saidIn(of(back, 'qid')).map(([, l]) => l), u.letGo);
+    nextQueue.unhand(of(back, 'qid'), { again });
+    for (const l of back) if (l.rest && l.qid) nextQueue.rejoin(l.qid, l.words, l.part);
+    wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
+  }
+  if (shown.length) {
+    for (const l of shown) if (l.kind === 'mail') handMail(l.id);
+    if (!of(shown, 'wakeId').length) listDelivery(shown);
+    waitsHanded(shown);
+  }
+  saveNext(); saveWakes();
+  if (back.length) for (const w of wakers.splice(0)) w();
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
 const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
@@ -2964,7 +2989,7 @@ const OPS = new Set([
   'look-set',
   'log',
   'names',
-  'next',
+  'next', 'printed',
   'now',
   'object',
   'pending',
@@ -3008,7 +3033,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['told', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -3090,7 +3115,7 @@ async function answer(req, conn = null) {
   // R13: a command from the model's turn shows that what a reader was handed was taken. (K52: `turn` takes too, once
   // it has handed what it shows: below.)
   // (soulsimulation/soulsimulation#9143: nor does a step this client asks itself, `own`: it is no command of a turn)
-  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told'].includes(req.op)) {
+  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn', 'told', 'printed'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
@@ -3138,6 +3163,7 @@ async function answer(req, conn = null) {
       }, { now: true });
     }
     case 'told': toldWhole(Array.isArray(req.whole) ? req.whole : []); return { ok: true }; // #9773: what a reader that cuts showed whole
+    case 'printed': printedOf(String(req.listener ?? ''), Array.isArray(req.ids) ? req.ids.map(String) : []); return { ok: true }; // soulsimulation/soulsimulation#10193
     case 'turn': {
       // K52 (#6204): the read one Soul's turn starts from (wake/turn.mjs adds the Soul's folder and caps it): the
       // owner's open messages, what the queue holds for this Soul (waiting, or handed to a listener and not taken), the
@@ -3438,12 +3464,15 @@ async function answer(req, conn = null) {
       }
       const letGo = []; // the kept copies of the words this read hands
       let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
+      // soulsimulation/soulsimulation#10193: a reader that will say what it printed (`confirm`): until then nothing is taken
+      const delivery = req.confirm === true ? id : null;
+      if (delivery) printedOf(delivery, null); // its read before this one ended with no word
       const collect = () => {
         if (over()) return [];
         // souls#8006: a look (`--now`) is handed the lines said in a gathering at once; a listener, once they are due
-        const got = handNext({ all: req.now === true });
+        const got = handNext({ all: req.now === true, unprinted: delivery !== null });
         letGo.push(...handing(req, nextQueue.saidIn(got.map((l) => l.qid)))); // #9773: before a wake for their kept copies
-        const handed = handWakes();
+        const handed = handWakes(delivery);
         wokeHanded += handed.length;
         if (handed.length) charged = true;
         // #8310: an act's end queued before a newer act went says so when it is handed
@@ -3473,11 +3502,18 @@ async function answer(req, conn = null) {
         const back = lines.filter((l) => l.qid && !fit.lines.some((x) => x.qid === l.qid && !x.rest)).map((l) => l.qid);
         if (!req.tell) handedBack(nextQueue.saidIn(back).map(([, l]) => l), letGo); // #9773: not handed after all, or not the whole of it
         ({ lines, left } = fit);
+        if (delivery && charged && !lines.some((l) => l.wakeId)) { wakes.turns?.giveBack(delivery, Date.now()); charged = false; } // every wake was left out
         if (fit.wakesBack) wokeHanded += fit.wakesBack;
       }
       // souls#7405: the wakes this read hands are taken now; one cut to fit went back to the queue above.
-      if (wakes.taken(lines.map((l) => l.wakeId).filter(Boolean))) wokeHanded++;
-      if (lines.length) {
+      if (!delivery && wakes.taken(lines.map((l) => l.wakeId).filter(Boolean))) wokeHanded++;
+      if (delivery && lines.length) {
+        unprinted.set(delivery, { lines: [...lines], letGo, tell: Boolean(req.tell), timer: setTimeout(() => printedOf(delivery, null), PRINTED_WITHIN_MS) });
+        saveNext();
+        if (wokeHanded) saveWakes();
+        awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
+        if (over()) printedOf(delivery, null, { again: false }); // it goes to no reader
+      } else if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
         for (const l of lines) if (l.kind === 'mail') handMail(l.id);
@@ -3488,7 +3524,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); const { away_held: say } = awayHeld(); if (say) lines.push({ kind: 'away', what: 'held', say }); }
+      if (lines.length) { told(lines); if (!delivery) waitsHanded(lines); lines.push(...partLines()); const { away_held: say } = awayHeld(); if (say) lines.push({ kind: 'away', what: 'held', say }); }
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {

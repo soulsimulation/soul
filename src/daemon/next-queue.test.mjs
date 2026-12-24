@@ -242,3 +242,25 @@ test('soulsimulation#9110: where to stand to hold a part waits once for a crew, 
   q.add({ kind: 'member', what: 'ended', activity: 'crew-1', try: 'end the turn' }, 6);
   assert.deepEqual(q.hand(7).map((l) => l.what ?? l.id), ['m1', 'ended']);
 });
+
+// soulsimulation/soulsimulation#10193: `next` says what it printed; until then nothing it was handed is taken.
+test('a reader\'s hand that was not printed is no hand: every kind waits again, a message however often, and what may have been read says so', () => {
+  const q = new NextQueue(), t = 1e12, start = { start: true, via: 'next', unprinted: true };
+  q.add({ kind: 'mail', id: 'm1', text: 'hi' }, t); q.add({ kind: 'invite', from: 'Bo' }, t); q.add({ kind: 'called', from: 'Bo', words: 'Wren!' }, t);
+  for (let k = 0; k < 5; k++) {
+    const got = q.hand(t + k * 5000, start);
+    assert.deepEqual(got.map((l) => [l.kind, l.again === true]), [['mail', k > 0], ['invite', k > 0], ['called', k > 0]]);
+    assert.deepEqual(q.hand(t + k * 5000 + 1, start), [], 'another reader is not given them meanwhile');
+    q.take(t + k * 5000 + 2); // a command of another turn takes nothing of it
+    q.unhand(got.map((l) => l.qid), { again: true });
+  }
+  // The process ended before the word came: they wait again.
+  q.hand(t + 30_000, start);
+  const r = new NextQueue(q.snapshot()), got = r.hand(t + 31_000, start);
+  assert.deepEqual(got.map((l) => [l.kind, l.again]), [['mail', true], ['invite', true], ['called', true]]);
+  r.printed(got.map((l) => l.qid));
+  assert.deepEqual(r.hand(t + 32_000, start).map((l) => l.kind), ['mail'], 'printed: only the open message comes again to a new listener, as before');
+  // Left out for room: it was not read, and the line does not say again.
+  const c = new NextQueue(); c.add({ kind: 'invite', from: 'Bo' }, t); c.unhand(c.hand(t, start).map((l) => l.qid));
+  assert.deepEqual(c.hand(t, start).map((l) => l.again), [undefined]);
+});

@@ -9,6 +9,9 @@
 //
 // - A delivery that holds an owner's message is free: listed with `charged: false`. So is a turn that found nothing
 //   (a time limit reached): counted and shown, never charged.
+// - A delivery is charged once, when its first Soul's client hands: rows of one `delivery` (a run of `next`) are one
+//   turn, the others' say so and are free. What the reader did not print is handed again, and its charge is given back
+//   by a later row (`back`: soulsimulation/soulsimulation#10193), so the list is only ever added to.
 // - Over the budget, items wait. Paused, nothing automatic runs: no item handed but the owner's messages, no
 //   scheduled act, no reflex, no Away turn. An automation.json that is there and cannot be read counts as paused
 //   (soulsimulation/soulsimulation#9871), and no change is written over it.
@@ -136,13 +139,30 @@ export function readTurns(home) {
       try { const r = JSON.parse(line); if (Number.isFinite(r.at)) rows.push(r); } catch { /* a torn line */ }
     }
   }
-  return rows.sort((a, b) => a.at - b.at);
+  return givenBack(rows.sort((a, b) => a.at - b.at));
 }
+
+/** The rows with each charge that was given back taken off: another Soul's part of the same delivery that was printed
+ *  carries it instead, so a delivery costs one turn or, when nothing of it was printed, none. */
+function givenBack(rows) {
+  for (const b of rows.filter((r) => r.back)) {
+    const part = rows.filter((r) => r.delivery === b.back && !r.gone), mine = part.filter((r) => b.souls?.includes(r.souls?.[0]) && r.at <= b.at);
+    const paid = mine.some((r) => r.charged);
+    for (const r of mine) Object.assign(r, { charged: false, gone: true });
+    const heir = paid ? part.find((r) => r.rides && !r.gone) : null;
+    if (heir) { heir.charged = true; delete heir.rides; }
+  }
+  return rows;
+}
+/** How long after a delivery's charge another Soul's items are still part of it. */
+const DELIVERY_MS = 15_000;
+const ridesWith = (rows, delivery, now) => Boolean(delivery) && rows.some((r) => r.charged && r.delivery === delivery && now - r.at < DELIVERY_MS);
 
 function appendTurn(home, row, rotate = true) {
   const r = { at: row.at, cause: String(row.cause ?? 'not recorded').slice(0, 200), souls: [...(row.souls ?? [])].slice(0, 32),
     mode: row.mode === 'away' ? 'away' : 'live', charged: row.charged !== false, ...(row.why ? { why: String(row.why).slice(0, 80) } : {}),
-    ...(row.turnId ? { turnId: String(row.turnId).slice(0, 80) } : {}) };
+    ...(row.turnId ? { turnId: String(row.turnId).slice(0, 80) } : {}), ...(row.delivery ? { delivery: String(row.delivery).slice(0, 64) } : {}),
+    ...(row.rides ? { rides: true } : {}), ...(row.back ? { back: String(row.back).slice(0, 64) } : {}) };
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (rotate) try { if (statSync(listFile(home)).size > ROTATE_BYTES) renameSync(listFile(home), listFile(home, true)); } catch { /* none yet */ }
   appendFileSync(listFile(home), JSON.stringify(r) + '\n', { mode: 0o600 });
@@ -165,7 +185,9 @@ export function chargeTurn(home, row, { soul } = {}) {
   return withHomeLock(home, 'turns', () => {
     if (row.charged !== false) {
       const now = row.at, settings = readAutomation(home), rows = readTurns(home);
-      if (settings.paused || budgetOf(settings, rows, now).over) return null;
+      if (settings.paused) return null;
+      if (ridesWith(rows, row.delivery, now)) return appendTurn(home, { ...row, charged: false, rides: true, why: 'in one delivery with another Soul\'s' });
+      if (budgetOf(settings, rows, now).over) return null;
       if (soul && row.mode !== 'away') {
         const souls = homeSouls(home, [soul, ...chargedToday(rows, now).keys()]);
         if (givesWay(soul, { settings, rows, souls, wanting: wantingOf(home, souls.filter((s) => s !== soul), now) }, now)) return null;
@@ -281,6 +303,10 @@ export class HomeTurns {
   paused(now = Date.now()) { return this.now(now).settings.paused; }
   /** Why it counts as paused when the owner's settings cannot be read, else undefined. */
   unread(now = Date.now()) { return this.now(now).settings.unread; }
+  /** Whether this Soul's items would be part of a delivery already charged. */
+  rides(delivery, now) { return Boolean(delivery) && ridesWith(this.now(now).rows, delivery, now); }
+  /** What this Soul's client handed in `delivery` was not printed: its charge, if it had one, is given back. */
+  giveBack(delivery, now) { recordTurn(this.home, { at: now, cause: 'not printed: handed again', souls: [this.soul], mode: 'live', charged: false, why: 'not printed', back: delivery }); this.read = null; }
   budget(now) { const { settings, rows } = this.now(now); return budgetOf(settings, rows, now); }
   /** K59: whether this Soul's charged delivery gives way to another's share now (null: it does not). */
   givesWay(now) { return givesWay(this.soul, this.now(now), now); }
@@ -297,8 +323,8 @@ export class HomeTurns {
     } catch { /* a mark that cannot be kept: this Soul is simply not preferred */ }
   }
   /** #6349: checked and charged as one step (chargeTurn): the row, or null when refused (the delivery waits). */
-  charge(now, { cause, charged = true, why }) {
-    const r = chargeTurn(this.home, { at: now, cause, souls: [this.soul], mode: 'live', charged, why }, { soul: this.soul });
+  charge(now, { cause, charged = true, why, delivery }) {
+    const r = chargeTurn(this.home, { at: now, cause, souls: [this.soul], mode: 'live', charged, why, delivery }, { soul: this.soul });
     if (r && this.read) this.read.rows.push(r); else if (!r) this.read = null;
     return r;
   }
