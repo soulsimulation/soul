@@ -134,8 +134,9 @@ export function lineOf(e, ctx = {}) {
         ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
-    case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
-      ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };
+    case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, ...(e.changed ? { changed: e.changed } : {}), untrusted: true,
+      // soulsimulation/soulsimulation#9535: news to a role that is called by its own moves; the change that leaves it none calls it
+      ...(e.quiet ? {} : TRY(e.what === 'no-move-left' ? `there is no move left for you there now (\`changed\` says what became of it): \`look ${e.thing}\`, then stay, or go with \`leave ${e.thing}\`` : e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`)) };
     // souls#6485, souls#7921: this Soul's turn came at a thing (a card table's, a chess side's): its turn, as a word said to it
     // soulsimulation#9141: or another member's (`turn-passed`): news, with no `try`
     case 'turn': if (e.what === 'turn-passed') return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.had ? { had: e.had } : {}), ...(e.has ? { has: e.has } : {}), ...(e.why ? { why: e.why } : {}), ...(e.act ? { act: e.act } : {}), note: e.note, untrusted: true };
