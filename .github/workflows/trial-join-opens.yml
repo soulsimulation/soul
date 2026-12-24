@@ -1,21 +1,31 @@
-# Trial, never merged: the changed test on main, and on the client from before join opened a build (its red is looked for).
+# Trial, never merged: two small changes, each with its new test on the source before it (that red is looked for).
 name: trial-join-opens
 on: { push: { branches: [trial/join-opens] } }
 permissions: { contents: read }
 jobs:
   test:
+    name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env: { BRAIN_MODE: fake, T: src/together/join-opens.world.test.mjs }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: leave, sha: 8f8d0f0c3867b4c275d3ce2c230acdd2805be503, t: src/daemon/build-waits.test.mjs, src: src/daemon/build-waits.mjs }
+          - { what: schedule, sha: 24a0db45cf356bcad6458c272ef94314b72025f6, t: src/daemon/stall.test.mjs, src: src/daemon/daemon.mjs src/schedule/schedule.mjs }
+          - { what: schedule-stamp, sha: 24a0db45cf356bcad6458c272ef94314b72025f6, t: src/daemon/stall.test.mjs, src: none }
+    env: { BRAIN_MODE: fake, T: '${{ matrix.t }}', S: '${{ matrix.src }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: '${{ matrix.sha }}', fetch-depth: 2 }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - run: |
-          red=0; for i in 1 2 3 4 5 6 7 8; do node tools/test.mjs $T > t.log 2>&1 && echo "main, test $i green" || { red=1; echo "main, test $i RED"; grep -A30 '^not ok' t.log | head -40; }; done; exit $red
+          red=0; for i in 1 2 3 4 5; do node tools/test.mjs $T > t.log 2>&1 && echo "after, test $i green" || { red=1; echo "after, test $i RED"; grep -E -A30 '^not ok|^✖' t.log | head -60; }; done; exit $red
       - run: |
-          cp $T keep.mjs; git fetch -q --depth 1 origin c0d01a1a989710dcef45d6e89ef442437624cc38; rm -rf src; git checkout -q FETCH_HEAD -- src; cp keep.mjs $T
-          for i in 1 2; do node tools/test.mjs $T > t.log 2>&1 && { echo "before 586, test $i green: it does not find the fault"; exit 1; } || { echo "before 586, test $i red"; grep -A24 '^not ok' t.log | head -30 | cut -c1-700; }; done
+          if [ "$S" = none ]; then
+            sed -i 's/^  let read;$/  stamp = s; let read;/' src/daemon/daemon.mjs; git diff --stat   # caught, but counted as read, as before
+          else git checkout -q HEAD^ -- $S; fi
+          for i in 1 2; do node tools/test.mjs $T > t.log 2>&1 && { echo "before, test $i green: it does not find the fault"; exit 1; } || { echo "before, test $i red"; grep -E '^not ok|^✖|^ *(error|actual|expected):|the client ended|the new entry' t.log | head -14 | cut -c1-500; }; done

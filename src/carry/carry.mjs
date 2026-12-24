@@ -1315,7 +1315,8 @@ export function nextStep(req, { load = null, bay = null, goal = null, via = null
       if (bay) return `seated: ${bay.built}, so it is built: everyone in its crews lets go: \`carry leave ${c}\``;
       return `laid down: when you are done, let go: \`carry leave ${c}\``;
     case 'set-down': return `set down: lift it again (carry lift ${c} and the load), or let go: \`carry leave ${c}\``;
-    case 'leave': return 'you let go: `look` shows the crews near that still want hands';
+    // soulsimulation/soulsimulation#10083: who lets go first and stands on at the load's end keeps it from coming down
+    case 'leave': return load ? `you let go; the others still hold ${load}, and it may have to come down where you stand: walk clear of it, then \`look\` shows the crews near that still want hands` : 'you let go: `look` shows the crews near that still want hands';
     default: return null;
   }
 }

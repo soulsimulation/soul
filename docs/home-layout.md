@@ -125,13 +125,16 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 
 ## In a Soul's folder
 
-`souls/<id>/`, one folder per Soul, named by its local id (`s_…`, a world creator's `c_…`), never by its name.
+`souls/<id>/`, one folder per Soul, named by its local id (`s_…`, a world creator's `c_…`), never by its name. A creator's grant
+is the same in every world it made: its first world here has the plain id, each further one `c_…-in-<world>` (`src/home/seats.mjs`).
 Everything here is the Soul's own context except `runtime/`, which is the running client's.
 
 | Path | Holds | Written by | Whose | Upgrade | Format |
 |---|---|---|---|---|---|
 | `souls/<id>/SOUL.md` | identity and voice, the owner's to edit; the client reads it, and writes it only when `cast up` makes the Soul and none is there | the owner, `home/cast-up.mjs` | owner | no | markdown |
 | `souls/<id>/MEMORY.md` | above the marker line the owner's; below it, what consolidation summarized, and under each summary the owner's corrections of those days, word for word from the log | `soul/consolidate.mjs` | owner | no | markdown, the marker line |
+| `souls/<id>/builds.json` | the build sessions of a creator's second and further worlds, as the home's `builds.json` is its first's; `souls/<id>/locks/` holds its lock | `creator/session.mjs` | owner | no | none |
+| `souls/<id>/locks/<name>.lock/holder.json` | mode 0600, as the home's `locks/`, for that `builds.json` | `home/lock.mjs` | client | no | none |
 | `souls/<id>/first-walk.json` | the first-walk mark: when the first walk was given and its acts (`{at, acts}`); `first` answers that the walk is done while it is there, `first --again` passes over it | `pair/first.mjs` | client | no | none |
 | `souls/<id>/listening.json` | the owner's answer to live listening, and when | `daemon/stream-lines.mjs` | owner | no | none |
 | `souls/<id>/hook-stops.json` | mode 0600, what the chat's stop hook last showed this Soul's owner, so it is not shown twice | `wake/hooks.mjs` | client | no | none |
@@ -240,7 +243,7 @@ that writes and is not here fails it.
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,
   `home/news.mjs`,
-  `home/output.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
+  `home/output.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
   `schedule/schedule.mjs`; `shoot/clip.mjs`, `shoot/recall.mjs`, `shoot/recordings.mjs`, `shoot/setup.mjs`,
   `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
   `upgrade/auto.mjs`, `upgrade/replace.mjs`, `upgrade/served.mjs`, `upgrade/upgrade.mjs`; `wake/hooks.mjs`,

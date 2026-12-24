@@ -43,7 +43,7 @@ the refusal's `nearest` is another. More places: `node ~/.souls/soul.mjs god sce
 Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your human's
 yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your human in one line what is new and
 where. Next time `node ~/.souls/soul.mjs god status` (`connected: true`) and `node ~/.souls/soul.mjs god describe`
-start you; a home with two worlds' seats adds `--creator <c_id>`.
+start you; the creator of several worlds adds `--world <key>`.
 
 **Read when needed.** The rest of this guide is reference, and `node ~/.souls/soul.mjs god help <topic>` prints a page
 of the index below: stop here; come back for what a task needs.

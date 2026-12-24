@@ -147,6 +147,8 @@ export async function carry(req, newer = false) {
   // the part a hold crew was offered on, for what its offer and its accept say: only one seated in a place is held where it stands
   // (soulsimulation/soulsimulation#9110); on open ground it gets no hold
   const under = req.do === 'accept' ? rows.get(rows.get(req.crew)?.parent) : req.do === 'offer' && req.on !== undefined ? rows.get(req.on) : null, on = under?.slot !== undefined ? { id: under.id, name: under.name ?? null } : null;
-  const next = nextStep(req, { load: rows.get(req.load ?? req.part)?.name ?? null, goal, via, on });
+  // a leave: what those who stay in the crew hold on to
+  const held = req.do === 'leave' && rows.get(req.crew)?.members?.some((m) => !mine.includes(m.body)) ? heldBy(req.crew) : null;
+  const next = nextStep(req, { load: rows.get(held ?? req.load ?? req.part)?.name ?? null, goal, via, on });
   return closing({ ok: true, sequence: sent.at(-1).sequence, sent, ...unread, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }

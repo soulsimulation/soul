@@ -43,8 +43,9 @@ function rowAt(example, sizes, [x, z], width) {
 /**
  * The first build for the creator whose client answers `ask(req)`, its home `home`, in `world`: `{command, what}`, the
  * command as it is run and what it places in a few words; null when no spot was found in time or the copy cannot be read.
+ * `which`: the words that choose this world, in a home with several.
  */
-export async function firstBuildOf({ home, world, ask, scenes = scenesHere(homeScenes(home)), within = FIRST_BUILD_WITHIN_MS, now = Date.now, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
+export async function firstBuildOf({ home, world, ask, which = '', scenes = scenesHere(homeScenes(home)), within = FIRST_BUILD_WITHIN_MS, now = Date.now, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
   const until = now() + within, p = commandPrefix();
   // a client connected a moment ago may not hold the world yet
   let copy, ground;
@@ -79,7 +80,7 @@ export async function firstBuildOf({ home, world, ask, scenes = scenesHere(homeS
     const entries = kindsIn(join(home, 'kinds'));
     const askScene = async (r) => (r.op === 'space' ? copy : r.op === 'check' ? check(r.ops) : ask(r));
     const at = await spotFor(scene.footprint_m, SCENE_TAKEN, (spot) => runScene({ act: 'place', scene: scene.name, at: spot, dry: true }, askScene, { entries, mine }));
-    if (at) return { command: `${p} god scene place ${scene.name} --at ${at.join(',')}`, what: `the scene ${scene.name}` };
+    if (at) return { command: `${p} god scene place ${scene.name} --at ${at.join(',')}${which}`, what: `the scene ${scene.name}` };
   }
 
   const library = libraryOf(home, world), { example } = recommend(library, FIRST_BUILD, { root: String(ground.id) });
@@ -88,5 +89,5 @@ export async function firstBuildOf({ home, world, ask, scenes = scenesHere(homeS
   const width = sizes.reduce((s, [w]) => s + w, 0) + APART_M * (sizes.length - 1), depth = Math.max(...sizes.map(([, d]) => d));
   const at = await spotFor([width, depth], SPOT_TAKEN, (spot) => check(rowAt(example, sizes, spot, width).map((o) => ({ ...o, at: o.at.map((v) => Math.round(v * 1000)) }))));
   if (!at) return null;
-  return { command: `${p} god batch '${JSON.stringify(rowAt(example, sizes, at, width))}'`, what: example.map((o) => o.kind.split(':').pop().split('@')[0].replaceAll('_', ' ')).join(' and ') };
+  return { command: `${p} god batch '${JSON.stringify(rowAt(example, sizes, at, width))}'${which}`, what: example.map((o) => o.kind.split(':').pop().split('@')[0].replaceAll('_', ' ')).join(' and ') };
 }

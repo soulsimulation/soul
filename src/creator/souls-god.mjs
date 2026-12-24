@@ -284,7 +284,8 @@
 //   souls-god.mjs prayers --aside <prayer id> [--undo]   puts one aside without an answer, or back; its Soul gets no message
 //   souls-god.mjs answer <prayer id> "<words>"   your answer (at most 4,000 characters); it reaches the Soul's `wait`.
 //                                                Answering again changes it
-//   any of them [--creator <c_id>]               which creator, when the home holds more than one
+//   any of them [--world <key or name>]          which world, when the home is the creator in more than one; every
+//                                                answer then names its `world`. --creator <c_id> names a seat
 //
 // Every position and length the command takes or prints is metres (#4700), x east, y up, z south, in the parent's
 // frame; a batch's `at` too. The world keeps mm: the command converts. Field values (`--field`, `set`) are as kept.
@@ -321,6 +322,7 @@ import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
+import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -606,7 +608,8 @@ export const FIX = {
   'edit.zone-malformed': `zone <name> <${'residential|commercial|park|farm|civic|industrial|wild'}> with an outline of 3 to 64 points`,
   'zone.unknown': 'layers lists the zones',
   'secret.off': 'secret places are off, as on soul.game today: every place is on every Soul\'s map',
-  'which-creator': 'name one with --creator',
+  'which-creator': 'run the same command again with one of the `choices` added to it',
+  'world-not-here': 'run the same command again with one of the `choices` in place of that world, or pair with it first',
   'pairing-none': `pair first, with the line from God Mode's Connect your agent: ${commandPrefix()} god pair <world url> --creator <grant>`,
   'pairing-waiting': `run \`${commandPrefix()} god start\`: it waits for the world's owner to answer the card`,
   'pairing-other-world': `one home waits on one request at a time: run \`${commandPrefix()} god start\` for the one waiting, then pair this world`,
@@ -2068,9 +2071,12 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 });
 
 if (isMain(import.meta.url)) {
-  const out = (v) => process.stdout.write(JSON.stringify(v) + '\n');
+  let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
+  const out = (v) => process.stdout.write(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v) + '\n');
   try {
-    const asked = requestOf(process.argv.slice(2));
+    const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
+    const asked = requestOf(words);
+    if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.help !== undefined) {
       const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : null);
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
@@ -2082,6 +2088,7 @@ if (isMain(import.meta.url)) {
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
+    splitSeats(home);
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
@@ -2094,9 +2101,11 @@ if (isMain(import.meta.url)) {
     if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
     if (asked.start) {
       const waiting = godWaiting(home), tell = (t) => process.stderr.write(t);
+      // approved in one of this home's several worlds: the answer names it, and the next command chooses it
+      const placed = (a, world) => (a.step === 'approved' && severalWorlds(home) ? { ...a, world, say: `${a.say?.replace('god status', `god status${inWorldOf(home, a.soul)}`) ?? ''}${nowHolds(home, a.soul)}` } : a);
       if (waiting.length <= 1) {
         const { exit, ...answer } = await startWait({ home, ...(waiting[0] ? { file: waiting[0].file } : {}), within: asked.within, words: CREATOR_WORDS, tell });
-        out(withFix(answer));
+        out(withFix(placed(answer, waiting[0]?.held.world)));
         process.exit(exit);
       }
       // #6304 G4: godmode asked in several worlds from this home: each request is waited on in turn, a few seconds
@@ -2107,7 +2116,7 @@ if (isMain(import.meta.url)) {
         for (const w of waiting.filter((x) => !answers.has(x.file))) {
           const slice = Math.max(2, Math.min(5, Math.ceil((until - Date.now()) / 1000)));
           const { exit, ...answer } = await startWait({ home, file: w.file, within: slice, words: CREATOR_WORDS });
-          if (exit !== 2 || Date.now() >= until) answers.set(w.file, { exit, world: w.held.world, ...withFix(answer) });
+          if (exit !== 2 || Date.now() >= until) answers.set(w.file, { exit, world: w.held.world, ...withFix(placed(answer, w.held.world)) });
         }
       }
       const all = waiting.map((w) => answers.get(w.file) ?? { exit: 2, world: w.held.world, ok: true, step: 'waiting', code: w.held.code, say: CREATOR_WORDS.waiting(bound) });
@@ -2116,29 +2125,34 @@ if (isMain(import.meta.url)) {
       out({ ok: exit !== 1, step: 'answers', answers: all.map(({ exit: _, ...a }) => a) });
       process.exit(exit);
     }
+    // The seat this command uses, and with several worlds here the one its answers name (home/seats.mjs).
+    const seatNow = () => {
+      const id = chooseSeat(home, godSeats(home), { creator: asked.creator, world: inWorld });
+      if (id && severalWorlds(home)) { answersFor = worldsOf(home, id)[0] ?? null; asked.creator = id; }
+      return id;
+    };
     if (asked.look || asked.space) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
-      const creators = godSeats(home);
-      const who = asked.creator ?? (creators.length === 1 ? creators[0] : null);
+      const drawn = (asked.look ?? asked.args).includes('--page') || !!process.env.SOULS_PAGE;
+      const who = drawn && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
+      if (answersFor && asked.look && !drawn) { const page = pageOfWorld(home, answersFor); if (page) asked.look.push('--page', page); }
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
       out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's
-    const creators = godSeats(home);
-    let creator = asked.creator ?? (creators.length === 1 ? creators[0] : undefined);
     if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
+    const creators = godSeats(home), creator = seatNow();
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(said + '\n'); else out(withFix(said));
+      if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
     // First day (28 Nov): no creator yet. A request waiting is answered by `god start`; with none, pair first.
     if (!creator && creators.length === 0 && godWaiting(home).length) throw Object.assign(new Error(`the pairing (code ${godWaiting(home).map((w) => w.held.code).join(', ')}) is waiting for the world's owner to answer it`), { code: 'pairing-waiting' });
     if (!creator && creators.length === 0) throw Object.assign(new Error('no creator is paired in this home yet'), { code: 'pairing-none' });
-    if (!creator) throw Object.assign(new Error(`creators here: ${creators.join(', ')}`), { code: 'which-creator' });
     if (asked.directory) {
       const said = await askDirectory(home, creator, asked.directory, asked.body);
       out(withFix(said));
@@ -2194,8 +2208,9 @@ if (isMain(import.meta.url)) {
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+    const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(home, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2289,7 +2304,7 @@ if (isMain(import.meta.url)) {
     }
     if (asked.names?.todo) {
       const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
-      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(said)}\n`);
+      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`);
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2324,7 +2339,7 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.build && SESSION_ACTS.includes(asked.build.act)) {
-      const said = sessionAct(home, asked.build);
+      const said = sessionAct(sessions, asked.build);
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
