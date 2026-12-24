@@ -1,0 +1,37 @@
+diff --git a/src/daemon/behind.world.test.mjs b/src/daemon/behind.world.test.mjs
+index 1ec909b9e..a5b683ecf 100644
+--- a/src/daemon/behind.world.test.mjs
++++ b/src/daemon/behind.world.test.mjs
+@@ -95,6 +95,10 @@ before(async () => {
+     assert.equal(cli(SOULS, s.home, ['act', 'life:join']).ok, true);
+     s.body = await waitFor(() => cli(SOULS, s.home, ['status']).body, 20_000);
+   }
++  // soulsimulation/soulsimulation#10223: a Soul's name goes onto its body just after its birth: a change of a record, for which
++  // a plain look beside it is rightly behind until the world's next seal (0.16 to 0.33 s on a hosted machine). The
++  // looks below begin once each knows the other by name.
++  for (const [s, other] of [[b, 'Wren a'], [a, 'Wren b']]) await waitFor(async () => { const seen = await request(s.rt.socket, { op: 'look', fresh: true }, 20_000); return !seen.behind && JSON.stringify(seen).includes(other); });
+ });
+ 
+ after(async () => {
+@@ -110,18 +114,18 @@ async function looksWhile(act) {
+   const entries = async () => (await request(a.rt.socket, { op: 'status' })).entries;
+   const before = await entries();
+   const acts = (async () => { for (let k = 0; going; k++) await done(b.home, ['act', act(k), '--wait']); })();
+-  const behind = { plain: 0, fresh: 0 }, until = Date.now() + 60_000;
++  const behind = { plain: 0, fresh: 0 }, which = [], until = Date.now() + 60_000;
+   let looks = 0, heard = 0;
+   for (; looks < LOOKS || heard < EVENTS; looks++, heard = await entries() - before) for (const how of ['plain', 'fresh']) {
+     const seen = await request(a.rt.socket, { op: 'look', ...(how === 'fresh' ? { fresh: true } : {}) }, 20_000);
+     assert.ok(Date.now() < until, `${heard} events heard in ${looks} looks`);
+     assert.equal(seen.ok, true, JSON.stringify(seen).slice(0, 300));
+-    if (seen.behind) behind[how]++;
++    if (seen.behind) { behind[how]++; which.push(`${how} look ${looks + 1}, copy at ${seen.at}`); }
+     await sleep(120);
+   }
+   going = false;
+   await acts;
+-  console.log(`${act(0)}: of ${looks} looks each, behind: ${JSON.stringify(behind)}; ${heard} events heard`);
++  console.log(`${act(0)}: of ${looks} looks each, behind: ${JSON.stringify(behind)}${which.length ? ` (${which.join('; ')})` : ''}; ${heard} events heard`);
+   return { behind, looks };
+ }
+ 

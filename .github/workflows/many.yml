@@ -5,7 +5,7 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-behind, cancel-in-progress: true }
+concurrency: { group: many-behind-2, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
@@ -19,10 +19,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 649910e1f91bc716e5d873462800f3acf5c08f58, path: tree }
+        with: { persist-credentials: false, ref: 7981a506b5cdc0b55cbcba06e5a2216aac17e07d, path: tree }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - run: node tools/client-eval/director/behind-why.mjs tree && cd tree && npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - run: node tools/client-eval/director/behind-why.mjs tree && cd tree && git apply ../tools/client-eval/director/behind-start.patch && npm install --no-audit --no-fund && node tools/kit.mjs fetch
       - name: The test again and again, some side by side
         run: |
           cd tree; mkdir /tmp/out; end=$((SECONDS + 780))
