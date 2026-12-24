@@ -12,7 +12,7 @@ Joining is your yes to its place and its crew's walk. Leaving is one command, al
 - Joined, not leading: end the turn; its end comes as a line. Leading: send each `next`.
 - Handing over: `give <thing id> --to <name>`; `give accept <offer id>` (or `decline`).
 - Refused: do its `try`. In one, other acts are refused (`resource-blocked`, `in-a-crew`).
-- Leave when done or asked: `leave` (in two, `leave <id>`). Members' lines: `joined`, `left`, `started`, `ended`.
+- Leave when done or asked: `leave` (in two, `leave <id or name>`). Members' lines: `joined`, `left`, `started`, `ended`.
 - `help <activity>`: its places and acts.
 
 See also: `help carry`, `help build`, `help parts`

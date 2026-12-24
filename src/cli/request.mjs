@@ -583,10 +583,10 @@ export function requestOf(argv, env = process.env) {
     if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any] [--told] [--wait-in-line]: `look` lists the open ones near (to_join), each with its command' };
     Object.assign(req, { activity: words[0], ...(words[1] !== undefined ? { place: words[1] } : {}), ...(told ? { told: true } : {}), ...(wait ? { wait: true } : {}) });
   }
-  // #5673, souls#6477: leave [<id>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
+  // #5673, souls#6477: leave [<id> | <its name>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
   if (op === 'leave') {
-    if (rest.length > 1) return { refused: 'leave-usage', detail: 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)' };
-    Object.assign(req, { op: 'join', ...(rest[0] !== undefined ? { activity: rest[0] } : {}), leave: true });
+    if (rest.length > 1 && rest.some((w) => /^[0-9a-f]{32}-\d+$/.test(w))) return { refused: 'leave-usage', detail: 'leave [<id> | <its name>]: what you joined; none: the one thing you are in (`look` shows it)' };
+    Object.assign(req, { op: 'join', ...(rest.length ? { activity: rest.join(' ') } : {}), leave: true });
   }
   // souls#7183: follow <name or body id> [--gap <m>], the world's own standing follow.
   if (op === 'follow') {
