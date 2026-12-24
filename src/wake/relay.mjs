@@ -38,9 +38,9 @@ export function relayOf(name, env = process.env, relays = RELAYS) {
   return { relay, thread };
 }
 
-/** One printed line of `next` as the message carries it: an owner's message whole, any other line its kind, Soul and id. */
+/** One printed line of `next` as the message carries it: an owner's message whole, and the line that tells of those let go, any other line its kind, Soul and id. */
 export function carried(l) {
-  if (l?.kind === 'mail') return l;
+  if (l?.kind === 'mail' || l?.kind === 'mail-over') return l;
   return { kind: l?.kind ?? null, soul: l?.soul ?? null, id: l?.id ?? l?.qid ?? l?.wakeId ?? null };
 }
 

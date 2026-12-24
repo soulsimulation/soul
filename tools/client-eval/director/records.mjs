@@ -77,7 +77,8 @@ export function whyStill(plan, { now, up = true, left = null, clock = (ms) => `$
 /**
  * The owner's messages: each with how often it was handed, answered (an act sent for it that the world took, or an `ack`
  * the client took) and what the directory says of it. `lost`: still open, or closed by the directory's own time limit,
- * `graceMs` after it was sent. `twice`: two answers of the same kind, or an act that closed it done and an `ack` too.
+ * `graceMs` after it was sent; or closed as failed with no answer ever taken, as one let go after its 15 minutes with no
+ * chat to read it. `twice`: two answers of the same kind, or an act that closed it done and an `ack` too.
  */
 export function ledger(mails, rows, states, now, graceMs = 10 * 60_000) {
   const handed = rows.filter((r) => r.what === 'handed').flatMap((r) => r.items).filter((i) => i.kind === 'mail');
@@ -88,7 +89,7 @@ export function ledger(mails, rows, states, now, graceMs = 10 * 60_000) {
     const first = mine.find((s) => s.ok);
     return { ...m, state, handed: handed.filter((h) => h.id === m.id).length, again: handed.filter((h) => h.id === m.id && h.again).length, acts, acks,
       answeredAfterMs: first ? first.at - m.at : null,
-      lost: (state === null || state === 'open') && now - m.at > graceMs, twice: acts > 1 || acks > 1 };
+      lost: state === null || state === 'open' ? now - m.at > graceMs : state !== 'done' && !first, twice: acts > 1 || acks > 1 };
   });
 }
 

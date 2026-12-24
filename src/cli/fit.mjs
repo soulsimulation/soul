@@ -99,9 +99,10 @@ export function pieceOf(l, chars, soul) {
   return all.length > 1 ? { line: line(lo), left: all.slice(lo).join('') } : null;
 }
 
-/** soulsimulation#9773: the lines of words in an answer, each `[id, words]`: a `next` or `turn` item, an event, a kept word. */
-const wordsIn = (v) => [...(v?.items ?? []), ...(v?.events ?? []), ...(v?.inbox?.items ?? [])].filter((l) => l && l.words !== undefined && !l.rest)
-  .map((l) => [String(l.qid ?? l.sequence ?? l.id), l.words]);
+/** soulsimulation#9773: the lines of words in an answer, each `[id, words]`: a `next` or `turn` item, an event, a kept word;
+ *  and the line that tells of an owner's messages let go (soulsimulation#10469), its messages as its words. */
+const wordsIn = (v) => [...(v?.items ?? []), ...(v?.events ?? []), ...(v?.inbox?.items ?? []), v?.over].map((l) => (l?.kind === 'mail-over' ? { ...l, words: JSON.stringify(l.messages) } : l))
+  .filter((l) => l && l.words !== undefined && !l.rest).map((l) => [String(l.qid ?? l.sequence ?? l.id), l.words]);
 /** The ids of the lines of words in `given` (a daemon's answer) that `shown` (what is printed of it) has whole: what its
  *  reader tells the daemon (`told`), so that words cut away are handed again. */
 export function shownWhole(given, shown) {

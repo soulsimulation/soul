@@ -36,6 +36,8 @@ export class MailTime {
     if (!(this.reached() >= at) || this.reached() - at >= OPEN_MOST_S + WRONG_BY_S) this.#newest = { at, s: this.steady() };
     this.#got.set(id, { at, wall: this.#got.get(id)?.wall ?? this.wall(), asked: this.#asked });
   }
+  /** Whether the gateway has had its time, since the last sign-in, to give every message that is open. */
+  allGiven() { return this.#asked > 0 && this.steady() - this.#askedAt >= GIVEN_WITHIN_MS; }
   handed(id) { this.#handed.set(id, this.steady()); }
   forget(id) { this.#got.delete(id); this.#handed.delete(id); }
 

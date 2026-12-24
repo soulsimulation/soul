@@ -17,6 +17,8 @@ import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { BuildWaits, PARTS_OUT, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
+import { overItem } from './mail-over.mjs';
+import { NextQueue } from './next-queue.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
 
@@ -366,6 +368,18 @@ test('the real client: look and events carry the reason while the build waits, a
   roots.now = building(++version, rest, entries, { left: true });
   await until('left', async () => !(await look()).in?.length);
   assert.deepEqual(await next(), [], 'after a leave');
+});
+
+// soulsimulation#10469: the line of messages let go wakes nobody, so a build's call has it beside it; a turn has every line already.
+test('#10469: a turn that is given the line of messages let go and a build\'s call has each once', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), rest = [[2, Buffer.from('part.way-blocked')], [4, 0]], roots = { now: building(1, rest, entries) }, port = await gateway(t, wire, roots);
+  const { rt, ask, start, stop, until } = clientOf(t, port, { carry, rack_bay: plan });
+  const waits = () => until('waiting', async () => (await ask({ op: 'look', fresh: true })).in?.length === 2), kinds = (lines) => lines.map((l) => (l.kind === 'mail-over' ? l.kind : l.what));
+  await waits(); await stop();
+  const kept = JSON.parse(readFileSync(rt.state, 'utf8')), now = Date.now();
+  const queue = new NextQueue(kept.next); queue.add(overItem([{ id: 'm_1', at: now / 1000 - 1000, came: now - 1_000_000, gone: now - 100_000, text: 'the words' }]), now); kept.next = queue.snapshot();
+  writeFileSync(rt.state, JSON.stringify(kept)); start(); await waits();
+  assert.deepEqual(kinds((await ask({ op: 'turn', tell: true })).items), ['mail-over', 'waiting'], 'the line stays until it is shown whole, and comes once');
 });
 
 test('#10034: a build with every place filled is over: told once, at once, whatever wait stands, and not again after a restart', () => {
