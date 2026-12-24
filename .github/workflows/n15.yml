@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goal: bay, crew: 10, openers: 1 }
-          - { goal: bay, crew: 4, openers: 2 }
-          - { goal: bay, crew: 6, openers: 2 }
+          - { goal: bay, crew: 4, openers: 4 }
+          - { goal: bay, crew: 6, openers: 5 }
+          - { goal: bay, crew: 10, openers: 5 }
     env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
