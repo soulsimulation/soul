@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
@@ -25,7 +25,9 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, KINDS = join(root, 'ki
 /** The first kit 2.x whose world says it to who stands in the way: 2.48 does not; to be set as that kit is pinned. */
 const SINCE = 49;
 const [major, minor] = JSON.parse(readFileSync(join(root, 'kit.pin.json'), 'utf8')).version.split('.').map(Number);
-const skip = !process.env.WORLDD && major === 2 && minor < SINCE && 'the world of this kit tells the crew alone who is in the way of its load: nothing is tested here';
+// `npm test` names the kit's own programs in WORLDD: one named elsewhere is a build, and is tested.
+const ofKit = !process.env.WORLDD || !relative(join(root, 'kit'), process.env.WORLDD).startsWith('..');
+const skip = ofKit && major === 2 && minor < SINCE && 'the world of this kit tells the crew alone who is in the way of its load: nothing is tested here';
 // 600 mm high and held at its middle, so its underside is 750 mm up: a body of 700 mm walks under it.
 const CRATE = { format: 'souls-entry/1', kind: 'test:crate', owner: 'thing',
   points: { left: { role: 'grip', at_mm: [0, 300, -1000] }, middle: { role: 'grip', at_mm: [0, 300, 0] }, right: { role: 'grip', at_mm: [0, 300, 1000] } },
