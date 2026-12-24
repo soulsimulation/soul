@@ -36,13 +36,22 @@ let failed = 0;
 const slow = Number(process.env.SLOW_FSYNC_MS), open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
 fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
 fs.fsyncSync = (fd) => { if (slow > 0 && held.has(fd)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); return fsync(fd); };
-fs.renameSync = (from, to) => {
+const refuse = (from, to) => {
   if (String(to).endsWith('daemon.json') && String(from).endsWith('.tmp') && failed < most) {
     failed++;
     throw Object.assign(new Error(\`EPERM: operation not permitted, rename '\${from}' -> '\${to}'\`), { code: 'EPERM', syscall: 'rename' });
   }
-  return real(from, to);
 };
+fs.renameSync = (from, to) => { refuse(from, to); return real(from, to); };
+// The thread beside the loop asks for the same flush by promise: held as long, its thread left free.
+const openAside = fs.promises.open, later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+fs.promises.open = async (path, ...rest) => {
+  const f = await openAside(path, ...rest);
+  if (slow > 0 && String(path).endsWith('daemon.json.tmp')) { const sync = f.sync.bind(f); f.sync = async () => { await later(slow); return sync(); }; }
+  return f;
+};
+const renameAside = fs.promises.rename;
+fs.promises.rename = async (from, to) => { refuse(from, to); return renameAside(from, to); };
 syncBuiltinESMExports();
 `)}`;
 

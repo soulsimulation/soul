@@ -55,7 +55,7 @@ export const FLAGS = rows({
   part: '--wait',
   'part put': '--joins --wait',
   pending: '--check',
-  plan: '--ends --for',
+  plan: '--ends --for --refused',
   'plan go': '--skip',
   'plan list': '',
   'plan stop': '',

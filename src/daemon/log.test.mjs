@@ -136,11 +136,15 @@ test('#8723: a process that exits with lines still handed over writes them first
   const child = `
     import { makeAppender } from ${JSON.stringify(new URL('./appender.mjs', import.meta.url).href)};
     import { makeLog } from ${JSON.stringify(new URL('./log.mjs', import.meta.url).href)};
-    const log = makeLog(${JSON.stringify(file)}, { appender: makeAppender() });
-    for (let k = 0; k < 2000; k++) log('line ' + k);
-    process.exit(5);
+    const appender = makeAppender(), log = makeLog(${JSON.stringify(file)}, { appender });
+    log('line 0');
+    await appender.flushed();
+    for (let k = 1; k < 2000; k++) log('line ' + k);
+    process.exit(appender.pending ? 5 : 6); // 6: no thread took them, each was written here at once
   `;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8' });
+  // A file, not `-e`: Node starts no thread under `--input-type`, and each line would be written on the loop at once.
+  writeFileSync(`${file}.mjs`, child);
+  const r = spawnSync(process.execPath, [`${file}.mjs`], { encoding: 'utf8' });
   assert.equal(r.status, 5, r.stderr);
   assert.deepEqual(numbers(file), Array.from({ length: 2000 }, (_, k) => k));
 });

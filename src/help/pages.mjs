@@ -18,7 +18,7 @@ export const INDEXED = ['find', 'acts', 'talk', 'together', 'time', 'awake', 'me
 // creator (by talk) left the index to make room for the core's "Your part".
 // soulsimulation/soulsimulation#8663: `develop` (by safety) is for an owner who asks to change Souls itself; the
 // core has one line for that ask (#8664), `help start` and every answer's `help` none, so play never reads it (develop.test.mjs).
-export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard', 'develop'];
+export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'director-together', 'wakes', 'names', 'dashboard', 'develop'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
 export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];
@@ -37,6 +37,20 @@ export const pageOf = (topic, env = process.env) => {
   return t === 'skill' || [...INDEXED, ...SECOND].includes(t) ? t : null;
 };
 export const pageText = (page) => readFileSync(join(here, `${page}.md`), 'utf8');
+/**
+ * The pages whose text has these words, whole and in any case, best first: the page of that name, then the most uses,
+ * then the order of `PAGES`. `art` is not found in "part", and `quiet` is in "quiet-hours". The core (`help skill`) is no page.
+ */
+export function pagesUsing(words) {
+  const asked = words.trim();
+  if (!/[\p{L}\p{N}]/u.test(asked)) return [];
+  const literal = asked.split(/\s+/).map((w) => w.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+');
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, 'giu');
+  const rank = (page) => { const uses = pageText(page).match(whole)?.length ?? 0; return uses && page === asked.toLowerCase() ? Infinity : uses; };
+  return PAGES.map((page) => [page, rank(page)]).filter(([, uses]) => uses).sort((a, b) => b[1] - a[1]).map(([page]) => page);
+}
+/** The command that prints a page: `help find`, `help harness codex`. */
+export const helpCommand = (page) => `help ${page.replace('/', ' ')}`;
 /** The packaged core, beside the client's source in the repository. */
 export const PACKAGED_SKILL = join(here, '../../skill/SKILL.md');
 /**

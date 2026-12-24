@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { newPlan, parseStep, stateOf } from './plan.mjs';
+import { NEVER_PASSED, newPlan, parseStep, stateOf } from './plan.mjs';
 import { COPY_WAIT_MS, planRunner } from './plan-run.mjs';
 import { CURRENT_MS, notLookedUp } from '../check/check.mjs';
 import { filterAnswer, filterChanged, parseFilter } from './filter.mjs';
@@ -58,6 +58,12 @@ test('steps parse in one line each; a bad one is refused by name, with its numbe
   assert.deepEqual([f.filter.find, f.limitMs], ['chair', 3_600_000]);
   assert.equal(parseStep('wake "the talk starts: listen, then decide"').note, 'the talk starts: listen, then decide');
   assert.throws(() => newPlan(['act walk:cafe', 'jump'], 0), { code: 'plan-step-unknown', message: /step 2/ });
+  // soulsimulation#9535: what the world would refuse for certain is refused when it is set; a routine kept earlier runs as it was
+  const unlike = ['wait 1m', 'act walk:library sit:bench walk:oak-1'];
+  assert.throws(() => newPlan(unlike, 0), { code: 'act-fallback-not-alike', message: /step 2: .*: after a walk, .* sit:bench is not a walk\. One step per act: 'act walk:library' 'act sit:bench'$/ });
+  assert.equal(newPlan(unlike, 0, { asSet: false }).steps.length, 2);
+  assert.throws(() => newPlan(['act join:0a-5'], 0), { code: 'act-is-a-command' });
+  for (const good of ['act walk:cafe walk:pier gait=run', 'act sit:chair sit:bench', 'act sit:t1 seat=left lean:t1', 'act eden:walk:a-1 walk:b-2', 'act join_diner:0a-5', 'act serve:t1 wave', 'act walk:sit']) assert.equal(newPlan([good], 0).steps.length, 1, good);
   assert.throws(() => newPlan(Array(21).fill('wait 1s'), 0), { code: 'plan-steps' });
   assert.throws(() => parseStep('wait until {"find":"chair","kind":"x"}'), { code: 'filter-find-or-kind' });
 });
@@ -261,6 +267,60 @@ test('a refused step pauses the plan and hands it back; plan go sends it again, 
   await c.runner.tick();
   assert.equal(c.items.at(-1).plan.what, 'finished');
   assert.deepEqual(c.items.at(-1).plan.done.map((d) => d.skipped ?? false), [false, true, false]);
+});
+
+test('soulsimulation#9535: a plan set with --refused skip goes on past a refused act with no item, and says which and why', async () => {
+  const file = join(dir, `p${files++}.json`), world = freshWorld(), c = client(file, world);
+  const set = c.runner.op({ do: 'set', refused: 'skip', steps: ['act sit:chair', 'wait 1s', 'act sit:bench', 'act bad:door', 'act walk:gate', 'act walk:oak'] });
+  assert.equal(set.plan.refused, 'skip');
+  await settle();
+  answer(c, world, 11, 2, 'resource-held');
+  await settle(); await settle();
+  assert.deepEqual([c.items.length, c.runner.plan.status, c.runner.plan.step], [0, 'running', 1], 'nobody is woken; the wait runs');
+  assert.deepEqual(c.runner.op({ do: 'list' }).plan.done, [{ step: 1, skipped: true, on: 'act sit:chair', reason: 'resource-held' }]);
+  // Kept on disk: a client started again knows it too, and the bench is the second in a row if refused
+  const later = client(file, world);
+  world.now += 2000;
+  await later.runner.tick(); await settle();
+  assert.deepEqual(world.sent.at(-1).verbs, ['sit:bench']);
+  answer(later, world, 12, 1);
+  await settle(); await settle();
+  // An act done between them: the door, stopped by the local check, is passed over too, and the gate goes at once
+  assert.deepEqual([later.items.length, world.sent.at(-1).verbs], [0, ['walk:gate']]);
+  assert.equal(later.runner.op({ do: 'list' }).plan.done.at(-1).reason, 'stopped-locally');
+  answer(later, world, 13, 2, 'souls:no-way');
+  await settle(); await settle();
+  assert.deepEqual([later.items.length, later.items[0].plan.step, later.items[0].plan.reason], [1, 5, 'souls:no-way'], 'two in a row: handed back, the second still to do');
+  assert.match(later.items[0].plan.say, /^2 refused steps were skipped \(`done` says which and why\); a step was refused/);
+  later.runner.op({ do: 'go', skip: true });
+  await settle();
+  answer(later, world, 14, 1);
+  await settle();
+  assert.equal(later.items.at(-1).plan.what, 'finished');
+  assert.deepEqual(later.items.at(-1).plan.done.map((d) => d.reason ?? null), ['resource-held', null, null, 'stopped-locally', null, null], 'the owner and the next turn read each skip and its reason');
+});
+
+test('soulsimulation#9535: with --refused skip the last act, and every refusal the next act would meet too, is still handed back at once', async () => {
+  const run = async (steps, reason, extra = { refused: 'skip' }) => {
+    const world = freshWorld(), c = client(join(dir, `p${files++}.json`), world);
+    c.runner.op({ do: 'set', ...extra, steps });
+    await settle();
+    answer(c, world, 11, 2, reason);
+    await settle(); await settle();
+    return { items: c.items, sent: world.sent.length };
+  };
+  assert.equal((await run(['act sit:chair', 'wait 1s'], 'resource-held')).items.length, 1, 'no act is left after it');
+  for (const reason of NEVER_PASSED) {
+    const { items, sent } = await run(['act sit:chair', 'act walk:gate'], reason);
+    assert.deepEqual([items.length, items[0]?.plan.reason, items[0]?.plan.step, sent], [1, reason, 1, 1], reason);
+  }
+  // Without the flag: as before, byte for byte
+  const { items } = await run(['act sit:chair', 'act walk:gate'], 'resource-held', {});
+  assert.deepEqual(items.map(({ rule, intentionId, plan, why, ...rest }) => [rest, { ...plan, id: '' }]), [[{ count: 1, at: freshWorld().now, priority: 'promises' },
+    { id: '', status: 'paused', what: 'refused', step: 1, of: 2, on: 'act sit:chair', reason: 'resource-held', done: [], left: ['act walk:gate'], ends: '2026-12-06T12:00:00.000Z',
+      say: 'a step was refused: plan go sends it again, plan go --skip skips it, plan stop ends it' }]]);
+  assert.deepEqual(Object.keys(newPlan(['act a:b'], 0)), ['v', 'id', 'setAt', 'endsAt', 'status', 'step', 'steps', 'current', 'done', 'paused']);
+  assert.throws(() => newPlan(['act a:b'], 0, { refused: 'stop' }), { code: 'plan-refused' });
 });
 
 test('the owner\'s message and the agent\'s own act pause it; plan stop ends it; automation pause sends nothing', async () => {

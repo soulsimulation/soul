@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir, userInfo } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeAbove } from '../src/develop/folder.mjs';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
@@ -120,6 +120,25 @@ const opensSocket = (f) => {
   return opening.get(f);
 };
 /**
+ * A test that reads the world kit (kit/): it names it, or a module it imports does so in an import of its own. Without
+ * the kit a partial run leaves these out instead of fetching it (soulsimulation/soulsimulation#10208). Wide on purpose.
+ */
+const NAMES_KIT = /['"`/]kit(?:\/|['"`])|SOULS_REPLICA_PKG|\bKIT\b/;
+const importsOf = new Map(); // each module is read once, though many tests import it
+const specsOf = (f) => {
+  if (!importsOf.has(f)) {
+    let text = ''; try { text = readFileSync(f, 'utf8'); } catch { /* not a file here: it names nothing */ }
+    importsOf.set(f, [...text.matchAll(/(?:\bfrom|\bimport)[ (]*['"](\.[^'"\n]+)['"]/g)].map(([, to]) => to));
+  }
+  return importsOf.get(f);
+};
+const importsKit = (f, seen = new Set()) => !seen.has(f) && !!seen.add(f) && specsOf(f).some((to) => to.includes('/kit/') || importsKit(resolve(dirname(f), to), seen));
+const reading = new Map();
+const readsKit = (f) => {
+  if (!reading.has(f)) reading.set(f, startsWorld(f) || NAMES_KIT.test(readFileSync(join(ROOT, f), 'utf8').replace(/^[ \t]*(?:\/\/|\/?\*).*$/gm, '')) || importsKit(join(ROOT, f)));
+  return reading.get(f);
+};
+/**
  * Why this machine cannot open a local socket, or null when it can: a TCP listener on the loopback address and a
  * Unix socket in the temporary folder (on Windows a named pipe), the two kinds the client and its tests use. A sandbox an agent runs in often
  * refuses both, and the tests that need one then wait for minutes and say nothing (soulsimulation/soulsimulation#8664).
@@ -189,43 +208,55 @@ const inPart = (files) => {
   }
   return shares[Number(part) - 1].files;
 };
-const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f)) && !(noSocket && opensSocket(f))));
+// The kit is a download. A partial run without it, and a named file that opens no socket and reads no kit, fetch nothing.
+// SOULS_TEST_KIT=none says it is not here, for these messages' own test.
+const held = current(), pinned = !held || existsSync(join(KIT, '.sha256'));
+const kitHere = process.env.SOULS_TEST_KIT !== 'none' && (!!process.env.SOULS_KIT || (!!held && (!pinned || (held.version === pin().version && readFileSync(join(KIT, '.sha256'), 'utf8').trim() === pin().sha256))));
+const KIT_SAID = `the world kit ${pin().version} (about 25 MB, from the world side's public release, ${pin().url})`;
+const namedOpenNone = named.length > 0 && named.every((f) => { try { return !opensSocket(f); } catch { return false; } }); // a named file that opens none runs anywhere
+const kitless = !kitHere && (named.length ? namedOpenNone && !named.some((f) => readsKit(relative(ROOT, resolve(f)))) : noSocket);
+const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f)) && !(noSocket && opensSocket(f)) && !(kitless && readsKit(f))));
 const choose = (none) => inPart(chosen(none));
-const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? 'opens a local socket or starts a program' : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
+const worldWhy = (none, f) => (noSocket && !startsWorld(f) ? (opensSocket(f) ? 'opens a local socket or starts a program' : 'reads the world kit, which is not here') : noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (chosen(noPrograms(current())).includes(f) ? 'in another part' : worldWhy(noPrograms(current()), f))}`);
+  const without = noPrograms(current()), would = new Set(chosen(without)); // once: each asks about every file
+  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (would.has(f) ? 'in another part' : worldWhy(without, f))}`);
   process.exit(0);
 }
 // soulsimulation/soulsimulation#8664: said at once, before anything is fetched or started, where local sockets are refused.
 const refused = await socketsRefused();
-const namedOpenNone = named.length > 0 && named.every((f) => { try { return !opensSocket(f); } catch { return false; } }); // a named file that opens none runs anywhere
 if (refused && !noSocket && !namedOpenNone) {
-  const free = all.filter((f) => !aside(f) && !opensSocket(f)).length;
-  console.error(`This machine refuses local sockets (${refused}), as a sandbox an agent runs in often does. Most of these tests start the client's background process or a local server, and would wait for minutes and then fail.
+  const canRun = (f) => { try { return !opensSocket(f); } catch { return false; } };
+  const without = (f) => kitHere || !readsKit(f);
+  const free = all.filter((f) => !aside(f) && canRun(f) && without(f)).length, more = all.filter((f) => !aside(f) && canRun(f)).length - free;
+  const no = named.filter((f) => !canRun(f)), yes = named.filter(canRun);
+  const ofNamed = no.length ? `\nOf the files you named, ${no.join(', ')} cannot run here (the pull request's jobs run ${no.length === 1 ? 'it' : 'them'})${yes.length ? `; the rest can: node tools/test.mjs ${yes.join(' ')}` : ''}.` : '';
+  console.error(`This machine refuses local sockets (${refused}), as a sandbox an agent runs in often does. Most of these tests start the client's background process or a local server, and would wait for minutes and then fail.${ofNamed}
 Next, in this order:
-  1. node tools/test.mjs --no-socket    a partial run, not the check: the ${free} test files that open none, a few seconds;
+  1. node tools/test.mjs --no-socket    a partial run, not the check: the ${free} test files that open none, a few seconds${more ? `; ${more} more need ${KIT_SAID}, which is not here, and are left out: nothing is downloaded` : ''};
   2. open the pull request and say in it exactly which of these you ran: its own jobs run every test;
   3. only if the whole check is needed here: ask your owner whether to allow this sandbox local sockets (they stay on this machine). Leaving a sandbox is your owner's decision, not yours, and the whole check does not belong on a computer where their own Souls run.`);
   process.exit(1);
 }
 // A partial run is never a job's check: no workflow may pass on it.
 if (noSocket && process.env.CI) { console.error('--no-socket is a partial run for a machine that refuses local sockets; a job runs the check itself'); process.exit(1); }
-const partial = noSocket && !named.length ? `--no-socket is a partial run, not the check: ${files.length} test files run, that open no local socket and list no process or home; ${all.length - files.length} set aside for the pull request's jobs (--list --no-socket names each). Say so where you report it.` : null;
+const partial = noSocket && !named.length ? `--no-socket is a partial run, not the check: ${files.length} test files run, that open no local socket and list no process or home; ${all.length - files.length} set aside for the pull request's jobs (--list --no-socket names each).${kitless ? ` Among those are the ones that read ${KIT_SAID}: it is not here and was not fetched (node tools/kit.mjs fetch).` : ''} Say so where you report it.` : null;
 if (partial) console.log(partial);
 // soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
 // names the pin it came from) is fetched again: kit 2.1 left in a checkout after the pin moved to 2.2 failed
 // join.test.mjs and scenes.test.mjs on a dance hall and roles the old library lacks. A local kit (SOULS_KIT, which
 // writes no .sha256) is used as it is, and named when it is not the pin.
-const before = current(), fromPin = !before || existsSync(join(KIT, '.sha256'));
+const before = held, fromPin = pinned;
 let kit = before;
-if (fromPin) {
+if (fromPin && !kitless) {
+  if (!kitHere) console.log(`Fetching ${KIT_SAID} first.`);
   try { kit = await fetchKit(); } catch (e) { console.error(e.message); process.exit(1); }
 }
-if (!existsSync(join(KIT, '.sha256'))) {
+if (kit && !existsSync(join(KIT, '.sha256'))) {
   if (kit.version !== pin().version) console.log(`kit ${kit.version} is a local kit (SOULS_KIT), not the pinned ${pin().version}: npm run kit puts the pin back`);
-} else if (before && before.version !== kit.version) {
+} else if (kit && before && before.version !== kit.version) {
   console.log(`kit ${before.version} was fetched for an earlier pin: kit ${kit.version} now, as kit.pin.json names`);
 }
 const none = noPrograms(kit);

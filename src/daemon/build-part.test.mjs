@@ -75,8 +75,21 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
   // One who listens is told of the part once it is in (not read while it was carried), over `next` and `stream` alike; the rest in build-parts.test.mjs.
   roots.now = building(3, { placed: true });
   await shows('the beam in its place', (a) => a.doing === 'standing');
+  // soulsimulation#10193: a reader whose word never comes leaves it for the next one; the command itself is told it once.
+  const unsaid = await ask('next', { listener: 'dead', now: true, confirm: true });
+  assert.deepEqual([unsaid.confirm, unsaid.lines.map((l) => l.what)], [true, ['part']]);
+  assert.deepEqual((await ask('next', { listener: 'dead', now: true, confirm: true })).lines.map((l) => [l.what, l.again]), [['part', true]]);
+  await ask('printed', { listener: 'dead', lines: [] }); // it printed something else
+  const program = () => new Promise((ok) => {
+    const p = spawn(process.execPath, [fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), 'next', '--now'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: root, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+    let said = '';
+    p.stdout.on('data', (d) => { said += d; });
+    p.on('exit', (code) => ok([code, said.split('\n').filter(Boolean).map((l) => JSON.parse(l))]));
+  });
+  const [code, printed] = await program();
+  assert.deepEqual([code, await program()], [0, [3, []]]);
   const heard = async () => (await ask('next', { listener: 'one', now: true })).lines.filter((l) => l.what === 'part');
-  const [line, more] = await heard();
+  const [line, more] = printed.filter((l) => l.what === 'part');
   assert.match(line.note, /^.+ is in, carried by you and .+; 1 of \d+ places filled$/);
   assert.deepEqual([line.in, more, await heard(), (await ask('stream', { stream: 'two', since: 0, turns: true, seconds: 0 })).lines.filter((l) => l.what === 'part')], [[id(BEAM)], undefined, [], []]);
   roots.now = building(4, { crew: true });

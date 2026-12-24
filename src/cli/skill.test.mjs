@@ -65,7 +65,7 @@ const HOME = {
   safety: ['feedback', 'report'],
 };
 const FAMILY = { dashboard: 'account', looks: 'account', wakes: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
-  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
+  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', 'director-together': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
 const COMING = ['cast', 'turn', 'direct'].filter((c) => !COMMANDS.has(c));
@@ -118,7 +118,7 @@ test('the frontmatter follows the practice of skills: name souls, a description 
 test('the core alone teaches look, find, act, pending and ack, and names plan for an errand of several acts (souls#6431)', () => {
   const taught = new Set(commandsIn(core).map((s) => s.split(' ')[0]));
   for (const c of ['look', 'find', 'act', 'pending', 'ack', 'plan']) assert.ok(taught.has(c), c);
-  for (const words of ["`plan 'act walk:library' 'act sit:<chair id>'`", '`plan`:', '`plan stop`', 'a new one replaces it']) assert.ok(pages.time.includes(words), words);
+  for (const words of ["`plan 'act walk:library' 'act sit:<chair id>' --refused skip`", '`plan`:', '`plan stop`', 'a new one replaces it']) assert.ok(pages.time.includes(words), words);
   // souls#6651: a plan step takes a name as act does; one of several words is quoted inside the step
   assert.ok(pages.time.includes("`\"act 'walk:living room'\"`") && !/ids, not names/.test(pages.time));
   assert.doesNotMatch(core, /plan` of ids/);
@@ -338,7 +338,10 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
   for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
-  for (const words of ['`pending --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  for (const words of ['`<soul>` your id', '`pending`', '`direct`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  // soulsimulation#9535: what a conductor missed: who starts a first turn, and how a group's goal is held by the world
+  assert.ok(pages.director.includes('**First turns.** Neither `cast up` nor a wish starts a turn'));
+  for (const words of ['never one sentence to `all`', '"in a rule"', 'stays open 60 seconds', 'It is done when the world says so']) assert.ok(pages['director-together'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });
 

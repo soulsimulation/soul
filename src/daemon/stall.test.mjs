@@ -41,6 +41,13 @@ fs.fsyncSync = (fd) => {
   if (held.has(fd)) { fs.appendFileSync(holds, 'held\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); }
   return fsync(fd);
 };
+// The thread beside the loop asks for the same flush by promise: held as long, its thread left free.
+const openAside = fs.promises.open, later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+fs.promises.open = async (path, ...rest) => {
+  const f = await openAside(path, ...rest);
+  if (String(path).endsWith('daemon.json.tmp')) { const sync = f.sync.bind(f); f.sync = async () => { fs.appendFileSync(holds, 'held\\n'); await later(slow); return sync(); }; }
+  return f;
+};
 syncBuiltinESMExports();
 `)}`;
 

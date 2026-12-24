@@ -51,8 +51,8 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build`,
-   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away` by `awake`; `away-turn`, `away-setup`, `wakes` by `time`; `director-turn`, `director-notes` by `director`. `start` (the core's own line)
-   counts as indexed: it names `approve`. An app's page (#6427, from `harness.mjs`) is one level
+   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away` by `awake`; `away-turn`, `away-setup`, `wakes` by `time`; `director-turn`, `director-notes`, `director-together` by `director`. `start` (the core's own line)
+   counts as indexed: it names `approve`. An app's page (`harness.mjs`) is one
    further, via `help harness`; each names `harnesses`.
    `help automation`, `help listening`: other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is
@@ -72,7 +72,7 @@ See also: `help <a>`, `help <b>`
 
 - The voice is the skill's: imperative, exact forms, no explanation of internals, no history.
 - `help` with no topic prints the index lines (from each page's `When:`), then the command list. An unknown topic
-  prints the same index and is refused as today (`help-topics`).
+  is refused (`help-topics`), naming up to 3 pages with the word.
 - A test checks: every index line has a file and every indexed file a line; the `When:` matches the index line; the
   size limit; every command a page teaches exists and parses.
 - Adding a page is one file, its name in `pages.mjs` and one index line.

@@ -80,9 +80,11 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
 
 // souls#8884: a thing's own nearest act before another thing's. The lamp is the library's floor lamp under the act words
 // of other kinds (`turn_on`, `turn_off`), as a new kind may have them.
+// The kettle here has a switch_on and no switch_off, whatever the library's kettle offers (soulsimulation/soulsimulation#10208).
+const kettleKind = kind('kitchen/kettle'), { switch_off: _none, ...kettleForms } = kettleKind.forms;
 const floorLamp = kind('lights/floor_lamp'), { switch_on, switch_off, ...dims } = floorLamp.forms;
 const home = { 'eden:reading_lamp': { ...floorLamp, forms: { ...dims, turn_on: switch_on, turn_off: switch_off } }, 'eden:radio': kind('music/radio'),
-  'eden:washbasin': kind('washing/washbasin'), 'eden:campfire': kind('camp/campfire'), 'eden:kettle': kind('kitchen/kettle'), 'eden:chest': kind('storage/chest'),
+  'eden:washbasin': kind('washing/washbasin'), 'eden:campfire': kind('camp/campfire'), 'eden:kettle': { ...kettleKind, forms: kettleForms }, 'eden:chest': kind('storage/chest'),
   'eden:locomotive': kind('vehicles/locomotive'), 'eden:bread_loaf': kind('kitchen/bread_loaf'), 'eden:mosaic_board': kind('art/mosaic_board'), 'eden:lectern': kind('lectern/lectern'), 'eden:podium': kind('signage/podium'), 'eden:golf_flag': kind('signage/golf_flag'), 'eden:humanoid': kind('body/humanoid') };
 const inHome = (...things) => {
   const all = things.map(([k, name], i) => ({ id: id(30 + i), name, kind: `eden:${k}` })), r = new Map(all.map((x) => [x.id, x]));

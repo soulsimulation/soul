@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import { laidSlot, middleOn, onOutline } from '../brief/laid.mjs';
 import { ownPlace } from '../brief/roams.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
+import { onceAnEntry } from '../check/once-an-entry.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -167,9 +168,9 @@ export function crewOf(entry) {
  * outermost grips, each end by itself). The side it is carried along (#8885): for a load its entry states
  * (`statesLoad`), the side its outermost grips are farthest apart on, then the longest side, the longer side, x before
  * y before z; for any other, its longest side. So two carry a tall thing gripped at the ends of a level side standing.
- * Null when the entry states no bounds or fewer than two grips apart.
+ * Null when the entry states no bounds or fewer than two grips apart. Read once an entry (`onceAnEntry`).
  */
-export function loadOf(entry) {
+export const loadOf = onceAnEntry((entry) => {
   const b = entry?.geometry?.bounds_mm;
   if (!Array.isArray(b) || b.length !== 3 || !b.every(Number.isInteger)) return null;
   const at = Object.values(entry.points ?? {}).filter((p) => p?.role === 'grip' && [0, 1, 2].every((k) => Number.isInteger(p.at_mm?.[k]))).map((p) => p.at_mm);
@@ -207,7 +208,7 @@ export function loadOf(entry) {
   const inside = said && said[1] !== said[0] ? said
     : joins && low && 2 * halfWidth <= STRADDLE && within[1] - within[0] >= 2 * APART ? within : null;
   return { axis, long, halfLength: half, halfX: b[0] * 500, halfWidth, wide, hold, joins, inner, middle: [0, b[1] * 500, 0], reach, places: [along[0] - reach[0], along.at(-1) + reach[1]], inside, crew, carried: carriedOf(b, axis, grips[0].at, grips.at(-1).at) };
-}
+});
 
 /** sim::activity::carry::Load::carried_at for a load lifted as its entry lies (E210, E103 D4): its carry's node above
  *  its carriers' feet, µm, so its two end grips (`back`, `front`, mm in its own frame) are HEIGHT up; its lowest side

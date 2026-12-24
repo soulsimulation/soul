@@ -276,12 +276,14 @@ export function publicNameRecords(copy, missingOnly = true) {
  * `tree::BIG_FIELD`, #4713), and so is any field of 1 KiB or more (`tree::FIELD_APART`, souls#6687:
  * a change below a node re-sends its record, never these). One whose record the copy does not hold is left out.
  * `was`: the node's row as last read, whose field under the same hash is the same field, taken without decoding it again
- * (soulsimulation/soulsimulation#8109: with 50 Souls about, 17 % of a client's time).
+ * (soulsimulation/soulsimulation#8109: with 50 Souls about, 17 % of a client's time). `ground: false` leaves the open
+ * ground's tiles out unread (`fieldsButGround`).
  */
-export function allFields(copy, m, was = null) {
+export function allFields(copy, m, was = null, { ground = true } = {}) {
   if (!m.has(0)) return m.get(6) instanceof Map ? m.get(6) : new Map();
   const f = new Map(m.get(6) instanceof Map ? m.get(6) : []);
   for (const [n, h] of m.get(0) ?? []) {
+    if (!ground && Number(n) === F_TILES) continue;
     const hash = hex(h);
     if (was?.apart?.get(n) === hash && was.fields.has(n)) { f.set(n, was.fields.get(n)); continue; }
     const bytes = copy.record(hash);
@@ -290,6 +292,14 @@ export function allFields(copy, m, was = null) {
   }
   return f;
 }
+
+/** The open ground's terrain tiles (`v2/tools/import-eden`): the one field as large as the world. */
+export const F_TILES = 25;
+/** `allFields` but the open ground's tiles, for every reader but a creator's commands on the land: at 4 km a side they
+ *  are 86 MB, which each Soul's client held only to pass them over (soulsimulation/soulsimulation#10197). */
+export const fieldsButGround = (copy, m, was = null) => allFields(copy, m, was, { ground: false });
+/** Whether a row (`rowsOf`) is the open ground: the node holding the tiles, which its `fields` leave out. */
+export const isGround = (row) => Boolean(row && (row.fields?.has(F_TILES) || row.apart?.has(F_TILES)));
 
 /** souls#6675 (replica `tree::CHUNK`): a node with more than 64 children lists in field 10 the hashes of chunk records
  *  `{5: audience, 10: [hash, ...]}`, each the next run of its children's hashes (and chunks of chunks past 64 chunks).
@@ -313,7 +323,8 @@ export function childrenOf(copy, m, read = (h) => { const b = copy.record(h); re
 export const idText = (v) => `${hex(v[0])}-${v[1]}`;
 /** A field's words reference (`{21: [scope, counter]}`) as id text, else null: a map whose 21 holds other numbers is not one. */
 const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(21)[0] instanceof Uint8Array ? idText(v.get(21)) : null);
-/** A kind `namespace:name@hash` as its plain name. */
+/** What a thing that goes from stop to stop says of itself (replica `schedule::calls::F_CALLS`): its stops, which is next, whom it waits for. */
+const F_CALLS = 114;
 /** A node's course field (replica `schedule::F_COURSE`): a thing that moves on its own track. */
 export const F_COURSE = 80;
 /** A place's title (#3699): field 4, a public name's hash (named at import) or a creator's words (`{21: id}`). */
@@ -347,6 +358,7 @@ export const F_BODY_LINE = 31;
 export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
+/** A kind `namespace:name@hash` as its plain name. */
 export const plainKind = (k) => String(k).replace(/@.*$/, '');
 /** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
 export const RESERVES = 'souls:reserves';
@@ -434,7 +446,7 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
     for (const c of childrenOf(copy, root, read)) {
       const m = read(c);
       if (!m || plainKind(m.get(2)) !== 'souls:kind') continue; // its kind first: a place's large fields are not read for this
-      const f = allFields(copy, m), full = f.get(1) ?? f.get(1n);
+      const f = fieldsButGround(copy, m), full = f.get(1) ?? f.get(1n);
       if (typeof full === 'string') out.add(full);
     }
   }
@@ -587,7 +599,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
   // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
-  const fields = allFields(copy, m, rowsWas?.get(id));
+  const fields = fieldsButGround(copy, m, rowsWas?.get(id));
   const text = [];
   for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
@@ -643,6 +655,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
   const roam = roamOf(fields);
   if (roam) Object.defineProperty(row, 'roam', { value: roam });
+  // soulsimulation/soulsimulation#10182: a bus's or a train's stops, read the same way (`callsOf`; not enumerable)
+  const calls = moving ? fields.get(F_CALLS) ?? fields.get(BigInt(F_CALLS)) : null;
+  if (calls instanceof Map && calls.size) Object.defineProperty(row, 'calls', { value: calls });
   // #5940: an imported thing's old id (import-eden F_ORIGIN, field 1), which the world page's Explore names it by
   // (`find/page-names.mjs`; not enumerable: never printed)
   const origin = fields.get(F_ORIGIN) ?? fields.get(BigInt(F_ORIGIN));
@@ -759,7 +774,7 @@ export function shapesOf(copy) {
   while (todo.length) {
     const d = walk.read(todo.pop());
     if (!d) continue;
-    const { m } = d, f = allFields(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
+    const { m } = d, f = fieldsButGround(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
     if (m.has(4)) s.slot = Number(m.get(4));
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (get(23) !== undefined) s.scale = Number(get(23));

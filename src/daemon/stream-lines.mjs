@@ -11,6 +11,7 @@ import { isHoldWord } from '../together/members.mjs';
 import { valuesText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
+import { DECIDE } from './errand.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -52,11 +53,26 @@ const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: `plan 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
-    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}),
+    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}), ...(w.again ? { again: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
     ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}), ...(w.invitation ? { invitation: w.invitation } : {}),
     // souls#7174: a wake is a change the agent asked to hear of; a plan's hand-back says what it asks
     ...TRY(w.plan ? planTry(w.plan) : w.try ?? 'look, then act on why, or end the turn') };
+}
+
+/** soulsimulation#6585: what to do about an answer the gateway never took, by what came of it (daemon.mjs `closeLost`). */
+const CLOSE_REFUSED_TRY = {
+  open: (id) => `ack ${id} "<the same reply>" --close done|failed`,
+  reply: (id) => `ack ${id} "<the same reply>"`,
+  over: () => 'tell your owner in your report, or end the turn',
+  'reply-over': () => 'tell your owner in your report, or end the turn',
+};
+/** The same in words, for the line's `note` and the event's `say`. */
+export function closeRefusedSay(id, what) {
+  const lost = `did not reach your owner, whatever its command said: the world was too busy for over a minute.`, send = `Send it again: \`${CLOSE_REFUSED_TRY[what](id)}\``;
+  if (what === 'open') return `the end of message ${id} ${lost} The message is open again; what you did for it stands, so only answer it. ${send}`;
+  if (what === 'over') return `the end of message ${id} ${lost} Its 15 minutes are over, so your owner was told that no answer came. What you did for it stands: say so in your report.`;
+  return `your reply to message ${id} ${lost} ${what === 'reply' ? send : 'It is too late for another: say it in your report.'}`;
 }
 
 /**
@@ -89,14 +105,23 @@ export function lineOf(e, ctx = {}) {
       const phase = PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
+      const plan = ctx.planAt?.(e.sequence) ?? null; // soulsimulation#10194: the paused plan it leaves to decide on
       return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
-        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
+        ...(plan ? { plan } : {}), ...(failed ? TRY(`receipt ${e.sequence}`) : plan ? TRY(DECIDE) : {}) }, ctx.newer);
     }
+    // soulsimulation#6585: a message's close, or the reply after it, that the gateway had no room for in over a minute
+    case 'close-refused': return { kind: 'act-end', sequence: null, for: e.id, phase: 'refused', reason: 'mailbox.busy', closed: null,
+      note: closeRefusedSay(e.id, e.what), ...TRY(CLOSE_REFUSED_TRY[e.what](e.id)) };
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}), ...(e.why === 'world-archived' ? { detail: e.say } : {}) };
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
     case 'token-refused': return { kind: 'error', code: 'token-refused', detail: 'the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more', fatal: true };
-    case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
+    // soulsimulation/soulsimulation#9535: a notice of this Soul's that did not come up is the end of an act it did not wait
+    // for (`calendar add` answers once it is on its way): why, and the command that posts it again
+    case 'calendar':
+      if (e.what === 'failed' && e.again) return { kind: 'act-end', sequence: e.sequence ?? null, for: null, phase: e.phase, ...(e.reason ? { reason: e.reason } : {}), closed: null, notice: e.title, step: e.step,
+        ...TRY(`your notice did not come up (${e.detail}); to post it again: \`${e.again}\``) };
+      return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
     // #8450: an event began at the place this Soul stands at, and it holds no place there: its join, each free role by
     // its command and the plain join last, as a word said to it
     case 'event-start': return { kind: 'member', what: 'event-started', activity: e.placeId, place: e.place, event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), untrusted: true,
@@ -129,8 +154,9 @@ export function lineOf(e, ctx = {}) {
         ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
-    case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
-      ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };
+    case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, ...(e.changed ? { changed: e.changed } : {}), untrusted: true,
+      // soulsimulation/soulsimulation#9535: news to a role that is called by its own moves; the change that leaves it none calls it
+      ...(e.quiet ? {} : TRY(e.what === 'no-move-left' ? `there is no move left for you there now (\`changed\` says what became of it): \`look ${e.thing}\`, then stay, or go with \`leave ${e.thing}\`` : e.what === 'started' ? `it has begun, stay: \`look\`, then follow it (only to go before its end: \`leave ${e.thing}\`)` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`)) };
     // souls#6485, souls#7921: this Soul's turn came at a thing (a card table's, a chess side's): its turn, as a word said to it
     // soulsimulation#9141: or another member's (`turn-passed`): news, with no `try`
     case 'turn': if (e.what === 'turn-passed') return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.had ? { had: e.had } : {}), ...(e.has ? { has: e.has } : {}), ...(e.why ? { why: e.why } : {}), ...(e.act ? { act: e.act } : {}), note: e.note, untrusted: true };

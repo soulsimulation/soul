@@ -100,6 +100,7 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
+let firstMessage;
 test('A1, A3: a page message is queued once into this chat; with no thread nothing is taken; a failed queue hands it again', async () => {
   // A relay waits as next does, and a time limit with nothing waits again.
   const first = relay('--within', '10s');
@@ -111,6 +112,7 @@ test('A1, A3: a page message is queued once into this chat; with no thread nothi
   // A1: the owner's message: codex is run once, `queue --thread <id> --message "souls next: …"`, and the relay ends 0.
   const put = await mailbox('put', { soul: GRANT, text: 'walk to the library' });
   assert.ok(put.id, JSON.stringify(put));
+  firstMessage = put.id;
   const got = await first.done;
   assert.equal(got.code, 0, JSON.stringify(got));
   assert.equal(got.out, '', 'nothing printed: the lines went into the chat, and codex\'s own output is not passed through');
@@ -135,4 +137,29 @@ test('A1, A3: a page message is queued once into this chat; with no thread nothi
   const again = souls(['next', '--within', '10s']);
   assert.equal(again.status, 0, again.stdout);
   assert.deepEqual(lines(again.stdout).filter((l) => l.kind === 'mail').map((l) => l.id), [put.id], 'handed again, not lost');
+});
+
+test('soulsimulation/soulsimulation#10193: an owner\'s message handed again and again and never printed is never out of sight of `next`', async () => {
+  writeFileSync(exitFile, '0');
+  assert.equal(souls(['ack', firstMessage, 'on my way', '--close', 'done']).status, 0);
+  const put = await mailbox('put', { soul: GRANT, text: 'are you there?' });
+  const ask = (req) => request(runtimeOf(home, SOUL).socket, req, 30_000), mine = (r) => r.lines.find((l) => l.id === put.id);
+  // Four readers printed something else; the fifth died with no word.
+  for (let k = 0; k < 4; k++) {
+    const got = await ask({ op: 'next', listener: `reader-${k}`, start: true, take: true, seconds: 20, confirm: true });
+    assert.ok(mine(got), `reader ${k}: ${JSON.stringify(got)}`); assert.equal(mine(got).again, undefined);
+    await ask({ op: 'printed', listener: `reader-${k}`, lines: [] });
+  }
+  assert.ok(mine(await ask({ op: 'next', listener: 'dead', start: true, take: true, seconds: 20, confirm: true })));
+  const r = souls(['next', '--soul', 'Wren', '--within', '20s']);
+  assert.equal(r.status, 0, r.stdout);
+  assert.deepEqual(lines(r.stdout).filter((l) => l.id === put.id).map((l) => l.again), [true], r.stdout);
+  // A reader's word was lost, but its turn answered: whoever answered has the message, and no `next` hands it again.
+  assert.equal(souls(['ack', put.id, 'yes', '--close', 'done']).status, 0);
+  const more = await mailbox('put', { soul: GRANT, text: 'and now?' });
+  assert.ok((await ask({ op: 'next', listener: 'mute', start: true, take: true, seconds: 20, confirm: true })).lines.some((l) => l.id === more.id));
+  assert.equal(souls(['ack', more.id, 'one moment']).status, 0);
+  await sleep(10_500);
+  const quiet = souls(['next', '--now']);
+  assert.ok(!lines(quiet.stdout).some((l) => l.id === more.id), quiet.stdout);
 });

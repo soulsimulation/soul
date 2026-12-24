@@ -62,6 +62,20 @@ test('a file the disk names elsewhere for one call is where its folder is; a lin
   for (const f of [lock, link]) rmSync(f, { force: true });
 });
 
+// soulsimulation/soul#621's Windows job: two clients took the home's lock in turn, and the lock's folder was removed with the file in it.
+test('a file whose folder is removed at that moment is where the folder was; one of a home outside, and a link, are still refused', () => {
+  const lock = join(mine, '.souls', 'locks', 'turns.lock'), holder = join(lock, 'holder.json'), away = join(theirs, '.souls', 'turns.lock'), led = join(mine, '.souls', 'led.lock'), gone = join(theirs, '$Extend', '$Deleted', '000F00');
+  mkdirSync(lock, { recursive: true }); mkdirSync(gone, { recursive: true }); writeFileSync(holder, '1');
+  try { symlinkSync(join(theirs, '.souls'), led); } catch { /* Windows without the right to make one */ }
+  const paths = [holder, join(away, 'credentials.json'), join(existsSync(led) ? led : away, 'credentials.json')];
+  assert.deepEqual(run(`import fs from 'node:fs'; const was = fs.realpathSync.native, got = [];
+    fs.realpathSync.native = (p) => (/turns\\.lock|led\\.lock/.test(String(p)) ? ${JSON.stringify(gone)} : was(p));
+    for (const p of ${JSON.stringify(paths)}) try { fs.readFileSync(p); got.push('done'); } catch (e) { got.push(e.code); }
+    console.log(JSON.stringify(got));`), ['done', 'EACCES', 'EACCES']);
+  assert.ok(!said().includes('holder.json'), said());
+  rmSync(join(theirs, '$Extend'), { recursive: true, force: true }); rmSync(dirname(lock), { recursive: true, force: true }); rmSync(led, { force: true });
+});
+
 test('what leads out of the temporary folder is still refused: a link, one with a slash at its end, one to nothing, and a file under a linked folder', { skip: process.platform === 'win32' && 'making a link needs a right that a Windows user may not have' }, () => {
   const home = join(mine, '.souls'), out = join(theirs, '.souls'), at = (n) => join(home, n);
   symlinkSync(join(out, 'credentials.json'), at('file')); symlinkSync(out, at('folder')); symlinkSync(join(out, 'not-there'), at('dangling'));
@@ -130,6 +144,18 @@ test('with no runner to tell, a refused home fails the test file itself', () => 
   const alone = { ...env, SOULS_TEST_GUARD: '' }; // empty, or the guard over this test gives its own
   assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',
     `import { readFileSync } from 'node:fs'; try { readFileSync(${JSON.stringify(join(theirs, '.souls', 'credentials.json'))}); } catch { /* swallowed */ }`], { env: alone, stdio: 'ignore' }), { status: 1 });
+});
+
+test('a test file that ends red says how: its code, and who called process.exit; a green one says nothing', () => {
+  const words = (name, code) => {
+    const at = join(mine, `${name}.test.mjs`);
+    writeFileSync(at, code);
+    const { NODE_TEST_CONTEXT: _c, ...alone } = env;
+    return spawnSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, at], { env: alone, encoding: 'utf8' }).stderr;
+  };
+  assert.match(words('leaves', `function leave() { process.exit(3); } leave();`), /leaves\.test\.mjs ended with code 3 after \d+ ms; .*process\.exit was called[^]*at leave /);
+  assert.match(words('fails', `import test from 'node:test'; test('a', () => { throw new Error('no'); });`), /fails\.test\.mjs ended with code 1 .*nobody called process\.exit/);
+  assert.equal(words('passes', `import test from 'node:test'; test('a', () => {});`), '');
 });
 
 // A home of another name, as SOULS_HOME may give it: nothing in its path says it is one.

@@ -41,11 +41,13 @@ export class MailTime {
 
   /** The moment the directory's clock has surely reached, seconds; null before its first message. */
   reached() { return this.#newest && this.#newest.at + (this.steady() - this.#newest.s) / 1000; }
+  /** Whether the 15 minutes of one put `at` are surely over at the directory. One with no time: never. */
+  late(at) { return this.#newest !== null && this.reached() - at >= OPEN_MOST_S; }
   /** Whether message `id` is over at the directory and in no agent's hand. One with no time is never. */
   over(id) {
     const m = this.#got.get(id), h = this.#handed.get(id);
     if (!m || (h !== undefined && this.steady() - h < IN_HAND_MS)) return false;
-    if (this.reached() - m.at >= OPEN_MOST_S) return true;
+    if (this.late(m.at)) return true;
     return m.asked !== this.#asked && this.steady() - this.#askedAt >= GIVEN_WITHIN_MS && this.wall() - m.wall >= OPEN_MOST_S * 1000;
   }
 }

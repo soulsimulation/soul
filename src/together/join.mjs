@@ -27,6 +27,7 @@ import { activityWord, nameIn } from './members.mjs';
 import { LINE_FLAG, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
+import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { standThere } from '../cli/act-wait.mjs';
 import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
@@ -67,17 +68,23 @@ export function servedOf(served, kind) {
   return (Array.isArray(served?.activities) ? served.activities : []).find((a) => a?.kind === entry && Array.isArray(a.roles)) ?? null;
 }
 
-/** Each role of an activity with its free places: [{role, place (plain), most, free}], in the kind's order. */
+/** Each role of an activity with its free places: [{role, place (plain), most, free, byName?}], in the kind's order.
+ *  `byName`: the world serves the role as apart from the crew (`crew: false`): only a join that names it takes it. */
 export function placesOf(row, record) {
   return (record?.roles ?? []).filter((r) => typeof r?.role === 'string').map((r) => {
     const most = Number.isInteger(r.most) && r.most > 0 ? r.most : 1;
     const held = (row.members ?? []).filter((m) => m.role === r.role).length;
-    return { role: r.role, place: local(r.role), most, free: Math.max(0, most - held) };
+    return { role: r.role, place: local(r.role), most, free: Math.max(0, most - held), ...(r.crew === false ? { byName: true } : {}) };
   });
 }
 
+/** soulsimulation/soulsimulation#10228: the free places a join that names none can take: what is offered is what the command offered with it gets. */
+const offeredOf = (places) => places.filter((p) => p.free > 0 && !p.byName);
+/** How many of an activity's members are of its crew: those in a place apart from it are none of its hands. */
+const inCrew = (row, places) => row.members.filter((m) => !places.some((p) => p.byName && p.role === m.role)).length;
+
 /** The free places as the agent names them: `back, side (4)`. */
-export const freeText = (places) => places.filter((p) => p.free > 0).map((p) => (p.most > 1 ? `${p.place} (${p.free})` : p.place)).join(', ');
+export const freeText = (places) => offeredOf(places).map((p) => (p.most > 1 ? `${p.place} (${p.free})` : p.place)).join(', ');
 
 /** Whether a crew stands on the open ground, where `carry open` and `carry offer` put it; a crew under a part holds
  *  that part where it is (in its bay, standing). */
@@ -248,7 +255,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     if (run?.assembly && builds.has(run.assembly.id) && builds.get(run.assembly.id) !== r) continue;
     if (r.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) continue;
     const record = servedOf(served, r.kind), places = placesOf(r, record);
-    if (!places.some((p) => p.free > 0)) continue;
+    if (!offeredOf(places).length) continue;
     const m = Math.min(metres(r.id) ?? Infinity, run?.assembly ? metres(run.assembly.id) ?? Infinity : Infinity, ...r.members.map((x) => metres(x.body) ?? Infinity));
     if (!(m <= within)) continue;
     const crew = isCrew(r.kind);
@@ -260,7 +267,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     } else if (crew) {
       if (childrenOf(rows, r.id).length || !onGround(rows, r)) continue;
       const need = handsOf(rows, r, { kinds, entryOf, at });
-      if (need !== null && r.members.length >= need) continue;
+      if (need !== null && inCrew(r, places) >= need) continue;
       Object.assign(a, { need, slot: goalSlot(rows, r, entryOf) });
     }
     out.push(a);
@@ -289,7 +296,7 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
     const who = nameOf(a.lead.body);
     if (a.crew) {
       const what = a.slot ? ` to bring a ${a.slot.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')} to ${a.slot.bayName ?? a.slot.bay}, slot ${a.slot.name}` : '';
-      const hands = a.need ? `, ${a.members.length} of ${a.need} hands` : '';
+      const hands = a.need ? `, ${inCrew(a, a.places)} of ${a.need} hands` : '';
       return `${who} opened a carry crew${what} (${a.id}, ${metresText(a.m)}${hands}); free places: ${free}: \`join ${a.id}\``;
     }
     return `${who}'s ${a.word} (${a.id}, ${metresText(a.m)}, ${a.started ? 'started' : 'not started yet'}) has free places: ${free}: \`join ${a.id}\``;
@@ -325,9 +332,10 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
   const record = servedOf(served, row.kind), places = placesOf(row, record), word = wordOfRow(rows, row, { kinds, entryOf });
   if (!places.length) return no('join-not-served', `the world serves no places for ${word}: \`together kinds\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
-  const p = asked === null ? places.find((x) => x.free > 0) : places.find((x) => x.place === asked);
+  const p = asked === null ? offeredOf(places)[0] : places.find((x) => x.place === asked);
   if (asked !== null && !p) return no('role-unknown', `${word} has no place ${asked}: its places are ${places.map((x) => x.place).join(', ')}`);
-  if (!p) return no('activity-full', `${word} (${id}) has no free place`);
+  // soulsimulation/soulsimulation#9535: who stands at a thing the world builds is in the builders' way
+  if (!p) return no('activity-full', `${word} (${id}) has no free place${worldRunOf(rows, row, { kinds, entryOf })?.assembly ? ': stay away from it while they build' : ''}`);
   if (p.free === 0) {
     const by = row.members.filter((m) => m.role === p.role).map((m) => nameIn(rows, m.body, mine)).join(', ');
     return no('role-taken', `${p.place} by ${by}; free: ${freeText(places) || 'none'}`);
@@ -340,7 +348,7 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
     if (!onGround(rows, row)) return no('carry-holding', `${id} holds a part where it stands: it wants no more hands`);
     // More hands than its load takes are refused at the take (`carry-crew-too-large`): none is added here.
     const need = handsOf(rows, row, { kinds, entryOf, at });
-    if (need !== null && row.members.length >= need) return no('carry-crew-full', `${id} has the ${need} hands its load takes: \`look\` for another`);
+    if (need !== null && !p.byName && inCrew(row, places) >= need) return no('carry-crew-full', `${id} has the ${need} hands its load takes: \`look\` for another`);
     const load = crewLoad(rows, row, { at, entryOf, kinds });
     const sides = row.members.filter((m) => local(m.role) === 'side').length;
     const end = p.place === 'side' ? `side${sides + 1}` : p.place;
@@ -446,8 +454,8 @@ const ownSlotsOf = (r) => (r?.places?.in === 'this' && Array.isArray(r.places.sl
  *  the enter form's slot argument whose place is on another thing, `own`: one in the thing itself; `join` names both;
  *  `of`: the thing's places that argument may be, when the form lists them;
  *  `open` and `part` as the role says them). A link with such forms that is not a declared role (a bed's, a poster's,
- *  the swings') is never offered. */
-export function rolesOf(entry) {
+ *  the swings') is never offered. Read once an entry (`onceAnEntry`). */
+export const rolesOf = onceAnEntry((entry) => {
   const forms = Object.entries(entry?.forms ?? {}), out = [];
   for (const role of Object.keys(entry?.roles ?? {})) {
     const r = entry.roles[role], l = entry.links?.[role];
@@ -497,7 +505,7 @@ export function rolesOf(entry) {
     if (led.length) o.led = led;
   }
   return out;
-}
+});
 
 /**
  * souls#7922: the roles that lead a member's role (`led`) and that nobody holds now, the one that starts its part

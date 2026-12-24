@@ -56,10 +56,10 @@ and `stream --next` become other names for `next` and leave the skill.
 
 One JSON object per line, in the form `stream` prints today (`v`, `kind`, `soul`, the item's own fields, `n`,
 `clientNowUtc`). Words from the world carry `untrusted: true`. Every item has an `id` that stays the same across
-restarts, and items handed again carry `again: true`. Only an owner's message is handed again, until an act serves it
-or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called) has no message
-to close: it is handed once and counts as taken when it is handed, so a turn that reads it and leaves it is not woken
-by it again (souls#7405).
+restarts, and items handed again carry `again: true`. Only an owner's message is handed again once it was printed, until
+an act serves it or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called)
+has no message to close: printed once, it counts as taken, so a turn that reads it and leaves it is not woken by it
+again (souls#7405). What several Souls have at one moment is printed together.
 
 Exit codes tell a harness what to do without reading the lines:
 
@@ -79,7 +79,7 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
+| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open or the plan is paused (then with `plan`, below), or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). A notice of `calendar add` that did not come up is one too, with `notice`, its title, the step that failed and the command that posts it again (soulsimulation/soulsimulation#9535). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due; another Soul invited this one to an event of its own: once for an event, at most once a day from one host, and not within a day of a no to that host. Its `why` is always `an invitation to an event`; the host's words are only in `invitation` (`event`, `host`, `title` cut to one line, `place`, `at`, `startsInMinutes`), read as the calendar stands when it is handed, and `try` is its two answers; over, gone or answered by then, it is not handed (soulsimulation/soulsimulation#9132) | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
@@ -90,7 +90,7 @@ A line that needs a turn carries `try`, the one command to send (souls#7174): an
 yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
 newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
 `wake` and a `plan` hand-back. A `member` line `part-ended` (this Soul's own act ended its part in something, with the
-command that takes it again) wakes nobody: it comes beside other lines. So does an `away` line `held`, once: a row of Away's log that cannot be read held Away
+command that takes it again) wakes nobody: it comes beside other lines. Nor does `showed` (what a thing's lead changed there) wake a Soul whose role has a move of its own: that move calls it (`your-move`), and the change that leaves it none does once (`no-move-left`, with what `changed`; soulsimulation/soulsimulation#9535). So does an `away` line `held`, once: a row of Away's log that cannot be read held Away
 under the owner's cost cap, and its `say` is for the owner. A default `stream` prints only those, of every kind, and a fatal error;
 news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
 An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
@@ -100,8 +100,9 @@ replaces the running plan in one command, `plan '<step>' ... --for <message id>`
 (`done` when it finished, `failed` at its end time).
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
-people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides
-with it.
+people, then plans and promises, then events. One run of `next` is one delivery, however many
+Souls have something in it, and costs one turn at most. A Soul's part that holds an owner's message is free, whatever
+else rides with it.
 
 ### What never causes a turn
 
@@ -136,11 +137,27 @@ outlives the client's process and the harness. An item is in one of three states
 
 The rules that follow from it:
 
+- **Handed means printed** (soulsimulation/soulsimulation#10193). `next` tells each Soul's client which lines it printed,
+  after it has written them out. What it says it left out (its character budget) waits for the next run. When no word
+  comes within 10 seconds, or the client itself ended first, every line of that hand waits again, whatever its kind; the
+  hand does not count, and the turn it was charged is given back. The trade: a reader that printed and ended before its
+  word gets those lines twice, the second time with `again: true`. That is rare, and none is lost. A reader that always
+  ends before its word does not get them for ever: a line handed three times with no word counts as printed, and its turn
+  is spent. An owner's message is never let go: after three such hands `next` hands it again every 10 minutes, until it
+  was printed.
+- **An answered message is not new again** (soulsimulation/soulsimulation#10193). The gateway gives what is still open at each
+  sign-in. One the client closed as its connection fell is not handed to the agent again: its close goes once more,
+  several of them a second apart.
+- **An answer the world had no room for goes again, and is never lost in silence** (soulsimulation/soulsimulation#6585). The
+  gateway takes a few frames of a client at a time and names the one it refused (`mailbox.busy`): that one goes again,
+  after 1, 2, 4 and up to 32 seconds, and no other. Refused all the while, the agent gets an `act-end` line (`sequence`
+  null, `reason` `mailbox.busy`): the message is open again, and `try` says how to answer it; once its 15 minutes are over
+  it stays closed, and the line says that the owner was told no answer came. A gateway of an older world names none: a close then goes again only when it alone can be meant, or at the next sign-in.
 - **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
   the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
   handed is given it at once, so a restarted harness loses no message.
 - **Anything else is handed once** (souls#7405). A line with no message to close (a wake, a plan's end, an act's
-  end, an invitation, a name called) is taken as it is handed. The trade: a harness killed between a hand and its
+  end, an invitation, a name called) is taken once it is printed. The trade: a harness killed between the print and its
   turn loses that line; a chat that reads a notice and leaves it is never woken by it again.
 - **Words said to the Soul are told once, though they come twice** (soulsimulation/soulsimulation#9773). A whisper, or a
   line with its name, comes live and in the inbox its gateway keeps. Whichever way hands it to the agent first counts
@@ -152,7 +169,8 @@ The rules that follow from it:
   kept words is not the words: they stay in `pending` until it has shown them, for a day at most, and an unattended
   turn that confirms their wake unread is woken for them once more.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
-  item. This is what stops a harness that runs `next` in a loop from waking itself.
+  item, also when that end closed the message, if the Soul's plan is paused (`plan` in the line). This is what stops a
+  harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most
   three times in all. After that it is listed in `automation` as unanswered and the owner's page says the Soul has
   not replied.
@@ -225,12 +243,24 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
   the client. The item carries the plan's state: its id, the step's number, what was sent, the world's reason with
   what would work, the steps done and the steps left. The turn answers `plan go` (send the step again),
   `plan go --skip`, `plan stop`, or a new plan.
+  **Set with `--refused skip`** (soulsimulation/soulsimulation#9535) the plan goes on past a refused act, with no turn:
+  the step stays in `done` with `skipped`, its words (`on`) and the `reason`, in `plan`, `turn` and the plan's next item.
+  It is handed back all the same when two acts in a row are refused, when no act is left after it, and for a reason the
+  next act would meet too (`NEVER_PASSED` in `src/schedule/plan.mjs`: the Soul is not in the world, has no permission, its login or
+  its world is gone or cannot be read, the world takes no act from it now, or its own newer act has its body).
 - **An overdue step** is handed back the same way: an act with no final receipt 10 minutes after its declared end,
   or a wait whose limit passed. A plan never sits silently.
 - **Finished** hands one `plan` item, so the agent decides what comes next.
 - **The owner's message pauses it.** No new step is sent once a message arrives; the act under way is left to end.
   The message is handed with the plan's state, and the turn says `plan go` or `plan stop`. The owner's word comes
   before the plan.
+- **The act that served it leaves the plan paused.** The end of the newest act the agent sent while its plan was paused
+  is handed as an `act-end` with `plan` and `try: plan go | plan stop`, once and not charged, however the message
+  closed: by that end, by a reply before it, by a `stop`. The client never carries the plan on by itself: an owner who
+  said "wait" is not overruled by an arrival. Not handed after `plan go`, `plan stop` or a new plan, nor when no plan is
+  paused, nor when the act's own command waited for the end (`--wait`): its answer has the end, and `plan`. An end that
+  never came is handed as `phase: unknown` when a plan's own step would be overdue
+  (soulsimulation/soulsimulation#10194).
 - **The agent's own hand pauses it.** A body act the agent sends itself while a plan runs (`act`, `walk`, `stop`,
   `object`) pauses the plan, and the answer says so. Speaking, replying and reading do not.
 - Other items (a wake, an invitation, a name called) do not pause it. The turn they cause decides.

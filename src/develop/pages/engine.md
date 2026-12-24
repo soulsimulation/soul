@@ -7,8 +7,8 @@ ready in it: nothing to approve, no account to make.
 
 **It runs code, on your owner's compute yes (`develop`, rule 2).** Say first: two checkouts of the world side,
 each with an engine build, about 5 GB with the Rust toolchain (the simulation's tests: 27 more); 4 to 12 minutes
-for each one's first, 1 to 3 after a change. `run.sh` downloads the Soul client with `gh`, so with your owner's GitHub
-sign-in if there is one. To install first (`rustup`, a C compiler, `caddy` 2.10, `gh`), and all it does:
+for each one's first, 1 to 3 after a change. `run.sh` downloads the Soul client from its release, with
+no sign-in. To install first (`rustup`, a C compiler, `caddy` 2.10), and all it does:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/development.md#try-an-engine-change
 
 1. **Main first, in its own checkout.** `v2/tools/dev/run.sh --copy pond-village` there. It runs until stopped:

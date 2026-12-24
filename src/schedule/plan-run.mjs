@@ -30,7 +30,7 @@
 
 import { matches } from '../match/match.mjs';
 import { ON_TIME_MS } from './schedule.mjs';
-import { STEPS_MOST, advance, go, handBack, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
+import { STEPS_MOST, advance, go, handBack, mayPass, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
 import { stoppedWords } from '../check/words.mjs';
 
@@ -60,7 +60,16 @@ export function planRunner(file, self, deps) {
   };
   // souls#7216: a refused step. A routine's run whose routine says `refused skip` (its default) ends there, is counted
   // and listed, and wakes no one: the next repeat runs. `wake` and `stop`, and every plan the agent set, are handed back.
+  // soulsimulation#9535: a plan set with `--refused skip` goes on past it where `mayPass` allows: no turn, and what was
+  // skipped and why stays in the plan's state for the next turn and the owner. The next step starts at once.
   const refused = (extra, now) => {
+    if (!plan.routine && mayPass(plan, extra)) {
+      deps.log(`plan ${plan.id}: refused at step ${plan.step + 1} (${extra.reason}); skipped, it goes on`);
+      advance(plan, now, { skipped: true, refused: String(extra.reason), ...(extra.detail ? { detail: String(extra.detail).slice(0, 200) } : {}) });
+      save();
+      again = true;
+      return;
+    }
     if (!plan.routine || (plan.routine.refused ?? 'skip') !== 'skip') { back('refused', extra, now); return; }
     handBack(plan, 'refused', extra, now);
     plan.status = 'skipped';
@@ -277,7 +286,7 @@ export function planRunner(file, self, deps) {
       const now = deps.now();
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
-        const next = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        const next = newPlan(req.steps, now, { ...(req.endsMs ? { endsMs: req.endsMs } : {}), asSet: !req.routine, ...(req.refused !== undefined ? { refused: req.refused } : {}) });
         if (req.routine) next.routine = req.routine;
         if (req.by) next.by = req.by; // #8804: `owner`, or `me` (the Soul, in an away turn)
         plan = next;
