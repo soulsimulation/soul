@@ -1,12 +1,12 @@
-# Trial, never merged: what a new Soul's home holds of a plan's kind, on a world this job starts.
+# Trial, never merged: the changed test on main, and on the client from before join opened a build (its red is looked for).
 name: trial-join-opens
 on: { push: { branches: [trial/join-opens] } }
 permissions: { contents: read }
 jobs:
-  homes:
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env: { BRAIN_MODE: fake }
+    env: { BRAIN_MODE: fake, T: src/together/join-opens.world.test.mjs }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -15,9 +15,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - run: |
-          t() { echo "=== $1"; shift; env "$@" node tools/test.mjs src/together/diag.world.test.mjs > t.log 2>&1; echo "exit $?"; grep -E 'DIAG|^# (pass|fail)|not ok|Error' t.log | cut -c1-1800; }
-          t "files laid, 7 entries, test world" D_LAID=1
-          t "nothing laid, 7 entries, test world" X=1
-          t "nothing laid, every entry, test world" D_ALL=1
-          t "nothing laid, every entry, New world's facts" D_ALL=1 D_FACTS=.github/scripts/empty-facts.json
-          tail -60 t.log | cut -c1-600
+          red=0; for i in 1 2 3 4 5 6 7 8; do node tools/test.mjs $T > t.log 2>&1 && echo "main, test $i green" || { red=1; echo "main, test $i RED"; grep -A30 '^not ok' t.log | head -40; }; done; exit $red
+      - run: |
+          cp $T keep.mjs; git fetch -q --depth 1 origin c0d01a1a989710dcef45d6e89ef442437624cc38; rm -rf src; git checkout -q FETCH_HEAD -- src; cp keep.mjs $T
+          for i in 1 2; do node tools/test.mjs $T > t.log 2>&1 && { echo "before 586, test $i green: it does not find the fault"; exit 1; } || { echo "before 586, test $i red"; grep -A24 '^not ok' t.log | head -30 | cut -c1-700; }; done
