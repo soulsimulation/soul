@@ -142,6 +142,7 @@ const SAMPLES = {
   heard: [{ from: WHO, words: 'psst', whisper: true }, { from: WHO, words: 'Wren, over here' }, { from: WHO, words: 'hello all' }],
   'prayer-answered': [{ quoted: { answer: 'yes', prayer: 'rain' } }],
   answer: [{ sequence: 40, answer: 2, reason: 'seat.taken' }],
+  'close-refused': [{ id: 'm_1', open: true }, { id: 'm_1', open: false }],
   reconnected: [{}], disconnected: [{}], replaced: [{ detail: 'another client' }], 'token-refused': [{}], calendar: [{ what: 'posted', item: T }],
   'event-start': [{ placeId: T, place: 'band 1', item: T, join: `join ${T}`, roles: ['leader', 'player'] }, { placeId: T, place: 'band 1', item: T, join: `join ${T}` }, { placeId: T, place: 'band 1', item: T, arriving: true }],
   line: [{ what: 'offered', ...at }, { what: 'offered', thing: T, act: 'post_question' }, { what: 'taken', ...at }, { what: 'not-taken', ...at }, { what: 'place', ...at, place: 2, off_s: 60 },
