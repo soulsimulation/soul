@@ -1,8 +1,8 @@
 # Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and one scripted conductor in test worlds this job starts.
-name: trial-together
-on: { push: { branches: [trial/n15-together] } }
+name: trial-again
+on: { push: { branches: [trial/n15-again] } }
 permissions: { contents: read }
-concurrency: { group: trial-together, cancel-in-progress: true }
+concurrency: { group: trial-again, cancel-in-progress: true }
 jobs:
   goal:
     runs-on: ubuntu-24.04
@@ -10,8 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        goal: [meal, game, bay]
-        client: [cfe9f14305ee2d3aa7dc757356b13d666145faf2, 62fe1dc3b267690095fa17961df0d43d97eceb39]
+        include:
+          - { goal: meal, crew: 6 }
+          - { goal: game, crew: 6 }
+          - { goal: bay, crew: 4 }
+          - { goal: bay, crew: 6 }
     env: { BRAIN_MODE: fake, ENGINE: 2fc27bfb687b93a89e4118e6dbd6b5daa737a63a }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,7 +27,7 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: '${{ matrix.client }}', path: client-tree }
+        with: { persist-credentials: false, ref: 'trial/n15-client', path: client-tree }
       - run: node tools/kit.mjs fetch
       - name: The engine's repository, its programs from the kit, and this checkout's client
         run: |
@@ -37,5 +40,5 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "CLIENT_DIR=$RUNNER_TEMP/client"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - run: node tools/trial/n15/goal.mjs ${{ matrix.goal }}
-        env: { CLIENT_REF: '${{ matrix.client }}' }
+      - run: node tools/trial/n15/again.mjs ${{ matrix.goal }}
+        env: { CREW: '${{ matrix.crew }}' }
