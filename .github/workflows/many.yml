@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { template: [eden-district, eden-2026] }
+      matrix: { template: [eden-district, eden-2026], souls: [2, 10] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -29,28 +29,8 @@ jobs:
           MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
           (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
           mkdir /tmp/m
-      - name: Which faults of one thread end the whole process
-        run: node tools/client-eval/director/thread-faults.mjs
       - name: Ten Souls, as processes and as threads
         run: |
           STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
-          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms procyoung,procleanyoung,procleanyoung4,threadleanyoung --repeats 2 $STOCK
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls ${{ matrix.souls }} --arms proc,procyoung2,procyoung4,procyoung8 --repeats ${{ matrix.souls == 2 && 3 || 2 }} $STOCK
 
-  # What a real older client does with Souls that are threads of one process, each with a small process of its own.
-  mark:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix: { os: [ubuntu-24.04, macos-15] }
-    env:
-      BRAIN_MODE: fake
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: v0.6.37, path: older }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 22 }
-      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - run: cp -R kit older/kit && ln -s ../node_modules older/node_modules && node tools/client-eval/director/mark-try.mjs older /tmp/k

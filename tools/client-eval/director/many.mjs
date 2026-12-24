@@ -66,7 +66,7 @@ async function busy(ids, ms) {
     await sleep(3000);
   }
   late.sort((a, b) => a - b);
-  return { rounds: late.length, midMs: late[late.length >> 1], worstMs: late.at(-1) };
+  return { rounds: late.length, midMs: late[late.length >> 1], nineTenthsMs: late[Math.floor(late.length * 0.9)], worstMs: late.at(-1), load: Math.round(loadavg()[0] * 10) / 10 };
 }
 const free = async () => { const { createServer } = await import('node:net'); return new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); }); };
 
