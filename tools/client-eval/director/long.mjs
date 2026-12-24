@@ -13,6 +13,7 @@
 // started either way; a small second process (`mind-the-end`) does that if this one is killed outright. In --dir:
 //
 //   hours.log      a line an hour (an eighth of the run for one under four hours): what happened, from the records below
+//   state.txt      the same moment for somebody who looks in: versions, acts, messages, who stood and why; also printed
 //   pids.json      every process of the run, each minute: the world's programs, each Soul's client, the listener
 //   run.jsonl      the conductor's deliveries and turns, the owner's messages, the faults; samples.jsonl memory and CPU
 //   report.md, report.json    at the end (and by `report`)
@@ -198,7 +199,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     log(`cast up: ${people.length} Souls in ${Math.round(up.ms / 1000)} s${up.lines.at(-1).ok ? '' : ` (${String(up.lines.at(-1).say).slice(0, 200)})`}`);
     const idOf = Object.fromEntries(people.map((p) => [p.name, p.id]));
     const t0 = Date.now(), at = (ms) => t0 + ms, night = { from: at(day.night.from), to: at(day.night.to) };
-    keep(join(dir, 'meta.json'), { t0, hours, stands, mostMb, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: commit });
+    keep(join(dir, 'meta.json'), { t0, hours, stands, mostMb, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: commit, engine: commitOf(souls) });
 
     const post = (path, body) => fetch(new URL(path, world.directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: OWNER }), signal: AbortSignal.timeout(20_000) }).then((r) => r.json());
     const mail = async (name, text) => {
@@ -255,7 +256,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
 
     conductor = chat(); conductor.start();
     log(`the run begins: ${hours} h, night ${est(night.from)} to ${est(night.to)}, a line each ${Math.round(day.lineMs / MIN)} min in hours.log`);
-    appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, client ${commit ?? 'commit not known'}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
+    appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, ${versions(readJson(join(dir, 'meta.json')))}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
 
     // what happens when
     const events = mailPlan(day, people.map((p) => p.name)).map((m) => [m.after, () => mail(m.name, m.text)]);
@@ -284,7 +285,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     }
     events.sort((a, b) => a[0] - b[0]);
     let line = 0;
-    const lines = (async () => { while (!over && at((line + 1) * day.lineMs) <= at(day.T) + 1000) { await pause(at((line + 1) * day.lineMs)); if (over) return; line++; try { const l = await hourLine(dir, line); appendFileSync(join(dir, 'hours.log'), l + '\n'); log(l); } catch (e) { appendFileSync(join(dir, 'hours.log'), `${est(Date.now())} hour ${line}: no line (${e.message})\n`); } } })();
+    const lines = (async () => { while (!over && at((line + 1) * day.lineMs) <= at(day.T) + 1000) { await pause(at((line + 1) * day.lineMs)); if (over) return; line++; try { const l = await hourLine(dir, line); appendFileSync(join(dir, 'hours.log'), l + '\n'); log(l); const now = await stateNow(dir, line); writeFileSync(join(dir, 'state.txt'), now); console.log(now); } catch (e) { appendFileSync(join(dir, 'hours.log'), `${est(Date.now())} hour ${line}: no line (${e.message})\n`); } } })();
     for (const [after, act] of events) {
       await pause(at(after));
       if (over) break;
@@ -346,6 +347,25 @@ const memoryOf = (samples, names) => names.map((n) => ({ name: n, mb: samples.ma
 const cpuOf = (samples, name) => samples.reduce((sum, s, k) => { const a = samples[k - 1]?.of[name], b = s.of[name]; return k && a?.cpuS != null && b?.cpuS != null ? sum + (a.pid === b.pid ? Math.max(0, b.cpuS - a.cpuS) : b.cpuS) : sum; }, 0);
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
+const versions = (meta) => `engine ${meta.engine ?? 'commit not known'}, client ${meta.client ?? 'commit not known'}`;
+/** How many processors the processes `names` kept busy over the samples, on average. */
+const busy = (samples, names) => { const s = (samples.at(-1)?.at - samples[0]?.at) / 1000; return s > 0 ? (sum(names.map((n) => cpuOf(samples, n))) / s).toFixed(2) : '?'; };
+const PROGRAMS = ['directoryd', 'worldd', 'gatewayd', 'origin', 'caddy'];
+
+/** What somebody who looks in now wants to know, from the run's own records; `state.txt`, written anew at each hour's line. */
+export async function stateNow(dir, n) {
+  const f = await facts(dir), { meta, rows, end } = f, names = meta.people.map((p) => p.name), hour = end - meta.day.lineMs, within = (r) => r.at >= hour && r.at < end;
+  const acts = f.world.filter((r) => r.at >= meta.t0 && r.at < end), stood = rows.filter((r) => r.what === 'stands' && r.kind !== 'own-wait'), lost = f.mails.filter((m) => m.lost), twice = f.mails.filter((m) => m.twice), last = f.samples.at(-1);
+  const mb = sum(names.map((x) => last?.of[x]?.mb ?? 0)), recent = f.samples.filter(within), named = (ms) => ms.map((m) => `${m.name} ${est(m.at)}`).join(', ');
+  return [`STATE ${versions(meta)}`,
+    `${est(end)} EST: line ${n}, ${((end - meta.t0) / HOUR).toFixed(1)} of ${meta.hours} h; began ${est(meta.t0)}, ends ${est(meta.t0 + meta.hours * HOUR)}; night ${est(meta.night.from)} to ${est(meta.night.to)}`,
+    `acts: ${acts.filter(within).length} since the last line, ${acts.length} in all; began nothing since the last line: ${names.filter((x, k) => !acts.some((a) => within(a) && a.soul === meta.people[k].id)).join(' ') || 'none'}`,
+    `owner's messages: ${f.mails.length} sent, ${lost.length} lost${lost.length ? ` (${named(lost)})` : ''}, ${twice.length} answered twice${twice.length ? ` (${named(twice)})` : ''}`,
+    `stood over ${meta.stands} min with an open plan: ${stood.length} times${stood.length ? `, last: ${stood.slice(-6).map((x) => `${x.name} from ${est(x.since)}: ${x.cause}`).join('; ')}` : ''}`,
+    `processors: the ${names.length} clients ${busy(recent, names)} since the last line, ${busy(f.samples, names)} in all; the world's programs ${busy(recent, PROGRAMS)} and ${busy(f.samples, PROGRAMS)}; load ${last?.load ?? '?'}`,
+    `memory: clients ${mb} MB, worldd ${last?.of.worldd?.mb ?? '?'} MB; folder ${rows.filter((r) => r.what === 'size').at(-1)?.mb ?? '?'} of ${meta.mostMb} MB; gaps ${f.gaps.length}; errors ${rows.filter((r) => r.what === 'error').length}`, ''].join('\n');
+}
+
 /** The hour's one line. */
 export async function hourLine(dir, n) {
   const f = await facts(dir), { meta, rows, end } = f, names = meta.people.map((p) => p.name), from = Math.max(meta.t0, end - meta.day.lineMs), within = (r) => r.at >= from && r.at < end;
@@ -387,12 +407,12 @@ export async function report(dir) {
     lines: { handedByClientsNotPrintedByNext: unseen.map((u) => ({ at: est(u.at), name: nameOf(u.soul), cause: String(u.cause).slice(0, 80), charged: u.charged })), droppedWithTheChat: rows.filter((x) => x.what === 'dropped').flatMap((x) => x.items).length },
     night: { deliveries: deliveries.filter((d) => d.at >= night.from && d.at < night.to).length, turns: turns.filter((t) => t.at >= night.from && t.at < night.to).length, begun: world.filter((x) => x.at >= night.from && x.at < night.to).length },
     memory: { perSoul: Object.fromEntries(mem.map((m) => [m.name, { first: m.mb[0] ?? null, middle: middle(m.mb), most: most(m.mb), last: m.mb.at(-1) ?? null }])), all: { first: sum(mem.map((m) => m.mb[0] ?? 0)), most: most(samples.map((s) => sum(names.map((n) => s.of[n]?.mb ?? 0)))), last: sum(mem.map((m) => m.mb.at(-1) ?? 0)) }, worldd: { first: samples[0]?.of.worldd?.mb ?? null, last: samples.at(-1)?.of.worldd?.mb ?? null } },
-    cpu: { perSoulSecondsAnHour: Object.fromEntries(names.map((n) => [n, Math.round(cpuOf(samples, n) / hoursRun)])), load: { cores: cpus().length, middle: middle(samples.map((s) => s.load)), most: most(samples.map((s) => s.load)), eachMinute: samples.map((s) => `${est(s.at)} ${s.load}`), minutesOver: samples.filter((s) => s.load > cpus().length * 1.5).length } },
+    cpu: { processors: { clients: busy(samples, names), world: busy(samples, PROGRAMS) }, perSoulSecondsAnHour: Object.fromEntries(names.map((n) => [n, Math.round(cpuOf(samples, n) / hoursRun)])), load: { cores: cpus().length, middle: middle(samples.map((s) => s.load)), most: most(samples.map((s) => s.load)), eachMinute: samples.map((s) => `${est(s.at)} ${s.load}`), minutesOver: samples.filter((s) => s.load > cpus().length * 1.5).length } },
     faults: rows.filter((x) => x.what === 'fault'), sessions: rows.filter((x) => x.what === 'session'), hosted: rows.filter((x) => x.what === 'hosted'), refusals: reasons, planStepsPassedOver: skipped, notMeasured: gaps, errors: rows.filter((x) => x.what === 'error').map((x) => x.detail.slice(0, 300)),
   };
   keep(join(dir, 'report.json'), r);
   const row = (a, b) => `| ${a} | ${b} |`;
-  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '', `Client ${meta.client ?? 'commit not known'}, from ${new Date(meta.t0).toISOString()}.`, '',
+  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '', `${versions(meta)}; from ${new Date(meta.t0).toISOString()}.`, '',
     ...(r.gaps.length ? [`**NOT A WHOLE RUN: nothing ran for ${sum(r.gaps.map((g) => g.min))} minutes** (${r.gaps.map((g) => `${g.from} to ${g.to}${g.asleep ? ', asleep' : ''}`).join('; ')}). Waking windows that touch these are left out; messages and events around them came late.`, ''] : []), '| measure | |', '|---|---|',
     row('owner messages', `${r.mail.sent} sent; lost ${r.mail.lost.length}, answered twice ${r.mail.twice.length}, handed again ${r.mail.handedAgain}; ${JSON.stringify(r.mail.states)}; first answer after ${r.mail.answerS.middle} s in the middle, ${r.mail.answerS.most} at most`),
     row(`waking windows of ${r.acts.windowMin} min with nothing begun`, `${r.acts.still.length} of ${r.acts.windows}: ${Object.entries(r.acts.still.reduce((a, s) => ({ ...a, [s.name]: [...(a[s.name] ?? []), s.from] }), {})).map(([n, t]) => `${n} ${t.join(' ')}`).join('; ') || 'none'}`),
@@ -405,6 +425,7 @@ export async function report(dir) {
     row('night', `${r.night.deliveries} deliveries, ${r.night.turns} turns, ${r.night.begun} begun`),
     row('memory a Soul, MB (first, middle, most, last)', Object.entries(r.memory.perSoul).map(([n, m]) => `${n} ${m.first}, ${m.middle}, ${m.most}, ${m.last}`).join('; ')),
     row('memory of all, MB', `first ${r.memory.all.first}, most ${r.memory.all.most}, last ${r.memory.all.last}; worldd ${r.memory.worldd.first} to ${r.memory.worldd.last}`),
+    row('processors kept busy, on average', `all clients ${r.cpu.processors.clients}, the world's programs ${r.cpu.processors.world}`),
     row('processor a Soul, seconds an hour', Object.entries(r.cpu.perSoulSecondsAnHour).map(([n, k]) => `${n} ${k}`).join(', ')), row('load of the machine', `middle ${r.cpu.load.middle}, most ${r.cpu.load.most} on ${r.cpu.load.cores} processors${r.cpu.load.minutesOver ? `; ${r.cpu.load.minutesOver} of ${samples.length} minutes over one and a half times that: the seconds in this report are not a fair measurement of those minutes` : ''}. Each minute: ${r.cpu.load.eachMinute.join(', ')}`),
     row('estimate of tokens read', `${r.turns.estimate.tokens} (${r.turns.estimate.note})`),
     row('faults', r.faults.map((x) => `${x.fault} ${est(x.at)}${x.ms ? ` ${x.ms} ms` : ''}${'backByItselfMs' in x ? ` back by itself: ${x.backByItselfMs ?? 'no'}` : ''}`).join('; ')),
