@@ -7,7 +7,10 @@ import { nameIn } from '../together/members.mjs';
 
 /** What each reason the world gives means, and what would clear it, where its name alone says so: `[why, clears]`. */
 const REASONS = {
-  'member.crew-missing': () => ['it has too few free members for its next step', 'it goes on when more Souls join it or a busy member is free'],
+  // soulsimulation/soulsimulation#10180: `more`, how many are missing; an older world does not say it
+  'member.crew-missing': ({ more } = {}) => (more
+    ? [`it needs ${more} more ${more === 1 ? 'Soul' : 'Souls'} for its next step`, `it can go on once ${more === 1 ? 'one more joins' : `${more} more join`} it`]
+    : ['it has too few free members for its next step', 'it goes on when more Souls join it or a busy member is free']),
   'member.part-missing': () => ['no loose part that fits its next open place is there to take', 'it goes on when one is put down on its ground'],
   'member.part-assigned': () => ['another crew of its members already has its next part', 'it goes on when that crew is done with it'],
   'member.support-missing': () => ['its next place needs other places filled first', 'it goes on when those are filled'],
@@ -57,7 +60,7 @@ export function waitWords(rows, wait, mine = [], word = 'build') {
     const what = rows.has(thing) ? `${nameIn(rows, thing)} (${thing})` : `a thing (${thing})`;
     return { why, waits: `${what} is in the way`, clears: loose ? `it can be carried away, and the ${word} goes on once it is` : 'it goes on when that is moved; the world does not say a Soul can carry it away', thing, ...(loose ? { loose: true } : {}) };
   }
-  const [waits, clears] = [REASONS, TAKE_DOWN].find((x) => Object.hasOwn(x, why))?.[why]() ?? [`the world refuses its next step (${why})`, null];
+  const [waits, clears] = [REASONS, TAKE_DOWN].find((x) => Object.hasOwn(x, why))?.[why](wait) ?? [`the world refuses its next step (${why})`, null];
   return { why, waits, clears: clears ?? UNSAID };
 }
 
@@ -100,7 +103,7 @@ export const CALL_EVERY_MS = 60_000;
 /** #8834: at most this many causes of one build's wait are said in `events` in a minute; a further one once there is room, if it still stands. */
 export const SAID_A_MINUTE = 3;
 
-const causeOf = ({ name, tested = null, body, thing, loose = false }) => JSON.stringify([name, tested, body ?? thing ?? null, loose]);
+const causeOf = ({ name, tested = null, body, thing, loose = false, more }) => JSON.stringify([name, tested, body ?? thing ?? null, loose, ...(more ? [more] : [])]);
 /** The part the build `id` is at: the one place its crews work on (`goal`); null while it has none, or several, as the world does not say which of them waits. */
 function partOf(rows, id) {
   const at = new Set([...rows.values()].filter((r) => r.memberActivity === id && r.goal).map((r) => `${r.goal.bay}/${r.goal.slot}`));
