@@ -10,6 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { F_HOURS, hoursText } from '../schedule/hours.mjs';
+import { roamOf } from './roams.mjs';
 
 const SIMPLE = { 20: false, 21: true, 22: null };
 /** Names in the order a person reads them (`brief.mjs` `byName`, which imports this module). */
@@ -639,6 +640,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
   if (moving) Object.defineProperty(row, 'course', { value: fields.get(F_COURSE) ?? fields.get(BigInt(F_COURSE)) });
+  // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
+  const roam = roamOf(fields);
+  if (roam) Object.defineProperty(row, 'roam', { value: roam });
   // #5940: an imported thing's old id (import-eden F_ORIGIN, field 1), which the world page's Explore names it by
   // (`find/page-names.mjs`; not enumerable: never printed)
   const origin = fields.get(F_ORIGIN) ?? fields.get(BigInt(F_ORIGIN));

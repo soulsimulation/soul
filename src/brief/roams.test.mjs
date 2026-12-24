@@ -1,0 +1,72 @@
+// soulsimulation/soulsimulation#10179: a thing the world itself moves is told where it is now, not where a creator put
+// it, by the replica's own reading of its walk; with a replica that has none, at its home.
+import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
+import { after, beforeEach, test } from 'node:test';
+import { placer } from '../carry/carry.mjs';
+import { metresFrom, placeOf, query } from '../daemon/reads.mjs';
+import { find } from '../find/find.mjs';
+import { encode } from '../history/day.mjs';
+import { decode, rowsOf } from './copy.mjs';
+import { insideOf } from './inside.mjs';
+import { F_ROAM, F_ROAM_NOW, roamOf, roamsBy } from './roams.mjs';
+
+const scope = Buffer.from('scope'), id = (n) => `73636f7065-${n}`, M = 1_000_000;
+const WALK = new Map([[1, [[[10 * M, 0, 0], 3 * M]]], [2, 250_000], [3, [3 * M, 9 * M]], [4, 0], [5, 101]]);
+const CHANGE = new Map([[1, 5 * M], [2, [10 * M, 0, 0]], [4, -7]]);
+/** A copy of a yard at 100 m east: a Soul and two animals put 10 m from it, one of which the world walks. */
+function copy() {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, up, at, fields, inIt = []) => put(new Map([[1, [scope, n]], [2, kind], ...(up ? [[3, [scope, up]]] : []), [7, new Map([[2, at]])], ...(fields ? [[6, fields]] : []), [10, inIt]]));
+  const things = [
+    node(2, 'souls:body', 1, [0, 0, 0]),
+    node(3, 'yard:small', 1, [10 * M, 0, 0], new Map([[F_ROAM, WALK], [F_ROAM_NOW, CHANGE]])),
+    node(4, 'yard:small', 1, [10 * M, 0, 0]),
+  ];
+  const root = node(1, 'eden:ground', null, [100 * M, 0, 0], null, things);
+  return { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
+}
+const rows = () => rowsOf(copy());
+let now = 0, asked = [];
+const roamAt = (walk, change, from, step, count) => {
+  asked.push([decode(walk), decode(change), from, step, count]);
+  return BigInt64Array.from([13n * 1_000_000n, 0n, BigInt(from) / 10n, 0n, 1n, 0n, 0n, 0n, 0n, 0n]);
+};
+beforeEach(() => { asked = []; now = 40 * M; roamsBy({ roamAt, now: () => now }); });
+after(() => roamsBy(null));
+
+test('its place, how far it is and what is near are read from its walk at the world\'s time', () => {
+  const r = rows();
+  assert.deepEqual(placeOf(r, id(3)).pos, [113 * M, 0, 4 * M], 'in its yard\'s frame');
+  assert.deepEqual(asked[0], [WALK, CHANGE, 40_000_000n, 1n, 1], 'the replica reads the record\'s own values');
+  assert.equal(metresFrom(r, id(2))(r.get(id(3))), Math.hypot(13, 4));
+  assert.equal(metresFrom(r, id(2))(r.get(id(4))), 10, 'the other is where it was put');
+  assert.deepEqual(placer(r, () => null, () => null)(id(3)).pos, [113 * M, 0, 4 * M]);
+  const near = () => query(r, [{ kind: 'yard:small', near: id(2) }]).answers[0].found.map((f) => [f.id, f.metres]);
+  assert.deepEqual(near(), [[id(4), 10], [id(3), 13.6]]);
+  now = 0;
+  assert.deepEqual(near(), [[id(4), 10], [id(3), 13]], 'as the time goes, nothing of the copy changed');
+  assert.deepEqual(r.get(id(3)).pos, [10 * M, 0, 0], 'its row keeps the home its creator gave it');
+  assert.ok(!JSON.stringify(r.get(id(3))).includes('roam'), 'and prints nothing more');
+  assert.deepEqual(insideOf(r).point(id(3)), [110_000, 0], 'the places it is in are its home\'s');
+});
+
+test('it is a thing by its kind, and nobody', () => {
+  const r = rows(), metres = metresFrom(r, id(2));
+  for (const words of ['who is near me', 'anyone', 'another Soul']) assert.ok(!(find(r, words, { self: id(2), metres }).found ?? []).some((f) => f.id === id(3)), words);
+  assert.ok(find(r, 'small', { self: id(2), metres }).found.some((f) => f.id === id(3)), 'by its own name it is found');
+});
+
+test('an older replica, or one that refuses the walk, has it at its home', () => {
+  for (const by of [null, {}, { roamAt: () => { throw new Error('roam-malformed'); }, now: () => now }]) {
+    roamsBy(by);
+    assert.deepEqual(placeOf(rows(), id(3)).pos, [110 * M, 0, 0]);
+  }
+});
+
+test('a node with no walk, or an emptied one, is not moved by the world', () => {
+  assert.equal(roamOf(new Map()), null);
+  assert.equal(roamOf(new Map([[F_ROAM, new Map()]])), null);
+  assert.deepEqual(decode(roamOf(new Map([[BigInt(F_ROAM), WALK]])).walk), WALK);
+  assert.equal(roamOf(new Map([[F_ROAM, WALK]])).change.length, 0);
+});
