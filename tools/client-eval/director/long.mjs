@@ -59,13 +59,24 @@ export function mailPlan(day, names) {
   return out;
 }
 
+/** macOS moves idle memory into compressed pages, which `ps` leaves out: there, what `top` calls MEM, with them in it. */
+const footprint = (pids) => {
+  if (process.platform !== 'darwin') return new Map();
+  try {
+    return new Map(execFileSync('top', ['-l', '1', '-stats', 'pid,mem', ...pids.flatMap((p) => ['-pid', String(p)])], { encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').flatMap((l) => {
+      const m = /^\s*(\d+)\s+(\d+(?:\.\d+)?)([KMG])/.exec(l);
+      return m ? [[Number(m[1]), Math.round(Number(m[2]) * { K: 1 / 1024, M: 1, G: 1024 }[m[3]])]] : [];
+    }));
+  } catch { return new Map(); }
+};
 const psOf = (pids) => {
   if (!pids.length) return new Map();
   let out = '';
   try { out = execFileSync('ps', ['-o', 'pid=,rss=,time=', '-p', pids.join(',')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { out = String(e.stdout ?? ''); }
+  const whole = footprint(pids);
   return new Map(out.split('\n').flatMap((l) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\s*$/.exec(l);
-    return m ? [[Number(m[1]), { mb: Math.round(Number(m[2]) / 1024), cpuS: Number(m[3] ?? 0) * 86400 + Number(m[4] ?? 0) * 3600 + Number(m[5]) * 60 + Number(m[6]) }]] : [];
+    return m ? [[Number(m[1]), { mb: whole.get(Number(m[1])) ?? Math.round(Number(m[2]) / 1024), rss: Math.round(Number(m[2]) / 1024), cpuS: Number(m[3] ?? 0) * 86400 + Number(m[4] ?? 0) * 3600 + Number(m[5]) * 60 + Number(m[6]) }]] : [];
   }));
 };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
