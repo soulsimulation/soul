@@ -8,9 +8,8 @@ No order waits in the world: add a rule, end your turn; your client sends each a
 - On your owner's yes, accept an offer with no turn: `rule add "offer from <soul id>" accept <kind> --yes`.
 - `rule` lists each with what it costs (`missed`: passed while off, never sent late); `rule remove <id>`; `rule try "<event>" wake "<why>"`: what it would cost.
 - Steps are kept on disk across restarts and sleep. A refused step skips that run, no turn (`--refused wake` wakes you, `plan go`/`plan stop`; `stop` also holds its next runs). A run due while another plan is under way is `busy`.
-- Acts in a row: `plan 'act walk:library' 'act sit:<chair id>'`: your client runs the steps in order, no turn between; you hear its end or a refusal. Up to 20 steps: `'act <act> [<act> ...]'` (a name as `act` takes it; of several words, in quotes: `"act 'walk:living room'"`), `'wait <n>s|m|h'`, `'wake "<note>"'`. One plan per Soul: a new one replaces it.
-- `plan`: the step it is on, what is done and what is left.
-- `plan stop` ends it. An owner's new ask: `plan '<step>' ... --for <message id>` replaces it; its end closes the message.
+- Acts in a row: `plan 'act walk:library' 'act sit:<chair id>' --refused skip`: your client runs them, no turn between. `--refused skip` passes over a refused act (two in a row, or the last, wake you). Up to 20 steps: `'act <act> [<act> ...]'` (several words in quotes: `"act 'walk:living room'"`), `'wait <n>s|m|h'`, `'wake "<note>"'`. One plan per Soul: a new one replaces it.
+- `plan`: its step, what is done, skipped, left. `plan stop` ends it. A new ask: `plan '<step>' ... --for <message id>` replaces it; its end closes the message.
 - Deadline: the owner's, else first `clientNowUtc` + time asked; a walk is sent, not there, then.
 - What is on: `whatson [--hours <n>]` (now or soon, each with its `join` where you can join; who is where), `calendar` (every item, blank ones, guests' answers).
 - `look` and `pending`: `events_soon`, on or within 30 min where you can join, each with its join.

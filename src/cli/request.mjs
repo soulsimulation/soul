@@ -535,13 +535,15 @@ export function requestOf(argv, env = process.env) {
     const words = [...rest], e = words.indexOf('--ends'), skip = words.includes('--skip');
     const ends = e >= 0 ? durationMs(words.splice(e, 2)[1]) : undefined;
     if (ends === null) return { refused: 'plan-ends', detail: '--ends <n>s|m|h' };
+    const r = words.indexOf('--refused'), onRefused = r >= 0 ? words.splice(r, 2)[1] : undefined;
+    if (r >= 0 && (onRefused !== 'skip' || !words.length || ['go', 'stop', 'list'].includes(words[0]))) return { refused: 'plan-refused', detail: 'plan \'<step>\' ... --refused skip: go on past a refused act; left out, a refused act stops the plan and wakes you' };
     const [first] = words;
     if (first === undefined || first === 'list') return { req: { op: 'plan', do: 'list' }, soul: opts.soul };
     if (first === 'go' && words.length === (skip ? 2 : 1)) return { req: { op: 'plan', do: 'go', skip }, soul: opts.soul };
     if (first === 'stop' && words.length === 1) return { req: { op: 'plan', do: 'stop' }, soul: opts.soul };
     // souls#7174: `--for <message id>`: the plan serves that message (an owner's new ask replaces the plan in one
     // command); its end closes it.
-    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}), ...(opts.for !== undefined ? { for: opts.for } : {}) }, soul: opts.soul };
+    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}), ...(onRefused ? { refused: onRefused } : {}), ...(opts.for !== undefined ? { for: opts.for } : {}) }, soul: opts.soul };
   }
   // K30: the Soul's reflexes; an add needs the owner's yes and is refused with the question to ask.
   if (op === 'reflex') {

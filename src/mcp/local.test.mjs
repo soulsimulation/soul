@@ -72,6 +72,7 @@ const CASES = [
   ['soul', { words: ['wake', 'add', 'idle', '30'] }, ['wake', 'add', 'idle', '30']],
   ['soul', { words: ['rule'] }, ['rule']],
   ['soul', { words: ['rule', 'add', 'idle 30', 'wake', 'a quiet spell'] }, ['rule', 'add', 'idle 30', 'wake', 'a quiet spell']],
+  ['soul_plan', { steps: ['act walk:cafe', 'act wave'], skip_refused: true }, ['plan', 'act walk:cafe', 'act wave', '--refused', 'skip']],
 ];
 
 test('each tool is its command: the same words, the same daemon requests (with the turn\'s ids), the same answer', async () => {
