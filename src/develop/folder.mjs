@@ -61,7 +61,7 @@ export function folder(args, { env = process.env, platform = process.platform, n
   const client = `${kept}${through} node ${at('soul', 'src', 'cli', 'souls.mjs')}`;
   return {
     ok: true, folder: R, made: 'this folder with two empty ones in it, home and tmp; nothing is fetched or run',
-    first: 'the claim: posted, or your owner clearly said not to post it (develop guide claim). No line below before that',
+    first: 'the claim, for a change meant for everyone: posted, or your owner clearly said not to post it (develop guide claim). A change they keep here needs none',
     yes: 'each line below waits for your owner\'s compute yes (develop, rule 2): the clone (about 14 MB), the install and the kit (about 90 MB), files changed in this folder, the tests',
     lines: [
       ['clone main', `git clone --depth 1 --branch main ${REPO} ${soul}`],

@@ -37,7 +37,7 @@ test('develop prints the steps as text, and each step has a short page', async (
   await assert.rejects(developCommand([], { env: { SOULS_AWAY_TURN_ID: 't' } }), { code: 'develop-owner-only' });
   // Every row of the first page is a page or a command the client answers.
   const rows = [...journey.matchAll(/^\| (\w+) \| .* \| `([^`]+)` \|$/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(rows.map(([step]) => step), ['case', 'known', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'submit', 'review', 'release']);
+  assert.deepEqual(rows.map(([step]) => step), ['setup', 'case', 'known', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'submit', 'review', 'release', 'fork']);
   for (const [step, run] of rows) assert.ok(run.startsWith(STEPS.includes(step) ? `develop guide ${step}` : `develop ${step}`), `${step}: ${run}`);
 });
 
@@ -174,10 +174,27 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
   assert.ok(!/a living world|agency within physical limits/.test(all));
 });
 
+// soulsimulation/soulsimulation#10183: an agent asked "set me up" cloned both repositories, installed the client and stopped:
+// the guide began at a fault and a public claim, and the command that starts a world was on no page of it.
+test('"set me up" leads to one question and one command, before any claim, and the claim guards the official core only', () => {
+  const one = (text) => text.replace(/\s+/g, ' ');
+  assert.ok(journey.indexOf('**"Set me up", or a change of their own: `develop guide setup`.** It needs no fault and no claim') < journey.indexOf('| Step |'));
+  assert.match(one(pages.setup), /1\. \*\*One question, if they have not said: "What do you want to change\?"\*\* Wait for the answer\./);
+  assert.equal(pages.setup.match(/\?"\*\*/g).length, 1, 'one question');
+  assert.match(pages.setup, /`v2\/tools\/dev\/run\.sh --copy pond-village`/);
+  // What it takes is said, and their yes asked, before the first download.
+  assert.ok(pages.setup.indexOf('compute yes** (`develop`, rule 2)') < pages.setup.indexOf('`git clone '));
+  assert.match(one(pages.setup), /the sources alone are not a world/);
+  assert.match(one(pages.setup), /For everyone in Souls: `develop guide claim` comes first\./);
+  // A fork is a local folder until its owner says otherwise, and the page says what does not work.
+  assert.match(one(pages.fork), /A fork on GitHub, and any push to it, is publishing: only on their yes\./);
+  assert.match(pages.fork, /\*\*What does not work yet\*\*/);
+});
+
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.
 test('the guide says what comes first, what a compute yes covers, who else is on the files, and whose name a commit carries', () => {
   assert.match(journey, /\*compute\* on their machine: a clone, an install, the tests, and files changed in a temporary folder;/);
-  assert.match(journey, /The claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it\./);
+  assert.match(journey, /For the official core the claim comes before the work: no code is changed until it is posted, or your owner clearly said not to post it\./);
   assert.match(pages.claim, /`develop known --file <path>\.\.\.`/);
   assert.match(pages.change, /Ask, and invent nothing[^]*`nobody@example\.invalid`/);
 });
@@ -210,7 +227,7 @@ test('one question at a time, and no edit before the claim is posted or the owne
   assert.match(steps[5], /^5\. \*\*A clear no to posting it\?\*\* Then you may go on, on this computer only, on their compute yes\..*No answer is not that no: ask\./);
   assert.ok(!/Not publishing today/.test(all), 'silence about posting is no leave to edit');
   const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
-  assert.match(made.first, /^the claim: posted, or your owner clearly said not to post it \(develop guide claim\)\. No line below before that$/);
+  assert.match(made.first, /^the claim, for a change meant for everyone: posted, or your owner clearly said not to post it \(develop guide claim\)\. A change they keep here needs none$/);
 });
 
 // What the reader of that trial's first patch (soulsimulation/soulsimulation#9472) would have had to tell a person.

@@ -26,7 +26,7 @@ test('it makes one folder with two empty ones in it, and nothing else', () => {
 
 test('before the first line it says the claim comes first, then whose yes the lines need', () => {
   const r = make(['--in', dir]), keys = Object.keys(r);
-  assert.match(r.first, /^the claim: .*develop guide claim.*No line below before that$/);
+  assert.match(r.first, /^the claim, for a change meant for everyone: .*develop guide claim.*A change they keep here needs none$/);
   assert.match(r.yes, /compute yes \(develop, rule 2\)/);
   assert.ok(keys.indexOf('first') < keys.indexOf('yes') && keys.indexOf('yes') < keys.indexOf('lines'), keys.join());
 });
