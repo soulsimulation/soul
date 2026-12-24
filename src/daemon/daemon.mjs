@@ -169,6 +169,7 @@
 
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { workerData } from 'node:worker_threads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
@@ -299,7 +300,7 @@ const rt = runtimeOf(home, soul);
 let ended = false;
 // soulsimulation/soulsimulation#8723: the log's and the trace's lines are appended by a thread of their own, so a slow
 // disk never holds the beat; an answer goes out once the lines logged before it are written (the server, below).
-const appender = makeAppender();
+const appender = makeAppender({ thread: process.env.SOULS_TRIAL_LEAN !== '1' });
 /** Answers waiting for their lines to be written, then sent: a stop sends them before the process ends. */
 const sending = new Set();
 const logLine = makeLog(rt.log, { appender }); // capped, one older file, a repeated line counted (souls#6351)
@@ -353,7 +354,7 @@ try {
 }
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
 // soul#321: its exports, the WASM memory's size among them (`status`'s `wasmBytes`)
-const wasmOf = wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+const wasmOf = wire.initSync({ module: workerData?.library ?? readFileSync(join(pkg, 'replica_bg.wasm')) });
 const hex = (b) => Buffer.from(b).toString('hex');
 const unhex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
 const scope = unhex(seat.grant.scope);

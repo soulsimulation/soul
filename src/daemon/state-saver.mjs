@@ -52,10 +52,11 @@ export function makeSaver(file, { done = () => {}, log = () => {}, slow = SLOW_W
   // What a stop or a crash left beside.
   for (const f of [`${file}.tmp`, `${file}.stop.tmp`]) rmSync(f, { force: true });
   const writing = new Int32Array(new SharedArrayBuffer(4));
-  const worker = new Worker(new URL('./state-saver-thread.mjs', import.meta.url), { workerData: { file, writing } });
+  const lean = process.env.SOULS_TRIAL_LEAN === '1';
+  const worker = lean ? { unref() {}, on() {}, postMessage() {}, terminate: async () => {} } : new Worker(new URL('./state-saver-thread.mjs', import.meta.url), { workerData: { file, writing } });
   worker.unref();
   // `under`: the write under way, `waiting`: the one after it, each { json, settle: [promise resolvers] }
-  let under = null, waiting = null, stopped = false, dead = false, stuckTimer = null;
+  let under = null, waiting = null, stopped = false, dead = lean, stuckTimer = null;
   let minute = { worstMs: 0, writes: 0, coalesced: 0 }, last = { worstMs: 0, writes: 0, coalesced: 0 }, since = clock();
   const roll = () => { if (clock() - since >= 60_000) { last = minute; minute = { worstMs: 0, writes: 0, coalesced: 0 }; since = clock(); } };
   let startedAt = null;

@@ -1,0 +1,35 @@
+# A trial, not for main: what ten Souls of one home cost, as processes and as threads (soulsimulation/soulsimulation#6444).
+name: many
+on:
+  push:
+    branches: ['trial/6444-many']
+permissions:
+  contents: read
+concurrency: { group: many, cancel-in-progress: true }
+jobs:
+  many:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix: { template: [eden-district, eden-2026] }
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The template's facts
+        run: |
+          corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
+          MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
+          (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
+          mkdir /tmp/m
+      - name: Ten Souls, as processes and as threads
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          node tools/client-eval/director/many.mjs --dir /tmp/m --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --arms proc,thread,threadlean --repeats 2 $STOCK
