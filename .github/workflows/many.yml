@@ -5,7 +5,7 @@ on:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many, cancel-in-progress: true }
+concurrency: { group: many-timing, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
