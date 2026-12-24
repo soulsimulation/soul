@@ -1,0 +1,23 @@
+# Trial, never merged: what a new Soul's home holds of a plan's kind, on a world this job starts.
+name: trial-join-opens
+on: { push: { branches: [trial/join-opens] } }
+permissions: { contents: read }
+jobs:
+  homes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - run: |
+          t() { echo "=== $1"; shift; env "$@" node tools/test.mjs src/together/diag.world.test.mjs > t.log 2>&1; echo "exit $?"; grep -E 'DIAG|^# (pass|fail)|not ok|Error' t.log | cut -c1-1800; }
+          t "files laid, 7 entries, test world" D_LAID=1
+          t "nothing laid, 7 entries, test world" X=1
+          t "nothing laid, every entry, test world" D_ALL=1
+          t "nothing laid, every entry, New world's facts" D_ALL=1 D_FACTS=.github/scripts/empty-facts.json
+          tail -60 t.log | cut -c1-600
