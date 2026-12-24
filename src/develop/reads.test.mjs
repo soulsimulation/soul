@@ -289,7 +289,7 @@ test('work --wishes: whole requests nobody marked yet, offered to nobody', async
 
 test('mine: an asker sees whether their issue is marked, who took it by the name GitHub shows, or which pull request names it', async () => {
   const claim = (login, day = '20') => ({ event: 'commented', body: 'I would like to take this: a swing', created_at: `2026-12-${day}T10:00:00Z`, user: { id: 5, login, email: 'private', name: 'Private' } });
-  const hub2 = await fakeGitHub({ issues: [1, 2, 3, 4, 5].map((number) => ({ repo: WORLD, number, title: `Wish ${number}`, author: 'pat', body: WISH, labels: number === 1 || number === 7 ? [] : ['help wanted'], ...(number === 5 ? { state: 'closed' } : {}) })),
+  const hub2 = await fakeGitHub({ issues: [1, 2, 3, 4, 5].map((number) => ({ repo: WORLD, number, title: `Wish ${number}`, author: 'pat', body: WISH, labels: number === 1 ? [] : ['help wanted'], ...(number === 5 ? { state: 'closed' } : {}) })),
     timelines: { [`${WORLD}#2`]: [], [`${WORLD}#3`]: [claim('kim')], [`${WORLD}#4`]: [claim('evil\u202e name'), { event: 'cross-referenced', source: { issue: { number: 9, state: 'open', pull_request: {}, repository_url: `https://api.github.com/repos/${SOUL}`, html_url: 'https://evil.example/9' } } }] } });
   try {
     const a = await developCommand(['mine', '--user', 'pat'], { home, env: { SOULS_GITHUB_API: hub2.url }, now: NOW }), by = Object.fromEntries(a.contributions.map((c) => [c.number, c]));
@@ -298,7 +298,7 @@ test('mine: an asker sees whether their issue is marked, who took it by the name
     assert.deepEqual([by[3].by, by[3].claimed], ['kim', '2026-12-20']);
     assert.match(by[3].next, /^taken by kim, last heard of on 2026-12-20: 7 days without a word/);
     assert.deepEqual([by[4].pull, by[4].pullPage, by[4].by], [9, `https://github.com/${SOUL}/pull/9`, undefined], 'no name that is none, and a page built here');
-    assert.ok(!('marked' in by[5]) && !('next' in by[5]), 'a closed issue is only closed');
+    assert.ok(!('marked' in by[5]) && /^closed: its page says why\. Was it built:/.test(by[5].next), 'a closed one: try it');
     assert.ok(!/rivate/.test(JSON.stringify(a)), 'nothing more about a person');
     assert.equal(hub2.requests.length, 5, 'one search and one read for each open issue');
   } finally { await hub2.close(); }

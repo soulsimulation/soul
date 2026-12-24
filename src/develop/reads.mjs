@@ -304,7 +304,7 @@ async function pullState(get, it, tagsOf, budget) {
 
 /** Where one's own open issue stands: marked, taken, in a pull request, or none of it yet. */
 async function issueState(get, it, now, budget) {
-  if (it.state !== 'open') return it;
+  if (it.state !== 'open') return { ...it, next: 'closed: its page says why. Was it built: do what was asked for once a release holds it, and say on the issue what you saw (your owner\'s yes)' };
   const marked = isMarked(it), held = it.labels.some((l) => HELD.test(l));
   if (budget.issues-- <= 0) return { ...it, marked };
   const { free, ...taken } = await takenOf(get, it, now, true);
