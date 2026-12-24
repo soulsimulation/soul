@@ -33,6 +33,22 @@ export function windows(from, to, ms, night = null) {
   return out;
 }
 
+/** The windows no part of which lies in a gap (`{ from, to }`): in one the machine slept, and nobody could begin anything. */
+export const whole = (wins, gaps) => wins.filter((w) => !gaps.some((g) => g.from < w.to && g.to > w.from));
+
+/** What a stretch without a tick was, by the machine's own word: its last wake falls in it, or it only stood. */
+export const gapOf = (from, to, wokeAt) => ({ what: 'gap', at: to, from, to, asleep: wokeAt === null ? null : wokeAt >= from - 1000 && wokeAt <= to + 1000 });
+
+/** How a run ended. One without an `end` whose runner is gone broke off, when it wrote last; `bootAt`: when the machine started. */
+export function endOf(rows, samples, { runnerUp, bootAt, planned, now }) {
+  const said = rows.find((r) => r.what === 'end');
+  if (said) return { at: said.at, why: said.why, whole: said.why === ALL_HOURS };
+  if (runnerUp) return { at: Math.min(now, planned), why: 'not yet', whole: false };
+  const at = Math.max(0, ...rows.map((r) => r.at ?? 0), ...samples.map((s) => s.at));
+  return { at, why: bootAt !== null && bootAt > at ? `BROKE OFF: the machine was started again at ${new Date(bootAt).toISOString().slice(0, 16)}Z` : 'BROKE OFF: its runner is gone and wrote no end', whole: false };
+}
+export const ALL_HOURS = 'the hours are over';
+
 /** Each Soul's waking windows with nothing begun: `[{ soul, from }]`. */
 export function stillWindows(rows, souls, wins) {
   const out = [];

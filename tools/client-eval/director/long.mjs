@@ -4,7 +4,7 @@
 // commands and nothing else. No model is called; everything stays under --dir and on this machine's loopback.
 //
 //   node tools/client-eval/director/long.mjs run --dir <fresh folder> --souls <souls checkout> [--hours 24] [--port 17600]
-//        [--template worlds/templates/eden-district.json] [--no-faults] [--stands 15]
+//        [--template worlds/templates/eden-district.json] [--no-faults] [--stands 15] [--most-mb 950]
 //   node tools/client-eval/director/long.mjs report --dir <folder>     the report again, of a run that is going or over
 //   node tools/client-eval/director/long.mjs standing --dir <folder>   who began nothing for --stands minutes now, and why
 //   node tools/client-eval/director/long.mjs stop --dir <folder>       stops everything a run of that folder left behind
@@ -19,6 +19,10 @@
 //
 // A Soul that is awake, has an open plan and begins nothing for --stands minutes is written down with its cause, in run.jsonl,
 // long.log, the hour's line and the report; the run goes on.
+//
+// A stretch in which nothing ran (the machine slept) is written to hours.log, run.jsonl and the head of the report. After a
+// restart of the machine nobody writes: hours.log then has no ENDED line, and `report` says that the run broke off. The run
+// ends itself when its folder holds more than --most-mb.
 //
 // The day, as parts of the hours (T): the owner writes to a Soul's page every T/36 (4 minutes at least), asks one Soul to
 // host a picnic at 0.06, all to gather at 0.20; the chat is killed at 0.30 and a new one takes over from the notes 0.02
@@ -37,10 +41,10 @@ import { budgetOf, readAutomation, readTurns } from '../../../src/wake/turns.mjs
 import { command } from './home.mjs';
 import { placeBoard } from './kit.mjs';
 import { makeConductor, notesOf } from './conductor.mjs';
-import { begun, jsonl, ledger, middle, most, remembered, stillWindows, toAct, windows, whyStill } from './records.mjs';
+import { ALL_HOURS, begun, endOf, gapOf, jsonl, ledger, middle, most, remembered, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
 
 const HERE = fileURLToPath(import.meta.url), ROOT = resolve(dirname(HERE), '../../..');
-const MIN = 60_000, HOUR = 3_600_000;
+const MIN = 60_000, HOUR = 3_600_000, GAP_MS = 2 * MIN;
 export const OWNER = 'kitowner';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const est = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -83,6 +87,10 @@ const psOf = (pids) => {
     return m ? [[Number(m[1]), { mb: whole.get(Number(m[1])) ?? Math.round(Number(m[2]) / 1024), rss: Math.round(Number(m[2]) / 1024), cpuS: Number(m[3] ?? 0) * 86400 + Number(m[4] ?? 0) * 3600 + Number(m[5]) * 60 + Number(m[6]) }]] : [];
   }));
 };
+/** When this machine last started (`boottime`) or woke (`waketime`), in ms, or null where it does not say. */
+const machine = (what) => { try { const m = /sec = (\d+)/.exec(execFileSync('sysctl', ['-n', `kern.${what}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); return m && Number(m[1]) ? Number(m[1]) * 1000 : null; } catch { return null; } };
+/** What the folder takes on the disk, in MB, or null. */
+const sizeOf = (dir) => { try { return Math.round(Number(execFileSync('du', ['-sk', dir], { encoding: 'utf8', timeout: MIN, stdio: ['ignore', 'pipe', 'ignore'] }).split('\t')[0]) / 1024); } catch (e) { const k = Number(String(e.stdout ?? '').split('\t')[0]); return k ? Math.round(k / 1024) : null; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const commandOf = (pid) => { try { return execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
 const readJson = (f, none = null) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return none; } };
@@ -136,7 +144,7 @@ async function startWorld({ dir, souls, template, port, log, env = {} }) {
 }
 
 /** One run; → the report. */
-export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, stands = 15 }) {
+export async function run({ dir, souls, hours = 24, template = 'worlds/templates/eden-district.json', port = 17600, faults = true, stands = 15, mostMb = 950 }) {
   mkdirSync(dir, { recursive: true });
   dir = realpathSync(dir);
   if (existsSync(join(dir, 'run.jsonl'))) throw new Error('--dir holds a run already: name a fresh folder');
@@ -152,7 +160,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
   minder.stdin.on('error', () => {}); minder.unref();
   pids.minder = minder.pid; keepPids();
 
-  let conductor = null, world = null, over = false, why = 'the hours are over', stopping = null;
+  let conductor = null, world = null, over = false, why = ALL_HOURS, stopping = null;
   const timers = new Set();
   const stopAll = () => (stopping ??= (async () => {
     over = true;
@@ -182,7 +190,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     log(`cast up: ${people.length} Souls in ${Math.round(up.ms / 1000)} s${up.lines.at(-1).ok ? '' : ` (${String(up.lines.at(-1).say).slice(0, 200)})`}`);
     const idOf = Object.fromEntries(people.map((p) => [p.name, p.id]));
     const t0 = Date.now(), at = (ms) => t0 + ms, night = { from: at(day.night.from), to: at(day.night.to) };
-    keep(join(dir, 'meta.json'), { t0, hours, stands, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: readJson(join(dir, 'client/soul-client.json'))?.commit ?? null });
+    keep(join(dir, 'meta.json'), { t0, hours, stands, mostMb, day, night, people, page: world.page, history: `${world.base}/s/w/dev/history/`, directory: world.directory, template, faults, client: readJson(join(dir, 'client/soul-client.json'))?.commit ?? null });
 
     const post = (path, body) => fetch(new URL(path, world.directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: OWNER }), signal: AbortSignal.timeout(20_000) }).then((r) => r.json());
     const mail = async (name, text) => {
@@ -203,6 +211,25 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     };
     sample(); timers.add(setInterval(sample, MIN));
 
+    // a stretch without a tick: the machine slept, or stood. It is written down, and no waking window that touches it counts
+    let tick = Date.now();
+    const ticks = () => {
+      const now = Date.now(), from = tick;
+      tick = now;
+      if (now - from <= GAP_MS) return;
+      const g = gapOf(from, now, machine('waketime')), l = `${est(now)} GAP: ${g.asleep ? 'the machine slept' : 'nothing ran (the machine slept or stood)'} from ${est(from)}, ${Math.round((now - from) / MIN)} min`;
+      told(g); appendFileSync(join(dir, 'hours.log'), l + '\n'); log(l);
+    };
+    timers.add(setInterval(ticks, 10_000));
+    // the folder's size: the run ends itself before it takes more than `mostMb`
+    const size = () => {
+      const mb = sizeOf(dir);
+      if (mb === null) return;
+      told({ what: 'size', at: Date.now(), mb });
+      if (mb > mostMb && !over) { why = `stopped itself: its folder holds ${mb} MB, over ${mostMb}`; over = true; }
+    };
+    size(); timers.add(setInterval(size, 5 * MIN));
+
     // who is awake, has an open plan and began nothing for `stands` minutes, and why; the run goes on
     const seen = { last: new Map(), to: t0 }, saidStill = new Set();
     const standing = async () => {
@@ -219,6 +246,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
 
     conductor = chat(); conductor.start();
     log(`the run begins: ${hours} h, night ${est(night.from)} to ${est(night.to)}, a line each ${Math.round(day.lineMs / MIN)} min in hours.log`);
+    appendFileSync(join(dir, 'hours.log'), `${est(t0)} begins: ${hours} h, client ${readJson(join(dir, 'client/soul-client.json'))?.commit ?? 'commit not known'}. The last line of a run that ended begins with ENDED; without one it broke off.\n`);
 
     // what happens when
     const events = mailPlan(day, people.map((p) => p.name)).map((m) => [m.after, () => mail(m.name, m.text)]);
@@ -256,8 +284,9 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
     }
     await pause(at(day.T));
     if (!over) await lines;
-    told({ what: 'end', at: Date.now(), why });
+    ticks(); told({ what: 'end', at: Date.now(), why });
     const r = await report(dir);
+    appendFileSync(join(dir, 'hours.log'), `ENDED ${est(Date.now())}: ${r.ended}${r.gaps.length ? `; nothing ran for ${sum(r.gaps.map((g) => g.min))} min (${r.gaps.length} gaps)` : ''}\n`);
     over = true;
     log(`the run is over: ${why}. ${join(dir, 'report.md')}`);
     return r;
@@ -271,7 +300,7 @@ export async function run({ dir, souls, hours = 24, template = 'worlds/templates
  *  mailbox's states are kept in the folder each time, so a report can be made again when the world is gone. */
 async function facts(dir, now = Date.now()) {
   const meta = readJson(join(dir, 'meta.json')), rows = jsonl(join(dir, 'run.jsonl')), samples = jsonl(join(dir, 'samples.jsonl'));
-  const end = rows.find((r) => r.what === 'end')?.at ?? Math.min(now, meta.t0 + meta.hours * HOUR);
+  const ended = endOf(rows, samples, { runnerUp: /long\.mjs/.test(commandOf(readJson(join(dir, 'pids.json'))?.runner)), bootAt: machine('boottime'), planned: meta.t0 + meta.hours * HOUR, now }), end = ended.at, gaps = rows.filter((r) => r.what === 'gap');
   const kept = readJson(join(dir, 'world-rows.json'), { rows: [], to: meta.t0, states: {} });
   try {
     const fresh = await begun(meta.history, kept.to - 5 * MIN, end), seen = new Set(kept.rows.map((r) => `${r.at} ${r.soul} ${r.kind}`));
@@ -284,7 +313,7 @@ async function facts(dir, now = Date.now()) {
     keep(join(dir, 'world-rows.json'), kept);
   } catch (e) { if (kept.to === meta.t0) throw e; } // the world is gone: what was kept last
   const mails = ledger(rows.filter((r) => r.what === 'mail' && r.id), rows, kept.states, end);
-  return { meta, rows, samples, end, world: kept.rows, mails, turnList: readTurns(join(dir, 'home/.souls')).filter((r) => r.at >= meta.t0 && !r.back && !r.gone) }; // without what was given back as not printed
+  return { meta, rows, samples, end, ended, gaps, world: kept.rows, mails, turnList: readTurns(join(dir, 'home/.souls')).filter((r) => r.at >= meta.t0 && !r.back && !r.gone) }; // without what was given back as not printed
 }
 
 /** Who of the run in `dir` is awake, has an open plan and began nothing for the run's `stands` minutes at `now`, and why.
@@ -294,9 +323,9 @@ export async function standingNow(dir, seen = { last: new Map(), to: null }, now
   for (const b of await begun(meta.history, (seen.to ?? meta.t0) - 5 * MIN, now)) if (b.at > (seen.last.get(b.soul) ?? 0)) seen.last.set(b.soul, b.at);
   seen.to = now;
   if (now >= night.from && now < night.to) return [];
-  const left = budgetOf(readAutomation(home), readTurns(home), now).hourLeft;
+  const left = budgetOf(readAutomation(home), readTurns(home), now).hourLeft, woke = Math.max(0, ...jsonl(join(dir, 'run.jsonl')).filter((r) => r.what === 'gap').map((r) => r.to));
   return meta.people.flatMap((p) => {
-    const since = Math.max(seen.last.get(p.id) ?? 0, meta.t0, now >= night.to ? night.to : 0);
+    const since = Math.max(seen.last.get(p.id) ?? 0, meta.t0, now >= night.to ? night.to : 0, woke);
     if (now - since <= (meta.stands ?? 15) * MIN) return [];
     const pid = readJson(runtimeOf(home, p.id).lock)?.pid, why = whyStill(readJson(join(home, 'souls', p.id, 'plan.json')), { now, up: Boolean(pid && alive(pid)), left, clock: est });
     return why ? [{ at: now, name: p.name, soul: p.id, since, ...why }] : [];
@@ -314,14 +343,14 @@ export async function hourLine(dir, n) {
   const acts = f.world.filter(within), still = meta.people.filter((p) => !acts.some((a) => a.soul === p.id)).map((p) => p.name);
   const s = f.samples.filter(within), last = s.at(-1), mb = names.map((x) => last?.of[x]?.mb).filter(Number.isFinite), deliveries = rows.filter((r) => r.what === 'delivery' && within(r)), turns = rows.filter((r) => r.what === 'turn' && within(r));
   const night = end > meta.night.from && from < meta.night.to;
-  return `${est(end)} hour ${n}${night ? ' (night)' : ''} | acts ${acts.length}, still: ${still.join(' ') || 'none'} | stood over ${meta.stands ?? 15} min: ${[...new Set(rows.filter((r) => r.what === 'stands' && r.kind !== 'own-wait' && within(r)).map((r) => `${r.name} (${r.kind})`))].join(' ') || 'none'} | deliveries ${deliveries.length}, turns ${turns.length}, charged ${f.turnList.filter((r) => r.charged && within(r)).length} | mail ${f.mails.filter(within).length} sent, ${f.mails.filter((m) => m.lost).length} lost and ${f.mails.filter((m) => m.twice).length} twice so far | ${mb.length} clients ${sum(mb)} MB, most ${most(mb)} | CPU ${Math.round(sum(names.map((x) => cpuOf(s, x))))} s | worldd ${last?.of.worldd?.mb ?? '?'} MB | load ${last?.load ?? '?'} | listener ${last?.listening ? 'on' : 'off'} | refused ${sum(turns.map((t) => t.refused.length))} | errors ${rows.filter((r) => r.what === 'error' && within(r)).length}`;
+  return `${est(end)} hour ${n}${night ? ' (night)' : ''} | acts ${acts.length}, still: ${still.join(' ') || 'none'} | stood over ${meta.stands ?? 15} min: ${[...new Set(rows.filter((r) => r.what === 'stands' && r.kind !== 'own-wait' && within(r)).map((r) => `${r.name} (${r.kind})`))].join(' ') || 'none'} | deliveries ${deliveries.length}, turns ${turns.length}, charged ${f.turnList.filter((r) => r.charged && within(r)).length} | mail ${f.mails.filter(within).length} sent, ${f.mails.filter((m) => m.lost).length} lost and ${f.mails.filter((m) => m.twice).length} twice so far | ${mb.length} clients ${sum(mb)} MB, most ${most(mb)} | CPU ${Math.round(sum(names.map((x) => cpuOf(s, x))))} s | worldd ${last?.of.worldd?.mb ?? '?'} MB | load ${last?.load ?? '?'} | listener ${last?.listening ? 'on' : 'off'} | refused ${sum(turns.map((t) => t.refused.length))} | folder ${rows.filter((r) => r.what === 'size').at(-1)?.mb ?? '?'} MB | errors ${rows.filter((r) => r.what === 'error' && within(r)).length}`;
 }
 
 /** The report, as data and as one page. */
 export async function report(dir) {
   const f = await facts(dir), { meta, rows, end, world, samples, mails } = f, { people, night, day } = meta;
   const names = people.map((p) => p.name), nameOf = (id) => people.find((p) => p.id === id)?.name ?? id;
-  const wins = windows(meta.t0, end, day.windowMs, night), still = stillWindows(world, people.map((p) => p.id), wins);
+  const wins = whole(windows(meta.t0, end, day.windowMs, night), f.gaps), still = stillWindows(world, people.map((p) => p.id), wins);
   const turns = rows.filter((r) => r.what === 'turn'), deliveries = rows.filter((r) => r.what === 'delivery'), handed = rows.filter((r) => r.what === 'handed');
   const charged = f.turnList.filter((r) => r.charged);
   // the home's list says what each daemon handed; what the conductor was given is what `next` printed
@@ -337,7 +366,7 @@ export async function report(dir) {
   const skipped = {}; for (const t of turns) if (t.skipped) { const k = `${t.skipped.what} ${t.skipped.reason ?? ''}`.trim(); skipped[k] = (skipped[k] ?? 0) + 1; }
   const gaps = samples.slice(1).flatMap((s, k) => (s.at - samples[k].at > 3 * MIN ? [{ at: samples[k].at, min: Math.round((s.at - samples[k].at) / MIN) }] : []));
   const r = {
-    schema: 'souls-long-run/1', date: new Date(meta.t0).toISOString(), hours: Math.round(hoursRun * 100) / 100, ended: rows.find((x) => x.what === 'end')?.why ?? 'not yet', souls: names.length,
+    schema: 'souls-long-run/1', date: new Date(meta.t0).toISOString(), hours: Math.round(hoursRun * 100) / 100, ended: f.ended.why, whole: f.ended.whole && !f.gaps.length, gaps: f.gaps.map((g) => ({ from: est(g.from), to: est(g.to), min: Math.round((g.to - g.from) / MIN), asleep: g.asleep })), folderMb: rows.filter((x) => x.what === 'size').at(-1)?.mb ?? null, souls: names.length,
     mail: { sent: mails.length, notSent: rows.filter((x) => x.what === 'mail' && !x.id).length, lost: mails.filter((m) => m.lost), twice: mails.filter((m) => m.twice), handedAgain: mails.filter((m) => m.again).length, states: mails.reduce((a, m) => ({ ...a, [m.state]: (a[m.state] ?? 0) + 1 }), {}), answerS: { middle: middle(mails.map((m) => m.answeredAfterMs)) / 1000, most: most(mails.map((m) => m.answeredAfterMs)) / 1000 } },
     acts: { begun: world.filter((x) => x.at >= meta.t0 && x.at < end).length, windowMin: day.windowMs / MIN, windows: wins.length * names.length, still: still.map((s) => ({ name: nameOf(s.soul), from: est(s.from) })),
       perSoul: Object.fromEntries(people.map((p) => [p.name, world.filter((x) => x.soul === p.id && x.at >= meta.t0 && x.at < end).length])), finishedBySoulsOwnMemory: Object.fromEntries(people.map((p) => [p.name, remembered(join(dir, 'home/.souls'), p.id).filter((x) => x.phase === 'completed' && x.at >= meta.t0).length])) },
@@ -354,7 +383,8 @@ export async function report(dir) {
   };
   keep(join(dir, 'report.json'), r);
   const row = (a, b) => `| ${a} | ${b} |`;
-  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '', '| measure | |', '|---|---|',
+  writeFileSync(join(dir, 'report.md'), [`# Long run: ${r.souls} Souls, ${r.hours} h (${r.ended})`, '',
+    ...(r.gaps.length ? [`**NOT A WHOLE RUN: nothing ran for ${sum(r.gaps.map((g) => g.min))} minutes** (${r.gaps.map((g) => `${g.from} to ${g.to}${g.asleep ? ', asleep' : ''}`).join('; ')}). Waking windows that touch these are left out; messages and events around them came late.`, ''] : []), '| measure | |', '|---|---|',
     row('owner messages', `${r.mail.sent} sent; lost ${r.mail.lost.length}, answered twice ${r.mail.twice.length}, handed again ${r.mail.handedAgain}; ${JSON.stringify(r.mail.states)}; first answer after ${r.mail.answerS.middle} s in the middle, ${r.mail.answerS.most} at most`),
     row(`waking windows of ${r.acts.windowMin} min with nothing begun`, `${r.acts.still.length} of ${r.acts.windows}: ${Object.entries(r.acts.still.reduce((a, s) => ({ ...a, [s.name]: [...(a[s.name] ?? []), s.from] }), {})).map(([n, t]) => `${n} ${t.join(' ')}`).join('; ') || 'none'}`),
     row(`stood over ${meta.stands ?? 15} min awake with an open plan`, meta.stands === undefined ? 'not looked at in this run' : `${r.stands.filter((x) => x.kind !== 'own-wait').map((x) => `${x.name} from ${x.from}, ${x.minutes} min: ${x.cause}`).join('; ') || 'none'}; besides, ${r.stands.filter((x) => x.kind === 'own-wait').length} times a wait the plan itself names`),
@@ -369,7 +399,7 @@ export async function report(dir) {
     row('processor a Soul, seconds an hour', Object.entries(r.cpu.perSoulSecondsAnHour).map(([n, k]) => `${n} ${k}`).join(', ')), row('load of the machine', `middle ${r.cpu.load.middle}, most ${r.cpu.load.most} on ${r.cpu.load.cores} processors${r.cpu.load.minutesOver ? `; ${r.cpu.load.minutesOver} of ${samples.length} minutes over one and a half times that: the seconds in this report are not a fair measurement of those minutes` : ''}. Each minute: ${r.cpu.load.eachMinute.join(', ')}`),
     row('estimate of tokens read', `${r.turns.estimate.tokens} (${r.turns.estimate.note})`),
     row('faults', r.faults.map((x) => `${x.fault} ${est(x.at)}${x.ms ? ` ${x.ms} ms` : ''}${'backByItselfMs' in x ? ` back by itself: ${x.backByItselfMs ?? 'no'}` : ''}`).join('; ')),
-    row('refused commands', JSON.stringify(r.refusals)), row('plan steps passed over', JSON.stringify(r.planStepsPassedOver)), row('gaps in the samples (a sleeping machine)', r.notMeasured.map((g) => `${est(g.at)} ${g.min} min`).join('; ') || 'none'), row('errors', r.errors.length), ''].join('\n'));
+    row('refused commands', JSON.stringify(r.refusals)), row('plan steps passed over', JSON.stringify(r.planStepsPassedOver)), row('folder, MB', `${r.folderMb ?? '?'} (stops itself over ${meta.mostMb ?? '?'})`), row('gaps in the samples', r.notMeasured.map((g) => `${est(g.at)} ${g.min} min`).join('; ') || 'none'), row('errors', r.errors.length), ''].join('\n'));
   return r;
 }
 
@@ -388,8 +418,8 @@ if (isMain(import.meta.url)) {
     const list = await standingNow(dir);
     console.log(list.map((x) => `${x.name} since ${est(x.since)}: ${x.cause}`).join('\n') || 'nobody who is awake and has an open plan');
   } else if (argv[0] === 'run' && dir && souls && hours > 0 && hours <= 72) {
-    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), stands: Number(opt('stands') ?? 15), ...(opt('template') ? { template: opt('template') } : {}) });
+    const r = await run({ dir, souls: resolve(souls), hours, port: Number(opt('port') ?? 17600), faults: !argv.includes('--no-faults'), stands: Number(opt('stands') ?? 15), mostMb: Number(opt('most-mb') ?? 950), ...(opt('template') ? { template: opt('template') } : {}) });
     console.log(readFileSync(join(dir, 'report.md'), 'utf8'));
-    process.exit(r.mail.lost.length || r.mail.twice.length || r.acts.still.length ? 1 : 0);
+    process.exit(!r.whole || r.mail.lost.length || r.mail.twice.length || r.acts.still.length ? 1 : 0);
   } else { console.error(readFileSync(HERE, 'utf8').split('\n').slice(5, 10).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
 }

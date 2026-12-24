@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { askOf, castLine, readNotes, stretch, wishOf } from './conductor.mjs';
 import { dayOf, mailPlan, stopRun } from './long.mjs';
-import { ledger, stillWindows, toAct, whyStill, windows } from './records.mjs';
+import { ALL_HOURS, endOf, gapOf, ledger, stillWindows, toAct, whole, whyStill, windows } from './records.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000, names = ['Mira', 'Bo', 'Cass'];
 
@@ -84,4 +84,22 @@ test('why a Soul with an open plan stands: a turn it waits for, its own wait, an
   assert.equal(of({ status: 'running', current: { n: 2, startedAt: now - 20 * MIN, sequence: 9, sentAt: now - 20 * MIN } }).kind, 'act');
   assert.equal(of({ status: 'running', current: { n: 1, startedAt: now - 40 * MIN, until: now - 20 * MIN } }).kind, 'overdue');
   assert.equal(of({ status: 'running', current: { n: 1 } }, { up: false }).kind, 'client');
+});
+
+test('a machine that slept: the gap is named, and no window it touches is counted', () => {
+  const from = 90 * MIN, to = 130 * MIN;
+  assert.deepEqual([gapOf(from, to, to - 5000).asleep, gapOf(from, to, from - HOUR).asleep, gapOf(from, to, null).asleep], [true, false, null]);
+  assert.deepEqual(whole(windows(0, 4 * HOUR, HOUR), [gapOf(from, to, to)]).map((w) => w.from / HOUR), [0, 3]);
+  assert.equal(whole(windows(0, 4 * HOUR, HOUR), []).length, 4);
+});
+
+test('a run that broke off is not one that is over: it ends where it wrote last, and says the machine started again', () => {
+  const rows = [{ what: 'mail', at: HOUR }], samples = [{ at: HOUR + MIN }], of = (o) => endOf(rows, samples, { runnerUp: false, bootAt: null, planned: 24 * HOUR, now: 5 * HOUR, ...o });
+  assert.deepEqual(of({ runnerUp: true }), { at: 5 * HOUR, why: 'not yet', whole: false });
+  const off = of({ bootAt: 2 * HOUR });
+  assert.deepEqual([off.at, off.whole], [HOUR + MIN, false]);
+  assert.match(off.why, /^BROKE OFF: the machine was started again at 1970-01-01T02:00Z$/);
+  assert.match(of({ bootAt: 1000 }).why, /^BROKE OFF: its runner is gone/);
+  assert.equal(endOf([...rows, { what: 'end', at: 24 * HOUR, why: ALL_HOURS }], samples, { runnerUp: false, bootAt: null }).whole, true);
+  assert.equal(endOf([...rows, { what: 'end', at: 2 * HOUR, why: 'stopped by SIGTERM' }], samples, { runnerUp: false, bootAt: null }).whole, false);
 });
