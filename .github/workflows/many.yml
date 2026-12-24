@@ -1,36 +1,46 @@
-# A trial, not for main: what the look beside a nodding Soul was behind by (soulsimulation/soulsimulation#10223).
+# A trial, not for main: a Soul's client follows a change in the state its rules read, before and after (soulsimulation/soulsimulation#10256).
 name: many
 on:
   push:
     branches: ['trial/6444-many']
 permissions:
   contents: read
-concurrency: { group: many-behind-2, cancel-in-progress: true }
+concurrency: { group: many-state-3, cancel-in-progress: true }
 jobs:
   many:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { side: [2, 4], n: [1, 2, 3] }
+      matrix: { template: [eden-2026], souls: [2], n: [1, 2] }
     env:
       BRAIN_MODE: fake
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: 7981a506b5cdc0b55cbcba06e5a2216aac17e07d, path: tree }
+        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: 5273d9e3dad3f52667ef3ba0e2769a3de75eda2a, path: engine }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 6d7b429d51e702ac6e1d148f84d2617f0e152a0d, path: before }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - run: node tools/client-eval/director/behind-why.mjs tree && cd tree && git apply ../tools/client-eval/director/behind-start.patch && npm install --no-audit --no-fund && node tools/kit.mjs fetch
-      - name: The test again and again, some side by side
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - name: The client before and after
         run: |
-          cd tree; mkdir /tmp/out; end=$((SECONDS + 780))
-          one() { k=0; while [ $SECONDS -lt $end ]; do k=$((k+1)); node tools/test.mjs src/daemon/behind.world.test.mjs > /tmp/out/$1-$k.txt 2>&1 || true; done; }
-          for s in $(seq ${{ matrix.side }}); do one $s & done; wait
-          echo "runs: $(ls /tmp/out | wc -l), red: $(grep -lE '^(not ok|✖)' /tmp/out/* | wc -l)"
-          grep -h 'looks each' /tmp/out/* | sort | uniq -c | sort -rn | head -40 || true
-          echo "--- looks that said behind, with what came before"
-          for f in $(grep -l BEHIND /tmp/why-*.txt | head -12); do echo "=== $f"; grep -n -B9 -A5 'BEHIND' $f | cut -c1-420 | head -60 || true; done
-          echo "--- one client that never did"
-          f=$(grep -L BEHIND /tmp/why-*.txt | head -1 || true); [ -z "$f" ] || head -40 "$f" | cut -c1-420
+          for t in kinds both; do cp -R before $t && (cd $t && git apply ../tools/client-eval/director/$t.patch && git status --short); done
+          for t in before kinds both; do
+            sed -i 's/const child = spawn(process.execPath, \[/&...(process.env.SOULS_TRIAL_ALLOC ? ["--import", process.env.SOULS_TRIAL_ALLOC] : []), /' $t/src/daemon/client.mjs
+            grep -c SOULS_TRIAL_ALLOC $t/src/daemon/client.mjs
+            cp -R kit $t/kit && ln -s ../node_modules $t/node_modules
+          done
+      - name: The template's facts
+        run: |
+          corepack enable && (cd engine && pnpm install --frozen-lockfile --ignore-scripts)
+          MAP=; [ ${{ matrix.template }} != eden-2026 ] || MAP="--map content/worlds/eden/map.json"
+          (cd engine && node v2/tools/import-eden/export/export.ts --template worlds/templates/${{ matrix.template }}.json --out "$RUNNER_TEMP/facts.json" $MAP)
+          mkdir /tmp/m
+      - name: What one look makes, before and after
+        if: matrix.souls == 2
+        run: |
+          STOCK=; [ ${{ matrix.template }} != eden-2026 ] || STOCK="--stock engine/content/worlds/eden/stock.json"
+          for k in 1 2; do for t in before kinds both; do mkdir /tmp/$t$k; node tools/client-eval/director/many.mjs --dir /tmp/$t$k --facts "$RUNNER_TEMP/facts.json" --entries engine/content/kinds --souls 2 --arms proc --repeats 0 --alloc --alloc-arm tree:$t --no-heap $STOCK | sed "s/^==/== $t$k:/"; done; done

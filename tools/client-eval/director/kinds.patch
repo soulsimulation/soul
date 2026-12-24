@@ -1,0 +1,110 @@
+diff --git a/src/check/kept.mjs b/src/check/kept.mjs
+index 6e6dab1f7..95bcf83e0 100644
+--- a/src/check/kept.mjs
++++ b/src/check/kept.mjs
+@@ -4,6 +4,7 @@
+ 
+ import { readdirSync, statSync } from 'node:fs';
+ import { join } from 'node:path';
++import { isDeepStrictEqual } from 'node:util';
+ import { kindsIn, withBody } from './state.mjs';
+ 
+ /** One value kept for one key: `get(key, make)` makes it again only when an element of `key` (a list) differs. */
+@@ -43,3 +44,21 @@ export function keptKinds() {
+   const kept = keptOne();
+   return (dir, body) => withBody(kept.get([dir, folderStamp(dir)], () => kindsIn(dir)), body);
+ }
++
++/**
++ * A Soul's kinds as one object while they say the same: `(stamp, body, kinds, served)` gives `kinds`, or the object it
++ * gave before when the folder (`folderStamp`), the body's kind, the names (a creator kind's full name names its bytes)
++ * and the entries lent by the world's bindings (`served`, for an empty release marker) are the same. What is kept by the
++ * object (the state's records, `find`'s index) then holds when the copy changed, and when the world was only asked for
++ * its bindings again and answered the same: that made every record be read again (soulsimulation/soulsimulation#10256).
++ */
++export function sameKinds() {
++  let was = null;
++  return (stamp, body, kinds, served = {}) => {
++    const names = Object.keys(kinds).sort().join(' '), lent = Object.keys(served).filter((n) => kinds[n] === served[n]);
++    const same = was && was.stamp === stamp && was.body === body && was.names === names
++      && (was.served === served || [...new Set([...was.lent, ...lent])].every((n) => isDeepStrictEqual(was.kinds[n], kinds[n])));
++    was = { stamp, body, names, served, lent, kinds: same ? was.kinds : kinds };
++    return was.kinds;
++  };
++}
+diff --git a/src/check/kept.test.mjs b/src/check/kept.test.mjs
+index 059677dd3..f0fca3c26 100644
+--- a/src/check/kept.test.mjs
++++ b/src/check/kept.test.mjs
+@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { mock, test } from 'node:test';
+-import { STILL_MS, folderStamp, keptKinds, keptOne } from './kept.mjs';
++import { STILL_MS, folderStamp, keptKinds, keptOne, sameKinds } from './kept.mjs';
+ 
+ /** The folder last changed long enough ago to be still. */
+ const still = (dir) => { const t = new Date(Date.now() - 10 * STILL_MS); utimesSync(dir, t, t); };
+@@ -83,3 +83,28 @@ test("#5010 follow-up: the stamp is one look at the folder, and its entries are
+     rmSync(dir, { recursive: true, force: true });
+   }
+ });
++
++test('soulsimulation/soulsimulation#10256: kinds that say the same are the same object, also when the world was asked for its bindings again; other files, body, names or lent entries are not', () => {
++  const lamp = { kind: 'a:lamp', v: 1 }, full = 'b:door@12', door = () => ({ kind: 'b:door', state: { open: { n: 1 } } });
++  const same = sameKinds(), first = { 'a:lamp': lamp }, none = {};
++  assert.equal(same('s', 'a:body', first, none), first);
++  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, none), first, 'nothing was asked');
++  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, {}), first, 'asked again, and nothing lent');
++  const lent = (d) => [{ 'a:lamp': lamp, [full]: d }, { [full]: d }];
++  const one = same('s', 'a:body', ...lent(door()));
++  assert.ok(one[full], 'an entry lent now is there');
++  assert.equal(same('s', 'a:body', ...lent(door())), one, 'the same entry, read again');
++  const other = same('s', 'a:body', ...lent({ ...door(), state: { shut: { n: 1 } } }));
++  assert.deepEqual(other[full].state, { shut: { n: 1 } }, 'the same name lent another entry');
++  assert.equal(same('s', 'a:body', { 'a:lamp': lamp }, {})[full], undefined, 'an entry lent no more is gone');
++  const written = { 'a:lamp': lamp, [full]: { ...door(), v: 2 } }, was = same('s', 'a:body', ...lent(door()));
++  assert.equal(same('s', 'a:body', written, {}), written, 'the name says something else than what was lent');
++  assert.notEqual(was, written);
++  const more = { ...written, 'b:bell@34': { kind: 'b:bell' } };
++  assert.equal(same('s', 'a:body', more, {}), more, 'the copy defines one more kind');
++  const next = { 'a:lamp': { ...lamp, v: 2 } };
++  same('s', 'a:body', first, none);
++  assert.equal(same('t', 'a:body', next, none), next, 'the folder changed');
++  const body = { 'a:lamp': lamp };
++  assert.equal(same('t', 'b:body', body, none), body, "another body's kind");
++});
+diff --git a/src/daemon/daemon.mjs b/src/daemon/daemon.mjs
+index f48136cee..c2dc7227f 100644
+--- a/src/daemon/daemon.mjs
++++ b/src/daemon/daemon.mjs
+@@ -215,7 +215,7 @@ import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs'
+ import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
+ import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
+ import { activityHelp } from '../help/activity.mjs';
+-import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
++import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
+ import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
+ import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
+ import { Table } from '../reflex/reflex.mjs';
+@@ -2987,15 +2987,13 @@ function heldKinds() {
+     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
+     const entries = folderKinds(dir, me?.kind);
+     const kinds = { ...definedIn(copy, markerBindings.value), ...entries };
+-    // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
+-    // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
+-    // world's words for them, so `find`'s index (kept per kinds object) is not built again.
+-    const sig = `${stamp}\n${markerBindings.revision}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
+-    if (sig !== kindsSame.sig) Object.assign(kindsSame, { sig, kinds });
+-    return worldWords(kindsSame.kinds, said);
++    // Kinds that say the same are the same object (`sameKinds`), so the state's memo of records holds across a changed
++    // copy and a bindings answer that brought nothing new; and so do the same world's words for them, so `find`'s index
++    // (kept per kinds object) is not built again.
++    return worldWords(kindsSame(stamp, me?.kind, kinds, markerBindings.value), said);
+   });
+ }
+-const kindsSame = { sig: null, kinds: null }, worldWords = keptWorldWords();
++const kindsSame = sameKinds(), worldWords = keptWorldWords();
+ const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
+ /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
+  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */
