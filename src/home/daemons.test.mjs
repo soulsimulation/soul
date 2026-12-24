@@ -188,7 +188,7 @@ test('a home that holds `this-home-only` keeps daemons, reap and doctor to itsel
   mkdirSync(join(other, 'away'), { recursive: true });
   writeFileSync(join(other, 'away', 'child.json'), JSON.stringify({ pid: 400, started: 1000, turnId: 'theirs' }));
   const asked = [], killed = [], turns = [];
-  const options = { home: mine, list, platform: 'win32', exec: () => '400\t4\t1000\t4096\t', stopChild: async (h) => { turns.push(h); return true; } };
+  const options = { home: mine, list, platform: 'win32', exec: () => '400\t4\t1000\t4096\t', kill: () => {}, stopChild: async (h) => { turns.push(h); return true; } };
   const ask = async (r) => { asked.push(r.pid); return { ok: false }; }, kill = (pid) => { killed.push(pid); };
 
   const all = reapable(options);
