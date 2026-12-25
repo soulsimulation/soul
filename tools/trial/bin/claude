@@ -1,0 +1,11 @@
+#!/bin/bash
+# A trial, never merged: stands in for the app `play.mjs --minds claude` starts. It thinks nothing: it does what the sentence
+# asks for in the shortest way, and writes the two files the app would (its own and one helper's).
+set -eu
+echo "STAND-IN started in a folder with: $(ls -A | tr '\n' ' ')"; echo "STAND-IN words: $*"
+said="${!#}"; f=$(grep -oE '/[^ ]*\.jsonl' <<< "$said" | head -1); d="${f%.jsonl}/subagents"
+node .souls/soul.mjs scene start late-guest.md > /dev/null; node .souls/soul.mjs scene now 1 > /dev/null; node .souls/soul.mjs Mira turn | head -c 600; echo
+mkdir -p "$d"; at=$(date -u +%Y-%m-%dT%H:%M:%S.500Z)
+echo "{\"type\":\"assistant\",\"timestamp\":\"$at\",\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":90,\"output_tokens\":5}}}" > "$f"
+echo "{\"type\":\"assistant\",\"timestamp\":\"$at\",\"message\":{\"id\":\"m2\",\"usage\":{\"input_tokens\":20,\"output_tokens\":7}}}" > "$d/agent-a1.jsonl"
+sleep 2; node .souls/soul.mjs scene end --good none --tokens-from "$f" --tokens-from "$d"
