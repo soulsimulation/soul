@@ -6,7 +6,7 @@ const [engine, log, out] = process.argv.slice(2), sleep = (ms) => new Promise((o
 const { chromium } = createRequire(join(engine, 'apps/web/package.json'))('@playwright/test');
 mkdirSync(out, { recursive: true });
 let url = null;
-for (let k = 0; k < 900 && !url; k++) { url = existsSync(log) ? /a world of its own: (\S+)/.exec(readFileSync(log, 'utf8'))?.[1] : null; if (!url) await sleep(1000); }
+for (let k = 0; k < 900 && !url; k++) { url = existsSync(log) ? /^A world of its own: (\S+)/m.exec(readFileSync(log, 'utf8'))?.[1] : null; if (!url) await sleep(1000); }
 if (!url) { console.log('no world'); process.exit(1); }
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
