@@ -1,0 +1,21 @@
+{
+  "format": "souls-cast/1",
+  "story": "A bench, a hedge and one doorway.",
+  "souls": [
+    {
+      "name": "Bo",
+      "character": "Bo likes heavy things and tells everybody where to go.",
+      "look": "casual"
+    },
+    {
+      "name": "Cass",
+      "character": "Cass is careful, and says so when something is about to go wrong.",
+      "look": "woman"
+    },
+    {
+      "name": "Dov",
+      "character": "Dov has free hands and a wandering mind, and helps gladly when asked.",
+      "look": "punk"
+    }
+  ]
+}
