@@ -228,10 +228,11 @@
 //                                                there to do, verb first, up to 8 of up to 48 bytes) and description
 //                                                (field 106, up to 2,000 bytes; any node), kept as words for everyone;
 //                                                Souls' find matches names, aliases and descriptions
-//   souls-god.mjs name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d
+//   souls-god.mjs name-place '<name>' (--room <a thing, Soul or room> | --around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d
 //                         | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...]
 //                         [--use '<use>' ...] [--what '<words>']      a named place every Soul finds (K14, places.mjs), also a room inside
-//                                                a building; reshape <place id> <the same where> redraws it
+//                                                a building; --room: the building's own room takes the words, nothing
+//                                                is made; reshape <place id> <the same where> redraws it
 //   souls-god.mjs label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r] | --on <thing>
 //                         [--at x,y,z]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']
 //                         [--as <kind>]          a part of a mesh or of a thing as a thing every Soul finds and walks to
@@ -572,8 +573,9 @@ export const FIX = {
   'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
-  'place.point': 'point one way: --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
-  'place.where': 'use ids describe lists: things for --around, a building for --in, a named place (eden:place) for reshape',
+  'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
+  'place.in-no-room': 'the buildings a creator makes have rooms; a model of a whole building may have none: name-place with --around <things in it>, or --rect with --in <building>',
+  'place.where': 'use ids describe lists: a room, a thing or a Soul in it for --room, things for --around, a building for --in, a named place (eden:place) for reshape',
   'place.apart': 'name things that stand in one building, or name the place with --rect and --in',
   'place.no-soul': 'walk a Soul there first, and name it by its id or name',
   'place.level': 'give --in <building> and one of the levels the detail lists',

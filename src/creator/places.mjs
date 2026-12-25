@@ -11,6 +11,8 @@
 //   --around <id> [<id> ...] [--pad m]       the box round those things, padded (1.5 m); their building and storey
 //   --here <soul> [--size w,d]               a box (6 by 6 m) round where that Soul stands, on its floor
 //   --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]   metres, the world's frame
+//   --room <id>                              the room that thing, Soul or room is in ("that room is Chiba's kitchen"): the
+//                                            building's own room takes the words, nothing is made; what it was called stays another name
 //
 // Its words change with `about <id> --title | --alias | --use | --what`, and `remove <id>` removes it. A place does not ride
 // with its building, since it is not under it: `withRiders` adds the same move or removal for every place whose
@@ -18,6 +20,7 @@
 
 import { takeOpt, usage } from './flags.mjs';
 import { shapeOf, shapeOps } from './shapes.mjs';
+import { roomOnFloor } from '../brief/brief.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
 export const PLACE_VERBS = ['name-place', 'reshape'];
@@ -43,7 +46,7 @@ export function usesRefusal(list) {
 export const usesWords = (list) => [...new Set(list.map((u) => u.trim()))].join('\n');
 /** The most things an answer lists as held. */
 export const HOLDS_MOST = 24;
-const HOW = "name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']";
+const HOW = "name-place '<name>' (--room <thing, Soul or room> | --around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']";
 const RESHAPE = 'reshape <place id> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
 
 const no = (code, detail) => ({ ok: false, code, detail });
@@ -64,7 +67,7 @@ export function placeVerbOf(verb, words) {
     args.splice(k, j - k);
     if (!out.around.length || out.around.some((id) => !String(id).trim())) throw usage(`--around <id> ...: the things the place goes round; nothing was sent`);
   }
-  for (const f of ['pad', 'here', 'size', 'rect', 'circle', 'area', 'in', 'level', 'what']) { const v = take(`--${f}`); if (v !== undefined) out[f] = v; }
+  for (const f of ['room', 'pad', 'here', 'size', 'rect', 'circle', 'area', 'in', 'level', 'what']) { const v = take(`--${f}`); if (v !== undefined) out[f] = v; }
   const aliases = [];
   for (let a; (a = take('--alias')) !== undefined;) aliases.push(a);
   if (aliases.length) out.aliases = aliases;
@@ -73,6 +76,7 @@ export function placeVerbOf(verb, words) {
   if (uses.length) out.uses = uses;
   if (args.length !== 1 || String(args[0]).startsWith('--')) throw usage(verb === 'reshape' ? RESHAPE : HOW);
   if (verb === 'reshape') {
+    if (out.room !== undefined) throw usage(`${RESHAPE}: --room names a room as it is`);
     if (aliases.length || uses.length || out.what !== undefined) throw usage(`${RESHAPE}: its words change with about <id> --title | --alias | --use | --what`);
     out.ref = args[0];
   } else out.name = args[0];
@@ -143,6 +147,20 @@ export function pointed(w, { nodes, rows = [] }) {
   return { area: s.area, in: b.id, level: Number(w.level) };
 }
 
+/** The room `want` is in: a room's own id, or a thing or Soul (its id or name) in one, by the tree or, standing on a floor, by that
+ *  floor's rooms' outlines. The room's row, or a refusal by name. */
+export function roomFor(want, rows) {
+  const byId = new Map(rows.map((r) => [r.id, r])), bare = String(want).replace(/^s_/, ''), lower = String(want).toLowerCase();
+  const it = byId.get(String(want)) ?? rows.find((r) => r.soul && (r.soul === want || r.soul === bare)) ?? rows.find((r) => r.soul && String(r.name ?? '').toLowerCase() === lower);
+  if (!it) return no('place.where', `--room names a room, or a thing or a Soul in it: no ${want} here`);
+  for (let r = it; r; r = byId.get(r.parent)) {
+    if (/:room$/.test(plain(r.kind))) return r;
+    const under = byId.get(r.parent), room = under && /:floor$/.test(plain(under.kind)) ? roomOnFloor(byId, under, r) : null;
+    if (room) return room;
+  }
+  return no('place.in-no-room', `${it.name ?? it.id} is in no room of a building: name the place round it, with --around ${it.id} or --rect`);
+}
+
 /** Whether (x, z) is inside the ring `pts` ([[x, z], ...], the same units). */
 function inside(pts, x, z) {
   let yes = false;
@@ -186,12 +204,24 @@ function viewOf(at, world) {
 }
 const said = (v) => `${v.size[0]} x ${v.size[1]} m round ${v.middle[0]}, ${v.middle[1]}${v.in ? ` in ${v.in}${v.level !== undefined ? ` level ${v.level}` : ''}` : ''}, holding ${v.holds.count}`;
 
+/** A room as `pointed` gives a place: its outline in metres in the world's frame, its building and storey. */
+function roomAt(room, nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), n = byId.get(room.id), floor = byId.get(n?.parent);
+  if (!n || !(room.outline?.length >= 3)) return no('place.in-no-room', `${room.name ?? room.id} has no outline of its own: name the place round what is in it, with --around`);
+  const f = framesOf(nodes)(n), area = room.outline.map(([x, z]) => { const p = put(f, Number(x) / 1000, Number(z) / 1000); return [p.x, p.z]; });
+  return { area, ...(floor && isFloor(floor) ? { in: floor.parent, level: Number(floor.fields?.[F.LEVEL] ?? 0) } : {}) };
+}
+
 /**
  * The batch `name-place` or `reshape` (`placeVerbOf`) makes on the copy: `nodes` an export of it, `rows` its rows,
  * `ground` the open ground's id, `kind` the world's `eden:place`. Gives { ops, says, place } or a refusal by name.
  */
 export function placeOps(kind, w, { nodes, rows = [], ground }) {
-  const at = pointed(w, { nodes, rows });
+  const others = ['around', 'here', 'rect', 'circle', 'area', 'in', 'level', 'pad', 'size'].filter((k) => w[k] !== undefined);
+  if (w.room !== undefined && others.length) return no('place.point', `--room names the whole room: leave out --${others.join(', --')}`);
+  const room = w.room === undefined ? null : roomFor(w.room, rows);
+  if (room?.ok === false) return room;
+  const at = room ? roomAt(room, nodes) : pointed(w, { nodes, rows });
   if (at.ok === false) return at;
   if (w.verb === 'reshape') {
     const p = nodes.find((n) => n.id === String(w.ref));
@@ -210,6 +240,17 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   if (what !== undefined && (!what || Buffer.byteLength(what) > WHAT_MOST)) return no('place.words', `--what is 1 to ${WHAT_MOST} bytes of words`);
   const uses = w.uses ?? [], badUses = usesRefusal(uses);
   if (badUses) return no('place.words', badUses);
+  if (room) {
+    // What it was called stays another name of it: a Soul that knew the room by that still finds it.
+    const was = room.titled && room.name !== name ? room.name : undefined;
+    const names = [...new Set([...aliases, ...(room.aliases ?? []), ...(was ? [was] : [])])].filter((a) => a !== name).slice(0, ALIASES_MOST);
+    const set = (field, value) => ({ op: 'set', node: room.id, field, value });
+    const view = { id: room.id, ...(was ? { was } : {}), ...viewOf(at, { nodes, rows }) };
+    return {
+      ops: [set(F.NAME, { words: name }), ...(names.length ? [set(F.ALIASES, { words: names.join('\n') })] : []), ...(what ? [set(F.WHAT, { words: what })] : []), ...(uses.length ? [set(F.USES, { words: usesWords(uses) })] : [])],
+      says: `the room ${was ? `called ${was} ` : ''}is now called ${name}: ${said(view)}`, place: view,
+    };
+  }
   // The open ground: the node holding the tiles, else the one of kind `*:ground` (a flat ground holds none).
   const under = ground ?? nodes.find((n) => /:ground$/.test(plain(n.kind)))?.id;
   if (!under) return no('place.no-ground', 'this world has no open ground: a named place stands on it');
