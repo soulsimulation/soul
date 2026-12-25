@@ -7,7 +7,7 @@ const S = join(import.meta.dirname, '../scenes'), sleep = (ms) => new Promise((o
 const world = await startWorld({ engine: process.env.SOULS_CHECKOUT, log: console.log });
 const which = process.argv[2], setting = JSON.parse(readFileSync(join(S, 'blocked-door.setting.json'), 'utf8')), at = (name) => setting.ops.find((o) => o.name === name);
 if (which === 'field') at('gate').kind = 'eden:field_gate';
-if (which === 'horse') { Object.assign(at('gate'), { kind: 'eden:sawhorse', title: 'Sawhorse' }); at('hedge-front-left').at[0] = -2.85; at('hedge-front-right').at[0] = 2.85; }
+if (which === 'horse') { Object.assign(at('gate'), { kind: 'eden:sawhorse', title: 'Sawhorse' }); for (const o of setting.ops) { if (/hedge-(front|back)-(left|right)/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 2.85; if (/hedge-(left|right)-/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 4.8; } setting.footprint_m = [11, 15]; }
 const file = join(tmpdir(), 'setting.json'); writeFileSync(file, JSON.stringify(setting));
 const set = await world.god('scene', 'place', file, '--at', '0,-14');
 console.log(cut(set, 400));
@@ -26,7 +26,9 @@ const go = async (label, to) => { const a = await cmd('Bo', 'carry', 'to', crew.
 await go('shut', blanket);
 await go('back, in line', '0,-7.5');
 if (which === 'horse') {
-  for (const w of [['act', `pick_up:${gate}`, '--wait'], ['act', 'walk:-4,-11', '--wait'], ['act', 'set-down', '--wait'], ['act', 'walk:-5,-10', '--wait']]) await cmd('Dov', ...w);
+  await cmd('Dov', 'act', `pick_up:${gate}`, '--wait'); await cmd('Dov', 'act', 'walk:-3.5,-11', '--wait');
+  if ((await cmd('Dov', 'set-down', gate, '--wait')).ok === false) await cmd('Dov', 'set-down', gate, 'next_to', id(2), '--wait');
+  await cmd('Dov', 'act', 'walk:-5,-9', '--wait');
 } else {
   await cmd('Dov', 'act', 'walk:0.715,-13.387', '--wait'); await reach('Dov', `open:${gate}`, id(3)); await cmd('Dov', 'act', 'walk:3,-12.5', '--wait');
 }
