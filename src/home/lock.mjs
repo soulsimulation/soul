@@ -5,7 +5,7 @@
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { alive, isHeld } from './held.mjs';
+import { alive, isHeld, lockMet } from './held.mjs';
 import { Refused } from './home.mjs';
 
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
@@ -21,6 +21,13 @@ const remove = (dir) => {
 /** A home whose `locks` cannot be written, refused by name; `lock` is the system's code, by which a caller knows it. */
 const shut = (home, name, e) => Object.assign(new Refused('home-unreadable', unwritable(home, join(home, 'locks'), `${name}.lock`, e)), { lock: e.code });
 
+/** Whether another folder can be made in `locks` now: a name that refuses while others can be made is one just being removed. */
+function writes(locks) {
+  const trial = join(locks, `${randomUUID()}.try`);
+  try { mkdirSync(trial, { mode: 0o700 }); } catch { return false; }
+  remove(trial);
+  return true;
+}
 const FULL = ['ENOSPC', 'EDQUOT'];
 /** What to do about `name`, refused with `e` in `folder` (the home or its `locks`): the folder's own fault, or, in one that
  *  can be written, a file held for a moment or kept from the client by this computer's rules (a sandbox, an agent's file
@@ -41,8 +48,9 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw shut(home, name, e); }
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
-      if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
-      if (e.code !== 'EEXIST') throw shut(home, name, e);
+      const met = lockMet(e);
+      if (met === 'going' && writes(join(home, 'locks'))) return null; // being removed: held
+      if (met !== 'there') throw shut(home, name, e);
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;

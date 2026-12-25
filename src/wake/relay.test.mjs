@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { RELAYS, RELAY_START, carried, messageOf, relayOf, relayed, send } from './relay.mjs';
-import { removeDir } from '../../tools/lib/remove.mjs';
+import { ended, removeDir, running } from '../../tools/lib/remove.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -166,4 +166,6 @@ test('a relay whose time limit passes with nothing waits again by itself, runs n
   assert.equal(code, 3, out);
   assert.equal(existsSync(ran), false);
   await request(runtimeOf(home, SOUL).socket, { op: 'stop' }, 3000).catch(() => {});
+  await ended(pids);
+  if (!pids.some(running)) pids.length = 0; // a freed number is soon another process's
 });

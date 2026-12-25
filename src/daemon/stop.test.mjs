@@ -18,7 +18,8 @@ const ROUNDS = Number(process.env.STOP_ROUNDS ?? 12);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-stop-'));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const pids = [];
+const pids = []; // those not yet seen to end: Windows soon gives a freed number to another process, which the clean-up would stop
+const over = (pid) => { const at = pids.indexOf(pid); if (at >= 0) pids.splice(at, 1); };
 
 after(() => {
   for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL');
@@ -64,6 +65,7 @@ test('stop answers only after its last write: the home is removed at once, every
       assert.ok(Date.now() < until, `round ${n}: the daemon did not end after its stop answer`);
       await sleep(5);
     }
+    over(pid);
     assert.deepEqual(snapshot(home), at, `round ${n}: the home changed after stop answered`);
     assert.equal(at['souls/s_stoptest/runtime/daemon.lock'], undefined, 'the lock is released before the answer');
     // souls#7567: the client's stop returns once the Soul's folder is free (on Windows, its files released after the
@@ -86,6 +88,7 @@ async function started(home) {
 }
 async function ended(pid) {
   for (const until = Date.now() + 5000; alive(pid);) { assert.ok(Date.now() < until, 'the daemon did not end'); await sleep(5); }
+  over(pid);
 }
 
 test('only the owner\'s quit leaves the quit marker Away reads; TERM and a plain stop do not; the next start removes it', async () => {
@@ -105,11 +108,32 @@ test('only the owner\'s quit leaves the quit marker Away reads; TERM and a plain
   assert.equal(existsSync(rt.quit), false, 'a stop that is not the owner\'s quit (a handover) leaves no marker');
 });
 
+test('a lock left by a process that ended is taken over and the log says whose; one that is another\'s at the end stays, and the log says so', async () => {
+  const home = makeHome('left'), rt = runtimeOf(home, SOUL), gone = 2 ** 30, said = () => readFileSync(rt.log, 'utf8');
+  mkdirSync(rt.dir, { recursive: true });
+  writeFileSync(rt.lock, JSON.stringify({ pid: gone, soul: SOUL }) + '\n');
+  let pid = await started(home);
+  assert.equal(JSON.parse(readFileSync(rt.lock, 'utf8')).pid, pid);
+  writeFileSync(rt.lock, JSON.stringify({ pid: gone, soul: SOUL }) + '\n');
+  assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
+  await ended(pid);
+  assert.match(said(), new RegExp(`took over the lock left by process ${gone}, which has ended`));
+  assert.match(said(), new RegExp(`the lock is process ${gone}'s, not this one's \\(${pid}\\): left as it is`));
+  assert.equal(JSON.parse(readFileSync(rt.lock, 'utf8')).pid, gone, 'not its own: it stays');
+  rmSync(rt.lock);
+  pid = await started(home);
+  rmSync(rt.lock);
+  assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
+  await ended(pid);
+  assert.match(said(), /the lock was gone before this process ended/);
+});
+
 test('the client\'s stop returns once the Soul\'s folder is free, and the home is removed at once (souls#7567)', async () => {
   const home = makeHome('client-stop');
   const pid = await started(home);
   assert.equal((await stopSoul(home, SOUL)).ok, true);
   assert.equal(alive(pid), false, 'the process has ended when stop returns');
+  over(pid);
   rmSync(join(dir, 'hclient-stop'), { recursive: true });
 });
 
@@ -122,6 +146,7 @@ test('a Soul\'s folder still held after its process ended is named, refused home
     (e) => e.code === 'home-held' && e.message.includes(folder));
   assert.ok(Date.now() - t0 >= 300 && probes > 1, 'it waited out its bound, asking again, before it said so');
   assert.equal(alive(pid), false, 'the process had ended');
+  over(pid);
   assert.equal(await released(folder), null, 'free once nothing holds it');
 });
 
