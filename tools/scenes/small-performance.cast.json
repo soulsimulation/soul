@@ -1,0 +1,26 @@
+{
+  "format": "souls-cast/1",
+  "story": "Two players, two listeners, one song.",
+  "souls": [
+    {
+      "name": "Juno",
+      "character": "Juno sings well and is nervous before every song. Talking to people calms Juno down.",
+      "look": "woman"
+    },
+    {
+      "name": "Cass",
+      "character": "Cass plays the guitar, never hurries, and says little.",
+      "look": "punk"
+    },
+    {
+      "name": "Bo",
+      "character": "Bo sits in front and wants to like it.",
+      "look": "casual"
+    },
+    {
+      "name": "Mira",
+      "character": "Mira sits in front and is the first to get up when something is missing.",
+      "look": "woman"
+    }
+  ]
+}

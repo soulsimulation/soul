@@ -124,5 +124,9 @@ test('tokens are read from what the app wrote, once for each message and within 
   assert.equal(tokensIn('{"type":"user"}\nnot json', T, T + 1), null);
   const { page, run } = fresh(), file = join(dir, 'chat.jsonl');
   writeFileSync(file, line(5, 'm1', u)); run(0, 'start', page);
-  assert.match(run(9, 'end', '--good', 'none', '--tokens-from', file).say.at(-1), /Tokens: 115 read \(100 from the cache\), 7 written\./);
+  // Its helpers' files, in a folder of their own, are counted with it; one that is not there is said, and the scene stays on.
+  const helpers = join(dir, 'helpers'); mkdirSync(helpers); writeFileSync(join(helpers, 'a.jsonl'), line(6, 'm2', u)); writeFileSync(join(helpers, 'b.jsonl'), line(7, 'm3', u)); writeFileSync(join(helpers, 'notes.txt'), 'no');
+  refused(() => run(9, 'end', '--good', 'none', '--tokens-from', join(dir, 'gone.jsonl')), 'scene-tokens');
+  const { say, measure } = run(9, 'end', '--good', 'none', '--tokens-from', file, '--tokens-from', helpers);
+  assert.match(say.at(-1), /Tokens: 345 read \(300 from the cache\), 21 written\./); assert.equal(measure.tokens.from, '3 of 3 files');
 });

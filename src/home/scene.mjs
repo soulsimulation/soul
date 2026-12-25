@@ -6,7 +6,7 @@
 //   scene start <page>                 reads the page; each Soul's own part is in its `turn` from now on
 //   scene now <n | "<what begins>">    a part begins: step n, or one that is not on the page; names whose turns to start
 //   scene change "<what, and why>"     the page no longer holds: told to the Souls it names (or to all), and kept
-//   scene end --good <n,n | all | none> [--tokens-from <file>]... ["<words>"]    what came out, and what differently
+//   scene end --good <n,n | all | none> [--tokens-from <file|folder>]... ["<words>"]    what came out, and what differently
 //
 // It moves no Soul and holds no clock: a part begins when the director says so, and what a Soul does about it is decided
 // in that Soul's own turn, whose answer (`turn`) holds only that Soul's part. A Soul of another owner on the page is a
@@ -23,8 +23,8 @@
 // The measure, from what the Souls' clients write down anyway (`souls/<id>/runtime/trace.jsonl`, stats/trace.mjs):
 // "seen" is the first act a Soul sent after the part began that the world took: from then on whoever looks sees it.
 // Turns are the `turn` commands its clients answered. Tokens are known only to the app: from the files it wrote, named by
-// `--tokens-from`; else "not known", never an estimate.
-import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+// `--tokens-from` (a folder: every `.jsonl` in it); else "not known", never an estimate.
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Refused } from '../match/match.mjs';
 import { openTrace } from '../stats/trace.mjs';
@@ -34,7 +34,7 @@ import { runtimeOf } from './home.mjs';
 
 export const USAGES = {
   start: 'scene start <page>', now: 'scene now <n | "<what begins>">', change: 'scene change "<what, and why>"',
-  end: 'scene end --good <n,n | all | none> [--tokens-from <file>]... ["<words>"]',
+  end: 'scene end --good <n,n | all | none> [--tokens-from <file | folder>]... ["<words>"]',
 };
 /** The page's limits: bytes, lines under a heading, bytes of one line. A scene nobody touched for so long is over. */
 export const PAGE_MOST = 8000, LINES_MOST = 20, LINE_BYTES = 300, STALE_MS = 6 * 3_600_000;
@@ -217,6 +217,9 @@ export function tokensIn(text, from, to) {
   return { in: of('input_tokens') + of('cache_creation_input_tokens') + of('cache_read_input_tokens'), of_it_cached: of('cache_read_input_tokens'), out: of('output_tokens') };
 }
 
+/** What `--tokens-from <file>` names: the file, or every `.jsonl` file of a folder (a chat's helpers, one file each). */
+const filesIn = (f) => { try { if (statSync(f).isDirectory()) return readdirSync(f).filter((n) => n.endsWith('.jsonl')).map((n) => join(f, n)); } catch { /* said when it is read */ } return [f]; };
+
 /** The words of `scene end`, or what is wrong with them. */
 export function endArgs(args) {
   const a = { good: null, files: [], words: [] };
@@ -237,7 +240,7 @@ export function endScene(home, args, now = Date.now()) {
   const reached = new Set(a.good === null || /^none$/i.test(a.good) ? [] : /^all$/i.test(a.good) ? scene.good.map((_, k) => k + 1) : a.good.split(',').map(Number));
   const beyond = [...reached].filter((n) => n < 1 || n > scene.good.length);
   if (beyond.length) throw new Refused('scene-good', `the page has ${scene.good.length} lines under "Good when"`);
-  const files = a.files.map((f) => { let t; try { t = tokensIn(readFileSync(f, 'utf8'), scene.startedAt, now); } catch (e) { throw new Refused('scene-tokens', `cannot read ${basename(f)} (${e.code ?? e.message})`); } return t; });
+  const files = a.files.flatMap(filesIn).map((f) => { let t; try { t = tokensIn(readFileSync(f, 'utf8'), scene.startedAt, now); } catch (e) { throw new Refused('scene-tokens', `cannot read ${basename(f)} (${e.code ?? e.message})`); } return t; });
   const known = files.filter(Boolean), traces = tracesOf(home, scene), parts = partsDone(scene, traces, now);
 
   const out = [], own = (p) => p.souls.filter((s) => !s.guest), step = (n) => scene.steps.find((s) => s.n === n);
