@@ -2,7 +2,7 @@
   "schema": "souls-scene/1",
   "name": "blocked-door",
   "what": "A garden closed by a hedge, its one gate shut, and a bench outside it.",
-  "about": "A garden closed all round by hedges; the gate in the front is the only way in, and it is shut. A bench for two carriers stands outside; a blanket under a tree inside marks where it is to go.",
+  "about": "A garden closed all round by hedges; the gate in the front is the only way in, and it is shut. A bench for two carriers stands outside; a blanket inside marks where it is to go.",
   "footprint_m": [10, 15],
   "ops": [
     {"op": "place", "name": "gate", "kind": "eden:garden_gate", "in": "spot", "at": [0, 0, 0], "title": "Garden gate"},
@@ -16,7 +16,7 @@
     {"op": "place", "name": "hedge-back-right", "kind": "eden:hedge", "in": "spot", "at": [2.3, 0, -6.1], "title": "Hedge"},
     {"op": "place", "name": "hedge-back-middle", "kind": "eden:hedge", "in": "spot", "at": [0, 0, -6.95], "title": "Hedge"},
     {"op": "place", "name": "blanket", "kind": "eden:picnic_blanket", "in": "spot", "at": [0.4, 0, -3.6], "title": "Blanket"},
-    {"op": "place", "name": "tree", "kind": "eden:tree", "in": "spot", "at": [-2.5, 0, -4.2], "title": "Shade tree"},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [-3.2, 0, -5.0], "title": "Potted plant"},
     {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [0, 0, 4.5], "title": "Garden bench"}
   ]
 }
