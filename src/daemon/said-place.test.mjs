@@ -13,18 +13,19 @@ let floors = 0;
 const scope = 'ab'.repeat(16), id = (n) => `${scope}-${n}`, ref = (n) => [Buffer.from(scope, 'hex'), n];
 const half = (yaw) => [Math.round(Math.cos(yaw / 2) * 2 ** 30), 0, Math.round(Math.sin(yaw / 2) * 2 ** 30), 0];
 
-/** Open ground with this Soul's body (1) at `me` ([x, z, yaw, floor, its pace as it walks]), `things`: `[n, kind, name, x, z, yaw, links, what it holds, floor]`, and storeys with nothing on them. */
+/** Open ground with this Soul's body (1) at `me` ([x, z, yaw, floor, its pace as it walks, the thing it sits in, `[kind, fields]`, turned so in its place]), `things`: `[n, kind, name, x, z, yaw, links, what it holds, floor]`, and storeys with nothing on them. */
 function ground(me, things, empty = []) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
-  const node = (n, kind, name, x, z, yaw = 0, links = [], holds = [], y = 0, up = 9, pace = null, pose = new Map([[2, [x * 1e6, y * 1e6, z * 1e6]], [3, half(yaw)]])) => put([[1, ref(n)], [2, kind], [3, ref(up)], [6, new Map([[4, new Map([[21, ref(n + 50)]])]])], pace ? [8, new Map([[5, pose], [6, pace]])] : [7, pose], [9, links], [10, holds]]);
+  const node = (n, kind, name, x, z, yaw = 0, links = [], holds = [], y = 0, up = 9, pace = null, seat = null, pose = new Map([[2, [x * 1e6, y * 1e6, z * 1e6]], [3, half(yaw)]])) => put([[1, ref(n)], [2, kind], [3, ref(up)], ...(seat?.slot ? [[4, seat.slot]] : []), [6, new Map([[4, new Map([[21, ref(n + 50)]])], ...(seat?.fields ?? [])])], pace ? [8, new Map([[5, pose], [6, pace]])] : [7, pose], [9, links], [10, holds]]);
   const made = ([n, kind, name, x, z, yaw, links, holds = [], floor]) => on(floor, (y, up) => node(n, kind, name, x, z, yaw, links, holds.map(made), y, up));
   const square = (h, half) => [[Math.round(h * 1000), [[-half, -half], [half, -half], [half, half], [-half, half]].map((p) => p.map((c) => c * 1000))]];
   const storey = ([level, h, wide = 15], holds) => put([[1, ref(400 + (floors += 1))], [2, 'eden:floor'], [3, ref(9)], [6, new Map([[5, level], [14, square(h, wide)]])], [7, new Map([[2, [0, 0, 0]], [3, half(0)]])], [9, []], [10, holds(400 + floors)]]);
   /** What `h(y, parent)` makes, on the storey `floor`, `[level, its height in m, half its side: 15]`, a square round the world's middle; `{ y }`: on the open ground at that height. */
   const on = (floor, h) => (Array.isArray(floor) ? storey(floor, (up) => [h(floor[1], up)]) : h(floor?.y ?? 0));
-  const body = on(me[3], (y, up) => node(1, 'eden:humanoid', 'Mira', me[0], me[1], me[2] ?? 0, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]], [], y, up, me[4]));
+  const mira = (x, z, yaw, y, up, pace, seat) => node(1, 'eden:humanoid', 'Mira', x, z, yaw, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]], [], y, up, pace, seat);
+  const body = on(me[3], (y, up) => (me[5] ? node(8, me[5][0], 'Seat', me[0], me[1], me[2], [], [mira(0, 0, 0, 0, 8, null, { slot: 1 })], y, up, null, { fields: me[5][1] ?? [] }) : mira(me[0], me[1], me[2] ?? 0, y, up, me[4])));
   const root = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [body, ...things.map(made), ...empty.map((f) => storey(f, () => []))]]]);
-  const kinds = { 'eden:cup': { forms: {}, geometry: { bounds_mm: [90, 90, 90] } }, 'eden:bench': { forms: {}, geometry: { bounds_mm: [1800, 850, 600] } } };
+  const kinds = { 'eden:cup': { forms: {}, geometry: { bounds_mm: [90, 90, 90] } }, 'eden:bench': { forms: {}, geometry: { bounds_mm: [1800, 850, 600] } }, 'eden:chair': { slots: { seat: { at_mm: [0, 450, 0] } } }, 'eden:stool': { slots: { seat: { at_mm: [0, 450, 0], yaw_mdeg: 180_000 } } }, 'eden:mat': { geometry: { bounds_mm: [2000, 50, 1000] }, slots: { lie: { at_mm: [0, 50, 0] } } } };
   const findOne = (words) => { const w = words.toLowerCase().replace(/^the /, ''); const found = things.filter((t) => t[2].toLowerCase() === w).map((t) => ({ id: id(t[0]), name: t[2], ...(t[1] === 'eden:place' ? {} : { metres: 1 }) })); const room = found.length === 1 && found[0].metres === undefined ? [{ id: id(77), name: 'east room above', metres: 59 }] : []; return { found: [...found, ...room], ...(found.length > 1 ? { tied: found.length } : {}) }; };
   const copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
   for (const t of things) publicWordsOf(copy).set(id(t[0] + 50), t[2]); // a creator's titles, kept beside the records
@@ -50,6 +51,15 @@ test('ahead and left of the Soul itself go by the way it stands, and while it wa
   // still turned as before the walk in the record, on its way south: what is seen is the way it goes
   assert.deepEqual(said([4, 4, 0, undefined, [0, 0, 1_400_000]], '2 m ahead', '2 m left of me'), [[[4, 6], '2 m S of where you stood'], [[6, 4], '2 m E of where you stood']]);
   assert.deepEqual(said([4, 4, 0, undefined, [0, 0, 0]], '2 m ahead'), [[[6, 4], '2 m E of where you stood']], 'come to rest, as it stands');
+  assert.deepEqual([said([4, 4, 0], '2 m to my left', 'straight ahead 2 m', 'forward 2m', '2 m in front', '2 m behind'), said([4, 4, 0], '2 m N', '2 m ahead', '2 m ahead', '2 m ahead', '2 m behind me')].map((a) => a.map(([p]) => p)), Array(2).fill([[4, 2], [6, 4], [6, 4], [6, 4], [2, 4]]), 'as people say it');
+});
+
+test('ahead of a Soul in a seat, a bed or any place of a thing is the way that place faces, not its own body\'s +x', () => {
+  const said = (turned, kind, fields, words = '2 m ahead') => ground([4, 4, turned, undefined, null, [kind, fields]], [CUP])(words)[2];
+  assert.deepEqual([said(0, 'eden:chair'), said(Math.PI / 2, 'eden:chair'), said(0, 'eden:chair', [], '2 m left of me')], [[4, 6], [6, 4], [6, 4]], 'the chair\'s front, south as it is placed; its left is east');
+  assert.deepEqual(said(0, 'eden:stool'), [4, 2], 'the place\'s own turn in the entry');
+  assert.deepEqual([said(0, 'eden:stool', [[13, [[1, 0, 450, 0, 90_000]]]]), said(0, 'eden:stool', [[13, [[1, 0, 450, 0]]]])], [[6, 4], [4, 6]], 'the thing\'s own row of it first');
+  assert.deepEqual(said(0, 'eden:mat', [[11, [[-500, -1000], [500, -1000], [500, 1000], [-500, 1000]]]]), [6, 4], 'a mat laid along its outline is turned a quarter');
 });
 
 test('a thing with a front has its own front and back, turned as it stands; one with none has the side toward the Soul', () => {

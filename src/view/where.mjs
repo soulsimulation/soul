@@ -33,14 +33,14 @@ export function nearestOf(metres, ids) {
 
 const SIDE = new Map([...Object.entries({ north: 'N', east: 'E', south: 'S', west: 'W' }).flatMap(([w, k]) => [[w, k], [k.toLowerCase(), k]]),
   ...['north', 'south'].flatMap((a) => ['east', 'west'].flatMap((b) => { const k = (a[0] + b[0]).toUpperCase(); return [`${a}-${b}`, `${a}${b}`, `${a} ${b}`, k.toLowerCase()].map((w) => [w, k]); })),
-  ['left', 'left'], ['right', 'right'], ['ahead', 'front'], ['forward', 'front'], ['forwards', 'front'], ['back', 'behind'], ['backward', 'behind'], ['backwards', 'behind']]);
+  ['left', 'left'], ['right', 'right'], ['ahead', 'front'], ['in front', 'front'], ['behind', 'behind'], ['forward', 'front'], ['forwards', 'front'], ['back', 'behind'], ['backward', 'behind'], ['backwards', 'behind']]);
 const WORD = [...SIDE.keys()].sort((a, b) => b.length - a.length).join('|');
-const M = '(\\d{1,5}(?:\\.\\d+)?) ?m(?:et(?:er|re)s?)? ', FAR = new RegExp(`^${M}`, 'i'), TWO = new RegExp(`^${M}(north|south|east|west|[nsew]) and ${M}(north|south|east|west|[nsew]) of (\\S.*)$`, 'i'), OF = new RegExp(`^(?:(?:to|on) )?(?:the )?(${WORD})(?: side)? (?:of|from) (\\S.*)$`, 'i'), BY = /^(in front of|behind) (\S.*)$/i, ALONE = new RegExp(`^(?:to the )?(${WORD})$`, 'i');
+const M = '(\\d{1,5}(?:\\.\\d+)?) ?m(?:et(?:er|re)s?)? ', FAR = new RegExp(`^${M}`, 'i'), TWO = new RegExp(`^${M}(north|south|east|west|[nsew]) and ${M}(north|south|east|west|[nsew]) of (\\S.*)$`, 'i'), OF = new RegExp(`^(?:(?:to|on) )?(?:the )?(${WORD})(?: side)? (?:of|from) (\\S.*)$`, 'i'), BY = /^(in front of|behind) (\S.*)$/i, ALONE = new RegExp(`^(?:(?:to|on) (?:the|my) |straight )?(${WORD})$`, 'i'), LAST = new RegExp(`^((?:straight )?(?:${WORD})) (\\d{1,5}(?:\\.\\d+)?) ?m(?:et(?:er|re)s?)?$`, 'i');
 
 /** A place said by a side: `{ by, side, of }` (`by` metres or null; `side` a compass word, left, right, front or
  *  behind; `of` the thing's words, or `me`), or by two, `{ off: [x, z] metres, of }`; null for words that are no such place. */
 export function placeWords(said) {
-  const s = String(said ?? '').trim().replace(/\s+/g, ' '), two = TWO.exec(s), far = FAR.exec(s), rest = far ? s.slice(far[0].length) : s, by = far ? Number(far[1]) : null;
+  const s = String(said ?? '').trim().replace(/\s+/g, ' ').replace(LAST, '$2 m $1'), two = TWO.exec(s), far = FAR.exec(s), rest = far ? s.slice(far[0].length) : s, by = far ? Number(far[1]) : null;
   if (two) { const [a, b] = [2, 4].map((k) => TOWARD[SIDE.get(two[k].toLowerCase())].map((c) => c * two[k - 1])); return { off: [a[0] + b[0], a[1] + b[1]], of: me(two[5]) }; }
   const of = OF.exec(rest), near = of ? null : BY.exec(rest), alone = of || near || by === null ? null : ALONE.exec(rest);
   if (alone) return { by, side: SIDE.get(alone[1].toLowerCase()), of: 'me' };
