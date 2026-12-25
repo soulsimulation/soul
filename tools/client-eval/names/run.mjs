@@ -37,6 +37,9 @@ export const SET = JSON.parse(readFileSync(join(here, 'queries.json'), 'utf8'));
 export const GROUPS = ['name', 'use', 'place', 'incidental'];
 export const SCALES = ['region', 'building', 'place', 'thing', 'part'];
 
+/** A world's questions: its own, or those of the world it names (`questions`: the same words asked in a larger world). */
+export const questionsOf = (name) => SET.queries.filter((q) => q.world === (SET.worlds[name].questions ?? name));
+
 // ---- Scoring and counting (pure) ------------------------------------------------------------------------------------
 
 /** One query's outcome from find's rows in order (`{id, kind}`): right at the first row, and where the first accepted
@@ -116,11 +119,20 @@ async function engine() {
   return { bin: env.V2_BIN, pkg: env.V2_REPLICA_PKG };
 }
 
+/** The template's own words about its places and things (`about` of a step: the template) as the creator's batch its exporter
+ *  writes: an import keeps names alone. → the batch's path */
+function wordsBatch(template, dir, checkout) {
+  const out = join(dir, 'about.json');
+  const r = spawnSync(process.execPath, [join(checkout, 'v2/tools/import-eden/export/about.ts'), '--template', template, '--world', 'local', '--out', out], { cwd: checkout, encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error(`the template's words were not written: ${String(r.stderr).slice(-600)}`);
+  return out;
+}
+
 /** The creator's script for `world`, written into `dir`: its `steps` in order, a batch through `souls-god apply-batch`,
  *  a script with the `souls-god` `served()` passes it (Mars's labels first: they find rows by their template names,
  *  which the about batch's titles replace; the batch keeps a field the labels gave other words). → its path as `served()` takes it (from the souls checkout). */
 export function creatorSteps(world, dir, checkout = souls) {
-  const steps = (world.steps ?? []).map((s) => (s.batch ? { batch: join(checkout, s.batch) } : { script: join(checkout, s.script) }));
+  const steps = (world.steps ?? []).map((s) => (s.about ? { batch: wordsBatch(s.about, dir, checkout) } : s.batch ? { batch: join(checkout, s.batch) } : { script: join(checkout, s.script) }));
   const path = join(dir, 'creator-steps.mjs');
   writeFileSync(path, `// The world's batches and scripts, applied by its creator (tools/client-eval/names/run.mjs).
 import { spawnSync } from 'node:child_process';
@@ -159,7 +171,7 @@ async function measure(name, dir, eng) {
   const t = performance.now();
   if (!SET.worlds[name]) throw new Error(`no world ${name}: ${Object.keys(SET.worlds).join(', ')}`);
   mkdirSync(dir, { recursive: true });
-  const { world, queries, moved } = await todays(name, SET.worlds[name], SET.queries.filter((q) => q.world === name), dir, eng, { script: creatorSteps(SET.worlds[name], dir), origins: `names:${name}` });
+  const { world, queries, moved } = await todays(name, SET.worlds[name], questionsOf(name), dir, eng, { script: creatorSteps(SET.worlds[name], dir), origins: `names:${SET.worlds[name].questions ?? name}` });
   if (moved) console.log(`${name}: the template changed since the set was pinned: ${movedLine(moved)}`);
   const w = await start(name, dir, eng, world);
   try {
@@ -178,7 +190,7 @@ async function measure(name, dir, eng) {
     }
     await w.ask({ op: 'stop' }, 10_000).catch(() => {}); // a clean stop writes the copy to disk
     const copy = await savedCopy(w.soulHome, w.soul, eng.pkg);
-    return { results, world: { ...(moved ? { moved } : {}), rows: w.rows.size, readyS: round(ready / 1000), counts: counts([...copy.rows.values()]), copy: copy.disk } };
+    return { results, world: { ...(moved ? { moved } : {}), rows: w.rows.size, readyS: round(ready / 1000), counts: counts([...copy.rows.values()]), copy: copy.disk }, copyRows: copy.rows };
   } finally { await w.stop(); }
 }
 
@@ -211,7 +223,9 @@ async function main(argv) {
   const load = { start: round(loadavg()[0]), end: null, cores: cpus().length }, out = {};
   try {
     for (const name of names) {
-      const { results, world } = await measure(name, join(dir, name), eng);
+      const { results, world, copyRows } = await measure(name, join(dir, name), eng);
+      // `--rows <folder>`: the copy's rows as `find` reads their words, for a look at what lacks one (`words.mjs`)
+      if (opt('--rows')) writeFileSync(join(resolve(opt('--rows')), `rows-${name}.json`), JSON.stringify([...copyRows.values()].map((r) => ({ id: r.id, origin: r.origin, name: r.name, kind: r.kind, entry: r.entry, scale: r.scale, parent: r.parent, aliases: r.aliases, what: r.what, uses: r.uses }))));
       const s = score(results);
       out[name] = { score: s, ...world, queries: results.map((r) => ({ id: r.q.id, right: r.outcome.right, rank: r.outcome.rank, first: r.found[0] ?? null, ms: round(r.ms) })) };
       console.log(table(name, s, world));

@@ -26,7 +26,8 @@ export function originsOf(ids, rows) {
   return out;
 }
 
-/** The move from a set's ids to today's rows: `{to: Map old id → new id, renamed: Map new id → [old name, new name], lost: [old id]}`.
+/** The move from a set's ids to today's rows: `{to: Map old id → new id, renamed: Map new id → [old name, new name], lost: [old id],
+ *  at: Map origin → today's row}`.
  *  `kept` is the world's part of `origins.json`, `rows` today's copy's rows after the same steps. A row a creator's script made (a
  *  label) has no origin: it is the one row without one that has its name. */
 export function moveOf(ids, kept, rows) {
@@ -39,7 +40,7 @@ export function moveOf(ids, kept, rows) {
     to.set(id, now.id);
     if (now.name !== was[1]) renamed.set(now.id, [was[1], now.name]);
   }
-  return { to, renamed, lost };
+  return { to, renamed, lost, at };
 }
 
 /** `value` with every id moved; an id that is lost stands as it is (no row today has it by right: the caller drops it). */
@@ -53,9 +54,13 @@ export function moved(value, move) {
 export function followed(queries, move) {
   const unasked = [], lost = new Set(move.lost);
   const out = queries.map((q) => {
-    const accept = (q.accept === 'none' ? [] : q.accept).filter((a) => !a.id || !lost.has(a.id.split('/')[0]));
+    // An answer written by its origin alone needs no pin: today's row of that origin, by the name it has there.
+    const byOrigin = (a) => { const r = a.id || !a.origin ? null : move.at?.get(a.origin); return r ? { ...a, id: r.id, name: r.name } : a; };
+    const accept = (q.accept === 'none' ? [] : q.accept).map(byOrigin).filter((a) => a.id || !a.origin).filter((a) => !a.id || !lost.has(a.id.split('/')[0]));
     if (Array.isArray(q.accept) && q.accept.length && !accept.length && !q.acceptKinds) unasked.push(q.id);
-    const m = q.accept === 'none' ? q : moved({ ...q, accept }, move);
+    if (q.accept === 'none') return q;
+    const m = moved({ ...q, accept: accept.filter((a) => !a.origin) }, move);
+    m.accept.push(...accept.filter((a) => a.origin)); // already today's ids
     if (Array.isArray(m.accept)) for (const a of m.accept) {
       const [id, part] = String(a.id ?? '').split('/'), n = move.renamed.get(id);
       if (n && a.name === (part ? `${n[0]}/${part}` : n[0])) a.name = part ? `${n[1]}/${part}` : n[1];

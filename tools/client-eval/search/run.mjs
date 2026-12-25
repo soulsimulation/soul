@@ -34,6 +34,7 @@ import { isMain } from '../../lib/is-main.mjs';
 import { atEnd } from '../ends.mjs';
 import { makeTestHome } from '../../../src/home/home.mjs';
 import { command, makeHome, pairInto } from '../director/home.mjs';
+import { bigTemplate } from '../names/big.mjs';
 import { costOf, followed, idsIn, moved, moveOf, ORIGINS, originsOf, readOrigins } from '../follow.mjs';
 import { savedCopy } from '../saved.mjs';
 
@@ -287,7 +288,12 @@ export function passSaid(out) {
 async function exported(name, world, dir) {
   mkdirSync(dir, { recursive: true });
   const facts = join(dir, 'facts.json');
-  const done = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', world.template, '--map', world.map, '--out', facts], null, { cwd: souls });
+  let template = world.template;
+  if (world.town) { // a world made of two templates (`../names/big.mjs`)
+    const read = (f) => JSON.parse(readFileSync(join(souls, f), 'utf8'));
+    writeFileSync(template = join(dir, 'template.json'), JSON.stringify(bigTemplate(read(world.template), read(world.town))));
+  }
+  const done = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', template, '--map', world.map, '--out', facts], null, { cwd: souls });
   if (done.code !== 0) throw new Error(`${name}: the export failed: ${done.out.slice(-1000)}`);
   return { facts, sha: createHash('sha256').update(readFileSync(facts)).digest('hex') };
 }
@@ -303,12 +309,13 @@ export async function todays(name, world, queries, dir, eng, options = {}) {
   const { sha } = await exported(name, world, join(dir, 'facts'));
   const pass = world.pass ? JSON.parse(readFileSync(join(repo, world.pass), 'utf8')) : null;
   if (sha === world.factsSha256) return { world, queries, pass: world.pass, moved: null };
-  const kept = readOrigins()[options.origins ?? name];
+  const byOrigin = queries.every((q) => !Array.isArray(q.accept) || q.accept.every((a) => a.origin));
+  const kept = byOrigin ? {} : readOrigins()[options.origins ?? name];
   if (!kept) throw new Error(`${name}: today's template is not the set's, and origins.json has nothing for this world`);
   const at = join(dir, 'probe'), w = await served(name, world, at, eng, { ...options, cast: [], probe: true });
   await w.stop();
   const { rows } = await savedCopy(join(at, 'searcher', '.souls'), w.soul, eng.pkg);
-  const ids = idsIn([queries, world.cast ?? [], world.regions ?? [], pass]), move = moveOf(ids, kept, rows), f = followed(queries, move);
+  const ids = idsIn([queries.map((q) => ({ ...q, accept: Array.isArray(q.accept) ? q.accept.filter((a) => !a.origin) : [] })), world.cast ?? [], world.regions ?? [], pass]), move = moveOf(ids, kept, rows), f = followed(queries, move);
   const lost = new Set(move.lost), cast = moved(world.cast ?? [], move);
   const gone = idsIn(world.cast ?? []).filter((id) => lost.has(id));
   if (gone.length) throw new Error(`${name}: the cast needs rows today's template does not have: ${gone.join(', ')}`);
@@ -676,17 +683,19 @@ async function keepOrigins(only) {
   const eng = await engine(), names = await import('../names/run.mjs'), phrases = JSON.parse(readFileSync(join(repo, 'tools/client-eval/resolve/phrases.json'), 'utf8'));
   const out = existsSync(ORIGINS) ? readOrigins() : {}, dir = mkdtempSync(join(tmpdir(), 'souls-origins-'));
   const jobs = [...Object.entries(SET.worlds).map(([n, w]) => ({ key: n, name: n, world: w, options: {}, uses: [SET.queries.filter((q) => q.world === n), w.cast ?? [], w.regions ?? [], w.pass ? JSON.parse(readFileSync(join(repo, w.pass), 'utf8')) : null, n === 'eden' ? phrases : null] })),
-    ...Object.entries(names.SET.worlds).map(([n, w]) => ({ key: `names:${n}`, name: n, world: w, steps: true, uses: [names.SET.queries.filter((q) => q.world === n)] }))]
+    ...Object.entries(names.SET.worlds).filter(([, w]) => !w.questions && w.factsSha256).map(([n, w]) => ({ key: `names:${n}`, name: n, world: w, steps: true, uses: [names.SET.queries.filter((q) => q.world === n)] }))]
     .filter((j) => !only || only.includes(j.key));
   try {
     for (const j of jobs) {
       const at = join(dir, j.key.replace(':', '-'));
       mkdirSync(at, { recursive: true });
-      const w = await served(j.name, j.world, at, eng, { ...(j.steps ? { script: names.creatorSteps(j.world, at) } : {}), cast: [] });
-      await w.stop();
-      const { rows } = await savedCopy(join(at, 'searcher', '.souls'), w.soul, eng.pkg), ids = idsIn(j.uses);
-      out[j.key] = originsOf(ids, rows);
-      console.log(`${j.key}: ${Object.keys(out[j.key]).length} of ${ids.length} ids${ids.filter((id) => !out[j.key][id.slice(33)]).map((id) => ` ${id.slice(33)}`).join('')}`);
+      try {
+        const w = await served(j.name, j.world, at, eng, { ...(j.steps ? { script: names.creatorSteps(j.world, at) } : {}), cast: [] });
+        await w.stop();
+        const { rows } = await savedCopy(join(at, 'searcher', '.souls'), w.soul, eng.pkg), ids = idsIn(j.uses);
+        out[j.key] = originsOf(ids, rows);
+        console.log(`${j.key}: ${Object.keys(out[j.key]).length} of ${ids.length} ids${ids.filter((id) => !out[j.key][id.slice(33)]).map((id) => ` ${id.slice(33)}`).join('')}`);
+      } catch (e) { console.log(`${j.key}: kept as it was: ${String(e.message).slice(0, 300)}`); await stopStarted(); } // pinned at another commit
     }
   } finally { await stopStarted(); rmSync(dir, { recursive: true, force: true }); }
   const lines = Object.entries(out).map(([k, v]) => ` ${JSON.stringify(k)}: {\n${Object.entries(v).map(([n, x]) => `  "${n}": ${JSON.stringify(x)}`).join(',\n')}\n }`);
