@@ -417,9 +417,9 @@ export function turnBy(v, deg) {
   return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c];
 }
 
-/** A point word, `x,z` in metres, as µm; null when it is not one. */
+/** A point word, `x,z` in metres (or as people write one: `3, 4`, `3 4`, `(3, 4)`), as µm; null when it is not one. */
 export function pointOf(word) {
-  const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(String(word ?? ''));
+  const m = /^\(?(-?\d+(?:\.\d+)?)(?: ?, ?| )(-?\d+(?:\.\d+)?)\)?$/.exec(String(word ?? '').trim());
   return m ? [Math.round(Number(m[1]) * M), Math.round(Number(m[2]) * M)] : null;
 }
 

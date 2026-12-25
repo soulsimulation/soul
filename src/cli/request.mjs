@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS, HOME_USAGES } from '../home/commands.mjs';
 import { plainName } from '../soul/home.mjs';
-import { goTime } from '../carry/carry.mjs';
+import { goTime, pointOf } from '../carry/carry.mjs';
 import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
@@ -337,8 +337,8 @@ export function requestOf(argv, env = process.env) {
   // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres. soulsimulation/soulsimulation#9535:
   // any other words are one place, by its name or by a side of a thing (`walk 2 m left of the bench`).
   if (args[0] === 'walk') {
-    const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), end = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? '')) ? 2 : more < 0 ? args.length : more;
-    const said = args.slice(1, end).join(' '); // `walk north`: a side of nothing, with no distance, is no place
+    const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), point = [2, 3].find((k) => args.length >= k && pointOf(args.slice(1, k).join(' '))), end = point ?? (more < 0 ? args.length : more);
+    const said = pointOf(args.slice(1, end).join(' '))?.map((v) => v / 1e6).join() ?? args.slice(1, end).join(' '); // two numbers are a point, never a name; // `walk north`: a side of nothing, with no distance, is no place
     if (!said || placeWords(`1 m ${said}`)?.of === 'me') return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | 2 m N | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
     args.splice(0, end, 'act', `walk:${said}`);
   }
