@@ -84,6 +84,8 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `cases/<case>.json` | mode 0600, a kept case: the lines the agent marked as the player's (the client does not check the marking; masked; Soul and world ids stay as written), what timing and receipts suggest, the steps, this Soul's id, and the hash of the text the owner was shown; removed only by `report case delete` | `feedback/case.mjs` | owner | no | none |
 | `cases/<file>` | what was said in a session, a speaker per line (`player: <words>`), written by the owner's agent for `report case draft --said`, each thing said on one line; the labels are the agent's and the client checks none. The client reads it once and removes it however the draft ends, keeping only the masked `player:` lines in the draft; a case's or a draft's file is refused as a words file and left untouched | the owner's agent; removed by `feedback/case.mjs` | owner | no | text |
 | `director/NOTES.md` | the director's notes on several Souls of this home: the cast, the owner's standing directions, the story so far, moments worth a picture (its template is `help director-notes`) | the owner's agent, as director; the client only when `cast up` starts a cast and none is there (`home/cast-up.mjs`) | owner | no (no upgrade step writes it) | markdown |
+| `director/scene.json` | mode 0600, the scene that is on (`scene start <page>`): the page's parts, which began when, what the director changed; each Soul's `turn` shows that Soul's own part while it is on; removed by `scene end` | `home/scene.mjs` | owner | no | `v` |
+| `director/scenes.jsonl` | mode 0600, one line per scene that ended: when, who, its measure, what came out differently | `home/scene.mjs` | owner | no | `v` |
 | `bin/eden.mjs` | the client in use | `upgrade/served.mjs`, `upgrade/replace.mjs` (the rename, retried on Windows), `served/loader.mjs` | client | yes | the client's `VERSION` line |
 | `bin/skill.md` | the skill in use | `upgrade/served.mjs` | client | yes | the skill's version stamp |
 | `bin/.eden.mjs.next` | the new client while an install writes it; renamed over `bin/eden.mjs` | `upgrade/served.mjs` | client | yes | as `bin/eden.mjs` |
@@ -245,7 +247,7 @@ that writes and is not here fails it.
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,
   `home/news.mjs`,
-  `home/output.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
+  `home/output.mjs`, `home/scene.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
   `schedule/schedule.mjs`; `shoot/clip.mjs`, `shoot/recall.mjs`, `shoot/recordings.mjs`, `shoot/setup.mjs`,
   `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
   `upgrade/auto.mjs`, `upgrade/replace.mjs`, `upgrade/served.mjs`, `upgrade/upgrade.mjs`; `wake/hooks.mjs`,

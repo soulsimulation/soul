@@ -287,6 +287,7 @@ import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
+import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
 import { BRIEF_BYTES, TURN_MOST, direct, directArgs, dropWoken, frontOf, keepWoken, newlyApart, readWoken, severalSouls, turnOf, wokenShown } from '../wake/turn.mjs';
 import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
@@ -405,7 +406,7 @@ async function turnCommand(home, words, chars = null) {
   if (!(words.length === 0 || (words.length === 2 && words[0] === '--soul'))) throw Object.assign(new Error('usage: turn [--soul <id>]'), { code: 'turn-usage' });
   const { soul, resident } = await chooseCommandSoul(home, words[1]);
   const souls = listSouls(home), name = souls.find((x) => x.id === soul)?.name ?? null, woken = readWoken(home, soul); // what woke it, as the `next` for several printed it
-  const made = (answer) => turnOf({ home, soul, name, front: frontOf({ id: soul, name }, souls), answer, woken, prefix: commandPrefix(), ...(chars ? { most: Math.min(TURN_MOST, chars) } : {}) });
+  const made = (answer) => turnOf({ home, soul, name, front: frontOf({ id: soul, name }, souls), answer, woken, scene: partOf(home, soul), prefix: commandPrefix(), ...(chars ? { most: Math.min(TURN_MOST, chars) } : {}) });
   made({});
   const req = { op: 'turn', most: BRIEF_BYTES, tell: true };
   const answer = resident ? await request(runtimeOf(home, soul).socket, req, DAEMON_PATIENCE_MS)
@@ -440,7 +441,9 @@ function directCommand(home, words) {
   if (a.refused) throw Object.assign(new Error(a.refused), { code: 'direct-usage' });
   const ids = a.who === 'all' ? rows.map((s) => s.id) : severalSouls(a.who, rows)?.ids ?? [chooseSoul(home, a.who)];
   if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
-  return direct(a, ids.map((id) => { const name = rows.find((r) => r.id === id)?.name ?? null; return { id, name, front: frontOf({ id, name }, rows), dir: soulDirOf(home, id) }; }));
+  const answer = direct(a, ids.map((id) => { const name = rows.find((r) => r.id === id)?.name ?? null; return { id, name, front: frontOf({ id, name }, rows), dir: soulDirOf(home, id) }; }));
+  if (a.words !== undefined) sceneDirected(home);
+  return answer;
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
@@ -665,7 +668,7 @@ export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/d
 /** The most pages an unknown word's refusal names; it counts the rest. */
 const PAGES_NAMED = 3;
 export function help(home, named, topic, command = false) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next', 'turn', 'scene', 'develop'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: (skillFile(home) ? 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' : `An index line names the page that teaches its commands; ${noSkill(home)}.`) + ' Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageAsked(topic, command);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).
@@ -1151,6 +1154,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       await printed?.();
       process.exit(answer.ok === false ? 1 : 0);
     }
+    // soulsimulation#9535: a soft script several Souls play live, and its measure
+    if (process.argv[2] === 'scene') { out(sceneCommand(home, process.argv.slice(3), { souls: listSouls(home) })); process.exit(0); }
     // K60 (#6212): `cast up`, a whole cast from one file; the Souls' clients start here, as any first command starts one.
     if (castUp) {
       const { castIo, castUp: up, castUpArgs, machineNamesHere, readCast } = await import('../home/cast-up.mjs');

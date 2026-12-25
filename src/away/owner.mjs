@@ -60,6 +60,7 @@ export const OWNER_ONLY = {
   report: ['what the owner keeps and has sent', (w) => first('send', 'delete')(said(w)) || (said(w)[0] === 'case' && ['keep', 'delete'].includes(said(w)[1])), (w) => (said(w)[0] === 'send' ? 'report-owner-only' : said(w)[1] === 'keep' ? 'case-owner-only' : 'owner-only')],
   retire: ['which Souls the owner has', always],
   revoke: ['which Souls the owner has', always],
+  scene: ['the owner\'s scene', some],
   skill: ['the skill in the owner\'s agent apps', first('install', 'remove')],
   start: ['whether a Soul\'s client runs', always],
   stream: ['who listens for the owner: read with pending', always],

@@ -2,7 +2,7 @@
 // starts from, and the owner's wishes for it.
 //
 //   turn [--soul <id>]                 one answer of at most TURN_MOST bytes: the steps of a turn, who the Soul is
-//                                      (its SOUL.md), the owner's wishes, the owner's open messages, what woke it and
+//                                      (its SOUL.md), the owner's wishes and its part of a scene that is on (../home/scene.mjs), the owner's open messages, what woke it and
 //                                      the items handed or waiting for it (with their ids), its plan, its open
 //                                      promises and goals, its next scheduled items and the brief; it says what it left
 //                                      out and which command shows it
@@ -65,7 +65,7 @@ export const stepsOf = (name, prefix = 'node ~/.souls/soul.mjs', front = nameArg
  * whole), then the words of what the world said are cut, never their ids. The owner's words, their messages and wishes,
  * come first and are never cut, nor left out: an answer they alone take over `most` is over it.
  */
-export function turnOf({ home, soul, name = null, front, answer, woken = [], prefix, now = Date.now(), most = TURN_MOST }) {
+export function turnOf({ home, soul, name = null, front, answer, woken = [], scene = null, prefix, now = Date.now(), most = TURN_MOST }) {
   const leftOut = [], dir = soulDirOf(home, soul);
   const wishes = shownWishes(readWishes(dir).wishes);
   const self = textOf(join(dir, 'SOUL.md'));
@@ -88,7 +88,7 @@ export function turnOf({ home, soul, name = null, front, answer, woken = [], pre
   const out = {
     ok: true, soul: { id: soul, ...(name ? { name } : {}) }, connected: answer.connected ?? null, open: answer.open ?? [],
     ...(wishes.length ? { wishes: { from: 'your owner', note: WISH_NOTE, words: wishes } } : {}),
-    steps: stepsOf(name ?? soul, prefix, front), items: itemsNow(), ...(answer.wakes?.length ? { wakes: answer.wakes } : {}),
+    steps: stepsOf(name ?? soul, prefix, front), ...(scene ? { scene } : {}), items: itemsNow(), ...(answer.wakes?.length ? { wakes: answer.wakes } : {}),
     ...(answer.inbox ? { inbox: answer.inbox } : {}),
     ...(self ? { self: clip(self, SELF_BYTES) } : {}),
     ...(plan ? { plan } : {}),
