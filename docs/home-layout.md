@@ -178,7 +178,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
 | `souls/<id>/runtime/quit.json` | the owner quit the daemon; its next start removes it | `daemon/daemon.mjs` | client | no | none |
 | `souls/<id>/runtime/daemon.sock` | the daemon's socket (Windows uses a named pipe instead) | `daemon/daemon.mjs` | client | no | socket |
-| `souls/<id>/runtime/woken.json` | what a `next` for several Souls printed for this one and its `turn` has not taken: at most 20 lines, for a day at most (soulsimulation/soulsimulation#9535) | `wake/turn.mjs` | client | no | `v` |
+| `souls/<id>/runtime/woken.json` | what a `next` for several Souls printed for this one and its `turn` has not shown: at most 20 lines, shown for an hour at most; and why it is not listened for, once its owner was told (soulsimulation/soulsimulation#9535) | `wake/turn.mjs` | client | no | `v` |
 | `souls/<id>/runtime/trace.jsonl` | one line per act and its end, for `stats` and reports. Appended by the daemon's log thread, as `daemon.log` is, with the same limits on a stop, a kill and a stalled disk | `stats/trace.mjs` (through `daemon/appender.mjs`) | client | no | `souls-v2-trace/1` (lines unversioned) |
 | `souls/<id>/runtime/trace.old.jsonl` | the trace before its last rotation | `stats/trace.mjs` (through `daemon/appender.mjs`) | client | no | as `trace.jsonl` |
 | `souls/<id>/runtime/map.json` | the last overhead map the dashboard read from the Soul's client (its body, the Souls near it, the named places), shown when the client is not running | `home/map-read.mjs` | client | no | none |

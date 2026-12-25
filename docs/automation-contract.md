@@ -68,13 +68,17 @@ again (souls#7405). What several Souls have at one moment is printed together.
 for the owner that names every Soul of the run: who has a turn and why, for whom something waits and why it was not
 handed (the turn budget holds a wake; its client did not answer), for whom nothing waits, and who is not listened for
 here (another chat has it, the owner said no, its token was refused); `then`, what to do with them. `next --now` that
-hands nothing prints it only when something waits. A run for one Soul prints none. Of several, one Soul whose token is
-refused, or that is told to stop, leaves the others listened for.
+hands nothing prints it only when something waits, or a Soul cannot go on. A run for one Soul prints none. Of several, one
+Soul whose token is refused, or that is told to stop, leaves the others listened for. That a Soul cannot go on ends the run
+once, 0, with that line alone, so that the owner hears of it; after that, every such line and every time limit names it.
+Within a character budget the line says less of why and how, and never leaves out a Soul with a turn, one that waits or one
+not listened for.
 
 Any turn starts with `turn`, for one Soul or ten, taken by the chat itself or by a helper that knows nothing else: its
-answer holds the `steps` of a turn, and in `items` what `next` printed for that Soul in a run for several. Those lines are
-kept in the Soul's runtime folder until its `turn` takes them, for a day at most: a line counts as taken once it is
-printed, and the turn it was printed for is often another agent's.
+answer holds the owner's open messages and wishes, first and never cut; the `steps` of a turn; and in `items` what `next`
+printed for that Soul in a run for several. Those lines are kept in the Soul's runtime folder until a `turn` has shown
+them, for an hour at most: a line counts as taken once it is printed, and the turn it was printed for is often another
+agent's. A turn shows the newest that fit a fifth of it; the older ones wait for the next `turn`, and it says how many.
 
 Exit codes tell a harness what to do without reading the lines:
 

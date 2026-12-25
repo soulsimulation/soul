@@ -350,7 +350,7 @@ test('next for several: the last line names every Soul: its turn, what waits for
   assert.equal(code, NEXT_EXIT.items);
   const last = printed.at(-1);
   assert.deepEqual([last.kind, last.turns], ['turns', ['Mira turn']]);
-  assert.equal(last.say, 'Turn now: Mira (its name called). Waiting: Bo 2 (held by the turn budget: `automation`). Nothing waits: Cass. Not listened for here: Dov (another chat listens for it), Eli (you said no to listening).');
+  assert.equal(last.say, 'Turn now: Mira (its name called). Waiting: Bo 2 (held by the turn budget: `automation`). Nothing waits: Cass. Not listened for here: Dov (another chat listens for it); Eli (you said no to listening).');
   assert.deepEqual(kept, [['s_mira', ['called-1']]], 'and what woke it is kept for its turn');
   // One Soul, one listener: no such line.
   assert.deepEqual((await nextRun([waitingOn('Mira', [{ ok: true, lines: [{ kind: 'mail', id: 'm1', text: 'hi', qid: 'm1' }] }])], { several: several() })).printed.map((l) => l.kind), ['mail']);
@@ -366,13 +366,31 @@ test('next for several: a Soul that cannot go on, or was told to stop, leaves th
   const { code, printed } = await nextRun([waitingOn('Mira', mail), waitingOn('Bo', [{ ok: false, code: 'token-refused' }]), waitingOn('Cass', [{ ok: true, lines: [], stopped: true }])], { several: several() });
   assert.equal(code, NEXT_EXIT.items);
   assert.deepEqual(printed.map((l) => l.kind), ['mail', 'turns']);
-  assert.match(printed[1].say, /Turn now: Mira \(your message\)\. Not listened for here: Bo \(it cannot go on: its `status` says why\), Cass \(you said no to listening\)\./);
+  assert.match(printed[1].say, /Turn now: Mira \(your message\)\. Not listened for here: Bo \(it cannot go on: its `status` says why\); Cass \(you said no to listening\)\./);
   const broken = await nextRun([waitingOn('Mira', [{ ok: false, code: 'token-refused' }]), waitingOn('Bo', [{ ok: true, lines: [], stopped: true }])], { several: several() });
   assert.deepEqual([broken.code, broken.printed.map((l) => [l.kind, l.code])], [NEXT_EXIT.cannot, [['error', 'token-refused']]]);
   const same = await nextRun(['Mira', 'Bo'].map((n) => waitingOn(n, [{ ok: false, code: 'token-refused' }])), { several: several() });
   assert.deepEqual([same.code, same.printed.map((l) => [l.code, l.souls])], [NEXT_EXIT.cannot, [['token-refused', ['Mira', 'Bo']]]], 'one cause, one line');
   const off = await nextRun([waitingOn('Mira', [{ ok: true, lines: [], stopped: true }]), waitingOn('Bo', [{ ok: true, lines: [], stopped: true }])], { several: several() });
   assert.deepEqual([off.code, off.printed.map((l) => [l.kind, l.why])], [NEXT_EXIT.stopped, [['stopped', 'listening-off']]]);
+});
+
+test('next for several: that a Soul cannot go on ends the run once, so that its owner hears of it; then the others are listened for, and a time limit says it', async () => {
+  const told = [], cannot = (soul, code) => { const news = code !== null && !told.includes(code); told.push(code); return news; };
+  const refused = () => waitingOn('Bo', [{ ok: false, code: 'token-refused' }]), quiet = (reads = []) => waitingOn('Mira', reads, { items: 0, wakes: 0 });
+  const first = await nextRun([quiet(), refused()], { togetherMs: 5, several: several({ cannot }) });
+  assert.deepEqual([first.code, first.printed.map((l) => [l.kind, l.turns, l.say])], [NEXT_EXIT.items, [['turns', [], 'No turn now. Nothing waits: Mira. Not listened for here: Bo (it cannot go on: its `status` says why).']]]);
+  const later = await nextRun([quiet([new Promise((ok) => setTimeout(() => ok({ ok: true, lines: [], timedOut: true }), 40))]), refused()], { within: 20, togetherMs: 5, several: several({ cannot }) });
+  assert.deepEqual([later.code, later.printed.map((l) => l.kind)], [NEXT_EXIT.nothing, ['turns']]);
+  assert.match(later.printed[0].say, /Not listened for here: Bo/);
+});
+
+test('next for several within a character budget: ten Souls, nine that wait, and every one is named', async () => {
+  const names = ['Mira', 'Bo', 'Cass', 'Dov', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivo', 'Juno'];
+  const words = [{ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Mira!', untrusted: true, qid: 'called-1' }] }];
+  const { printed } = await nextRun(names.map((n, k) => waitingOn(n, k ? [] : words, { items: 0, wakes: 2 })), { chars: 2000, togetherMs: 5, several: several() });
+  for (const n of names) assert.ok(printed.at(-1).say.includes(n), `${n}: ${printed.at(-1).say}`);
+  assert.ok(printed.at(-1).then && printed.map((l) => JSON.stringify(l) + '\n').join('').length <= 2000);
 });
 
 test('next for all: a Soul paired while it waits is listened for too', async () => {
