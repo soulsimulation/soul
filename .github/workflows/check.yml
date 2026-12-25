@@ -59,12 +59,13 @@ jobs:
           printf '%s' "$said" | grep -F '"code":"node-too-old"' | grep -F 'Needs Node 22.18 or newer (nodejs.org). This computer has Node 20.'
           test "$(ls -A .souls)" = soul.mjs
 
-  world-half:
+  # In three parts: of two, the first took 18.6 of its 20 minutes and was cut off on main (24 Dec 2026).
+  world-part:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { half: [1, 2] }
+      matrix: { part: [1, 2, 3] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -80,16 +81,16 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
-        run: npm test -- --part=${{ matrix.half }}/2
+        run: npm test -- --part=${{ matrix.part }}/3
 
-  # The one check of them: both halves passed.
+  # The one check of them: all parts passed.
   world:
-    needs: world-half
+    needs: world-part
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: test "${{ needs.world-half.result }}" = success
+      - run: test "${{ needs.world-part.result }}" = success
 
   walk:
     runs-on: ubuntu-24.04
