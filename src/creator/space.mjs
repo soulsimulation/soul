@@ -185,7 +185,8 @@ export function copySpace(nodes) {
     /**
      * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
      * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
-     * line and outline in the world; `off`, how far its solids reach from its line (m; 0 with none). Null for no such node.
+     * line and outline in the world; `off`, how far its solids reach from its line (m; 0 with none); `reach`, how far they reach
+     * from its own middle point to either side along its x and z (m). Null for no such node.
      */
     planOf(id) {
       const n = byId.get(String(id));
@@ -202,11 +203,11 @@ export function copySpace(nodes) {
         }
       }
       const solid = Number.isFinite(lo[0]);
-      const mid = solid ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : [0, 0];
+      const mid = solid ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : [0, 0], half = solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2];
       return {
         id: String(n.id), name: n.name, kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
         centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
-        half: solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2], solid, outline, line, off, soul: soulOf(n),
+        half, reach: line ? half : half.map((h, i) => Math.abs(mid[i]) + h), solid, outline, line, off, soul: soulOf(n),
       };
     },
     /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */
@@ -627,9 +628,9 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
   const facts = factsOf(self ? self.kind : what.kind), bounds = facts.entry?.geometry?.bounds_mm;
-  const made = Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : null, own = self ? self.half : made ?? space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
-  /** Its half sizes at a spot `at` (`{ in, into }`): one that goes into another parent is placed there anew, as large as its kind's entry says, whatever its old
-   *  record held. */
+  const made = Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : null, own = self ? (made && !self.solid ? made : self.reach.map((v, i) => Math.max(v, made?.[i] ?? 0))) : made ?? space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
+  /** Its half sizes at a spot `at` (`{ in, into }`). A record can hold less than is drawn (an armchair's: its back only, 0.3 m behind its middle), so one moved is as
+   *  large as its record or its kind's entry says, whichever reaches further; one that goes into another parent is placed there anew, as its entry says. */
   let half = own;
   const sized = (at) => { half = self && made && at.into && String(at.in) !== String(self.parent) ? made : own; return at; };
   const seat = hasSeat(facts), given = rel.facing !== undefined;
