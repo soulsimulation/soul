@@ -28,12 +28,13 @@ function processOf(pid, { platform = process.platform, exec = execFileSync, tabl
 /**
  * The process `pid` that the lock `file` names: `held` while it runs, `ended`, or `other` when the number belongs to a
  * program that started after the lock was written and is no Souls one. In any doubt it is `held`: a lock is never taken
- * from a client or a move that runs.
+ * from a client or a move that runs. `oursLaterMs`: for a lock held for a moment, how much later than it a Souls process
+ * must have started to be another one too.
  */
-export function holding(file, pid, options = {}) {
+export function holding(file, pid, { oursLaterMs = Infinity, ...options } = {}) {
   if (!alive(pid)) return 'ended';
   if (pid === process.pid) return 'held';
   const p = processOf(pid, options);
-  if (!p || p.ours || !Number.isFinite(p.started)) return 'held';
-  try { return p.started > statSync(file).mtimeMs + LATER_MS ? 'other' : 'held'; } catch { return 'held'; }
+  if (!p || !Number.isFinite(p.started)) return 'held';
+  try { return p.started > statSync(file).mtimeMs + (p.ours ? oursLaterMs : LATER_MS) ? 'other' : 'held'; } catch { return 'held'; }
 }
