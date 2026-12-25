@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { driveAct, driveWords } from './act.mjs';
+import { driveAct, driveWords, nameWords } from './act.mjs';
 import { drivenAt, drivenWords, driveKeeper, nearerOf, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
@@ -186,9 +186,10 @@ test('another place the world finds no way to leaves the first drive as it was, 
   d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick();
   d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
   d.k.answered(9, 2, 'no-way-for-its-size', 'no way there');
-  assert.deepEqual(d.said.at(-1), [9, 'no-way-for-its-size', 'no way there. You still drive to the inn']);
-  Object.assign(d.v, { moving: false, at: [99, 0] }); d.tick();
-  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
+  assert.deepEqual(d.said.at(-1), [9, 'no-way-for-its-size', 'no way there. It braked for that: once it stands, act drive:100,0 goes on to the inn']);
+  Object.assign(d.v, { moving: false, at: [60, 0], steer: { does: 'short', who: null } }); d.tick();
+  assert.equal(d.said.at(-1)[1], 'stopped-short');
+  assert.match(d.said.at(-1)[2], /40 m short of the inn: it braked for the way to the pier, and there is none/);
 });
 
 test('a stop said while the world still looks for the way holds as it sets off, and a drive on ends an open stop', () => {
@@ -240,7 +241,7 @@ test('who got out while it stood between two legs is not driven away from, and t
   const d = between(); d.inIt.set('Bo', false); d.tick();
   assert.deepEqual(d.sent, [[40, 0]], 'the next leg is not sent');
   assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'stopped-short']);
-  assert.match(d.said.at(-1)[2], /60 m short of the inn: Bo got out on the way, so it did not go on\. Next: ask Bo by name to get in again, then act drive:the inn/);
+  assert.match(d.said.at(-1)[2], /60 m short of the inn: Bo got out on the way, so it did not go on\. Next: ask Bo by name to get in again, then act drive:100,0; or, if Bo stays here, act drive:100,0 now/);
   assert.equal(d.k.current(), null);
   // out while the world looks for the next leg's way: that steer is called back, and what is answered to it is nobody's news
   const e = between(); e.tick(); assert.equal(e.sent.length, 2);
@@ -297,4 +298,100 @@ test('who gets out at the place itself ends the drive as any', () => {
   Object.assign(d.v, { moving: false, at: [99, 0] }); d.inIt.set('Bo', false); d.tick();
   assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
   assert.deepEqual(d.braked, []);
+});
+
+/** Under way on the first of three legs, near its end; the copy still says that it goes. */
+function onLeg() {
+  const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
+  d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); d.k.answered(d.last(), 1, '-', '');
+  Object.assign(d.v, { moving: true, at: [30, 0], endsInS: 30, steer: { does: 'goes', to: [40, 0] } }); d.tick();
+  d.v.endsInS = 7;
+  return d;
+}
+const stands = (d) => { Object.assign(d.v, { moving: false, at: [38, 0], endsInS: null, steer: { does: 'short', who: null } }); for (let i = 0; i < 12; i++) d.tick(); };
+const ends = (d) => d.said.filter((s) => s[1] !== 'going').map((s) => s.slice(0, 2));
+
+test('a stop is never undone: a first steer that waits to be asked again is not', () => {
+  const d = drive();
+  d.k.answered(1, 2, 'somebody-getting-on', 'wait 2 s'); d.tick();
+  d.k.stops({ sequence: 5, car: 'car' });
+  assert.equal(d.k.answered(5, 2, 'not-moving', 'it stands and stays'), false);
+  for (let i = 0; i < 12; i++) d.tick();
+  assert.deepEqual([d.sent, d.said, d.k.current()], [[], [[1, 'stopped', 'you stopped it before it set off']], null]);
+  // refused for the moment, or as too far for one steer, only after the stop was said: not asked again either
+  for (const why of ['somebody-getting-on', 'out-of-bounds']) {
+    const e = drive({ legs: () => [[40, 0], [100, 0]] });
+    e.k.stops({ sequence: 5, car: 'car' }); e.k.answered(5, 2, 'not-moving', ''); e.k.answered(1, 2, why, ''); for (let i = 0; i < 12; i++) e.tick();
+    assert.deepEqual([e.sent, ends(e)], [[], [[1, 'stopped']]], why);
+  }
+});
+
+test('a stop is never undone: a rider\'s, while the next leg waits to be asked again', () => {
+  const d = onLeg(); d.tick();
+  assert.equal(d.sent.length, 2);
+  d.k.answered(d.last(), 2, 'stopping', 'it is stopping'); d.v.steer = { does: 'stops', to: [40, 0] };
+  for (let i = 0; i < 6; i++) d.tick();
+  stands(d);
+  assert.deepEqual([d.sent.length, ends(d)], [2, [[1, 'stopped-short']]]);
+});
+
+test('a stop is never undone: the driver\'s own, as the next leg is asked for or about to be', () => {
+  for (const asked of [true, false]) {
+    const d = onLeg(); if (asked) d.tick();
+    d.k.stops({ sequence: 50, car: 'car' }); d.tick(200);
+    if (asked) d.k.answered(d.last(), 2, 'stopping', '');
+    d.k.answered(50, 1, '-', ''); d.v.steer = { does: 'stops', to: [40, 0] }; for (let i = 0; i < 6; i++) d.tick();
+    stands(d);
+    assert.deepEqual([d.sent.length, ends(d)], [asked ? 2 : 1, [[1, 'stopped-short'], [50, 'completed']]], `asked: ${asked}`);
+  }
+  // it came to the end of its leg just as it braked, so the world left no word of a stop on it
+  const e = onLeg(); e.k.stops({ sequence: 50, car: 'car' }); e.k.answered(50, 1, '-', '');
+  Object.assign(e.v, { moving: false, at: [40, 0], endsInS: null, steer: null }); for (let i = 0; i < 12; i++) e.tick();
+  assert.deepEqual([e.sent.length, ends(e)], [1, [[1, 'stopped-short'], [50, 'completed']]]);
+  // said at a stand between two legs, and a beat passes before the world answers
+  const f = between(); f.k.stops({ sequence: 50, car: 'car' }); f.tick(); f.k.answered(50, 2, 'not-moving', ''); for (let i = 0; i < 12; i++) f.tick();
+  assert.deepEqual([f.sent.length, ends(f)], [1, [[1, 'stopped-short'], [50, 'completed']]]);
+});
+
+test('a stop is never undone: another place that waits to be asked again is not driven to', () => {
+  const d = drive();
+  d.k.answered(1, 1, '-', ''); Object.assign(d.v, { moving: true, at: [30, 0], endsInS: 60, steer: { does: 'goes', to: [100, 0] } }); d.tick();
+  d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } }); d.k.answered(9, 2, 'way-search-off', 'not now'); d.tick();
+  d.k.stops({ sequence: 50, car: 'car' }); d.k.answered(50, 1, '-', ''); d.v.steer = { does: 'stops', to: [100, 0] }; d.tick();
+  stands(d);
+  assert.deepEqual([d.sent, ends(d)], [[], [[9, 'stopped'], [1, 'stopped-short'], [50, 'completed']]]);
+});
+
+test('a next leg refused for the moment is asked for again once it stands, when nobody stopped it', () => {
+  const d = onLeg(); d.tick(); d.k.answered(d.last(), 2, 'way-search-off', '');
+  for (let i = 0; i < 6; i++) d.tick();
+  assert.equal(d.sent.length, 2, 'not under way');
+  Object.assign(d.v, { moving: false, at: [40, 0], endsInS: null, steer: null }); d.tick();
+  assert.deepEqual(d.sent.slice(1), [[70, 0], [70, 0]]);
+});
+
+test('place names in suggested commands are quoted, and what goes on is named by its id', () => {
+  const odd = 'Inn "x" $(a) $HOME `b`; c & d | e > f % g ! \\ h\nnext', safe = /^[\p{L}\p{N} .,'()-]*$/u;
+  assert.match(nameWords(odd, id(2)), safe);
+  assert.deepEqual([nameWords('Joe\'s Café'), nameWords('東京'), nameWords('"$`;\n', id(2))], ['Joe\'s Café', '東京', `(${id(2)})`]);
+  const at = (seats, name = odd) => { const w = world(seats); Object.assign(w.rows.get(id(2)), { name }); return w; };
+  const rider = refusal(() => driveAct(id(2), at({ 11: 2, 12: 1 }))).try.command, said = /^whisper \S+ "please drive to (.*)"$/.exec(rider);
+  assert.match(said[1], safe); assert.ok(said[1].endsWith(`(${id(2)})`), rider);
+  assert.equal(refusal(() => driveAct(id(2), at({ 11: 2, 12: 1 }, 'The Inn'))).try.command, `whisper ${id(12)} "please drive to The Inn"`);
+  const none = at({ 11: 1 }); none.rows.get(id(2)).at = null;
+  assert.equal(refusal(() => driveAct(id(2), none)).try.command, `inspect ${id(2)}`);
+  assert.equal(refusal(() => driveAct(odd, world({ 11: 1 }))).try.command, 'context', 'not the words that just found nothing');
+  const d = drive(); d.k.begin({ sequence: 1, car: 'car', goal: { name: odd, id: id(2), at: [100, 0] } });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); stands(d);
+  assert.ok(d.said.at(-1)[2].includes(`Next: act drive:${id(2)} to go on`), d.said.at(-1)[2]);
+});
+
+test('a point is read with a space after its comma, and in brackets', () => {
+  for (const w of ['drive:12.5, -40', 'drive:(12.5,-40)', 'drive to 12.5 , -40']) assert.equal(driveWords(w), '12.5,-40', w);
+});
+
+test('where the world drives nothing on the ground, a drive is refused with the walk', () => {
+  const w = { ...world(), drives: false }, out = refusal(() => driveAct('the inn', w));
+  assert.deepEqual([out.code, out.try.act], ['drive-not-here', `walk:${id(2)}`]);
+  assert.equal(refusal(() => driveAct('the inn', { ...world({ 11: 1 }), drives: false })).try.act, 'rise');
 });

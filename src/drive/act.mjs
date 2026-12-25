@@ -12,12 +12,18 @@ const ID = /^[0-9a-f]{32}-\d+$/;
 /** `drive:<place>`, `drive <place>`, `drive to <place>`: the words after it, or null for another act. */
 export function driveWords(w) {
   const m = /^drive(?:[-_ ]?to)?(?:\s*:\s*|\s+|$)(?:to\s+)?([\s\S]*)$/i.exec(String(w).trim());
-  return m ? m[1].trim() : null;
+  return m ? m[1].trim().replace(/^\(?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\)?$/, '$1,$2') : null;
 }
 
 const refuse = (code, detail, act = null, choices = null) => Object.assign(new Error(detail), { code, ...(act ? { try: act } : {}), ...(choices ? { choices } : {}) });
 /** One command for several steps: a plan runs them one after another with no turn between. */
 const steps = (...acts) => ({ command: `plan ${acts.map((a) => `'act ${a}'`).join(' ')}` });
+
+/** A place's name as words inside a suggested command: letters, digits and plain marks; with its id where that changes it. */
+export function nameWords(name, id = null) {
+  const s = String(name ?? '').replace(/[^\p{L}\p{M}\p{N} .,'-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return s === name ? s : [s, id && `(${id})`].filter(Boolean).join(' ');
+}
 
 /** The driven thing with a free wheel nearest `me`, or null. */
 function nearestFree(ctx) {
@@ -35,7 +41,7 @@ export function wheelAct(e, id) {
 /**
  * `drive:<said>` read on the copy: `{ word }`, another act word that stands for it (the wheel of the car named), or
  * `{ car, goal: { name, id?, at } }`, `at` in metres. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
- * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `findOne(words)` (find's answer) and `wheelFree(row)`.
+ * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer) and `wheelFree(row)`.
  */
 export function driveAct(said, ctx) {
   if (!ctx.me) throw refuse('drive-no-body', 'you are not in the world yet: come in first (act life:join)');
@@ -52,7 +58,7 @@ export function driveAct(said, ctx) {
         throw refuse('drive-which', `drive:${said} could be ${some.map((s) => s.name).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
       }
     }
-    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${said}": find it by other words, then drive:<its id>`, { command: `find ${said}` });
+    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${said}": find it by other words, then drive:<its id>`, { command: 'context' });
   }
   // The car itself: get in at its wheel.
   if (row && drivenOf(ctx.entryOf(row))) {
@@ -60,12 +66,13 @@ export function driveAct(said, ctx) {
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
   const to = point ? `${said}` : row.id, name = point ? said : row.name;
+  if (ctx.drives === false) throw refuse('drive-not-here', `this world drives nothing on the ground yet: ${at ? 'rise, then walk there' : 'walk there'}`, { act: at ? 'rise' : `walk:${to}` });
   if (!at) {
     const car = nearestFree(ctx);
     throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${car.name} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
   }
   if (!at.wheel) {
-    if (at.driver) throw refuse('drive-passenger', `${at.driver.name} drives ${at.row.name}; you are a passenger: ask for ${name}, or rise where it stands`, { command: `whisper ${at.driver.id} "please drive to ${name}"` });
+    if (at.driver) throw refuse('drive-passenger', `${at.driver.name} drives ${at.row.name}; you are a passenger: ask for ${name}, or rise where it stands`, { command: `whisper ${at.driver.id} "please drive to ${nameWords(name, row?.id)}"` });
     throw refuse('drive-wheel-free', `nobody sits at the wheel of ${at.row.name}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
@@ -78,7 +85,7 @@ export function driveAct(said, ctx) {
     goal = stopBefore(roads, here.off > 10 ? here.at : ends[0], from, roads).at;
   } else {
     const p = ctx.placeAt(row.id);
-    if (!p) throw refuse('drive-no-place', `${name} has no one place on the map to drive to: name something there`, { command: `find ${name}` });
+    if (!p) throw refuse('drive-no-place', `${name} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
     // a region (a town, a beach): the road nearest its middle that runs through it, else the road beside it
     const ring = ctx.ringAt?.(row.id), stop = stopBefore(roads, p, from, { ...roads, marked: roads.marked, most: ring ? Infinity : undefined });
     goal = !ring || inRing(ring, stop.at) || Math.hypot(stop.at[0] - p[0], stop.at[1] - p[1]) <= 300 ? stop.at : p;

@@ -76,19 +76,26 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
   const ask = (d, to, more = {}) => { riders(d); Object.assign(d, { asked: steer(d.car, to), askedAt: now(), to, ...more }); log(`drive ${d.sequence}: steer ${d.asked} to ${to.map((v) => Math.round(v))}, ${d.legs?.length ?? 0} legs after it, ${look(d.car)?.moving ? `${look(d.car).endsInS} s before the end of this one` : 'from a stand'}`); keep(d); };
   const short = (d, v) => (v?.at ? `${Math.round(far(v.at, d.goal.at))} m short of ${place(d)}` : `short of ${place(d)}`);
   const place = (d) => d.goal.name;
+  const again = (d) => `act drive:${d.goal.id ?? d.goal.at.join(',')}`; // by its id: a second place may go by the name
+  /** Whether this Soul's own stop for `d`'s thing is open: nothing is asked for it then. */
+  const held = (d) => stop?.car === d.car;
   /** The next leg, or the goal itself; false when there is none left. */
   const next = (d) => { if (!d.legs?.length) return false; const [to, ...rest] = d.legs; ask(d, to, { legs: rest, seen: d.seen && look(d.car)?.moving === true }); return true; };
 
+  /** Told to stop before it set off: it never does. The drive it was to take the place of is the one that is stopped. */
+  function unsaid(d) { const was = d.was ?? null; end(d, 2, 'stopped', 'you stopped it before it set off'); if (was) keep(was); }
+
   function refused(d, reason, detail) {
     const v = look(d.car), at = v?.at ?? null;
+    if (d.halt && !d.off) { unsaid(d); return; }
     if (AGAIN.has(reason) && (d.again ?? 0) < AGAIN_MOST) { d.again = (d.again ?? 0) + 1; d.asked = null; d.againAt = now() + AGAIN_MS; keep(d); return; }
     // Farther than one steer reaches: by legs, from where it is.
-    if (reason === 'out-of-bounds' && !d.legs && at) {
+    if (reason === 'out-of-bounds' && !d.legs && at && !held(d)) {
       d.legs = legs(at, d.goal.at);
       if (d.legs.length > 1 && next(d)) return;
     }
     const near = nearerOf(detail);
-    if (near && at && (d.nearer ?? 0) < NEARER_MOST && far(near, d.goal.at) + THERE_M < far(at, d.goal.at)) {
+    if (near && at && !held(d) && (d.nearer ?? 0) < NEARER_MOST && far(near, d.goal.at) + THERE_M < far(at, d.goal.at)) {
       // Not the goal's own spot, but the nearest one it has room for; from there the rest of the way is looked for anew.
       const last = !d.legs?.length;
       ask(d, near, { nearer: (d.nearer ?? 0) + 1, near: last, legs: d.legs?.length ? d.legs : null });
@@ -96,7 +103,13 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     }
     // It never set off: the act is refused as the world refused it. On its way it goes on to the end of the leg it is on.
     // The drive it was to take the place of goes on: the thing still goes there.
-    if (!d.off) { const was = d.was ?? null; end(d, 2, reason, was ? `${detail || reason}. You still drive to ${place(was)}` : detail); if (was) keep(was); return; }
+    // For a way it looked for and did not find it has braked, and is put down.
+    if (!d.off) {
+      const was = d.was ?? null, braked = was?.off && /^no-way/.test(reason);
+      end(d, 2, reason, was ? `${detail || reason}. ${braked ? `It braked for that: once it stands, ${again(was)} goes on to ${place(was)}` : `You still drive to ${place(was)}`}` : detail);
+      if (was) keep(Object.assign(was, braked ? { none: place(d) } : {}));
+      return;
+    }
     Object.assign(d, { asked: null, legs: null, short: { reason, detail } }); keep(d);
   }
 
@@ -116,6 +129,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       stop = { sequence, car, at: null };
       // The world still looks for this drive's way, so there is nothing to stop yet: it is stopped as it sets off.
       const d = kept(); if (d?.car === car && d.asked && !d.off) { d.halt = true; keep(d); }
+      else if (d?.car === car && d.againAt && !d.off) unsaid(d); // it waits to be asked again: it is not
     },
     /** The world's answer to steer `sequence`; true when it was this drive's, which then says itself what comes of it. */
     answered(sequence, kind, reason, detail) {
@@ -125,7 +139,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
         // It stood between two legs, so the world had nothing to stop: the drive is over all the same.
         if (kind === 2 && reason === 'not-moving' && on?.off && on.car === stop.car) {
           stop = null; if (on.asked) own.add(on.asked);
-          end(on, 4, 'stopped-short', `it stands ${short(on, look(on.car))}: you stopped it. Next: act drive:${place(on)} to go on, or act rise to get out here`);
+          end(on, 4, 'stopped-short', `it stands ${short(on, look(on.car))}: you stopped it. Next: ${again(on)} to go on, or act rise to get out here`);
           ended(sequence, { kind: 4, reason: 'completed', detail: 'it stands: act rise gets out' });
           return true;
         }
@@ -151,7 +165,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     look() {
       if (stop?.at) {
         const v = look(stop.car), s = stop;
-        if (v && !v.moving) { stop = null; if (kept()?.car === s.car) this.drive(); ended(s.sequence, { kind: 4, reason: 'completed', detail: `it stands${standing(s.car) ? ` ${standing(s.car)}` : ''}: act rise gets out` }); return; }
+        if (v && !v.moving) { stop = null; const d = kept(); if (d?.car === s.car) { if (d.off) keep(Object.assign(d, { legs: null, againAt: null })); this.drive(); } ended(s.sequence, { kind: 4, reason: 'completed', detail: `it stands${standing(s.car) ? ` ${standing(s.car)}` : ''}: act rise gets out` }); return; }
       }
       this.drive();
     },
@@ -172,19 +186,21 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       const there = (v) => Boolean(v?.at) && far(v.at, d.goal.at) <= THERE_M;
       if (d.out && look(d.car)?.moving === false && !there(look(d.car))) {
         const who = d.out.length > 1 ? `${d.out.slice(0, -1).join(', ')} and ${d.out.at(-1)}` : d.out[0];
-        end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on. Next: ask ${who} by name to get in again, then act drive:${place(d)}`);
+        end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on. Next: ask ${who} by name to get in again, then ${again(d)}; or, if ${who} ${d.out.length > 1 ? 'stay' : 'stays'} here, ${again(d)} now`);
         return;
       }
       if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) { const was = d.off ? null : d.was ?? null; end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); if (was) keep(was); } return; }
-      if (d.againAt) { if (now() >= d.againAt) ask(d, d.to, { againAt: null }); return; }
       const v = look(d.car);
+      // Under way nothing is asked again before it stands, and not where somebody stopped it: that is the drive's end.
+      if (d.againAt && d.off) { if (!v || v.moving || held(d)) return; if (v.steer?.does === 'short') { d.againAt = null; keep(d); } }
+      if (d.againAt) { if (now() >= d.againAt) ask(d, d.to, { againAt: null }); return; }
       if (!v) return;
       if (v.moving) {
         if (!d.seen) { d.seen = true; keep(d); }
         // Only once the copy shows the leg just taken: read on the one before, its end is seconds away, and the world brakes
         // for a steer given farther than 10 s from the end of its way.
         const shown = !v.steer?.to || !d.to || far(v.steer.to, d.to) < 1;
-        if (d.legs?.length && shown && v.steer?.does === 'goes' && v.endsInS !== null && v.endsInS <= LEAD_S) next(d);
+        if (d.legs?.length && shown && !held(d) && v.steer?.does === 'goes' && v.endsInS !== null && v.endsInS <= LEAD_S) next(d);
         return;
       }
       if (!d.seen && now() - d.offAt < SEEN_MS) return;
@@ -192,12 +208,13 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (v.steer?.does === 'short') {
         const who = v.steer.who ? name(v.steer.who) ?? 'somebody' : null;
         // Where a leg was cut short beside its own end it goes on; else it was stopped, and that is the agent's to decide on.
-        end(d, 4, 'stopped-short', `it stands ${m || `short of ${place(d)}`}: ${who ? `${who} was in its way` : 'a rider told it to stop, or its way stayed blocked'}. Next: act drive:${place(d)} to go on, or act rise to get out here`);
+        end(d, 4, 'stopped-short', `it stands ${m || `short of ${place(d)}`}: ${who ? `${who} was in its way` : d.none ? `it braked for the way to ${d.none}, and there is none` : 'a rider told it to stop, or its way stayed blocked'}. Next: ${again(d)} to go on, or act rise to get out here`);
         return;
       }
       if (d.short) { end(d, 4, 'stopped-short', `it stands ${m}: ${d.short.detail || d.short.reason}`); return; }
+      if (d.legs?.length && held(d)) return;
       if (d.legs?.length) { log(`drive ${d.sequence}: it stands between two legs`); next(d); return; }
-      if (left !== null && left > THERE_M && !d.near) { end(d, 4, 'stopped-short', `it stands ${m}. Next: act drive:${place(d)} to go on, or act rise to get out here`); return; }
+      if (left !== null && left > THERE_M && !d.near) { end(d, 4, 'stopped-short', `it stands ${m}. Next: ${again(d)} to go on, or act rise to get out here`); return; }
       end(d, 4, 'completed', left !== null && left > THERE_M ? `it stands ${left} m from ${place(d)}, as near as it has room for. Next: act rise to get out, or act drive:<the next place>` : `at ${place(d)}. Next: act rise to get out, or act drive:<the next place>`);
     },
   };

@@ -1951,6 +1951,7 @@ function connect() {
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && receipts.get(s).answers.some((x) => x.answer === 'accepted')) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
         // soulsimulation/soulsimulation#4932: a steer of a drive under way: the drive says what comes of it (`drive/drive.mjs`)
+        if (Number(c) === 2 && d === 'not-a-carrier' && driving.current()?.asked === s && /moves on no course/.test(said ?? '')) state.noDriving = counts.build;
         if (driving.answered(s, Number(c), d, said ? sentDetail(said, rowsOf(copy).values()) : '')) { awayControl.received(s, { phase: 'accepted' }); save(); return; }
         if (movesOf.has(s) && Number(c) !== 3) { state.seated = seatedAfter(movesOf.get(s), Number(c), state.seated ?? null); movesOf.delete(s); }
         if (Number(c) !== 3) servedOver(s, Number(c), d);
@@ -2787,8 +2788,10 @@ function driveCtx() {
   const rows = rowsOf(copy), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => kinds[r.entry ?? r.kind];
   const slotOf = (id) => poses.get(id)?.slot ?? null, me = [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null;
   const wheelFree = (car) => { const e = entryOf(car), n = Object.keys(e.slots).indexOf(drivenOf(e).drive) + 1; return ![...rows.values()].some((r) => r.parent === car.id && r.soul !== undefined && slotOf(r.id) === n); };
-  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree };
+  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree, drives: drivesHere() };
 }
+/** Whether this world drives things on the ground: until it has refused one (`moves on no course`), and again once it runs another build. */
+function drivesHere() { return !state.noDriving || Boolean(counts.build && counts.build !== state.noDriving); }
 function lookAtDriven(id) {
   const rows = rowsOf(copy), row = rows.get(id);
   if (!row) return null;
@@ -4977,7 +4980,7 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldK
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
-  unreachedNow, verdicts, daemon });
+  unreachedNow, drivesHere, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
