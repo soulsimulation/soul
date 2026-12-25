@@ -470,7 +470,7 @@ test('an import says which kinds of the file this world would not take, by name,
   const bring = (...kinds) => { writeFileSync(file, JSON.stringify({ format: 'souls-world/1', nodes: [{ id: id(1), kind: 'souls:place@1220dd', parent: null, fields: {} }, ...kinds] })); return creatorOp({ op: 'import', file }); };
   const no = await bring(kind(2, 'yard:bell', 'ring it'), kind(3, 'yard:lamp', 'light'), kind(4, 'yard:gate', 'Open'));
   assert.deepEqual([no.ok, no.code, no.sent, sent.length], [false, 'import.kind', false, 0], JSON.stringify(no));
-  assert.deepEqual(no.kinds.map((k) => [k.kind, k.id, k.code]), [['yard:bell@1220aa', id(2), 'kind.invalid'], ['yard:gate@1220aa', id(4), 'kind.invalid']]);
+  assert.deepEqual(no.kinds.map((k) => [k.kind, k.id, k.code]), [['yard:bell', id(2), 'kind.invalid'], ['yard:gate', id(4), 'kind.invalid']]);
   assert.equal(no.detail, `this world does not take 2 kinds the file defines: "yard:bell" (${id(2)}): the form "ring it" is no name; "yard:gate" (${id(4)}): the form "Open" is no name. Nothing changed`);
   assert.equal((await bring(kind(3, 'yard:lamp', 'light'))).ok, true, 'a plain one goes in');
   world = { reason: 'kind.invalid', op: 1, detail: 'a rule this kit does not know' };

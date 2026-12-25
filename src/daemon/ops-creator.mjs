@@ -490,6 +490,8 @@ function furnishBatch(w, claim) {
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }
 
+/** The kind whose record a definition holds (`hex`, its field 2), `namespace:name`; '' for one that can't be read. */
+const kindOfRecord = (hex) => { try { return cleanName(JSON.parse(Buffer.from(String(hex), 'hex').toString('utf8')).kind); } catch { return ''; } };
 /** The kinds a file defines that this world would not take, `[{ kind, id, code, detail }]`, `id` the definition's in the file:
  *  a rule for new definitions that came after a kind was made refuses it here, where the world it stands in still keeps it. */
 function kindsRefused(nodes) {
@@ -498,11 +500,11 @@ function kindsRefused(nodes) {
     const record = n.fields?.[2]?.hex;
     if (String(n.kind).split('@')[0] !== own || typeof record !== 'string') continue;
     const d = JSON.parse(wire.defineName(Buffer.from(record, 'hex').toString('utf8')));
-    if (!d.ok) out.push({ kind: cleanName(n.fields[1]) || n.id, id: n.id, code: d.code, detail: d.detail ?? d.code });
+    if (!d.ok) out.push({ kind: kindOfRecord(record) || n.id, id: n.id, code: d.code, detail: d.detail ?? d.code });
   }
   return out;
 }
-const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind.split('@')[0])} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
+const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind)} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
 
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
@@ -515,7 +517,7 @@ async function runPlan(plan, under = {}) {
   for (let ops; (ops = plan.next());) {
     const a = await answer({ op: 'edit', ops, ...named });
     // a definition refused by a rule this client's kit lacks: its kind is named
-    const kind = String(a.code).startsWith('kind.') ? String(ops[a.op]?.fields?.[1] ?? '').split('@')[0] : '';
+    const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
     if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
     plan.took(a.names);
     made.push(a);
