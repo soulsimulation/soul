@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
 import { actWords, offersOf } from '../check/offers.mjs';
 import { rowsOf } from '../brief/copy.mjs';
-import { actsOf, bind, carrierParams, gestureOf, isNamespace, readOnTheCopy, towardOf } from './intents.mjs';
+import { actsOf, bind, carrierParams, gestureOf, isNamespace, readOnTheCopy, towardOf, wheelOnly } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
 
@@ -220,7 +220,20 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.deepEqual(carrierParams(c).params, { 1: [100_000_000, 0] });
   }
   assert.throws(() => actsOf(['drive:the inn']), (e) => e.resolvable === true, 'a name is looked up on the current copy');
-  assert.throws(() => actsOf([`steer:${id(2)}`]), (e) => e.code === 'drive-where');
+  // the form that only turns the wheel is answered done with the car still: no words send it, and no route of the client does
+  for (const pre of ['', 'eden:', 'dev:', 'carrier:']) {
+    assert.throws(() => actsOf([`${pre}steer:${id(2)}`]), (e) => e.code === 'drive-where', `${pre}steer alone`);
+    assert.throws(() => actsOf([`${pre}steer:${id(2)}`, 'speed=3']), (e) => e.code === 'drive-where' || e.code.startsWith('act-'), `${pre}steer with something else`);
+    assert.equal(actsOf([`${pre}steer:${id(2)}`, `toward=${id(3)}`])[0].drive.id, id(3), `${pre}steer toward a thing`);
+    assert.deepEqual(carrierParams(actsOf([`${pre}steer:${id(2)}`, 'x=5', 'z=6'])[0]).params, { 1: [5_000_000, 6_000_000] }, `${pre}steer to a point`);
+  }
+  cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};
+  assert.throws(() => actsOf([`turn_wheel:${id(2)}`]), (e) => e.code === 'drive-where', 'by the name the entry gives it');
+  assert.equal(wheelOnly(['dev:turn-wheel'], id(2), rows, kinds), id(2));
+  cart.vehicle.steer = 'steer';
+  for (const verb of ['steer', 'dev:steer', 'eden:steer']) assert.equal(wheelOnly([verb], id(2), rows, kinds), id(2), verb);
+  assert.equal(wheelOnly(['eden:walk', 'eden:steer'], `${id(3)} ${id(2)}`, rows, kinds), id(2), 'as a fallback too');
+  for (const verb of ['carrier:steer', 'carrier:stop', 'eden:ride']) assert.equal(wheelOnly([verb], id(2), rows, kinds), null, verb);
   const [point] = actsOf([`carrier:steer:${id(2)}`, 'x=5', 'z=-6.5']);
   assert.deepEqual([point.drive, carrierParams(point).params], [undefined, { 1: [5_000_000, -6_500_000] }], 'a steer to a point is as it was');
   assert.match(carrierParams({ verb: 'carrier:steer', args: { x: 5 } }).bad, /takes x=<m> z=<m>/);

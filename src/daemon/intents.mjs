@@ -227,13 +227,16 @@ export function actsOf(words, { resolve = false } = {}) {
     // and `drive:<car>` its wheel (`drive/act.mjs`); a name of several words not quoted is read on to the next act
     // `steer:<car>`, its form that only turns the wheel, moved nothing and was answered done; with a thing or a name after it
     // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
-    const wheel = /^(carrier:)?steer:(.+)$/.exec(w), steered = wheel && ID.test(wheel[2]) ? (rows ??= rowsOf(copy)).get(wheel[2]) : null;
-    if (steered && drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind])) {
+    // The form goes by the name the car's entry gives it, with or without the world's own prefix (`dev:steer:<car>`).
+    const wheel = /^([a-z][a-z0-9_-]*:)?([a-z][a-z0-9_-]*):([^:]+)$/i.exec(w), steered = wheel && ID.test(wheel[3]) ? (rows ??= rowsOf(copy)).get(wheel[3]) : null;
+    const byCourse = wheel?.[1] === 'carrier:', driven = steered ? drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind]) : null;
+    if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
       const to = /^(?:toward|to|at|place)=(.+)$/i.exec(after ?? '')?.[1] ?? (after !== undefined && ID.test(after) ? after : null);
       if (to) { list.splice(i, 2, `drive:${to}`); i--; continue; }
       if (more) { list.splice(i, 1 + more, `drive:${list.slice(i + 1, i + 1 + more).join(' ')}`); i--; continue; }
-      if (!wheel[1] || !/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+      if (!/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+      if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
     }
     if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
       const more = nameGoesOn(list, i);
@@ -450,11 +453,23 @@ export function repeatsFor(c) {
 /** D8 (`check/stand.mjs`): a stand on this Soul's own seated or lying body goes as its seat's rise. */
 export const standsFromSeat = (candidates) => risesFromSeat(candidates, { rows: rowsOf(copy), kinds: heldKinds(), me: ME, ns: NS });
 
+/** soulsimulation/soulsimulation#4932: the driven thing among `target`'s ids whose form that only turns the wheel is in `ranked`, or null. The
+ *  world answers that form done while the thing stands still, so no route of this client sends it. */
+export function wheelOnly(ranked, target, rows, kinds) {
+  const ids = String(target ?? '').split(' ');
+  return ranked.map((verb, i) => {
+    const r = rows.get(ids[i] ?? ids[0]), form = r && drivenOf(kinds[r.entry ?? r.kind])?.form;
+    return form && !verb.startsWith('carrier:') && verb.replace(/^.*:/, '').replace(/-/g, '_') === form ? r.id : null;
+  }).find(Boolean) ?? null;
+}
+
 /**
  * Builds the next intent, `ranked` verbs on `target` with `words`, and sends it once (now, or at the next sign-in).
  * `reflex` marks an R9 reflex's intent (#3764); an agent's never is.
  */
 export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic = false }) {
+  const still = target && wheelOnly(ranked, target, rowsOf(copy), heldKinds());
+  if (still) throw Object.assign(new Error(`that only turns the wheel of ${still}: it would stand where it is. Say where to: act drive:<place>`), { code: 'drive-where', try: { command: 'help drive' } });
   const authority = automatic ? null : requestAuthority.getStore();
   awayControl.authorize(authority, automatic);
   daemon.namedFirst?.(); // every intent goes by here, and the first one bears the Soul: thrown, nothing is sent
