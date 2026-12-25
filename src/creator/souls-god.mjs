@@ -174,7 +174,9 @@
 //   any edit verb --build <name> --step <name>  a build's step (#3694): one batch the world keeps under that name
 //   souls-god.mjs undo [--build <name>] | redo   the newest edit undone (a whole build, step by step), or redone;
 //   souls-god.mjs undo --list [n] | undo --edit <n> | redo --edit <n>   the edits that stand, newest first, each by its
-//                                                number; that one alone undone or redone, whatever came after it;
+//                                                number (a new one once undone or redone), the page's among them
+//                                                (`yours`: sent from here); that one alone undone or redone, whatever
+//                                                came after it;
 //                                                `what` names what it took back or brought back
 //   souls-god.mjs build start <name> --steps a,b,c [--brief '<words>']   a build session (R8e): until `build done`,
 //                                                every edit carries its name and current step (see --build --step)
@@ -502,10 +504,10 @@ export const FIX = {
   'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
   'undo.of-form': '`undo --list` gives each edit\'s number',
-  'undo.cannot-name': 'this world undoes the newest edit only: undo until that one is taken back, then make the later ones again; or change its things by hand',
+  'undo.cannot-name': 'change its things back by hand, or update the client when `detail` says so; plain undo takes the newest edit, whoever made it, so undoing down to that one would take later work with it, your owner\'s perhaps',
   'kept.cannot-say': 'history lists what was changed; plain undo takes back the newest edit',
   'kept.unread': 'send it again in a moment',
-  'undo.not-kept': 'nothing was taken back: that edit was undone already, or it is from before the world\'s last start. `undo --list` gives the edits that stand; what its undo said stays is changed by hand',
+  'undo.not-kept': 'nothing was undone or redone: no edit has that number now. One undone or redone since has a new one, and those from before the world\'s last start are not kept: `undo --list` gives those that stand and, under `undone`, those a redo brings back; what its undo said stays is changed by hand',
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',

@@ -26,11 +26,11 @@ export function keptWords(e, rows = new Map()) {
 /** How long before `now` (µs of world time, as an edit's `at`): `4 min ago`. */
 const agoOf = (at, now) => { const m = Math.floor((now - at) / 60e6); return !(m >= 1) ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} days ago`; };
 /** The most things a told edit names by id, for a creator to look at before it is taken back. */
-const IDS_MOST = 6;
+const IDS_MOST = 3;
 /** An edit as `undo --list` tells it: its number (`undo --edit <n>`), what it did and when, its build's step, and ids of its
- *  things. An undone one is told with when it was undone, and its number is for `redo --edit`. */
-export const toldEdit = (e, rows, now) => ({
-  edit: e.first, did: keptWords(e, rows), when: agoOf(e.at, now), ...(e.state === 'made' ? {} : { [e.state]: agoOf(e.turned, now) }), ...(e.build === undefined ? {} : { build: e.build, step: e.step }),
+ *  things; `yours` when this client sent it. An undone one is told with when it was undone, and its number is for `redo --edit`. */
+export const toldEdit = (e, rows, now, yours = false) => ({
+  edit: e.first, ...(yours ? { yours: true } : {}), did: keptWords(e, rows), when: agoOf(e.at, now), ...(e.state === 'made' ? {} : { [e.state]: agoOf(e.turned, now) }), ...(e.build === undefined ? {} : { build: e.build, step: e.step }),
   things: [...new Set(e.things.map((t) => t.id))].slice(0, IDS_MOST),
 });
 
