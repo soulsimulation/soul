@@ -437,6 +437,8 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   const no = await select({ kind: 'eden:bench', lineUp: true });
   assert.deepEqual([no.ok, no.code, no.thing], [false, 'edit.overlaps-thing', text(5)]);
   assert.equal(no.detail, `eden:bench (${text(5)}) at 4, 0.2: it would stand in the wall. Nothing changed`);
+  said = { ...said, detail: `bench 5 (${text(5)}) would stand through campfire 9 (${text(9)})` };
+  assert.equal((await select({ kind: 'eden:bench', lineUp: true })).detail, `bench 5 (${text(5)}) would stand through campfire 9 (${text(9)}). Nothing changed`, 'named once');
   // 24 stools: counted first, by a check or by the first answer; made once the count is said
   said = { answer: 1, names: {} }; sent.length = 0;
   const many = await select({ kind: 'stool', remove: true });
