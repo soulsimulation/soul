@@ -8,11 +8,11 @@
 //
 //   deck row (<id>, 6 m): 9 of 26 places filled, 3 can be filled now, 1 being brought: `look <id>`
 //   you hold frame_3 of deck row (<id>) with Bo: not braced: it stands only while held: `look <id>`
-//   beam_2_low_l of deck row: a deck beam, 2 hands, a loose one 4 m away (<id>): `carry open <id> --to <id> beam_2_low_l`
+//   beam_2_low_l of deck row: a deck beam, 2 hands, a loose one 4 m NE (<id>): `carry open <id> --to <id> beam_2_low_l`
 
 import { crewNeeds, isCrew } from '../carry/carry.mjs';
 import { nameIn, slotsCard } from './members.mjs';
-import { metresText } from '../view/where.mjs';
+import { awayText, metresText } from '../view/where.mjs';
 
 const plainKind = (k) => String(k ?? '').split('@')[0];
 const local = (v) => String(v ?? '').replace(/^[^:]*:/, '');
@@ -78,7 +78,7 @@ export function countLine({ bay, m, dir, filled, all, now, bringing }) {
 
 /** A listed place's line: `<place> of <assembly>: a <part kind>, <n> hands, a loose one <m> away (<id>): \`carry open
  *  <part> --to <assembly> <place>\``. */
-export const placeLine = (bay, p) => `${p.slot} of ${bay.name ?? 'the assembly'}: ${a(p.takes)}, ${handsText(p.hands)}, a loose one ${metresText(p.pm)} away${p.dir ? ` ${p.dir}` : ''} (${p.part.id}): `
+export const placeLine = (bay, p) => `${p.slot} of ${bay.name ?? 'the assembly'}: ${a(p.takes)}, ${handsText(p.hands)}, a loose one ${awayText(p.pm, p.dir)} (${p.part.id}): `
   + `\`carry open ${p.part.id} --to ${bay.id} ${p.slot}\``;
 
 /** `look`'s lines for the assemblies near (`wantedNear`), at most `most`: each one's count line, then as many of its

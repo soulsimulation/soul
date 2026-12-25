@@ -1,7 +1,8 @@
 // soulsimulation/soulsimulation#9535: which way a thing is, one compass word beside its distance ("2.3 m NE"), and a place said
 // in such words ("2 m left of the bench"). Printed is always the compass (x east, z south, north up, as the page's map
 // has it): the same word for two Souls who face each other, and still true when one turns. Left and right are only
-// read: of a thing, as the asking Soul sees it from where it stands; of itself, its own. Pure: metres on the plan.
+// read, of a thing, as the asking Soul sees it from where it stands. Never of the Soul itself: the world's record keeps no
+// turn of a body that walked to a bare point, so which way it is seen to face is not known here. Pure: metres on the plan.
 
 const WINDS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], R = Math.SQRT1_2;
 const TOWARD = { N: [0, -1], NE: [R, -R], E: [1, 0], SE: [R, R], S: [0, 1], SW: [-R, R], W: [-1, 0], NW: [-R, -R] };
@@ -15,6 +16,8 @@ export const dirOf = (dx, dz) => (Math.hypot(dx, dz) < HERE_M ? undefined : WIND
 
 /** A distance as every line prints it: `2.3 m NE`, `45 m W`; without `dir` the metres alone. */
 export const metresText = (m, dir) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m${dir ? ` ${dir}` : ''}`;
+/** The same in a sentence: `4 m NE`, or `4 m away` where there is no way to name. */
+export const awayText = (m, dir) => `${metresText(m, dir)}${dir ? '' : ' away'}`;
 
 /** `metres` (a row's distance, with `dir`, its way: `reads.mjs` `metresFrom`) asked by id. */
 export const byId = (rows, metres) => Object.assign((id) => (metres && rows.get(id) ? metres(rows.get(id)) : undefined), { dir: (id) => (rows.get(id) ? metres?.dir?.(rows.get(id)) : undefined) });
@@ -45,17 +48,16 @@ export function placeWords(said) {
 
 /**
  * The point such a place is, on the plan in metres: `{ point, by, dir }`, `by` counted from the thing's middle as the
- * printed distances are, `dir` the compass word of that side; null when the side needs a look this Soul does not have.
- * `at` the thing's middle, `edge` its corners there, `front` the way its own front looks ([x, z]) or null; `me` where
- * the Soul stands and `face` the way it faces. A thing's front and back are its own where it has a front, as the
+ * printed distances are, `dir` the compass word of that side; null for left, right, front or behind of the Soul itself
+ * or of what it stands on. `at` the thing's middle, `edge` its corners there, `front` the way its own front looks
+ * ([x, z]) or null; `me` where the Soul stands. A thing's front and back are its own where it has a front, as the
  * world's `in_front_of` and `behind` are, else the side toward the Soul and the one beyond. A distance that would end
  * on the thing itself, or none, counts from its edge.
  */
-export function pointOfPlace({ by, side, of }, { at, edge = [], front = null, me = null, face = null }) {
-  const own = of === 'me', seen = me && Math.hypot(at[0] - me[0], at[1] - me[1]) >= HERE_M ? [at[0] - me[0], at[1] - me[1]] : null;
-  const look = own ? face : seen ?? face; // the way the Soul looks at it: its left is that look's left
-  const u = TOWARD[side] ?? (side === 'front' ? (own ? face : front ?? (look && [-look[0], -look[1]])) : side === 'behind' ? (own ? face && [-face[0], -face[1]] : front ? [-front[0], -front[1]] : look)
-    : look && (side === 'left' ? [look[1], -look[0]] : [-look[1], look[0]]));
+export function pointOfPlace({ by, side, of }, { at, edge = [], front = null, me = null }) {
+  const own = of === 'me', look = !own && me && Math.hypot(at[0] - me[0], at[1] - me[1]) >= HERE_M ? [at[0] - me[0], at[1] - me[1]] : null;
+  const back = own ? null : front ? [-front[0], -front[1]] : look; // `look`: from the Soul to it, and its left is that look's left
+  const u = TOWARD[side] ?? (side === 'behind' ? back : side === 'front' ? back && [-back[0], -back[1]] : look && (side === 'left' ? [look[1], -look[0]] : [-look[1], look[0]]));
   const l = u ? Math.hypot(u[0], u[1]) : 0;
   if (!l) return null;
   const v = [u[0] / l, u[1] / l], reach = own ? 0 : Math.max(0, ...edge.map((p) => (p[0] - at[0]) * v[0] + (p[1] - at[1]) * v[1]));

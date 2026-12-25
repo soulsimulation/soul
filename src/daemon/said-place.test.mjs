@@ -35,12 +35,14 @@ test('`walk 2 m left of the blue cup` goes to its left as this Soul sees it, and
   const other = ground([10, 6], [CUP]);
   assert.deepEqual(other('2 m left of the blue cup'), ['eden:walk', true, [12, 10], `2 m E of Blue cup (${id(2)})`], 'the one across from it means the other side');
   assert.deepEqual(other(`2 m W of Blue cup (${id(2)})`)[2], [8, 10], 'the place as the first one was told it, word for word');
-  assert.deepEqual(ground([4, 4, 0], [CUP])('2 m left'), ['eden:walk', true, [4, 2], '2 m N of where you stood'], 'a body looks along its own x');
+  assert.deepEqual(ground([4, 4, 0], [CUP])('2 m N'), ['eden:walk', true, [4, 2], '2 m N of where you stood']);
+  assert.throws(() => actsOf(['walk:2 m ahead'], { resolve: true }), (e) => e.code === 'place-no-side' && /can't be told of yourself: say N, E, S or W$/.test(e.message));
 });
 
 test('a thing with a front has its own front and back, turned as it stands; one with none has the side toward the Soul', () => {
   const walk = ground([0, -5], [CUP, BENCH]); // turned a quarter: its front looks east, its ends lie north and south
   assert.deepEqual([walk('2 m in front of the bench')[2], walk('2 m behind the bench')[2]], [[2, 0], [-2, 0]]);
+  assert.deepEqual(walk('2 m left of the bench')[2], [2, 0], 'its left as seen from here, whichever way it looks');
   assert.deepEqual([walk('N of the bench')[2], walk('E of the bench')[2]], [[0, -1.5], [0.9, 0]], 'without a distance: beside its edge, not on it');
   assert.deepEqual(ground([10, 14], [CUP])('1 m behind the blue cup')[2], [10, 9]);
 });
