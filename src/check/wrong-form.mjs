@@ -5,8 +5,8 @@
 //
 // `ctx` is `{ rows, kinds, me, find, findOne, extra }`: the copy's rows by id, the kind entries held here, this Soul's
 // body row (or null), `find(words, verb)` → found rows as the `find` command gives them (nearest first), `findOne` the
-// same search's whole answer (`found`, `tied`, `unmatched`, `read`), and `extra`, the act words no kind names (the
-// world's moves, the hands' words).
+// same search's whole answer (`found`, `tied`, `unmatched`, `read`), `extra`, the act words no kind names (the
+// world's moves, the hands' words), and `hands`, the everyday words for the body's hand acts (`take`: `pick_up`).
 
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
@@ -22,6 +22,24 @@ export const CODES = ['act-needs-an-id', 'act-missing-colon', 'act-not-offered']
 export function isActWord(w, { kinds, extra }) {
   const snake = String(w).replace(/-/g, '_');
   return extra.has(snake) || extra.has(String(w)) || Object.values(kinds).some((k) => Object.hasOwn(k?.forms ?? {}, snake));
+}
+
+/**
+ * soulsimulation/soulsimulation#9535: word `verb` as an act of the Soul's own body on a thing: `{form, arg}`, the body's form (`hands`: `take`
+ * is its `pick_up`) and the argument the thing goes in; null for any other. No thing's kind offers such an act, so what
+ * its words name is looked for among all things, not among those that offer it (`oneMatch`, `phraseAct`).
+ */
+export function bodyActOn(verb, { kinds, me, hands = {} }) {
+  const form = hands[verb] ?? String(verb).replace(/-/g, '_'), takes = kinds[me?.entry ?? me?.kind]?.forms?.[form]?.takes;
+  const arg = Object.entries(takes ?? {}).find(([, t]) => t?.type === 'thing' && !t.select)?.[0];
+  return arg ? { form, arg } : null;
+}
+
+/** Find's answer to `words` for act `verb`: among the things that offer it, or among all for an act of the body's own
+ *  (`bodyActOn`) that none of them offers: a Soul that holds a lamp offers its own `look_at`, and is not the lamp. */
+function meantBy(verb, words, ctx) {
+  const form = String(verb).replace(/-/g, '_'), a = ctx.findOne?.(words, form === 'walk' ? null : form) ?? null;
+  return form !== 'walk' && bodyActOn(verb, ctx) && (a?.found ?? []).every((r) => r.soul !== undefined) ? ctx.findOne?.(words, null) ?? null : a;
 }
 
 /** A refusal by name, with the first of `acts` ({act, name}) as its `try` and the rest as `choices`. `reason`: the
@@ -60,9 +78,9 @@ function actsOnFound(verb, words, { find, me }, only = false) {
  * verb takes a row whose kind offers it, and never one of several. `resolved` says what was meant, and how a forgiven
  * word was read (`read`).
  */
-export function oneMatch(verb, words, { findOne, me }) {
-  const form = String(verb).replace(/-/g, '_');
-  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
+export function oneMatch(verb, words, ctx) {
+  const form = String(verb).replace(/-/g, '_'), { me } = ctx;
+  const a = String(words ?? '').trim() ? meantBy(verb, words, ctx) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres, ...(row.dir ? { dir: row.dir } : {}) } : {}),
@@ -93,7 +111,9 @@ export function nearestOf(a) {
  */
 export function phraseAct(words, ctx) {
   const m = /^([a-z][a-z_-]*)\s+(\S[\s\S]*)$/i.exec(String(words).trim()), verb = m?.[1].toLowerCase();
-  if (!m || verb === 'walk' || !isActWord(verb, ctx) || !actsOnFound(verb, m[2], ctx, true).length) return null;
+  if (!m || verb === 'walk' || !isActWord(verb, ctx)) return null;
+  const a = actsOnFound(verb, m[2], ctx, true).length ? null : bodyActOn(verb, ctx) ? meantBy(verb, m[2], ctx) : { found: [] };
+  if (a && (!a.found?.length || a.unmatched?.length)) return null;
   const whole = nearestOf(ctx.findOne?.(String(words).trim(), null));
   return String(whole?.name ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(verb) ? null : `${verb}:${m[2]}`;
 }

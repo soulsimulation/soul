@@ -15,7 +15,7 @@ import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs
 import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
-import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
+import { bodyActOn, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -153,7 +153,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
+const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
 
 /** soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act (`act "join <id>"`,
  *  the join `whatson` names): refused as that command, said exactly, never a walk to a thing by those words. The world
@@ -335,10 +335,10 @@ export function actsOf(words, { resolve = false } = {}) {
       const verb = w.slice(0, k), form = verb.replace(/^.*:/, '');
       // Q1: `<verb>:<thing>` where the thing offers no such act and the Soul's own body does, with a thing to take
       // (`pick_up:<apple>`, `point:<pond>`): that act of the body, on the thing
-      const theirs = !verb.includes(':') && !MOVES.has(form) ? formsOf(tail) : null;
-      const snake = form.replace(/-/g, '_'), f = HANDS[form] ?? snake, mine = theirs && !theirs[snake] && tail !== own().id ? own().forms[f] : null;
-      const take = mine ? Object.entries(mine.takes ?? {}).find(([, t]) => t?.type === 'thing' && !t.select)?.[0] : null;
-      if (take && own().id) { out.push({ verb: `${NS}:${f}`, this: own().id, form: f, args: { [take]: tail } }); continue; }
+      // A Soul's body is of the kind that offers them, and is never the one that acts: `wave_at:<Ada>` is this Soul's wave.
+      const theirs = !verb.includes(':') && !MOVES.has(form) ? formsOf(tail) : null, snake = form.replace(/-/g, '_');
+      const mine = theirs && tail !== own().id && (!theirs[snake] || rows.get(tail)?.soul !== undefined) ? bodyActOn(form, { kinds, me: own().row, hands: HANDS }) : null;
+      if (mine) { out.push({ verb: `${NS}:${mine.form}`, this: own().id, form: mine.form, args: { [mine.arg]: tail } }); continue; }
       // K49: the thing's kind is here and offers no act by that word: the world would refuse it with no detail. A
       // creator's kind (a row with an `entry`, #3697) is the world's to refuse, as a built-in kind's unknown form is
       // (`refused bad_input`): its receipt then carries this help (`formHelp`), so only that path checks it here.
@@ -349,6 +349,10 @@ export function actsOf(words, { resolve = false } = {}) {
       // Q1: a bare word that names an act of the Soul's own body (`wave`, `clap`, `lie_down`, `pick_up`): that act on
       // the body, its thing arguments after it as for any act
       const f = HANDS[w] ?? w.replace(/-/g, '_');
+      // soulsimulation/soulsimulation#9535: a body's act on a thing, the thing's name after it as words of their own (`pick_up clay vase`): one
+      // act, not a `pick_up` of nothing and then a walk to the vase
+      const goesOn = own().id && bodyActOn(w, { kinds, me: own().row, hands: HANDS }) ? nameGoesOn(list, i) || (/^[^:=]*\s[^:=]*$/.test(list[i + 1] ?? '') ? 1 : 0) : 0;
+      if (goesOn) { list.splice(i, 1 + goesOn, `${w}:${list.slice(i + 1, i + 1 + goesOn).join(' ')}`); i--; continue; }
       if (/^[a-z][a-z_]*$/.test(f) && own().id && own().forms[f]) out.push({ verb: `${NS}:${f}`, this: own().id, form: f });
       else if (BARE.test(w)) {
         // A bare word the body does not offer (`rise`, a thing's `exercise`): the one act here by that word, read in
