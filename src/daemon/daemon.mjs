@@ -184,6 +184,7 @@ import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as held
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
@@ -894,7 +895,7 @@ const notedMail = new Set(); // messages an interim `ack` (no --close) answered
 function ownerOf() {
   const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
   if (!open.length) return null;
-  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at }));
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m, { again: handedMail.has(m.id) || readMail.has(m.id) }) })); // what it is about: in full until a reader has had the message, then in short
   return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
 }
 /** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
@@ -1462,6 +1463,7 @@ function onText(text, sock) {
     if (readMail.has(m.id)) { toldRead.delete(m.id); tellRead(); }
     return;
   }
+  if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -5009,12 +5011,21 @@ function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
 /** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
  *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
 function meantFor(m) {
+  const about = aboutFor(m);
   try {
     const rows = rowsOf(copy);
-    if (!rows.size || !String(m.text ?? '').trim()) return {};
+    if (!rows.size || !String(m.text ?? '').trim()) return about;
     const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
-    return meant.length ? { meant } : {};
-  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return {}; }
+    return { ...about, ...(meant.length ? { meant } : {}) };
+  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
+}
+/** What a creator's message says it is about (`about`, mail-about.mjs), as the copy has it now; none when it says nothing. `how`: `{ again }`, the short form. */
+function aboutFor(m, how) {
+  if (!m.said) return {};
+  try {
+    const about = aboutOf(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), m.said, how);
+    return Object.keys(about).length ? { about } : {};
+  } catch (e) { log(`about: ${String(e.message ?? e).slice(0, 160)}`); return { about: m.said }; }
 }
 /** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
 const readyChoices = (verb, words) => {

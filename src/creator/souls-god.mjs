@@ -282,6 +282,8 @@
 //                                                dropped, each with its answer. `listen --follow` prints a line when one
 //                                                goes; a held edit is dropped when the client stops (`status` says so)
 //   souls-god.mjs pending                        the owner's messages still open, and what arrived since the last read
+//                                                each message carries `about` when the owner had selected something on
+//                                                the page, drawn a box or clicked the ground (`god help owner`)
 //   souls-god.mjs ack <message id> "<reply>" [--close done|failed]   answers one: the reply shows on the owner's
 //                                                page; --close closes it (failed: a no), else it stays open
 //                                                these three pass to the daemon as souls.mjs's do for a Soul
@@ -2105,7 +2107,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */

@@ -101,7 +101,8 @@ of the index below: stop here; come back for what a task needs.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
-- `builds-and-helpers`: builds in steps, helpers, held edits, owner's messages, prayers.
+- `builds-and-helpers`: steps, helpers, held edits.
+- `owner`: owner's messages, prayers.
 - `many`: swap, line up, spread many.
 - `batches`: a batch, clone, move.
 - `refusals`: every refusal code, and `trace`.
