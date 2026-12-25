@@ -1,0 +1,4 @@
+// the test file <file> of the checkout this runs in, <n> times beside <busy> busy programs: how often red, and which rows
+import { spawn, spawnSync } from 'node:child_process'; const [f, n, busy] = process.argv.slice(2), load = Array.from({ length: Number(busy) }, () => spawn(process.execPath, ['-e', 'for (;;) { let a = []; for (let i = 0; i < 1e5; i++) a.push({ i }); }'], { stdio: 'ignore' }));
+let red = 0; const rows = {}; const t = Date.now(); for (let k = 0; k < Number(n); k++) { const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', f], { encoding: 'utf8', timeout: 240_000 }); if (r.status !== 0) { red++; for (const m of r.stdout.matchAll(/^ *not ok \d+ - (.*)$/gm)) rows[m[1].slice(0, 70)] = (rows[m[1].slice(0, 70)] ?? 0) + 1; } }
+for (const p of load) p.kill('SIGKILL'); console.log(`  ${f}: red ${red} of ${n}, ${Math.round((Date.now() - t) / 1000)} s`, JSON.stringify(rows)); process.exit(0);

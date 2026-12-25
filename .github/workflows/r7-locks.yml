@@ -1,0 +1,31 @@
+# Trial, never merged: the home's lock (soul #697), Away's restarts (#698) and the quiet time's tests (#699), each tried by itself.
+# Publishes nothing; every world, clock and disk is the job's own.
+name: r7-locks
+on: { push: { branches: ['trial/r7-locks'] } }
+permissions: { contents: read }
+concurrency: { group: r7-locks, cancel-in-progress: true }
+env: { GH_TOKEN: '${{ github.token }}', BRAIN_MODE: fake, HUSKY: 0, S697: bb414c1569aba876453f5af1a1be584e27900520, S685: eb0bb30646, S698: aa40b41a10d5fc5256db35c657e2d8e6bab00844, S699: 7b5677ef096432625b84318ea6cfa5aec5b6a1f9, SMAIN: 2d733b0eddf0 }
+jobs:
+  t:
+    name: ${{ matrix.job }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: linux, on: ubuntu-24.04 }
+          - { job: clock, on: ubuntu-24.04 }
+          - { job: box, on: ubuntu-24.04 }
+          - { job: macos, on: macos-15 }
+          - { job: windows, on: windows-2025 }
+          - { job: away, on: ubuntu-24.04 }
+          - { job: quiet, on: ubuntu-24.04 }
+          - { job: quiet-windows, on: windows-2025 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: git fetch -q origin "$S697" "$S698" "$S699"; bash .github/trial/job.sh ${{ matrix.job }}
