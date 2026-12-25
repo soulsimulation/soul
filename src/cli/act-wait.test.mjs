@@ -53,6 +53,27 @@ test('#4932: an act that is over once the body sits is answered then, a listener
   assert.deepEqual(await run({}, false), { phase: 'running', running: true, after: 0, lines: 1 });
 });
 
+// The same act left running: from a seat far off (a walk of a minute and more, during which nothing else is heard), when the
+// wait runs out and when the owner speaks. It never reads as if the Soul sat.
+test('#4932: an act that ends once the body sits says "not in it yet" whenever it is left running', async () => {
+  const run = async (places, near, { mailAt = Infinity } = {}) => {
+    let t = 0;
+    const ends_by = new Date(Date.now() + 1_800_000).toISOString();
+    const ask = async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 7 } : { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted', left_s: 1800, ends_by }] },
+      ...(r.quiet ? { mail: t >= mailAt ? [{ id: 3, text: 'wait', at: ends_by }] : [], listener: true, near_m: near(t), at_m: [near(t), 0], ...(places ? { places } : {}) } : {}) });
+    const end = await actEnd(ask, { ok: true, sequence: 7, sent: true }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
+    return { after: Math.round(t / 1000), ok: end.ok, phase: end.phase, seated: end.seated, says: end.detail.split(/[.;:] /).slice(0, 2).join(': ') };
+  };
+  const left = { ok: true, phase: 'running', seated: false };
+  assert.deepEqual(await run(true, () => 50), { ...left, after: 0, says: 'you are not in it yet: on your way to it, 50 m from it' });
+  assert.deepEqual(await run(true, () => 0.6), { ...left, after: 60, says: 'you are not in it yet: still running after 60 s, not done yet' });
+  assert.deepEqual(await run(true, (t) => Math.max(2, 20 - t / 1000)), { ...left, after: 60, says: "you are not in it yet: don't report this done" });
+  assert.deepEqual(await run(true, () => 6, { mailAt: 2000 }), { ...left, after: 2, says: 'you are not in it yet: a new message from your owner came while this act runs' });
+  // any other act is as it was
+  const walk = await run(false, () => 50);
+  assert.deepEqual([walk.after, walk.seated, /^under way/.test(walk.says)], [0, undefined, true]);
+});
+
 // soulsimulation/soulsimulation#8396. The wait has a sequence, so a lost read
 // cannot require another submission. A later detail read can lose less than that.
 const timeout = () => { throw Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' }); };
