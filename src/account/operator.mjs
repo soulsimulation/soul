@@ -118,9 +118,11 @@ export async function asOperator(main, name, { as, send = fetchFresh, get = fetc
 }
 const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
 
+/** The requests that read or answer what somebody wrote to the world's creator: the owner's messages and the prayers. */
+const LETTERS = ['pending', 'ack', 'prayers', 'aside', 'answer'];
 /** What is a creator's alone, said here before the site would refuse it. */
 export function operatorMay(asked) {
-  const what = asked.pair !== undefined || asked.start ? 'pair a creator' : asked.directory ? 'read or answer what is the creator\'s (prayers, visitors, letters), or hand the world on'
+  const what = asked.pair !== undefined || asked.start ? 'pair a creator' : asked.directory || LETTERS.includes(asked.req?.op) ? 'read or answer what is the creator\'s (prayers, messages, visitors), or hand the world on'
     : asked.build?.helper ? 'send a helper' : null;
   if (what) fail('operator-edits-only', `an operator edits the world and handles its files; it does not ${what}`);
 }

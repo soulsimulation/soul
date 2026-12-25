@@ -139,7 +139,7 @@ test('a logout takes every world\'s seat with it', async () => {
 });
 
 test('what is the creator\'s alone is not asked for', () => {
-  for (const asked of [{ pair: 'x' }, { start: true }, { directory: '/v1/prayers' }, { build: { act: 'claim', helper: true } }]) assert.throws(() => operatorMay(asked), refused('operator-edits-only'));
+  for (const asked of [{ pair: 'x' }, { start: true }, { directory: '/v1/worlds/visitors' }, ...['pending', 'ack', 'prayers', 'aside', 'answer'].map((op) => ({ req: { op } })), { build: { act: 'claim', helper: true } }]) assert.throws(() => operatorMay(asked), refused('operator-edits-only'));
   for (const asked of [{ req: { op: 'edit' } }, { req: { op: 'undo' } }, { req: { op: 'upload' } }, { req: { op: 'export' } }, { build: { act: 'claims' } }]) operatorMay(asked);
 });
 
