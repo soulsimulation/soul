@@ -90,13 +90,13 @@ export const LOCAL = [
 ];
 
 /** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk', 'develop']);
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'scene', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk', 'develop']);
 /**
  * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
  * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
  * that are `act`, and the commands of the machinery an agent never needs.
  */
-export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'walk', 'lie', 'wear',
   'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats']);
 
 /** The least single-letter slips (a letter more, less or other, or two swapped) that turn `a` into `b`. */

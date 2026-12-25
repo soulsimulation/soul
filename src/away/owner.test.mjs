@@ -57,6 +57,7 @@ const THEIRS = [
   [['rule', 'remove', 'w1'], 'wake-owner-only'], [['wake', 'remove', 'w1'], 'wake-owner-only'], [['rule', 'remove', 's1'], 'schedule-owner-only'], [['schedule', 'remove', 's1'], 'schedule-owner-only'],
   [['routine', 'remove', 'round'], 'schedule-owner-only'], [['rule', 'remove', 'r1'], 'reflex-owner-only'], [['reflex', 'remove', 'r1'], 'reflex-owner-only'],
   [['rule', 'add', 'offer from s_bo', 'accept', 'souls:give', '--yes'], 'reflex-owner-only'], [['reflex', 'add', 'accept', 'souls:give', 's_bo', '--yes'], 'reflex-owner-only'],
+  [['scene', 'start', 'page.md'], 'owner-only'], [['scene', 'now', '1'], 'owner-only'], [['scene', 'change', 'x'], 'owner-only'], [['scene', 'end', '--good', 'all'], 'owner-only'], [['scene'], 'owner-only'],
   [['direct', SOUL, 'Do as I say'], 'owner-only'], [['direct', SOUL, '--done', '1'], 'owner-only'], [['direct', 'all', '--clear'], 'owner-only'],
   [['remember', '--correct', 'promise:1', 'My owner said so'], 'correction-owner-only'], [['remember', '--correct', 'promise:1', '--closed', 'It is done'], 'correction-owner-only'],
   // Souls, logins, the client
