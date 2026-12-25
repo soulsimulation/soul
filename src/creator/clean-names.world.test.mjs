@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { F_KIND_WORDS } from '../brief/copy.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -60,7 +61,7 @@ const cli = (path, home, args) => {
 function homeFor(name, id, token, gateway) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } }, ...(id.startsWith('s_') ? { souls: { [id]: { name: `Wren ${name}`, world: 'local' } } } : {}) }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   return home;
@@ -114,11 +115,14 @@ test('names are printed clean in every reading command of the Soul\'s', async ()
   bench = placed.names['1'];
   const named = cli(GOD, godHome, ['about', bench, '--title', odd('title'), '--alias', odd('alias'), '--use', 'odd sit', '--what', odd('what')]);
   assert.equal(named.ok, true, JSON.stringify(named));
-  const word = cli(GOD, godHome, ['kind-words', 'eden:bench', '--alias', odd('kindword')]);
+  // as any client may have written them: the whole field, past this one's own rules for a word
+  const root = cli(GOD, godHome, ['describe']).nodes.find((n) => n.parent === null);
+  const word = await request(daemons[1].socket, { op: 'edit', ops: [{ op: 'set', node: root.id, field: F_KIND_WORDS, value: { words: `eden:bench = ${odd('kindword')}` } }] });
   assert.equal(word.ok, true, JSON.stringify(word));
   const row = await waitFor(() => (cli(SOULS, soulHome, ['find', 'Oddtitle']).found ?? []).find((r) => r.id === bench), 20_000);
   assert.equal(row.name, plain('title'));
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
   let seen = 0;
   for (const args of [['look'], ['find', 'Oddalias'], ['find', 'Oddkindword'], ['find', odd('title')], ['inspect', bench], ['context'], ['browse'], ['browse', bench], ['catalog'], ['resolve', 'sit on Oddtitle'],
     ['query', 'Oddtitle'], ['whatson'], ['status'], ['turn'], ['events'], ['history', '--thing', bench], ['act', `sit:${bench}`], ['walk', 'Oddtitle'], ['help', 'bench'], ['receipt']]) {
