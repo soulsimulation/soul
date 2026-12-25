@@ -1,5 +1,5 @@
 # god help many
-When: one sentence about many things: swap, line up, spread, turn, recolour, take away.
+When: swap, line up, spread many.
 
 `select <which> <what to do>` changes everything it picks as one edit: one `undo` takes all of it back, and if one
 thing can't be changed, none is, and the answer names it (`thing`, `detail`).

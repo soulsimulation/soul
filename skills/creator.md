@@ -84,7 +84,7 @@ of the index below: stop here; come back for what a task needs.
 
 - `describe` first; `check` anything unsure (it costs nothing); then send.
 - Build a room and its contents in one batch (`help batches`), so it never stands half built.
-- Space things 0.5 m apart, inside the room, on the floor (`y` 0), unless a slot holds them.
+- Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe` once and confirm each id is where you meant. Report each thing's kind and id.
 - Name by `help names`; `names check <file>` checks a pass.
 
@@ -103,6 +103,6 @@ of the index below: stop here; come back for what a task needs.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: builds in steps, helpers, held edits, owner's messages, prayers.
 - `many`: swap, line up, spread many.
-- `batches`: a batch; clone.
+- `batches`: a batch, clone, move.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.
