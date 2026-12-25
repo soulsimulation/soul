@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import '../../test/guard.mjs';
 import { processes } from '../../src/home/daemons.mjs';
 import { lacking } from './play.mjs';
 
