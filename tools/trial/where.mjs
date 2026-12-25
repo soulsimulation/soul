@@ -34,7 +34,9 @@ try {
     if (!/-\d+$/.test(blue)) throw new Error(`the cups' ids: ${JSON.stringify(laid).slice(0, 500)}`);
     // each Soul: takes its own cup, and is asked to put it to the left of the blue one
     const said = await Promise.all(souls.map(async (s) => {
-      await s.cmd('act', `pick_up:${s.name}'s cup`, '--wait');
+      let own = null; // as an agent does: it finds its cup, then takes it by the id the answer gives
+      for (let t = 0; t < 10 && !own; t++) { own = ((await s.cmd('find', `${s.name}'s`, 'cup', '--fresh')).found ?? []).find((f) => f.name === `${s.name}'s cup`)?.id; if (!own) await new Promise((ok) => setTimeout(ok, 500)); }
+      await s.cmd('act', `pick_up:${own}`, '--wait');
       const look = await s.cmd('look', '--fresh'); ways(look, await nodes(), s.name);
       const held = /\(([0-9a-f]{32}-\d+)/.exec(JSON.stringify(look.holding ?? ''))?.[1]; if (!held) log(`    ${s.name} holds ${JSON.stringify(look.holding)}`);
       const from = at(await nodes(), body(await nodes(), s.name)), walk = await s.cmd('walk', '1', 'm', 'left', 'of', 'the', 'Blue', 'cup', '--wait');
@@ -60,6 +62,28 @@ try {
     log(`${k + 1}. blue cup at ${mid.map((v) => v.toFixed(1))}: ${row.join('; ')}; ${found.join(', ')}`);
     await god([blue, ...souls.map((s) => id(`${s.name}'s cup`))].map((node) => ({ op: 'remove', node })));
   }
+  // which way each says it faces: ahead of it, and to its own left, by the record
+  for (let k = 0; k < 6; k++) for (const s of souls) {
+    await s.cmd('walk', [rnd(-6, 6), rnd(-18, -8)].map((v) => v.toFixed(2)).join(), '--wait');
+    const { facing } = await s.cmd('look', '--fresh'), f = WAY[facing] ?? [0, 0];
+    for (const [words, w] of [['1.5 m ahead', f], ['1.5 m left', [f[1], -f[0]]]]) {
+      const all = await nodes(), from = at(all, body(all, s.name)), a = await s.cmd('walk', ...words.split(' '), '--wait'), then = await nodes(), to = at(then, body(then, s.name)), d = [to[0] - from[0], to[1] - from[1]];
+      const cos = (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d); if (words.endsWith('ahead') && k < 2) log(`${s.name} faces ${facing}; ${words}: ${d.map((v) => v.toFixed(2))} (${a.resolved?.place})`);
+      check(facing && Math.abs(Math.hypot(...d) - 1.5) < 0.3 && cos > Math.cos((24 * Math.PI) / 180), `${s.name} said it faces ${facing}; ${words} took it ${d.map((v) => v.toFixed(2))}`);
+      if (words.endsWith('ahead')) { const again = (await s.cmd('look', '--fresh')).facing; check(again === facing, `${s.name} walked ahead and faces ${again}, not ${facing}`); }
+    }
+  }
+  // two carry a bench to a side of a thing, said in words
+  const laid = await god([{ op: 'place', name: 1, kind: 'eden:cup', in: ground, at: [4, 0, -14], title: 'Blue cup' }, { op: 'place', name: 2, kind: 'eden:bench', in: ground, at: [-4, 0, -14], title: 'Bench' }]), [cup, bench] = [1, 2].map((n) => String(laid.names[n])), [mira, bo] = souls;
+  await Promise.all(souls.map((s, i) => s.cmd('walk', `-4,${i ? -12 : -16}`, '--wait')));
+  await bo.cmd('carry', 'grip', bench, 'front'); await bo.cmd('carry', 'offer', 'Mira'); await mira.cmd('carry', 'grip', bench, 'back');
+  await mira.cmd('carry', 'accept', 'Bo');
+  const crewOf = async () => (await bo.cmd('carry', 'list')).crews?.find((c) => c.with?.some((w) => w.name === 'you')); let crew = null;
+  for (let k = 0; k < 30 && (crew?.with?.length ?? 0) < 2; k++) { await new Promise((ok) => setTimeout(ok, 1000)); crew = await crewOf(); }
+  await bo.cmd('carry', 'lift', crew.id, bench);
+  const went = await bo.cmd('carry', 'to', crew.id, '2', 'm', 'E', 'of', 'the', 'Blue', 'cup', '--wait'), after = await nodes(), [c, b] = [at(after, cup), at(after, bench)], ends = souls.map((s) => at(after, body(after, s.name))), mid = [0, 1].map((k) => (ends[0][k] + ends[1][k]) / 2);
+  log(`carried: said "${went.place}", the two stand about ${mid.map((v) => v.toFixed(2))}, the cup at ${c.map((v) => v.toFixed(2))} (bench ${b?.map((v) => v.toFixed(2))})`);
+  check(Math.hypot(mid[0] - c[0] - 2, mid[1] - c[1]) < 0.5, 'the bench is not 2 m E of the blue cup');
   log(`\n${PLACES} places, ${PLACES * 2} cups put to the left, ${PLACES * 2} found by the other's words; ${looked} printed ways against the record, ${wrongWay} wrong; ${failed} wrong in all.`);
 } catch (e) { failed++; log(e.stack); }
 log((await book.end()).join('\n'));
