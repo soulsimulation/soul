@@ -17,7 +17,7 @@ import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
-import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, standingIn } from '../creator/many-places.mjs';
+import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
@@ -735,7 +735,7 @@ async function manyBatch(w, claim, checking) {
       says = `placed ${what}`;
     }
     const g = await grounded(placesOf(spots, { space, ground, kind: String(w.kind), heightOf: (id, parent) => { const r = rows.get(String(id)), y = Math.round(Number(r?.pos?.[1] ?? 0) / 1000); return String(r?.parent) === parent && y > 0 && y <= 500 ? y : 0; } }));
-    return g.ok === false ? { ...g, spot: spots[g.op]?.at } : { ...g, says, ...(expect ? { expect } : {}), spots: spots.map((s) => s.at) };
+    return g.ok === false ? { ...g, spot: spots[g.op]?.at } : { ...g, says, ...(expect ? { expect } : {}), spots: spots.map((s) => s.at), blocking: (detail) => spotBlocking(detail, spots, space) };
   } catch (e) {
     if (!e.code) throw e;
     return { ok: false, code: e.code, detail: String(e.message).slice(0, 400), ...(e.choices ? { choices: e.choices } : {}), ...(e.fits !== undefined ? { fits: e.fits } : {}), ...(e.without?.length > 1 ? { not: [...(w.not === undefined ? [] : [w.not]), ...e.without].join(',') } : {}), ...(e.nearest ? { nearest: e.nearest } : {}) };
@@ -752,8 +752,12 @@ function kindsCounted(rows) {
 }
 /** A refusal of an edit of many things, with the thing it was refused for: the world gives only its operation's number. */
 function namingThing(v, w) {
-  if (v?.ok !== false || v.op === undefined) return v;
-  if (w.spots) return { ...v, ...(w.spots[Number(v.op)] ? { spot: w.spots[Number(v.op)] } : {}) }; // `place --scatter`: the spot it was refused for, to be passed over
+  if (v?.ok !== false) return v;
+  if (w.spots) { // `place --each`, `--scatter`: the spot it was refused for, to be passed over
+    const spot = v.op === undefined ? w.blocking(v.detail) : w.spots[Number(v.op)];
+    return { ...v, ...(spot ? { spot } : {}) };
+  }
+  if (v.op === undefined) return v;
   if (!w.called) return v;
   const id = nodeOfOp(w.ops, Number(v.op));
   // some of the world's details name it already

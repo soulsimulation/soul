@@ -85,8 +85,8 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
   const waters = space.waters().map((w) => ({ ring: w.poly })), wet = new Set(space.waters().map((w) => w.id)), roads = [], courts = [], doors = [], mine = claims.find((c) => c.id === claim), mm = (v) => Number(v ?? 0) / 1000;
   for (const n of nodes) {
     const kind = plain(n.kind), f = n.fields ?? {};
-    // a room's doorways stand in its floor's frame
-    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length > 5) doors.push(space.pointOf(n.parent, [Number(d[2]), 0, Number(d[3])]));
+    // a room's doorways stand in its building's frame
+    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length > 5) doors.push(space.pointOf(space.planOf(n.parent)?.parent ?? n.parent, [Number(d[2]), 0, Number(d[3])]));
     const plan = f[11] !== undefined || f[16] !== undefined || DOOR.test(kind) ? space.planOf(n.id) : null;
     if (!plan) continue;
     if (DOOR.test(kind)) doors.push(plan.centre);
@@ -205,6 +205,16 @@ export const placesOf = (spots, { space, ground, kind, heightOf = () => 0 }) => 
   const parent = String(s.in ?? ground), [x, z] = space.toLocal(parent, s.at), yaw = Math.round((((s.yaw ?? 0) - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI);
   return { op: 'place', name: i + 1, kind: s.kind ?? kind, in: parent, at: [x, parent === String(ground) || s.of === undefined ? 0 : heightOf(s.of, parent), z], ...(parent === String(ground) ? { on_ground: true } : {}), yaw: ((yaw % 360_000) + 360_000) % 360_000 };
 });
+
+/** Which of `spots` the world means by `edit.free-place-blocked`, which gives no operation's number: it says where a Soul stands to take
+ *  the seat it would cover or cut off, `stand point (x, z) m on <floor>`; the spot nearest to that, on that floor. Null when it says none. */
+export function spotBlocking(detail, spots, space) {
+  const m = /stand point \((-?[\d.]+), (-?[\d.]+)\) m on ([0-9a-z]+-\d+)/.exec(String(detail ?? '')), floor = m && space.planOf(m[3]);
+  if (!floor) return null;
+  const p = space.pointOf(m[3], [m[1] * 1000, 0, m[2] * 1000]), on = (id) => (floor.kind === 'eden:floor' ? space.aboveOf(id, 'eden:floor') === floor.id : space.aboveOf(id, 'eden:floor') === null);
+  const near = spots.filter((s) => on(s.in)).map((s) => ({ s, d: Math.hypot(s.at[0] - p[0], s.at[1] - p[1]) })).sort((a, b) => a.d - b.d)[0];
+  return near ? near.s.at : null;
+}
 
 /** `send(avoid)` until the world takes the spots: one it refuses (`taken(code)`) is passed over, and others are chosen. */
 export async function sendMany(send, taken) {
