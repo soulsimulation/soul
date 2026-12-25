@@ -15,13 +15,13 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, walkedFor } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, stepIn, walkedFor } from './refusal.mjs';
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
-import { cleanName } from '../soul/clean.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
@@ -105,7 +105,7 @@ export function suggestionFor(r) {
     // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
     const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
     const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
-    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${body.name} is in ${on.name}`, from: on.name };
+    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):
   // the same act once it is free, never another offer refused the same way. A seat named that is taken: the same act
@@ -131,7 +131,7 @@ export function suggestionFor(r) {
   // soulsimulation/soulsimulation#8122: the world's own words name the next step (`...; next: put down what you hold`,
   // `next: ask Bo to give it`): that step stands, never another offer of the thing, which answers nothing of why this
   // one was refused (a full-handed take's `put_back`, a taken seat's `pull_out`, a book in another's hand's `read`)
-  const said = /\bnext:\s*(\S.*)$/s.exec(String(r.answers.at(-1)?.detail ?? ''))?.[1]?.trim();
+  const said = stepIn(r.answers.at(-1)?.detail);
   if (said) return { next: said };
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);

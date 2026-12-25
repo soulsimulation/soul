@@ -39,6 +39,7 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
+import { cleanEntry } from '../soul/clean.mjs';
 
 const SLOW_DOWN = 5;
 const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
@@ -143,9 +144,10 @@ async function renameOver(from, to) {
 
 const activitiesFile = (home, world) => join(home, 'kinds', `.activities-${encodeURIComponent(world)}.json`);
 
-/** The world's activities as it serves them (`refreshEntries`), `{format, activities}`; null when none are kept. */
+/** The world's activities as it serves them (`refreshEntries`), `{format, activities}`, their words as they are printed (a creator's own kind has
+ *  its card here too); null when none are kept. */
 export function activitiesServed(home, world) {
-  try { return JSON.parse(readFileSync(activitiesFile(home, world), 'utf8')); } catch { return null; }
+  try { return cleanEntry(JSON.parse(readFileSync(activitiesFile(home, world), 'utf8'))); } catch { return null; }
 }
 
 const noReachFile = (home, world) => join(home, 'kinds', `.no-reach-${encodeURIComponent(world)}.json`);
@@ -153,7 +155,7 @@ const noReachFile = (home, world) => join(home, 'kinds', `.no-reach-${encodeURIC
 /** souls#7462: the world's no-reach fact as it serves it (`refreshEntries`), `{format, body, uses}`; null when none is
  *  kept (a world from before it, souls#7365). `check/no-reach.mjs` reads it. */
 export function noReachServed(home, world) {
-  try { return JSON.parse(readFileSync(noReachFile(home, world), 'utf8')); } catch { return null; }
+  try { return cleanEntry(JSON.parse(readFileSync(noReachFile(home, world), 'utf8'))); } catch { return null; }
 }
 
 const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComponent(world)}.json`);
@@ -161,7 +163,7 @@ const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComp
 /** soulsimulation#9218: how the world says a deck of slides is read, `{format, deck, pictures}` (`refreshEntries`); null
  *  when none is kept (an older world). `check/deck.mjs` reads it. */
 export function slidesServed(home, world) {
-  try { return JSON.parse(readFileSync(slidesFile(home, world), 'utf8')); } catch { return null; }
+  try { return cleanEntry(JSON.parse(readFileSync(slidesFile(home, world), 'utf8'))); } catch { return null; }
 }
 
 /**

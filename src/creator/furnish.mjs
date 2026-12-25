@@ -21,6 +21,7 @@
 
 import { RECIPES } from './recipes.mjs';
 import { waysOf } from './ways.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 const FRONT_YAW = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 };
 const ROOM = 'eden:room', FLOOR = 'eden:floor', WINDOW = 'eden:window', DOOR = 'eden:door';
@@ -231,7 +232,7 @@ export function furnishOps(nodes, ref, { style, kinds = {}, entries = {} } = {})
 
 /** What furnish placed in place of what the recipe names (#5006 row 22), of the pieces still `placed`, in words. */
 const swapped = (instead = [], placed = []) => instead.filter((i) => placed.some((p) => p.name === i.name))
-  .map((i) => `; ${i.name} is a single bed (${i.kind}): a double (${i.for}) does not fit with room to reach it (${i.why})`).join('');
+  .map((i) => `; ${nameSaid(i.name)} is a single bed (${i.kind}): a double (${i.for}) does not fit with room to reach it (${i.why})`).join('');
 
 /** The claims refusals (#3701): the world's claims judge answers for the whole edit, never for one piece. */
 const CLAIM_REFUSALS = new Set(['edit.claimed', 'edit.outside-claim', 'edit.claim-unknown']);
@@ -252,7 +253,7 @@ export function checkedFurnish(out, check) {
     out.placed = out.placed.filter((_, i) => !gone.has(ops[i]?.name));
     ops = ops.filter((o) => !gone.has(o.name));
   }
-  if (!ops.length) return no('furnish.nothing', `nothing to furnish: ${out.notes.concat(out.dropped.map((d) => `${d.name} (${d.why})`)).slice(0, 8).join('; ')}`);
-  const why = out.dropped.slice(0, 8).map((d) => `${d.name} (${d.why})`);
+  if (!ops.length) return no('furnish.nothing', `nothing to furnish: ${out.notes.concat(out.dropped.map((d) => `${nameSaid(d.name)} (${d.why})`)).slice(0, 8).join('; ')}`);
+  const why = out.dropped.slice(0, 8).map((d) => `${nameSaid(d.name)} (${d.why})`);
   return { ops, says: `${head.replace(/\d+ pieces/, `${ops.length} pieces`).replace(/\d+ dropped/, `${out.dropped.length} dropped`)}${swapped(out.instead, out.placed)}${why.length ? `; dropped: ${why.join(', ')}` : ''}` };
 }

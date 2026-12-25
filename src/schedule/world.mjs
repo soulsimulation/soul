@@ -6,7 +6,7 @@ import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { quoted } from '../soul/quoted.mjs';
-import { cleanName } from '../soul/clean.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 const DAY = 86_400_000_000n;
 const floor = (p, q) => p >= 0n ? p / q : -((-p + q - 1n) / q);
@@ -587,7 +587,7 @@ export function comingWakes(items, { rows, me, all = items }) {
     const placeId = placeOfItem(i) ?? (i.links.part_of?.length ? i.parent : null), place = placeId ? rows.get(placeId)?.name ?? placeId : null;
     const title = i.words === null ? 'an event (its words withheld)' : quoted(i.words);
     const of = programme ? `, part of ${programme.words === null ? 'a programme' : quoted(programme.words)}` : '';
-    const wake = `${title} starts now${place ? ` at ${place}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
+    const wake = `${title} starts now${place ? ` at ${nameSaid(place)}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
     // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told
     // as missed. Keyed by its start too: an event moved to a new start wakes again.
     out.set(i.id, { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${startKey(i)}`, coming: true, ...(placeId ? { placeId } : {}) });

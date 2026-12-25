@@ -21,6 +21,7 @@
 // A world that sends no notice changes nothing here; an older client passes over kind 11.
 
 import { idText } from '../brief/copy.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 export const CREATOR_ITEM = 11;
 export const SETTLE_MS = 2000, SETTLE_MOST_MS = 60_000;
@@ -113,7 +114,7 @@ export function creatorEvent(b, { name = () => null, seen = () => false, using =
 export function creatorWords(e) {
   const by = { moved: [], added: [], back: [], removed: [] };
   for (const t of e.things) by[t.how].push(t);
-  const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${ts[0].name}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
+  const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${nameSaid(ts[0].name)}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   return `The creator ${list} near you.${e.left ? ` It changed ${e.left} more you can see.` : ''}`;
 }

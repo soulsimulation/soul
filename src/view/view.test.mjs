@@ -21,7 +21,7 @@ test('the words: ahead, left and right, near and far, as today', () => {
   assert.equal(s.heading.compass, 'north');
   assert.deepEqual(s.souls.map((o) => [o.name, o.side]), [['Bea', 'right']], 'Cal is behind');
   assert.deepEqual(s.things.map((t) => [t.name, t.side, t.kind]), [['bench 4', 'far left', 'thing'], ['tavern 5', 'right', 'place']]);
-  assert.match(s.alt, /^Oriel sees this, at the green, looking north \(12:00, day\)\. Left to right: the bench 4 3\.6 m far left; Bea, 4\.3 m right\. Further off: the tavern 5 61 m right\. One other person is in view\./);
+  assert.match(s.alt, /^Oriel sees this, at "the green", looking north \(12:00, day\)\. Left to right: the bench 4 3\.6 m far left; Bea, 4\.3 m right\. Further off: the tavern 5 61 m right\. One other person is in view\./);
   assert.match(s.alt, /nothing behind, nothing through walls\.$/);
 });
 
@@ -118,7 +118,7 @@ test('A1, A3: the page\'s drawn moment as words, the Soul found by its grant, na
   assert.equal(a.soul, 'oriel');
   assert.equal(a.heading, 'north');
   assert.deepEqual(a.sees, [], 'Bea stands behind the wall');
-  assert.match(a.alt, /^Oriel sees this, at s-5, looking north \(14:05, day\)\. Left to right: the oak bench 2\.8 m left; the s-4 7\.7 m ahead\. Nobody else is in view\./);
+  assert.match(a.alt, /^Oriel sees this, at s-5, looking north \(14:05, day\)\. Left to right: "the oak bench" 2\.8 m left; the s-4 7\.7 m ahead\. Nobody else is in view\./);
   assert.equal(shots.length, 0, '--alt-only takes no picture');
   assert.ok(asked.every((op) => op === 'find'));
   const g = gather.call(null, ['soul-ab-7', null, 130]);

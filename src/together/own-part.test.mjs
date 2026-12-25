@@ -141,7 +141,7 @@ test('soulsimulation#9254: a part this Soul\'s own act ended is said in one sent
   const sat = world('x:choir', { 'x:singer': [other] }, desk, 1);
   assert.equal(partsHeld(sat, ctx()).size, 0);
   assert.equal(partEndedText(sat, hall, { ...was, by: 'play' }, ctx()),
-    `your own \`play\` ended your part as singer at The hall (${hall}): you are no longer in it; to be in it again from where you are: \`join ${hall} seated\``);
+    `your own \`play\` ended your part as singer at "The hall" (${hall}): you are no longer in it; to be in it again from where you are: \`join ${hall} seated\``);
   // too far from it for that role, or every place of it held, or on its feet: the part it had
   assert.match(partEndedText(sat, hall, was, ctx(20)), new RegExp(`to go back to it: \`join ${hall} singer\`$`));
   assert.match(partEndedText(world('x:choir', { 'x:seated': [other, ground] }, desk, 1), hall, was, ctx()), /to go back to it: `join \S+ singer`$/);

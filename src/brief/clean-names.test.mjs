@@ -115,7 +115,7 @@ test('names are printed clean in every answer read from the copy', () => {
   };
   for (const [where, a] of Object.entries(answers)) { assert.ok(a !== undefined && a !== null, where); clean(a, where); }
   assert.ok(JSON.stringify(answers['find by words']).includes(plain('title')), 'and they are there');
-  assert.equal(answers['use line'], `here to use: ${plain('title').slice(0, 40).trim()}: ${TICK}act sit:3${TICK}`, 'at most 40 characters inside a sentence');
+  assert.equal(answers['use line'], `here to use: "${plain('title').slice(0, 39).trim()}${plain('title').length > 40 ? '…' : ''}": ${TICK}act sit:3${TICK}`, 'at most 40 characters inside a sentence');
 });
 
 test('a thing is chosen by its name as printed and as written', () => {

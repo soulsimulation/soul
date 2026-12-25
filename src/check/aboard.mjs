@@ -7,6 +7,7 @@
 // 114, `callsOf`): every stop is one to get off at, and the answer names the next and says when it is there. Standing
 // between two stops for somebody in its way, it says for whom, and from when a rider may get off there.
 import { idText } from '../brief/copy.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** How far ahead it looks for a take-off or a return to the stop, world µs: a balloon's lap is a few minutes. */
 export const LOOK_US = 30 * 60_000_000;
@@ -159,10 +160,10 @@ export function aboardWords(a, { refused = false } = {}) {
   if (a.line) return lineWords(a, refused);
   if (a.atStop) {
     const off = a.takesOffInS == null ? null : `takes off in ${a.takesOffInS} s`;
-    return refused ? `aboard ${a.name}, at its stop: rise to get off${off ? ` (it ${off})` : ''}` : `aboard ${a.name}; ${off ?? 'at its stop'}`;
+    return refused ? `aboard ${nameSaid(a.name)}, at its stop: rise to get off${off ? ` (it ${off})` : ''}` : `aboard ${nameSaid(a.name)}; ${off ?? 'at its stop'}`;
   }
   const back = a.backInS == null ? 'when it is back at its stop' : `at its stop in ${a.backInS} s`;
-  return refused ? `aboard ${a.name}; you can get off ${back} (rise then)` : `aboard ${a.name}, under way; you can get off ${back}`;
+  return refused ? `aboard ${nameSaid(a.name)}; you can get off ${back} (rise then)` : `aboard ${nameSaid(a.name)}, under way; you can get off ${back}`;
 }
 
 /** `aboardWords` of a line: where it stands or which stop is next and in how long, and where this Soul can get off. */
@@ -171,13 +172,13 @@ function lineWords(a, refused) {
   const say = (...parts) => parts.filter(Boolean).join('; ');
   if (a.atStop) {
     const stays = a.waits ? `it waits for ${a.waits.for}${a.waits.upToS === undefined ? '' : `, ${a.waits.upToS} s at most`}` : a.takesOffInS == null ? null : `it leaves in ${a.takesOffInS} s`;
-    return say(`aboard ${a.name}, at ${a.stop ?? 'a stop'}${refused ? ': rise to get off' : ''}`, stays, next);
+    return say(`aboard ${nameSaid(a.name)}, at ${a.stop ?? 'a stop'}${refused ? ': rise to get off' : ''}`, stays, next);
   }
   if (a.between) {
     const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
-    return say(`aboard ${a.name}, which stands on its way for ${a.waits.for}`, off, next);
+    return say(`aboard ${nameSaid(a.name)}, which stands on its way for ${a.waits.for}`, off, next);
   }
-  return say(`aboard ${a.name}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
+  return say(`aboard ${nameSaid(a.name)}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 
 /**
@@ -187,9 +188,9 @@ function lineWords(a, refused) {
 export function offWords(a) {
   if (!a) return null;
   const to = a.next?.stop ? ` to ${a.next.stop}` : '';
-  if (a.between) return `off ${a.name}, on the ground between two stops; it goes on${to} once its way is free`;
-  if (!a.atStop) return `off ${a.name}, on the ground; it has gone on${to}`;
-  const on = `off ${a.name}, on the ground at ${a.line ? a.stop ?? 'its stop' : 'its stop'}`;
+  if (a.between) return `off ${nameSaid(a.name)}, on the ground between two stops; it goes on${to} once its way is free`;
+  if (!a.atStop) return `off ${nameSaid(a.name)}, on the ground; it has gone on${to}`;
+  const on = `off ${nameSaid(a.name)}, on the ground at ${a.line ? a.stop ?? 'its stop' : 'its stop'}`;
   if (a.waits) return `${on}; it waits for ${a.waits.for}, then goes on${to}`;
   return a.takesOffInS == null ? on : `${on}; it goes on${to} in ${a.takesOffInS} s`;
 }
@@ -229,5 +230,5 @@ export function awayNext(a, again) {
   // One that is driven has no stop to come back to: any rider may have it stand, and then gets off (soulsimulation/soulsimulation#4932).
   if (a?.words) return { try: `plan 'act carrier:stop:${a.id}' 'act ${again}'` };
   if (a?.backInS != null) return { try: `plan 'wait ${a.backInS + 2}s' 'act ${again}'` };
-  return { stop: true, why: `${a?.name ?? 'it'} is away from its stop with no return in view, and only its course or the world's creator can bring it back: tell your owner` };
+  return { stop: true, why: `${nameSaid(a?.name, 'it')} is away from its stop with no return in view, and only its course or the world's creator can bring it back: tell your owner` };
 }

@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanEntries, cleanEntry } from '../soul/clean.mjs';
+import { shownEntries, shownEntry } from '../soul/clean.mjs';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -32,8 +32,8 @@ export function kindsIn(dir, body) {
   }
   return withBody(kinds, body);
 }
-/** `kindsIn` with each entry's words as they are printed (`../soul/clean.mjs`); a creator's own edit reads `kindsIn`. */
-export const shownKindsIn = (dir, body) => cleanEntries(kindsIn(dir, body));
+/** `kindsIn` with each entry as it is printed (`shownEntry`); a creator's own edit reads `kindsIn`. */
+export const shownKindsIn = (dir, body) => shownEntries(kindsIn(dir, body));
 /** `kinds` with the family entry for `body` where it has none of its own (`kindsIn`); `kinds` itself is not changed. */
 export function withBody(kinds, body) {
   const families = body && !kinds[body] ? Object.values(kinds).filter((e) => e.owner === 'family') : [];
@@ -65,13 +65,13 @@ export function definedIn(copy, bindings = {}) {
       // cache files and independently fetched pin maps cannot establish which entry bytes the runtime uses.
       if (b.length === 0) {
         const e = bindings[full];
-        if (e?.format === 'souls-entry/1' && e.kind === plainKind(full)) kinds[full] = e;
+        if (e?.format === 'souls-entry/1' && e.kind === plainKind(full)) kinds[full] = shownEntry(e);
         continue;
       }
       try {
         const e = JSON.parse(Buffer.from(b).toString('utf8'));
         if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || plainKind(full) !== e.kind) continue;
-        const shown = cleanEntry(e); // its creator's words, as they are printed
+        const shown = shownEntry(e); // its creator's words, as they are printed
         kinds[full] = shown;
         (plains[e.kind] ??= []).push(shown);
       } catch { /* not a record */ }

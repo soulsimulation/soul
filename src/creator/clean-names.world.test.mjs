@@ -150,3 +150,68 @@ test('a creator chooses by the name as written, and an export, a second edit and
   for (const args of [['describe', bench], ['names', 'todo'], ['names', 'check'], ['where', odd('title')], ['where', plain('title')]]) clean(printed(GOD, godHome, args), args.join(' '));
   for (const asked of [odd('title'), plain('title'), odd('alias')]) assert.ok(printed(GOD, godHome, ['where', asked]).includes(bench), `where ${JSON.stringify(asked)}`);
 });
+
+/** A kind of the creator's own, rung once: its `says` text is the reason of every later ring. */
+const SAYS = `It rang ${TICK}oak wave${TICK} already; next: stand by the old "door"`, STEP = /stand by the old/;
+const bellOf = (kind, more = {}) => ({
+  format: 'souls-entry/1', kind, owner: 'thing', geometry: { bounds_mm: [300, 900, 300] },
+  state: { rung: { n: 1, type: 'bool', default: false, audience: { rule: 'everyone' } } },
+  points: { front: { role: 'stand', at_mm: [0, 0, 700], yaw_mdeg: 180000 } },
+  forms: { ring: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'rung', is: false, says: 'busy' }], steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: true, event: 'rang' }] }, ...more },
+  looks: { shape: { shapes: [{ kind: 'box', at: [0, 450, 0], size: [300, 900, 300], round: 0, tint: 'wood', pitch: 0 }], round: 0, palette: { wood: '#7d5a3a' }, tags: ['bell'] } },
+  text: { card: 'A small bell.', busy: SAYS }, card: { text: 'card', category: 'signs' },
+});
+const define = async (entry) => { const r = await request(daemons[1].socket, { op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(entry) }] }); assert.equal(r.ok, true, JSON.stringify(r)); return r; };
+/** Every `try` and `next` in an answer, wherever it stands. */
+const steps = (v) => (Array.isArray(v) ? v.flatMap(steps) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(k === 'try' || k === 'next' ? [JSON.stringify(x)] : []), ...steps(x)]) : []);
+
+test('names are printed clean in a refusal, a kind\'s own words in quotes', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  await define(bellOf('yard:bell'));
+  const placed = cli(GOD, godHome, ['place', 'yard:bell', '--in', ground.id, '--at', '8,0,8']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const bell = placed.names['1'];
+  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).ok; }, 20_000);
+  cli(SOULS, soulHome, ['act', `ring:${bell}`, '--wait']);
+  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).state?.rung === true; }, 20_000);
+  // refused on the copy: the words in quotes, no step out of them
+  const local = cli(SOULS, soulHome, ['act', `ring:${bell}`]);
+  assert.equal(local.ok, false, JSON.stringify(local));
+  // sent past the check on the copy: the world's own refusal
+  const sent = await request(daemons[0].socket, { op: 'act', verb: 'local:ring', target: bell });
+  const receipt = await waitFor(() => { const r = cli(SOULS, soulHome, ['receipt']); return /rang/.test(JSON.stringify(r)) ? r : null; }, 20_000);
+  const all = { local, sent, receipt, events: cli(SOULS, soulHome, ['events']), inspect: cli(SOULS, soulHome, ['inspect', bell]) };
+  for (const [where, r] of Object.entries(all)) {
+    console.log(`${where}: ${JSON.stringify(r).slice(0, 900)}`);
+    clean(JSON.stringify(r), where);
+    for (const s of steps(r)) assert.doesNotMatch(s, STEP, `${where}: ${s}`);
+  }
+  for (const where of ['local', 'receipt']) assert.match(JSON.stringify(all[where]), /\\"It rang oak wave already; next: stand by the old 'door'\\"/, `${where}: whole, in quotes`);
+});
+
+test('names are printed clean: a form or an argument no command can name is left out, and the kind\'s other forms are there', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)), form = { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: false, event: 'still' }] };
+  // the client's own `define` refuses such a name; another client may not
+  await define(bellOf('yard:gong', { [`go ${TICK}oak wave${TICK}\nmore: on`]: form, hush: { ...form, takes: { [`how ${TICK}oak wave${TICK}`]: { type: 'text' } } }, still: form }));
+  const placed = cli(GOD, godHome, ['place', 'yard:gong', '--in', ground.id, '--at', '10,0,8']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const gong = placed.names['1'];
+  const seen = await waitFor(() => { cli(SOULS, soulHome, ['look']); const r = cli(SOULS, soulHome, ['inspect', gong]); return r.ok ? r : null; }, 20_000);
+  assert.ok(seen.offers.some((o) => o.name === 'still'), JSON.stringify(seen.offers));
+  for (const args of [['inspect', gong], ['catalog'], ['catalog', 'yard:gong'], ['look'], ['help', 'yard:gong'], ['act', `go:${gong}`], ['act', `hush:${gong}`]]) {
+    const text = printed(SOULS, soulHome, args);
+    clean(text, args.join(' '));
+    assert.doesNotMatch(text, /more: on|how oak wave|go oak wave/, args.join(' '));
+  }
+});
+
+test('names are printed clean in `together kinds`: the card of a creator\'s own activity', async () => {
+  const file = join(dir, 'clink.json'), role = (x) => ({ need: 'required', most: 1, places: { in: 'here', within_mm: 3000, slots: { a: { at_mm: [x, 0, 0], yaw_mdeg: 90000 } } }, move: 'raise_glass' });
+  writeFileSync(file, JSON.stringify({ format: 'souls-activity/1', kind: 'eden:clink', card: `Two ${odd('card')}.`, category: 'celebration', synonyms: ['cheers'], geometry: { bounds_mm: [2000, 100, 2000] }, roles: { first: role(-500), second: role(500) } }));
+  const defined = cli(GOD, godHome, ['define-activity', file, '--ns', 'pub']);
+  assert.equal(defined.ok, true, JSON.stringify(defined));
+  const text = await waitFor(() => { const t = printed(SOULS, soulHome, ['together', 'kinds']); return t.includes('clink') ? t : null; }, 20_000);
+  console.log(text.slice(0, 900));
+  clean(text, 'together kinds');
+  assert.ok(text.includes(plain('card')), text.slice(0, 900));
+});

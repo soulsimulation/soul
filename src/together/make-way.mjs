@@ -8,6 +8,7 @@
 // `join` passes a waiting seat over while another is free, and a Soul told it stands in the way steps aside once.
 import { decode } from '../brief/copy.mjs';
 import { textOf } from '../daemon/stuck.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 export const WAY_WAITS = 'souls:place-way-waits';
 export const MAKE_WAY = 'souls:make-way';
@@ -93,7 +94,7 @@ export function asideWalks(m, { me, at, row = () => null }) {
 export function makeWayStep(m, { me, busy, done, at, row, nameOf = (id) => id }) {
   const key = `${m.waiter}/${m.intent ?? ''}`;
   if (done.has(key)) return null;
-  const who = nameOf(m.waiter), thing = m.thing ? nameOf(m.thing) : null;
+  const who = nameSaid(nameOf(m.waiter)), thing = m.thing ? nameSaid(nameOf(m.thing)) : null;
   const told = `you stand still in the way of ${who}${thing ? `, who waits to sit at ${thing}` : ''}`;
   const base = { kind: 'make-way', who: m.waiter, ...(m.thing ? { thing: m.thing } : {}) };
   // The stalled-walk ladder's form (no field 5, until) is the world's own to clear, at once: the note only, no walk.

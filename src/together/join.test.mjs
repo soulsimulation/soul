@@ -63,11 +63,11 @@ test('T5.1: look lists each open activity near with its exact join, and each wan
   const lines = toJoinLines(open, wanted, { nameOf: (k) => rows.get(k)?.name ?? k });
   assert.deepEqual(lines, [
     `Bo's dance-together (${dance}, 3 m, started) has free places: partner (7): \`join ${dance}\``,
-    `Ada opened a carry crew to bring a rack upright to rack bay, slot upright_a (${crew}, 6 m, 1 of 2 hands); free places: back, side (4): \`join ${crew}\``,
+    `Ada opened a carry crew to bring a rack upright to "rack bay", slot upright_a (${crew}, 6 m, 1 of 2 hands); free places: back, side (4): \`join ${crew}\``,
     // E303: the bay's count line; upright_a has a crew bringing it, so upright_b is the place listed, with the frame
     // nearest that fits.
-    `rack bay (${bay}, 11 m): 0 of 6 places filled, 1 being brought, 1 more can be filled now: \`look ${bay}\``,
-    `upright_b of rack bay: a rack upright, 2 hands, a loose one 6 m away (${frame}): \`carry open ${frame} --to ${bay} upright_b\``,
+    `"rack bay" (${bay}, 11 m): 0 of 6 places filled, 1 being brought, 1 more can be filled now: \`look ${bay}\``,
+    `upright_b of "rack bay": a rack upright, 2 hands, a loose one 6 m away (${frame}): \`carry open ${frame} --to ${bay} upright_b\``,
   ]);
   // The frame an open crew is for is not offered to a second crew.
   assert.deepEqual(wantedNear(rows, cards, { metres, entryOf, kinds, claimed: new Set([frame]) }).flatMap((w) => w.places.map((p) => p.part.id)), [frame2]);
@@ -410,7 +410,7 @@ test('souls#7912: a member is told what there it may use, nearest first, never a
   const rows = partyRows(), ctx = partyCtx(rows);
   assert.deepEqual(usesNear(rows, party, ctx), [
     { id: vote1, name: 'Stars and planets', act: `act vote:${vote1}` }, { id: vote2, name: 'Baking bread', act: `act vote:${vote2}` }]);
-  assert.equal(usesText(usesNear(rows, party, ctx)), `here to use: Stars and planets: \`act vote:${vote1}\`, Baking bread: \`act vote:${vote2}\``);
+  assert.equal(usesText(usesNear(rows, party, ctx)), `here to use: "Stars and planets": \`act vote:${vote1}\`, "Baking bread": \`act vote:${vote2}\``);
   assert.equal(usesText([]), null);
   assert.equal(usesNear(rows, party, { ...ctx, most: 1 }).length, 1);
   // the join's plan carries them, and its answer says them beside talk; `next` names each choice, `wait` one of them
@@ -483,7 +483,7 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
   assert.deepEqual(lit, [
     { id: notice, name: called, act: `act post:${notice} words=<text>` },
     { id: lights, name: 'String lights', act: `act switch_off:${lights}` }]);
-  assert.equal(usesText(lit), `here to use: ${called}: \`act post:${notice} words=<text>\`, String lights: \`act switch_off:${lights}\``);
+  assert.equal(usesText(lit), `here to use: ${called}: \`act post:${notice} words=<text>\`, "String lights": \`act switch_off:${lights}\``);
   assert.doesNotMatch(usesText(lit), /switch_on|start=|end=|calendar_entry 71/);
   // lights off: switch_on is the one offered
   assert.equal(usesNear(rows, party, { ...ctx, applies: appliesOn(false) }).find((u) => u.id === lights).act, `act switch_on:${lights}`);
@@ -499,7 +499,7 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
   const plan = joinPlan(rows, { activity: party }, { ...ctx, applies: appliesOn(true) });
   const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan } : { ok: true, phase: 'done', sequence: 7 }));
   const j = await joinSteps(d.ask, { activity: party, me: 'Cy' }, d.end);
-  assert.match(j.use, new RegExp(`String lights: \`act switch_off:${lights}\``));
+  assert.match(j.use, new RegExp(`"String lights": \`act switch_off:${lights}\``));
   assert.doesNotMatch(j.use, /switch_on/);
   // and `look`'s line for a member
   const held = new Map([...rows].map(([k, r]) => [k, k === party ? Object.defineProperty({ ...r }, 'linked', { value: { 'eden:guest': [me] } }) : r]));
@@ -563,7 +563,7 @@ test('souls#7943: a member is offered only what it may use and keep its place: w
 test('souls#7912: a guest\'s look line names what it may use, before the leave', () => {
   const rows = partyRows([me]), ctx = partyCtx(rows), nameOf = (k) => rows.get(k)?.name ?? k;
   const line = toJoinLines(openNear(rows, ctx), [], { nameOf }).find((l) => l.startsWith('you are the guest'));
-  assert.ok(line.includes(`; here to use: Stars and planets: \`act vote:${vote1}\`, Baking bread: \`act vote:${vote2}\`; to go: \`leave ${party}\``), line);
+  assert.ok(line.includes(`; here to use: "Stars and planets": \`act vote:${vote1}\`, "Baking bread": \`act vote:${vote2}\`; to go: \`leave ${party}\``), line);
 });
 
 // souls#7916: agents stopped at the walk's and the join's answers. Each ends in one plain step, its last command: greet
@@ -1125,15 +1125,15 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.1, 2.3: two speakers at their own places, Bo with the floor, Cy moderating, Frame listening
   const linked = { 'eden:speaker': [ada, bo], 'eden:floor': [bo], 'eden:moderator': [cy], 'eden:listener': [frame] };
   const two = panelOf(PANEL, linked, [[ada, 1], [bo, 2]], [[cy, benchL, 1], [frame, benchL, 2]]);
-  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
+  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, speakers Ada and Bo, listener "rack frame 1", moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener "rack frame 1", moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener "rack frame 1", moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
-  assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
-  assert.match(joinPlan(four.rows, { activity: panel, place: 'speaker' }, four.ctx()).detail, /^speaker by Ada, Bo, Cy, rack frame 2;/);
+  assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and "rack frame 2", the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
+  assert.match(joinPlan(four.rows, { activity: panel, place: 'speaker' }, four.ctx()).detail, /^speaker by Ada, Bo, Cy, "rack frame 2";/);
 
   // 2.2: the same panel with its moderator listed first and two seats for listeners (no kind named: any entry so made):
   // a plain join or any takes a listener's seat, never the moderator's, and with the listeners full it names the
@@ -1602,7 +1602,7 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
   const open = openNear(rows, { served, kinds: wk, mine, metres, entryOf: ek, slotOf: () => null });
   assert.deepEqual(open.map((a) => a.id), [crew]);
   assert.deepEqual(toJoinLines(open, [], { nameOf: (k) => rows.get(k)?.name ?? k }),
-    [`rack bay's build (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
+    [`"rack bay"'s build (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
   // the plan is one join at the world's first free place: no walk, no start
   assert.deepEqual(joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }),
     { activity: crew, word: 'build', role: 'souls:any', place: 'any', world_run: true });
@@ -1658,7 +1658,7 @@ const planOf = (kind) => {
 test('#10042: a plan whose entry names a build is offered by its own id while nobody builds it, whatever its kind', () => {
   for (const kind of ['mars:deck_single', 'mars:shade_site']) {
     const w = planOf(kind), lines = () => toJoinLines(w.open(), [], { nameOf: (k) => k });
-    assert.deepEqual(lines(), [`the plan (${w.site}, 5 m, 0 of ${w.places} places filled): ${NOBODY_BUILDS}: \`join ${w.site}\``], kind);
+    assert.deepEqual(lines(), [`"the plan" (${w.site}, 5 m, 0 of ${w.places} places filled): ${NOBODY_BUILDS}: \`join ${w.site}\``], kind);
     assert.deepEqual(joinPlan(w.rows, { activity: w.site }, w.ctx()),
       { opens: w.site, name: 'the plan', word: 'build', role: 'souls:any', place: 'any', world_run: true, starts_with: 2 });
     assert.equal(joinPlan(w.rows, { activity: w.site, place: 'roof' }, w.ctx()).code, 'role-unknown');
@@ -1666,7 +1666,7 @@ test('#10042: a plan whose entry names a build is offered by its own id while no
     // one is open: its line and its join, and the plan's id means it
     w.build(30, [{ role: 'mars:front', body: ada, soul: id(102) }]);
     assert.equal(lines().length, 1);
-    assert.match(lines()[0], new RegExp(`^the plan's build \\(${id(30)}, .*: \`join ${id(30)}\`$`));
+    assert.match(lines()[0], new RegExp(`^"the plan"'s build \\(${id(30)}, .*: \`join ${id(30)}\`$`));
     const plan = joinPlan(w.rows, { activity: w.site }, w.ctx());
     assert.deepEqual([plan.activity, plan.word, plan.world_run, plan.opens], [id(30), 'build', true, undefined]);
     // in it: the plan's id joins no second time, and leaves it
@@ -1828,7 +1828,7 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   rows.get(crew).started = true;
   const run = worldRunIn(rows, mine, ctx);
   assert.equal(worldRunLine(rows, run, { mine, filled: '2 of 6 places filled' }),
-    `you are in rack bay's build (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
+    `you are in "rack bay"'s build (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
   assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
