@@ -750,14 +750,17 @@ const F_CLAIMS = 141;
 async function manyBatch(w, claim) {
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
-  if (!lifted.ground) return { ok: false, code: 'place.no-area', detail: 'this world has no open ground' };
-  const { nodes } = viewOf(copy), rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(lifted.ground);
+  const { nodes } = viewOf(copy);
+  // a ground without heights is flat: its edge is the world's to say, as for a scene
+  const under = lifted.ground ?? nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id;
+  if (under === undefined) return { ok: false, code: 'place.no-area', detail: 'this world has no open ground' };
+  const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(under);
   const entryOf = (k) => kindFacts(k, {}, entries).entry, avoid = Array.isArray(w.avoid) ? w.avoid : [];
   const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, [r.name, ...(r.aliases ?? [])]])), words);
   const claims = (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) }));
   const guardIn = (within) => guardOf({
     space, nodes, claims, claim, within, coverOf: (k) => !!entryOf(k)?.ground, souls: [...rows.values()].filter((r) => r.soul).map((r) => space.planOf(r.id)?.centre).filter(Boolean),
-    lift: (x, z) => { const h = lifted.lift(Math.round(x * 1e6), Math.round(z * 1e6)); return h === null ? null : h / 1e6; },
+    ...(lifted.lift ? { lift: (x, z) => { const h = lifted.lift(Math.round(x * 1e6), Math.round(z * 1e6)); return h === null ? null : h / 1e6; } } : {}),
   });
   try {
     let spots, says, left = 0;
