@@ -187,6 +187,8 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { drivenAt, driveKeeper, drivenWords, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
+import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
 import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
@@ -199,7 +201,7 @@ import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
-import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
+import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -207,7 +209,7 @@ import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
-import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn, offWords, onCourse } from '../check/aboard.mjs';
+import { aboardOf, aboardWords, awayNext, courseRowOf, courseSpot, nextReturn, offWords, onCourse } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
@@ -218,7 +220,7 @@ import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs'
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne, sameKinds } from '../check/kept.mjs';
-import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
+import { actWords, drivenOf, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
 import { STATE_CHANGED, Wakes, addressedWords, ruleMaker, saysName } from '../wake/wake.mjs';
@@ -258,7 +260,7 @@ import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, carrierParams, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -793,7 +795,9 @@ const nextReads = new Set(); // the connections of the `next` reads open now (on
 function queueForNext(e) {
   if (e.kind === 'build') return; // #8743: `waitCalls`
   const l = lineOf(e, { ...lineCtx(), holds: undefined }); // #8306: asked as it is handed (`handNext`)
-  if (!l || (l.kind === 'act-end' && l.closed !== null && !l.plan)) return; // #10194: nothing to decide, no turn
+  if (!l || (l.kind === 'act-end' && l.closed !== null && !l.plan && !l.at)) return; // #4932: at the end of a drive there is the next step to decide
+  if (l.kind === 'act-end' && l.at && plans.plan?.status === 'running') return; // its plan goes on
+  // #10194: nothing to decide, no turn
   if (nextQueue.add(l, Date.now(), lineOfSaid(e))) saveNext();
 }
 /** #6349: a delivery `next` or `stream` handed with no wake among them (so the wake budget wrote no row) is still one
@@ -861,6 +865,20 @@ function beside(lines) {
 const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
 /** souls#7174: the owner's messages no act or plan serves and no note answered, for every answer's `owner`: the oldest
  *  two with id, text and time, the rest counted, and the command that serves one. Null when none. */
+/** Act `s` ended (`kind`, `reason`): kept for the older act it replaced, and the owner's message it served is closed. */
+function servedOver(s, kind, reason) {
+  endedOf.set(s, { kind, reason }); if (endedOf.size > 64) endedOf.delete(endedOf.keys().next().value);
+  if (!serving.has(s)) return;
+  // #5670, #5920: replaced by the agent's own newer move, the request goes on there and closes with that move's
+  // own end; replaced by a move for another message, it closes failed, saying so (served.mjs)
+  const id = serving.get(s), by = replacedBy.get(s);
+  // souls#7290: whether it ran: an accepted answer came before this end (the receipt holds the earlier answers)
+  const ran = receipts.get(s)?.answers.some((x) => x.answer === 'accepted') ?? true;
+  const end = servedEnd(id, kind, reason, by, { serves: serving.get(by), ended: endedOf.get(by), ran });
+  serving.delete(s); replacedBy.delete(s);
+  if (end.hand !== undefined) serving.set(end.hand, id);
+  if (end.close) closeMail(id, end.close.state, end.close.outcome);
+}
 const notedMail = new Set(); // messages an interim `ack` (no --close) answered
 function ownerOf() {
   const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
@@ -1932,19 +1950,11 @@ function connect() {
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && receipts.get(s).answers.some((x) => x.answer === 'accepted')) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
+        // soulsimulation/soulsimulation#4932: a steer of a drive under way: the drive says what comes of it (`drive/drive.mjs`)
+        if (Number(c) === 2 && d === 'not-a-carrier' && driving.current()?.asked === s && /moves on no course/.test(said ?? '')) state.noDriving = counts.build;
+        if (driving.answered(s, Number(c), d, said ? sentDetail(said, rowsOf(copy).values()) : '')) { awayControl.received(s, { phase: 'accepted' }); save(); return; }
         if (movesOf.has(s) && Number(c) !== 3) { state.seated = seatedAfter(movesOf.get(s), Number(c), state.seated ?? null); movesOf.delete(s); }
-        if (Number(c) !== 3) { endedOf.set(s, { kind: Number(c), reason: d }); if (endedOf.size > 64) endedOf.delete(endedOf.keys().next().value); }
-        if (serving.has(s) && Number(c) !== 3) {
-          // #5670, #5920: replaced by the agent's own newer move, the request goes on there and closes with that move's
-          // own end; replaced by a move for another message, it closes failed, saying so (served.mjs)
-          const id = serving.get(s), by = replacedBy.get(s);
-          // souls#7290: whether it ran: an accepted answer came before this end (the receipt holds the earlier answers)
-          const ran = receipts.get(s)?.answers.some((x) => x.answer === 'accepted') ?? true;
-          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by), ran });
-          serving.delete(s); replacedBy.delete(s);
-          if (end.hand !== undefined) serving.set(end.hand, id);
-          if (end.close) closeMail(id, end.close.state, end.close.outcome);
-        }
+        if (Number(c) !== 3) servedOver(s, Number(c), d);
       }
       save();
       // C4: the answer's kind (1 receipt, 2 refused, 3 accepted, 4 resolved, 5 unread) and its reason, by name.
@@ -2761,7 +2771,96 @@ const eventOf = (id) => (id ? eventFacts(calendarNow(), id, calendarOf(copy)) ??
 
 /** What this Soul is aboard now, when that moves on a course: a bus, a balloon (`../check/aboard.mjs`); else null. */
 function rideNow(rows) {
+  const c = driveCtx(), on = c.me ? drivenAt(rows, c.me.id, c) : null;
+  if (on) {
+    const v = lookAtDriven(on.row.id), d = driving.current(), left = d ? receipts.get(d.sequence)?.answers.findLast((a) => a.expected_by)?.expected_by : null;
+    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), fresh: ridden?.car === on.row.id && ridden.went && v?.steer?.does !== 'short', by: standsBy(rows, v?.at, c.placeAt),
+      waits: v?.moving && v.steer?.does === 'waits' ? rows.get(v.steer.who)?.name ?? 'something in its way' : null,
+      drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
+  }
   return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+}
+
+// soulsimulation/soulsimulation#4932: the drive this Soul has under way (`act drive:<place>`), one act from its first steer to
+// the place: `drive/drive.mjs` decides, here is what it reads and says.
+const metresAt = (rows, id) => { const p = spotOf(rows, id); return p ? [p[0] / 1e6, p[2] / 1e6] : null; };
+function driveCtx() {
+  const rows = rowsOf(copy), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => kinds[r.entry ?? r.kind];
+  const slotOf = (id) => poses.get(id)?.slot ?? null, me = [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null;
+  const wheelFree = (car) => { const e = entryOf(car), n = Object.keys(e.slots).indexOf(drivenOf(e).drive) + 1; return ![...rows.values()].some((r) => r.parent === car.id && r.soul !== undefined && slotOf(r.id) === n); };
+  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree, drives: drivesHere() };
+}
+/** Whether this world drives things on the ground: until it has refused one (`moves on no course`), and again once it runs another build. */
+function drivesHere() { return !state.noDriving || Boolean(counts.build && counts.build !== state.noDriving); }
+function lookAtDriven(id) {
+  const rows = rowsOf(copy), row = rows.get(id);
+  if (!row) return null;
+  const now = worldNowOrReal(), on = row.moving ? onCourse(row, { courseAt: wire.courseAt, now }) : null, spot = row.moving ? courseSpot(row, null, { courseAt: wire.courseAt, now }).now : null;
+  return { moving: Boolean(row.moving), at: spot ? [spot[0] / 1000, spot[2] / 1000] : metresAt(rows, id), steer: steerOf(row.steer, idText), endsInS: on?.backInS ?? (on?.atStop ? 0 : null) };
+}
+/** How long `legs` take from `at`, s: at the speed the thing's entry says, less for its bends and its setting off. */
+function driveSeconds(car, at, legs) {
+  const speed = (heldKinds()[car?.entry ?? car?.kind]?.vehicle?.speed_mm_s ?? 9000) / 1000;
+  return Math.ceil(legs.reduce((s, p, k) => s + Math.hypot(p[0] - (legs[k - 1] ?? at)[0], p[1] - (legs[k - 1] ?? at)[1]), 0) / (speed * 0.85)) + 5;
+}
+const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
+const driving = driveKeeper({
+  kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
+  // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
+  steer: (car, to) => {
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true });
+    const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
+    return sequence;
+  },
+  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
+  aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
+  gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
+  look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
+  standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
+  going: (sequence, d) => {
+    if (!d) { const e = { kind: 'answer', sequence, version: null, answer: 3, expected_ms: 8000, left_ms: 60_000 }; note(e); return; } // a stop: it brakes
+    const at = lookAtDriven(d.car)?.at ?? d.goal.at, s = driveSeconds(rowsOf(copy).get(d.car), at, d.legs ? [d.to, ...d.legs] : driveLegs(at, d.goal.at));
+    const e = { kind: 'answer', sequence, version: null, answer: 3, expected_ms: s * 1000, left_ms: s * 3000 + 120_000 };
+    note(e); keyAnswered(e);
+  },
+  ended: (sequence, { kind, reason, detail, by, there }) => {
+    if (by !== undefined && serving.has(sequence)) replacedBy.set(sequence, by);
+    const e = { kind: 'answer', sequence, version: null, answer: kind, reason, ...(there ? { there } : {}), ...(detail ? { detail: readableDetail(detail, rowsOf(copy).values()) } : {}) };
+    servedOver(sequence, kind, reason);
+    note(e); keyAnswered(e); save();
+  },
+});
+/** A steer to a named place just sent as `sequence`: the act is the whole drive. What its answer says of it; null for any other act. */
+function beginDrive(sequence, c) {
+  // a steer to a bare point is a drive there too: its end, `stop` and `now` are the same
+  if (c && !c.drive && c.verb === 'carrier:steer' && typeof c.args?.x === 'number' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(c.this) ?? {}))) c.drive = { name: `${c.args.x},${c.args.z}`, at: [c.args.x, c.args.z] };
+  if (!c?.drive) return null;
+  driving.begin({ sequence, car: c.this, goal: c.drive });
+  return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
+}
+/** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
+function driveSaid(c) {
+  const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
+  const metres = Math.round(legs.reduce((s, p, k) => s + Math.hypot(p[0] - (legs[k - 1] ?? at ?? p)[0], p[1] - (legs[k - 1] ?? at ?? p)[1]), 0));
+  return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) } };
+}
+/** A thing driven by another that this Soul rides in came to stand: said once, with where. The world puts it down at the end of a
+ *  leg as at the end of the way, and only a stop leaves a word on it (`short`): with none, it is said once it has stood
+ *  longer than it does between two legs, since who gets out there is left behind (soulsimulation/soulsimulation#4932). */
+const STOPPED_MS = 2500, STOOD_MS = 12_000;
+let ridden = null, riddenAt = null;
+function rideSeen(now) {
+  // looked at only when the copy changed, or while a thing just put down has not stood long enough
+  if (!ridden?.since && riddenAt === copyAt()) return;
+  riddenAt = copyAt();
+  const c = driveCtx(), on = c.me ? drivenAt(c.rows, c.me.id, c) : null;
+  if (!on || on.wheel) { ridden = null; return; }
+  if (on.row.moving) { ridden = { car: on.row.id, went: true, since: null }; return; }
+  if (!ridden?.went || ridden.car !== on.row.id) return;
+  ridden.since ??= now;
+  if (now - ridden.since < (steerOf(on.row.steer, idText)?.does === 'short' || !on.driver ? STOPPED_MS : STOOD_MS)) return;
+  ridden = { car: on.row.id, went: false };
+  note({ kind: 'ride-stands', car: on.row.name, id: on.row.id, at: standsBy(c.rows, metresAt(c.rows, on.row.id), c.placeAt), driver: on.driver?.name ?? null });
 }
 
 function meNow(rows) {
@@ -2774,7 +2873,7 @@ function meNow(rows) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
     const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
-    now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
+    now = driving.current()?.sequence === r.sequence ? `driving to ${driving.current().goal.name}${left !== null ? `, about ${left} s left` : ''}` : `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
   // soulsimulation/soulsimulation#10182: aboard a bus, where it is, its next stop and when, and how to get off
   const ride = aboardWords(rideNow(rows), { refused: true });
@@ -3764,6 +3863,16 @@ async function answer(req, conn = null) {
       return { ok: true, stopped: ended.length, listener: listenerOf() };
     }
     case 'can': {
+      // soulsimulation/soulsimulation#4932: a drive asked about: what the copy knows; the way itself is the world's to find
+      if (Array.isArray(req.acts) && /^(drive|(carrier:)?steer:)/i.test(String(req.acts[0] ?? ''))) {
+        try {
+          const { candidates: [c], named } = await namedActs(req.acts);
+          if (c?.drive) return closing({ ok: true, can: 'unknown', ...driveSaid(c), detail: 'you sit at its wheel and the place is known; whether there is a way for it the world says when you send it', current: isCurrent(named ?? await ageAfter(), CURRENT_MS) }, null, { now: true });
+        } catch (e) {
+          if (!/^drive-/.test(e.code ?? '')) throw e;
+          return closing({ ok: true, can: 'no', reason: e.code, detail: e.message, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) }, null, { now: true });
+        }
+      }
       const intent = Array.isArray(req.acts) ? actsOf(req.acts)[0] : req.intent;
       if (moveForm(intent?.verb)) {
         // C14: a move is checked as the world checks it, on the copy and the body's last known posture.
@@ -3843,15 +3952,13 @@ async function answer(req, conn = null) {
       if (ranked.code) return closing({ ok: false, code: ranked.code, sent: false, detail: ranked.detail }, null, { now: true });
       // #3603: a carrier verb's point goes as parameter 1, [x, z] in µm; a point half given is refused here.
       if (keep[0].carrier) {
-        const { x, z, ...rest } = keep[0].args ?? {};
-        const extra = Object.keys(rest);
-        if ((x === undefined) !== (z === undefined) || [x, z].some((v) => v !== undefined && typeof v !== 'number') || extra.length) {
-          return closing({ ok: false, code: 'steer-needs-a-point', sent: false, detail: `${keep[0].verb} takes x=<m> z=<m>, in the world's metres${extra.length ? `, not ${extra.join(', ')}` : ''}` }, null, { now: true });
-        }
-        const params = x === undefined ? req.params : { ...(req.params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] };
+        const { bad, params } = carrierParams(keep[0], req.params);
+        if (bad) return closing({ ok: false, code: 'steer-needs-a-point', sent: false, detail: bad }, null, { now: true });
         const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), params, basis, expiry: req.expiry });
         if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args), ...closesOf(req.for), ...endLine(req, sequence) }, null, { now: true });
+        const drives = beginDrive(sequence, keep[0]);
+        if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence, car: keep[0].this });
+        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), ...(drives ?? { params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args) }), ...closesOf(req.for), ...endLine(req, sequence) }, null, { now: true });
       }
       // FOR-FABLE 14: a walk to a point goes as parameter 1, [x, 0, z] µm on the open ground; the intent's parameters
       // are its first act's, so only the first may be one (its fallbacks walk to things).
@@ -4043,6 +4150,13 @@ async function answer(req, conn = null) {
       if (which === undefined || !going.includes(which)) {
         return closing({ ok: false, code: 'nothing-to-stop', sent: false, detail: `no act of yours is going${which !== undefined ? ` as ${which}` : ''}. Seated or lying: act rise. To end the daemon: quit` }, null, { now: true });
       }
+      // soulsimulation/soulsimulation#4932: a drive's steers are answered already: what ends it is the car told to stop
+      const drive = driving.current();
+      if (drive?.sequence === which) {
+        const { sequence, sent } = sendIntent(['carrier:stop'], { target: drive.car, basis: shownVersion ?? state.cursor });
+        driving.stops({ sequence, car: drive.car });
+        return closing({ ok: true, sequence, sent, stops: which, verbs: ['drive'] }, null, { now: true });
+      }
       const { sequence, sent } = sendIntent(['souls:cancel'], { replaces: which, basis: shownVersion ?? state.cursor });
       return closing({ ok: true, sequence, sent, stops: which, verbs: receipts.get(which)?.verbs ?? null }, null, { now: true });
     }
@@ -4175,7 +4289,7 @@ async function answer(req, conn = null) {
         const away = refused && last?.reason === 'boarding-frame-away' ? (() => {
           const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal(), rows, me: ME });
           const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(sentOf(last) ?? ''))?.[1]) || null);
-          return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
+          return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : verb);
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;
@@ -4460,8 +4574,9 @@ async function fireEntry(e, now, late, moment = false) {
     state.schedule.marks[e.key] = { at: now, sequence: state.sequence + 1, late };
     const target = keep.map((c) => c.this ?? '').join(' ');
     // Its arguments as the act path sends them: a number, words or a slot of another thing as parameter 1 (E14b).
-    const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
+    const { args, params } = keep[0].carrier ? carrierParams(keep[0]) : wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
     const { sequence } = sendIntent(keep.map((c) => c.verb), { target, args, params, basis: state.cursor, automatic: true });
+    beginDrive(sequence, keep[0]);
     trace.write({ k: 'scheduled', id: e.id, seq: sequence, late });
     log(`schedule: ${e.id} sent as ${sequence} (${late} ms after its moment)`);
   } catch (err) {
@@ -4573,6 +4688,7 @@ function beat() {
   if (unheard && nextQueue.add(unheard, now)) { saveNext(); for (const w of wakers.splice(0)) w(); }
   filterWakes(now);
   stateWakes();
+  if (signedIn && !syncing && copyVersion !== null) { try { driving.look(); rideSeen(now); } catch (e) { log(`drive: ${String(e?.message ?? e).slice(0, 200)}`); } }
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
   if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
@@ -4740,8 +4856,11 @@ const plans = planRunner(planFile(home, soul), soul, {
     return { ...checkOf({ acts }, current, candidates), resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
   send: (keep) => {
-    const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
-    return sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
+    const { args, params } = keep[0].carrier ? carrierParams(keep[0]) : wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
+    const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
+    beginDrive(sent.sequence, keep[0]);
+    if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence: sent.sequence, car: keep[0].this });
+    return sent;
   },
   // soul#194: the rise `act --wait` waits for (`riseBefore`), on a copy brought current
   // soul#196: after the world refused the step as held, the rise goes on its word, the copy current or not. A sit or a
@@ -4855,13 +4974,13 @@ const readyChoices = (verb, words) => {
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
-  unreachedNow, verdicts, daemon });
+  unreachedNow, drivesHere, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,

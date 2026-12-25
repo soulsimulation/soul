@@ -1,7 +1,7 @@
 // #3704: query, catalog and context on a copy's rows, and the CLI's request for each, with batch and views.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { BUDGET, NEAR_METRES, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
+import { BUDGET, NEAR_METRES, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { requestOf, runViews } from '../cli/souls.mjs';
 
 const row = (id, name, kind, parent, path, children = 0, text) => [id, { id, name, kind, parent, path, children, ...(text ? { text } : {}) }];
@@ -181,4 +181,14 @@ test('#8261: a kind list and a catalog\'s nearest name the room a body stands in
   // Outside every room's outline (a landing), the building as before.
   const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
   assert.equal(query(landing, [{ kind: 'souls:body' }]).answers[0].found[0].in, 'eden-house-1-kitchen, place-eden-housing');
+});
+
+// soulsimulation/soulsimulation#4932: a town's zone sits at the ground's origin and says where it is by its outline alone; read as a thing there, a
+// drive to it went to the middle of the map.
+test('soulsimulation#4932: a region of any kind is where its outline is, and a row with no place of its own is nowhere', () => {
+  const town = [[-1_890_000, 805_000], [-1_055_000, 805_000], [-1_055_000, 1_450_000], [-1_890_000, 1_450_000]];
+  const rows = new Map([{ id: 'g', kind: 'eden:ground' }, { id: 'zone', kind: 'eden:zone', parent: 'g', pos: [0, 0, 0], fields: new Map([[11, town]]) }, { id: 'named', kind: 'eden:place', parent: 'g', outline: town },
+    { id: 'bare', kind: 'eden:zone', parent: 'g', pos: [0, 0, 0] }, { id: 'inn', kind: 'eden:bar', parent: 'g', pos: [5_000_000, 0, 6_000_000] }].map((r) => [r.id, r]));
+  for (const id of ['zone', 'named']) assert.deepEqual([groundOf(rows, id).at, groundOf(rows, id).ring.length], [[-1472.5, 1127.5], 4], id);
+  assert.deepEqual([groundOf(rows, 'bare'), groundOf(rows, 'inn'), groundOf(rows, 'none')], [null, { at: [5, 6], ring: null }, null]);
 });

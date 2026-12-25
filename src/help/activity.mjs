@@ -46,7 +46,7 @@ export function howToOf(e) {
   const roles = rolesOf(e), plain = new Map([...roles.map((r) => [r.enter, 'join <id>']), ...roles.map((r) => [r.exit, 'leave <id>'])]);
   // A thing driven on level ground goes by the engine's own steer; its form of that name only turns the handlebar.
   const driven = drivenOf(e);
-  if (driven?.form) plain.set(driven.form, 'act carrier:steer:<id> x=<m> z=<m>');
+  if (driven?.form) plain.set(driven.form, 'act drive:<place>');
   const commandOf = (f) => plain.get(f) ?? actOf(f, forms[f]);
   const how = [], used = new Set();
   for (const h of Object.values(e.howtos ?? {})) {
@@ -78,7 +78,8 @@ export function howToOf(e) {
  * then kinds whose name holds every word (`hall lecture`), then kinds whose card names them as a synonym.
  */
 export function entriesNamed(kinds, words) {
-  const asked = wordsOf(words), whole = asked.join('_');
+  // a kind's own id, as `inspect` shows it (`eden:open_car`), is its plain name
+  const asked = wordsOf(/^[a-z0-9_]+:[a-z0-9_]+$/.test(words) ? local(words) : words), whole = asked.join('_');
   if (!asked.length) return [];
   const rank = (e) => {
     const name = local(e.kind);

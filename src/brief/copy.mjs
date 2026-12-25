@@ -343,6 +343,8 @@ const wordsRef = (v) => (v instanceof Map && Array.isArray(v.get(21)) && v.get(2
 const F_CALLS = 114;
 /** A node's course field (replica `schedule::F_COURSE`): a thing that moves on its own track. */
 export const F_COURSE = 80;
+/** A driven thing's steer (replica `schedule::F_STEER`), a way's line, its width and whether it is a road (soulsimulation/soulsimulation#4932). */
+const F_STEER = 87, F_LINE = 16, F_LINE_WIDTH = 17, F_ROAD = 120;
 /** A place's title (#3699): field 4, a public name's hash (named at import) or a creator's words (`{21: id}`). */
 export const F_TITLE = 4;
 /** A Soul's body's public name (worldd `words::NAME`, field 30): its owner's words for it, set by a describe (`{21: id}`). */
@@ -669,6 +671,17 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
   if (moving) Object.defineProperty(row, 'course', { value: course });
+  // soulsimulation/soulsimulation#4932: what a driven thing says of its drive (87), and a way's middle line, its width
+  // (16, 17: mm in its parent's frame) and whether it is a road (120), for `drive/` (not enumerable: never printed)
+  const steer = fields.get(F_STEER) ?? fields.get(BigInt(F_STEER));
+  if (steer instanceof Map && steer.size) Object.defineProperty(row, 'steer', { value: steer });
+  const line = fields.get(F_LINE) ?? fields.get(BigInt(F_LINE)), wide = fields.get(F_LINE_WIDTH) ?? fields.get(BigInt(F_LINE_WIDTH));
+  if (Array.isArray(line) && line.length > 1) {
+    Object.defineProperty(row, 'line', { value: nums(line) });
+    if (wide !== undefined) Object.defineProperty(row, 'wide', { value: Number(wide) });
+    const road = fields.get(F_ROAD) ?? fields.get(BigInt(F_ROAD));
+    if (Array.isArray(road) && road.length) Object.defineProperty(row, 'road', { value: nums(road) });
+  }
   // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
   const roam = roamOf(fields);
   if (roam) Object.defineProperty(row, 'roam', { value: roam });

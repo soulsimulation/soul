@@ -45,7 +45,8 @@ export function encodeCourse(v) {
 function stopOf(course) {
   const stations = course instanceof Map ? course.get(1) : null;
   if (!Array.isArray(stations) || !stations.length) return null;
-  const shape = Number(course.get(2));
+  // A course that says its going (a driven thing's headings and paces) has its shape written 3 higher (`schedule::course`).
+  const shape = (Number(course.get(2)) - 1) % 3 + 1;
   const s = shape === 3 ? stations.at(-1) : stations[0];
   return Array.isArray(s?.[0]) ? s[0].map(Number) : null;
 }
@@ -154,6 +155,7 @@ export function courseSpot(row, at, { courseAt, now }) {
 /** What an answer says of it: on boarding (`done`) when it takes off; on a refusal, when the Soul can get off. */
 export function aboardWords(a, { refused = false } = {}) {
   if (!a) return null;
+  if (a.words) return a.words; // a thing somebody drives says its own (`drive/drive.mjs` `drivenWords`)
   if (a.line) return lineWords(a, refused);
   if (a.atStop) {
     const off = a.takesOffInS == null ? null : `takes off in ${a.takesOffInS} s`;
@@ -224,6 +226,8 @@ export function nextReturn(row, { courseAt, now, rows, me }) {
  * the act again (`try`); else `stop`, with who can change it.
  */
 export function awayNext(a, again) {
+  // One that is driven has no stop to come back to: any rider may have it stand, and then gets off (soulsimulation/soulsimulation#4932).
+  if (a?.words) return { try: `plan 'act carrier:stop:${a.id}' 'act ${again}'` };
   if (a?.backInS != null) return { try: `plan 'wait ${a.backInS + 2}s' 'act ${again}'` };
   return { stop: true, why: `${a?.name ?? 'it'} is away from its stop with no return in view, and only its course or the world's creator can bring it back: tell your owner` };
 }

@@ -10,8 +10,9 @@ import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
-import { argDefaults, isGesture, repeatsOf } from '../check/offers.mjs';
+import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
+import { driveAct, driveWords } from '../drive/act.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
@@ -20,15 +21,25 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, arrivalNow, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, arrivalNow, awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
+
+/** The parameters of a rider's act on what it is aboard (`carrier:steer|stop|land`, #3603): its point, x and z in metres, as
+ *  parameter 1, [x, z] in µm; `{ bad }`, why, for a point half given. */
+export function carrierParams(c, params) {
+  const { x, z, ...rest } = c.args ?? {}, extra = Object.keys(rest);
+  if ((x === undefined) !== (z === undefined) || [x, z].some((v) => v !== undefined && typeof v !== 'number') || extra.length) {
+    return { bad: `${c.verb} takes x=<m> z=<m>, in the world's metres${extra.length ? `, not ${extra.join(', ')}` : ''}` };
+  }
+  return { params: x === undefined ? params : { ...(params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] } };
+}
 
 /** Whether `acts` can be read only on the copy: a bare word (`wave`) is an act of the body it is. An act that names its
  *  thing is read as it is, and so is a thing's id alone, a walk to it (`actsOf`), first or after another walk; after
@@ -211,6 +222,31 @@ export function actsOf(words, { resolve = false } = {}) {
       }
       list.splice(i, 1, `${quoted[1]}:${quoted[2]}`, ...params);
       i--; continue;
+    }
+    // soulsimulation/soulsimulation#4932: `drive:<place>` (its name, id or point) is the steer there of what this Soul drives,
+    // and `drive:<car>` its wheel (`drive/act.mjs`); a name of several words not quoted is read on to the next act
+    // `steer:<car>`, its form that only turns the wheel, moved nothing and was answered done; with a thing or a name after it
+    // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
+    // The form goes by the name the car's entry gives it, with or without the world's own prefix (`dev:steer:<car>`).
+    const wheel = /^([a-z][a-z0-9_-]*:)?([a-z][a-z0-9_-]*):([^:]+)$/i.exec(w), steered = wheel && ID.test(wheel[3]) ? (rows ??= rowsOf(copy)).get(wheel[3]) : null;
+    const byCourse = wheel?.[1] === 'carrier:', driven = steered ? drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind]) : null;
+    if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
+      const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
+      const to = /^(?:toward|to|at|place)=(.+)$/i.exec(after ?? '')?.[1] ?? (after !== undefined && ID.test(after) ? after : null);
+      if (to) { list.splice(i, 2, `drive:${to}`); i--; continue; }
+      if (more) { list.splice(i, 1 + more, `drive:${list.slice(i + 1, i + 1 + more).join(' ')}`); i--; continue; }
+      if (!/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+      if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
+    }
+    if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
+      const more = nameGoesOn(list, i);
+      if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
+      const said = driveWords(w), ctx = driveCtx();
+      if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
+      const a = driveAct(said, ctx);
+      if (a.word) { list.splice(i, 1, a.word); i--; continue; }
+      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, drive: a.goal });
+      continue;
     }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
@@ -417,11 +453,23 @@ export function repeatsFor(c) {
 /** D8 (`check/stand.mjs`): a stand on this Soul's own seated or lying body goes as its seat's rise. */
 export const standsFromSeat = (candidates) => risesFromSeat(candidates, { rows: rowsOf(copy), kinds: heldKinds(), me: ME, ns: NS });
 
+/** soulsimulation/soulsimulation#4932: the driven thing among `target`'s ids whose form that only turns the wheel is in `ranked`, or null. The
+ *  world answers that form done while the thing stands still, so no route of this client sends it. */
+export function wheelOnly(ranked, target, rows, kinds) {
+  const ids = String(target ?? '').split(' ');
+  return ranked.map((verb, i) => {
+    const r = rows.get(ids[i] ?? ids[0]), form = r && drivenOf(kinds[r.entry ?? r.kind])?.form;
+    return form && !verb.startsWith('carrier:') && verb.replace(/^.*:/, '').replace(/-/g, '_') === form ? r.id : null;
+  }).find(Boolean) ?? null;
+}
+
 /**
  * Builds the next intent, `ranked` verbs on `target` with `words`, and sends it once (now, or at the next sign-in).
  * `reflex` marks an R9 reflex's intent (#3764); an agent's never is.
  */
 export function sendIntent(ranked, { target, words, args, params, basis, expiry, reflex = false, replaces, automatic = false }) {
+  const still = target && wheelOnly(ranked, target, rowsOf(copy), heldKinds());
+  if (still) throw Object.assign(new Error(`that only turns the wheel of ${still}: it would stand where it is. Say where to: act drive:<place>`), { code: 'drive-where', try: { command: 'help drive' } });
   const authority = automatic ? null : requestAuthority.getStore();
   awayControl.authorize(authority, automatic);
   daemon.namedFirst?.(); // every intent goes by here, and the first one bears the Soul: thrown, nothing is sent
