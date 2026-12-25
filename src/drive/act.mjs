@@ -4,6 +4,7 @@
 
 import { pointOf } from '../carry/carry.mjs';
 import { drivenOf } from '../check/offers.mjs';
+import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
 import { inRing, placeMeant } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
@@ -18,12 +19,6 @@ export function driveWords(w) {
 const refuse = (code, detail, act = null, choices = null) => Object.assign(new Error(detail), { code, ...(act ? { try: act } : {}), ...(choices ? { choices } : {}) });
 /** One command for several steps: a plan runs them one after another with no turn between. */
 const steps = (...acts) => ({ command: `plan ${acts.map((a) => `'act ${a}'`).join(' ')}` });
-
-/** A place's name as words inside a suggested command: letters, digits and plain marks; with its id where that changes it. */
-export function nameWords(name, id = null) {
-  const s = String(name ?? '').replace(/[^\p{L}\p{M}\p{N} .,'-]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  return s === name ? s : [s, id && `(${id})`].filter(Boolean).join(' ');
-}
 
 /** The driven thing with a free wheel nearest `me`, or null. */
 function nearestFree(ctx) {

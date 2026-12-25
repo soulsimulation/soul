@@ -4,6 +4,7 @@
 import { rowsOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
 import { sightRange } from '../view/sight.mjs';
+import { nameWords, quotedWords } from '../cli/command-names.mjs';
 import { moveForm } from './moves.mjs';
 import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
@@ -80,7 +81,7 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   if (found.length === 1) return { id: found[0].id, name: found[0].name };
   if (found.length > 1) return { code: ambiguous, detail: `${found.length} Souls are called ${want}: use the id (${found.map((r) => r.id).join(', ')})` };
   if (ID.test(want) && want !== me?.id) return { id: want, name: want };
-  return { code, detail: want ? `no Soul called ${want} in the copy: find "${want}" or look; ${usage}` : usage };
+  return { code, detail: want ? `no Soul called ${want} in the copy: ${nameWords(want) ? `find "${nameWords(want)}" or ` : ''}look; ${usage}` : usage };
 }
 
 /** How far a turn towards a Soul reaches, metres (`reach_mm` of the world's look move, which it does not serve); beyond it
@@ -215,7 +216,7 @@ export function actsOf(words, { resolve = false } = {}) {
         kinds ??= heldKinds(); rows ??= rowsOf(copy);
         const form = quoted[1].replace(/^.*:/, '').replace(/-/g, '_'), takes = kinds[rows.get(quoted[2])?.entry ?? rows.get(quoted[2])?.kind]?.forms?.[form]?.takes;
         if (!takes || new Set(keys).size < keys.length || keys.some((key) => !Object.hasOwn(takes, key))) {
-          const command = `act ${quoted[1]}:${quoted[2]} "${quoted[3].trim().replace(/["\\]/g, '\\$&')}"`;
+          const command = `act ${quoted[1]}:${quoted[2]} ${quotedWords(quoted[3].trim())}`;
           throw Object.assign(new Error(`${quoted[1]}:${quoted[2]} and its params came as one word, which reads as ${keys.join(', ')} or as ${keys[0]} alone: send the act and each param as separate words, as \`${command}\``),
             { code: 'act-params-quoted', try: { command } });
         }

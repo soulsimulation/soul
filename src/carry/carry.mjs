@@ -51,6 +51,7 @@ import { laidSlot, middleOn, onOutline } from '../brief/laid.mjs';
 import { ownPlace } from '../brief/roams.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
+import { nameArg } from '../cli/command-names.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -1266,7 +1267,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
   const out = [];
   for (const o of offers.slice(-2).reverse()) {
     const c = crews.find((x) => x.id === o.crew), held = c?.holds?.[0]?.name, by = nearest(o.crew), who = nameOf(o.from) ?? o.from;
-    out.push(`${who} offers you a place in a carry crew${held ? ` holding ${held}` : by ? ` near ${by}` : ''} (${o.crew}): carry accept ${who}`);
+    out.push(`${who} offers you a place in a carry crew${held ? ` holding ${held}` : by ? ` near ${by}` : ''} (${o.crew}): carry accept ${nameArg(who, o.crew)}`);
   }
   const offered = new Set(offers.map((o) => o.crew)), membersOf = (id) => rows.get(id)?.members ?? [];
   const near = crews.filter((c) => !offered.has(c.id) && !membersOf(c.id).some((m) => mine.includes(m.body) || mine.includes(m.soul)))
@@ -1279,7 +1280,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
     const hands = want ? `, ${members.length} of ${want} hands${short ? `: ${want - members.length} more wanted` : ''}` : '';
     const at = load ? `holds ${load.name}` : nearest(c.id) ? `by ${nearest(c.id)}` : 'here';
     // a crew the world formed for work that Souls join (a holder's, a carrier's) is filled by the world: nobody is asked for a place in it
-    const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameOf(lead.body)}: say --to ${nameOf(lead.body)} "I can help"` : '';
+    const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameOf(lead.body)}: say --to ${nameArg(nameOf(lead.body), lead.body)} "I can help"` : '';
     out.push(`a carry crew (${c.id}, ${metresText(m)}) ${at}: ${members.map((x) => nameOf(x.body)).join(', ') || 'nobody yet'}${hands}${ask}`);
   }
   return out;
