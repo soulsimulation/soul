@@ -627,7 +627,11 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
   const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
   const facts = factsOf(self ? self.kind : what.kind), bounds = facts.entry?.geometry?.bounds_mm;
-  const half = self ? self.half : Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
+  const made = Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : null, own = self ? self.half : made ?? space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
+  /** Its half sizes at a spot `at` (`{ in, into }`): one that goes into another parent is placed there anew, as large as its kind's entry says, whatever its old
+   *  record held. */
+  let half = own;
+  const sized = (at) => { half = self && made && at.into && String(at.in) !== String(self.parent) ? made : own; return at; };
   const seat = hasSeat(facts), given = rel.facing !== undefined;
   const moving = self ? new Set([self.id, ...space.within(self.id)]) : new Set();
   // soulsimulation#8526: round each stand point of a thing there, STAND_KEEP_M is kept clear, as a fill of its own: a
@@ -663,7 +667,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   const beside = (o, p = o.centre) => { const up = space.aboveOf(o.parent, 'eden:room'), room = up && space.planOf(up); return room?.outline ? roomIn(room, p) : around(p); };
   /** Where a spot beside `o` is: in a room it is the room's, on its floor, whatever `o` stands or hangs on; else in what `o` is in, at its height.
    *  `into`: a thing moved goes there from what it was in; from a room to a spot outdoors too. */
-  const seated = (input, o) => (input.room ? { in: input.room.id, of: null, into: true } : { in: o.parent, of: o.id, ...(self && space.aboveOf(self.parent, 'eden:room') ? { into: true } : {}) });
+  const seated = (input, o) => sized(input.room ? { in: input.room.id, of: null, into: true } : { in: o.parent, of: o.id, ...(self && space.aboveOf(self.parent, 'eden:room') ? { into: true } : {}) });
   /** What is between `o` and a spot `p`, `gap` m from it along `u`: 0 nothing, 1 a thing (a fence it would be beyond), 2 a wall of its own room. */
   const parted = (input, o, u, gap, p) => { const ring = input.room?.outline; if (ring?.some((c, i) => segs(o.centre, p, c, ring[(i + 1) % ring.length]))) return 2; for (let d = SEE_M; d < gap; d += SEE_M) if (blocking(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + d), [SEE_M, SEE_M]).some((b) => !b.stand && b.id !== o.id)) return 1; return 0; };
   const full = () => `a ${half.map((h) => r1(2 * h)).join(' by ')} m thing`;
@@ -762,7 +766,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       }
       spots.sort((a, b) => Math.hypot(a.p[0] - o.centre[0], a.p[1] - o.centre[1]) - Math.hypot(b.p[0] - o.centre[0], b.p[1] - o.centre[1]));
       for (const { p, h } of spots) {
-        const { here } = h, yaw = yawAt(here, p, { in: h.room?.id ?? ground ?? o.parent, into: true }), rect = plan(p, yaw);
+        const { here } = h, yaw = yawAt(here, p, sized({ in: h.room?.id ?? ground ?? o.parent, into: true })), rect = plan(p, yaw);
         if (!lies(rect, h.poly) || blockingPlan({ ...here, fills: h.fills, rooms: NO_ROOMS }, rect).filter((b) => keep || !b.stand).length) continue;
         // A spot across a room's wall is never chosen; one wholly in a room is in that room.
         const rooms = here.rooms.filter((r) => overlap(rect, r.outline)), host = rooms.find((r) => rect.every((c) => inside(r.outline, c)));
