@@ -7,7 +7,7 @@ jobs:
   scene:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { scene: [late-guest, blocked-door, small-performance] } }
+    strategy: { fail-fast: false, matrix: { scene: [late-guest, blocked-door, small-performance], without: [''], include: [{ scene: blocked-door, without: Sawhorse }] } }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,7 +29,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - run: SCENE_TRACE=1 node tools/scenes/play.mjs ${{ matrix.scene }} --minds scripted
+      - run: SCENE_TRACE=1 node tools/scenes/play.mjs ${{ matrix.scene }} --minds scripted ${{ matrix.without && format('--without {0}', matrix.without) || '' }}
   one-command:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -55,11 +55,15 @@ jobs:
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
       - run: PATH="$PWD/tools/trial/bin:$PATH" node tools/scenes/play.mjs late-guest --engine "$SOULS_CHECKOUT" --minds claude
-      - name: With nobody playing it prints what to say, and ends when told
+      - name: With nobody playing it prints what to say, and ends whole however it is told to
         run: |
-          node tools/scenes/play.mjs late-guest --engine "$SOULS_CHECKOUT" --port 7500 > none.txt 2>&1 & p=$!
-          for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done; tail -8 none.txt
-          kill -INT $p; wait $p; echo "ended with $?"; ! pgrep -f 'worldd|gatewayd|directoryd'
+          left() { ps -eo pid,args | grep -E '(worldd|gatewayd|directoryd|daemon/daemon\.mjs|run\.sh|caddy)( |$)' | grep -v grep; ls -d /tmp/souls-* 2> /dev/null; }
+          for s in INT TERM HUP; do
+            node tools/scenes/play.mjs late-guest --engine "$SOULS_CHECKOUT" --port 7500 > none.txt 2>&1 & p=$!
+            for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done
+            echo "clients at work: $(pgrep -fc 'daemon/daemon.mjs')"; c=0; kill -$s $p; wait $p || c=$?; tail -12 none.txt; echo "$s: ended with $c; left: $(left)"
+            [ -z "$(left)" ] || exit 1
+          done
 
   page:
     runs-on: ubuntu-24.04
@@ -99,30 +103,3 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "shots-${{ matrix.scene }}", path: "shots", retention-days: 3 }
-  probe:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { without: [none, sawhorse] } }
-    env: { BRAIN_MODE: fake }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 22 }
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .cache
-          key: kit-${{ hashFiles('kit.pin.json') }}
-      - run: npm install --no-audit --no-fund && npm install -g pnpm@10
-      - run: node tools/kit.mjs fetch
-      - name: The engine's repository at the kit's commit, with its page
-        run: |
-          ENGINE=$(node -p "require('./kit/kit.json').commit")
-          git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
-          cd "$RUNNER_TEMP/souls" && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
-          bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
-          mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
-          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
-            echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - name: What a carrier sees
-        run: mkdir -p "$RUNNER_TEMP/o" && node tools/trial/probe.mjs "$SOULS_CHECKOUT" "$RUNNER_TEMP/o" ${{ matrix.without == 'sawhorse' && 'sawhorse' || '' }}
