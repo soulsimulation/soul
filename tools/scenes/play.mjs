@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandScene } from '../../src/creator/scenes.mjs';
+import { SPOT, play } from './scripted.mjs';
 import { makeHome, startWorld } from './world.mjs';
 
 const HERE = import.meta.dirname;
@@ -56,12 +57,12 @@ async function main() {
   const end = (code) => (ending ??= (async () => { await h?.stop().catch(() => {}); await world.stop(); process.exit(code); })());
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { if (a.minds !== 'claude') end(0); }); // Claude Code takes its own Ctrl-C
   try {
-    const set = await world.god('scene', 'place', file('setting.json'), '--at', '0,-14');
+    const set = await world.god('scene', 'place', file('setting.json'), '--at', SPOT.join());
     if (set.ok === false) throw new Error(`the setting was not placed: ${JSON.stringify(set).slice(0, 900)}`);
     h = await makeHome(world, file('cast.json'));
     copyFileSync(file('md'), join(h.dir, `${a.name}.md`));
     log(`${h.people.map((p) => p.name).join(', ')} are in the world; the page: ${a.name}.md\n\n${readFileSync(file('md'), 'utf8')}`);
-    if (a.minds === 'scripted') { const { play } = await import('./scripted.mjs'); await end(await play({ name: a.name, world, h, log, titles: new Map(expandScene(JSON.parse(readFileSync(file('setting.json'), 'utf8'))).map((o, k) => [String(set.names?.[k + 1]), o.title])) }) ? 0 : 1); return; }
+    if (a.minds === 'scripted') { await end(await play({ name: a.name, world, h, log, titles: new Map(expandScene(JSON.parse(readFileSync(file('setting.json'), 'utf8'))).map((o, k) => [String(set.names?.[k + 1]), o.title])) }) ? 0 : 1); return; }
     if (a.minds === 'claude') {
       const dir = realpathSync(h.dir), p = spawn('claude', claudeArgs(a.name, dir), { cwd: dir, stdio: 'inherit', env: { ...process.env, SOULS_HOME: h.home } });
       p.on('error', (e) => { console.error(`Claude Code did not start: ${e.message}`); end(1); });

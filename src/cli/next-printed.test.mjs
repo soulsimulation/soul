@@ -186,7 +186,8 @@ test('what cannot be read in the Soul\'s folder stops its `turn` before its clie
   const bad = await next('turn');
   assert.deepEqual([bad.code, bad.lines[0]?.ok], [1, false], bad.out);
   await removeDir(file);
-  assert.deepEqual((await next('turn')).lines[0].items.map((l) => l.qid ?? l.wakeId).sort(), ['called-1', 'invite-1', 'wake-1']);
+  const good = (await next('turn')).lines[0];
+  assert.deepEqual([...good.items, ...good.wakes].map((l) => l.qid ?? l.wakeId).sort(), ['called-1', 'invite-1', 'wake-1']);
 }));
 
 test('several Souls: a wake the budget holds is said with its Soul, never left out in silence', async () => withHome(5, async ({ next }) => {
