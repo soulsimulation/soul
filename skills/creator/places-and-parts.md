@@ -9,8 +9,8 @@ When: naming a place, labelling a part, a thing's words.
 - `name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']`: a place every Soul's `find` reaches. `<where>`:
   `--around <id> [<id> ...] [--pad m]` (their box, padded 1.5 m, on their floor); `--here <your Soul> [--size w,d]` (6 by
   6 m round it); `--rect cx,cz,w,d`, `--circle cx,cz,r` or `--area '[[x,z],...]'` in world metres (`where`, `look` give
-  them), with `--in <building> --level <n>` in a building. The answer's `place`: id, outline, what it holds. `reshape
-  <id> <where>` draws it again, `about <id>` fixes its words, `remove <id>` removes it. It goes with its building.
+  them), with `--in <building> --level <n>` in a building. The answer's `place`: id, outline, what it holds.
+  `reshape <id> <where>` draws it again, `about <id>` fixes its words, `remove <id>` removes it. It goes with its building.
 - `node ~/.souls/soul.mjs god label '<name>' <where> [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]`:
   a part of a building's model (a screen, a counter) that Souls find and walk to.
   `<where>` is where a Soul stands to use it, facing it: `--here <your Soul>`, or
