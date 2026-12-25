@@ -140,7 +140,7 @@ test('souls#7944: look names the meal near and the party on far by what each is,
   const hosted = cli(SOULS, b.home, ['join', party, 'host', '--wait']);
   assert.equal(hosted.ok, true, JSON.stringify(hosted).slice(0, 400));
   const partyLine = await waitFor(() => toJoin(a).find((l) => l.includes('"Party table" is on now')), 60_000);
-  assert.match(partyLine, /^the party "Party table" is on now, \d+ m away \(a party: one Soul hosts at the cake[^)]*\): to go there, `find Party table`$/, partyLine);
+  assert.match(partyLine, /^the party "Party table" is on now, \d+ m [NESW]{1,2} \(a party: one Soul hosts at the cake[^)]*\): to go there, `find Party table`$/, partyLine);
   const lines = toJoin(a);
   assert.ok(lines.some((l) => l.includes(meal) && l.includes(mealFor)), `the meal is still listed as a meal: ${lines}`);
   assert.ok(!lines.some((l) => l.includes(meal) && /\bparty\b/i.test(l)), `nothing calls the meal a party: ${lines}`);

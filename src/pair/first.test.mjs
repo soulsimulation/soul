@@ -97,6 +97,9 @@ test('A3: never scenery, the Soul itself, a thing past 150 m, or a place the cop
   const other = (await walk('eden', (req, a) => (req.op === 'can' && req.acts[0] === target(nearest.act) ? { ok: true, can: 'no', why: 'walk.unreachable' } : a)))[0];
   assert.equal(other.rule, FIRST_RULES.place);
   assert.notEqual(other.act, nearest.act);
+  // soulsimulation/soulsimulation#9535: a line of `look` says which way each thing is; the list is the same
+  const ways = await walk('eden', (req, a) => { if (req.op === 'look') a.here = a.here.map((h) => h.replace(/( m)\)$/, '$1 NE)')); });
+  assert.deepEqual(ways, await walk('eden'));
   // everything farther than 150 m: no place, no thing
   const far = await walk('eden', (req, a) => {
     if (req.op === 'status') { a.map.places = a.map.places.map((p) => ({ ...p, at: [p.at[0] + 400, p.at[1]] })); a.map.souls = []; }

@@ -261,7 +261,7 @@ test('a Soul standing on a building\'s floor sees the room it stands in, or whos
   const b = look(rows);
   assert.equal(b.room.name, 'Shop', 'in the Shop\'s doorway: the Shop, not the floor');
   assert.deepEqual(b.here.map((h) => h.split(' (')[0]), ['shop-counter', 'shop-bench', 'shop-shelf-2'], 'what is in it, nearest first');
-  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m\)$/);
+  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m N\)$/);
   assert.equal(b.bodies, 1, 'Bo stands on the floor in the Shop');
   // In the middle of the room, the same; well outside its outline (a landing, a balcony), the floor as before.
   const inside = new Map(rows), away = new Map(rows);
@@ -296,4 +296,10 @@ test('a body standing on a floor is in the room it stands in by find, as by look
   // Outside every room's outline (a landing), the building as before.
   const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
   assert.equal(find(landing, 'Dot').found[0].in, 'eden-house-1-kitchen, place-eden-housing');
+});
+
+test('soulsimulation#9535: look says beside each distance which way the thing is', () => {
+  const rows = hall(2, 1), metres = Object.assign(() => 2, { dir: () => 'NE' });
+  const b = brief(rows, { me: 'me', metres, souls: [{ id: 'b0', name: 'body 0', m: 2, dir: 'NE' }] });
+  assert.deepEqual([b.here[0], b.souls_near[0]], ['long table chair 0 (t0, 2 m NE)', 'body 0 (2 m NE)']);
 });

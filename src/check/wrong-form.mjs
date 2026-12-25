@@ -11,6 +11,7 @@
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
+import { metresText } from '../view/where.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The most choices a refusal names. */
@@ -64,7 +65,7 @@ export function oneMatch(verb, words, { findOne, me }) {
   const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
-  return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
+  return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres, ...(row.dir ? { dir: row.dir } : {}) } : {}),
     ...(row.in ? { in: row.in } : {}), ...(a.read?.length ? { read: a.read } : {}) } };
 }
 
@@ -98,7 +99,7 @@ export function phraseAct(words, ctx) {
 }
 
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
-const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${a.metres} m` : ''})`).join('; ');
+const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${metresText(a.metres, a.dir)}` : ''})`).join('; ');
 const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})`
     : `: nothing in the copy goes by those words${near.length ? `; nearest names: ${near.join(', ')}` : ''}; look, or find it by other words`);
 
@@ -108,7 +109,7 @@ const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0
  * the act on its id, in one line; with none, the names nearest the words.
  */
 export function needsAnId(verb, words, ctx, ready = []) {
-  const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres })) : actsOnFound(verb, words, ctx);
+  const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: r.act ?? `${verb}:${r.id}`, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) })) : actsOnFound(verb, words, ctx);
   const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
   // several: the candidates in one line, the act on each id, short enough to be read whole (`answerOf` keeps 300)

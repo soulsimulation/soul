@@ -204,6 +204,7 @@ import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAIT
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
+import { byId } from '../view/where.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -2966,7 +2967,7 @@ function soulsAround(rows, metres) {
   const me = [...rows.values()].find((r) => r.id === ME || r.soul === ME);
   if (!me || !metres) return [];
   return [...rows.values()].filter((r) => r !== me && r.soul !== undefined && r.kind === me.kind)
-    .map((r) => ({ id: r.id, name: r.name, m: metres(r) })).filter((b) => Number.isFinite(b.m)).sort((a, b) => a.m - b.m);
+    .map((r) => ({ id: r.id, name: r.name, m: metres(r), dir: metres.dir?.(r) })).filter((b) => Number.isFinite(b.m)).sort((a, b) => a.m - b.m);
 }
 
 /** #5377: each crew's goal as this Soul last saw it (crew id → {bay, slot}): the world clears a goal when its part is
@@ -3060,7 +3061,7 @@ function toJoinOf(rows, metres) {
     const done = doneCrew(rows, busy, poses);
     if (done) return [`${nameSaid(done.name, 'the structure')} (${done.id}) has the slot your crew (${busy.id}) was bringing a part to filled; the crew holds nothing now: let go: \`leave ${busy.id}\``];
     // E303: a standing part the world states braced or not (F_BRACED): that fact, not the left-and-right guess below
-    const held = holderLines(rows, busy, { slotOf: (id) => poses.get(id)?.slot ?? null, kinds, mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined) });
+    const held = holderLines(rows, busy, { slotOf: (id) => poses.get(id)?.slot ?? null, kinds, mine, metres: byId(rows, metres) });
     if (held) return held;
     if (names.length && bears(part)) return [`${nameSaid(site.name, 'the structure')} (${site.id}): ${nameSaid(part.name, 'the part')} your crew holds is seated and rests on what it joins, so nobody needs to hold it: let go: \`leave ${busy.id}\``];
     const sides = new Set([...rows.values()].filter((r) => r.parent === site?.id && poses.get(r.id)?.slot != null && bears(r))
@@ -3069,7 +3070,7 @@ function toJoinOf(rows, metres) {
   }
   // souls#7462: a thing's entry without the forms the world's no-reach fact lists for it, so no role is opened by one
   const unreached = unreachedNow();
-  const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
+  const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null), from = byId(rows, metres);
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
   const open = openOf(rows, { served, kinds, mine, from, entryOf, at, poses });
   // The structures near that the world states waits for (sim `structure::F_WAITS`, #5374), each read as `inspect` does.
@@ -3088,7 +3089,7 @@ function toJoinOf(rows, metres) {
 function floorsNear(rows, metres) {
   if (!metres) return [];
   const kinds = heldKinds(), mine = mineIn(rows);
-  return floorLines(rows, { mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null, nameOf: (id) => nameIn(rows, id, mine) });
+  return floorLines(rows, { mine, metres: byId(rows, metres), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null, nameOf: (id) => nameIn(rows, id, mine) });
 }
 
 /** souls#7944: the places the calendar items on now name, by id. */
@@ -3110,7 +3111,7 @@ function findJoins(rows, metres) {
   return (row) => {
     if (!open) {
       const mine = mineIn(rows), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null);
-      const from = (id) => (metres && rows.get(id) ? metres(rows.get(id)) : undefined), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
+      const from = byId(rows, metres), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
       const busy = busyIn(rows, mine, runCtx());
       open = new Map(openOf(rows, { served: activitiesServed(home, seat.world), kinds, mine, from, entryOf, at, poses, within: Infinity }).filter((a) => !a.thing).map((a) => {
         const line = busy ? null : toJoinLines([a], [], { nameOf: (id) => nameIn(rows, id, mine), most: 1 })[0];
@@ -3131,7 +3132,7 @@ const claimedLoads = (rows, at, entryOf) => new Set([...rows.values()].filter((r
 function fillableLines(rows, row, metres) {
   // in an activity already: nothing else to open until it is done or left, as in `look`
   if (!metres || busyIn(rows, mineIn(rows), runCtx())) return [];
-  const kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
+  const kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = byId(rows, metres);
   // souls#6498: the world builds an assembly with an activity it runs: none of its places is carried in by hand
   if (!(row?.waits instanceof Map) || !entryOf(row)?.slots || runAssemblies(rows).has(row.id)) return [];
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
@@ -3153,7 +3154,7 @@ function groupWork(rows, metres) {
   };
   // #10059: a build the world runs is joined by its line in `to_join`, or is done: nobody is told to ask a member for a place
   return workLines({ crews: crewsIn(rows).filter((c) => !worldRunOf(rows, rows.get(c.id), runCtx())?.assembly), rows, mine, offers: openCrewOffers(logged, rows, mine), nameOf: (id) => nameIn(rows, id, mine),
-    metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), needs: (id) => crewNeeds(entryOf(id)), nearest });
+    metres: byId(rows, metres), needs: (id) => crewNeeds(entryOf(id)), nearest });
 }
 
 /** The copy brought current unless `now`, and its age fields (R10). */

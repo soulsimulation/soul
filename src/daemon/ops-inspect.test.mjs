@@ -61,6 +61,13 @@ test('inspect takes a name one thing here has, and says which it was; one severa
   assert.deepEqual(asked, [], 'an id that is not here is never read as a name');
 });
 
+// soulsimulation/soulsimulation#9535
+test('inspect says how far a thing is and which way, and neither of the Soul\'s own body', async () => {
+  roomWith(kindAt('music/band.json'));
+  const [it, own] = [await inspect({ this: id(3) }), await inspect({ this: id(1) })];
+  assert.deepEqual([it.metres, it.dir, 'metres' in own, 'dir' in own], [2, 'E', false, false]);
+});
+
 test('a pick_up of a thing that is pushed suggests its push, and never a gesture', () => {
   const asked = roomWith(kindAt('games/card_table.json'));
   assert.deepEqual(suggestionFor(refused('eden:pick_up', id(1), 'moves_by', { thing: id(3) })), { act: `push:${id(3)}`, name: 'push', checked: 'yes' });

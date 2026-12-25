@@ -53,6 +53,7 @@ import { isSpot, sideSpot, toSpot } from './spot.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { nameArg } from '../cli/command-names.mjs';
 import { answersTo, calledOf, nameSaid } from '../soul/clean.mjs';
+import { metresText, nearestOf } from '../view/where.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -417,9 +418,9 @@ export function turnBy(v, deg) {
   return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c];
 }
 
-/** A point word, `x,z` in metres, as µm; null when it is not one. */
+/** A point word, `x,z` in metres (or as people write one: `3, 4`, `3 4`, `(3, 4)`), as µm; null when it is not one. */
 export function pointOf(word) {
-  const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(String(word ?? ''));
+  const m = /^\(?(-?\d+(?:\.\d+)?)(?: ?, ?| )(-?\d+(?:\.\d+)?)\)?$/.exec(String(word ?? '').trim());
   return m ? [Math.round(Number(m[1]) * M), Math.round(Number(m[2]) * M)] : null;
 }
 
@@ -698,7 +699,7 @@ export async function clearNext(req, answer, plan) {
     return b ? `the load met something on its way and was set down; take it again, then it goes on by a clear point: \`part take ${b.crew} ${b.part}\`` : null;
   }
   if (answer.code !== 'souls:crew-held-up') return null;
-  const ask = { ...req, plan: true };
+  const ask = { ...req, ...(answer.place ? { where: answer.place } : {}), plan: true }; // the side as it was seen when it was sent
   delete ask.via; delete ask.key;
   const p = await plan(ask).catch(() => null);
   // The world's own point (#5533: it offers only points whose load way and every carrier's walk are clear): its first,
@@ -1255,7 +1256,6 @@ export function offerNear(bodies, within = NEAR_M) {
   return near.length ? near.map((b) => b.id) : no('carry-nobody-near', `no other Soul within ${within} m: shout what you need ("Who can help carry the rack frames?"), wait, then offer by name`);
 }
 
-const metresText = (m) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m`;
 
 /**
  * "Who needs help?": the group work near this Soul as plain lines (`look`'s `work`): each crew offer to it still open,
@@ -1272,9 +1272,9 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
   }
   const offered = new Set(offers.map((o) => o.crew)), membersOf = (id) => rows.get(id)?.members ?? [];
   const near = crews.filter((c) => !offered.has(c.id) && !membersOf(c.id).some((m) => mine.includes(m.body) || mine.includes(m.soul)))
-    .map((c) => ({ c, m: Math.min(metres(c.id) ?? Infinity, ...membersOf(c.id).map((x) => metres(x.body) ?? Infinity)) }))
+    .map((c) => ({ c, ...nearestOf(metres, [c.id, ...membersOf(c.id).map((x) => x.body)]) }))
     .filter((x) => x.m <= within).sort((a, b) => a.m - b.m);
-  for (const { c, m } of near) {
+  for (const { c, m, dir } of near) {
     if (out.length >= most) break;
     const members = membersOf(c.id), lead = members.find((x) => /:front$/.test(x.role)) ?? members[0];
     const load = c.holds?.[0], want = load ? needs(load.id) : null, short = want === null || members.length < want;
@@ -1282,7 +1282,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
     const at = load ? `holds ${nameSaid(load.name)}` : nearest(c.id) ? `by ${nameSaid(nearest(c.id))}` : 'here';
     // a crew the world formed for work that Souls join (a holder's, a carrier's) is filled by the world: nobody is asked for a place in it
     const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameSaid(nameOf(lead.body))}: say --to ${nameArg(nameOf(lead.body), lead.body)} "I can help"` : '';
-    out.push(`a carry crew (${c.id}, ${metresText(m)}) ${at}: ${members.map((x) => nameSaid(nameOf(x.body))).join(', ') || 'nobody yet'}${hands}${ask}`);
+    out.push(`a carry crew (${c.id}, ${metresText(m, dir)}) ${at}: ${members.map((x) => nameSaid(nameOf(x.body))).join(', ') || 'nobody yet'}${hands}${ask}`);
   }
   return out;
 }

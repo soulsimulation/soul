@@ -88,6 +88,7 @@
 
 import { roomOnFloor } from '../brief/brief.mjs';
 import { insideOf } from '../brief/inside.mjs';
+import { nearestOf } from '../view/where.mjs';
 import { activityWord } from '../together/members.mjs';
 import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
@@ -615,6 +616,11 @@ function search(rows, asked, opts = {}) {
     const by = (aroundNow(), rowsBy);
     return Math.min(metres(row) ?? Infinity, ...row.members.map((m) => (by.get(m.body) ? metres(by.get(m.body)) ?? Infinity : Infinity)));
   };
+  /** Which way it is, beside those metres: `metres`'s own `dir`, of the nearest for an activity. */
+  const dirOfRow = (row, w) => {
+    const d = !metres?.dir ? undefined : !w?.act ? metres.dir(row) : nearestOf(metres, [row, ...row.members.map((m) => rowsBy?.get(m.body)).filter(Boolean)]).dir;
+    return d ? { dir: d } : {};
+  };
   /** A row's words and what it is in (K16: its tree's joined with the places holding it), kept for this find. */
   const info = new Map(), infoOf = (row) => {
     let r = info.get(row);
@@ -848,7 +854,7 @@ function search(rows, asked, opts = {}) {
   const shown = (r) => {
     if (r.part) return partShown(r);
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
-    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(w.act ? activityOf(row, w.act, joins) : {}), ...(why.length ? { why } : {}) };
+    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m), ...dirOfRow(row, w) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(w.act ? activityOf(row, w.act, joins) : {}), ...(why.length ? { why } : {}) };
   };
   /** souls#6451: a part as `find` shows it: its id `<thing id>/<slot or point>`, its name, its thing (`of`) and that
    *  thing's slot or point apart (an id with "/" is no row's: `inspect` takes the thing's), where it is (in its thing),
@@ -856,7 +862,7 @@ function search(rows, asked, opts = {}) {
   const partShown = ({ row, up, m, part: p }) => {
     const at = inOf(row, up);
     return { id: p.id, name: p.name, scale: 'part', of: p.of, ...(p.slot ? { slot: p.slot } : { point: p.point }), ...(at ? { in: at } : {}),
-      ...(paths ? { path: pathOf(up, p) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(p.state ? { state: p.state } : {}),
+      ...(paths ? { path: pathOf(up, p) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m), ...dirOfRow(row) } : {}), ...(p.state ? { state: p.state } : {}),
       ...(p.by ? { by: p.by } : {}), act: p.act, why: [`part: ${p.name}`, `of: ${row.name}`] };
   };
   // souls#6869: nothing is used for it: the words are read again as names, as any other words are

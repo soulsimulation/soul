@@ -33,6 +33,7 @@ import { nameArg, nameCalled, nameWords } from '../cli/command-names.mjs';
 import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
 import { cleanName, NAME_IN_WORDS, nameSaid } from '../soul/clean.mjs';
+import { metresText, nearestOf } from '../view/where.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -41,7 +42,6 @@ export const ANY = 'souls:any';
 const ID = /^[0-9a-f]{32}-\d+$/;
 const local = (v) => String(v ?? '').replace(/^[^:]*:/, '');
 const plainKind = (k) => String(k ?? '').split('@')[0];
-const metresText = (m) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m`;
 const no = (code, detail) => ({ code, detail });
 /** How far an open activity or a wanted step may be for `to_join` to list it, metres. */
 export const JOIN_NEAR_M = 40;
@@ -248,7 +248,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
   for (const r of rows.values()) {
     const kind = r.members ? null : opensBuild(rows, r, ctx, builds), away = kind ? metres(r.id) : undefined;
     if (away <= within) {
-      out.push({ id: r.id, word: 'build', opens: true, members: [], places: placesOf({}, servedOf(served, kind)), started: false, m: away,
+      out.push({ id: r.id, word: 'build', opens: true, members: [], places: placesOf({}, servedOf(served, kind)), started: false, m: away, dir: metres.dir?.(r.id),
         build: { assembly: r, filled: assemblyLook(rows, r, entryOf(r), { slotOf, kinds })?.filled ?? null } });
     }
     if (!r.members || !/_activity$/.test(plainKind(r.kind))) continue;
@@ -258,10 +258,10 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     if (r.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) continue;
     const record = servedOf(served, r.kind), places = placesOf(r, record);
     if (!offeredOf(places).length) continue;
-    const m = Math.min(metres(r.id) ?? Infinity, run?.assembly ? metres(run.assembly.id) ?? Infinity : Infinity, ...r.members.map((x) => metres(x.body) ?? Infinity));
+    const { m, dir } = nearestOf(metres, [r.id, ...(run?.assembly ? [run.assembly.id] : []), ...r.members.map((x) => x.body)]);
     if (!(m <= within)) continue;
     const crew = isCrew(r.kind);
-    const a = { id: r.id, word: record ? wordOfRow(rows, r, ctx) : null, crew, lead: r.members[0], members: r.members, places, started: Boolean(r.started), m };
+    const a = { id: r.id, word: record ? wordOfRow(rows, r, ctx) : null, crew, lead: r.members[0], members: r.members, places, started: Boolean(r.started), m, dir };
     if (run) {
       const look = run.assembly && assemblyLook(rows, run.assembly, entryOf(run.assembly), { slotOf, kinds });
       if (look && allFilled(r, { kinds, card: look })) continue; // #10059: every place of it is filled: nobody is asked to join
@@ -288,20 +288,20 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
   // #5673: a talk's line comes after every activity, crew and wanted step, so it never pushes one out
   const talks = open.filter((a) => a.thing).map((a) => roleLine(a, { nameOf }));
   const lines = open.filter((a) => !a.thing).map((a) => {
-    if (a.opens) return `${nameSaid(a.build.assembly.name, 'an assembly')} (${a.id}, ${metresText(a.m)}${a.build.filled ? `, ${a.build.filled}` : ''}): ${NOBODY_BUILDS}: \`join ${a.id}\``;
+    if (a.opens) return `${nameSaid(a.build.assembly.name, 'an assembly')} (${a.id}, ${metresText(a.m, a.dir)}${a.build.filled ? `, ${a.build.filled}` : ''}): ${NOBODY_BUILDS}: \`join ${a.id}\``;
     const free = freeText(a.places);
     // souls#6498: an activity the world runs: its members, its filled places and its one join, also with no member
     if (a.build) {
       const what = a.build.assembly ? `${nameSaid(a.build.assembly.name, 'an assembly')}'s ${a.word}` : a.word, n = a.members.length;
-      return `${what} (${a.id}, ${metresText(a.m)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}) has free places: ${free}: \`join ${a.id}\``;
+      return `${what} (${a.id}, ${metresText(a.m, a.dir)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}) has free places: ${free}: \`join ${a.id}\``;
     }
     const who = nameSaid(nameOf(a.lead.body));
     if (a.crew) {
       const what = a.slot ? ` to bring a ${a.slot.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')} to ${nameSaid(a.slot.bayName, a.slot.bay)}, slot ${a.slot.name}` : '';
       const hands = a.need ? `, ${inCrew(a, a.places)} of ${a.need} hands` : '';
-      return `${who} opened a carry crew${what} (${a.id}, ${metresText(a.m)}${hands}); free places: ${free}: \`join ${a.id}\``;
+      return `${who} opened a carry crew${what} (${a.id}, ${metresText(a.m, a.dir)}${hands}); free places: ${free}: \`join ${a.id}\``;
     }
-    return `${who}'s ${a.word} (${a.id}, ${metresText(a.m)}, ${a.started ? 'started' : 'not started yet'}) has free places: ${free}: \`join ${a.id}\``;
+    return `${who}'s ${a.word} (${a.id}, ${metresText(a.m, a.dir)}, ${a.started ? 'started' : 'not started yet'}) has free places: ${free}: \`join ${a.id}\``;
   });
   return [...lines, ...assemblyLines(wanted, most - lines.length), ...talks].slice(0, most);
 }
@@ -1106,10 +1106,10 @@ export function floorLines(rows, { mine, metres, entryOf, nameOf, within = JOIN_
   for (const r of rows.values()) {
     const link = entryOf(r)?.roles?.now?.floor?.held, m = link ? metres(r.id) : undefined;
     const ends = m <= within ? holdersOf(r, link) : [];
-    if (ends.length) near.push({ r, m, id: ends[0], many: ends.length, thing: rows.get(ends[0]) });
+    if (ends.length) near.push({ r, m, dir: metres.dir?.(r.id), id: ends[0], many: ends.length, thing: rows.get(ends[0]) });
   }
-  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, id, many, thing }) => {
-    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m)})`, more = many > 1 ? `. ${many} things are linked there for it: the first counts` : '';
+  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, dir, id, many, thing }) => {
+    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m, dir)})`, more = many > 1 ? `. ${many} things are linked there for it: the first counts` : '';
     if (!thing || !rows.has(thing.parent)) return `who has the floor ${at} is not known: your copy does not show where the thing it goes with is (${id})${more}. You may speak without it`;
     const it = `the ${local(plainKind(thing.kind)).replace(/_/g, ' ')} (${thing.id})`;
     if (mine.includes(thing.parent)) return `you have the floor ${at}: you hold ${it}${more}. To pass it: \`give ${thing.id} --to <name>\``;
@@ -1222,7 +1222,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     // souls#7921: a member of a role with a turn: whether it is its turn now, else whose
     const turns = held?.turn ? turnsNow(r, entryOf(r)) : null, turn = turns ? { mine: turns.some((x) => x.role === held.role), now: turns.map((x) => x.role), acts: held.acts, begins: held.turn.begins } : null;
     const leads = held ? emptyLeads(roles, held, idle ? idle.starter : null) : [];
-    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}), ...(leads.length ? { leads } : {}),
+    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, dir: metres.dir?.(r.id), state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}), ...(leads.length ? { leads } : {}),
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
       ...(held ? { asks: asksOf(entryOf(r), held.acts), talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, applies, within: useReach(entryOf(r), held.role) }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
@@ -1254,12 +1254,12 @@ export function roleLine(t, { nameOf }) {
   // every role's holders are in `state` (souls#7032), a hall of listeners named only up to HOLDERS_NAMED and counted
   const said = state + (floor ? `, ${floor}` : '');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
-  if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place. You are not a member.`;
+  if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m, t.dir)}${said}) has no free place. You are not a member.`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');
   // souls#7326: a thing that needs more holders than one joiner: how many, and whether anyone else is near to come
   const waits = t.waits ?? [], more = waits.length - (any && waits.includes(any.role) ? 1 : 0);
   const needs = more > (t.others ?? 0) ? `; it needs its ${andList(waits)} held to start: ${more} more besides you, and ${t.others ? `${t.others} other Soul${t.others > 1 ? 's are' : ' is'} near` : 'no other Soul is near'}` : '';
-  return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has free places: ${free}${needs}. You are not a member. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
+  return `the ${t.word} (${t.id}, ${metresText(t.m, t.dir)}${said}) has free places: ${free}${needs}. You are not a member. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
 }
 
 /**

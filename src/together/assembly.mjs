@@ -8,15 +8,15 @@
 //
 //   deck row (<id>, 6 m): 9 of 26 places filled, 3 can be filled now, 1 being brought: `look <id>`
 //   you hold frame_3 of deck row (<id>) with Bo: not braced: it stands only while held: `look <id>`
-//   beam_2_low_l of deck row: a deck beam, 2 hands, a loose one 4 m away (<id>): `carry open <id> --to <id> beam_2_low_l`
+//   beam_2_low_l of deck row: a deck beam, 2 hands, a loose one 4 m NE (<id>): `carry open <id> --to <id> beam_2_low_l`
 
 import { crewNeeds, isCrew } from '../carry/carry.mjs';
 import { nameIn, slotsCard } from './members.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { awayText, metresText } from '../view/where.mjs';
 
 const plainKind = (k) => String(k ?? '').split('@')[0];
 const local = (v) => String(v ?? '').replace(/^[^:]*:/, '');
-const metresText = (m) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m`;
 const handsText = (n) => `${n} ${n === 1 ? 'hand' : 'hands'}`;
 const a = (what) => `${/^[aeiou]/i.test(what) ? 'an' : 'a'} ${what}`;
 /** How far an assembly or a loose part may be for `look` to list it, metres (`./join.mjs` `JOIN_NEAR_M`). */
@@ -51,10 +51,10 @@ export function wantedNear(rows, cards, { metres, entryOf, kinds = {}, claimed =
       const k = open.findIndex((s) => takes.get(s.slot).has(kindOf(r)));
       if (k < 0) continue;
       const [s] = open.splice(k, 1);
-      places.push({ slot: s.slot, takes: s.takes ?? local(r.kind).replace(/_/g, ' '), hands: crewNeeds(entryOf(r) ?? kinds[kindOf(r)]), part: r, pm });
+      places.push({ slot: s.slot, takes: s.takes ?? local(r.kind).replace(/_/g, ' '), hands: crewNeeds(entryOf(r) ?? kinds[kindOf(r)]), part: r, pm, dir: metres.dir?.(r.id) });
       if (!open.length) break;
     }
-    out.push({ bay: row, m, ...c, places });
+    out.push({ bay: row, m, dir: metres.dir?.(row.id), ...c, places });
   }
   return out.sort((a, b) => (a.filled === a.all) - (b.filled === b.all) || a.m - b.m);
 }
@@ -70,8 +70,8 @@ function countsOf(card) {
 
 /** An assembly's count line: `<name> (<id>, <m>): <filled> of <all> places filled, <n> being brought, <n> more can be
  *  filled now: \`look <id>\``; a full one says built. `m` undefined: no metres. */
-export function countLine({ bay, m, filled, all, now, bringing }) {
-  const at = `${nameSaid(bay.name, 'an assembly')} (${bay.id}${m === undefined ? '' : `, ${metresText(m)}`})`;
+export function countLine({ bay, m, dir, filled, all, now, bringing }) {
+  const at = `${nameSaid(bay.name, 'an assembly')} (${bay.id}${m === undefined ? '' : `, ${metresText(m, dir)}`})`;
   const counts = filled === all ? `built, ${filled} of ${all} places filled`
     : `${filled} of ${all} places filled, ${bringing} being brought${now === null ? '' : `, ${now} more can be filled now`}`;
   return `${at}: ${counts}: \`look ${bay.id}\``;
@@ -79,7 +79,7 @@ export function countLine({ bay, m, filled, all, now, bringing }) {
 
 /** A listed place's line: `<place> of <assembly>: a <part kind>, <n> hands, a loose one <m> away (<id>): \`carry open
  *  <part> --to <assembly> <place>\``. */
-export const placeLine = (bay, p) => `${p.slot} of ${nameSaid(bay.name, 'the assembly')}: ${a(p.takes)}, ${handsText(p.hands)}, a loose one ${metresText(p.pm)} away (${p.part.id}): `
+export const placeLine = (bay, p) => `${p.slot} of ${nameSaid(bay.name, 'the assembly')}: ${a(p.takes)}, ${handsText(p.hands)}, a loose one ${awayText(p.pm, p.dir)} (${p.part.id}): `
   + `\`carry open ${p.part.id} --to ${bay.id} ${p.slot}\``;
 
 /** `look`'s lines for the assemblies near (`wantedNear`), at most `most`: each one's count line, then as many of its
@@ -110,7 +110,7 @@ export function holderLines(rows, crew, { slotOf, kinds, mine, metres = () => un
   if (!site || !standing(kinds[part.entry ?? part.kind])) return null;
   const braced = bracedText(site, n), place = Object.keys(entry?.slots ?? {})[n - 1];
   if (!braced || !place) return null;
-  const count = countLine({ bay: site, m: metres(site.id), ...countsOf(slotsCard(rows, site, entry, slotOf, (k) => kinds[k])) });
+  const count = countLine({ bay: site, m: metres(site.id), dir: metres.dir?.(site.id), ...countsOf(slotsCard(rows, site, entry, slotOf, (k) => kinds[k])) });
   const others = (crew.members ?? []).filter((x) => !mine.includes(x.body) && !mine.includes(x.soul)).map((x) => nameIn(rows, x.body, mine));
   const cmd = site.braced.has(n) ? `leave ${crew.id}` : `look ${site.id}`;
   return [count, `you hold ${place} of ${nameSaid(site.name, 'the assembly')} (${site.id})${others.length ? ` with ${others.join(', ')}` : ''}: ${braced}: \`${cmd}\``];

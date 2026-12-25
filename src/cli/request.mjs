@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS, HOME_USAGES } from '../home/commands.mjs';
 import { plainName } from '../soul/home.mjs';
-import { goTime } from '../carry/carry.mjs';
+import { goTime, pointOf } from '../carry/carry.mjs';
+import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
@@ -336,10 +337,13 @@ export function requestOf(argv, env = process.env) {
   // history's --soul is its question; --as is the Soul asking.
   const asking = taken.asking;
   if (asking) [opts.of, opts.soul] = [opts.soul, opts.as];
-  // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres.
+  // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres. soulsimulation/soulsimulation#9535:
+  // any other words are one place, by its name or by a side of a thing (`walk 2 m left of the bench`).
   if (args[0] === 'walk') {
-    if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? ''))) return { refused: 'walk-usage', detail: 'walk <x>,<z> [--wait]: a point in metres, x east and z south' };
-    args.splice(0, 2, 'act', `walk:${args[1]}`);
+    const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), point = [2, 3].find((k) => args.length >= k && pointOf(args.slice(1, k).join(' '))), end = point ?? (more < 0 ? args.length : more);
+    const said = pointOf(args.slice(1, end).join(' '))?.map((v) => v / 1e6).join() ?? args.slice(1, end).join(' '); // two numbers are a point, never a name; // `walk north`: a side of nothing, with no distance, is no place
+    if (!said || placeWords(`1 m ${said}`)?.of === 'me') return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | 2 m N | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
+    args.splice(0, end, 'act', `walk:${said}`);
   }
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
@@ -628,7 +632,7 @@ export function requestOf(argv, env = process.env) {
     else if (does === 'lift') Object.assign(req, { crew: a, load: b });
     else if (does === 'turn') Object.assign(req, { crew: a, deg: b });
     // A place named in words (`carry to <crew> the loading spot`) is one name, with no slot.
-    else if (does === 'to' && (b === 'the' || words.length > 4)) Object.assign(req, { crew: a, where: words.slice(2).join(' '), ...(go !== undefined ? { go: goTime(go) } : {}) });
+    else if (does === 'to' && (b === 'the' || words.length > 4 || placeWords(words.slice(2).join(' ')))) Object.assign(req, { crew: a, where: words.slice(2).join(' '), ...(go !== undefined ? { go: goTime(go) } : {}) });
     else if (does === 'to') Object.assign(req, { crew: a, where: b, ...(c !== undefined ? { slot: c } : {}), ...(go !== undefined ? { go: goTime(go) } : {}) });
     else if (does !== 'list') req.crew = a;
     if (does === 'to' && via !== undefined) req.via = via;
