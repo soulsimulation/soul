@@ -446,6 +446,39 @@ test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s 
   assert.match(part.detail, /1 edits were made: the world's own words$/);
 });
 
+// A kind made before a rule for new definitions stands and works where it is; a world its file is brought into refuses it.
+test('an import says which kinds of the file this world would not take, by name, before anything changes', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-import-kinds-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const put = new Map(), rec = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); put.set(h, b); return h; };
+  const root = rec(new Map([[1, [Uint8Array.from(Buffer.alloc(16, 0x4d)), 1]], [2, 'souls:place@1220dd']]));
+  const editsWaiting = new Map(), sent = [];
+  let world = null; // the world's own refusal, for a rule the kit has not
+  bind({
+    ageAfter: async () => 0, answer: creatorOp, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => put.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, home,
+    INTENT_MOST: 1 << 20, note() {}, queued: [], save() {}, scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => {
+      const frame = new Map([[2, new Map([[3, world ? 2 : 1]])]]);
+      editsWaiting.get(sequence)({ kind: 'answer', sequence, ...(world ? { answer: 2, ...world } : { answer: 1, names: Object.fromEntries([1, 2, 3].map((k) => [k, `${'4d'.repeat(16)}-${10 + k}`])) }) }, frame);
+    }),
+    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definitionKind: () => 'souls:kind@1220ee',
+      defineName: (text) => { const odd = Object.keys(JSON.parse(text).forms).find((f) => /[^a-z0-9_]/.test(f)); return JSON.stringify(odd ? { ok: false, code: 'kind.invalid', detail: `the form "${odd}" is no name` } : { ok: true, kind: 'x' }); } },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const id = (n) => `${'5e'.repeat(16)}-${n}`, file = join(home, 'w.json');
+  const kind = (n, name, form) => ({ id: id(n), kind: 'souls:kind@1220ee', parent: id(1), fields: { 1: `${name}@1220aa`, 2: { hex: Buffer.from(JSON.stringify({ kind: name, forms: { [form]: {} } })).toString('hex') } } });
+  const bring = (...kinds) => { writeFileSync(file, JSON.stringify({ format: 'souls-world/1', nodes: [{ id: id(1), kind: 'souls:place@1220dd', parent: null, fields: {} }, ...kinds] })); return creatorOp({ op: 'import', file }); };
+  const no = await bring(kind(2, 'yard:bell', 'ring it'), kind(3, 'yard:lamp', 'light'), kind(4, 'yard:gate', 'Open'));
+  assert.deepEqual([no.ok, no.code, no.sent, sent.length], [false, 'import.kind', false, 0], JSON.stringify(no));
+  assert.deepEqual(no.kinds.map((k) => [k.kind, k.id, k.code]), [['yard:bell@1220aa', id(2), 'kind.invalid'], ['yard:gate@1220aa', id(4), 'kind.invalid']]);
+  assert.equal(no.detail, `this world does not take 2 kinds the file defines: "yard:bell" (${id(2)}): the form "ring it" is no name; "yard:gate" (${id(4)}): the form "Open" is no name. Nothing changed`);
+  assert.equal((await bring(kind(3, 'yard:lamp', 'light'))).ok, true, 'a plain one goes in');
+  world = { reason: 'kind.invalid', op: 1, detail: 'a rule this kit does not know' };
+  const late = await bring(kind(3, 'yard:lamp', 'light'), kind(5, 'yard:post', 'light'));
+  assert.equal(late.code, 'kind.invalid', JSON.stringify(late));
+  assert.match(late.detail, /at the kind "yard:post"\); 0 edits were made: a rule this kit does not know$/);
+});
+
 // soulsimulation/soulsimulation#9775: a ferry under way read as standing at the place it was put
 test('describe gives a thing on a course the place it was put, where it is now and that it moves', async () => {
   const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return h; };

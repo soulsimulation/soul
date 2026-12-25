@@ -253,6 +253,8 @@ export function importOf(file, target) {
       for (const [name, src] of waiting) { const id = answerNames[name] ?? answerNames[String(name)]; if (id) ids.set(src, id); }
       waiting = null;
     },
+    /** The file's nodes still to be placed. */
+    placing: () => todo,
     left: () => todo.length + sets.length + pending.length,
     ids,
   };

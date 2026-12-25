@@ -29,7 +29,7 @@ import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
-import { calledOf, nameSaid } from '../soul/clean.mjs';
+import { calledOf, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -490,6 +490,20 @@ function furnishBatch(w, claim) {
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }
 
+/** The kinds a file defines that this world would not take, `[{ kind, id, code, detail }]`, `id` the definition's in the file:
+ *  a rule for new definitions that came after a kind was made refuses it here, where the world it stands in still keeps it. */
+function kindsRefused(nodes) {
+  const own = String(wire.definitionKind?.() ?? '').split('@')[0], out = [];
+  for (const n of own ? nodes : []) {
+    const record = n.fields?.[2]?.hex;
+    if (String(n.kind).split('@')[0] !== own || typeof record !== 'string') continue;
+    const d = JSON.parse(wire.defineName(Buffer.from(record, 'hex').toString('utf8')));
+    if (!d.ok) out.push({ kind: cleanName(n.fields[1]) || n.id, id: n.id, code: d.code, detail: d.detail ?? d.code });
+  }
+  return out;
+}
+const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind.split('@')[0])} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
+
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
  *  any edit does (#3701, #3694). */
@@ -500,7 +514,9 @@ async function runPlan(plan, under = {}) {
   const made = []; // their answers, for what the world says beside its receipts
   for (let ops; (ops = plan.next());) {
     const a = await answer({ op: 'edit', ops, ...named });
-    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}); ${edits} edits were made${a.detail ? `: ${a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
+    // a definition refused by a rule this client's kit lacks: its kind is named
+    const kind = String(a.code).startsWith('kind.') ? String(ops[a.op]?.fields?.[1] ?? '').split('@')[0] : '';
+    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
     plan.took(a.names);
     made.push(a);
     edits++;
@@ -767,6 +783,8 @@ export async function creatorOp(req) {
       await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       try { plan = importOf(file, exportOf(copy)); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
+      const refused = kindsRefused(plan.placing());
+      if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
       return runPlan(plan, req);
     }
     case 'check': {
