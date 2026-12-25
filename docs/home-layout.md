@@ -247,7 +247,7 @@ that writes and is not here fails it.
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,
   `home/news.mjs`,
-  `home/output.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
+  `home/output.mjs`, `home/scene.mjs`, `home/seats.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,
   `schedule/schedule.mjs`; `shoot/clip.mjs`, `shoot/recall.mjs`, `shoot/recordings.mjs`, `shoot/setup.mjs`,
   `shoot/shoot.mjs`; `soul/consolidate.mjs`, `soul/memory-folder.mjs`, `soul/memory.mjs`; `stats/trace.mjs`;
   `upgrade/auto.mjs`, `upgrade/replace.mjs`, `upgrade/served.mjs`, `upgrade/upgrade.mjs`; `wake/hooks.mjs`,
