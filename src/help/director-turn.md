@@ -1,7 +1,7 @@
 # help director-turn
 When: one Soul's turn, by a helper agent or by yourself.
 
-`<soul> turn` starts it, whoever takes it: the four steps, who the Soul is, your owner's wishes, what woke it, what waits, its plan and the room, in one answer.
+`<soul> turn` starts it, whoever takes it: your owner's words, the steps, who the Soul is, what woke it, what waits, its plan and the room, in one answer.
 
 **A helper each.** Its whole prompt is one sentence, the words of the `turns` line: run `node ~/.souls/soul.mjs <soul> turn` and do its steps. Add nothing another Soul heard. Start all of them in one message:
 - Claude Code: the Agent tool, in the background; a small model unless your owner says.

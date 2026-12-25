@@ -134,7 +134,14 @@ export const PLAYS = {
         [/carry it through/, async () => 'I hold my end and walk with Bo'],
         [/sit down on it/, async (me) => ((await me.sit('garden bench')) ? 'I sit on it' : 'I cannot sit on it')]],
       Dov: [
-        [/opens the garden gate/, async (me) => { const gate = await me.id('garden gate'), open = await me.act(`open:${gate}`); await me.act(`walk:${await me.id('hedge')}`); await me.say('It is open, mind the posts!'); return open ? 'the gate is open' : 'the gate stays shut'; }],
+        [/opens the garden gate/, async (me) => {
+          const gate = await me.id('garden gate'), aside = await me.id('hedge');
+          let open = await me.act(`open:${gate}`);
+          if (!open) { await me.act(`walk:${aside}`); open = await me.act(`open:${gate}`); } // round the two with the bench, as the refusal says
+          if (!open) return 'the gate stays shut';
+          await me.act(`walk:${aside}`); await me.say('It is open, mind the posts!');
+          return 'the gate is open';
+        }],
         [/says how it looks/, async (me) => { await me.say('As if it had always stood there.'); return 'said'; }],
         [/^not begun/, async () => 'I look at the clouds']],
     },
