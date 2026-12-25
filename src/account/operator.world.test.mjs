@@ -148,7 +148,7 @@ test('an operator edits a world by its name, says so at every step, and ends wit
   const model = join(dir, 'step.glb');
   writeFileSync(model, boxesGlb([[-0.5, 0, -0.5, 0.5, 0.2, 0.5]]));
   const up = await cli(home, 'god', 'upload', model, ...as);
-  assert.match(up.hash, /^[0-9a-f]{64}$/);
+  assert.match(up.hash, /^1220[0-9a-f]{64}$/);
   assert.ok(JSON.stringify(await cli(home, 'god', 'uploads', ...as)).includes(up.hash));
   const placed = await cli(home, 'god', 'place', 'eden:table', '--in', ground, '--at', '7,5', ...as);
   assert.deepEqual([placed.ok, /as an operator/.test(placed.acting)], [true, true], JSON.stringify(placed));
