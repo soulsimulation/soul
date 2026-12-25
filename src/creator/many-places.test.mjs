@@ -2,8 +2,8 @@
 // it and one by the road, a Soul, a helper's claimed area and a bank.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { asksMany, DOOR_M, eachSpots, GAP_M, guardOf, manyOf, placesOf, regionOf, scatterSpots, sendMany, SOUL_M } from './many-places.mjs';
-import { copySpace, inside, overlap, SPOT_TAKEN } from './space.mjs';
+import { asksMany, besideAlready, DOOR_M, eachSpots, GAP_M, guardOf, manyOf, placesOf, regionOf, scatterSpots, sendMany, SOUL_M } from './many-places.mjs';
+import { copySpace, inside, overlap, relationSpots, SPOT_TAKEN } from './space.mjs';
 import { requestOf } from './souls-god.mjs';
 
 const mm = (ring) => ring.map((p) => p.map((v) => v * 1000)), sq = (x0, z0, x1, z1) => mm([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]);
@@ -73,6 +73,73 @@ test('a lamp at each bench: one beside each, on its square too, never on the roa
   assert.throws(() => eachSpots(['g-9'], 'eden:lamp', { ...made(), guard: () => 'thing', entries, ground: 'g-2', called: () => 'the bench' }), (e) => /^the bench: .*Nothing placed: leave it out with --not g-9/.test(e.message));
 });
 
+// an inn 12 m by 6 of two rooms side by side, and one room over both; a stool 0.5 m from the first room's wall, one in the
+// middle of the second, one upstairs over a full kitchen; a store no wider than its crate
+const inn = () => copySpace([
+  { id: 'h-1', name: 'ground', kind: 'eden:ground@1', parent: null },
+  { id: 'h-2', name: 'inn', kind: 'eden:cottage@1', parent: 'h-1', ...at(50, 0) }, { id: 'h-3', name: 'floor', kind: 'eden:floor@1', parent: 'h-2', pos: [0, 0, 0] }, { id: 'h-4', name: 'upper floor', kind: 'eden:floor@1', parent: 'h-2', pos: [0, 3e6, 0] },
+  { id: 'h-5', name: 'hall', kind: 'eden:room@1', parent: 'h-3', ...at(-3, 0), outline: sq(-3, -3, 3, 3) }, { id: 'h-6', name: 'kitchen', kind: 'eden:room@1', parent: 'h-3', ...at(3, 0), outline: sq(-3, -3, 3, 3) },
+  { id: 'h-7', name: 'loft', kind: 'eden:room@1', parent: 'h-4', pos: [0, 0, 0], outline: sq(-6, -3, 6, 3) },
+  { id: 'h-8', name: 'stool', kind: 'eden:stool@1', parent: 'h-5', ...at(2.3, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] }, { id: 'h-9', name: 'stool', kind: 'eden:stool@1', parent: 'h-6', ...at(0, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] },
+  { id: 'h-10', name: 'stool', kind: 'eden:stool@1', parent: 'h-7', ...at(-3, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] },
+  { id: 'h-11', name: 'store', kind: 'eden:room@1', parent: 'h-1', ...at(80, 0), outline: sq(-0.6, -0.6, 0.6, 0.6) }, { id: 'h-12', name: 'crate', kind: 'eden:crate@1', parent: 'h-11', ...at(0, 0), solids: [[0, 0, 500, 500, 0, 0, 1000]] },
+  { id: 'h-13', name: 'store', kind: 'eden:room@1', parent: 'h-1', ...at(90, 0), outline: sq(-0.6, -0.6, 0.6, 0.6) }, { id: 'h-14', name: 'crate', kind: 'eden:crate@1', parent: 'h-13', ...at(0, 0), solids: [[0, 0, 500, 500, 0, 0, 1000]] },
+  { id: 'h-15', name: 'post', kind: 'eden:post@1', parent: 'h-1', ...at(110, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] }, { id: 'h-16', name: 'fence', kind: 'eden:fence@1', parent: 'h-1', ...at(110, 0), solids: [[320, 0, 40, 4000, 0, 0, 1000]] },
+]);
+const ROOMS = { 'h-8': [44, -3, 50, 3], 'h-9': [50, -3, 56, 3], 'h-10': [44, -3, 56, 3] };
+const roomRing = (id) => { const [a, b, c, d] = ROOMS[id]; return [[a, b], [c, b], [c, d], [a, d]]; };
+
+test('beside a thing in a room is in that room, on its storey: half a metre from a wall too, by --each, --near, --against and --between', () => {
+  const world = (space) => ({ space, entries, ground: 'h-1', guard: () => null }), space = inn(), spots = eachSpots(Object.keys(ROOMS), 'eden:lamp', world(space));
+  assert.deepEqual(spots.map((s) => [s.of, s.in]), [['h-8', 'h-5'], ['h-9', 'h-6'], ['h-10', 'h-7']]);
+  for (const s of spots) assert.ok(box(s.at, [0.4, 0.4]).every((c) => inside(roomRing(s.of), c)), `${s.of} at ${s.at}`);
+  // the loft's stool stands over the hall: a lamp beside each may stand over the other, on its own floor
+  for (const rel of [{ near: 'h-8' }, { against: 'h-8' }, { against: 'h-9' }, { near: 'h-10' }]) {
+    const [s] = relationSpots(rel, { kind: 'eden:lamp' }, world(inn())), id = Object.values(rel)[0];
+    assert.ok(box(s.at, [0.4, 0.4]).every((c) => inside(roomRing(id), c)), `${JSON.stringify(rel)} at ${s.at}`);
+  }
+  const two = inn();
+  two.add({ id: 'h-20', name: 'stool', kind: 'eden:stool@1', parent: 'h-6', pos: [2e6, 0, 0], solids: [[0, 0, 200, 200, 0, 0, 450]] });
+  const [mid] = relationSpots({ between: ['h-9', 'h-20'] }, { kind: 'eden:lamp' }, world(two));
+  assert.ok(Math.hypot(mid.at[0] - 54, mid.at[1]) < 0.01 && mid.in === 'h-6', JSON.stringify(mid));
+  // nothing of the kitchen's is in the way in the hall; what stands in the room still is
+  const full = inn();
+  full.add({ id: 'h-21', name: 'rug', kind: 'eden:crate@1', parent: 'h-6', pos: [0, 0, 0], solids: [[0, 0, 2900, 2900, 0, 0, 1000]] });
+  assert.throws(() => relationSpots({ near: 'h-9' }, { kind: 'eden:lamp' }, world(full)), { code: 'place.no-room' });
+  full.add({ id: 'h-22', name: 'rug', kind: 'eden:crate@1', parent: 'h-5', pos: [0, 0, 0], solids: [[0, 0, 2900, 2900, 0, 0, 1000]] });
+  const [up] = relationSpots({ near: 'h-10' }, { kind: 'eden:lamp' }, world(full));
+  assert.ok(up.in === 'h-7' && Math.hypot(up.at[0] - 47, up.at[1]) < 0.8, `right by its stool, though the hall below is full: ${up.at}`);
+});
+
+test('things without room beside them are all named at once, and those that have one already are counted', () => {
+  const space = inn(), w = { space, entries, ground: 'h-1', guard: () => null, called: (id) => `crate ${id}` };
+  assert.throws(() => eachSpots(['h-9', 'h-12', 'h-14'], 'eden:lamp', w), (e) => e.code === 'place.no-room' && e.message.startsWith('no room beside 2 of the 3: crate h-12; crate h-14. Nothing placed: for the other 1 send the same words with --not') && e.without.join() === 'h-12,h-14');
+  const rows = [{ id: 'h-30', kind: 'eden:lamp@1', parent: 'h-6', pos: [1e6, 0, 0] }, { id: 'h-31', kind: 'eden:lamp@1', parent: 'h-7', pos: [3e6, 0, 0] }], lit = inn();
+  for (const r of rows) lit.add({ ...r, name: 'lamp', solids: [[0, 0, 200, 200, 0, 0, 3000]] });
+  assert.deepEqual(besideAlready(['h-8', 'h-9', 'h-10'], 'eden:lamp', rows, lit), ['h-9'], 'not the one across the wall, nor the one upstairs, 5.5 m from its stool');
+  assert.deepEqual(besideAlready(['h-9'], 'eden:lamp', rows, lit, 0.3), []);
+});
+
+test('a fence beside a thing: its own side first, the far side only when there is no other', () => {
+  // close by it is taken: the first spot free is east, over the fence
+  const w = () => ({ space: inn(), entries, ground: 'h-1' }), [s] = relationSpots({ near: 'h-15' }, { kind: 'eden:lamp' }, { ...w(), may: (p) => Math.hypot(p[0] - 110, p[1]) > 0.72 });
+  assert.ok(s.at[0] < 110.28, `west of the fence: ${s.at}`);
+  const [far] = relationSpots({ near: 'h-15' }, { kind: 'eden:lamp' }, { ...w(), may: (p) => p[0] > 110.3 });
+  assert.ok(far.at[0] > 110.36, `beyond it when nothing else is free: ${far.at}`);
+});
+
+test('a scattered thing lies wholly in the place asked for, and a count that is said to fit does', () => {
+  const ring = (x, z, r) => Array.from({ length: 32 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 16), z + r * Math.sin((i * Math.PI) / 16)]);
+  assert.throws(() => scatterSpots({ rings: [ring(-5, 8, 0.4)], kinds: ['eden:tree'], n: 1 }, made()), (e) => e.fits === 0 && /^none fits there .*the edge of the place asked for/.test(e.message));
+  for (const s of scatterSpots({ rings: [ring(-5, 8, 4)], kinds: ['eden:lamp'], n: 6 }, made())) assert.ok(box(s.at, s.size).every((c) => inside(ring(-5, 8, 4), c)), `${s.at}`);
+  for (let i = 0; i < 20; i++) {
+    const rings = [ring(-5, 12, 2.2 + i / 10)], ask = (n) => scatterSpots({ rings, kinds: ['eden:tree'], n, seed: `wood ${i}` }, made());
+    let fits; try { ask(64); } catch (e) { fits = e.fits; }
+    assert.ok(fits > 0, `${i}: ${fits}`);
+    assert.equal(ask(fits).length, fits, `${i}: ${fits} fit`);
+  }
+});
+
 test('where to scatter: a named area, a thing with an outline, a circle, a rectangle, round a thing', () => {
   const { space } = made(), named = (words) => (words === 'Birch Hill' ? { within: { name: 'Birch Hill', rings: hill, ids: ['g-12'] } } : /^g-/.test(words) ? { in: words } : { ok: false, code: 'select.area-unknown', detail: 'no area', choices: ['Birch Hill'] });
   assert.deepEqual(regionOf({ in: 'Birch Hill' }, space, named), { rings: hill, name: 'Birch Hill', ids: ['g-12'] });
@@ -87,6 +154,7 @@ test('where to scatter: a named area, a thing with an outline, a circle, a recta
 test('the words: what goes with --each and with --scatter, as an edit and as a check', () => {
   assert.ok(asksMany(['lamp', '--each', 'bench']) && !asksMany(['lamp', '--near', 'bench']));
   assert.deepEqual(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--in', 'park', '--not', 'a-1']).req, { op: 'edit', world: { verb: 'place', each: 'eden:bench', in: 'park', not: 'a-1', kind: 'eden:lamp' } });
+  assert.equal(requestOf(['place', 'eden:lamp', '--each', 'eden:bench', '--expect', '35-0a1b2c3d']).req.world.expect, '35-0a1b2c3d');
   assert.deepEqual(requestOf(['check', 'place', 'eden:tree,eden:pine', '--scatter', '12', '--in', 'Birch Hill']).req, { op: 'check', world: { verb: 'place', scatter: '12', in: 'Birch Hill', kind: 'eden:tree,eden:pine' } });
   for (const bad of [['tree', '--scatter', '0', '--in', 'x'], ['tree', '--scatter', '65', '--in', 'x'], ['tree', '--scatter', '5'], ['tree', '--scatter', '5', '--in', 'x', '--circle', '1,2,3'], ['tree', '--scatter', '5', '--near', '1,2'], ['a,b', '--each', 'bench'], ['--each', 'bench'], ['tree', '--scatter', '3', '--each', 'bench'], ['tree', '--each', 'bench', '--gap', '2']]) assert.throws(() => manyOf(bad), { code: 'usage' }, bad.join(' '));
   assert.throws(() => requestOf(['place', 'lamp', '--each', 'bench', '--when-clear']), { code: 'usage' });

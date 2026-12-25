@@ -356,10 +356,20 @@ test('soulsimulation/soulsimulation#10032: a rack bay and a timber shade to buil
   }
 });
 
-test('many in one sentence: a wood over an area with a pond and a path in it, a lamp at each bench, all but one of them; and a cottage kept out of the pond', async () => {
+test('many in one sentence: beside a thing in a room is in that room; a wood over an area with a pond and a path in it, a lamp at each bench, all but one of them; and a cottage kept out of the pond', async () => {
   const [x, z] = freeNear('44x44', '-30,-80'), god = (...words) => { const a = cli(GOD, godHome, words); assert.equal(a.ok, true, JSON.stringify(a)); return a; };
   const there = (a) => waitFor(() => { const t = things(), ids = Object.values(a.names); return ids.length && ids.every((id) => t.has(id)) ? ids.map((id) => t.get(id)) : null; });
   const on = (n) => [n.at[0], n.at[2]], off = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
+  // beside a thing in a room: in that room, by --each and by --near
+  const room = [...things().values()].find((n) => /^eden:room/.test(n.kind)), [post] = await there(god('place', 'eden:lamp_post', '--inside', room.id));
+  for (const words of [['--each', post.id], ['--near', post.id]]) {
+    const [l] = await there(god('place', 'eden:lamp_post', ...words));
+    assert.deepEqual([l.parent, cli(GOD, godHome, ['where', on(l).join(',')]).room?.id], [room.id, room.id], `${words[0]}: ${on(l)}`);
+    assert.ok(off(on(l), on(post)) < 2, `beside it: ${on(l)} and ${on(post)}`);
+    god('undo');
+    await waitFor(() => !things().has(l.id));
+  }
+  god('undo');
   await there(god('place', 'eden:pond', '--circle', `${x - 10},${z - 10},7`, '--in', ground));
   await there(god('place', 'eden:footpath', '--path', `[[${x - 20},${z + 6}],[${x + 20},${z + 6}]]`, '--width', '3', '--in', ground));
   const benches = [];

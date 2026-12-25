@@ -172,7 +172,8 @@
 //   place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]      a grid: C along x, R along z; one batch,
 //                                                all or none (at most 64); with --facing n|e|s|w they all face it
 //   place <kind> --each <kind|ids> [--in ..] [--near x,z --radius m] [--area ..] [--not ids] [--dist m]
-//                                                one beside each thing picked; at most 64, one edit (many-places.mjs)
+//                                                one beside each thing picked, in its room; at most 64, one edit
+//                                                (many-places.mjs); over 20 ask first, as select does (--expect)
 //   place <kind>[,<kind>...] --scatter <n> --in <area|id> | --near <x,z|id> --radius m | --area | --rect | --circle
 //                                                n over open ground: off water, roads and doors, room to walk between
 //   a part that stands only seated or held (a frame) placed loose lies flat, front face up, its top along +x; a beam,
