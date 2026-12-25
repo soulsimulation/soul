@@ -10,7 +10,7 @@
 
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
-import { rolesOf } from '../together/join.mjs';
+import { buildOf, rolesOf } from '../together/join.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The most choices a refusal names. */
@@ -152,11 +152,12 @@ export function missingColon(verb, rest, ctx) {
  *  other offers are named as what it offers, never as the act that was meant (soulsimulation#9749); and a Soul with no
  *  body in the world (`ctx.away`) is told how to come in, since the act may be its body's own. A `join` or
  *  `leave` of a thing with roles (souls#7325: what `to_join` lists, from the same roles, `rolesOf`) is the `join` or
- *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. */
+ *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. So is one of an open
+ *  activity, and of a thing Souls build together (a rack bay: `buildOf`), whose `join` joins its build or begins it. */
 export function notOffered(form, id, ctx) {
   const row = ctx.rows.get(id), name = row?.name ?? id, entry = ctx.kinds[row?.entry ?? row?.kind];
-  const roles = rolesOf(entry);
-  if ((form === 'join' || form === 'leave') && roles.length) {
+  const roles = rolesOf(entry), asked = form === 'join' || form === 'leave';
+  if (asked && (roles.length || row?.members || buildOf(row, { kinds: ctx.kinds, entryOf: (r) => ctx.kinds[r.entry ?? r.kind] }))) {
     const cmds = form === 'leave' ? [`leave ${id}`] : [`join ${id}`, ...roles.map((r) => `join ${id} ${r.role}`)];
     const acts = cmds.slice(0, CHOICES_MOST).map((command) => ({ command, name }));
     return Object.assign(new Error(`${form}:${id} is not an act: ${name} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {
