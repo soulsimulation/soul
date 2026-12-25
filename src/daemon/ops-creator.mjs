@@ -74,7 +74,7 @@ async function holdEdit(req) {
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
   const w = await worldBatch(edit);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
-  if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select holds nothing: add --remove or --by' }, null, { age });
+  if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select alone changes nothing, so there is nothing to hold' }, null, { age });
   const v = checkOn(w.ops, edit.claim);
   if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
   const h = heldEdits(), { box, souls } = h.inTheWay(w.ops);

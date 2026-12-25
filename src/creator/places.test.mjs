@@ -8,6 +8,7 @@ import { encode } from '../history/day.mjs';
 import { rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { find } from '../find/find.mjs';
 import { F, placeOps, placeVerbOf, pointed, withRiders } from './places.mjs';
+import { cleanName } from '../soul/clean.mjs';
 import { put } from './things.mjs';
 import { aboutOps, requestOf } from './souls-god.mjs';
 
@@ -205,6 +206,13 @@ test('"that room is Chiba\'s kitchen": the building\'s own room takes the words,
   const twice = named(id(42), { aliases: ['the kitchen'], uses: ['cook'], what: 'Chiba cooks here.' }, { ...H, rows: rowsIn({ 42: { name: 'Pantry', titled: true, aliases: ['larder', 'the kitchen'] } }) });
   assert.deepEqual(twice.ops.map((o) => [o.field, o.value.words]), [[F.NAME, "Chiba's kitchen"], [F.ALIASES, 'the kitchen\nlarder\nPantry'], [F.WHAT, 'Chiba cooks here.'], [F.USES, 'cook']]);
   assert.match(twice.says, /the room called Pantry is now called Chiba's kitchen/);
+  // a name that is printed otherwise than it was written is kept as written: the longer one still finds the room
+  const long = `The ${'long '.repeat(30)}pantry`, odd = 'lar\u200bder', plain = { name: cleanName(long), titled: true, aliases: [cleanName(odd), 'store'] };
+  const rows = rowsIn({ 42: plain });
+  Object.defineProperty(rows.find((r) => r.id === id(42)), 'called', { value: [long, odd] });
+  const kept = named(id(42), {}, { ...H, rows });
+  assert.equal(kept.ops.find((o) => o.field === F.ALIASES).value.words, `${odd}\nstore\n${long}`);
+  assert.equal(kept.place.was, plain.name, 'the answer prints it clean');
   // refused by name: on the open ground, nobody there, two ways at once
   assert.equal(named(id(9)).code, 'place.in-no-room');
   assert.match(named(id(9)).detail, /bench 9 is in no room/);

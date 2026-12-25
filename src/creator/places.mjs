@@ -21,6 +21,7 @@
 import { takeOpt, usage } from './flags.mjs';
 import { shapeOf, shapeOps } from './shapes.mjs';
 import { roomOnFloor } from '../brief/brief.mjs';
+import { cleanName } from '../soul/clean.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
 export const PLACE_VERBS = ['name-place', 'reshape'];
@@ -161,6 +162,9 @@ export function roomFor(want, rows) {
   return no('place.in-no-room', `${it.name ?? it.id} is in no room of a building: name the place round it, with --around ${it.id} or --rect`);
 }
 
+/** A name of `row` as it was written (`called`), where it is printed otherwise: what is kept in the world is never the printed one. */
+const asWritten = (row, name) => (row.called ?? []).find((c) => cleanName(c) === name)?.replace(/\s*\n\s*/g, ' ') ?? name;
+
 /** Whether (x, z) is inside the ring `pts` ([[x, z], ...], the same units). */
 function inside(pts, x, z) {
   let yes = false;
@@ -243,7 +247,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   if (room) {
     // What it was called stays another name of it: a Soul that knew the room by that still finds it.
     const was = room.titled && room.name !== name ? room.name : undefined;
-    const names = [...new Set([...aliases, ...(room.aliases ?? []), ...(was ? [was] : [])])].filter((a) => a !== name).slice(0, ALIASES_MOST);
+    const names = [...new Set([...aliases, ...(room.aliases ?? []).map((a) => asWritten(room, a)), ...(was ? [asWritten(room, was)] : [])])].filter((a) => a !== name).slice(0, ALIASES_MOST);
     const set = (field, value) => ({ op: 'set', node: room.id, field, value });
     const view = { id: room.id, ...(was ? { was } : {}), ...viewOf(at, { nodes, rows }) };
     return {
