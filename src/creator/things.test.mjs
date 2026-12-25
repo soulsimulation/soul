@@ -24,6 +24,7 @@ test('move --by keeps facing, support and height over the ground; what is inside
   assert.equal(out.ops.length, 2, 'the chair rides with its house');
   assert.deepEqual(out.ops[0], { op: 'move', node: 'b', atUm: [13_000_000, 2_003_000, 4_000_000], orientation: [1_000_000, 0, 0, 0], support: { which: 1, node: 'g', height: 0 } });
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { yaw: Math.PI, ground: 'g', lift }).ops[0].orientation[2], 1 << 30);
+  assert.deepEqual([[1, 0], [0, 0]].map((by) => moveByOps(nodes, ['b'], by, { yaw: 1, ground: 'g', lift }).says), ['moved 1 by (1, 0) m, and turned', 'turned 1'], 'a turn is not told as a move of 0 m');
   assert.equal(moveByOps(nodes, ['b'], [1, 0], { ground: 'g', lift: () => null }).code, 'move.off-the-ground');
   assert.equal(moveByOps(nodes, ['nope'], [1, 0], {}).code, 'move.where');
   assert.deepEqual(moveByOps(nodes, ['p'], [1, 2], {}).ops, [{ op: 'set', node: 'p', field: 11, value: [[1000, 2000], [2000, 2000], [2000, 3000]] }]);
@@ -52,6 +53,9 @@ test('clone copies a thing and all in it, with its doorway, one step away, as an
   assert.equal(cloneFile(nodes, 'b', { at: [1, 2] }).file.nodes.find((n) => n.id === 'clone-0-b').pose.at[0], 1_000_000);
   assert.equal(cloneFile(nodes, 'b', { count: 101 }).code, 'clone.count');
   assert.equal(cloneFile(nodes, 'w').code, 'clone.where');
+  const ground = { id: 'gr', kind: 'eden:field@1', parent: 'w', fields: { 24: 64000, 25: [] }, pose: nodes.find((n) => n.id === 'b').pose }, isle = { ...ground, id: 'isle', kind: 'eden:place@1', fields: {} };
+  assert.match(cloneFile([...nodes, ground], 'gr').detail, /^gr is the open ground, or holds it: not a thing to copy$/);
+  assert.equal(cloneFile([...nodes, isle, { ...ground, parent: 'isle' }], 'isle').code, 'clone.where', 'nor what holds the ground');
 });
 
 test('select by kind, name, parent, area and distance; a removal leaves out what goes with its parent', async () => {
@@ -200,15 +204,16 @@ test('souls#8147: select --set lit=true on 20 lamps is 20 sets by the kind\'s st
   assert.equal(recolorOps(painted, ['d'], 'brown').code, 'select.flag');
 });
 
-test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon reads them; help batches shows all three', async () => {
+test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon reads them; help many shows all three', async () => {
   const { requestOf } = await import('./souls-god.mjs');
   assert.deepEqual(requestOf(['select', '--kind', 'eden:bench', '--area', '-42,95,32,134', '--replace', 'eden:log', '--keep-title']).req, { op: 'edit', world: { verb: 'select', keepTitle: true, replace: 'eden:log', kind: 'eden:bench', area: '-42,95,32,134' } });
   assert.deepEqual(requestOf(['select', '--kind', 'eden:candle', '--set', 'lit=true', '--set', 'level=3']).req.world.set, { lit: true, level: 3 });
   assert.deepEqual(requestOf(['select', '--in', 'aa-1', '--recolor', '#8b5a2b', '--part', 'Seat']).req.world, { verb: 'select', recolor: '#8b5a2b', part: 'part:seat', in: 'aa-1' });
   assert.throws(() => requestOf(['select', '--kind', 'x', '--part', 'seat']), (e) => e.code === 'usage');
   assert.throws(() => requestOf(['select', '--kind', 'x', '--keep-title']), (e) => e.code === 'usage');
-  const page = creatorPageText('batches');
-  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'at most 128']) assert.ok(page.includes(flag), flag);
+  const page = creatorPageText('many');
+  assert.equal(creatorPageText('select'), page);
+  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 128']) assert.ok(page.includes(flag), flag);
 });
 
 test('soulsimulation/soulsimulation#9634: a move given no turn keeps the thing\'s, its slot\'s with it when it leaves one; a turn or a slot given is sent as given', () => {

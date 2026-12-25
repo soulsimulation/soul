@@ -14,13 +14,16 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf, viewOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
+import { arrangeOps } from '../creator/arrange.mjs';
+import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, cloneFile, countRefusal, groundedOps, markOf, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, underOf } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
+import { chainOf, upOf } from '../find/find.mjs';
+import { insideOf } from '../brief/inside.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
@@ -29,7 +32,7 @@ import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
-import { calledOf, nameSaid } from '../soul/clean.mjs';
+import { calledOf as writtenOf, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -341,7 +344,7 @@ async function editOnce(req) {
   let defines;
   if (!undo) {
     const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
-    if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
+    if (!v.ok) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { age });
     defines = v.defines;
   }
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
@@ -404,7 +407,7 @@ async function editOnce(req) {
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
-  return closing(undo ? out : withChoices(out, w.ops));
+  return closing(undo ? out : namingThing(withChoices(out, w.ops), w));
 }
 
 /** A whole build undone, step by step (#3694); with `to`, a rewind (#3727): only its edits after the last of that step.
@@ -655,22 +658,50 @@ async function selectBatch(w) {
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
   const lost = selectRefusal(w);
   if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
-  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false);
-  if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
-  const { nodes, words } = viewOf(copy);
+  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false), arrange = acts.length > 0 && acts.every((k) => ARRANGE_ACTS.includes(k));
+  if (acts.length > 1 && !arrange) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set, --recolor, or --line-up, --spread and --face together, not ${acts.map((a) => `--${ARRANGE_FLAG[a] ?? a}`).join(' and ')}` };
+  const between = pair(w.between, 4, 'between'), { nodes, words } = viewOf(copy), byId = new Map(nodes.map((n) => [n.id, n]));
+  if (between?.bad) return { ok: false, code: 'select.flag', detail: '--between x0,z0,x1,z1 in metres' };
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
   // stands inside it), its bounds read from the copy's outline and its names from the copy's rows: no world call
-  const inside = w.in === undefined ? {} : selectIn(nodes, new Map([...rowsOf(copy).values()].map((r) => [r.id, calledOf(r)])), w.in);
+  const inside = w.in === undefined ? {} : selectIn(nodes, new Map([...rowsOf(copy).values()].map((r) => [r.id, writtenOf(r)])), w.in);
   if (inside.ok === false) return inside;
   const { within } = inside;
-  const rows = selectOf(nodes, { kind: w.kind, name: w.name, area, near, radius, ...inside });
-  const where = within ? ` in ${nameSaid(within.name)}` : '';
+  let rows = selectOf(nodes, { kind: w.kind, name: w.name, area, near, radius, ...inside });
+  // two places of one name, apart: the answer says it is both
+  const where = within ? ` in ${nameSaid(within.name)}${within.apart ? ` (${within.apart.length} areas of that name, apart: around ${within.apart.map((p) => p.join(', ')).join(' and ')})` : ''}` : '';
   if (!acts.length) return { list: rows, ...(within ? { area: within.name } : {}) };
   if (!rows.length) return { ok: false, code: 'select.nothing', detail: `nothing matches${where}; nothing changed` };
+  const spots = spotsOf(nodes), told = rowsOf(copy), called = (id) => { const r = told.get(id); return byId.has(id) ? calledOf(byId.get(id), spots.get(id), r?.titled ? r.name : undefined) : String(id); };
+  // A Soul's own things are changed only by words that say so: else they stay, and the answer names them.
+  const theirs = w.owned ? new Map() : soulsOf(nodes, rows.map((r) => r.id), { inside: !!w.remove || w.replace !== undefined });
+  const soulName = (id) => [...told.values()].find((r) => r.soul === id)?.name ?? `the Soul ${id}`;
+  const left = [...theirs].slice(0, 3).map(([id, who]) => `${called(id)}, ${soulName(who)}'s`).join('; ') + (theirs.size > 3 ? `; and ${theirs.size - 3} more` : '');
+  rows = rows.filter((r) => !theirs.has(r.id));
+  if (!rows.length) return { ok: false, code: 'select.owned', count: theirs.size, detail: `all ${theirs.size} are a Soul's own: ${left}. Nothing changed` };
   const ids = rows.map((r) => r.id);
   if (rows.length > SELECT_MOST) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected: one edit changes at most ${SELECT_MOST}; nothing changed` };
+  const inThem = w.remove || w.replace !== undefined ? underOf(nodes, ids) : { ids: [], things: 0 };
+  // a point and a radius pick through walls: the answer says in which rooms they stand
+  const held = insideOf(told), rooms = roomsSaid(ids, (id) => { const r = told.get(id); return (r && (chainOf(told, held, r) ?? upOf(r)).find((u) => u.id && (u.scale === 'place' || u.scale === 'building'))) || null; });
+  const stand = rooms ? `; they stand${rooms}` : '';
+  const large = countRefusal(rows.length, w.asked ? undefined : w.expect, { under: inThem.things, kinds: kindsCounted(rows), mark: markOf([...ids, ...inThem.ids], w), where: `${where}${stand}` });
+  if (large && !w.asked) return large;
   let out;
-  if (w.remove) out = { ops: removeOps(nodes, ids), says: `removed ${rows.length} (and what was in them)` };
+  if (arrange) {
+    // --face takes a point, or the thing or Soul to face
+    let face;
+    if (w.face !== undefined) {
+      const p = String(w.face).split(',').map(Number), at = spots.get(String(w.face));
+      face = p.length === 2 && p.every(Number.isFinite) ? p : at ? [at.x, at.z] : null;
+      if (!face) return { ok: false, code: 'select.flag', detail: `--face x,z in metres, or a thing's id, not ${w.face}` };
+    }
+    const lifted = await liftOf();
+    if (lifted.ok === false) return lifted;
+    const num = (v) => (v === undefined ? undefined : Number(v));
+    out = arrangeOps(nodes, ids, { lineUp: w.lineUp === true, spread: w.spread === true, between, face, gap: num(w.gap), yaw: num(w.yaw) }, { ...lifted, called });
+  } else
+  if (w.remove) out = { ops: removeOps(nodes, ids), says: `removed ${rows.length}${inThem.things ? `, and ${inThem.things} in ${rows.length === 1 ? 'it' : 'them'}` : ''}` };
   else if (w.by !== undefined) out = await moveBatch({ by: w.by, yaw: w.yaw, refs: ids });
   else if (w.replace !== undefined) out = replaceOps(nodes, ids, String(w.replace), { keepTitle: w.keepTitle === true, dropContents: w.dropContents === true, words: words ?? {}, entries: heldKinds() });
   else if (w.recolor !== undefined) out = recolorOps(nodes, ids, w.recolor, w.part);
@@ -684,7 +715,22 @@ async function selectBatch(w) {
   if (out.ok === false) return out;
   if (out.ops.length > 256) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected, ${out.ops.length} operations: one edit holds at most 256` };
   const { also = '', ...batch } = out;
-  return { ...batch, says: `${out.says}: ${rows.length} selected${where}${also}` };
+  return { ...batch, called, ...(large ? { expect: large.expect } : {}), says: `${out.says}: ${rows.length} selected${where}${stand}${also}${left ? `; left as they are, a Soul's own: ${left}` : ''}` };
+}
+/** How many of each kind are among `rows`, most first, in words; four kinds at most. */
+function kindsCounted(rows) {
+  const by = new Map();
+  for (const r of rows) by.set(r.kind, (by.get(r.kind) ?? 0) + 1);
+  const all = [...by].sort((a, b) => b[1] - a[1]);
+  return all.length < 2 ? all.map(([k]) => k) : [...all.slice(0, 4).map(([k, n]) => `${n} ${k}`), ...(all.length > 4 ? [`${all.length - 4} more kinds`] : [])];
+}
+/** A refusal of an edit of many things, with the thing it was refused for: the world gives only its operation's number. */
+function namingThing(v, w) {
+  if (v?.ok !== false || !w.called || v.op === undefined) return v;
+  const id = nodeOfOp(w.ops, Number(v.op));
+  // some of the world's details name it already
+  const said = v.detail ?? v.code;
+  return id === null ? v : { ...v, thing: id, detail: `${(said.match(/[0-9a-f]+-\d+/g) ?? []).includes(id) ? '' : `${w.called(id)}: `}${said}. Nothing changed` };
 }
 
 /** #3728: `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` as an import plan of the copies. */
@@ -833,11 +879,12 @@ export async function creatorOp(req) {
         const v = checkOn(ops, req.claim);
         return closing({ ...v, local: true, would: c.says, ops }, null, { now: true });
       }
-      const w = await worldBatch(req);
+      // a check changes nothing, so it needs no count said first: its answer is the count
+      const w = await worldBatch(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
-      return closing({ ...v, ...under, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
+      return closing({ ...namingThing(v, w), ...under, local: true, ...(w.expect ? { expect: w.expect } : {}), ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
       // #3701: a node's fields from its record in the copy (`ownFields`).
