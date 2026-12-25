@@ -191,7 +191,8 @@ function offeredHere(form, { rows, kinds, me }) {
  */
 export function phraseAct(words, ctx, { together = null } = {}) {
   const t = wordsIn(words), going = ['go', 'walk'].includes(low(t[0])), alone = !together || (together === 'list' && JOINING.has(low(t[1])));
-  const some = (said) => (ctx.findOne?.(said, null)?.found ?? []).some((r) => r.id !== ctx.me?.id && isNamed(r, said));
+  // for an act not of a body (`form`), a Soul called so counts for nothing: "light the fire" beside a player called Fire
+  const some = (said, form = null) => (ctx.findOne?.(said, null)?.found ?? []).some((r) => r.id !== ctx.me?.id && isNamed(r, said) && !(form && r.soul !== undefined && !isOwn(form, ctx)));
   // all the words after the first are a thing's name: "take the wooden blank" is a `take` of it, no `take_blank` of a bench
   const after = t.slice(t.findIndex((w, i) => i > 0 && !WHICH.has(low(w))));
   let whole = null;
@@ -209,7 +210,7 @@ export function phraseAct(words, ctx, { together = null } = {}) {
     }
     // the thing goes by those words, not its act's ("close the vent" finds what offers `close_vent`), and no other is called just that
     const said = thingIn(rest), found = offeringIt(said, form, ctx);
-    const offers = found.some((r) => !r.why || r.why.some((l) => !l.startsWith('does:'))) && (found.some((r) => isNamed(r, said)) || !some(said));
+    const offers = found.some((r) => !r.why || r.why.some((l) => !l.startsWith('does:'))) && (found.some((r) => isNamed(r, said)) || !some(said, form));
     // "go to the pond" is a walk, though a body has an act of that name
     // (nor is "take a look" or "take a break" the hand's `take`)
     if (!offers && (going || !onAnyThing(form, ctx) || (form === 'take' && /^an?$/i.test(rest[0])) || (PARTICLES.has(low(rest[0])) && !passed(rest[0])) || !actsOnFound(form, said, ctx).length)) continue;

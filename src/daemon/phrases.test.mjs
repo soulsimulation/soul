@@ -104,6 +104,10 @@ test('one thing goes before several and the nearer before the farther; a small w
   assert.equal(world({ 'eden:cup': 6, 'eden:locomotive': 80 })('light fire'), 'light_fire locomotive');
   const two = world({ 'eden:campfire': 6, 'eden:hearth': 40, 'eden:locomotive': 80 });
   for (const e of [two('light the fire'), two('light fire'), two('light', 'the', 'fire')]) assert.match(e.message, /^light:(?:the )?fire names 2 things, so nothing was sent/);
+  // a player called Fire takes no act from the fire, and is still the one walked and waved to
+  const player = world({ 'eden:campfire': 6, 'eden:locomotive': 80 }, { Ada: true, names: { 2: 'Eden fire', 800: 'Fire' } }); // the fire has a name, as Eden's; without one `find` puts the locomotive's state `fire` first
+  for (const [words, does] of [['light the fire', 'light campfire'], ['sit by the fire', 'sit campfire'], ['put out the fire', 'put_out campfire'], ['go to the fire', 'walk Fire'], ['wave to Fire', 'wave_at me Fire']])
+    for (const got of [player(words), player(...words.split(' '))]) assert.equal(got?.message ?? got, does, words);
   // a house of that name has `go_to_room`
   const home = world({ 'eden:cabin': 9, 'eden:campfire': 6 }, { names: { 2: 'living-room' } });
   for (const words of ['go to the living room', 'walk to the living room']) { assert.equal(home(words)?.message ?? home(words), 'walk cabin', words); assert.equal(home(...words.split(' '))?.message ?? home(...words.split(' ')), 'walk cabin', words); }
