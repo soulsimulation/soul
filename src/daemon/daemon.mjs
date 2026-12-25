@@ -2824,7 +2824,7 @@ function rideNow(rows) {
   if (on) {
     const v = lookAtDriven(on.row.id), d = driving.current(), left = d ? receipts.get(d.sequence)?.answers.findLast((a) => a.expected_by)?.expected_by : null;
     return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), fresh: ridden?.car === on.row.id && ridden.went && v?.steer?.does !== 'short', by: standsBy(rows, v?.at, c.placeAt),
-      waits: v?.moving && v.steer?.does === 'waits' ? rows.get(v.steer.who)?.name ?? 'something in its way' : null,
+      waits: v?.moving && v.steer?.does === 'waits' ? nameSaid(rows.get(v.steer.who)?.name, 'something in its way') : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
   return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });

@@ -51,7 +51,7 @@ export function driveAct(said, ctx) {
       row = placeMeant(said, a, ctx);
       if (!row && a?.found?.length) {
         const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
-        throw refuse('drive-which', `drive:${said} could be ${some.map((s) => s.name).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
+        throw refuse('drive-which', `drive:${said} could be ${some.map((s) => nameSaid(s.name)).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
       }
     }
     if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${said}": find it by other words, then drive:<its id>`, { command: 'context' });

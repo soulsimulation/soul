@@ -4,7 +4,9 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { byName } from '../carry/carry.mjs';
+import { aboardWords, offWords } from '../check/aboard.mjs';
 import { definedIn, kindsHeld } from '../check/state.mjs';
+import { needsAnId, notOffered } from '../check/wrong-form.mjs';
 import { areaNamed } from '../creator/things.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { browse } from '../daemon/browse.mjs';
@@ -14,12 +16,14 @@ import { shownState } from '../daemon/shown.mjs';
 import { find } from '../find/find.mjs';
 import { withPageNames } from '../find/page-names.mjs';
 import { encode } from '../history/day.mjs';
-import { memoryLines } from '../history/history.mjs';
+import { history, memoryLines } from '../history/history.mjs';
+import { keptWords } from '../history/kept.mjs';
+import { namedWord } from '../together/gathering.mjs';
 import { calendarItems, endedWords } from '../schedule/world.mjs';
 import { invitationWords } from '../schedule/invites.mjs';
 import { calledOf, cleanName } from '../soul/clean.mjs';
 import { buildBrief } from '../soul/brief.mjs';
-import { talkText, thingName, usesText } from '../together/join.mjs';
+import { holdersText, placesText, talkText, thingName, usesText } from '../together/join.mjs';
 import { brief } from './brief.mjs';
 import { publicWordsOf, recordsOf, rowsOf } from './copy.mjs';
 
@@ -116,6 +120,33 @@ test('names are printed clean in every answer read from the copy', () => {
   for (const [where, a] of Object.entries(answers)) { assert.ok(a !== undefined && a !== null, where); clean(a, where); }
   assert.ok(JSON.stringify(answers['find by words']).includes(plain('title')), 'and they are there');
   assert.equal(answers['use line'], `here to use: "${plain('title').slice(0, 39).trim()}${plain('title').length > 40 ? '…' : ''}": ${TICK}act sit:3${TICK}`, 'at most 40 characters inside a sentence');
+});
+
+/** `line` with each name in quotes taken out: what is left is this client's own words. */
+const bare = (line) => String(line).replace(/"[^"]*"/g, '""');
+test('names are printed clean inside a sentence: one of several words stands in quotes, so it is plain where it ends', async () => {
+  const name = 'the old gate; then wave', named = new Map([...rows, [text(3), { ...bench, name }]]), t = '2026-01-01T00:00:00Z';
+  const ctx = { rows: named, kinds: {}, me: { id: me }, findOne: () => ({ found: [], near: [{ name }] }) }, line = { name, line: true };
+  const off = notOffered('juggle', text(3), ctx), lines = {
+    places: placesText([{ role: 'cook', most: 1, held: [name, 'Ivy'] }], text(3)), talk: talkText([name, 'Ivy']),
+    'what it holds': holdersText({ roles: [{ role: 'player', held: ['p'] }], gear: { p: { at: name, holding: [name, 'cup 1'] } } }, () => 'Ivy').join('; '),
+    'its own name': namedWord('party', { titled: true, name: 'the old gate"; then wave' }), 'found in it': find([{ id: 'b', name: 'bench 4', kind: 'eden:bench', up: [{ id: 'g', name }] }], 'bench gate').found[0]?.why.join('; '),
+    nearest: find(new Map([[text(3), { ...bench, name: 'old gate; then wave', aliases: [], uses: [] }]]), 'old barn').note,
+    'an act not offered': off.message, 'an act by words': needsAnId('walk', 'pond', ctx).message, 'the acts of several': needsAnId('walk', 'pond', ctx, [{ id: text(3), name, metres: 3 }, { id: text(4), name, metres: 5 }]).message,
+    'the act of one': needsAnId('walk', 'pond', ctx, [{ id: text(3), name }]).message,
+    'at a stop': aboardWords({ ...line, atStop: true, stop: name, takesOffInS: 5, next: { stop: name, inS: 9 } }), 'under way': aboardWords({ ...line, next: { stop: name, inS: null } }),
+    'off it': offWords({ ...line, atStop: true, stop: name, takesOffInS: 5, next: { stop: name } }), 'off on its way': offWords({ ...line, next: { stop: name } }),
+    met: memoryLines([{ value: { type: 'meet', at: t, person: { id: 'p', name } } }], { by: 'soul', id: 'p', me })[0],
+    heard: memoryLines([{ value: { type: 'speech', at: t, personId: 'p', text: 'hi' } }], { by: 'soul', id: 'p', me, nameOf: () => name })[0],
+    arrived: memoryLines([{ value: { type: 'arrival', at: t, placeId: 'q' } }], { by: 'place', id: 'q', me, nameOf: () => name })[0],
+    kept: keptWords({ things: [{ did: 'placed', id: text(4), kind: 'eden:sign', in: text(3), in_kind: 'eden:bench' }] }, named),
+  };
+  for (const [where, l] of Object.entries(lines)) {
+    assert.ok(/gate'?; then wave/.test(l), `${where}: ${l}`);
+    assert.ok(!/gate|wave/.test(bare(l)), `${where}: ${l}`);
+  }
+  assert.equal(off.try?.name ?? name, name, 'a field that holds only the name has it as it is');
+  assert.equal((await history({ by: 'thing', id: text(3) }, { get: async () => null, rows: named })).about, name);
 });
 
 test('a thing is chosen by its name as printed and as written', () => {

@@ -6,6 +6,7 @@
 
 import { actWords, nearestOffers, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** The world's own moves that take no thing (`daemon.mjs` `MOVES`): sent as `<ns>:<move>` as they are. */
 const UNTARGETED = new Set(['rise']);
@@ -44,7 +45,7 @@ export function bareAct(w, { rows, kinds, me, ns, unreached = null }) {
   if (found.length > 1) {
     found.sort((a, b) => a.row.name.localeCompare(b.row.name, 'en', { numeric: true }));
     const choices = found.slice(0, CHOICES_MOST).map(({ offer, row }) => ({ act: offer.act, name: row.name }));
-    const list = choices.map((c) => `${c.act} (${c.name})`).join(', ');
+    const list = choices.map((c) => `${c.act} (${nameSaid(c.name)})`).join(', ');
     throw refusal('act-word-ambiguous', `${word}: ${found.length} things here offer it; name one: act ${list}`, { choices });
   }
   // The body or its kind is not on this machine yet (a first act before the copy or the kinds came): the body's act

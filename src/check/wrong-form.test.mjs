@@ -72,11 +72,11 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
   assert.equal(e.code, 'act-not-offered');
   assert.deepEqual(e.try, { act: `switch_on:${kettle.id}`, name: 'kettle', checked: 'unknown' });
   assert.ok(e.choices.some((c) => c.act === `unroll:${mat.id}`), JSON.stringify(e.choices));
-  assert.match(e.message, /^practice mat 2 offers no switch_on \(it offers walk, .*unroll.*\): try switch_on:/);
+  assert.match(e.message, /^"practice mat 2" offers no switch_on \(it offers walk, .*unroll.*\): try switch_on:/);
   // soulsimulation#9749: nothing here does it: what the thing offers is named, and none of it is the try
   const alone = notOffered('juggle', mat.id, ctx);
   assert.equal(alone.try, undefined);
-  assert.match(alone.message, /^practice mat 2 offers no juggle \(it offers walk, .*unroll[^)]*\)$/);
+  assert.match(alone.message, /^"practice mat 2" offers no juggle \(it offers walk, .*unroll[^)]*\)$/);
 });
 
 // souls#8884: a thing's own nearest act before another thing's. The lamp is the library's floor lamp under the act words
@@ -233,7 +233,7 @@ test('souls#7288: several matches: in one place, as near, or one with no distanc
   // the candidates are resolve's rows (`readyChoices`), each named as the act on its id
   const ready = answers['rack beam'].found.map(({ id: i, name, metres }) => ({ id: i, name, metres }));
   const e = needsAnId('walk', 'rack beam', named, ready);
-  assert.equal(e.message, `walk:rack beam names 2 things, so nothing was sent; send one: walk:${id(14)} (rack beam 1, 3 m); walk:${id(15)} (rack beam 2, 5 m)`);
+  assert.equal(e.message, `walk:rack beam names 2 things, so nothing was sent; send one: walk:${id(14)} ("rack beam 1", 3 m); walk:${id(15)} ("rack beam 2", 5 m)`);
   assert.ok(!e.message.includes('\n'));
   assert.deepEqual(e.try, { act: `walk:${id(14)}`, name: 'rack beam 1', checked: 'unknown' });
 });
@@ -248,7 +248,7 @@ test('souls#7288: no match: refused with the names nearest the words', () => {
 test('souls#7288: a word no act goes by, on a thing\'s name (music:practice mat): refused as that thing\'s missing act', () => {
   const e = noSuchAct('music', 'practice mat', named);
   assert.equal(e.code, 'act-not-offered');
-  assert.match(e.message, /^practice mat 2 offers no music \(it offers walk, .*unroll/);
+  assert.match(e.message, /^"practice mat 2" offers no music \(it offers walk, .*unroll/);
   assert.notEqual(answerOf(e).code, 'intent.not-a-form-on-a-node');
   assert.equal(noSuchAct('fly', 'cinema', named), null, 'words that name nothing go to the world as they are');
 });

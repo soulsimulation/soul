@@ -229,7 +229,7 @@ export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled 
   const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
   const step = worldRunNext(row, { kinds, card, leaving });
   const next = step === WORLD_RUN_NEXT ? `${step}; to go: \`leave ${row.id}\`` : step;
-  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${takesApart(row, kinds) ? filled.replace(/ filled$/, ' still filled') : filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
+  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${takesApart(row, kinds) ? filled.replace(/ filled$/, ' still filled') : filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.map((x) => nameSaid(x)).join(', ')}; ${next}`;
 }
 
 /**
@@ -343,7 +343,7 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {},
   // soulsimulation/soulsimulation#9535: who stands at a thing the world builds is in the builders' way
   if (!p) return no('activity-full', `${word} (${id}) has no free place${worldRunOf(rows, row, { kinds, entryOf })?.assembly ? ': stay away from it while they build' : ''}`);
   if (p.free === 0) {
-    const by = row.members.filter((m) => m.role === p.role).map((m) => nameIn(rows, m.body, mine)).join(', ');
+    const by = row.members.filter((m) => m.role === p.role).map((m) => nameSaid(nameIn(rows, m.body, mine))).join(', ');
     return no('role-taken', `${p.place} by ${by}; free: ${freeText(places) || 'none'}`);
   }
   // souls#6498: the world runs this one's steps: one `activity:join`, no walk, no start (the world chooses a place `any`)
@@ -959,7 +959,7 @@ export function placesText(places, id, { me = null, before = false } = {}) {
     const held = p.role === me && !p.held.includes('you') ? [...p.held, 'you'] : p.held;
     if (p.most > 1) return `${p.role}: ${held.length} of ${Math.max(p.room ?? p.most, held.length)}`;
     const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
-    if (held.length) return `${p.role}: ${andList(held)}`;
+    if (held.length) return `${p.role}: ${andList(held.map((n) => nameSaid(n)))}`;
     if (before) return `${p.role}: nobody seen there`;
     // #8448: a place others wait on, said as the fact it is: the choice to take it stays the agent's
     if (p.leads?.length) return `${p.role}: free, and ${andList(p.leads.map(waitsWords))} (${take})`;
@@ -1080,7 +1080,7 @@ export function usesText(uses) {
  *  none. */
 export function talkText(names) {
   if (!names?.length) return null;
-  const first = nameArg(names[0]), named = names.slice(0, HOLDERS_NAMED), more = names.length - named.length;
+  const first = nameArg(names[0]), named = names.slice(0, HOLDERS_NAMED).map((n) => nameSaid(n)), more = names.length - named.length;
   return `${more ? `${named.join(', ')} and ${more} more` : andList(named)} ${names.length > 1 ? 'are' : 'is'} here with you, to talk to: \`converse start ${first} "<words>"\``;
 }
 
@@ -1197,7 +1197,7 @@ function gearOf(rows, thing, bodies) {
 export function holdersText(t, nameOf) {
   return (t.roles ?? []).filter((r) => r.held.length).map((r) => {
     const named = r.held.slice(0, HOLDERS_NAMED).map((b) => {
-      const g = t.gear?.[b] ?? {}, what = [g.at && `at ${g.at}`, g.holding && `holding ${andList(g.holding)}`].filter(Boolean).join(' ');
+      const g = t.gear?.[b] ?? {}, what = [g.at && `at ${nameSaid(g.at)}`, g.holding && `holding ${andList(g.holding.map((x) => nameSaid(x)))}`].filter(Boolean).join(' ');
       return what ? `${nameSaid(nameOf(b))} ${what}` : nameSaid(nameOf(b));
     });
     const more = r.held.length - named.length;
