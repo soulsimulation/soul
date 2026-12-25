@@ -11,6 +11,10 @@ export const LEG_MOST = 1100;
 export const LANE = 1.75, LANES = 6;
 /** A road's points closer than this to a straight line are left out, m: the world drives straight between two legs' ends. */
 const STRAIGHT = 0.5;
+/** A bend whose corner lies this near the straight line past it ends no leg, m: that line is still in the car's own lane. The
+ *  world goes on without a stand only where it finds the next way within the last 10 s of the one before, so a leg of some
+ *  tens of metres is a stand in the road: a highway's slight bends cut 1.7 km into sixteen of them. */
+const BEND = 1;
 /** A road's end this near another road's edge is on it, m. */
 const JOINS = 3;
 /** What a metre over open ground counts against one on a road, on the way to the first road and from the last. */
@@ -166,5 +170,6 @@ export function routeOf(roads, from, to, { most = LEG_MOST } = {}) {
   const line = inLane(way);
   // The line's own end is the goal's place on the road: the goal itself stands for it when it is that near, else follows it.
   const goal = far(line.at(-1), to) <= LANE * 2 ? [...line.slice(0, -1), to] : [...line, to];
-  return { legs: legsOf(from, goal.length > 1 && far(from, goal[0]) < 8 ? goal.slice(1) : goal, most), roads: true };
+  const ends = goal.length > 1 && far(from, goal[0]) < 8 ? goal.slice(1) : goal;
+  return { legs: legsOf(from, straightened([from, ...ends], BEND).slice(1), most), roads: true };
 }
