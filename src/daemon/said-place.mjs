@@ -102,7 +102,7 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   }
   if (!r) {
     // Off the raised floor the Soul itself stands on a walk ends on the ground under it: how far that way the floor goes
-    const own = { ...levelOf(rows, rows.get(me.id)), y: mine.pos[1] }, off = [point[0] - mine.pos[0], point[1] - mine.pos[2]], far = Math.hypot(...off), on = (d) => missed(rows, own, own, [0, 1].map((k) => mine.pos[k * 2] + off[k] * d / far)) !== 'edge';
+    const own = levelOf(rows, rows.get(me.id)), off = [point[0] - mine.pos[0], point[1] - mine.pos[2]], far = Math.hypot(...off), on = (d) => missed(rows, own, own, [0, 1].map((k) => mine.pos[k * 2] + off[k] * d / far)) !== 'edge';
     if (far && !on(far)) {
       let d = 0; for (const step of [500_000, 100_000, 10_000]) while (on(d + step)) d += step;
       const most = Math.round((d - CLEAR) / 1e5) / 10;

@@ -20,8 +20,8 @@ function ground(me, things, empty = []) {
   const made = ([n, kind, name, x, z, yaw, links, holds = [], floor]) => on(floor, (y, up) => node(n, kind, name, x, z, yaw, links, holds.map(made), y, up));
   const square = (h, half) => [[Math.round(h * 1000), [[-half, -half], [half, -half], [half, half], [-half, half]].map((p) => p.map((c) => c * 1000))]];
   const storey = ([level, h, wide = 15], holds) => put([[1, ref(400 + (floors += 1))], [2, 'eden:floor'], [3, ref(9)], [6, new Map([[5, level], [14, square(h, wide)]])], [7, new Map([[2, [0, 0, 0]], [3, half(0)]])], [9, []], [10, holds(400 + floors)]]);
-  /** What `h(y, parent)` makes, on the storey `floor`, `[level, its height in m, half its side: 15]`, a square round the world's middle; `{ y }`: on the open ground at that height. */
-  const on = (floor, h) => (Array.isArray(floor) ? storey(floor, (up) => [h(floor[1], up)]) : h(floor?.y ?? 0));
+  /** What `h(y, parent)` makes, on the storey `floor`, `[level, its height in m, half its side: 15, how far over it: 0]`, a square round the world's middle; `{ y }`: on the open ground at that height. */
+  const on = (floor, h) => (Array.isArray(floor) ? storey(floor, (up) => [h(floor[1] + (floor[3] ?? 0), up)]) : h(floor?.y ?? 0));
   const mira = (x, z, yaw, y, up, pace, seat) => node(1, 'eden:humanoid', 'Mira', x, z, yaw, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]], [], y, up, pace, seat);
   const body = on(me[3], (y, up) => (me[5] ? node(8, me[5][0], 'Seat', me[0], me[1], me[2], [], [mira(0, 0, 0, 0, 8, null, { slot: 1 })], y, up, null, { fields: me[5][1] ?? [] }) : mira(me[0], me[1], me[2] ?? 0, y, up, me[4])));
   const root = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [body, ...things.map(made), ...empty.map((f) => storey(f, () => []))]]]);
@@ -140,6 +140,7 @@ test('of the Soul itself too: past the edge of the raised floor it stands on is 
   assert.equal(said(13, '3 m S'), '3 m S of where you stand is off the edge of the floor you stand on: at most 1.6 m that way');
   assert.equal(said(14.8, '3 m S'), '3 m S of where you stand is off the edge of the floor you stand on: the edge is right there: say another side');
   assert.deepEqual([said(14, '3 m S', [0, 0.4]), said(14, '3 m S', { y: 3 })], [[10, 17], [10, 17]], 'out of a ground floor\'s door, or on the open ground of a hill');
+  assert.deepEqual([said(14, '2 m N', [0, 0, 15, 1.5]), said(14, '2 m N', [1, 3, 15, 1.5])], [[10, 12], [10, 12]], 'half way up a stair, or in an upper bunk: the floor under it counts');
 });
 
 test('for a named place on another floor the refusal names the nearest room of that floor: a walk to the place itself ends below it', () => {
