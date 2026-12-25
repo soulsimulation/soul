@@ -1,0 +1,16 @@
+
+test('TRIAL silent: both processes ended by force, their locks left', { skip, timeout: 300_000 }, async (t) => {
+  const h = await startPage('silent', 'eden', t), souls = inventory(h).keep.souls;
+  const lock = (s) => { try { return JSON.parse(readFileSync(runtimeOf(h.home, s).lock, 'utf8')).pid; } catch { return null; } };
+  const was = souls.map(lock), t0 = Date.now(), back = {};
+  for (const pid of was) process.kill(pid, 'SIGKILL');
+  while (Date.now() - t0 < 60_000) {
+    for (const [k, s] of souls.entries()) if (!back[s]) { const now = lock(s); if (now && now !== was[k]) back[s] = Date.now() - t0; }
+    await sleep(200);
+  }
+  for (const s of souls) console.log(`# SILENT ${s === h.listenerSoul ? 'with a listener' : 'no listener'}: ${back[s] ? `back by itself after ${back[s]} ms` : 'not back within 60 s, its lock names the ended process'}`);
+  const quiet = souls.find((s) => s !== h.listenerSoul), t1 = Date.now();
+  const said = await h.p.sh(`${h.cmd} look --soul ${quiet}`, { cwd: h.cwd });
+  const st = await statusOf(h, quiet);
+  console.log(`# SILENT one command (look) on the one without a listener: exit ${said.code} after ${Date.now() - t1} ms; answers ${st?.ok === true}; lock is its own ${lock(quiet) === st?.pid}`);
+});

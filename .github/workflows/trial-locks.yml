@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         head: [2d733b0eddf0e7aeffc95740083869c305555f7b]
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2]
     env:
       BRAIN_MODE: fake
     steps:
@@ -26,7 +26,5 @@ jobs:
         working-directory: soul
       - run: node tools/kit.mjs fetch
         working-directory: soul
-      - run: node ../trial/trial/diag.mjs
-        working-directory: soul
-      - run: node ../trial/trial/loop.mjs 3 5
+      - run: node ../trial/trial/silent.mjs
         working-directory: soul
