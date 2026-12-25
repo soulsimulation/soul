@@ -39,9 +39,9 @@ test('a named file that starts a world program is not run where the kit has none
   const file = 'src/home/profile.test.mjs', r = await run([file]);
   assert.equal(r.status, 1, r.said);
   assert.match(r.said, /^not run: src\/home\/profile\.test\.mjs starts a world program, and kit [\d.]+ has no world programs for \S+, this machine/m);
-  assert.ok(!/^[✔✖ℹ]/m.test(r.said), 'nothing ran');
+  assert.ok(!/^(?:[✔✖ℹ]|TAP|ok|not ok)/m.test(r.said), 'nothing ran');
   const both = await run([file, 'src/help/ladders.test.mjs']);
-  assert.match(both.said, /ℹ pass [1-9]/, 'the other file runs');
+  assert.match(both.said, /^[ℹ#] pass [1-9]/m, 'the other file runs');
   assert.equal(both.status, 1);
   assert.match(both.said.trimEnd().split('\n').at(-1), /^This run is red: not run: src\/home\/profile\.test\.mjs starts a world program/);
 });
