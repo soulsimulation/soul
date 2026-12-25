@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { DAY, history } from './history.mjs';
-import { CLOSED_NOTE, entriesOf, keptWords, turnedBy } from './kept.mjs';
+import { CLOSED_NOTE, entriesOf, keptWords, toldEdit, turnedBy } from './kept.mjs';
 
 const S = '1a'.repeat(16), ME = `${'c0'.repeat(16)}-3`, MUG = `${S}-7`, CHEST = `${S}-4`, ROOM = `${S}-2`;
 const mug = { did: 'placed', id: MUG, kind: 'eden:coffee_mug', in: CHEST, in_kind: 'eden:chest', closed: true };
@@ -11,7 +11,10 @@ const rows = new Map([[ROOM, { id: ROOM, name: 'hall', parent: null }], [CHEST, 
 
 test('an edit is said by its things\' names, one that is gone by its kind', () => {
   assert.equal(keptWords({ things: [mug, bench] }, rows), 'placed coffee mug in sea chest; moved park bench to hall');
-  assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed coffee mug in chest; placed coffee mug in chest; placed coffee mug in chest and 3 more');
+  const pine = (n) => ({ did: 'placed', id: `p-${n}`, kind: 'eden:pine@1', in: 'g', in_kind: 'eden:ground@1' });
+  assert.equal(keptWords({ things: [bench, ...[1, 2, 3, 4].map(pine)], more: 11 }, rows), 'placed 4 pine; moved park bench to hall and 11 more', 'the most first, and the open ground goes unsaid');
+  assert.deepEqual(toldEdit({ first: 9, at: 0, state: 'redone', turned: 7200e6, build: 'wood', step: 'pines', things: [pine(1)] }, rows, 7500e6), { edit: 9, did: 'placed pine', when: '2 h ago', redone: '5 min ago', build: 'wood', step: 'pines', things: ['p-1'] });
+  assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed 4 coffee mug in chest and 2 more');
 });
 
 test('an undo is named by its receipt\'s own entries alone: one the creator\'s page turned meanwhile is never named for it', () => {
