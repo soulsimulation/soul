@@ -6,7 +6,8 @@
 //             entry's: PAINTED lists those, measured by building each kind's picture with and without each part's colour.
 //   entry     every other kind (a creator's own too) by its entry: its palette's names, its shapes' tints and roles.
 //   unknown   a kind with no entry held here, or whose look is an uploaded model: any name passes.
-//   walls     a building's storeys are `level-0`, `level-1` and on: `walls` (or `wall`) is every one of them.
+//   walls     a building's storeys are `level-0`, `level-1` and on: `walls` (or `wall`) is every one of them, those its kind
+//             comes with and those it has more of (an imported house can have six); a storey it has not is refused.
 
 import { F_TINT, WHOLE } from './recolor.mjs';
 
@@ -140,7 +141,7 @@ const NOT_WHOLE = new Set(['eden:garment', 'eden:shore']);
 /** Field 23, a thing's scale. The world goes by it (how high a seat is, what is in the way) and the page draws a thing placed
  *  here at its kind's own size, so a new one is refused. An import keeps the one its things came with. */
 export const F_SCALE = 23;
-export const NO_SIZE = 'field 23 is a thing\'s size, and the page draws no other than its kind\'s own: the world would go by a size that nobody sees. Nothing changed';
+export const NO_SIZE = 'field 23 is a thing\'s size, and the page draws a new one on nothing placed here, and on an imported thing only once it is opened again: the world would go by a size that nobody sees. Nothing changed';
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
 const refused = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
 
@@ -158,23 +159,24 @@ export function partsOf(kind, entry) {
 const told = (parts) => (parts.some((p) => LEVEL.test(p)) ? ['walls', ...parts] : parts);
 
 /** `ops` with every colour set on a part made one the page paints: `{ ops }`, or the refusal of the first that is none.
- *  `kindOf(node)`: a thing's kind; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
+ *  `kindOf(node)`: a thing's kind; `storeysOf(node)`: how many floors it has in the copy; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
  *  its record, when held here. A new size is refused whole (`set.size`). Only sets are read: a place or a copy brings what the thing had. */
-export function paintedOps(ops, { kindOf, heldOf = () => null, entryOf = () => null }) {
+export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null }) {
   if (Array.isArray(ops) && ops.some((o) => o?.op === 'set' && Number(o.field) === F_SCALE)) return refused('set.size', NO_SIZE);
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'set' && Number(o.field) === F_TINT && Array.isArray(o.value))) return { ops };
   const out = [];
   for (const o of ops) {
     if (o?.op !== 'set' || Number(o.field) !== F_TINT || !Array.isArray(o.value)) { out.push(o); continue; }
-    const kind = kindOf(o.node), parts = kind ? partsOf(kind, entryOf(plainOf(kind))) : null;
-    if (!parts) { out.push(o); continue; }
+    const kind = kindOf(o.node), own = kind ? partsOf(kind, entryOf(plainOf(kind))) : null;
+    if (!own) { out.push(o); continue; }
     const was = heldOf(o.node), held = new Set((Array.isArray(was) ? was : []).map((r) => JSON.stringify(r)));
-    const levels = parts.filter((p) => LEVEL.test(p)), rows = new Map(), walls = [];
+    const its = own.filter((p) => LEVEL.test(p)), levels = its.length ? Array.from({ length: Math.min(10, Math.max(its.length, storeysOf(o.node))) }, (_, k) => `level-${k}`) : [];
+    const parts = [...levels, ...own.filter((p) => !LEVEL.test(p))], rows = new Map(), walls = [];
     for (const r of o.value) {
       if (!Array.isArray(r) || typeof r[0] !== 'string' || held.has(JSON.stringify(r))) { rows.set(r?.[0], r); continue; }
       const name = r[0].startsWith('part:') ? r[0].slice(5) : null;
       if (r[0] === WHOLE && NOT_WHOLE.has(plainOf(kind))) return refused('recolor.no-part', `${plainOf(kind)} (${o.node}) is not painted as a whole${parts.length ? `: name its part, ${parts.join(', ')}` : ', and has no part that is'}; nothing changed`, { names: parts });
-      if (name === null || parts.includes(name) || (levels.length && LEVEL.test(name))) { rows.set(r[0], r); continue; }
+      if (name === null || parts.includes(name)) { rows.set(r[0], r); continue; }
       if (levels.length && (name === 'wall' || name === 'walls')) { walls.push(...levels.map((l) => [`part:${l}`, r[1]])); continue; }
       return refused('recolor.no-part', `${plainOf(kind)} (${o.node}) has no part ${name} that can be painted${parts.length ? `; it has ${told(parts).join(', ')}` : ', only the whole of it: leave --part out'}; nothing changed`, { names: told(parts) });
     }
