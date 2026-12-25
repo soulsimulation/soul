@@ -23,8 +23,8 @@ It prints a folder and one sentence. Open your agent in that folder and say the 
 `--minds scripted` plays the same page with a script and no model: the check that the scene can be played. The script
 checks in the world what came true; with a thinking agent it is that agent's word.
 
-It needs `caddy`, and the engine's build tools (Rust) the first time for each version of the engine: that takes up to 15
-minutes, and it says so while it works. `--page` needs what the engine's `v2/tools/dev/run.sh --page` needs; without it
+It needs `caddy` (without it, it says where to get it and starts nothing), and the engine's build tools (Rust) the first
+time for each version of the engine: that takes up to 15 minutes, and it says so while it works. `--page` needs what the engine's `v2/tools/dev/run.sh --page` needs; without it
 the world has no picture.
 
 However it ends (the scene over, Ctrl-C, the window closed), the world, its Souls and their home are gone. What stays is

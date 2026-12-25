@@ -20,9 +20,9 @@
 // home is touched.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandScene } from '../../src/creator/scenes.mjs';
 import { SPOT, play } from './scripted.mjs';
@@ -60,8 +60,18 @@ export function settingOf(name, without = null) {
   return { ...setting, ops };
 }
 
+/** What this computer lacks for a world of its own, in a sentence, or null. `CADDY` names a caddy, as for `run.sh`. */
+export function lacking(engine, { path = process.env.PATH ?? '', caddy = process.env.CADDY || 'caddy', platform = process.platform } = {}) {
+  const runs = (file) => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } };
+  if (platform === 'win32') return 'A world of its own needs macOS or Linux: the engine\'s run.sh does not run on Windows. Nothing was started.';
+  if (caddy.includes('/') ? runs(caddy) : path.split(delimiter).some((d) => d && runs(join(d, caddy)))) return null;
+  return `${caddy} is missing, the web server a local world stands behind (2.10 or newer). How to get it: https://caddyserver.com/docs/install, or "Install first" in ${join(engine, 'docs/development.md')}; CADDY=<file> names one that is not on your PATH. Nothing was started.`;
+}
+
 async function main() {
-  const a = argsOf(process.argv.slice(2)), book = openBook(), log = (s) => console.log(s), file = (end) => join(HERE, `${a.name}.${end}`), setting = settingOf(a.name, a.without);
+  const a = argsOf(process.argv.slice(2)), lacks = lacking(a.engine);
+  if (lacks) throw new Error(lacks);
+  const book = openBook(), log = (s) => console.log(s), file = (end) => join(HERE, `${a.name}.${end}`), setting = settingOf(a.name, a.without);
   let chat = null, ending = null;
   // Every way out is this one: what was started is stopped, and what stays is said.
   const end = (code) => (ending ??= (async () => {
