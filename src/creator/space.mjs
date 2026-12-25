@@ -534,6 +534,8 @@ const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, 
 /** The plan size, m, of the box round a thing of `half` turned by `yaw` (`free` takes it). */
 const sizeOf = (half, yaw) => [2 * reachAlong(half, yaw, [1, 0]), 2 * reachAlong(half, yaw, [0, 1])];
 const toward = (d) => Math.atan2(d[0], d[1]);
+/** The compass points `--facing` and `--dir` take, as [x, z] in the frame of the thing's parent; north is -z. */
+export const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 const step = (p, u, k) => [p[0] + u[0] * k, p[1] + u[1] * k];
 const neg = (u) => [-u[0], -u[1]];
 /** The point `s` m along a line of points, and the unit normal to its left there. */
@@ -559,7 +561,8 @@ export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hyp
  * The spots a relation (`rel`: `{ near, dist, inside, against, along, count, step, between: [a, b], facing }`) picks
  * for a thing placed (`what`: `{ kind }`) or moved (`{ node }`) on `space` (a `copySpace`), with describe's `kinds`, the
  * home's kind `entries` and the open ground's id: `[{ in, of, at: [x, z] m in the plan, yaw }]`, one, or `count` for
- * `--along`. `yaw` is radians, or null for none chosen (a `--facing` turns it later; a thing moved keeps its own). No
+ * `--along`. `yaw` is radians, or null for none chosen (a thing moved keeps its own); a `--facing` is that turn, and the spot is free for
+ * the thing as it is turned. No
  * free spot is `place.no-room`, with the nearest free spot (plan metres) the finder saw, or in a room that room's name.
  * Beside a thing in a room is in that room, on its floor; `into` says that a thing moved goes there from another parent.
  *
@@ -640,12 +643,18 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   /** Where a spot beside `o` is: in a room it is the room's, on its floor, whatever `o` stands or hangs on; else in what `o` is in, at its height.
    *  `into`: a thing moved goes there from what it was in; from a room to a spot outdoors too. */
   const seated = (input, o) => (input.room ? { in: input.room.id, of: null, into: true } : { in: o.parent, of: o.id, ...(self && space.aboveOf(self.parent, 'eden:room') ? { into: true } : {}) });
-  /** Whether something stands between `o` and a spot `gap` m from it, along `u`: a fence it would be beyond. */
-  const parted = (input, o, u, gap) => { for (let d = SEE_M; d < gap; d += SEE_M) if (blocking(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + d), [SEE_M, SEE_M]).some((b) => !b.stand && b.id !== o.id)) return true; return false; };
+  /** What is between `o` and a spot `p`, `gap` m from it along `u`: 0 nothing, 1 a thing (a fence it would be beyond), 2 a wall of its own room. */
+  const parted = (input, o, u, gap, p) => { const ring = input.room?.outline; if (ring?.some((c, i) => segs(o.centre, p, c, ring[(i + 1) % ring.length]))) return 2; for (let d = SEE_M; d < gap; d += SEE_M) if (blocking(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + d), [SEE_M, SEE_M]).some((b) => !b.stand && b.id !== o.id)) return 1; return 0; };
   const full = () => `a ${half.map((h) => r1(2 * h)).join(' by ')} m thing`;
+  /** The turn `--facing` gives at `p`: a compass point's in the frame of `host`, what the thing will be in (one moved within what it is in stays in that); or toward
+   *  another thing. */
+  const faced = given && !COMPASS[rel.facing] ? known(rel.facing).centre : null;
+  const facingAt = (p, host) => (faced ? toward([faced[0] - p[0], faced[1] - p[1]]) : toward(COMPASS[rel.facing]) + (space.planOf(self && !host.into ? self.parent : host.in)?.yaw ?? 0));
+  /** The spot `at(yaw)` and the turn `yawOf(spot)` there, each of which goes by the other when it faces a thing. */
+  const settled = (at, yawOf) => { let yaw = yawOf(at(null)), p = at(yaw); if (faced) for (let k = 0; k < 4; k++) { p = at(yaw); yaw = yawOf(p); } return { p, yaw }; };
   /** The default yaw at `p`: a seat faces the nearest thing with a top within TOP_M; else it stands square to its room, or 0 (a thing moved keeps its own). */
-  const yawAt = (input, p) => {
-    if (given) return null;
+  const yawAt = (input, p, host) => {
+    if (given) return facingAt(p, host);
     if (seat) {
       let best = null;
       for (const t of input.things) {
@@ -663,25 +672,25 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
 
   const pick = () => {
     if (rel.near !== undefined) {
-      const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = beside(o);
-      let beyond = null; // the first free spot on the far side of something, taken when there is none on this side
+      const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = beside(o), host = seated(input, o);
+      const beyond = []; // the first free spot on the far side of a thing (1) or of a wall (2), taken when there is none on this side
       if (!(dist > 0 && dist <= FREE_M)) throw fail('usage', `--dist is metres, more than 0 and at most ${FREE_M}`);
       for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
         for (let i = 0; i < 16; i++) {
           const u = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]; // east first, then round by south
-          const yaw = yawAt(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(null), u) + g));
-          const p = step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(yaw), u) + g);
+          const { p, yaw } = settled((y) => step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(y), u) + g), (q) => yawAt(input, q, host));
           if (!free(input, p, yaw)) continue;
-          const spot = { ...seated(input, o), at: p, yaw, gap: g };
-          if (!parted(input, o, u, g)) return [spot];
-          beyond ??= spot;
+          const spot = { ...host, at: p, yaw, gap: g };
+          const far = parted(input, o, u, g, p);
+          if (!far) return [spot];
+          beyond[far] ??= spot;
         }
       }
-      if (beyond) return [beyond];
+      if (beyond.length) return [beyond[1] ?? beyond[2]];
       throw fail('place.no-room', `no free spot for ${full()} within ${dist} m of ${o.id}${within(input)}`, nearest(input, o.centre));
     }
     if (rel.against !== undefined) {
-      const o = known(rel.against), room = o.kind === 'eden:room' && o.outline ? o : null, input = room ? roomIn(room, o.centre) : beside(o), a = axesOf(o.yaw);
+      const o = known(rel.against), room = o.kind === 'eden:room' && o.outline ? o : null, input = room ? roomIn(room, o.centre) : beside(o), host = seated(input, o), a = axesOf(o.yaw);
       // Its four sides: [outward normal, along the side, the side's half length, how far it is from the centre]; of a room,
       // its walls from within: [into the room, along the wall, the wall's half length, 0, the wall's middle]
       let sides = [[a.z, a.x, o.half[0], o.half[1]], [neg(a.z), a.x, o.half[0], o.half[1]], [a.x, a.z, o.half[1], o.half[0]], [neg(a.x), a.z, o.half[1], o.half[0]]];
@@ -696,12 +705,10 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       sides = self ? sides.sort((s, t) => far(s) - far(t))
         : sides.sort((s, t) => t[2] - s[2]);
       for (const [n, along, len, depth, mid = o.centre] of sides) {
-        const yaw = given ? null : seat && !room ? toward(neg(n)) : toward(n);
-        const out = depth + reachAlong(half, turn(yaw), n) + TOUCH_M;
         for (let s = 0; s <= len + 1e-9; s += SEARCH_M) {
           for (const sign of s ? [1, -1] : [1]) {
-            const p = step(step(mid, n, out), along, sign * s);
-            if (free(input, p, yaw)) return [{ ...seated(input, o), at: p, yaw }];
+            const { p, yaw } = settled((y) => step(step(mid, n, depth + reachAlong(half, turn(y), n) + TOUCH_M), along, sign * s), (q) => (given ? facingAt(q, host) : seat && !room ? toward(neg(n)) : toward(n)));
+            if (free(input, p, yaw)) return [{ ...host, at: p, yaw }];
           }
         }
       }
@@ -710,14 +717,15 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
     if (rel.between !== undefined) {
       const [a, b] = rel.between.map(known), v = [b.centre[0] - a.centre[0], b.centre[1] - a.centre[1]], L = Math.hypot(...v);
       if (!L) throw fail('relation-unknown', `${a.id} and ${b.id} stand on one spot: there is no gap between them`);
+      if (floorOf(a.id) !== floorOf(b.id)) throw fail('relation-unknown', `${a.id} and ${b.id} are not on one floor: there is no gap between them`);
       const u = [v[0] / L, v[1] / L], ea = reachAlong(a.half, a.yaw, u), eb = reachAlong(b.half, b.yaw, u), p = step(a.centre, u, (ea + L - eb) / 2);
       let across = [-u[1], u[0]];
       if (across[1] < 0 || (across[1] === 0 && across[0] < 0)) across = neg(across);
-      const yaw = given ? null : toward(across), input = beside(a, p), gap = L - ea - eb;
+      const input = beside(a, p), host = seated(input, a), yaw = given ? facingAt(p, host) : toward(across), gap = L - ea - eb;
       if (gap < 2 * (reachAlong(half, turn(yaw), u) + TOUCH_M) || !free(input, p, yaw)) {
         throw fail('place.no-room', `the gap between ${a.id} and ${b.id}${within(input)} is ${r1(Math.max(gap, 0))} m${gap > 0 ? ', not free for ' + full() : ''}`, nearest(input, p));
       }
-      return [{ ...seated(input, a), at: p, yaw }];
+      return [{ ...host, at: p, yaw }];
     }
     if (rel.inside !== undefined) {
       const o = known(rel.inside), input = around(o.centre), under = space.within(o.id);
@@ -733,7 +741,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       }
       spots.sort((a, b) => Math.hypot(a.p[0] - o.centre[0], a.p[1] - o.centre[1]) - Math.hypot(b.p[0] - o.centre[0], b.p[1] - o.centre[1]));
       for (const { p, h } of spots) {
-        const { here } = h, yaw = yawAt(here, p), rect = plan(p, yaw);
+        const { here } = h, yaw = yawAt(here, p, { in: h.room?.id ?? ground ?? o.parent, into: true }), rect = plan(p, yaw);
         if (!lies(rect, h.poly) || blockingPlan({ ...here, fills: h.fills, rooms: NO_ROOMS }, rect).filter((b) => keep || !b.stand).length) continue;
         // A spot across a room's wall is never chosen; one wholly in a room is in that room.
         const rooms = here.rooms.filter((r) => overlap(rect, r.outline)), host = rooms.find((r) => rect.every((c) => inside(r.outline, c)));
@@ -756,17 +764,17 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       const total = lengthOf(line), gap = rel.step === undefined ? total / n : Number(rel.step);
       if (!(gap > 0)) throw fail('usage', '--step is metres, more than 0');
       if ((n - 1) * gap > total + 1e-9) throw fail('place.no-room', `${n} things ${r1(gap)} m apart need ${r1((n - 1) * gap)} m; ${o.id} is ${r1(total)} m long`);
-      const input = beside(o, alongLine(line, total / 2).p), first = (total - (n - 1) * gap) / 2;
+      const input = beside(o, alongLine(line, total / 2).p), host = seated(input, o), first = (total - (n - 1) * gap) / 2;
       let blocked = null;
       for (const side of [1, -1]) { // to the line's left first, then its right
         const spots = [];
         for (let i = 0; i < n; i++) {
           const { p, n: left } = alongLine(line, first + i * gap);
-          const yaw0 = yawAt(input, p), q = step(p, left, side * (width + reachAlong(half, turn(yaw0), left) + TOUCH_M)), yaw = yawAt(input, q);
+          const { p: q, yaw } = settled((y) => step(p, left, side * (width + reachAlong(half, turn(y ?? yawAt(input, p, host)), left) + TOUCH_M)), (v) => yawAt(input, v, host));
           if (!free(input, q, yaw)) { blocked ??= q; break; }
           const prev = spots.at(-1);
           if (prev && overlap(plan(prev.at, prev.yaw), plan(q, yaw))) throw fail('place.no-room', `${r1(gap)} m apart, ${full()} each would overlap the next: give a larger --step`);
-          spots.push({ ...seated(input, o), ...(o.line ? { of: null } : {}), at: q, yaw });
+          spots.push({ ...host, ...(o.line ? { of: null } : {}), at: q, yaw });
         }
         if (spots.length === n) return spots;
       }

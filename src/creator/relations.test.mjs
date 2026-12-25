@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { placeAdopted, requestOf, resolve, withAnnounce } from './souls-god.mjs';
 import { reparentOps } from './state.mjs';
-import { blocking, copySpace, inside, relationSpots, STAND_KEEP_M } from './space.mjs';
+import { blocking, copySpace, inside, overlap, relationSpots, STAND_KEEP_M } from './space.mjs';
 
 const Q = 2 ** 30;
 // The open ground; a 1.17 by 0.77 m table at 5,5 (no slots, a top in its entry); a chair kind with a seat; two posts
@@ -503,6 +503,38 @@ test('indoors: a house turned by any angle, a room of eight sides: a thing stand
   assert.ok(said([...cabin(0), { id: 'k-6', name: 'bin', parent: 'k-1', ...put(230, 0), rot: about(8), ...STOOL }], 'place', 'eden:table', '--against', 'k-6').op.at);
 });
 
+test('--facing: the spot is free for the thing as it is turned, by a wall, by a thing and in a doorway; a compass point is the room\'s', () => {
+  const long = { 'eden:shelf': [0.6, 0.15], 'eden:sofa': [0.95, 0.4] }, entries = { ...WORLD.entries };
+  for (const [k, [x, z]] of Object.entries(long)) entries[k] = { kind: k, geometry: { bounds_mm: [x * 2000, 900, z * 2000] } };
+  const run = (nodes, ...words) => {
+    const r = requestOf(words), world = { ...WORLD, entries, nodes: nodes.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => Math.round(c / 1000)) } : {}) })), space: nodes };
+    return resolve(r.req, r.relation, world);
+  };
+  const outline = sq(-3, -3, 3, 3), W = { n: 180, ne: 135, e: 90, se: 45, s: 0, sw: 315, w: 270, nw: 225 };
+  let made = 0;
+  for (const deg of [0, 30]) {
+    const nodes = cabin(deg, outline, { id: 'k-6', name: 'post', parent: 'k-1', ...put(230, 0), ...STOOL }, { id: 'k-7', name: 'stool', parent: 'k-4', ...put(-2, 1), ...STOOL }), at = copySpace(nodes);
+    for (const [kind, h] of Object.entries(long)) for (const to of [...Object.keys(W), 'k-5', 'k-7']) for (const rel of [['--against', 'k-4'], ['--against', 'k-5'], ['--near', 'k-5'], ['--between', 'k-5', 'k-7'], ['--inside', 'k-4'], ['--against', 'k-6'], ['--near', 'k-6'], ['--along', 'k-5', '--count', '1']]) {
+      let got;
+      try { got = run(nodes, 'place', kind, ...rel, '--facing', to); } catch (e) { assert.equal(e.code, 'place.no-room', e.message); continue; }
+      made++;
+      const [op] = got.ops, what = `${kind} ${rel.join(' ')} facing ${to} at ${deg}`, c = corners(op, h), room = !rel.includes('k-6');
+      assert.equal(op.in, room ? 'k-4' : 'k-1', what);
+      if (W[to] !== undefined) assert.equal(op.yaw, W[to] * 1000, what);
+      else { const o = at.planOf(to).centre, p = at.pointOf(op.in, op.at), yaw = at.planOf(op.in).yaw + (op.yaw * Math.PI) / 180_000, L = Math.hypot(o[0] - p[0], o[1] - p[1]); assert.ok(L < 1e-6 || (Math.sin(yaw) * (o[0] - p[0]) + Math.cos(yaw) * (o[1] - p[1])) / L > 0.9999, `${what}: toward it`); }
+      if (room) assert.ok(c.every((p) => inside(outline, p.map((v) => v * 1000))), `${what}: ${JSON.stringify(c)}`);
+      const world = c.map((p) => at.pointOf(op.in, [p[0] * 1000, 0, p[1] * 1000]));
+      for (const id of ['k-5', 'k-6', 'k-7']) { const o = at.planOf(id), ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => at.pointOf(id, [u * 200, 0, k * 200])); assert.ok(!overlap(world, ring), `${what}: not through ${o.id}`); }
+    }
+  }
+  assert.ok(made > 250, `most of the 320 have a spot: ${made}`);
+  // a thing moved within its room, and into another, faces as it is told there
+  const moved = run(inn.nodes(seat('i-40', 'i-5', -2, 0)), 'move', 'i-40', '--near', 'i-9', '--facing', 'w').ops[0];
+  assert.deepEqual([moved.in, moved.yaw], ['i-6', 270_000]);
+  // between two storeys there is no gap
+  assert.throws(() => run(inn.nodes(), 'place', 'eden:shelf', '--between', 'i-8', 'i-10'), (e) => e.code === 'relation-unknown' && /not on one floor/.test(e.message));
+});
+
 test('indoors: nothing through the thin wall between the arms of a U-shaped room', () => {
   // arms of 1.9 m either side of a wall 0.2 m thick, joined at the south
   const u = [[-2, -3], [-0.1, -3], [-0.1, 1], [0.1, 1], [0.1, -3], [2, -3], [2, 3], [-2, 3]].map((p) => p.map((v) => v * 1000));
@@ -510,6 +542,10 @@ test('indoors: nothing through the thin wall between the arms of a U-shaped room
   assert.throws(() => said(nodes, 'place', 'eden:table', '--between', 'k-7', 'k-8'), { code: 'place.no-room' });
   const { op } = said(nodes, 'place', 'eden:lamp_post', '--near', 'k-7'), c = corners(op, [0.15, 0.15]).map((p) => p[0]);
   assert.ok(Math.max(...c) <= -0.1, `in its own arm: ${c}`);
+  // a stool close to the wall, its own arm's near spots taken: farther off in its own arm, not beyond the wall
+  const tight = cabin(0, u, { id: 'k-7', name: 'stool', parent: 'k-4', ...put(-0.35, -1), ...STOOL }, { id: 'k-8', name: 'crate', kind: 'eden:crate@1', parent: 'k-4', ...put(-0.35, -1), solids: [[-500, 0, 250, 600, 0], [0, 500, 250, 100, 0], [0, -500, 250, 100, 0]] });
+  const far = corners(said(tight, 'place', 'eden:lamp_post', '--near', 'k-7').op, [0.15, 0.15]).map((p) => p[0]);
+  assert.ok(Math.max(...far) <= -0.1, `in its own arm: ${far}`);
 });
 
 test('indoors: doorways and stairs are kept free, by --inside too; their rows are in the frame of the building', () => {
