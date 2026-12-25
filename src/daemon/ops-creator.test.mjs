@@ -708,7 +708,13 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   const two = at();
   said = { answer: 2, reason: 'edit.free-place-blocked', detail: `slot 1 of the stool x (${text(9)}) is free, and this edit would cover its stand point (${two[1][0] + 0.2}, ${two[1][1]}) m on ground 2 (${text(2)}): a Soul of the standard size could not walk there` };
   const by = await place({ kind: 'eden:lamp', each: 'eden:stool' });
-  assert.deepEqual([by.code, by.spot], ['edit.free-place-blocked', two[1]], JSON.stringify(by));
+  assert.deepEqual([by.code, by.spot, Object.keys(by.kept)], ['edit.free-place-blocked', two[1], [text(8)]], JSON.stringify(by));
+  // the other stays where it was found, and this one gets another spot; left out, only the other is asked about
+  said = { answer: 1, names: {} };
+  assert.equal((await place({ kind: 'eden:lamp', each: 'eden:stool', avoid: [two[1]], kept: by.kept })).ok, true);
+  assert.ok(at().length === 2 && at()[0].join() === two[0].join() && Math.hypot(at()[1][0] - two[1][0], at()[1][1] - two[1][1]) >= 0.3, JSON.stringify([two, at()]));
+  const rest = await creatorOp({ op: 'check', world: { verb: 'place', kind: 'eden:lamp', each: 'eden:stool', avoid: [two[1]], kept: by.kept, without: [text(9)] } });
+  assert.deepEqual([rest.ok, rest.ops.length], [true, 1], JSON.stringify(rest));
   root = rootOf([bea, shed, harp, table, stool]);
   said = { answer: 1, names: {} };
   assert.equal((await place({ kind: 'eden:lamp', each: 'eden:stool', avoid: [first] })).ok, true);

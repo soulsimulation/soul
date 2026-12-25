@@ -163,11 +163,19 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
 /**
  * One of `kind` beside each of `ids`, `[{ of, in, at: [x, z] m, yaw }]`: the nearest free spot by it, east first, clear of
  * what stands there, of where Souls stand to use it and of the ones placed before it. One with no room refuses all: each
- * such thing is named at once, and `without` holds their ids.
+ * such thing is named at once, and `without` holds their ids. `kept`: the spots found before, by id, of an edit the world
+ * refused for another one: they stay, and only the others are looked for.
  */
-export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String }) {
-  const out = [], none = [], half = halfOf(kind, entries[plain(kind)], space);
+export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String, kept = {} }) {
+  const out = new Map(), none = [], half = halfOf(kind, entries[plain(kind)], space);
+  const take = (id, s, i) => {
+    out.set(id, { ...s, of: id });
+    const [x, z] = space.toLocal(s.in, s.at), a = (s.yaw ?? 0) - (space.planOf(s.in)?.yaw ?? 0);
+    space.add({ id: `chosen-${i}`, name: kind, kind, parent: s.in, pos: [x * 1000, 0, z * 1000], rot: [Math.cos(a / 2), 0, Math.sin(a / 2), 0].map((v) => v * 2 ** 30), solids: [[0, 0, half[0] * 1000, half[1] * 1000, 0, 0, 1000]] });
+  };
+  for (const [i, id] of ids.entries()) if (kept[id]) take(id, kept[id], i);
   for (const [i, id] of ids.entries()) {
+    if (out.has(id)) continue;
     const { centre: from, parent } = space.planOf(id), indoors = space.aboveOf(parent, 'eden:room') !== null;
     let s;
     try {
@@ -177,12 +185,10 @@ export function eachSpots(ids, kind, { space, entries, ground, dist, guard, call
       none.push({ id, code: e.code ?? 'place.no-room', message: e.message });
       continue;
     }
-    out.push({ ...s, of: id });
-    const [x, z] = space.toLocal(s.in, s.at), a = (s.yaw ?? 0) - (space.planOf(s.in)?.yaw ?? 0);
-    space.add({ id: `chosen-${i}`, name: kind, kind, parent: s.in, pos: [x * 1000, 0, z * 1000], rot: [Math.cos(a / 2), 0, Math.sin(a / 2), 0].map((v) => v * 2 ** 30), solids: [[0, 0, half[0] * 1000, half[1] * 1000, 0, 0, 1000]] });
+    take(id, s, i);
   }
-  if (!none.length) return out;
-  const [first] = none, more = { without: none.map((n) => n.id) };
+  if (!none.length) return ids.map((id) => out.get(id));
+  const [first] = none, more = { without: none.map((n) => n.id), named: none.map((n) => called(n.id)) };
   if (none.length === 1) throw fail(first.code, `${called(first.id)}: ${first.message}. Nothing placed: leave it out with --not ${first.id}, or give --dist <m>`, more);
   throw fail(first.code, `no room beside ${none.length} of the ${ids.length}: ${none.slice(0, 3).map((n) => called(n.id)).join('; ')}${none.length > 3 ? `; and ${none.length - 3} more` : ''}. Nothing placed: for the other ${ids.length - none.length} send the same words with --not and the ids in \`not\`; or give --dist <m>`, more);
 }
@@ -216,12 +222,20 @@ export function spotBlocking(detail, spots, space) {
   return near ? near.s.at : null;
 }
 
-/** `send(avoid)` until the world takes the spots: one it refuses (`taken(code)`) is passed over, and others are chosen. */
+/**
+ * `send({ avoid, kept })` until the world takes the spots: one it refuses (`taken(code)`) is passed over and another chosen, the
+ * others stay (`kept`). A thing the world leaves no spot beside: from then on it is only asked (`check`) about the ones
+ * `without` it, so that all such are named at once.
+ */
 export async function sendMany(send, taken) {
-  const avoid = [], passed = [];
+  const avoid = [], gone = [], names = [];
+  let kept, first = null, passed = 0;
   for (;;) {
-    const a = await send(avoid);
-    if (a?.ok !== false || !Array.isArray(a.spot) || !taken.has(a.code) || passed.length >= PASSED_MOST) return passed.length ? { ...a, passed: passed.length } : a;
-    avoid.push(a.spot); passed.push(a.code);
+    const { kept: rest, without, named, ...a } = await send({ ...(avoid.length ? { avoid, ...(kept ? { kept } : {}) } : {}), ...(gone.length ? { without: gone, check: true } : {}) });
+    if (a.ok === false && Array.isArray(a.spot) && taken.has(a.code) && passed < PASSED_MOST) { avoid.push(a.spot); kept = rest; passed++; continue; }
+    if (a.ok === false && passed && without) { first ??= a; first.not = a.not; gone.push(...without); names.push(...named); continue; }
+    const said = { ...(first ?? a), ...(passed ? { passed } : {}) };
+    if (gone.length > 1) said.detail = `the world takes no spot beside ${gone.length} of them: ${names.slice(0, 3).join('; ')}${names.length > 3 ? `; and ${names.length - 3} more` : ''}. Nothing placed: for the others send the same words with --not and the ids in \`not\`; or give --dist <m>`;
+    return said;
   }
 }
