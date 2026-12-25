@@ -151,8 +151,29 @@ test('another place on the way takes the drive over', () => {
   const d = drive();
   d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick();
   d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
-  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'claim-taken']);
+  assert.equal(d.said.length, 1, 'the first drive is over only once the world takes the second');
+  d.k.answered(9, 1, '-', '');
+  assert.deepEqual(d.said.slice(1).map((s) => s.slice(0, 2)), [[1, 'claim-taken'], [9, 'going']]);
   assert.equal(d.k.current().sequence, 9);
+  assert.equal(d.k.current().was, undefined);
+});
+
+test('another place the world finds no way to leaves the first drive as it was, and says so', () => {
+  const d = drive();
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick();
+  d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
+  d.k.answered(9, 2, 'no-way-for-its-size', 'no way there');
+  assert.deepEqual(d.said.at(-1), [9, 'no-way-for-its-size', 'no way there. You still drive to the inn']);
+  Object.assign(d.v, { moving: false, at: [99, 0] }); d.tick();
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
+});
+
+test('two places said before the world answers the first: only the last is driven to, each act ends once', () => {
+  const d = drive();
+  d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
+  assert.equal(d.k.answered(1, 1, '-', ''), true, 'the first steer, answered late, ends nothing');
+  d.k.answered(9, 1, '-', '');
+  assert.deepEqual(d.said.map((s) => s.slice(0, 2)), [[1, 'claim-taken'], [9, 'going']]);
 });
 
 test('who sits where is said to a driver and to a rider, with what each can do', () => {

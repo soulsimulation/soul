@@ -67,6 +67,7 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  */
 export function driveKeeper({ kept, keep, steer, look, legs, going, ended, name, now, standing = () => null, log = () => {} }) {
   const end = (d, kind, reason, detail) => { keep(null); log(`drive ${d.sequence}: ${reason}`); ended(d.sequence, { kind, reason, detail, ...(kind === 4 ? { there: standing(d.car) ?? place(d) } : {}) }); };
+  const over = (d, by) => { log(`drive ${d.sequence}: replaced by ${by.sequence}`); ended(d.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive to ${by.goal.name} now`, by: by.sequence }); };
   let stop = null; // the stop this Soul asked for, open until the thing stands: `{ sequence, car, at }`
   const ask = (d, to, more = {}) => { Object.assign(d, { asked: steer(d.car, to), askedAt: now(), to, ...more }); keep(d); };
   const place = (d) => d.goal.name;
@@ -89,16 +90,18 @@ export function driveKeeper({ kept, keep, steer, look, legs, going, ended, name,
       return;
     }
     // It never set off: the act is refused as the world refused it. On its way it goes on to the end of the leg it is on.
-    if (!d.off) { end(d, 2, reason, detail); return; }
+    // The drive it was to take the place of goes on: the thing still goes there.
+    if (!d.off) { const was = d.was ?? null; end(d, 2, reason, was ? `${detail || reason}. You still drive to ${place(was)}` : detail); if (was) keep(was); return; }
     Object.assign(d, { asked: null, legs: null, short: { reason, detail } }); keep(d);
   }
 
   return {
-    /** The first steer of act `sequence` (sent already, to the goal itself). A drive under way before it is over. */
+    /** The first steer of act `sequence` (sent already, to the goal itself). A drive under way before it is over once the world
+     *  takes this one, and goes on if it does not. */
     begin({ sequence, car, goal }) {
-      const old = kept();
-      keep({ sequence, car, goal, asked: sequence, askedAt: now(), to: goal.at });
-      if (old && old.sequence !== sequence) { log(`drive ${old.sequence}: replaced by ${sequence}`); ended(old.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive to ${goal.name} now`, by: sequence }); }
+      const had = kept(), old = had && had.sequence !== sequence ? had : null, was = old && !old.off && old.was ? old.was : old;
+      if (old && was !== old) over(old, { sequence, goal });
+      keep({ sequence, car, goal, asked: sequence, askedAt: now(), to: goal.at, ...(was ? { was } : {}) });
     },
     current: () => kept(),
     /** `carrier:stop` sent as `sequence`: the world answers it as the thing begins to brake; it ends once it stands. */
@@ -110,11 +113,15 @@ export function driveKeeper({ kept, keep, steer, look, legs, going, ended, name,
         stop.at = now(); going(sequence, null); return true;
       }
       const d = kept();
-      if (!d || d.asked !== sequence) return Boolean(d && kind !== 3 && d.old?.includes(sequence));
+      // the steer of the drive this one is to take the place of, answered late
+      if (d?.was?.asked === sequence) { if (kind !== 3) { Object.assign(d.was, { asked: null, ...(kind === 1 ? { off: true, offAt: now() } : {}) }); keep(d); } return true; }
+      if (!d || d.asked !== sequence) return false;
       if (kind === 3) return true;
       if (kind === 2) { refused(d, reason, detail); return true; }
       const first = !d.off;
+      const was = d.was; delete d.was;
       Object.assign(d, { asked: null, off: true, offAt: now(), again: 0 }); keep(d);
+      if (was) over(was, d);
       if (first) going(d.sequence, d);
       return true;
     },
@@ -129,7 +136,7 @@ export function driveKeeper({ kept, keep, steer, look, legs, going, ended, name,
     drive() {
       const d = kept();
       if (!d) return;
-      if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); return; }
+      if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) { const was = d.off ? null : d.was ?? null; end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); if (was) keep(was); } return; }
       if (d.againAt) { if (now() >= d.againAt) ask(d, d.to, { againAt: null }); return; }
       const v = look(d.car);
       if (!v) return;
