@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
-import { Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 import { proxySettings } from '../home/fetch.mjs';
 
@@ -36,7 +36,12 @@ function notAnswering(req, ms) {
     { code: 'daemon-not-answering', ...(named ? { asked: req.asked, try: `receipt ${req.asked}` } : {}) });
 }
 
-/** One request to the daemon at `socket`; its answer. Rejects if no daemon listens there. */
+/** The refusal when this computer's rules keep a command from the daemon's socket, or the daemon from making it
+ *  (`KEPT_FROM`), in at most 200 characters: commands cut a detail there. It never tells an agent a way round. */
+export const blocked = (rule) => Object.assign(new Error(`this computer's rules (a chat app's sandbox) keep this command from the Souls client (${rule}). `
+  + 'Nothing was sent, your Soul is as it was. Whether to allow it is your owner\'s to decide: ask, and wait'), { code: 'client-blocked' });
+
+/** One request to the daemon at `socket`; its answer. Rejects if no daemon listens there, `client-blocked` if it may not be asked. */
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
@@ -52,7 +57,7 @@ export function request(socket, req, ms = 5000) {
       const k = buf.indexOf('\n');
       if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
     });
-    c.on('error', (e) => { settle(); fail(e); });
+    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : e); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
     c.on('close', () => { settle(); fail(Object.assign(new Error('daemon-closed'), { code: 'daemon-closed' })); });
   });
@@ -288,6 +293,7 @@ async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) 
         throw NOT_LISTENING.includes(e.code) ? Object.assign(new Error('it said nothing in time'), { code: 'start-silent' }) : e;
       });
     }
+    if (launched.exited === EXIT_KEPT_FROM) throw blocked('EPERM');
     // 3: another daemon of this Soul runs, or is starting; 5: one listens on the socket already. Either is asked.
     if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
       throw Object.assign(new Error(`the daemon ended as it started (${launched.exited})`), { code: 'start-ended' });

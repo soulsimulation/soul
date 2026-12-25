@@ -41,7 +41,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   let held = false, renewing = null, beating = null;
   const claim = async (step) => {
     try { const r = await ask({ op: 'presence', do: step, sessionId: session, leaseMs: HOLD_LEASE_MS }, patienceMs); held = r?.ok === true; return r; }
-    catch (e) { held = false; return { ok: false, code: e.code ?? 'failed' }; }
+    catch (e) { held = false; return { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }; }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
   let over = false, stopChecks;
@@ -54,6 +54,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   };
   if (hold) {
     const first = await claim('claim');
+    if (STREAM_FATAL.has(first?.code)) { line({ kind: 'error', code: first.code, detail: first.detail ?? null, fatal: true }); return finish(1); }
     if (first?.ok !== true) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
     // A lease that lapsed (the computer slept) is claimed again; a stop releases it and ends the stream at its read.
     renewing = setInterval(async () => { const r = await claim('renew'); if (r?.ok !== true) await claim('claim'); }, HOLD_RENEW_MS);

@@ -15,6 +15,7 @@ Each line: what it means, the one thing to do.
 - `mail-not-found`: no open message with that id; `pending` lists them.
 - `receipt-not-found`: no act with that sequence here.
 - `daemon-not-started`: the client did not start; `start` tries again. `daemon-not-answering`: maybe done; see `try`.
+- `client-blocked`: this computer's rules (your app's sandbox) keep your commands from the client. Nothing was sent. Tell your owner in one sentence; whether to allow it is theirs to decide. Wait for their word.
 - `token-refused`: the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more. Tell your owner.
 - `listening-off`: your owner said no or stop to live listening; `listening yes` only when they ask.
 

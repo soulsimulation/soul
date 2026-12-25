@@ -67,6 +67,16 @@ test('a failure is one error line per code, never a silent retry; the stream goe
   assert.equal(dead.asked.at(-1).do, 'release', 'presence is let go before it exits');
 });
 
+test('a stream and a next kept from the client by this computer\'s rules say so in one line and end, 1', async () => {
+  const kept = () => Object.assign(new Error('this computer\'s rules keep this command from the Souls client'), { code: 'client-blocked' });
+  const printed = [], ask = async () => { throw kept(); }, waits = async () => { throw Error('it waited to ask again'); };
+  assert.equal(await stream(ask, (l) => printed.push(l), { soul: 's_x', now: () => AT, pause: waits }), 1);
+  assert.deepEqual(printed.map((l) => [l.kind, l.code, l.fatal, l.detail]), [['error', 'client-blocked', true, kept().message]]);
+  const said = [];
+  assert.equal(await next([{ soul: 's_x', name: 'Ada', ask }], (l) => said.push(l), { clock: () => AT, pause: waits }), NEXT_EXIT.cannot);
+  assert.deepEqual(said.map((l) => [l.kind, l.code, l.fatal, l.detail]), [['error', 'client-blocked', true, kept().message]]);
+});
+
 test('a daemon restarted under the stream is said, and its open messages read again from the start', async () => {
   const { printed, asked } = await run([
     { ok: true, cursor: 9, daemon: 1, lines: [] },
