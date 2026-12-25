@@ -809,7 +809,7 @@ function placeOf(m) {
  * The shape facts a creator's `where`, `clear`, `free` and words-`look` read (#5006 finding 5; the fields replica
  * `select` reads a shape from): by id, its slot (field 4) and, when it has them, its outline `[x, z]` (11), solids
  * `[cx, cz, hx, hz, yaw mdeg, ...]` (12), slots `[n, x, y, z, yaw mdeg, ...]` (13) and line `[x, z]` (16, a road or
- * path), mm in its own frame, and its scale in parts per million (23). Rows never carry these; only the creator's `space` answer does.
+ * path) with its width (17), mm in its own frame, whether it is a water (18, its level) and its scale in parts per million (23). Rows never carry these; only the creator's `space` answer does.
  */
 export function shapesOf(copy) {
   const out = new Map(), walk = walkOf(copy), todo = Object.values(JSON.parse(copy.roots()));
@@ -820,6 +820,8 @@ export function shapesOf(copy) {
     const { m } = d, f = fieldsButGround(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
     if (m.has(4)) s.slot = Number(m.get(4));
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
+    if (s.line && get(17) !== undefined) s.width = Number(get(17));
+    if (get(18) !== undefined) s.water = true;
     // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
     // (21), [the level they lead to, width, [[x, z], ...]], and its own level (5)
     if (Array.isArray(get(22))) s.doors = get(22).filter((r) => Array.isArray(r) && r.length > 5).map((r) => nums(r.slice(2, 6)));

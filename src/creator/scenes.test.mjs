@@ -199,6 +199,19 @@ const copied = () => [
   { id: 's-3', name: 'bench 3', kind: 'eden:bench@x', parent: 's-0', pos: um(0, 0, -3), solids: [[0, 0, 1000, 500, 0, 0, 450]] },
 ];
 
+test('a scene is never set in a pond or a river: refused, by the water\'s name, with the nearest dry spot', () => {
+  const nodes = [...copied(), { id: 's-20', name: 'Mill Pond', kind: 'eden:pond@x', parent: 's-0', outline: [[30000, 30000], [50000, 30000], [50000, 50000], [30000, 50000]] },
+    { id: 's-21', name: 'river', kind: 'eden:river@x', parent: 's-0', line: [[30000, -40000], [30000, -20000], [50000, -20000]], width: 4000 }], space = copySpace(nodes);
+  const no = (at) => { try { spotOf(space, nodes, { at }, [8, 8]); } catch (e) { return e; } assert.fail('refused'); };
+  for (const [at, water] of [[[40, 40], 'Mill Pond'], [[27, 40], 'Mill Pond'], [[34, -30], 'river'], [[31, -19], 'river']]) {
+    const e = no(at);
+    assert.equal(e.code, 'scene.no-room');
+    assert.match(e.message, new RegExp(`: it would stand in the water of ${water}$`));
+    assert.equal(spotOf(space, nodes, { at: e.nearest.at }, [8, 8]).parent, 's-0', 'the spot given is dry');
+  }
+  assert.equal(spotOf(space, nodes, { at: [25, 40] }, [8, 8]).parent, 's-0', 'the shore is dry');
+});
+
 test('the footprint: free ground takes it; a thing or a building there refuses it, with the nearest free spot', () => {
   const nodes = copied(), space = copySpace(nodes);
   const ok = spotOf(space, nodes, { at: [0, 6] }, [4, 4]);

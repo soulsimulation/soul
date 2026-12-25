@@ -107,6 +107,8 @@ export function gatherSpace([asked, reach]) {
 
 /** Kinds that stand for no ground of their own: the world, its ground and floors, a room's openings. */
 const NOT_THINGS = new Set(['souls:place', 'eden:world', 'eden:ground', 'eden:floor', 'eden:window', 'eden:doorway', 'eden:calendar_entry']);
+/** Kinds that are water, whether or not the world gives one a level (field 18). */
+const WATER = /^eden:(pond|lake|river|channel|sea|angling_pool)$/;
 const plainKind = (k) => String(k).split('@')[0];
 const UNIT = 2 ** 30;
 const qmul = ([a0, a1, a2, a3], [b0, b1, b2, b3]) => [
@@ -132,6 +134,7 @@ const ROOT = { p: [0, 0, 0], q: [1, 0, 0, 0] };
  */
 export function copySpace(nodes) {
   const byId = new Map(nodes.map((n) => [String(n.id), n])), frames = new Map(), under = new Map();
+  let waters;
   for (const n of nodes) if (n.parent != null) under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]);
   const frame = (id, k = 0) => {
     if (frames.has(id)) return frames.get(id);
@@ -177,6 +180,8 @@ export function copySpace(nodes) {
   };
   return {
     find,
+    /** One more thing on this plan, as `nodes` hold them: what is chosen next keeps clear of it. */
+    add(n) { nodes.push(n); byId.set(String(n.id), n); under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]); },
     /**
      * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
      * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
@@ -306,6 +311,17 @@ export function copySpace(nodes) {
         } else if (near(p)) fills.push({ id, name: n.name, disc: p });
       }
       return { t: null, point, named, fills, rooms, areas, things };
+    },
+    /** The waters on the plan, `[{ id, name, water, poly }]`, as `gather`'s `fills`: a pond by its outline, a river by its line
+     *  and width. They are no fills of their own accord: a duck is put on a pond, and a bridge goes over a river. */
+    waters() {
+      return waters ??= nodes.filter((n) => n.water || WATER.test(plainKind(n.kind))).flatMap((n) => {
+        const one = (poly) => ({ id: String(n.id), name: n.name, water: true, poly }), ring = outlineOf(n), line = lineOf(n) ?? [], half = Number(n.width ?? 0) / 2000;
+        return [...(ring ? [one(ring)] : []), ...line.slice(1).flatMap((b, i) => {
+          const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          return L > 0 && half > 0 ? [one([[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])]))] : [];
+        })];
+      });
     },
     /** What is in `id` (at any depth, through floors and rooms), nearest its centre first: the first `most`. */
     holds(id, most = HOLDS_MOST) {
@@ -469,7 +485,7 @@ export function* freeSpots(input, sz, most = FREE_M) {
 /** At most this many spots are asked of the world; the box asked about is this tall, mm. */
 export const PROBE_MOST = 12, PROBE_MM = 2000;
 /** Refusals that say the spot is taken, so the next is asked; any other ends the asking (the spot is then the plan's). */
-export const SPOT_TAKEN = new Set(['edit.overlaps-thing', 'edit.off-ground', 'place.off-the-ground', 'edit.would-bury', 'edit.would-cut-off', 'edit.arrival-cut-off', 'edit.in-use', 'edit.outside-claim', 'edit.claimed']);
+export const SPOT_TAKEN = new Set(['edit.overlaps-thing', 'edit.off-ground', 'place.off-the-ground', 'edit.would-bury', 'edit.would-cut-off', 'edit.arrival-cut-off', 'edit.in-use', 'edit.outside-claim', 'edit.claimed', 'edit.free-place-blocked', 'edit.place-in-passage']);
 
 /** The check-only batch for a W x D box standing on the ground `ground` at `[x, z]` m: its kind defined in the batch. */
 export function probeOps(ground, [x, z], [w, d]) {
@@ -531,7 +547,7 @@ export const hasTop = (k) => slotsOf(k).some((s) => s && s.admits !== 'body' && 
 
 const axesOf = (yaw) => ({ x: [Math.cos(yaw), -Math.sin(yaw)], z: [Math.sin(yaw), Math.cos(yaw)] });
 /** How far a box of `half` (m along its own x and z) turned by `yaw` reaches along the unit direction `u`. */
-const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
+export const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
 /** The corners of a thing of `half` at `p`, turned by `yaw`: what it covers, not the box round it (which, turned, reaches through the wall it stands at). */
 const planAt = (p, half, yaw) => { const a = axesOf(yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => step(step(p, a.x, u * half[0]), a.z, k * half[1])); };
 /** The plan size, m, of the box round a thing of `half` turned by `yaw` (`free` takes it). */
@@ -571,7 +587,7 @@ export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hyp
  *
  * soulsimulation#8526: no spot chosen stands within STAND_KEEP_M of a stand point of a thing there (`standsOf`, read
  * from its kind's entry), so every seat stays reachable. Free spots only on stand points are `place.blocks-stand`,
- * naming each seat or place the nearest would block (`blocks`).
+ * naming each seat or place the nearest would block (`blocks`). `may(p, size)`: a caller's own word on a spot.
  *
  * Facing, unless `--facing` is given: `--against` faces the other when the kind has a seat, else turns its back to it, and its
  * back to a room's wall (`--against <room>`);
@@ -605,10 +621,12 @@ export function standsOf(entry) {
   return out;
 }
 
-function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, keep) {
+function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
-  const facts = kindFacts(self ? self.kind : what.kind, kinds, entries), bounds = facts.entry?.geometry?.bounds_mm;
+  // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
+  const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
+  const facts = factsOf(self ? self.kind : what.kind), bounds = facts.entry?.geometry?.bounds_mm;
   const half = self ? self.half : Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
   const seat = hasSeat(facts), given = rel.facing !== undefined;
   const moving = self ? new Set([self.id, ...space.within(self.id)]) : new Set();
@@ -616,7 +634,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
   // thing set on it (a notice on a chess table's black stand) left that seat unreachable (`souls:no-way`)
   const standFills = (things) => things.flatMap((t) => {
     if (t.soul || moving.has(String(t.id))) return [];
-    const o = space.planOf(t.id), entry = o ? kindFacts(o.kind, kinds, entries).entry : null;
+    const o = space.planOf(t.id), entry = o ? factsOf(o.kind).entry : null;
     return standsOf(entry).map((st) => {
       const [x, z] = space.standAt(t.id, entry, st), k = STAND_KEEP_M;
       return { id: String(t.id), name: t.name, stand: { point: st.point, slots: st.slots }, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] };
@@ -625,7 +643,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
   const around = (p) => { const g = space.gather(`${p[0].toFixed(6)},${p[1].toFixed(6)}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills([...g.things, ...space.outlinedNear(p, GATHER_M)])] }; };
   const turn = (yaw) => yaw ?? self?.yaw ?? 0;
   const plan = (p, yaw) => planAt(p, half, turn(yaw));
-  const free = (input, p, yaw) => (!input.room || lies(plan(p, yaw), input.room.outline)) && !blockingPlan(input, plan(p, yaw)).filter((b) => keep || !b.stand).length;
+  const free = (input, p, yaw) => (!input.room || lies(plan(p, yaw), input.room.outline)) && !blockingPlan(input, plan(p, yaw)).filter((b) => keep || !b.stand).length && may(p, sizeOf(half, turn(yaw)));
   /** The nearest free spot out of doors; of a room nothing: it would be one outside it. */
   const nearest = (input, p) => { if (input.room) return {}; const r = freeOf({ ...input, point: p }, sizeOf(half, turn(null))); return { nearest: r.at ? { at: r.at, distance: r.distance } : null }; };
   const words = (n) => (n.name && n.name !== n.id ? `${n.name} (${n.id})` : n.id), within = (input) => (input.room ? ` in ${words(input.room)}` : '');
@@ -663,7 +681,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
       for (const t of input.things) {
         if (t.soul || moving.has(String(t.id))) continue;
         const o = space.planOf(t.id);
-        if (!o || !hasTop(kindFacts(o.kind, kinds, entries))) continue;
+        if (!o || !hasTop(factsOf(o.kind))) continue;
         const v = [o.centre[0] - p[0], o.centre[1] - p[1]], L = Math.hypot(...v);
         const gap = L ? L - reachAlong(o.half, o.yaw, [v[0] / L, v[1] / L]) : 0;
         if (gap <= TOP_M && (!best || gap < best.gap)) best = { gap, v };

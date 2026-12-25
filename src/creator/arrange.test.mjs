@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arrangeOps, straightened, wayOf } from './arrange.mjs';
-import { countRefusal, markOf, nodeOfOp, replaceOps, roomsSaid, SELECT_LARGE, soulsOf, spotsOf } from './things.mjs';
+import { changeOf, countRefusal, idsOf, markOf, nodeOfOp, replaceOps, roomsSaid, SELECT_LARGE, selectOf, selectRefusal, soulsOf, spotsOf } from './things.mjs';
 import { requestOf, withFix } from './souls-god.mjs';
 
 const turned = (yaw) => [Math.round(Math.cos(yaw / 2) * 2 ** 30), 0, Math.round(Math.sin(yaw / 2) * 2 ** 30), 0];
@@ -104,6 +104,32 @@ test('the mark is of the things in any order, and of what is done to them', () =
   const set = (v) => markOf(['a'], { set: { 28: v } });
   for (const [x, y] of [[markOf(['a', 'c'], { remove: true }), m], [markOf(['a'], { remove: true }), m], [markOf(['a', 'b'], { recolor: '#ff0000' }), m], [set(1), set(2)],
     [markOf(['a'], { replace: 'eden:log' }), markOf(['a'], { replace: 'eden:log', dropContents: true })]]) assert.notEqual(x, y);
+});
+
+test('the mark is of the world, of every word that changes the change, of what goes with a removed thing, and of where a moved one was', () => {
+  const pose = (x) => ({ at: [x, 0, 0], turn: [1, 0, 0, 0] });
+  const nodes = (x = 0, cups = ['c']) => [{ id: 'w', kind: 'eden:world', parent: null }, { id: 'a', kind: 'eden:table', parent: 'w', pose: pose(x) }, { id: 'b', kind: 'eden:table', parent: 'w', pose: pose(5) }, ...cups.map((id) => ({ id, kind: 'eden:cup', parent: 'a', pose: pose(0) }))];
+  const mark = (w, on = nodes(), world = 'eden') => changeOf(on, ['a', 'b'], w, world).mark, base = { by: '0.4,0' };
+  assert.notEqual(mark(base), mark(base, nodes(), 'mars'), 'another world');
+  for (const [w, more] of [[base, { yaw: '1' }], [{ spread: true }, { gap: '2' }], [{ recolor: '#ff0000' }, { part: 'seat' }], [{ replace: 'eden:log' }, { keepTitle: true }], [{ replace: 'eden:log' }, { dropContents: true }]]) assert.notEqual(mark(w), mark({ ...w, ...more }), JSON.stringify(more));
+  // the same --by sent again finds them moved; a colour or a removal is the same wherever they stand
+  for (const w of [base, { lineUp: true }, { spread: true }, { between: '0,0,1,1' }, { face: '0,0' }]) assert.notEqual(mark(w), mark(w, nodes(400000)), JSON.stringify(w));
+  for (const w of [{ recolor: '#ff0000' }, { remove: true }, { set: { 28: 1 } }]) assert.equal(mark(w), mark(w, nodes(400000)), JSON.stringify(w));
+  // what goes with them is part of a removal and a replacement; what only rides along is said, not marked
+  for (const w of [{ remove: true }, { replace: 'eden:log' }]) assert.notEqual(mark(w), mark(w, nodes(0, ['c', 'd'])), JSON.stringify(w));
+  for (const w of [base, { recolor: '#ff0000' }]) assert.equal(mark(w), mark(w, nodes(0, ['c', 'd'])), JSON.stringify(w));
+  assert.deepEqual([changeOf(nodes(), ['a', 'b'], { remove: true }), changeOf(nodes(), ['a', 'b'], base)].map((c) => [c.under, c.along, c.moves]), [[1, 0, false], [0, 1, true]]);
+});
+
+test('--ids and --not: these, or all but these; one that is gone or is no thing is refused by its id', () => {
+  const nodes = [{ id: 'w', kind: 'eden:world', parent: null }, { id: 'r', kind: 'eden:room', parent: 'w' }, ...['a', 'b', 'c'].map((id) => ({ id, kind: 'eden:bench@1', parent: 'w' }))];
+  const picked = (w) => { const l = idsOf(nodes, w); return l.ok === false ? [l.code, l.detail] : selectOf(nodes, { ...(w.kind ? { kind: w.kind } : {}), ...l }).map((r) => r.id); };
+  assert.deepEqual([picked({ ids: 'c, a' }), picked({ kind: 'bench', not: 'b' }), picked({ ids: 'a,b', not: 'b' }), picked({ kind: 'bench' })], [['a', 'c'], ['a', 'c'], ['a'], ['a', 'b', 'c']]);
+  assert.deepEqual(picked({ ids: 'a,z' }), ['select.id-unknown', 'no thing z here: find lists them. Nothing changed']);
+  assert.deepEqual(picked({ kind: 'bench', not: 'r' }), ['select.id-unknown', 'r is eden:room, not a thing to select']);
+  assert.equal(picked({ ids: ' , ' })[0], 'select.flag');
+  assert.match(selectRefusal({ remove: true, not: 'a' }), /needs a filter/, '--not alone picks the rest of the world');
+  assert.equal(selectRefusal({ remove: true, ids: 'a,b' }), null);
 });
 
 test('where they stand is said when it is more than one room', () => {
