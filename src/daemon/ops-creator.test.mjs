@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { sendPlan } from '../creator/named.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { bind, creatorOp, keptEdits, UNNAMED, unreadEdits } from './ops-creator.mjs';
+import { bind, creatorOp, keptEdits, NO_ROWS_OUT, UNNAMED, unreadEdits } from './ops-creator.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -47,7 +47,7 @@ test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own 
   bind({
     ageAfter: async () => 0, closing: (a) => a, copy: null, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
-    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)(said ? { kind: 'answer', sequence, ...said } : editsWaiting.get(unreadEdits(editsWaiting)[0]).unread)),
     wire, daemon: { copyVersion: '00', signedIn: true },
   });
   const ops = [{ op: 'set', node: 'a-1', field: 4, value: 1 }];
@@ -58,6 +58,13 @@ test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own 
   said = { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'through the table' };
   const no = await creatorOp({ op: 'edit', check: true, ops });
   assert.deepEqual([no.ok, no.code, no.detail], [false, 'edit.overlaps-thing', 'through the table']);
+  // soulsimulation/soulsimulation#10541: what a world that can't read an operation says of it, under no sequence
+  said = null;
+  for (const more of [{ check: true }, {}]) {
+    const out = await creatorOp({ op: 'edit', ...more, ops: [{ op: 'rows-out', node: 'a-1', field: 25, rows: [[1, 2, { hex: '00'.repeat(32) }]] }] });
+    assert.deepEqual([out.ok, out.code, out.detail], [false, 'edit.cannot-take-out', NO_ROWS_OUT.detail]);
+  }
+  assert.deepEqual(made.splice(2).map(([k]) => k), ['check', 'edit']);
   // A kit without the check never sends one as an edit.
   delete wire.wireEditCheck;
   const old = await creatorOp({ op: 'edit', check: true, ops });
@@ -368,8 +375,8 @@ test('soulsimulation/soulsimulation#10541: an undo that names its edit takes tha
   assert.equal((await creatorOp({ op: 'kept' })).code, 'kept.cannot-say');
 });
 
-test('soulsimulation/soulsimulation#10541: a refusal without a sequence is the named undo\'s, then the question\'s', () => {
-  const q = Object.assign(() => {}, { kept: true }), u = Object.assign(() => {}, { named: true }), e = Object.assign(() => {}, { named: false });
+test('soulsimulation/soulsimulation#10541: a refusal without a sequence is the edit\'s that an older world can\'t read, then the question\'s', () => {
+  const q = Object.assign(() => {}, { kept: true }), u = Object.assign(() => {}, { unread: UNNAMED }), e = Object.assign(() => {}, { unread: null });
   assert.deepEqual(unreadEdits(new Map([[1, q], [2, u], [3, e]])), [2]);
   assert.deepEqual(unreadEdits(new Map([[1, q], [3, e]])), [1]);
   assert.deepEqual(unreadEdits(new Map([[3, e]])), []);

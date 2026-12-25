@@ -273,12 +273,15 @@ const firstOf = (v) => (/^\d{1,19}$/.test(String(v)) ? BigInt(v) : null);
 const namesUndos = () => typeof wire?.wireTurnOf === 'function';
 /** The answer to an undo that names its edit, by a world that cannot read the name: it did nothing. */
 export const UNNAMED = { kind: 'answer', answer: 2, reason: 'undo.cannot-name', detail: 'this world cannot be told which edit an undo means, and nothing was turned' };
-/** Which of the edits that `waiting` holds a world refused unread, under no sequence: an undo that names its edit, which
- *  a world before soulsimulation/soulsimulation#10541 cannot read, else a question for the kept edits, which one before
- *  #8862 cannot. Each is refused in its turn, so one that has both waiting refuses twice. */
+/** The answer to an edit that takes rows out of a field, by a world that cannot read the operation: it did nothing. */
+export const NO_ROWS_OUT = { kind: 'answer', answer: 2, reason: 'edit.cannot-take-out', detail: 'this world cannot take rows out of a field yet, and nothing was changed' };
+/** Which of the edits that `waiting` holds a world refused unread, under no sequence: one that says what such a refusal
+ *  means (`unread`: an undo that names its edit, or rows taken out of a field, which a world before
+ *  soulsimulation/soulsimulation#10541 cannot read), else a question for the kept edits, which one before #8862 cannot.
+ *  Each is refused in its turn, so one that has several waiting refuses as often. */
 export function unreadEdits(waiting) {
-  const all = [...waiting], named = all.filter(([, f]) => f.named).map(([s]) => s).slice(0, 1);
-  return named.length ? named : all.filter(([, f]) => f.kept).map(([s]) => s);
+  const all = [...waiting], newer = all.filter(([, f]) => f.unread).map(([s]) => s).slice(0, 1);
+  return newer.length ? newer : all.filter(([, f]) => f.kept).map(([s]) => s);
 }
 /** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
  *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
@@ -360,8 +363,9 @@ async function editOnce(req) {
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
-    // `named`: a world before #10541 refuses such an undo unread (`unreadEdits`)
-    editsWaiting.set(sequence, Object.assign((a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { named: of !== null }));
+    // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
+    const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
+    editsWaiting.set(sequence, Object.assign((a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
