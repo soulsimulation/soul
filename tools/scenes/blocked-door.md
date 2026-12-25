@@ -9,7 +9,7 @@ Who:
 
 What happens:
 - Bo and Cass each take an end of the garden bench and lift it together.
-- When the bench is off the ground: Bo and Cass carry it through the gate to the blanket under the shade tree.
+- When the bench is off the ground: Bo and Cass carry it through the gate to the blanket inside.
 - When the bench stands on the blanket: Bo and Cass sit down on it, and Dov says how it looks.
 
 Good when:
