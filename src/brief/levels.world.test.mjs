@@ -125,6 +125,7 @@ test('the levels of a real world: from the lawn, from a hill, by a raised top', 
   const up = walk('1 m N of the hill cup');
   console.log(`LEVELS up the hill: ${up.ok} ${up.detail ?? up.resolved?.place}; now at ${at()}`);
   for (const w of [`1 m N of ${room.id}`, '1 m N of the high cup', '1 m N of the low cup']) { const a = walk(w); console.log(`LEVELS hill ${w}: ${a.ok} ${a.code ?? ''} ${a.detail ?? a.resolved?.place}; now at ${at()}`); }
+  const on = walk('0.1 m E of the high cup'); console.log(`LEVELS lawn, a hand beside it: ${on.ok} ${on.detail ?? on.resolved?.place}; now at ${at()}`);
   const back = walk(high); console.log(`LEVELS to the high cup itself: ${back.ok} ${back.detail ?? back.away_m}; now at ${at()}`);
   const by = walk('0.3 m W of the high cup'); console.log(`LEVELS beside it: ${by.ok} ${by.detail ?? by.resolved?.place}; now at ${at()}`);
 });

@@ -40,16 +40,19 @@ const APART = 1_200_000;
 const floorUnder = (rows, r) => { let at = r; for (let n = 0; at && n < 64 && !/:floor$/.test(String(at.kind)); n++) at = rows.get(at.parent); return at ?? null; };
 /** The heights a floor or deck is walked at, µm, each with its outline on the plan. */
 const topsOf = (rows, f) => { const { pos, rot } = placeOf(rows, f.id); return (f.surfaces ?? []).map(([y, ring]) => ({ on: f.id, y: pos[1] + y * 1000, ring: ring.map(([x, z]) => { const v = turn(rot, [x * 1000, 0, z * 1000]); return [v[0] + pos[0], v[2] + pos[2]]; }) })); };
-/** What row `r` stands on (a floor's or deck's id, null for the open ground) and that level's height: the top under it, else its own. */
+/** What row `r` stands on (a floor's or deck's id, null for the open ground), that level's height (the top under it, else its own),
+ *  and the height `base` its house or deck stands at. */
 function levelOf(rows, r) {
-  const f = floorUnder(rows, r), own = placeOf(rows, r.id).pos[1], tops = f ? topsOf(rows, f).map((t) => t.y) : [], under = tops.filter((y) => y <= own + 300_000);
-  return { on: f?.id ?? null, y: under.length ? Math.max(...under) : tops.length ? Math.min(...tops) : own };
+  const f = floorUnder(rows, r), y = (x) => placeOf(rows, x.id).pos[1], own = y(r), tops = f ? topsOf(rows, f).map((t) => t.y) : [], under = tops.filter((v) => v <= own + 300_000);
+  let top = r; for (let up = rows.get(r.parent), n = 0; up && !/:ground$/.test(String(up.kind)) && n < 64; up = rows.get(up.parent), n++) top = up;
+  return { on: f?.id ?? null, y: under.length ? Math.max(...under) : tops.length ? Math.min(...tops) : own, base: tops.length ? y(top) : null };
 }
-/** Whether a walk from `mine` (`{ on, y }`) to the bare `point` [x, z] µm may end on another level than `its`. */
-function otherLevel(rows, mine, its, [x, z]) {
-  const gap = Math.abs(its.y - mine.y);
-  if (gap > APART && its.on !== null && its.on !== mine.on) return true;
-  return [...rows.values()].some((f) => /:floor$/.test(String(f.kind)) && f.id !== its.on && topsOf(rows, f).some((t) => Math.abs(t.y - its.y) > APART && Math.abs(t.y - mine.y) < gap && inRing(t.ring, x, z)));
+/** Why a walk from `mine` to the bare `point` [x, z] µm may end on another level than `its` (both `levelOf`'s): 'edge', where its
+ *  raised floor does not reach that far, 'level', where another is nearer the walker's height, or null. */
+function missed(rows, mine, its, [x, z]) {
+  const there = [...rows.values()].filter((f) => /:floor$/.test(String(f.kind))).flatMap((f) => topsOf(rows, f)).filter((t) => inRing(t.ring, x, z)), gap = Math.abs(its.y - mine.y), apart = (t) => Math.abs(t.y - its.y) > APART;
+  if (its.base !== null && Math.abs(its.y - its.base) > APART && there.every(apart)) return 'edge';
+  return (gap > APART && its.on !== null && its.on !== mine.on) || there.some((t) => apart(t) && Math.abs(t.y - mine.y) < gap) ? 'level' : null;
 }
 
 /**
@@ -71,7 +74,9 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   if (r) {
     const num = (x) => { const n = floorUnder(rows, x)?.level; return Number.isFinite(n) ? n : 0; }, named = (n) => (n ? `on floor ${n}` : 'on the ground floor'), body = rows.get(me.id);
     const its = levelOf(rows, room ?? r), own = { ...levelOf(rows, body), y: mine.pos[1] }, there = r.within ? r.within.level ?? num(body) : num(r), here = num(body);
-    if (r.within && !room ? there !== here : otherLevel(rows, own, its, point)) {
+    const why = r.within && !room ? there !== here && 'level' : missed(rows, own, its, point);
+    if (why === 'edge') return { code: 'place-off-floor', detail: `${at.said} of ${of.name} (${of.id}) is off the edge of the floor it stands on: say a place on that floor` };
+    if (why) {
       const far = Math.abs(its.y - own.y) / 1e6, how = there === here ? `${Math.round(far * 10) / 10} m ${its.y > own.y ? 'higher' : 'lower'} than you` : `${named(there)} and you are ${named(here)}`;
       return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
     }

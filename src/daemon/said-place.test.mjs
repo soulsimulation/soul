@@ -106,6 +106,8 @@ test('levels go by their height, as the world\'s do, not by a floor\'s number: a
   assert.equal(from([1, 5], [1, 2.4], [[2, 4.8]]), '2.6 m lower than you', 'floor 1 of a hall and floor 1 of a house');
   assert.deepEqual(from([1, 2.8], undefined, [], [10, -30]), [10, -32], 'a tree in the garden, from upstairs: only the open ground lies there');
   assert.deepEqual(from({ y: 3 }, undefined, []), [10, 8], 'down a slope');
+  assert.throws(() => ground([10, 14, 0, { y: 3 }], [[2, 'eden:cup', 'Blue cup', 10, -14, 0, [], [], [1, 2]]])('2 m N of the blue cup'), (e) => e.code === 'place-off-floor' && e.message === `2 m N of Blue cup (${id(2)}) is off the edge of the floor it stands on: say a place on that floor`, 'a raised top ends before it, though its height is about this Soul\'s');
+  assert.deepEqual(ground([10, 14], [[2, 'eden:cup', 'Blue cup', 10, -14, 0, [], [], [0, 0.5]]])('2 m N of the blue cup')[2], [10, -16], 'out of a ground floor\'s door');
   assert.deepEqual([from([1, 2.8], [1, 2.4]), from(undefined, [0, 0.5])], [[10, 8], [10, 8]], 'a storey of about this height in the next house; a raised ground floor');
 });
 
