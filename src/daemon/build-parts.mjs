@@ -3,6 +3,7 @@
 // copy: the row of the crew the world formed, and what the part stands in.
 import { crewWork } from '../carry/carry.mjs';
 import { nameIn } from '../together/members.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** One build gives a listener at most one such line in this time; what comes sooner is in the next one. */
 export const LINE_EVERY_MS = 20_000;
@@ -35,9 +36,9 @@ export class BuildParts {
     const placed = [...this.parts].filter(([id]) => rows.get(id)?.parent === run.assembly.id), last = placed.at(-1);
     const held = this.at === null ? [...this.parts.values()].at(-1) : undefined; // only as the first line
     if (!last && !held) return [];
-    const work = crewWork(rows, mine), site = run.assembly.name ?? 'the build', names = placed.map(([, p]) => p.name);
-    const said = !last ? `you carry ${held.name}${held.with.length ? ` with ${both(held.with)}` : ''}, for ${site}`
-      : placed.length === 1 ? `${names[0]} is in, carried by ${both(['you', ...last[1].with])}`
+    const work = crewWork(rows, mine), site = nameSaid(run.assembly.name, 'the build'), names = placed.map(([, p]) => nameSaid(p.name));
+    const said = !last ? `you carry ${nameSaid(held.name)}${held.with.length ? ` with ${both(held.with.map((n) => nameSaid(n)))}` : ''}, for ${site}`
+      : placed.length === 1 ? `${names[0]} is in, carried by ${both(['you', ...last[1].with.map((n) => nameSaid(n))])}`
         : `${placed.length > NAMED ? `${placed.length} parts you carried are in, the last ${names.at(-1)}` : `${both(names)} are in, which you carried with others`}`;
     const up = last && work?.up && work.part.id === last[0] ? 'your crew holds it up for now' : null;
     return [{ kind: 'member', what: 'part', activity: this.build, ...(last ? { in: placed.map(([id]) => id) } : {}), note: [said, up, filled].filter(Boolean).join('; '),

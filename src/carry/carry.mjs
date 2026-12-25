@@ -52,6 +52,7 @@ import { ownPlace } from '../brief/roams.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { nameArg } from '../cli/command-names.mjs';
+import { answersTo, calledOf, nameSaid } from '../soul/clean.mjs';
 import { metresText, nearestOf } from '../view/where.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
@@ -434,10 +435,10 @@ export function byName(req, rows) {
     const v = out[k];
     if (v === undefined || ID.test(String(v)) || v === 'here' || pointOf(v)) continue;
     const want = String(v).trim().toLowerCase();
-    let named = all.filter((r) => [r.name, ...(r.aliases ?? [])].some((n) => String(n ?? '').trim().toLowerCase() === want));
+    let named = all.filter((r) => answersTo(r, want));
     // None by the whole name: as said ("the loading spot" for `loading-spot`), dashes and underscores as spaces.
     const said = (n) => String(n ?? '').trim().toLowerCase().replace(/^the\s+/, '').replace(/[\s_-]+/g, ' ');
-    if (!named.length) named = all.filter((r) => [r.name, ...(r.aliases ?? [])].some((n) => said(n) === said(v)));
+    if (!named.length) named = all.filter((r) => calledOf(r).some((n) => said(n) === said(v)));
     // A map's place can share a thing's name (Mars College's `rack-bay` place and its rack bay): a place is never
     // gripped, taken or seated into, so with a thing of that name the thing is meant.
     const things = named.filter((r) => !/:place$/.test(String(r.kind ?? '')));
@@ -1153,7 +1154,7 @@ function crossedOnTheWay(req, ctx, bay, s, mid, mouth = null) {
     const [hx, hz] = quarter ? [pb[2], pb[0]] : [pb[0], pb[2]], up = [at[1] * 1000, at[1] * 1000 + 2 * pb[1]];
     if (up[0] >= band[1] || up[1] <= band[0]) continue;   // wholly under or over the load as it is carried
     if (meets(from, to, q, [across + hx, long + hz])) {
-      return no('carry-way-crossed', `on the way to ${s.name}, the load meets the part in ${name} (${p.id}), seated ${Math.round(up[0] / 1000)} to ${Math.round(up[1] / 1000)} mm up, at the height it is carried (${Math.round(band[0] / 1000)} to ${Math.round(band[1] / 1000)} mm): bring it in from the bay's other side, or seat ${s.name} before ${name} (and take ${name} out first)`);
+      return no('carry-way-crossed', `on the way to ${nameSaid(s.name)}, the load meets the part in ${name} (${p.id}), seated ${Math.round(up[0] / 1000)} to ${Math.round(up[1] / 1000)} mm up, at the height it is carried (${Math.round(band[0] / 1000)} to ${Math.round(band[1] / 1000)} mm): bring it in from the bay's other side, or seat ${nameSaid(s.name)} before ${name} (and take ${name} out first)`);
     }
   }
   return null;
@@ -1194,7 +1195,7 @@ export function crewWork(rows, mine, nameOf = (id) => rows.get(id)?.name ?? id) 
   return null;
 }
 /** The same as `look`'s `doing`: "holding joist 1 4 (<id>) with Bo, for rack bay". */
-export const crewWorkText = (w) => `${w.up ? 'in the crew that holds up' : 'holding'} ${w.part.name ?? 'a part'} (${w.part.id})${w.with.length ? ` with ${w.with.join(', ')}` : ''}${w.site ? `, for ${w.site}` : ''}`;
+export const crewWorkText = (w) => `${w.up ? 'in the crew that holds up' : 'holding'} ${nameSaid(w.part.name, 'a part')} (${w.part.id})${w.with.length ? ` with ${w.with.map((n) => nameSaid(n)).join(', ')}` : ''}${w.site ? `, for ${nameSaid(w.site)}` : ''}`;
 
 // Group work, as an agent finds and joins it: who needs hands near this Soul, an open crew offer accepted by its
 // offerer's name, and what each step's answer says to do next. Plain facts from the copy and the kind entries; the
@@ -1243,7 +1244,7 @@ export function crewOffered(word, offers, nameOf) {
   const want = String(word).trim().toLowerCase();
   const hit = offers.filter((o) => String(nameOf(o.from) ?? '').toLowerCase() === want || o.from === word);
   if (hit.length) return { crew: hit.at(-1).crew };
-  return no('carry-no-offer', `no open crew offer from ${String(word).slice(0, 40)}: the open ones are from ${offers.map((o) => nameOf(o.from) ?? o.from).join(', ')}`);
+  return no('carry-no-offer', `no open crew offer from ${String(word).slice(0, 40)}: the open ones are from ${offers.map((o) => nameSaid(nameOf(o.from), o.from)).join(', ')}`);
 }
 
 /**
@@ -1267,7 +1268,7 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
   const out = [];
   for (const o of offers.slice(-2).reverse()) {
     const c = crews.find((x) => x.id === o.crew), held = c?.holds?.[0]?.name, by = nearest(o.crew), who = nameOf(o.from) ?? o.from;
-    out.push(`${who} offers you a place in a carry crew${held ? ` holding ${held}` : by ? ` near ${by}` : ''} (${o.crew}): carry accept ${nameArg(who, o.crew)}`);
+    out.push(`${nameSaid(who)} offers you a place in a carry crew${held ? ` holding ${nameSaid(held)}` : by ? ` near ${nameSaid(by)}` : ''} (${o.crew}): carry accept ${nameArg(who, o.crew)}`);
   }
   const offered = new Set(offers.map((o) => o.crew)), membersOf = (id) => rows.get(id)?.members ?? [];
   const near = crews.filter((c) => !offered.has(c.id) && !membersOf(c.id).some((m) => mine.includes(m.body) || mine.includes(m.soul)))
@@ -1278,10 +1279,10 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
     const members = membersOf(c.id), lead = members.find((x) => /:front$/.test(x.role)) ?? members[0];
     const load = c.holds?.[0], want = load ? needs(load.id) : null, short = want === null || members.length < want;
     const hands = want ? `, ${members.length} of ${want} hands${short ? `: ${want - members.length} more wanted` : ''}` : '';
-    const at = load ? `holds ${load.name}` : nearest(c.id) ? `by ${nearest(c.id)}` : 'here';
+    const at = load ? `holds ${nameSaid(load.name)}` : nearest(c.id) ? `by ${nameSaid(nearest(c.id))}` : 'here';
     // a crew the world formed for work that Souls join (a holder's, a carrier's) is filled by the world: nobody is asked for a place in it
-    const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameOf(lead.body)}: say --to ${nameArg(nameOf(lead.body), lead.body)} "I can help"` : '';
-    out.push(`a carry crew (${c.id}, ${metresText(m, dir)}) ${at}: ${members.map((x) => nameOf(x.body)).join(', ') || 'nobody yet'}${hands}${ask}`);
+    const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameSaid(nameOf(lead.body))}: say --to ${nameArg(nameOf(lead.body), lead.body)} "I can help"` : '';
+    out.push(`a carry crew (${c.id}, ${metresText(m, dir)}) ${at}: ${members.map((x) => nameSaid(nameOf(x.body))).join(', ') || 'nobody yet'}${hands}${ask}`);
   }
   return out;
 }
@@ -1301,16 +1302,16 @@ export function nextStep(req, { load = null, bay = null, goal = null, via = null
   const step = req.kind === 'part' ? `part ${req.do}` : req.do;
   if (goal && req.crew) {
     // #5377: `via`, the clear point the world named when this crew's carry was last blocked (`blockedNext`)
-    if (step === 'lift' || step === 'part take' || step === 'part unseat') return `${load ?? 'it'} is up: the crew walks it to its goal, each in its place${via ? ', first by the clear point the world named' : ''}: \`carry to ${c} ${goal.bay} ${goal.slot}${via ? ` --via ${via[0]},${via[1]}` : ''}\``;
+    if (step === 'lift' || step === 'part take' || step === 'part unseat') return `${nameSaid(load, 'it')} is up: the crew walks it to its goal, each in its place${via ? ', first by the clear point the world named' : ''}: \`carry to ${c} ${goal.bay} ${goal.slot}${via ? ` --via ${via[0]},${via[1]}` : ''}\``;
     if (step === 'to') return `at its goal: seat it: \`part put ${c} ${goal.bay} ${goal.slot}\``;
   }
   switch (step) {
     case 'grip': return 'you are at your end: the one who leads offers the crew (carry offer <name>); each other accepts (carry accept <their name>)';
-    case 'offer': if (on) return `wait for an accept (\`wait\` shows joined): the crew then holds ${on.name ?? on.id}, and ${holdsOnce(on)}`;
+    case 'offer': if (on) return `wait for an accept (\`wait\` shows joined): the crew then holds ${nameSaid(on.name, on.id)}, and ${holdsOnce(on)}`;
       return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes`;
-    case 'accept': if (on) return `you are in the crew that holds ${on.name ?? on.id}: ${holdsOnce(on)}`;
+    case 'accept': if (on) return `you are in the crew that holds ${nameSaid(on.name, on.id)}: ${holdsOnce(on)}`;
       return `you are in the crew: be at your end (carry grip <load> back) before it is taken; when one of you walks it (carry to ${c} <where>), the whole crew walks, each in its place`;
-    case 'lift': case 'part take': case 'part unseat': return `${load ?? 'it'} is up: say where it goes; any of you sends carry to ${c} <x,z | bay id> [<slot>] and the crew walks with it, each in its place (into a slot, it turns the load square too)`;
+    case 'lift': case 'part take': case 'part unseat': return `${nameSaid(load, 'it')} is up: say where it goes; any of you sends carry to ${c} <x,z | bay id> [<slot>] and the crew walks with it, each in its place (into a slot, it turns the load square too)`;
     case 'to': return `when every carrier has arrived, one of you seats it (part put ${c} <bay id> <slot>) or sets it down (carry set-down ${c})`;
     // #5375: each says its one command in backquotes, so no other words read as one.
     case 'part put':

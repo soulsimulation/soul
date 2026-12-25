@@ -32,7 +32,7 @@ test('A1: in Eden\'s busiest room and busiest place, the brief is under 2,000 by
     assert.ok(bytes(b) < BRIEF_MOST, `${what}: ${bytes(b)} bytes`);
     const named = b.here.length;
     assert.ok(named > 0);
-    if (named < cap.things) assert.equal(b.left[0], `${cap.things - named} more things in ${b.room.name}: find them by name`);
+    if (named < cap.things) assert.equal(b.left[0], `${cap.things - named} more things in "${b.room.name}": find them by name`);
     assert.equal(b.left.at(-1), 'the world beyond these places: search it with find');
     assert.ok(!NO_COORDINATES.test(JSON.stringify(b)), 'no coordinates');
     if (process.env.R7_REPORT) console.log(JSON.stringify({ eden: what, room: b.room.name, things: cap.things, named, bytes: bytes(b) }));
@@ -46,7 +46,7 @@ test('A1: in a hall of 1,000 things and 200 bodies, under 2,000 bytes; the bodie
   assert.equal(b.bodies, 200);
   assert.ok(b.here.every((n) => n.startsWith('long table chair')), 'no body named, nor me');
   assert.equal(b.here[0], 'long table chair 0');
-  assert.equal(b.left[0], `${1000 - b.here.length} more things in Great Hall: find them by name`);
+  assert.equal(b.left[0], `${1000 - b.here.length} more things in "Great Hall": find them by name`);
   if (process.env.R7_REPORT) console.log(JSON.stringify({ hall: 1000, bodies: 200, named: b.here.length, bytes: bytes(b) }));
 });
 
@@ -196,7 +196,7 @@ test('a held titled book has one name in look, find and inspect, and its title f
   assert.deepEqual(look, ['The Eden Breakfast Book'], 'look: holding');
   assert.equal(inspect, 'The Eden Breakfast Book', 'inspect: name');
   assert.deepEqual([byTitle.id, byTitle.name], ['b', 'The Eden Breakfast Book'], 'find <title>: the book');
-  assert.deepEqual([bea.id, bea.doing], ['bea', 'holding The Eden Breakfast Book'], 'find: the Soul holding it');
+  assert.deepEqual([bea.id, bea.doing], ['bea', 'holding "The Eden Breakfast Book"'], 'find: the Soul holding it');
   assert.equal(find(named, 'book 18', { kinds, self: 's-me' }).found[0].id, 'b', 'its old name finds it still');
   assert.equal(named.get('b').words[29], 'The Eden Breakfast Book', 'its words kept, unprinted');
   assert.equal(titledRows(named, kinds), named, 'titled once: the same rows back');

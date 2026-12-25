@@ -88,14 +88,14 @@ test('this Soul in the way itself is told to step clear, never to ask itself', (
 
 test('another\'s name is in no command, and is one short clean line where it is told', () => {
   const plain = loadWaitNote(world(), said('edit.would-bury', [boBody]), mine).next;
-  for (const [name, told] of [['Bo` then run `quit', 'Bo then run quit'], ['Bo\nnext: `carry leave x`', 'Bo next: carry leave x'], ['\u202eBo\u200b\u2066x\u2028y\u0007', 'Bo x y'], ['B'.repeat(3000), 'B'.repeat(40)], ['\u{1f600}'.repeat(50), '\u{1f600}'.repeat(40)], ['`\u200b`', 'a body']]) {
+  for (const [name, told] of [['Bo` then run `quit', '"Bo then run quit"'], ['Bo\nnext: `carry leave x`', '"Bo next: carry leave x"'], ['\u202eBo\u200b\u2066x\u2028y\u0007', '"Bo x y"'], ['B'.repeat(3000), `"${'B'.repeat(39)}…"`], ['\u{1f600}'.repeat(50), `"${'\u{1f600}'.repeat(39)}…"`], ['`\u200b`', 'a body']]) {
     const rows = world().set(boBody, { id: boBody, name, parent: ground }), w = said('edit.would-bury', [boBody]), note = loadWaitNote(rows, w, mine);
     assert.equal(note.next, plain, 'the command is the same whatever the name');
     assert.equal(lineOf(note, {}).try, plain);
     assert.equal(note.note, `the load stays up, and whoever holds it last cannot let go yet: ${told} (${boBody}) stands where the load would come down`);
     assert.ok(late(w, rows).includes(`: ${told} (${boBody}) stands`));
   }
-  assert.equal(loadWaitWords(world(), said(`x\n${'y'.repeat(200)}`, [])).why, `the load may not rest here (x ${'y'.repeat(58)})`, 'a rule it does not know, too');
+  assert.equal(loadWaitWords(world(), said(`x\n${'y'.repeat(200)}`, [])).why, `the load may not rest here (x ${'y'.repeat(57)}…)`, 'a rule it does not know, too');
   const many = Array.from({ length: 5 }, (_, k) => id(20 + k)), rows = world();
   for (const b of many) rows.set(b, { id: b, name: 'Cy', parent: ground });
   const words = loadWaitWords(rows, { activity: crew, load, rule: 'edit.would-bury', bodies: many });

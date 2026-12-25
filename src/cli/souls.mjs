@@ -295,6 +295,7 @@ import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nex
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
+import { cleanLine } from '../soul/clean.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
 export { OPS, LOCAL, COMMAND_WORDS, UNLISTED, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
@@ -1073,7 +1074,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
-    const text = fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v);
+    const text = cleanLine(fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v));
     process.stdout.write(text + '\n');
     return text;
   };
@@ -1152,7 +1153,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const { answer, printed } = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3), fitChars) : { answer: directCommand(home, process.argv.slice(3)) };
       const lost = () => { process.stderr.write(`${process.argv[2]}: its answer could not be printed\n`); process.exit(1); };
       process.stdout.once('error', lost); // its reader is gone: what a turn would show is not taken
-      await new Promise((ok) => process.stdout.write(JSON.stringify(answer) + '\n', (e) => (e ? lost() : ok())));
+      await new Promise((ok) => process.stdout.write(cleanLine(JSON.stringify(answer)) + '\n', (e) => (e ? lost() : ok())));
       await printed?.();
       process.exit(answer.ok === false ? 1 : 0);
     }
@@ -1310,7 +1311,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const carried = globalThis[STREAM_CARRY] ?? null;
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
-        const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
+        const code = await stream(ask, (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
           update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {

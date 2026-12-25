@@ -14,7 +14,7 @@
 //
 // Bodies (a node owning a `souls:body-of` link) and what they hold are left out: a Soul is not content.
 
-import { allFields, childrenOf, decode, idText, plainKind, publicWordsOf } from '../brief/copy.mjs';
+import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, isChunk, plainKind, publicWordsOf } from '../brief/copy.mjs';
 
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
@@ -48,35 +48,60 @@ function poseOf(p) {
   };
 }
 
-/** Every node of the copy, parents first, bodies and what they hold left out; and the bodies' count. */
-export function exportOf(copy, { names = new Map(), world = null, at = null } = {}) {
+/** Every node of the copy, parents first, bodies and what they hold left out; and the bodies' count. A record is taken as
+ *  the rows were read from it (`heldRecord`), so a command on a large world does not decode all of it again. `tiles: false`,
+ *  for an edit made on the copy: the open ground's tiles are `[]`, there and not read out (megabytes, as hex). `made`: what
+ *  a walk before made of each record, taken again as it is: a record never changes, the changed one is another. */
+export function exportOf(copy, { names = new Map(), world = null, at = null, tiles = true, made = null } = {}) {
+  const read = (h) => heldRecord(copy, h);
   const roots = Object.values(JSON.parse(copy.roots()));
-  const todo = [...roots].reverse(), seen = new Set(), nodes = [], words = {}, said = publicWordsOf(copy);
+  const todo = [...roots].reverse(), seen = new Set(), nodes = [], refs = [];
   let bodies = 0;
   while (todo.length) {
     const hash = todo.pop();
     if (seen.has(hash)) continue;
     seen.add(hash);
-    const bytes = copy.record(hash);
-    if (!bytes) continue;
-    const m = decode(bytes);
+    const m = read(hash);
+    if (!m) continue;
+    const was = made?.get(m);
+    if (was) {
+      if (was.node) { nodes.push(was.node); refs.push(...was.refs); todo.push(...was.todo); } else bodies++;
+      continue;
+    }
     const owned = (m.get(9) ?? []).filter(([, l]) => l instanceof Map);
-    if (owned.some(([, l]) => plainKind(l.get(1)) === 'souls:body-of')) { bodies++; continue; }
-    const all = m.get(6) instanceof Map ? [...allFields(copy, m)] : [];
+    if (owned.some(([, l]) => plainKind(l.get(1)) === 'souls:body-of')) { bodies++; made?.set(m, {}); continue; }
+    const ground = !tiles && (m.get(0) ?? []).some(([n]) => Number(n) === F_TILES);
+    const all = m.get(6) instanceof Map ? [...(ground ? fieldsButGround(copy, m).set(F_TILES, []) : allFields(copy, m))] : [];
     const fields = Object.fromEntries(all.map(([k, v]) => [Number(k), plainValue(v)]));
     // #5006 row 33: the words a field names (a title, a calendar entry's), so an import can send them as words
-    for (const [, v] of all) { const ref = wordsRef(v); if (ref && said.has(ref)) words[ref] = said.get(ref); }
+    const its = all.map(([, v]) => wordsRef(v)).filter(Boolean);
+    refs.push(...its);
     const pose = poseOf(m.get(7));
     nodes.push({
       id: idText(m.get(1)), kind: String(m.get(2)), parent: m.has(3) ? idText(m.get(3)) : null, fields,
       ...(pose ? { pose } : {}),
       ...(owned.length ? { links: owned.map(([id, l]) => ({ id: idText(id), type: String(l.get(1)), ends: l.get(2).map(idText), owner: Number(l.get(3)) })) } : {}),
     });
-    const children = childrenOf(copy, m);
-    for (let k = children.length - 1; k >= 0; k--) todo.push(children[k]);
+    const children = childrenOf(copy, m, read).reverse();
+    for (const hash of children) todo.push(hash);
+    // kept only when nothing it names is still to come: its fields' own records, its children's lists
+    if (made && whole(m, fields, read)) made.set(m, { node: nodes.at(-1), refs: its, todo: children });
   }
-  return { format: FORMAT, world, at, nodes, bodies, names: Object.fromEntries(names), words };
+  return { format: FORMAT, world, at, nodes, bodies, names: Object.fromEntries(names), words: saidOf(copy, refs), ...(tiles ? {} : { refs }) };
 }
+/** The words the copy was told for `refs`, by the reference. */
+const saidOf = (copy, refs) => { const said = publicWordsOf(copy); return Object.fromEntries(refs.filter((r) => said.has(r)).map((r) => [r, said.get(r)])); };
+
+/** Whether `m` was read whole: each field held in a record of its own is among `fields`, and its children are listed in
+ *  `m` itself, not in records of lists (which may still come). */
+const whole = (m, fields, read) => (m.get(0) ?? []).every(([n]) => Number(n) in fields) && !(m.get(10)?.length && isChunk(read(hex(m.get(10)[0]))));
+const MADE = new WeakMap(); // copy → what the last walks made, by the record (weakly: gone with the copy's own)
+const madeOf = (copy) => { if (!MADE.has(copy)) MADE.set(copy, new WeakMap()); return MADE.get(copy); };
+const seenOf = byRoots((copy) => exportOf(copy, { tiles: false, made: madeOf(copy) }));
+/** The copy's nodes for an edit made on it: `exportOf`'s without the ground's tiles, made again only when the world has
+ *  changed (a move read all of Eden twice, 0.4 s of its answer) and shared: a caller never changes them. Words can be told
+ *  with no change of the world, so they are read each time. */
+export function viewOf(copy) { const { nodes, refs } = seenOf(copy); return { nodes, words: saidOf(copy, refs) }; }
 
 /** The id of the words record a field value names (`{21: id}`, as `brief/copy.mjs` `wordsAt` reads it), or null. */
 const wordsRef = (v) => (v instanceof Map && v.size === 1 && isId(v.get(21)) ? idText(v.get(21)) : null);
@@ -118,6 +143,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** The world node's fields an import carries: the sky's palette. Its clock, calendar and weather are the world's own
  *  (E6 runs them, and its weather is set whole by the weather verb). */
 const ROOT_CARRIED = [89];
+/** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
+const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
 
@@ -125,7 +152,8 @@ const SELF = { get: (id) => id };
  * The import of `file` (an export) into the world `target` (an export of the copy it goes into), step by step: each
  * `next()` is one edit's operations, and `took(answer)` records the ids its places became. The file's root is the
  * target's root; a node whose id the target holds with the same kind, or the one node of its kind under a node both
- * share (the open ground), is that node, and only its fields that differ are set; every other node is placed, parents
+ * share (the open ground), is that node, and only its fields that differ are set; a kind the target defines too, by its
+ * full name, is that kind; every other node is placed, parents
  * first (a child rests on its parent, which an edit names by id, so a level's places follow the level above's answer).
  * Then each link the target lacks (a doorway, a stair), once its ends and its door are there: one `link` operation
  * makes it with its row in its owner's field and the door naming it, so a world's rows never name a link it does not
@@ -133,7 +161,7 @@ const SELF = { get: (id) => id };
  */
 export function importOf(file, target) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
-  const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n]));
+  const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
   const root = file.nodes.find((n) => n.parent === null), troot = target.nodes.find((n) => n.parent === null);
@@ -146,6 +174,11 @@ export function importOf(file, target) {
   for (const n of file.nodes) {
     if (n === root) continue;
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
+    if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
+      const own = kinds.get(n.fields?.[1]);
+      if (own) match(n, own); else placed.push(n);
+      continue;
+    }
     const same_ = there.get(n.id);
     if (same_ && same_.kind === n.kind) { match(n, same_); continue; }
     const tp = ids.get(n.parent);
@@ -182,6 +215,7 @@ export function importOf(file, target) {
     const out = {};
     for (const [k, v] of Object.entries(n.fields ?? {})) {
       if (n.parent === null && !ROOT_CARRIED.includes(Number(k))) continue;
+      if (Number(k) === 1 && definesKind(n)) continue; // the world writes the full name from the record, and takes no text that long
       if (namesLink(v)) continue; // its link's operation writes it
       const b = batchValue(v, ids, file.words ?? {});
       if (b === null || depthOf(b) > SET_DEPTH) drop(n, k); else out[k] = b;
@@ -196,7 +230,8 @@ export function importOf(file, target) {
   // Places by level: a level goes once every node above it is answered.
   const levels = [];
   for (const n of placed) { const d = depth.get(n.id); (levels[d] ??= []).push(n); }
-  const todo = levels.filter(Boolean).flat();
+  // and the kinds the file defines before every thing of them
+  const todo = levels.filter(Boolean).flat().sort((a, b) => definesKind(b) - definesKind(a));
   let waiting = null; // the batch sent and not yet answered: name -> source id
   const spot = (n) => {
     const p = n.pose;
@@ -253,6 +288,8 @@ export function importOf(file, target) {
       for (const [name, src] of waiting) { const id = answerNames[name] ?? answerNames[String(name)]; if (id) ids.set(src, id); }
       waiting = null;
     },
+    /** The file's nodes still to be placed. */
+    placing: () => todo,
     left: () => todo.length + sets.length + pending.length,
     ids,
   };

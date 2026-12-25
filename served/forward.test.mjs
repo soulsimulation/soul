@@ -370,7 +370,10 @@ async function doctorSays(h, label) {
   const cases = r.answer.problems.map((p) => `${p.case}:${p.subject ?? ''}`);
   if (!h.doctor) { h.doctor = cases; return cases.length ? `baseline ${cases.join(', ')}` : 'healthy'; }
   assert.deepEqual(cases.filter((c) => c.startsWith('client-')), [], `${label}: doctor finds no old or missing client: ${r.stdout}`);
-  assert.deepEqual(cases.filter((c) => !h.doctor.includes(c)), [], `${label}: doctor says nothing new: ${r.stdout}`);
+  const news = cases.filter((c) => !h.doctor.includes(c));
+  // a process that ended by an error says why in its own log alone
+  const logs = news.length ? soulsWithTokens(h.home).map((id) => { try { return `${id}: ${readFileSync(runtimeOf(h.home, id).log, 'utf8').slice(-1500)}`; } catch (e) { return `${id}: ${e.code}`; } }).join('\n') : '';
+  assert.deepEqual(news, [], `${label}: doctor says nothing new: ${r.stdout}\nthe Souls' logs end so:\n${logs}`);
   return cases.length ? `nothing new (${cases.join(', ')})` : 'healthy';
 }
 

@@ -17,6 +17,7 @@ const scope = 'ab'.repeat(16), id = (n) => `${scope}-${n}`, ref = (n) => [Buffer
 const home = mkdtempSync(join(tmpdir(), 'soul-8796-'));
 after(() => rmSync(home, { recursive: true, force: true }));
 
+let bindFind;
 /** A room with this Soul's body (1), Ada's (2) and a thing of `kind` (3) linked as `links` ({role: [Soul counters]}). */
 function roomWith(entry, links = {}) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
@@ -28,6 +29,7 @@ function roomWith(entry, links = {}) {
   const asked = [], d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy, logged: [], heldKinds: () => kinds, heldState: () => ({ nodes: {} }), appliesNow: () => undefined,
     mineIn: () => [id(1), id(101)], namedRows: (rows) => rows, readAge: async () => ({ age: 0 }), closing: async (out) => out, findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: (cs) => { asked.push(...cs); return cs.map(() => ({ verdict: 'yes' })); } };
   bind(d); bindTogether(d); bindIntents(d);
+  bindFind = (findOne) => bind({ ...d, findOne });
   return asked;
 }
 const refused = (verb, target, reason, args) => ({ sequence: 1, verbs: [verb], target, ...(args ? { args } : {}), answers: [{ answer: 'refused', reason }] });
@@ -39,6 +41,24 @@ test('inspect names who holds a thing none of whose state was ever written, and 
   assert.deepEqual([said.ok, Object.entries(said.linked ?? {}).map(([k, v]) => [k, v.map((x) => x.id)]), 'state' in said], [true, [['leader', [id(2)]]], false]);
   roomWith(kindAt('music/band.json'));
   assert.equal('linked' in await inspect({ this: id(3) }), false, 'nobody there: nothing is said of holders');
+});
+
+test('inspect takes a name one thing here has, and says which it was; one several share, or an id that is gone, is refused with the nearest', async () => {
+  roomWith(kindAt('music/band.json'));
+  const asked = [], one = (a) => bindFind((words, verb) => { asked.push([words, verb]); return a; });
+  one({ found: [{ id: id(3), name: 'band 3' }] });
+  const said = await inspect({ this: 'the band' });
+  assert.deepEqual([said.ok, said.id, said.resolved], [true, id(3), { words: 'the band', id: id(3), name: 'band 3' }]);
+  assert.deepEqual(asked, [['the band', null]]);
+  assert.equal('resolved' in await inspect({ this: id(3) }), false, 'an id is itself');
+  for (const none of [{ found: [{ id: id(3), name: 'band 3' }, { id: id(2), name: 'band 2' }], tied: 2 }, { found: [{ id: id(3), name: 'band 3' }], unmatched: ['red'] }, { found: [] }, null]) {
+    one(none);
+    const no = await inspect({ this: 'the red band' });
+    assert.deepEqual([no.ok, no.code], [false, 'inspect.unknown-id'], JSON.stringify(none));
+  }
+  asked.length = 0;
+  assert.equal((await inspect({ this: id(77) })).code, 'inspect.unknown-id');
+  assert.deepEqual(asked, [], 'an id that is not here is never read as a name');
 });
 
 // soulsimulation/soulsimulation#9535

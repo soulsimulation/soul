@@ -23,6 +23,7 @@
 
 import { asName, wordsOf } from './copy.mjs';
 import { insideOf, placesAround } from './inside.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { metresText } from '../view/where.mjs';
 
 export const BRIEF_MOST = 2000;
@@ -306,7 +307,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const { changed } = out;
   delete out.changed;
   out.changed = changed;
-  if (things.length > shown) out.left.push(`${things.length - shown} more things in ${room.name}: find them by name`);
+  if (things.length > shown) out.left.push(`${things.length - shown} more things in ${nameSaid(room.name)}: find them by name`);
   if (eventsMore > 0) out.left.push(`${eventsMore} more ${eventsMore === 1 ? 'event' : 'events'} on now or starting soon: \`whatson\` lists every one`);
   if (changes.length > CHANGED_SHOWN) out.left.push(`${changes.length - CHANGED_SHOWN} more changes not named`);
   out.left.push('the world beyond these places: search it with find');

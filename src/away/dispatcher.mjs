@@ -24,7 +24,8 @@ function bootId() {
 export const upFor = () => { try { return process.platform === 'darwin' && bootId() && { ms: uptime() * 1000, boot: bootId() } || null; } catch { return null; } };
 /** Only Souls holding a token can be served. Off and status ask running daemons alone, and never start one. The owner's
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
- * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down. */
+ * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down.
+ * So it does too while Away starts no turn (paused, resting, or at its cost cap): the Soul's rules and plans are the daemon's. */
 const askDaemon = (home) => (soul, req) => req.do === 'mode' && req.enabled ? call(home, soul, req) : request(runtimeOf(home, soul).socket, req);
 const notRunning = (e) => ['ENOENT', 'ECONNREFUSED'].includes(e?.code);
 // #5893: the client this dispatcher runs; null from source, where no daemon is taken as older.
@@ -44,6 +45,13 @@ async function restarted(o, soul, generation) {
     current.restartFailed = failure ? { ...rest, [soul]: failure } : rest; writeState(o.home, current);
   });
   return snap;
+}
+/** Each Soul Away serves whose daemon is not running and was not quit, started again: for a dispatch that starts no turn. */
+async function broughtBack(o, state) {
+  for (const soul of o.souls) {
+    if ((state.skip ?? []).includes(soul)) continue;
+    try { await o.ask(soul, { op: 'away', do: 'snapshot' }); } catch (e) { if (notRunning(e)) await restarted(o, soul, state.generation); }
+  }
 }
 /** #5893: a daemon on a client older than this dispatcher's (after an upgrade it did not hand over) is stopped and
  * started again from this one. Gives the new daemon's snapshot; the old one's when it would not stop; null when the
@@ -154,9 +162,10 @@ export async function dispatch(options) {
   const o = defaults(options);
   let state = readState(o.home);
   if (!state.enabled) return { ok: true, reason: 'off' };
-  if (state.restingReason) return { ok: true, reason: state.restingReason };
+  const without = async (answer) => { await broughtBack(o, state); return { ok: true, ...answer }; };
+  if (state.restingReason) return without({ reason: state.restingReason });
   // K29: the owner paused automation: Away starts no turn, for wakes or messages.
-  if (readAutomation(o.home).paused) return { ok: true, reason: 'automation-paused' };
+  if (readAutomation(o.home).paused) return without({ reason: 'automation-paused' });
   // K30: Away's daily cost cap reached: Away is paused, owner messages too, until the day's spending ages out.
   // What is dated ahead of the clock, spending or a turn started, counts from now on, whatever time it gives.
   await keepSpending(o, state.generation);
@@ -172,7 +181,7 @@ export async function dispatch(options) {
       writeState(o.home, { ...current, ...(early ? { delivered: startedAt(current.delivered, now) } : {}), ...(held ? { costHeld: { since: now, until: cost.nextAt } } : {}) });
     });
   }
-  if (cost.over) return { ok: true, reason: cost.restingReason, nextAt: cost.nextAt };
+  if (cost.over) return without({ reason: cost.restingReason, nextAt: cost.nextAt });
   const unlock = lock(o.home);
   if (!unlock) return { ok: true, reason: 'turn-running' };
   const budget = ownerBudget(readState(o.home), o.now());

@@ -8,6 +8,7 @@ import { encode } from '../history/day.mjs';
 import { rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { find } from '../find/find.mjs';
 import { F, placeOps, placeVerbOf, pointed, withRiders } from './places.mjs';
+import { cleanName } from '../soul/clean.mjs';
 import { put } from './things.mjs';
 import { aboutOps, requestOf } from './souls-god.mjs';
 
@@ -180,4 +181,43 @@ test('a Soul\'s copy finds the named place by its name and by an alias once the 
   assert.equal(find(all(), 'cinema').found[0]?.id, id(31));
   assert.equal(find(all(), 'movie theater').found[0]?.id, id(31));
   assert.equal(find(all(), 'movie theater').found[0]?.name, 'Cinema');
+});
+
+test('"that room is Chiba\'s kitchen": the building\'s own room takes the words, by a thing or a Soul in it or by itself', () => {
+  // a house at (20, 30) m turned a quarter, one floor, two rooms side by side; a stove under its room, a crate and a Soul on the floor
+  const house = [
+    node(40, 1, 'eden:house@x', {}, on(1, [20e6, 0, 30e6], turned(Math.PI / 2))),
+    node(41, 40, 'eden:floor@x', { 5: 0 }, on(40, [0, 0, 0])),
+    node(42, 41, 'eden:room@x', {}, on(41, [-2e6, 0, 0])), node(43, 41, 'eden:room@x', {}, on(41, [3e6, 0, 0])),
+    node(44, 42, 'eden:stove@x', {}, on(42, [0, 0, 1e6])), node(45, 41, 'eden:crate@x', {}, on(41, [3e6, 0, 1e6])),
+  ];
+  const outline = [[-2000, -2000], [2000, -2000], [2000, 2000], [-2000, 2000]], pos = { 41: [0, 0, 0], 42: [-2e6, 0, 0], 43: [3e6, 0, 0], 44: [0, 0, 1e6], 45: [3e6, 0, 1e6] };
+  const rowsIn = (more = {}) => [...house.map((n) => { const k = n.id.split('-')[1]; return { id: n.id, name: `thing ${k}`, kind: n.kind.split('@')[0], parent: n.parent, pos: pos[k] ?? [20e6, 0, 30e6], rot: I, ...(/room/.test(n.kind) ? { outline } : {}), ...more[k] }; }),
+    { id: id(46), name: 'Chiba', soul: 's_chiba', kind: 'souls:body', parent: id(41), pos: [2.5e6, 0, -1e6], rot: I }, { id: id(9), name: 'bench 9', kind: 'eden:bench', parent: id(1), pos: [10e6, 0, 10e6], rot: I }];
+  const H = { nodes: [...world(), ...house], rows: rowsIn(), ground: id(1) };
+  const named = (room, more = {}, w = H) => placeOps('eden:place@x', { verb: 'name-place', name: "Chiba's kitchen", room, ...more }, w);
+  const by = named(id(44));
+  assert.deepEqual(by.ops, [{ op: 'set', node: id(42), field: F.NAME, value: { words: "Chiba's kitchen" } }], 'the stove\'s room, and nothing made');
+  assert.equal(by.place.id, id(42));
+  assert.deepEqual([by.place.in, by.place.level, by.place.size], [id(40), 0, [4, 4]]);
+  assert.deepEqual(by.place.middle.map(Math.round), [20, 32], 'in the world\'s frame, turned with the house');
+  for (const w of [id(43), id(45), 's_chiba', 'Chiba', id(46)]) assert.equal(named(w).place.id, id(43), `the room ${w} is in`);
+  // the words go with it; what it was called stays another name, a name it only had as "room 42" doesn't
+  const twice = named(id(42), { aliases: ['the kitchen'], uses: ['cook'], what: 'Chiba cooks here.' }, { ...H, rows: rowsIn({ 42: { name: 'Pantry', titled: true, aliases: ['larder', 'the kitchen'] } }) });
+  assert.deepEqual(twice.ops.map((o) => [o.field, o.value.words]), [[F.NAME, "Chiba's kitchen"], [F.ALIASES, 'the kitchen\nlarder\nPantry'], [F.WHAT, 'Chiba cooks here.'], [F.USES, 'cook']]);
+  assert.match(twice.says, /the room called Pantry is now called "Chiba's kitchen"/);
+  // a name that is printed otherwise than it was written is kept as written: the longer one still finds the room
+  const long = `The ${'long '.repeat(30)}pantry`, odd = 'lar\u200bder', plain = { name: cleanName(long), titled: true, aliases: [cleanName(odd), 'store'] };
+  const rows = rowsIn({ 42: plain });
+  Object.defineProperty(rows.find((r) => r.id === id(42)), 'called', { value: [long, odd] });
+  const kept = named(id(42), {}, { ...H, rows });
+  assert.equal(kept.ops.find((o) => o.field === F.ALIASES).value.words, `${odd}\nstore\n${long}`);
+  assert.equal(kept.place.was, plain.name, 'the answer prints it clean');
+  // refused by name: on the open ground, nobody there, two ways at once
+  assert.equal(named(id(9)).code, 'place.in-no-room');
+  assert.match(named(id(9)).detail, /bench 9 is in no room/);
+  assert.equal(named('Nobody').code, 'place.where');
+  assert.equal(named(id(44), { size: '4,4' }).code, 'place.point');
+  assert.deepEqual(placeVerbOf('name-place', ["Chiba's kitchen", '--room', 'Chiba']), { verb: 'name-place', name: "Chiba's kitchen", room: 'Chiba' });
+  assert.throws(() => placeVerbOf('reshape', [id(42), '--room', 'Chiba']), (e) => e.code === 'usage');
 });

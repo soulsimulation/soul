@@ -4,6 +4,7 @@
 // into a place it cannot rise from, with no way out at all: held there, field 7 the world's refusal) and
 // `resume-let-out` (handed back into such a place and let out along a straight way out to a point of its floor).
 import { textOf } from './stuck.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 export const RESTARTED = 'souls:restarted';
 export const BOXED_IN = 'resume-boxed-in';
@@ -27,7 +28,7 @@ export function restartedOf(ev, mine) {
 export const BOXED_NEXT = 'nothing can step you out of it now: wait. Once the place or the ground around it gives a way out, `act rise` steps you out; `look` says when you stand';
 
 /** The place's words, from the copy's row for it: `<name> (<id>)`, else its id. */
-const placeOf = (rows, id) => (rows.get(id)?.name ? `${rows.get(id).name} (${id})` : String(id ?? 'its place'));
+const placeOf = (rows, id) => (rows.get(id)?.name ? `${nameSaid(rows.get(id).name)} (${id})` : String(id ?? 'its place'));
 
 /** The event the daemon notes for restart `r` (`restartedOf`), once: what `pending` and `events` show. */
 export function restartNote(r, rows, sequence = null) {

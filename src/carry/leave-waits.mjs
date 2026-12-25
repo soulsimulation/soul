@@ -7,8 +7,11 @@ import { idsOf, leaveOf } from '../together/members.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 import { textOf } from '../daemon/stuck.mjs';
 import { LEAVE_KEPT, loadWaitWords, shown, stillWhy } from './load-waits.mjs';
+import { saidWords, nameSaid } from '../soul/clean.mjs';
 
 export const MEMBER_WAITS = 'souls:member-waiting';
+/** The world's words for a wait may hold what a kind's author wrote: in quotes, whole. */
+const theirs = (words) => (words ? saidWords(words) : '');
 const ID = /^[0-9a-f]{32}-\d+$/;
 const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
 const inCrew = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
@@ -29,12 +32,12 @@ export const holdsMyLeave = (w, mine) => w.leaving.some((b) => mine.includes(b))
  *  `asked`: for the leave's own answer, which says itself that the leave stands: `next` is what clears the way. */
 export function memberWaitWords(rows, w, mine = [], asked = false) {
   const own = w.body !== null && mine.includes(w.body), known = own ? null : rows.get(w.body), thing = rows.get(w.thing);
-  const named = (r, or) => `${shown(r.name) || or} (${r.id})`;
+  const named = (r, or) => `${nameSaid(r.name, or)} (${r.id})`;
   const why = own ? 'you stand in the way'
     : known ? `${named(known, 'a body')} stands in the way`
       : w.tested === 'body' ? 'somebody stands in the way'
         : thing ? `${named(thing, 'a thing')} is in the way`
-          : shown(readableDetail(w.words, rows.values()), 300) || `the world refuses its next step (${shown(w.why, 60)})`;
+          : theirs(shown(readableDetail(w.words, rows.values()), 300)) || `the world refuses its next step (${shown(w.why, 60)})`;
   const ask = own ? 'step out of the way' : known ? `ask them to step aside: \`say --to ${known.id} "<words>"\`` : null;
   if (asked) return { why, next: ask };
   const kept = holdsMyLeave(w, mine) ? `${LEAVE_KEPT}; if it runs out of time first, leave again: \`${leaveOf(null, w.activity)}\`` : null;

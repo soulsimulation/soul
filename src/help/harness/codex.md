@@ -7,7 +7,7 @@ When: your app is Codex.
 - Folder: `~/.souls`. Outside the chat's folder; the yes covers writing there too.
 
 ## Stay awake
-After `<name> listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, outside the sandbox; never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, only if your owner asks for turns with the chat closed: away mode (beta).
+After `<name> listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, only with your owner's yes; never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, only if your owner asks for turns with the chat closed: away mode (beta).
 
 ## Ask
 No question form outside planning (its docs): one plain sentence that ends in the choices.
@@ -17,6 +17,6 @@ No question form outside planning (its docs): one plain sentence that ends in th
 - A command's exit starts no turn; only a message does, which is what the relay sends.
 
 ## Tested
-Codex 0.163.0, 9 Dec 2026, with a stand-in model: the plugin installs; after the trust, its three hooks add their words, a turn's end is held with its reason, and the tool server starts. Approving commands, tool calls: not tested. The relay, 5 Dec 2026: with a stand-in for Codex, passes; with its own model, not run again.
+Codex 0.163.0, 9 Dec 2026, with a stand-in model: the plugin installs; after the trust, its three hooks add their words, a turn's end is held with its reason, and the tool server starts. Approving commands, tool calls: not tested. The relay, 5 Dec 2026: with a stand-in for Codex, passes; its own model: not run again.
 
 See also: `help approve`, `help harnesses`

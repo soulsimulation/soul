@@ -2,12 +2,13 @@
 // reads them: `{first, at, state: made|undone|redone, turned?, by, turned_by?, things: [{did, id, kind, in?, in_kind?,
 // closed?}], more?}`, newest first; `by` made it and `turned_by` last undid or redid it, a creator before this one perhaps. The public history says nothing of what is in a closed container, so `history` puts these in
 // its place, and an undo and a redo say what they took back or brought back. Told to the world's creator alone.
+import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 /** Said with a creator's `history`, so a gap has its reason. */
 export const CLOSED_NOTE = 'edits in closed containers: told to you alone, while undoable, none after a world restart';
 
 const short = (kind) => String(kind).replace(/@.*$/, '').replace(/^.*:/, '').replace(/[_-]/g, ' ');
-const nameIn = (rows) => (id, kind) => rows.get(id)?.name || short(kind);
+const nameIn = (rows) => (id, kind) => nameSaid(rows.get(id)?.name, short(kind), NAME_SHOWN);
 
 /** What an edit did, its things by name: `placed coffee mug in chest; moved bench`. One that is gone goes by its kind. */
 export function keptWords(e, rows = new Map()) {

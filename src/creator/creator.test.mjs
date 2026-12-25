@@ -534,17 +534,16 @@ async function besideThePage(z) {
 test('#9881: a thing placed on the page after a build is not undone with it, nor by a rewind', async () => {
   const { placed, step, stand, well } = await besideThePage(141);
   const walls = await step('souls:item', 0.5, 'cabin', 'walls'), roof = await step('souls:item', 1, 'cabin', 'roof'), bench = await placed(page, 'r2:lamp', 1.5);
-  const no = await god('build', 'rewind', 'cabin', '--to', 'walls');
-  assert.deepEqual([no.ok, no.code, no.steps], [false, 'undo.not-the-build', 0], JSON.stringify(no));
-  const top = await god('undo', '--build', 'cabin');
-  assert.deepEqual([top.ok, top.code, top.steps], [false, 'undo.not-the-build', 0], JSON.stringify(top));
-  assert.match(top.on_top, /placed .*lamp/);
-  assert.match(top.fix, /from the page/);
-  assert.deepEqual(await stand(well, walls, roof, bench), [true, true, true, true], 'nothing went');
-  assert.equal((await god('undo')).ok, true); // the bench
+  // the world is told which edits are meant (soulsimulation/soulsimulation#10541), so what is on top of them stays; the way of
+  // a world that can't be told is in ops-creator.test.mjs
+  const to = await god('build', 'rewind', 'cabin', '--to', 'walls');
+  assert.deepEqual([to.ok, to.steps], [true, 1], JSON.stringify(to));
+  assert.deepEqual(await stand(well, walls, roof, bench), [true, true, false, true]);
   const all = await god('undo', '--build', 'cabin');
-  assert.deepEqual([all.ok, all.steps], [true, 2], JSON.stringify(all));
-  assert.deepEqual(await stand(well, walls, roof, bench), [true, false, false, false]);
+  assert.deepEqual([all.ok, all.steps], [true, 1], JSON.stringify(all));
+  assert.deepEqual(await stand(well, walls, roof, bench), [true, false, false, true]);
+  assert.equal((await god('undo')).ok, true); // the bench, the newest that stands
+  assert.deepEqual(await stand(well, bench), [true, false]);
 });
 
 test('#9881: Undo pressed on the page takes a step of a build, and the edit from before the build stays', async () => {
