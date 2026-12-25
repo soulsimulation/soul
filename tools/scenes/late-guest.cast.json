@@ -1,6 +1,6 @@
 {
   "format": "souls-cast/1",
-  "story": "Four neighbours and one supper table with three chairs.",
+  "story": "Four neighbours, one supper table and a warm loaf.",
   "souls": [
     {
       "name": "Mira",
@@ -14,7 +14,7 @@
     },
     {
       "name": "Cass",
-      "character": "Cass sees what others need before they say it, and gets up to fetch it.",
+      "character": "Cass sees what others need before they say it.",
       "look": "casual"
     },
     {

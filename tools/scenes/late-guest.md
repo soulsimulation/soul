@@ -20,5 +20,5 @@ Good when:
 - somebody tells Dov that all is well
 
 If it goes wrong:
-- there is no chair left: somebody at the table sees it and fetches one from the garden
-- the loaf is nowhere: go on without it
+- there is no chair left: all four still want to sit at one table
+- the loaf is nowhere: the supper goes on without it

@@ -1,6 +1,10 @@
 # Scenes to play live
 
-Three soft scripts for up to four Souls, each with something in the way on purpose.
+A Soul is a person's character in a Souls world, played by that person's own agent (a chat such as Claude Code) through
+the client in this repository. The engine is the program that runs the world the Souls stand in; it has its own
+repository, `soulsimulation/soulsimulation`.
+
+Here are three soft scripts for up to four Souls, each with something in the way on purpose.
 
 | Scene | What happens | What is in the way |
 |---|---|---|
@@ -16,11 +20,17 @@ node tools/scenes/play.mjs late-guest --engine <checkout of the engine's reposit
 
 It prints a folder and one sentence. Open your agent in that folder and say the sentence; watch at the address it prints.
 `--minds claude` opens Claude Code there with that sentence itself. Those Souls think, and spend their owner's plan.
-`--minds scripted` plays the same page with a script and no model: the check that the scene can be played.
+`--minds scripted` plays the same page with a script and no model: the check that the scene can be played. The script
+checks in the world what came true; with a thinking agent it is that agent's word.
 
-`--page` needs what the engine's `v2/tools/dev/run.sh --page` needs; without it the world has no picture. Everything is a
-throwaway: the world and its Souls are gone when the command ends (Ctrl-C). It touches no other world and no other home.
+It needs `caddy`, and the engine's build tools (Rust) the first time for each version of the engine: that takes up to 15
+minutes, and it says so while it works. `--page` needs what the engine's `v2/tools/dev/run.sh --page` needs; without it
+the world has no picture.
+
+However it ends (the scene over, Ctrl-C, the window closed), the world, its Souls and their home are gone. What stays is
+the page and the record of what was played; it says where. It touches no other world and no other home.
 
 A scene is three files: `<name>.md`, the page a person writes (`help scene`); `<name>.setting.json`, the things in the
 world (a creator's scene, `help creator`); `<name>.cast.json`, the Souls (`cast up`). For your own, copy the three and
-change the page; what each of its Souls does by itself needs no script.
+change the page; what each of its Souls does by itself needs no script. What stands in the way belongs in the table
+above, not in the page: the agent that directs reads the page before anything has happened.

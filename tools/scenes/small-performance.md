@@ -6,7 +6,7 @@ Who:
 - Juno, who sings and is nervous
 - Cass, who plays the guitar and never hurries
 - Bo, who sits in front and wants to like it
-- Mira, who sits in front and helps when something is missing
+- Mira, who sits in front and claps the loudest
 
 What happens:
 - Bo and Mira take a seat in front of the stage; Juno and Cass go up on it.
@@ -20,5 +20,5 @@ Good when:
 - the players bow and somebody claps
 
 If it goes wrong:
-- there is no guitar: Cass plays something else that is there, or Juno sings alone
-- one of the players does nothing: the other begins
+- there is no guitar: the song still wants music
+- one of the players does nothing: the audience still gets its song

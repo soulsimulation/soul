@@ -94,11 +94,13 @@ function mentions(words, cast, small = false) {
   const key = (n) => (small ? n.toLowerCase() : n), by = new Map(cast.flatMap((c) => [[key(c.name), c.name], [key(c.said ?? c.name), c.name]])), any = [...by.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   return [...words.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, small ? 'giu' : 'gu'))].map((m) => ({ name: by.get(key(m[0])), word: m[0], at: m.index }));
 }
+/** The words that stand for all the Souls. "all", "both" and "each" alone do not: "after all, the rain stops" tells nobody. */
+const EVERYBODY = /\b(?:everybody|everyone|(?:all|both|each) of (?:them|you)|(?:they|you|them) (?:all|both|each))\b/i;
 /** Whom `words` tell: `{who, unsure, all}`. A name in any case is that Soul. `unsure`, `{word, name}`: small letters beside a
  *  name written as on the page, or beside "everybody", may be a word ("Bo Lee will wait", with a Will in the cast).
  *  `all`: the words say everybody. `who` empty and not `all`: they name nobody. */
 function whom(words, cast) {
-  const exact = mentions(words, cast), small = mentions(words, cast, true).filter((m) => !exact.some((e) => e.at === m.at && e.name === m.name)), all = /\b(?:all|both|each|everybody|everyone|together)\b/i.test(words);
+  const exact = mentions(words, cast), small = mentions(words, cast, true).filter((m) => !exact.some((e) => e.at === m.at && e.name === m.name)), all = EVERYBODY.test(words);
   const said = new Set((exact.length ? exact : all ? [] : small).map((m) => m.name));
   return { who: cast.filter((c) => said.has(c.name)).map((c) => c.name), unsure: small.length && (exact.length || all) ? small[0] : null, all };
 }

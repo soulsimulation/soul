@@ -220,8 +220,9 @@ test('who is who on the page: a guest may have a Soul\'s name, one name never st
   // Words told at once: a name in any case is that Soul; unsure, or naming nobody, they are asked about and told to nobody.
   const tell = (...w) => { const r = sceneCommand(many.home, w, { now: T }); return r.told ?? r.who; };
   assert.deepEqual([tell('change', 'only bo knows'), tell('now', 'bo lee and WILL dance'), tell('change', 'everybody eats')], [['Bo'], ['Bo Lee', 'Will'], ['Bo', 'Bo Lee', 'Will']]);
+  for (const w of ['they all sing', 'all of them sit down', 'both of you wait', 'Everyone claps']) assert.equal(tell('change', w).length, 3, w);
   const before = JSON.stringify(sceneOn(many.home, T));
-  for (const w of [['change', 'Bo Lee will wait'], ['change', 'everybody will eat'], ['now', 'only Miro knows'], ['change', 'the rain begins']]) refused(() => tell(...w), 'scene-who');
+  for (const w of [['change', 'after all, the rain stops'], ['change', 'both doors are shut'], ['now', 'the lamps go out, each in turn'], ['change', 'Bo Lee will wait'], ['change', 'everybody will eat'], ['now', 'only Miro knows'], ['change', 'the rain begins']]) refused(() => tell(...w), 'scene-who');
   assert.equal(JSON.stringify(sceneOn(many.home, T)), before, 'nobody was told');
   assert.deepEqual(readPage('Who:\n- Bo (a guest from another home), who sings\n- Otto (Guest, a neighbour)\n- Dov (guest of honour)').who, [{ name: 'Bo', part: 'who sings', guest: true }, { name: 'Otto', part: 'a neighbour', guest: true }, { name: 'Dov', part: 'guest of honour' }]);
   assert.throws(start(['Mira', 'Bo'], ['Mira waves'], [{ id: 's_mira', name: 'Mira', world: 'eden' }, { id: 's_bo', name: 'Bo', world: 'mars' }]).a, /one world: Mira is in eden, Bo is in mars/);
