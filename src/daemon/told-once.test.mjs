@@ -60,7 +60,13 @@ async function client(t) {
   };
   await start();
   t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
-  const c = { ask, until, roots, home, again: async () => { await ask('stop'); await gone; await start(); } };
+  /** The client ends and starts again, `off` ms after it last heard the world (its own word for it, set here). */
+  const again = async (off = 0) => {
+    await ask('stop'); await gone;
+    if (off) { const s = JSON.parse(readFileSync(rt.state, 'utf8')); writeFileSync(rt.state, JSON.stringify({ ...s, heardAt: Date.now() - off }), { mode: 0o600 }); }
+    await start();
+  };
+  const c = { ask, until, roots, home, again };
   const day = Date.now() * 1000;
   let n = 40;
   c.frame = (items, losses = { overflow: 0, expired: 0 }, lossId = 'none') => roots.tell({ inbox: { version: 1, items, losses, lossId, coverage: { complete: true } } });
@@ -70,7 +76,7 @@ async function client(t) {
     const said = map({ 1: sequence, 2: at, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: id(5) }), 5: whisper ? map({ 1: 2, 2: id(4) }) : map({ 1: 1 }), 6: id(5), 7: [], 8: [map({ 1: 'souls:said', 2: map({ 1: map({ 21: id(300 + sequence) }), 2: 3000, 3: [id(4)], 4: 1_000_000 }) })] });
     const live = encode(map({ 31: encode(map({ 1: 9, 2: encode(said), 3: Buffer.from(words) })) }));
     return {
-      words,
+      words, bytes: live,
       live: async () => { roots.push(live); await until(`live: ${words}`, async () => (await ask('events', { since: 0 })).events.some((e) => e.sequence === sequence)); },
       kept: async () => { c.frame([item]); await until(`kept: ${words}`, () => roots.told.some((f) => f.inboxAck?.ids.includes(item.id))); },
     };
@@ -300,7 +306,7 @@ test('kept words are done with once they were shown, not once their wake was han
     await l.kept();
     assert.deepEqual(await wake(), [[], 1], `${by}: the wake`);
     await c.ask('look');
-    await c.again();
+    await c.again(3_600_000);
     assert.deepEqual((await c.reads.pending())[0], [l.words], `${by}: the words wait, through commands and a new start`);
     assert.deepEqual(await c.rest(), [], `${by}: told once`);
   }
@@ -310,6 +316,37 @@ test('kept words are done with once they were shown, not once their wake was han
   assert.match(text, /"inbox":\{"kept":1,"read":"pending"\}/, 'the chat is told where they are');
   assert.deepEqual((await c.reads.pending())[0], [l.words]);
   assert.deepEqual(await c.rest(), []);
+});
+
+test('words said in the seconds a client starts again are told as heard, once, and cost no wake, however many were spent', async (t) => {
+  const c = await client(t);
+  let k = 0;
+  for (let i = 0; i < 6; i++) { const l = c.line(`Wren, spent ${++k}`); await l.kept(); await c.reads.next(); await c.reads.pending(); await c.ask('look'); } // the hour's wakes
+  for (const by of ['next', 'wait', 'stream', 'pending', 'turn']) for (const whisper of [true, false]) {
+    await c.again();
+    await c.streamsFromHere();
+    const l = c.line(`Wren, meanwhile ${++k}`, { whisper });
+    await l.kept();
+    assert.deepEqual(await c.reads[by](), [[l.words], 0], `${by}, ${whisper ? 'whispered' : 'by name'}`);
+    assert.deepEqual(await c.rest(), [], `${by}: told once`);
+  }
+  await c.again();
+  const late = c.line('Wren, both ways');
+  await late.kept();
+  assert.deepEqual(await c.reads.next(), [[late.words], 0]);
+  c.roots.push(late.bytes); // its live copy, after all
+  const after = c.line('Wren, and then');
+  await after.live();
+  assert.deepEqual(await c.reads.next(), [[after.words], 0], 'the live copy that came late is not told again');
+});
+
+test('words kept over a long time away stay old words: a wake, and `pending`', async (t) => {
+  const c = await client(t);
+  await c.again(3_600_000);
+  const l = c.line('Wren, last night');
+  await l.kept();
+  assert.deepEqual(await c.reads.next(), [[], 1]);
+  assert.deepEqual((await c.reads.pending())[0], [l.words]);
 });
 
 test('words cut at a prompt survive a new start and the prompt after it', async (t) => {

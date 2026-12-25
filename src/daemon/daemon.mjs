@@ -174,7 +174,7 @@ import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
 import { roamsBy } from '../brief/roams.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1294,6 +1294,7 @@ async function sendBulk(bytes, sequence) {
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
+  if (!signedIn) { backAt = away <= GAP_MOST_MS ? performance.now() : null; stoodIn.clear(); }
   signedIn = true;
   sayListening();
   tellRead();
@@ -1424,7 +1425,8 @@ function onText(text, sock) {
     // #5864: the gateway's word on this Soul's bell rides in the inbox frame; kept with the next durable save.
     if ('bell' in f.inbox) state.bell = bellOf(f.inbox.bell);
     try {
-      if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) for (const w of wakers.splice(0)) w();
+      const had = new Set(inbox.data.items.map((i) => i.id));
+      if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) { standIn(inbox.data.items.filter((i) => !had.has(i.id))); for (const w of wakers.splice(0)) w(); }
       invitesSeen().catch(invitesFailed);
     } catch { log('inbox durable save or acknowledgment failed; frame remains replayable'); }
     return;
@@ -2138,9 +2140,32 @@ function onItem(bytes) {
   if (e.whisper && heldInvitation(e)) { save(); invitesSeen().catch(invitesFailed); return; }
   heardLine(e);
 }
+/**
+ * Words said to this Soul in the seconds its client was away (it started again, a newer client took over, the connection
+ * was lost) reach it in the kept inbox alone, whose wake the turn budget holds back once it is spent. They are talk still
+ * going on: after a gap of at most GAP_MOST_MS the kept words that come within BACK_MS of the return are told as if heard
+ * live. Both copies then have one key, so handing one lets go of the other, uncharged (#9773). After a longer time away
+ * kept words are old words, and wait as they did.
+ */
+const GAP_MOST_MS = 60_000, BACK_MS = 10_000;
+let backAt = null; // when this client was back from a gap that short; else null
+const stoodIn = new Set(); // the keys of the kept words told so, for a live copy that comes after all
+function standIn(items) {
+  if (backAt === null || performance.now() - backAt > BACK_MS) return;
+  for (const i of items) {
+    if (typeof i.words !== 'string') continue; // an invitation has no live copy
+    const from = i.speaker.replace('.', '-'), key = lineKey(from, i.saidAt, i.words);
+    if (nextQueue.hasSaid(key) || logged.some((e) => lineOfSaid(e)?.key === key)) continue; // heard live, and waiting
+    // a number of its own, never one of the world's: the inbox does not carry the entry's
+    const sequence = -1 - createHash('sha256').update(i.id).digest().readUIntBE(0, 6);
+    heardLine({ kind: 'heard', from, words: i.words, whisper: i.kind === 'whisper', sequence, at: i.saidAt * 1000 });
+    stoodIn.add(key);
+  }
+}
 /** Words heard, told to this Soul's reader, rules and memory. */
 function heardLine(e) {
   const said = lineOfSaid(e);
+  if (said && stoodIn.delete(said.key)) return; // told already: its kept copy stood in for it
   if (said && inbox.met('kept', said.key)) { showedKept(e.sequence); logEvent(e); save(); } // #9773: its kept copy was shown
   else {
     heardSince.push(e);
