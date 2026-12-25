@@ -172,10 +172,10 @@ test('A1, A2, A4: the site serves 1.1.0; with no command, all five processes mov
   assert.match(lineOf({ ...row, clientVersion: '1.0.0' }, Date.now(), '1.1.0'), /client 1\.0\.0/);
 });
 
-test('a home that holds a creator and a helper beside its Soul moves too: each process runs the new client, and neither seat is taken from another home', { skip, timeout: 120_000 }, async () => {
+test('a home that holds a creator and a helper beside its Soul moves too: each process runs the new client and signs in, with no command', { skip, timeout: 120_000 }, async () => {
   const at = join(dir, 'makers'), makers = join(at, '.souls'), mine = { ...env, SOULS_HOME: makers };
   const [ADA, MAKER, HELPER] = ['s_ada', `c_${'0a'.repeat(16)}-0`, `c_${'0b'.repeat(16)}-0`];
-  // Where each process dials: its seat's world, and whether it asks only for a free seat.
+  // Where each process dials: its seat's world, and `free=1` when it asks only for a free seat.
   const dials = [], gate = createServer().on('upgrade', (req, socket) => { dials.push(req.url); socket.destroy(); });
   await new Promise((ok) => gate.listen(0, '127.0.0.1', ok));
   const run = (args) => new Promise((ok) => {
@@ -198,13 +198,15 @@ test('a home that holds a creator and a helper beside its Soul moves too: each p
     writeFileSync(join(makers, 'helpers.json'), JSON.stringify({ [HELPER]: { claim: 'claim-1', world: 'helper', expires_at: new Date(Date.now() + 3600_000).toISOString() } }), { mode: 0o600 });
     for (const words of [['status', '--soul', ADA], ['god', 'status', '--creator', MAKER], ['god', 'status', '--creator', HELPER]]) await run(words);
     await waitFor(async () => (await versions()).every((v) => v === '1.0.0'), 60_000, 'three processes on 1.0.0');
-    assert.ok(dials.every((url) => !url.includes('free')), 'a command of its own takes the seat, as before');
     serving = served.v2;
     await waitFor(() => readRecord(makers)?.to === '1.1.0' && !existsSync(join(makers, AUTO_LOCK)), 60_000, 'the record');
     const { ok, reason } = readRecord(makers);
     assert.deepEqual([ok, reason, readConfig(makers).client], [true, undefined, '1.1.0']);
     assert.deepEqual(await versions(), ['1.1.0', '1.1.0', '1.1.0']);
-    await waitFor(() => ['maker', 'helper'].every((w) => dials.some((url) => url.startsWith(`/${w}?`) && url.includes('free=1'))), 20_000, 'both seats asked for only if free');
+    // Each new process signs in by itself, and not only if nobody else is: a creator's page may be open beside it.
+    const before = dials.length;
+    await waitFor(() => Object.values(worldOf).every((w) => dials.slice(before).some((url) => url.split('?')[0] === `/${w}`)), 20_000, 'all three signing in');
+    assert.ok(dials.every((url) => !url.includes('free=1')), 'no seat is asked for only if free');
     // Any other command with a creator's id, and an id with no token here, are refused as before.
     for (const words of [['look', '--soul', MAKER], ['say', 'hello', '--soul', MAKER], ['status', '--soul', `c_${'0c'.repeat(16)}-0`]]) assert.match((await run(words)).out, /"code":"no-such-soul"/, words.join(' '));
     assert.deepEqual(readdirSync(join(makers, 'souls')).sort(), [...all].sort(), 'and start nothing');
