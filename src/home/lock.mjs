@@ -7,28 +7,29 @@ import { accessSync, closeSync, constants, fstatSync, linkSync, mkdirSync, openS
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { alive, isHeld, lockMet, removeHeld, whileGoing } from './held.mjs';
-import { holding } from './holder.mjs';
+import { bornHere, holding } from './holder.mjs';
 import { Refused } from './home.mjs';
 
 /** After how long a lock with no process in it was left, how often a slow holder is looked at, and the longest a lock file is tried for. */
 const LOOK_MS = 2000, MOST_MS = 15_000;
 /** The tokens of the locks this process holds: one with its number and none of these was left by an earlier process of that number. */
 const mine = new Set();
-/** Whether the process that wrote `file` runs no more. Its number may be another program's since, or, after a new start of the computer, another client's. */
-const gone = (file, pid) => holding(file, pid, { oursLaterMs: 60_000 }) !== 'held';
+/** Whether the process that wrote `file` runs no more. Its number may be another program's since, or another client's; `born`, its own start, tells
+ *  them apart. A lock without it is an earlier client's: there the lock's time has to do. */
+const gone = (file, { pid, born }) => holding(file, pid, { oursLaterMs: 60_000, born: typeof born === 'string' ? born : '' }) !== 'held';
 
-/** What stands at the lock `file`: `{key, pid, at}`, no `pid` in an earlier client's, `{}` while Windows refuses to say, null when nothing does. */
+/** What stands at the lock `file`: `{key, pid, born, at}`, no `pid` in an earlier client's, `{}` while Windows refuses to say, null when nothing does. */
 function standing(file) {
   let fd;
   try { fd = openSync(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; if (lockMet(e)) return {}; throw e; }
   try {
-    const at = fstatSync(fd).mtimeMs, m = /^(\d+):([0-9a-f]{12})$/.exec(readFileSync(fd, 'utf8'));
-    return m ? { key: m[2], pid: Number(m[1]), at } : { key: `at-${Math.trunc(at)}`, at };
+    const at = fstatSync(fd).mtimeMs, m = /^(\d+):([0-9a-f]{12}):([\w-]+)$/.exec(readFileSync(fd, 'utf8'));
+    return m ? { key: m[2], pid: Number(m[1]), born: m[3], at } : { key: `at-${Math.trunc(at)}`, at };
   } finally { closeSync(fd); }
 }
 /** Makes the lock `file`, its holder in it from the first moment (a link to a file written before): its release. Throws as `openSync(file, 'wx')` does. */
 function make(file) {
-  const key = randomBytes(6).toString('hex'), text = `${process.pid}:${key}`, own = `${file}.${process.pid}.tmp`;
+  const key = randomBytes(6).toString('hex'), text = `${process.pid}:${key}:${bornHere()}`, own = `${file}.${process.pid}.tmp`;
   removeHeld(own);
   writeFileSync(own, text, { mode: 0o600 });
   try { linkSync(own, file); } catch (e) {
@@ -49,7 +50,7 @@ function make(file) {
  *  who removes it first makes a lock for this one holder's lock, named by its key, and looks again. That one is passed over in the same way. */
 function passOver(file) {
   const met = standing(file);
-  if (!met?.key || !(met.pid === process.pid ? !mine.has(met.key) : met.pid ? gone(file, met.pid) : Math.abs(Date.now() - met.at) > LOOK_MS)) return;
+  if (!met?.key || !(met.pid === process.pid ? !mine.has(met.key) : met.pid ? gone(file, met) : Math.abs(Date.now() - met.at) > LOOK_MS)) return;
   const release = alone(`${file}.${met.key}`);
   if (!release) return;
   try { if (standing(file)?.key === met.key) whileGoing(() => unlinkSync(file)); } catch (e) { if (e.code !== 'ENOENT') throw e; } finally { release(); }
@@ -60,13 +61,14 @@ function alone(file) {
 }
 /** Takes the lock `file`, waiting for who has it: its release. Refused `home-busy` when a process that runs has it all the while. */
 export function holdFile(file, { sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
-  const start = performance.now(); // not the clock: a computer that slept has not waited
-  for (let from = start, there = false; ;) {
+  // Not the clock, which may be set; and a step that took long counts as a short one: a computer that slept has not waited.
+  for (let from = performance.now(), last = from, waited = 0, there = false; ;) {
     try { return make(file); } catch (e) {
       const met = lockMet(e), now = performance.now();
       there ||= met === 'there';
+      waited += Math.min(now - last, LOOK_MS); last = now;
       if (!met || (!there && now - from > LOOK_MS)) throw e;
-      if (now - start > MOST_MS) throw met === 'there' ? new Refused('home-busy', 'another command is writing this home\'s files: run the same command again when it has ended') : e;
+      if (waited > MOST_MS) throw met === 'there' ? new Refused('home-busy', 'another command is writing this home\'s files: run the same command again when it has ended') : e;
       if (met === 'going' || now - from <= LOOK_MS) { sleepMs(20); continue; }
       passOver(file);
       from = performance.now(); there = false;
@@ -112,7 +114,7 @@ let asked = { token: null, at: 0 };
 function another(file, held) {
   if (asked.token === held.token && performance.now() - asked.at < LOOK_MS) return false;
   asked = { token: held.token, at: performance.now() };
-  return gone(file, held.pid);
+  return gone(file, held);
 }
 
 /** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. A home whose
@@ -128,7 +130,7 @@ export function takeHomeLock(home, name, { staleMs } = {}) {
       if (met !== 'there') throw shut(home, name, e);
       const held = holderOf(dir), age = ageOf(dir);
       if (age === null) continue; // released meanwhile: try again
-      const old = age > (staleMs ?? 10_000), known = Number.isSafeInteger(held?.pid) && held.pid > 0;
+      const old = Math.abs(age) > (staleMs ?? 10_000), known = Number.isSafeInteger(held?.pid) && held.pid > 0;
       // A folder just made has no holder written yet: only its age makes it stale then.
       const left = !known || staleMs ? old || (known && held.pid !== process.pid && !alive(held.pid))
         : held.pid === process.pid ? old && !mine.has(held.token) : !alive(held.pid) || (old && another(file, held));
@@ -148,7 +150,7 @@ export function takeHomeLock(home, name, { staleMs } = {}) {
     }
     const token = randomUUID();
     // `wx`: who was so slow here that the folder was taken over never writes over the next one's
-    try { writeFileSync(file, JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600, flag: 'wx' }); } catch (e) {
+    try { writeFileSync(file, JSON.stringify({ pid: process.pid, token, born: bornHere() }) + '\n', { mode: 0o600, flag: 'wx' }); } catch (e) {
       if (e.code === 'EEXIST') return null;
       if (e.code === 'ENOENT') continue;
       remove(dir); throw shut(home, name, e);

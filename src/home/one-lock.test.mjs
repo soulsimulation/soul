@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { lockMet, whileGoing } from './held.mjs';
 import { takeHomeLock } from './lock.mjs';
@@ -199,6 +200,46 @@ test('a named lock is not taken from a holder that runs, however long it has had
   assert.ok(release, 'the process of that number started after the lock was written');
   release();
   assert.deepEqual(readdirSync(join(home, 'locks')), []);
+});
+
+test('the clock set on or back changes nothing for a holder that runs, nor for one whose number another program has now', async (t) => {
+  const { home } = homeAt(t), dir = join(home, 'locks', 'count.lock'), file = join(dir, 'holder.json'), HOUR = 3_600_000;
+  const other = started(home, `const { takeHomeLock } = await import(${at('./lock.mjs')}); takeHomeLock(home, 'count'); console.log('slow'); setTimeout(() => {}, 60_000);`);
+  t.after(() => other.child.kill('SIGKILL'));
+  await other.slow;
+  const set = (ms) => { for (const f of [file, dir]) utimesSync(f, new Date(Date.now() + ms), new Date(Date.now() + ms)); };
+  for (const ms of [-HOUR, HOUR]) { set(ms); assert.equal(takeHomeLock(home, 'count'), null, `it runs: ${ms}`); await sleep(2100); }
+  // the same number, from a process that started before or after it: seconds before for a client's, hours for a stranger's
+  const { pid, born } = JSON.parse(readFileSync(file, 'utf8')), stranger = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+  t.after(() => stranger.kill('SIGKILL'));
+  assert.match(born, process.platform === 'linux' ? /^l\d+-[0-9a-f]+$/ : /^t\d+$/);
+  const was = (ms) => (born[0] === 'l' ? born.replace(/^l\d+/, 'l1') : `t${Number(born.slice(1)) + ms}`);
+  for (const [number, ms] of [[pid, -5000], [stranger.pid, HOUR]]) {
+    writeFileSync(file, JSON.stringify({ pid: number, token: `before-${number}`, born: was(ms) }));
+    set(ms < 0 ? -11_000 : HOUR);
+    const release = takeHomeLock(home, 'count');
+    assert.ok(release, `left by an earlier process of that number: ${ms}`);
+    release();
+    mkdirSync(dir);
+    writeFileSync(join(home, '.lock'), `${number}:0123456789ab:${was(ms)}`);
+    assert.deepEqual(await started(home, world(ms < 0 ? 'soon' : 'ahead')).done, [0, ''], 'and the lock on config.json');
+  }
+  assert.deepEqual(worldsOf(home), ['ahead', 'soon']);
+});
+
+test('a holder that was ended and that nobody has waited for yet still has its number: its lock is passed over', { skip: process.platform === 'win32' && 'no such state' }, async (t) => {
+  const { home } = homeAt(t);
+  const code = `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; const home = ${JSON.stringify(home)}; ${slowAt('writeFileSync', 30_000, '(p) => /config\\.json\\.\\d+\\.tmp$/.test(p)')} ${world('cut')}`;
+  const parent = spawn('sh', ['-c', '"$0" --input-type=module -e "$1" & echo "pid $!"; exec sleep 60', process.execPath, code], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+  t.after(() => parent.kill('SIGKILL'));
+  let said = '';
+  await new Promise((ok) => { parent.stdout.on('data', (d) => { said += d; if (/pid \d+/.test(said) && /slow/.test(said)) ok(); }); parent.once('close', ok); });
+  const pid = Number(/pid (\d+)/.exec(said)[1]);
+  process.kill(pid, 'SIGKILL');
+  await sleep(200);
+  assert.ok(process.kill(pid, 0), 'its number is still its own');
+  assert.equal((await started(home, world('next')).done)[0], 0);
+  assert.deepEqual(worldsOf(home), ['next']);
 });
 
 test('a memory folder that cannot be written is said as that, never as a pass that is running', (t) => {
