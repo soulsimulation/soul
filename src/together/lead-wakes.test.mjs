@@ -89,10 +89,11 @@ function hears(entry, role, states, links = {}) {
   }
   return out;
 }
-const laid = { served: false, bread_to_lay: false }, served = { served: true, bread_to_lay: true }, bread = { served: true, bread_to_lay: false };
+const laid = { served: false, bread_to_lay: false }, served = { served: true, bread_to_lay: true }, bread = { served: true, bread_to_lay: false }, eaten = { ...laid, eaten: true };
 
 test('#9535: a diner is called by her move; the bread laid is news; the meal\'s end wakes her once, with what changed', () => {
-  const meal = kindOf('food/shared_meal');
+  const ends = kindOf('food/shared_meal'), meal = structuredClone(ends);
+  delete meal.forms.finish.ends; // an entry that leaves its end to be seen
   assert.deepEqual(hears(meal, 'diner', [laid, served, bread, laid, laid]), ['your-move (showed)', '(showed)', 'no-move-left', '']);
   const rows = (s) => rowsWith({ 'w:cook': [nellBody], 'w:diner': [meBody] }, new Map(Object.entries(s).map(([k, v]) => [meal.state[k].n, v]))), at = (s) => leadsWatched(rows(s), { mine, entryOf: () => meal });
   const [over] = leadNotes(rows(laid), at(bread), at(laid), () => meal), line = lineOf(over);
@@ -101,9 +102,8 @@ test('#9535: a diner is called by her move; the bread laid is news; the meal\'s 
   assert.equal(new NextQueue().add(line, 0), true, 'queued for `next`');
   assert.equal(new NextQueue().add(lineOf(leadNotes(rows(bread), at(served), at(bread), () => meal)[0]), 0), false, 'the bread laid is not');
   // an entry whose own form says it is over (`ends`): the world tells every holder, so this line is not a second wake
-  const ends = structuredClone(meal);
-  ends.forms.finish.ends = 'meal_is_over';
-  assert.deepEqual(hears(ends, 'diner', [served, bread, laid]), ['(showed)', '(showed)']);
+  assert.equal(ends.forms.finish.ends, 'meal_is_over');
+  assert.deepEqual(hears(ends, 'diner', [served, bread, eaten]), ['(showed)', '(showed)']);
 });
 
 test('#9535: a move that counts: news until the last can be sent, then one wake; the second picker is in no role a lead is watched at', () => {
@@ -116,7 +116,8 @@ test('#9535: a move that counts: news until the last can be sent, then one wake;
 });
 
 test('#9535: a panel\'s moderator is called when the floor is held, not by each change of its state; a listener as before', () => {
-  const panel = kindOf('hall/panel'), field = Object.keys(panel.state)[0], [a, b] = panel.state[field].values.map((v) => ({ [field]: `w:${v}` }));
+  const panel = kindOf('hall/panel'), field = 'topic', [a, b] = ['w:roads', 'w:rivers'].map((v) => ({ [field]: v }));
+  panel.state[field] = { n: 40, type: 'enum', values: ['roads', 'rivers'], default: 'roads', audience: { rule: 'everyone' } }; // the kit's own says nothing to everybody
   assert.deepEqual(hears(panel, 'moderator', [a, b], { 'w:floor': [nellBody] }), ['(showed)']);
   assert.deepEqual(hears(panel, 'listener', [a, b]), ['showed']);
   assert.deepEqual(hears(ENTRY, 'listener', [{ slide: 'One' }, { slide: 'Two' }]), ['showed']);

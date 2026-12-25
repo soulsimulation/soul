@@ -229,7 +229,7 @@ test('#8531: an amount refused on real kinds reads as the world reads it, never 
   const pool = (fish) => ({ kind: 'eden:angling_pool', ...(fish === undefined ? {} : { fields: { fish } }) });
   const cases = [
     [{ this: 'd1', form: 'bore_cell_4', args: { press: 'p1' } }, { d1: { kind: 'eden:drilling_panel', fields: { cell_1: true, cell_2: true, cell_3: true } }, p1: { kind: 'eden:camp_drill_press', fields: { cutter_uses: 0 } }, b1: hands },
-      "p1's cutter uses is 0; the act takes 1, and no act the world's kinds offer refills it; next: find another like p1 that has cutter uses left"],
+      "p1's cutter uses is 0; the act takes 1; next: fit_new_cutter on p1"],
     [{ this: 'a1', form: 'catch', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
       "c1's fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: find another like c1 with room for fish"],
     [{ this: 'a1', form: 'release', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },

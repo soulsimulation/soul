@@ -32,7 +32,7 @@ test('a `gh` is written down and not sent', { skip: process.platform === 'win32'
     { timestamp: '2026-01-01T00:00:00Z', message: { content: 'go' } },
     { timestamp: '2026-01-01T00:03:00Z', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `cat ${dir}/env ${other}` } }] } },
   ].map((l) => JSON.stringify(l)).join('\n'));
-  const said = read(dir, record, ['Other', 'Bo']);
+  const said = read(dir, record, ['Other', 'Bo Ray']); // with a space: no random folder's name holds it
   assert.deepEqual([said.uses, said.outside, said.words, said.wouldSend], [[`3 Bash cat $TRIAL/env ${other}`], [other], ['Other'], ['gh issue create --title x']]);
 });
 
