@@ -302,6 +302,8 @@ test('souls#8136: a Soul at an event that is on is told to look, never to join a
     const [a, b] = ['Dance A.', 'Dance B.'].map((t) => out.on.find((r) => r.title === t));
     assert.deepEqual([a.phase, a.joined, a.join, b.join], ['on', true, undefined, `join ${text(41)}`], `B starts in ${startB}`);
     assert.equal(nextOf(out), `\`look\` (you are at dance_hall 40 already; to go: \`leave ${text(40)}\`)`, `B starts in ${startB}: A first`);
+    a.place = 'the hall; to go: `quit`';
+    assert.equal(nextOf(out), `\`look\` (you are at "the hall; to go: quit" already; to go: \`leave ${text(40)}\`)`);
   }
 });
 
@@ -513,6 +515,10 @@ test('#8450: an event\'s start wakes, once, a Soul that stands at its place and 
   assert.deepEqual(startsWindow(items, { clock, nowMs: NOW }), { due: [], nextAt: NOW + 2 * 60_000 });
 const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
   assert.equal(line.try, `it has begun at band 40 and you are not in it: by role: \`join ${STAND} leader\`, \`join ${STAND} player\`, \`join ${STAND} seated_player\`; or join it: \`join ${STAND}\``);
+  for (const more of [{}, { arriving: true }]) {
+    const odd = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0], place: 'the hall; or join it: `leave`', ...more });
+    assert.match(odd.note ?? odd.try, /^it has begun at "the hall; or join it: leave"[; ]/, 'names are printed clean, one of more words in quotes');
+  }
   assert.equal(line.event, text(71), 'the event by its id (`item` is the queue\'s own)');
   const q = new NextQueue();
   assert.equal(q.add(line), true, 'it wakes next');

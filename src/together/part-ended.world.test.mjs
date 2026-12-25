@@ -124,7 +124,7 @@ test('soulsimulation#9254: a guest who takes a seat at a lecture is told its par
 
   const moved = cli(SOULS, a.home, ['join', lecture, 'listener']);
   assert.equal(moved.role, 'listener', JSON.stringify(moved).slice(0, 600));
-  assert.deepEqual(moved.part_ended, [`your own \`attend\` ended your part as guest at Party table (${party}): you are no longer in it; to go back to it: \`join ${party} guest\``]);
+  assert.deepEqual(moved.part_ended, [`your own \`attend\` ended your part as guest at "Party table" (${party}): you are no longer in it; to go back to it: \`join ${party} guest\``]);
   assert.equal(memberOf(party), null);
   assert.equal(cli(SOULS, a.home, ['wait', '1']).part_ended, undefined, 'said once');
 
@@ -133,7 +133,7 @@ test('soulsimulation#9254: a guest who takes a seat at a lecture is told its par
   assert.equal(back.role, 'guest', JSON.stringify(back).slice(0, 600));
   assert.match(await waitFor(() => memberOf(party)), /^you are the guest at /);
   assert.equal(back.part_ended?.length, 1, JSON.stringify(back.part_ended));
-  assert.match(back.part_ended[0], new RegExp(`ended your part as listener at Evening talk .*\`join ${lecture} listener\`$`));
+  assert.match(back.part_ended[0], new RegExp(`ended your part as listener at "Evening talk" .*\`join ${lecture} listener\`$`));
 
   // not waited for: the next `wait` says it, and is ended by other events alone, never by this
   const going = cli(SOULS, a.home, ['act', `attend:${lecture}`]);
@@ -142,7 +142,7 @@ test('soulsimulation#9254: a guest who takes a seat at a lecture is told its par
   let told = null;
   await waitFor(() => { const w = cli(SOULS, a.home, ['wait', '2']); told = w.part_ended ? w : null; return told; });
   assert.equal(told.timedOut ?? false, !told.events.some((e) => e.kind !== 'synced'), `it ends no wait: ${JSON.stringify(told).slice(0, 400)}`);
-  assert.match(told.part_ended[0], new RegExp(`^your own \`attend\` ended your part as guest at Party table .*\`join ${party} guest\`$`));
+  assert.match(told.part_ended[0], new RegExp(`^your own \`attend\` ended your part as guest at "Party table" .*\`join ${party} guest\`$`));
 
   // its own leave is no news
   assert.equal(cli(SOULS, a.home, ['join', party, 'guest']).role, 'guest');
