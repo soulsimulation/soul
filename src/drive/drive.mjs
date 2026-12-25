@@ -127,11 +127,8 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     begin({ sequence, car, goal }) {
       const had = kept(), old = had && had.sequence !== sequence ? had : null, was = old && !old.off && old.was ? old.was : old;
       if (old && was !== old) over(old, { sequence, goal });
-      const braking = stop?.car === car && stop.at !== null;
       if (stop?.car === car) { ended(stop.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive on, to ${goal.name}`, by: sequence }); stop = null; }
-      // Said while the thing still brakes for an earlier stop: that stop is the earlier drive's end, not this one's.
-      const after = braking || look(car)?.steer?.does === 'stops';
-      const d = { sequence, car, goal, asked: sequence, askedAt: now(), to: goal.at, ...(after ? { after } : {}), ...(was ? { was } : {}) };
+      const d = { sequence, car, goal, asked: sequence, askedAt: now(), to: goal.at, ...(was ? { was } : {}) };
       riders(d); keep(d);
     },
     current: () => kept(),
@@ -205,7 +202,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) { end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); if (was) keep(was); } return; }
       const v = look(d.car);
       // Under way nothing is asked again before it stands, and not where somebody stopped it: that is the drive's end.
-      if (d.againAt && !d.after && was?.off && was.seen && v?.steer && !v.steer.who) { // the same for another place that is not on its way yet
+      if (d.againAt && was?.off && was.seen && v?.steer && !v.steer.who) { // the same for another place that is not on its way yet
         if (v.moving && v.steer.does === 'stops') return;
         if (!v.moving && v.steer.does === 'short') { unsaid(d, 'somebody in it'); return; }
       }
