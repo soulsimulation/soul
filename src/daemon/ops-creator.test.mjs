@@ -416,7 +416,7 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   const thing = (n, kind, x, z, fields = []) => put(new Map([[1, id(n)], [2, kind], [3, id(2)], ...(fields.length ? [[6, new Map(fields)]] : []), [7, pose(x, z)]]));
   const benches = [[3, 0, 0.2], [4, 3, 0], [5, 4, 0.2], [6, 9, 0]].map(([n, x, z]) => thing(n, 'eden:bench@1220aa', x, z));
   const own = thing(7, 'eden:bench@1220aa', 5, 0, [[143, id(90)]]), stools = Array.from({ length: 24 }, (_, k) => thing(20 + k, 'eden:stool@1220bb', k, 9));
-  const rootOf = (more) => Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[1, id(2)], [2, 'eden:field@1220cc'], [3, id(1)], [10, [...benches, own, ...more]]]))]]]))).toString('hex');
+  const rootOf = (more, under = 'eden:field@1220cc') => Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [put(new Map([[1, id(2)], [2, under], [3, id(1)], [10, [...benches, own, ...more]]]))]]]))).toString('hex');
   let root = rootOf(stools);
   const editsWaiting = new Map(), sent = [];
   let said = { answer: 1, names: {} };
@@ -491,6 +491,15 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   const theirs = await select({ near: '5,0', radius: '0.5', remove: true });
   assert.deepEqual([theirs.ok, theirs.code, theirs.count], [false, 'select.owned', 1]);
   assert.equal((await select({ near: '5,0', radius: '0.5', remove: true, owned: true })).ok, true);
+  // over open ground, one beside each: a flat ground, that has no heights, too; none in a world without a ground
+  const place = (world, op = 'check') => creatorOp({ op, world: { verb: 'place', ...world } });
+  assert.equal((await place({ kind: 'eden:tree', scatter: '6', rect: '30,30,20,20' })).code, 'place.no-area');
+  root = rootOf(stools, 'eden:ground@1220cc'); sent.length = 0;
+  const wood = await place({ kind: 'eden:tree', scatter: '6', rect: '30,30,20,20' }, 'edit');
+  assert.deepEqual([wood.ok, sent.length, sent[0]?.length], [true, 1, 6], JSON.stringify(wood));
+  assert.ok(sent[0].every((o) => o.op === 'place' && o.in === text(2) && Math.abs(o.at[0] / 1e6 - 30) <= 10 && Math.abs(o.at[2] / 1e6 - 30) <= 10), JSON.stringify(sent[0]));
+  const lamps = await place({ kind: 'eden:lamp', each: 'eden:bench' });
+  assert.deepEqual([lamps.would, lamps.ops.length], ['placed 5 eden:lamp, one at each of eden:bench', 5], JSON.stringify(lamps));
 });
 
 test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {
