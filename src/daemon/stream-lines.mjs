@@ -40,9 +40,10 @@ const TRY = (t) => ({ try: t });
 /** Whether a line needs a turn: it has a command to send, or it is a fatal error or the client's update note. */
 export const needsTurn = (l) => l.try !== undefined || (l.kind === 'error' && l.fatal === true) || l.kind === 'update';
 
-/** An owner's message as a line: `serving` when an act already serves it; `meant`, what its words name (souls#7175). */
+/** An owner's message as a line: `serving` when an act already serves it; `about`, what the page had
+ *  selected with it (mail-about.mjs); `meant`, what its words name (souls#7175). */
 export function mailLine(m, { serving = false, replay = false } = {}) {
-  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.meant?.length ? { meant: m.meant } : {}), ...(serving ? {} : TRY(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
+  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.about ? { about: m.about } : {}), ...(m.meant?.length ? { meant: m.meant } : {}), ...(serving ? {} : TRY(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
 }
 
 /** What a plan's hand-back asks of the agent, by why it stopped. */
