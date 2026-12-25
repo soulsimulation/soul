@@ -119,10 +119,10 @@ export const READY_WITHIN = 60_000;
 const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', MALLOC_ARENA_MAX: process.env.MALLOC_ARENA_MAX ?? '1', ...proxySettings(), ...more,
   ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_ARCHIVED_ASK_MS', 'SOULS_ARCHIVED_EVERY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
 
-function launch(home, soul, pkg, ready) {
+function launch(home, soul, pkg, ready, ifFree = false) {
   const rt = runtimeOf(home, soul);
   const out = openSync(rt.log, 'a', 0o600);
-  const child = spawn(process.execPath, [join(here, 'daemon.mjs'), '--home', home, '--soul', soul, '--pkg', pkg, ...(ready ? ['--ready-fd', '3'] : [])], {
+  const child = spawn(process.execPath, [join(here, 'daemon.mjs'), '--home', home, '--soul', soul, '--pkg', pkg, ...(ready ? ['--ready-fd', '3'] : []), ...(ifFree ? ['--if-free'] : [])], {
     detached: true,
     cwd: rt.dir,
     stdio: ['ignore', out, out, ...(ready ? ['pipe'] : [])],
@@ -142,10 +142,11 @@ export function start(home, soul, pkg = DEFAULT_PKG) {
 /**
  * Starts the Soul's daemon and waits for its word that it listens (#4700: a fixed wait of 5 s was too short for a
  * first command on a loaded machine, which then failed `connect ENOENT`): `{ready: true}`, `{exited: code}` when it
- * ended first (3: another daemon of this Soul runs, or is starting), or `{}` after `within` with no word.
+ * ended first (3: another daemon of this Soul runs, or is starting), or `{}` after `within` with no word. `ifFree`: it
+ * does not take the seat from another client that holds it (the daemon's `--if-free`).
  */
-export function startReady(home, soul, pkg = DEFAULT_PKG, within = READY_WITHIN) {
-  const child = launch(home, soul, pkg, true), pipe = child.stdio[3];
+export function startReady(home, soul, pkg = DEFAULT_PKG, within = READY_WITHIN, { ifFree = false } = {}) {
+  const child = launch(home, soul, pkg, true, ifFree), pipe = child.stdio[3];
   return new Promise((ok) => {
     let said = '';
     const done = (v) => { clearTimeout(timer); child.removeListener('exit', ended); pipe?.destroy(); ok(v); };
@@ -225,9 +226,9 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * souls#6437: a start takes one of the home's START_SLOTS first (the wait counts inside `within`) and gives it back
  * once its process has answered; one that did not answer is tried again, START_TRIES in all, and then the error names
  * the Soul and the log's last line. A request asked again is the same one (`asked`): the process carries it out once.
- * `startReady` is for tests.
+ * `ifFree`: one started here waits for a seat that another client holds, and does not take it. `startReady` is for tests.
  */
-export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
+export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, ifFree = false, startReady: launchReady = startReady } = {}) {
   const rt = runtimeOf(home, soul);
   let why = null;
   // soulsimulation/soulsimulation#9267: named, so that the process knows a request asked again and carries it out once
@@ -249,7 +250,7 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       if (why?.code === 'daemon-not-answering' && req?.op !== 'status') throw why;
     }
     try {
-      return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+      return await startOnce(home, soul, req, { pkg, within, ms, ifFree, launchReady, rt });
     } catch (e) {
       if (!['start-silent', 'start-ended', 'daemon-not-answering'].includes(e.code)) throw e;
       why = e;
@@ -274,14 +275,14 @@ function alreadyStopped(home, soul, rt, req) {
 
 /** One start: a slot, the process, its first answer. Throws `start-silent` (no word in time), `start-ended` (it ended,
  *  not because another of this Soul's runs) or its first request's error. */
-async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) {
+async function startOnce(home, soul, req, { pkg, within, ms, ifFree, launchReady, rt }) {
   const t0 = Date.now();
   // #6436: the home's client starts it (its own command takes the slot), never this older one.
   if (outdatedHere(home)) { await startHomes(home, soul, within); return firstAnswer(rt, req, ms, t0 + within); }
   const release = await startSlot(home, t0 + within);
   const held = setTimeout(() => release?.(), SLOT_HELD_MOST_MS);
   try {
-    const launched = await launchReady(home, soul, pkg, Math.max(LISTEN_LEAST_MS, t0 + within - Date.now()));
+    const launched = await launchReady(home, soul, pkg, Math.max(LISTEN_LEAST_MS, t0 + within - Date.now()), { ifFree });
     if (launched.exited === undefined && !launched.ready) {
       // No word in time: its socket is asked once more (it may listen by now), else this try is over.
       return await firstAnswer(rt, req, ms, 0).catch((e) => {
