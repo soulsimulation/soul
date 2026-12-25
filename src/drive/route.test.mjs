@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { alongRoads, inLane, legsOf, routeOf, straightened } from './route.mjs';
+
+// The roads of a small town by a highway, as a world lays them, metres: a dirt road north from a camp, the highway it
+// meets at its side, the way into town, the avenue that goes on from it.
+const NORTH = { line: [[-95, 49], [-92, -190], [-484, -609]], wide: 8 };
+const HIGHWAY = { line: [[-1970, 490], [-1875, 450], [-1720, 365], [-1570, 265], [-1095, -115], [-750, -395], [-484, -609], [-300, -780]], wide: 12 };
+const ENTRY = { line: [[-1875, 450], [-1870, 635], [-1870, 825]], wide: 8 }, AVENUE = { line: [[-1870, 825], [-1870, 1420]], wide: 8 };
+const ROADS = [HIGHWAY, AVENUE, ENTRY, NORTH], CAMP = [-95, 40], INN = [-1845, 880];
+const off = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d); return ((p[0] - a[0]) * -d[1] + (p[1] - a[1]) * d[0]) / l; };
+
+test('a drive to town goes by the roads, north to the highway first, and none of its legs is longer than one steer', () => {
+  const { legs, roads } = routeOf(ROADS, CAMP, [-1870, 887]);
+  assert.equal(roads, true);
+  let at = CAMP, all = 0;
+  for (const l of legs) { const d = Math.hypot(l[0] - at[0], l[1] - at[1]); assert.ok(d <= 1100, `${d} m`); all += d; at = l; }
+  assert.ok(all > 2900 && all < 3000, `${all} m in all`);
+  assert.ok(legs.some((l) => l[1] < -550), 'it goes to the highway in the north');
+  assert.ok(Math.hypot(at[0] + 1870, at[1] - 887) < 2, `it ends at ${at}`);
+});
+
+test('every leg ends in the right-hand lane, and each comes out of a corner in it', () => {
+  const line = inLane(alongRoads(ROADS, CAMP, [-1870, 887]));
+  // On the highway, south-west: the right side is the north-west one, 1.75 m off the middle.
+  const on = line.filter(([x, z]) => x < -800 && x > -1500);
+  assert.ok(on.length >= 1);
+  for (const p of on) assert.ok(Math.abs(off(p, [-1570, 265], [-1095, -115]) + 1.75) < 0.3 || Math.abs(off(p, [-1095, -115], [-1570, 265]) - 1.75) < 0.3, `${off(p, [-1095, -115], [-1570, 265])}`);
+  // Down the avenue, south: the right side is west of its middle.
+  assert.ok(Math.abs(line.at(-1)[0] + 1871.75) < 0.01, `${line.at(-1)}`);
+});
+
+test('a place beside a road is driven to over the road, then to the place itself', () => {
+  const { legs } = routeOf(ROADS, CAMP, INN);
+  assert.deepEqual(legs.at(-1), INN);
+  const before = legs.at(-2);
+  assert.ok(Math.abs(before[0] + 1871.75) < 0.3 && Math.abs(before[1] - 880) < 0.3, `${before}`);
+});
+
+test('with no road, or none that joins the two, it goes straight on in legs one steer reaches', () => {
+  assert.deepEqual(routeOf([], [0, 0], [3000, 0]), { legs: [[1000, 0], [2000, 0], [3000, 0]], roads: false });
+  const apart = [{ line: [[0, 0], [100, 0]], wide: 8 }, { line: [[2000, 0], [2100, 0]], wide: 8 }];
+  assert.equal(routeOf(apart, [0, 0], [2100, 0]).roads, false);
+  assert.deepEqual(legsOf([0, 0], [[10, 0]]), [[10, 0]]);
+});
+
+test('a road drawn with many points keeps its corners alone', () => {
+  const many = Array.from({ length: 101 }, (_, i) => [i, 0]).concat(Array.from({ length: 50 }, (_, i) => [100, i + 1]));
+  assert.deepEqual(straightened(many), [[0, 0], [100, 0], [100, 50]]);
+});
