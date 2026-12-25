@@ -159,7 +159,8 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       const d = kept();
       if (!d) return;
       // Somebody got out since the last leg was given: it does not go on without them, and the driver says when.
-      const out = d.off && !d.out ? (d.with ?? []).filter((w) => gotOut(d.car, w.id)) : [];
+      const goesOn = d.legs?.length || d.asked || look(d.car)?.moving; // else it stands at the end of its way
+      const out = d.off && !d.out && goesOn ? (d.with ?? []).filter((w) => gotOut(d.car, w.id)) : [];
       if (out.length) {
         log(`drive ${d.sequence}: ${out.length} got out, it goes no farther`);
         if (d.asked) own.add(d.asked);
@@ -167,7 +168,9 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
         if (d.asked || v?.moving || !d.seen) halt(d.car); // not seen yet: the copy may be behind a car that has set off
         Object.assign(d, { out: out.map((w) => w.name), asked: null, againAt: null, legs: null }); keep(d);
       }
-      if (d.out && look(d.car)?.moving === false) {
+      // At the place itself getting out is what one does there: that drive is over as any.
+      const there = (v) => Boolean(v?.at) && far(v.at, d.goal.at) <= THERE_M;
+      if (d.out && look(d.car)?.moving === false && !there(look(d.car))) {
         const who = d.out.length > 1 ? `${d.out.slice(0, -1).join(', ')} and ${d.out.at(-1)}` : d.out[0];
         end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on. Next: ask ${who} by name to get in again, then act drive:${place(d)}`);
         return;
@@ -178,7 +181,10 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (!v) return;
       if (v.moving) {
         if (!d.seen) { d.seen = true; keep(d); }
-        if (d.legs?.length && v.steer?.does === 'goes' && v.endsInS !== null && v.endsInS <= LEAD_S) next(d);
+        // Only once the copy shows the leg just taken: read on the one before, its end is seconds away, and the world brakes
+        // for a steer given farther than 10 s from the end of its way.
+        const shown = !v.steer?.to || !d.to || far(v.steer.to, d.to) < 1;
+        if (d.legs?.length && shown && v.steer?.does === 'goes' && v.endsInS !== null && v.endsInS <= LEAD_S) next(d);
         return;
       }
       if (!d.seen && now() - d.offAt < SEEN_MS) return;

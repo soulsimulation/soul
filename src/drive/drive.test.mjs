@@ -279,3 +279,22 @@ test('between two legs nobody is told that it stands: the driver reads that it g
   assert.match(theirs, /came to stand just now on Main Road; Ada drives and may go on in a moment: stay in it/);
   assert.match(drivenWords(rider, { moving: false }), /which stands; Ada drives: act rise gets out/);
 });
+
+test('the next leg is given once the copy shows the one just taken, not by the end of the one before', () => {
+  const d = drive({ legs: () => [[400, 0], [700, 0], [1000, 0]] });
+  d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); d.k.answered(d.last(), 1, '-', '');
+  Object.assign(d.v, { moving: true, endsInS: 8, steer: { does: 'goes', to: [400, 0] } }); d.tick();
+  assert.deepEqual(d.sent.at(-1), [700, 0]);
+  d.k.answered(d.last(), 1, '-', ''); d.v.endsInS = 6; d.tick();
+  assert.equal(d.sent.length, 2, 'the copy still shows the way to 400: its end is not the end of this one');
+  Object.assign(d.v, { endsInS: 39, steer: { does: 'goes', to: [700, 0] } }); d.tick(); assert.equal(d.sent.length, 2);
+  d.v.endsInS = 8; d.tick(); assert.deepEqual(d.sent.at(-1), [1000, 0]);
+});
+
+test('who gets out at the place itself ends the drive as any', () => {
+  const d = drive(); d.inIt.set('Bo', true); d.k.begin({ sequence: 1, car: 'car', goal: { name: 'the inn', at: [100, 0] } });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick();
+  Object.assign(d.v, { moving: false, at: [99, 0] }); d.inIt.set('Bo', false); d.tick();
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
+  assert.deepEqual(d.braked, []);
+});
