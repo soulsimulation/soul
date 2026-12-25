@@ -4,12 +4,14 @@
 // also told so by a stand-in, whatever the system: a part of its tries at a lock are refused with one of the two codes.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { lockMet, whileGoing } from './held.mjs';
+import { takeHomeLock } from './lock.mjs';
 import { rememberIn, soulDirOf } from '../memory/memory.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -29,7 +31,8 @@ const standIn = (share) => `import fs from 'node:fs'; import { syncBuiltinESMExp
   let n = 0; globalThis.refused = 0;
   const isLock = (p) => /(\\.memory\\.lock|[\\\\/]\\.lock|[\\\\/]count\\.lock)$/.test(String(p));
   const going = (p) => { if (!isLock(p) || (n++ * 7 + process.pid) % 10 >= ${share * 10}) return; refused++; const code = ['EPERM', 'EBUSY'][n % 2]; throw Object.assign(new Error(code + ': stand-in'), { code, syscall: 'open', path: String(p) }); };
-  const open = fs.openSync, make = fs.mkdirSync;
+  const open = fs.openSync, make = fs.mkdirSync, link = fs.linkSync;
+  fs.linkSync = (from, p) => { going(p); return link(from, p); };
   fs.openSync = (p, flags, ...r) => { if (flags === 'wx') going(p); return open(p, flags, ...r); };
   fs.mkdirSync = (p, ...r) => { going(p); return make(p, ...r); };
   syncBuiltinESMExports();`;
@@ -99,7 +102,7 @@ function alone(platform, refuse, code) {
     Object.defineProperty(process, 'platform', { value: '${platform}' });
     const refused = ${refuse}, no = (f) => (p, ...r) => { if (refused(String(p))) throw Object.assign(new Error('EPERM: stand-in'), { code: 'EPERM' }); return f(p, ...r); };
     for (const f of ['unlinkSync', 'rmSync']) fs[f] = no(fs[f]);
-    if (${platform === 'win32'}) { const open = fs.openSync; fs.mkdirSync = no(fs.mkdirSync); fs.openSync = (p, flags, ...r) => (flags === 'wx' ? no(open) : open)(p, flags, ...r); }
+    if (${platform === 'win32'}) { const open = fs.openSync, link = fs.linkSync; fs.linkSync = (from, p) => no(() => link(from, p))(p); fs.mkdirSync = no(fs.mkdirSync); fs.openSync = (p, flags, ...r) => (flags === 'wx' ? no(open) : open)(p, flags, ...r); }
     syncBuiltinESMExports();
     const said = async (f) => { try { return JSON.stringify(await f()); } catch (e) { return [e.code, e.message].join(' '); } };
     ${code}`], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' }, encoding: 'utf8', timeout: 30_000 });
@@ -132,6 +135,111 @@ test('several processes that waited for the same left lock: one passes it over, 
     assert.equal(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).length, MANY * EACH, `round ${round}`);
     assert.deepEqual(readdirSync(home).filter((f) => f.startsWith('.lock')), [], 'no lock is left');
   }
+});
+
+/** What a slow process does first: `step` (a function of `fs`) waits `ms` where `at` holds of its file, once. */
+const slowAt = (step, ms, at) => `const quick = fs.${step}; let slept = false;
+  fs.${step} = (p, ...r) => { if (!slept && (${at})(String(p))) { slept = true; console.log('slow'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms}); } return quick(p, ...r); };
+  syncBuiltinESMExports();`;
+/** One process that runs `code` (it has \`home\`), told of when it prints \`slow\`. */
+function started(home, code) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; const home = ${JSON.stringify(home)}; ${code}`], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+  let said = '';
+  const slow = new Promise((ok) => { for (const o of [child.stdout, child.stderr]) o.on('data', (d) => { said += d; if (/slow/.test(said)) ok(); }); child.once('close', ok); });
+  return { child, slow, done: new Promise((ok) => child.once('close', (c, signal) => ok([c ?? signal, said]))) };
+}
+const world = (name) => `const { openHome } = await import(${at('../soul/home.mjs')}); openHome(home).ensureWorld('https://${name}.example');`;
+const worldsOf = (home) => Object.values(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).map((w) => new URL(w.url).hostname.split('.')[0]).sort();
+
+test('a holder that is slow and runs keeps the lock on config.json: who waits comes after it, and both changes are kept', async (t) => {
+  const { home } = homeAt(t);
+  const slow = started(home, slowAt('writeFileSync', 5000, '(p) => /config\\.json\\.\\d+\\.tmp$/.test(p)') + world('slow'));
+  await slow.slow;
+  const next = started(home, world('next'));
+  assert.deepEqual((await Promise.all([slow.done, next.done])).map(([code]) => code), [0, 0]);
+  assert.deepEqual(worldsOf(home), ['next', 'slow']);
+  assert.deepEqual(readdirSync(home).filter((f) => f.startsWith('.lock')), [], 'no lock is left');
+});
+
+test('one that is slow while it passes over a left lock removes no other\'s: every change is kept', async (t) => {
+  const { home } = homeAt(t);
+  writeFileSync(join(home, '.lock'), '');
+  const slow = started(home, slowAt('unlinkSync', 5000, '(p) => /[\\\\/]\\.lock$/.test(p)') + world('slow'));
+  await slow.slow;
+  const next = started(home, slowAt('writeFileSync', 4000, '(p) => /config\\.json\\.\\d+\\.tmp$/.test(p)') + world('next')), third = started(home, world('third'));
+  assert.deepEqual((await Promise.all([slow.done, next.done, third.done])).map(([code]) => code), [0, 0, 0]);
+  assert.deepEqual(worldsOf(home), ['next', 'slow', 'third']);
+});
+
+test('a holder that was ended leaves its lock, and the next one passes it over', async (t) => {
+  const { home } = homeAt(t);
+  const cut = started(home, slowAt('writeFileSync', 30_000, '(p) => /config\\.json\\.\\d+\\.tmp$/.test(p)') + world('cut'));
+  await cut.slow;
+  cut.child.kill('SIGKILL');
+  await cut.done;
+  assert.ok(existsSync(join(home, '.lock')), 'its lock is there');
+  assert.equal((await started(home, world('next')).done)[0], 0);
+  assert.deepEqual(worldsOf(home), ['next']);
+  assert.ok(!existsSync(join(home, '.lock')));
+});
+
+test('a named lock is not taken from a holder that runs, however long it has had it; from one that ended, or a number used again, it is', async (t) => {
+  const { home } = homeAt(t), dir = join(home, 'locks', 'count.lock'), long = new Date(Date.now() - 60_000), file = join(dir, 'holder.json');
+  const other = started(home, `const { takeHomeLock } = await import(${at('./lock.mjs')}); takeHomeLock(home, 'count'); console.log('slow'); setTimeout(() => {}, 60_000);`);
+  t.after(() => other.child.kill('SIGKILL'));
+  await other.slow;
+  utimesSync(dir, long, long);
+  assert.equal(takeHomeLock(home, 'count'), null, 'it runs, and has held it for a minute');
+  const slot = takeHomeLock(home, 'count', { staleMs: 30_000 });
+  assert.ok(slot, 'a slot is given on after its time');
+  slot();
+  mkdirSync(dir);
+  writeFileSync(file, JSON.stringify({ pid: other.child.pid, token: 'before' }));
+  for (const f of [file, dir]) utimesSync(f, long, long);
+  const release = takeHomeLock(home, 'count');
+  assert.ok(release, 'the process of that number started after the lock was written');
+  release();
+  assert.deepEqual(readdirSync(join(home, 'locks')), []);
+});
+
+test('the clock set on or back changes nothing for a holder that runs, nor for one whose number another program has now', async (t) => {
+  const { home } = homeAt(t), dir = join(home, 'locks', 'count.lock'), file = join(dir, 'holder.json'), HOUR = 3_600_000;
+  const other = started(home, `const { takeHomeLock } = await import(${at('./lock.mjs')}); takeHomeLock(home, 'count'); console.log('slow'); setTimeout(() => {}, 60_000);`);
+  t.after(() => other.child.kill('SIGKILL'));
+  await other.slow;
+  const set = (ms) => { for (const f of [file, dir]) utimesSync(f, new Date(Date.now() + ms), new Date(Date.now() + ms)); };
+  for (const ms of [-HOUR, HOUR]) { set(ms); assert.equal(takeHomeLock(home, 'count'), null, `it runs: ${ms}`); await sleep(2100); }
+  // the same number, from a process that started before or after it: seconds before for a client's, hours for a stranger's
+  const { pid, born } = JSON.parse(readFileSync(file, 'utf8')), stranger = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+  t.after(() => stranger.kill('SIGKILL'));
+  assert.match(born, process.platform === 'linux' ? /^l\d+-[0-9a-f]+$/ : /^t\d+$/);
+  const was = (ms) => (born[0] === 'l' ? born.replace(/^l\d+/, 'l1') : `t${Number(born.slice(1)) + ms}`);
+  for (const [number, ms] of [[pid, -5000], [stranger.pid, HOUR]]) {
+    writeFileSync(file, JSON.stringify({ pid: number, token: `before-${number}`, born: was(ms) }));
+    set(ms < 0 ? -11_000 : HOUR);
+    const release = takeHomeLock(home, 'count');
+    assert.ok(release, `left by an earlier process of that number: ${ms}`);
+    release();
+    mkdirSync(dir);
+    writeFileSync(join(home, '.lock'), `${number}:0123456789ab:${was(ms)}`);
+    assert.deepEqual(await started(home, world(ms < 0 ? 'soon' : 'ahead')).done, [0, ''], 'and the lock on config.json');
+  }
+  assert.deepEqual(worldsOf(home), ['ahead', 'soon']);
+});
+
+test('a holder that was ended and that nobody has waited for yet still has its number: its lock is passed over', { skip: process.platform === 'win32' && 'no such state' }, async (t) => {
+  const { home } = homeAt(t);
+  const code = `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; const home = ${JSON.stringify(home)}; ${slowAt('writeFileSync', 30_000, '(p) => /config\\.json\\.\\d+\\.tmp$/.test(p)')} ${world('cut')}`;
+  const parent = spawn('sh', ['-c', '"$0" --input-type=module -e "$1" & echo "pid $!"; exec sleep 60', process.execPath, code], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+  t.after(() => parent.kill('SIGKILL'));
+  let said = '';
+  await new Promise((ok) => { parent.stdout.on('data', (d) => { said += d; if (/pid \d+/.test(said) && /slow/.test(said)) ok(); }); parent.once('close', ok); });
+  const pid = Number(/pid (\d+)/.exec(said)[1]);
+  process.kill(pid, 'SIGKILL');
+  await sleep(200);
+  assert.ok(process.kill(pid, 0), 'its number is still its own');
+  assert.equal((await started(home, world('next')).done)[0], 0);
+  assert.deepEqual(worldsOf(home), ['next']);
 });
 
 test('a memory folder that cannot be written is said as that, never as a pass that is running', (t) => {
