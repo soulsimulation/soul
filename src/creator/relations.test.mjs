@@ -463,6 +463,10 @@ test('indoors: a thing moved beside something in another room goes into that roo
   assert.deepEqual([out.in, out.on_ground, out.at[1]], ['i-1', true, 0], 'from the hall out to the post: on the ground');
   // a chair faces a table of its own storey, not the one over it in the loft (4 m wide, so that it is nearer)
   assert.equal(said([...inn.nodes({ id: 'i-48', name: 'long table', kind: 'eden:table@1', parent: 'i-7', ...put(3, 0.9), solids: [[0, 0, 2000, 385, 0]] })], 'place', 'eden:chair', '--near', 'i-9').op.yaw, 0);
+  // a table whose own record says 0.4 m: in another parent it is made anew, 1.17 by 0.77 m as its kind is, and is judged so; in its own room it stays as it is
+  const small = [...nodes, { id: 'i-49', name: 'small table', kind: 'eden:table@1', parent: 'i-5', ...put(-1, 1), solids: [[0, 0, 200, 200, 0]] }], [wide, own] = ['i-6', 'i-5'].map((r) => said(small, 'move', 'i-49', '--against', r).op);
+  const wall = (op, h) => { const [x0, z0, x1, z1] = [-3, -3, 3, 3], c = corners(op, h); return Math.min(...c.flatMap(([x, z]) => [x - x0, x1 - x, z - z0, z1 - z])); };
+  assert.ok(Math.abs(wall(wide, [0.585, 0.385]) - 0.05) < 0.003 && Math.abs(wall(own, [0.2, 0.2]) - 0.05) < 0.003, JSON.stringify([wide, own]));
   // from outdoors into the loft
   assert.equal(said([...nodes, seat('i-45', 'i-1', 100, 0)], 'move', 'i-45', '--near', 'i-42').op.in, 'i-7');
 });
