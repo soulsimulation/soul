@@ -157,6 +157,8 @@ test('commands side by side: none loses what another wrote, and each answer is t
   mkdirSync(join(home, 'locks/scene.lock'), { recursive: true }); writeFileSync(join(home, 'locks/scene.lock/holder.json'), JSON.stringify({ pid: process.pid, token: 'x' }));
   refused(() => run(1, 'now', '1'), 'scene-busy'); assert.equal(sceneDirected(home, T), false);
   assert.equal(sceneOn(home, T).begun.length, 0);
+  rmSync(join(home, 'locks'), { recursive: true }); writeFileSync(join(home, 'locks'), 'a file where the locks belong');
+  assert.equal(sceneDirected(home, T), false, 'the wish was kept: its command does not fail for the count');
 });
 
 test('a Soul\'s turn says the scene is the director\'s, that its owner goes first and that it may say no; a part that has begun waits for it', () => {
@@ -179,7 +181,7 @@ test('`scene` alone never repeats the page, so a turn that asks it learns no oth
   const { home, page, run } = fresh(); run(0, 'start', page); run(10, 'now', '1'); run(11, 'change', 'Dov hides the ring'); run(12, 'now', 'Bo looks for the ring');
   const seen = JSON.stringify(run(20));
   assert.doesNotMatch(seen, /bread|ring|chair|sorry|cooks|sits down/);
-  assert.match(seen, /"next":"step 2 of 3, as the page says"/);
+  assert.match(seen, /"next":"step 2 of 3, as the page says"/); assert.match(seen, /"part":"not on the page, 1"/);
   refused(() => run(20, '--soul', 's_bo'), 'scene-usage');
   assert.ok(home);
 });
@@ -213,7 +215,15 @@ test('who is who on the page: a guest may have a Soul\'s name, one name never st
   assert.deepEqual(sceneCommand(guest.home, ['now', '1'], { now: T }).turns, []);
   assert.throws(start(['Bo, who cooks', 'bo (guest), who sings'], ['Bo sings']).a, /two lines under "Who" say bo.*which is which/);
   const names = [{ id: 's_bo', name: 'Bo' }, { id: 's_lee', name: 'Bo Lee' }, { id: 's_will', name: 'Will' }], many = start(['Bo', 'Bo Lee', 'Will'], ['Bo Lee cooks, she will need salt', 'Will and Bo eat'], names);
-  many.a(); assert.deepEqual([1, 2].map((n) => sceneCommand(many.home, ['now', String(n)], { now: T }).who), [['Bo Lee'], ['Bo', 'Will']]);
+  assert.deepEqual(many.a().unsure, ['step 1: "will" is read as a word, not as Will']); assert.deepEqual([1, 2].map((n) => sceneCommand(many.home, ['now', String(n)], { now: T }).who), [['Bo Lee'], ['Bo', 'Will']]);
+  assert.deepEqual(start(['Mira', 'Bo'], ['The rain begins', 'they all run']).a().unsure, ['step 1 names nobody: all are given it']);
+  // Words told at once: a name in any case is that Soul; unsure, or naming nobody, they are asked about and told to nobody.
+  const tell = (...w) => { const r = sceneCommand(many.home, w, { now: T }); return r.told ?? r.who; };
+  assert.deepEqual([tell('change', 'only bo knows'), tell('now', 'bo lee and WILL dance'), tell('change', 'everybody eats')], [['Bo'], ['Bo Lee', 'Will'], ['Bo', 'Bo Lee', 'Will']]);
+  const before = JSON.stringify(sceneOn(many.home, T));
+  for (const w of [['change', 'Bo Lee will wait'], ['change', 'everybody will eat'], ['now', 'only Miro knows'], ['change', 'the rain begins']]) refused(() => tell(...w), 'scene-who');
+  assert.equal(JSON.stringify(sceneOn(many.home, T)), before, 'nobody was told');
+  assert.deepEqual(readPage('Who:\n- Bo (a guest from another home), who sings\n- Otto (Guest, a neighbour)\n- Dov (guest of honour)').who, [{ name: 'Bo', part: 'who sings', guest: true }, { name: 'Otto', part: 'a neighbour', guest: true }, { name: 'Dov', part: 'guest of honour' }]);
   assert.throws(start(['Mira', 'Bo'], ['Mira waves'], [{ id: 's_mira', name: 'Mira', world: 'eden' }, { id: 's_bo', name: 'Bo', world: 'mars' }]).a, /one world: Mira is in eden, Bo is in mars/);
 });
 

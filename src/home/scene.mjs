@@ -74,7 +74,7 @@ export function readPage(text) {
     if (at === 'where') page.where = flat(`${page.where} ${words}`);
     else if (at in items) { if (item || !items[at].length) items[at].push(words); else items[at][items[at].length - 1] += ` ${words}`; }
   }
-  page.who = items.who.map((w) => { const g = /^(.+?)\s*\(\s*guest\s*\)\s*[,:–-]?\s*(.*)$/i.exec(w); if (g) return { name: flat(g[1]), part: flat(g[2]), guest: true }; const m = /^(.+?)(?:\s*[,:(]\s*|\s+[-–]\s+)(.*?)\)?$/.exec(w); return m ? { name: flat(m[1]), part: flat(m[2]) } : { name: w, part: '' }; });
+  page.who = items.who.map((w) => { const g = /^(.+?)\s*\(\s*(?:an?\s+|our\s+)?guest(?:\s+from\s[^,)]*)?\s*(?:[,:;]\s*([^)]*))?\)\s*[,:–-]?\s*(.*)$/i.exec(w); if (g) return { name: flat(g[1]), part: flat(`${g[2] ?? ''} ${g[3]}`), guest: true }; const m = /^(.+?)(?:\s*[,:(]\s*|\s+[-–]\s+)(.*?)\)?$/.exec(w); return m ? { name: flat(m[1]), part: flat(m[2]) } : { name: w, part: '' }; });
   page.steps = items.steps.map((w, k) => { const m = /^((?:when|once|as soon as|after)\b[^:]*):\s*(.+)$/i.exec(w); return { n: k + 1, cue: m ? flat(m[1]) : null, words: m ? flat(m[2]) : w }; });
   page.good = items.good; page.wrong = items.wrong;
   return page;
@@ -88,13 +88,27 @@ export function pageFaults(page) {
     long && `a line over ${LINE_BYTES} bytes: "${long.slice(0, 40)}…"`].filter(Boolean);
 }
 
-/** Where `words` say a name of `cast`, as whole words and written as on the page or as the Soul's own; the longest name
- *  first, so "Bo Lee" is not Bo: `[{name, at}]`. */
-function mentions(words, cast) {
-  const by = new Map(cast.flatMap((c) => [[c.name, c.name], [c.said ?? c.name, c.name]])), any = [...by.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return [...words.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, 'gu'))].map((m) => ({ name: by.get(m[0]), at: m.index }));
+/** Where `words` say a name of `cast`, as whole words and written as on the page or as the Soul's own (`small`: in any
+ *  case); the longest name first, so "Bo Lee" is not Bo: `[{name, word, at}]`. */
+function mentions(words, cast, small = false) {
+  const key = (n) => (small ? n.toLowerCase() : n), by = new Map(cast.flatMap((c) => [[key(c.name), c.name], [key(c.said ?? c.name), c.name]])), any = [...by.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return [...words.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${any})(?![\\p{L}\\p{N}])`, small ? 'giu' : 'gu'))].map((m) => ({ name: by.get(key(m[0])), word: m[0], at: m.index }));
 }
-const namesIn = (words, cast) => { const said = new Set(mentions(words, cast).map((m) => m.name)); return cast.filter((c) => said.has(c.name)).map((c) => c.name); };
+/** Whom `words` tell: `{who, unsure, all}`. A name in any case is that Soul. `unsure`, `{word, name}`: small letters beside a
+ *  name written as on the page, or beside "everybody", may be a word ("Bo Lee will wait", with a Will in the cast).
+ *  `all`: the words say everybody. `who` empty and not `all`: they name nobody. */
+function whom(words, cast) {
+  const exact = mentions(words, cast), small = mentions(words, cast, true).filter((m) => !exact.some((e) => e.at === m.at && e.name === m.name)), all = /\b(?:all|both|each|everybody|everyone|together)\b/i.test(words);
+  const said = new Set((exact.length ? exact : all ? [] : small).map((m) => m.name));
+  return { who: cast.filter((c) => said.has(c.name)).map((c) => c.name), unsure: small.length && (exact.length || all) ? small[0] : null, all };
+}
+/** The same for words given now, which are told at once: asked, never guessed, and never told to all unless they say so. */
+function toldTo(words, cast) {
+  const { who, unsure, all } = whom(words, cast);
+  if (unsure) throw new Refused('scene-who', `is "${unsure.word}" the Soul ${unsure.name}? For the Soul write ${unsure.name}, for the word use another. Nobody was told yet`);
+  if (!who.length && !all) throw new Refused('scene-who', `whom does this tell? Name them (${cast.map((c) => c.name).join(', ')}) or say "everybody". Nobody was told yet`);
+  return who.length ? who : cast.map((c) => c.name);
+}
 
 /** Those the words have doing something: at the start of a clause (`Mira welcomes Dov, and Bo claps`: Mira, Bo). */
 const doing = (words, cast) => mentions(words, cast).filter((m) => /(?:^|[,;.]\s*|\b(?:and|then|while)\s+)$/i.test(words.slice(0, m.at))).map((m) => m.name);
@@ -138,11 +152,13 @@ export function startScene(home, file, souls, now = Date.now()) {
   const worlds = new Map(own.map((c) => [souls.find((s) => s.id === c.soul).world ?? null, c.name]).filter(([w]) => w !== null));
   if (worlds.size > 1) throw new Refused('scene-cast', `a scene plays in one world: ${[...worlds].map(([w, name]) => `${name} is in ${w}`).join(', ')}`);
   if (on) kept(home, on, { endedAt: touchedAt(on), left: 'nobody ended it' }); // a stale one: its line is kept
-  const steps = page.steps.map((s) => { const who = namesIn(s.words, cast); return { ...s, who: who.length ? who : cast.map((c) => c.name) }; });
+  const read = page.steps.map((s) => ({ ...s, to: whom(s.words, cast) })), steps = read.map(({ to, ...s }) => ({ ...s, who: to.who.length ? to.who : cast.map((c) => c.name) }));
+  // told before any part begins, so the page can still be mended
+  const unsure = read.flatMap(({ n, to }) => [to.unsure && `step ${n}: "${to.unsure.word}" is read as a word, not as ${to.unsure.name}`, !to.who.length && !to.all && `step ${n} names nobody: all are given it`].filter(Boolean));
   const scene = { v: 1, title: page.title, where: page.where, page: basename(file), startedAt: now, cast, steps, good: page.good, wrong: page.wrong, begun: [], changes: [], directs: 0 };
   keep(home, scene);
   return { ok: true, scene: page.title, where: page.where, cast: cast.map((c) => `${c.name}${c.part ? `: ${c.part}` : ''}`), yours: own.map((c) => c.name), ...(guests.length ? { guests, guestsSay: 'not Souls of this home: invite them in the world; they are never directed' } : {}),
-    steps: steps.map((s) => `${s.n}. ${s.cue ? `${s.cue}: ` : ''}${s.words}`), ...(page.good.length ? { good: page.good.map((g, k) => `${k + 1}. ${g}`) } : {}), ...(page.wrong.length ? { wrong: page.wrong } : {}), ...(page.unread.length ? { unread: page.unread } : {}),
+    steps: steps.map((s) => `${s.n}. ${s.cue ? `${s.cue}: ` : ''}${s.words}`), ...(page.good.length ? { good: page.good.map((g, k) => `${k + 1}. ${g}`) } : {}), ...(page.wrong.length ? { wrong: page.wrong } : {}), ...(page.unread.length ? { unread: page.unread } : {}), ...(unsure.length ? { unsure } : {}),
     turns: own.map(runOf),
     then: `each its turn now, to take its place (\`turns\`); when they stand ready, \`scene now 1\`. The page is soft: \`scene\` says who has done something; when it goes another way, \`scene change "<what, and why>"\`` };
 }
@@ -157,7 +173,7 @@ export function sceneNow(home, words, now = Date.now()) {
   const step = /^\d+$/.test(said) ? scene.steps.find((s) => s.n === Number(said)) : like.length === 1 ? like[0] : null;
   if (/^\d+$/.test(said) && !step) throw new Refused('scene-step', `the page has steps 1 to ${scene.steps.length}: ${USAGES.now}`);
   if (!step && Buffer.byteLength(said) > LINE_BYTES) throw new Refused('scene-usage', `at most ${LINE_BYTES} bytes: ${USAGES.now}`);
-  const named = step ? step.who : namesIn(said, scene.cast), begun = { at: now, n: step?.n ?? null, words: step?.words ?? said, who: named.length ? named : scene.cast.map((c) => c.name) };
+  const begun = { at: now, n: step?.n ?? null, words: step?.words ?? said, who: step ? step.who : toldTo(said, scene.cast) };
   const missed = step ? scene.steps.filter((s) => s.n < step.n && !scene.begun.some((b) => b.n === s.n)).map((s) => s.n) : [];
   keep(home, { ...scene, begun: [...scene.begun, begun] });
   return { ok: true, now: begun.n ? `${begun.n}. ${begun.words}` : begun.words, ...(begun.n ? {} : { onPage: false }), who: begun.who, ...(missed.length ? { notBegun: missed } : {}), turns: turnsOf(scene, begun.who),
@@ -168,7 +184,7 @@ export function sceneNow(home, words, now = Date.now()) {
 export function sceneChange(home, words, now = Date.now()) {
   const scene = needed(home, now), said = flat(words);
   if (!said || Buffer.byteLength(said) > LINE_BYTES) throw new Refused('scene-usage', `${USAGES.change}, at most ${LINE_BYTES} bytes`);
-  const named = namesIn(said, scene.cast), change = { at: now, words: said, who: named.length ? named : scene.cast.map((c) => c.name) };
+  const change = { at: now, words: said, who: toldTo(said, scene.cast) };
   keep(home, { ...scene, changes: [...scene.changes, change] });
   return { ok: true, changed: said, told: change.who, turns: turnsOf(scene, change.who), then: 'it stands at the top of their next turns: give those turns now if it cannot wait' };
 }
@@ -176,7 +192,7 @@ export function sceneChange(home, words, now = Date.now()) {
 /** A wish given with `direct` while a scene is on is the director stepping in: counted. False when it could not be. */
 export function sceneDirected(home, now = Date.now()) {
   if (sceneOn(home, now) === null) return true;
-  return withHomeLock(home, 'scene', () => { const scene = sceneOn(home, now); if (scene && !scene.stale) keep(home, { ...scene, directs: (scene.directs ?? 0) + 1 }); return true; }) ?? false;
+  try { return withHomeLock(home, 'scene', () => { const scene = sceneOn(home, now); if (scene && !scene.stale) keep(home, { ...scene, directs: (scene.directs ?? 0) + 1 }); return true; }) ?? false; } catch { return false; }
 }
 
 /** What a Soul's `turn` shows of the scene: its own part, what has begun for it and what was changed; null with none on. */
@@ -227,7 +243,7 @@ export function sceneNowOn(home, now = Date.now()) {
   const scene = needed(home, now), parts = partsDone(scene, tracesOf(home, scene), now), next = scene.steps.find((s) => !scene.begun.some((b) => b.n === s.n));
   const line = (s) => (s.guest ? `${s.name}: a guest, not known here` : s.unknown ? `${s.name}: not known, its client's record cannot be read` : s.seenS !== null ? `${s.name}: ${s.did.join(', ') || 'acted'}, ${s.seenS} s after` : s.refused.length ? `${s.name}: refused (${counted(s.refused)})` : `${s.name}: nothing yet`);
   return { ok: true, scene: scene.title, page: scene.page, on_s: Math.round((now - scene.startedAt) / 1000), ...(scene.stale ? { stale: 'nobody touched it for hours: its Souls no longer see it; end it' } : {}),
-    begun: parts.map((p) => ({ part: p.n ? `step ${p.n}` : 'not on the page', souls: p.souls.map(line) })), next: next ? `step ${next.n} of ${scene.steps.length}, as the page says` : `every step has begun: ${USAGES.end}`,
+    begun: parts.map((p, k) => ({ part: p.n ? `step ${p.n}` : `not on the page, ${parts.slice(0, k + 1).filter((x) => !x.n).length}`, souls: p.souls.map(line) })), next: next ? `step ${next.n} of ${scene.steps.length}, as the page says` : `every step has begun: ${USAGES.end}`,
     ...(scene.changes.length ? { changes: scene.changes.length } : {}) };
 }
 

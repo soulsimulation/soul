@@ -24,8 +24,8 @@ Its line under "Who" is that Soul's alone. A step is shown whole to every Soul i
 
 1. Read it. Look at the place as one of its Souls: is everything there? Then `scene start <page>`: each Soul now has its own part in its `turn`. Give each its turn, to take its place.
 2. `scene now 1`: a part begins. Start the turns it names, at once and side by side. No time runs: wait for the cue in the world (`<Soul> look`; `next` tells what was said).
-3. `scene`: by the page's numbers, who has done something since, what the world refused, what is next. It is yours, never a turn's. Keep `next` running beside it, as ever.
-4. It goes another way: decide and go on. `scene change "<what, and why>"` tells the Souls it names; `scene now "<what begins>"` begins a part that is not on the page. Better a scene that differs than one that stands still. Never act for a Soul yourself. Your owner's own word to a Soul goes before the scene, and a Soul may say no: that is part of it.
+3. `scene`: by the page's numbers, who has done something since, what the world refused, what is next. It is yours, never a turn's; what you said off the page stands in `.souls/director/scene.json`. Keep `next` running beside it, as ever.
+4. It goes another way: decide and go on. `scene change "<what, and why>"` tells the Souls it names (or "everybody"); `scene now "<what begins>"` begins a part that is not on the page. Better a scene that differs than one that stands still. Never act for a Soul yourself. Your owner's own word to a Soul goes before the scene, and a Soul may say no: that is part of it.
 5. `scene end --good 1,3` (the lines under "Good when" that came true, `all` or `none`; look before you say so). It answers with what came out differently, in sentences, and the measure: done or not, seconds from "now" to seen, turns, how often you stepped in. Give your owner its `say`. Tokens: `--tokens-from <file or folder>` your app wrote; else "not known", never a guess.
 
 See also: `help director`, `help awake`, `help together`
