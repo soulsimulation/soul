@@ -133,6 +133,8 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
   // try, never read as a thing's name and walked to (a party guest walked out to a chess table)
   const waited = wren.cli('act', 'wait', '--wait');
   assert.deepEqual([waited.ok, waited.code, waited.try?.command, waited.sent], [false, 'act-is-a-command', 'wait', undefined], JSON.stringify(waited));
+  const [held, by] = ['a'.repeat(32) + '-1', 'b'.repeat(32) + '-2'], laid = wren.cli('act', 'set-down', held, 'on', by, '--wait');
+  assert.deepEqual([laid.ok, laid.code, laid.try?.command], [false, 'act-is-a-command', `set-down ${held} on ${by}`], JSON.stringify(laid));
 
   // A3: another Soul's name: walked to, beside them
   const met = wren.cli('act', 'walk:Otto', '--wait');

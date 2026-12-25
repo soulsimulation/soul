@@ -169,7 +169,7 @@ test('a Soul\'s turn says the scene is the director\'s, that its owner goes firs
   const t = turn('s_mira');
   assert.equal(t.scene.from, 'the director of this scene'); assert.doesNotMatch(JSON.stringify(t.scene), /from your owner|"your owner"/);
   assert.match(t.scene.how, /owner's own messages and wishes go first.*you may say no/);
-  assert.match(t.next, /^your part of the scene has begun/);
+  assert.match(t.next, /^your part of the scene has begun.*yours to do, by its own acts in this turn.*`find <word>`/);
   assert.match(turn('s_mira', { ok: true, open: [{ id: 'm1', text: 'come home' }] }).next, /^serve each open message.*; then your part of the scene/);
   assert.match(turn('s_mira', { ok: true, items: [{ kind: 'called', qid: 'c1' }] }).next, /^act on what waits.*your part of the scene/);
   // No room: what has begun and the last change stay whole.

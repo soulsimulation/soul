@@ -19,7 +19,7 @@ import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsA
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
-const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'next', 'listen', 'status', 'converse', 'say']);
+const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'next', 'listen', 'status', 'converse', 'say', 'shout', 'whisper', 'set-down']);
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
