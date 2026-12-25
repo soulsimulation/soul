@@ -13,7 +13,7 @@ import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
 import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
-import { pointSaid, saidPlace } from './said-place.mjs';
+import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
@@ -295,7 +295,7 @@ export function actsOf(words, { resolve = false } = {}) {
     else if (/^walk:/.test(w) && saidPlace(w.slice(5), rows ??= rowsOf(copy))) {
       if (!resolve) throw resolvable(Object.assign(new Error(`${w}: that place is looked up on the current copy`), { code: 'walk-looked-up' }));
       const p = saidPlace(w.slice(5), rows), side = w.slice(5, w.lastIndexOf(p.of)), ground = groundIn(rows) ?? own().row?.parent ?? null;
-      const id = p.of === 'me' ? null : ID.test(p.of) ? p.of : named('walk', p.of)?.slice(5);
+      const id = p.of === 'me' ? null : ID.test(p.of) ? p.of : named('walk', p.of)?.slice(5) ?? byOwnName(wrongCtx().findOne?.(p.of, null), p.of);
       if (id === undefined || (id && !rows.get(id))) {
         const ready = (id ? [] : readyChoices?.('walk', p.of) ?? []).map((c) => ({ ...c, act: `walk:${side}${c.id}` })), e = needsAnId('walk', p.of, wrongCtx(), ready);
         if (ready.length) e.choices = ready;

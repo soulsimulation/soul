@@ -18,6 +18,13 @@ export function saidPlace(words, rows) {
   return ID.test(shown) ? { ...p, of: shown } : p;
 }
 
+/** The id find's answer `a` gives for `words` that are a thing's own whole name: a named place too, which is no thing to walk
+ *  to (find gives it no distance), and of which only a side is asked here. Undefined for several, or for a likeness. */
+export function byOwnName(a, words) {
+  const bare = (s) => String(s ?? '').trim().toLowerCase().replace(/^the\s+/, ''), r = a?.tied ? null : a?.found?.[0];
+  return r && ID.test(String(r.id)) && bare(r.name) === bare(words) ? r.id : undefined;
+}
+
 /**
  * The point `p` (`saidPlace`'s) is, by the thing's row `r` (null for `me`): `{ point: [x, z] µm, place }`, or a refusal
  * `{ code, detail }`. The thing's size and front are its boxes', as the world reads them: one with none, or the same

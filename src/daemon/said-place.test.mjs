@@ -6,6 +6,7 @@ import { encode } from 'cborg';
 import { requestOf } from '../cli/request.mjs';
 import { publicWordsOf } from '../brief/copy.mjs';
 import { actsOf, bind } from './intents.mjs';
+import { byOwnName } from './said-place.mjs';
 import { bind as bindCarry, carry } from './ops-carry.mjs';
 
 let floors = 0;
@@ -22,7 +23,7 @@ function ground(me, things) {
   const body = on(me[3], node(1, 'eden:humanoid', 'Mira', me[0], me[1], me[2] ?? 0, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]));
   const root = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [body, ...things.map(made)]]]);
   const kinds = { 'eden:cup': { forms: {}, geometry: { bounds_mm: [90, 90, 90] } }, 'eden:bench': { forms: {}, geometry: { bounds_mm: [1800, 850, 600] } } };
-  const findOne = (words) => { const w = words.toLowerCase().replace(/^the /, ''); const found = things.filter((t) => t[2].toLowerCase() === w).map((t) => ({ id: id(t[0]), name: t[2], metres: 1 })); return { found, ...(found.length > 1 ? { tied: found.length } : {}) }; };
+  const findOne = (words) => { const w = words.toLowerCase().replace(/^the /, ''); const found = things.filter((t) => t[2].toLowerCase() === w).map((t) => ({ id: id(t[0]), name: t[2], ...(t[1] === 'eden:place' ? {} : { metres: 1 }) })); const room = found.length === 1 && found[0].metres === undefined ? [{ id: id(77), name: 'east room above', metres: 59 }] : []; return { found: [...found, ...room], ...(found.length > 1 ? { tied: found.length } : {}) }; };
   const copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
   for (const t of things) publicWordsOf(copy).set(id(t[0] + 50), t[2]); // a creator's titles, kept beside the records
   const d = { NS: 'eden', ME: id(101), heldKinds: () => kinds, groundIn: () => id(9), findOne, findRows: (w) => findOne(w).found, readyChoices: (verb, words) => findOne(words).found.map((r) => ({ ...r, act: `${verb}:${r.id}` })), copy };
@@ -62,6 +63,13 @@ test('a side of one of two things with one name: the line and the choices give t
   const walk = ground([10, 14], [CUP, [5, 'eden:cup', 'Blue cup', 12, 10]]), sent = [2, 5].map((n) => `walk:2 m left of ${id(n)}`);
   assert.throws(() => walk('2 m left of Blue cup'), (e) => e.code === 'act-needs-an-id' && sent.every((a) => e.message.includes(a)) && e.choices.map((c) => c.act).join() === sent.join());
   assert.match(walk(sent[1].slice(5))[3], new RegExp(`${id(5)}\\)$`));
+});
+
+test('a side of a named place is found by the place\'s own name, though find gives it no distance and lists a room in it', () => {
+  const walk = ground([10, 14], [[4, 'eden:place', 'Reading nook', 10, 10]]);
+  assert.deepEqual(walk('2 m N of the reading nook').slice(2), [[10, 8], `2 m N of Reading nook (${id(4)})`]);
+  assert.equal(byOwnName({ found: [{ id: id(4), name: 'Reading nook' }] }, 'nook'), undefined, 'a likeness is no name');
+  assert.equal(byOwnName({ found: [{ id: id(4), name: 'Stage' }, { id: id(5), name: 'Stage' }], tied: 2 }, 'the stage'), undefined, 'nor one of two');
 });
 
 test('the place an answer says leads whoever is told it to the same point, seen at a slant and from far too', () => {
