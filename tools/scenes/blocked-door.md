@@ -9,14 +9,14 @@ Who:
 
 What happens:
 - Bo and Cass each take an end of the garden bench and lift it together.
-- When the bench is off the ground: Bo and Cass carry it through the doorway and set it down on the grass in the middle of the garden.
+- When the bench is off the ground: Bo and Cass carry it through the doorway to the paved square and set it down there.
 - When the bench stands in the garden: Bo and Cass sit down on it, and Dov says how it looks.
 
 Good when:
 - the bench stands inside the garden
 - the two carriers sit on it
-- Dov cleared the way
+- the doorway is free at the end
 
 If it goes wrong:
-- something stands in the doorway and both carriers have their hands full: they step back with the bench, and Dov clears it
-- Dov is looking at the clouds: a carrier calls out
+- something is in the way: the bench still has to get into the garden
+- one of the three does nothing: the other two still want the bench inside
