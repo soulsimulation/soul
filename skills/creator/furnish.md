@@ -15,12 +15,12 @@ When: buildings, furnishing, placing beside, on, in rows.
   (the nearest free). A name two things share: `name-ambiguous`, ids in `choices`.
 - `place <kind> --at x,z` (ground height) or `move` by relation (`chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
   north is -z); `--on <id>` or `--in` alone (first free slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
-  `--against <id>` (a seat faces it), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
+  `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
 - Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
   `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` 1..n west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at
   most 64; `--facing` turns all). One refusal places none: `check` first.
 - Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);
   `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
   `--field 15=<its kind>`).
-- `node ~/.souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here from the public
-  stream; open the file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).
+- `node ~/.souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here; open the
+  file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).

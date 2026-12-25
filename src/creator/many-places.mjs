@@ -85,7 +85,8 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
   const waters = space.waters().map((w) => ({ ring: w.poly })), wet = new Set(space.waters().map((w) => w.id)), roads = [], courts = [], doors = [], mine = claims.find((c) => c.id === claim), mm = (v) => Number(v ?? 0) / 1000;
   for (const n of nodes) {
     const kind = plain(n.kind), f = n.fields ?? {};
-    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length >= 7) doors.push(space.pointOf(n.id, [Number(d[2]), 0, Number(d[3])]));
+    // a room's doorways stand in its floor's frame
+    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length > 5) doors.push(space.pointOf(n.parent, [Number(d[2]), 0, Number(d[3])]));
     const plan = f[11] !== undefined || f[16] !== undefined || DOOR.test(kind) ? space.planOf(n.id) : null;
     if (!plan) continue;
     if (DOOR.test(kind)) doors.push(plan.centre);
@@ -96,13 +97,16 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     if (plan.outline && !plan.line && kind !== 'eden:room' && !/:floor$/.test(kind) && !OPEN.test(kind) && !(coverOf(kind) && !/orchard|reedbed/.test(kind)) && !within.includes(String(n.id))) courts.push({ ring: plan.outline });
   }
   const on = (list, p, r, size) => list.some((o) => (o.line ? off(o.line, p) < o.half + r : overlap(rect(p, size), o.ring)));
-  // `from`: the thing a spot is chosen beside. A bench on a square, a stool on a slope: its lamp goes there too.
-  return (p, size, from) => {
+  // `from`: the thing a spot is chosen beside. A bench on a square, a stool on a slope: its lamp goes there too. `indoors`:
+  // that thing is in a room, whose floor and doorways the finder keeps to (`relationSpots`)
+  return (p, size, from, indoors = false) => {
     const r = Math.hypot(...size) / 2;
-    if (on(waters, p, r, size)) return 'water';
-    if (on(roads, p, r, size)) return 'road';
-    if (on(from ? courts.filter((c) => !inside(c.ring, from)) : courts, p, r, size)) return 'court';
-    if (doors.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < DOOR_M + r)) return 'door';
+    if (!indoors) {
+      if (on(waters, p, r, size)) return 'water';
+      if (on(roads, p, r, size)) return 'road';
+      if (on(from ? courts.filter((c) => !inside(c.ring, from)) : courts, p, r, size)) return 'court';
+      if (doors.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < DOOR_M + r)) return 'door';
+    }
     if (souls.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < SOUL_M + r)) return 'soul';
     const q = rect(p, size);
     if (mine ? !q.every((c) => inside(box(...mine.area), c)) : claims.some((c) => overlap(q, box(...c.area)))) return 'claim';
@@ -164,9 +168,10 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
 export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String }) {
   const out = [], none = [], half = halfOf(kind, entries[plain(kind)], space);
   for (const [i, id] of ids.entries()) {
+    const { centre: from, parent } = space.planOf(id), indoors = space.aboveOf(parent, 'eden:room') !== null;
     let s;
     try {
-      [s] = relationSpots({ near: id, ...(dist === undefined ? {} : { dist }) }, { kind }, { space, entries, ground, may: (p, size) => guard(p, size, space.planOf(id).centre) === null });
+      [s] = relationSpots({ near: id, ...(dist === undefined ? {} : { dist }) }, { kind }, { space, entries, ground, may: (p, size) => guard(p, size, from, indoors) === null });
     } catch (e) {
       if (e.code === 'usage') throw e;
       none.push({ id, code: e.code ?? 'place.no-room', message: e.message });

@@ -162,7 +162,8 @@
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
 //   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent
 //   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
-//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it
+//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it;
+//                                                a room's id: against one of its walls, its back to it
 //   place|move ... --between <id> <id>           the middle of the gap between them, facing across it
 //   place <kind> --along <path|id> --count n [--step m]   n beside a path, or along a thing's long side: one batch
 //                                                each is chosen on the copy and sent as one edit; check and the answer
@@ -1580,7 +1581,7 @@ export function resolve(req, relation, world) {
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
       // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
-      const into = op.op === 'move' && relation.inside !== undefined && s.in != null && String(s.in) !== String(self.parent);
+      const into = op.op === 'move' && (relation.inside !== undefined || s.into) && s.in != null && String(s.in) !== String(self.parent);
       const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
       const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
       const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };

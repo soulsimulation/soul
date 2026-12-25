@@ -526,9 +526,9 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4e)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4e'.repeat(16)}-${n}`;
   const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const thing = (n, kind, x, z, { fields = [], links = [], parent = 2, kids = [], y = 0 } = {}) => put(new Map([[1, id(n)], [2, kind], [3, id(parent)], ...(fields.length ? [[6, new Map(fields)]] : []), [7, new Map([[2, [x * 1e6, y * 1e6, z * 1e6]], [3, [1 << 30, 0, 0, 0]]])], ...(links.length ? [[9, links]] : []), ...(kids.length ? [[10, kids]] : [])]));
-  // a helper's area, x 0 to 20 and z 0 to 20; Bea at 30, 30; a shed at 50, 50 with a doorway; a harp at 80, 80 played from its east
+  // a helper's area, x 0 to 20 and z 0 to 20; Bea at 30, 30; a shed whose room has its doorway at 50, 50 (its row is in the floor's frame); a harp at 80, 80 played from its east
   const rootOf = (things) => Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [6, new Map([[141, [['c:1', 0, 0, 0, 20_000, 20_000]]]])], [10, [put(new Map([[1, id(2)], [2, 'eden:ground@1220cc'], [3, id(1)], [10, things]]))]]]))).toString('hex');
-  const bea = thing(3, 'souls:body', 30, 30, { links: [[1, new Map([[1, 'souls:body-of'], [2, [id(3), id(90)]]])]] }), shed = thing(4, 'eden:shed@1220aa', 50, 50, { fields: [[22, [[1, 1, 0, 0, 0, 900, 2100]]]] }), harp = thing(5, 'eden:harp@1220ab', 80, 80);
+  const bea = thing(3, 'souls:body', 30, 30, { links: [[1, new Map([[1, 'souls:body-of'], [2, [id(3), id(90)]]])]] }), shed = thing(4, 'eden:shed@1220aa', 47, 50, { kids: [thing(40, 'eden:floor@1220aa', 0, 0, { parent: 4, kids: [thing(41, 'eden:room@1220aa', 0, -3, { parent: 40, fields: [[11, [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]]], [22, [[1, 1, 3000, 0, 0, 900, 2100]]]] })] })] }), harp = thing(5, 'eden:harp@1220ab', 80, 80);
   const table = thing(6, 'eden:table@1220ac', 100, 100, { kids: [thing(7, 'eden:stool@1220bb', 0, 0, { parent: 6, y: 0.8 })] }), stool = thing(8, 'eden:stool@1220bb', 104, 100);
   let root = rootOf([bea, shed, harp, table, stool]);
   const editsWaiting = new Map(), sent = [];

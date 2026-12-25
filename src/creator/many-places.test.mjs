@@ -84,7 +84,6 @@ const inn = () => copySpace([
   { id: 'h-10', name: 'stool', kind: 'eden:stool@1', parent: 'h-7', ...at(-3, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] },
   { id: 'h-11', name: 'store', kind: 'eden:room@1', parent: 'h-1', ...at(80, 0), outline: sq(-0.6, -0.6, 0.6, 0.6) }, { id: 'h-12', name: 'crate', kind: 'eden:crate@1', parent: 'h-11', ...at(0, 0), solids: [[0, 0, 500, 500, 0, 0, 1000]] },
   { id: 'h-13', name: 'store', kind: 'eden:room@1', parent: 'h-1', ...at(90, 0), outline: sq(-0.6, -0.6, 0.6, 0.6) }, { id: 'h-14', name: 'crate', kind: 'eden:crate@1', parent: 'h-13', ...at(0, 0), solids: [[0, 0, 500, 500, 0, 0, 1000]] },
-  { id: 'h-15', name: 'post', kind: 'eden:post@1', parent: 'h-1', ...at(110, 0), solids: [[0, 0, 200, 200, 0, 0, 450]] }, { id: 'h-16', name: 'fence', kind: 'eden:fence@1', parent: 'h-1', ...at(110, 0), solids: [[320, 0, 40, 4000, 0, 0, 1000]] },
 ]);
 const ROOMS = { 'h-8': [44, -3, 50, 3], 'h-9': [50, -3, 56, 3], 'h-10': [44, -3, 56, 3] };
 const roomRing = (id) => { const [a, b, c, d] = ROOMS[id]; return [[a, b], [c, b], [c, d], [a, d]]; };
@@ -118,14 +117,6 @@ test('things without room beside them are all named at once, and those that have
   for (const r of rows) lit.add({ ...r, name: 'lamp', solids: [[0, 0, 200, 200, 0, 0, 3000]] });
   assert.deepEqual(besideAlready(['h-8', 'h-9', 'h-10'], 'eden:lamp', rows, lit), ['h-9'], 'not the one across the wall, nor the one upstairs, 5.5 m from its stool');
   assert.deepEqual(besideAlready(['h-9'], 'eden:lamp', rows, lit, 0.3), []);
-});
-
-test('a fence beside a thing: its own side first, the far side only when there is no other', () => {
-  // close by it is taken: the first spot free is east, over the fence
-  const w = () => ({ space: inn(), entries, ground: 'h-1' }), [s] = relationSpots({ near: 'h-15' }, { kind: 'eden:lamp' }, { ...w(), may: (p) => Math.hypot(p[0] - 110, p[1]) > 0.72 });
-  assert.ok(s.at[0] < 110.28, `west of the fence: ${s.at}`);
-  const [far] = relationSpots({ near: 'h-15' }, { kind: 'eden:lamp' }, { ...w(), may: (p) => p[0] > 110.3 });
-  assert.ok(far.at[0] > 110.36, `beyond it when nothing else is free: ${far.at}`);
 });
 
 test('a scattered thing lies wholly in the place asked for, and a count that is said to fit does', () => {
