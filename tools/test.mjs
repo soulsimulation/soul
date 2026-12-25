@@ -10,21 +10,23 @@
 //                                    (the run says so at once when it meets one)
 //   node tools/test.mjs --list       prints the files the other words would run, and the ones set aside, with why
 //                                    (on Windows, also the WINDOWS files)
-// Each test starts the world programs it needs from the kit, in its own temporary folder.
-import { spawnSync } from 'node:child_process';
+// Each test starts the world programs it needs from the kit, in its own temporary folder. A file that needs one this machine
+// has none of is not run, also when it is named. A file that takes longer than LIMIT is ended, and whatever the run started
+// ends with it, however it ends (ctrl-C too).
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeAbove } from '../src/develop/folder.mjs';
+import { startsWorldIn } from './lib/starts-world.mjs';
+import { overdue } from './lib/overdue.mjs';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
 export const WALK = ["served/e2e/world.test.mjs"];
 const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']);
-/** A test that starts a world program: it names one, or is a `*.world.test.mjs`. */
-const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\(\s*['"`](worldd|gatewayd|directoryd|testworld|assets-check|register-world)|target\/(debug|release)|e2e\/faults\.mjs/;
 /**
  * Tests that still reach a file which stayed in soulsimulation/soulsimulation when the client moved (the list on
  * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
@@ -91,6 +93,8 @@ const SECONDS = {
   'src/daemon/ready.test.mjs': 10,
 };
 const QUICK = 3;
+/** The most minutes one test file may take: the slowest takes eight, on the hosted Linux runner. SOULS_TEST_MINUTES says another. */
+const LIMIT = Number(process.env.SOULS_TEST_MINUTES) || 15;
 const seconds = (f) => SECONDS[f] ?? QUICK;
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
@@ -158,7 +162,7 @@ function socketsRefused() {
   return Promise.all([tryOne({ port: 0, host: '127.0.0.1' }, 'listening on 127.0.0.1'), byPath])
     .then((found) => found.filter(Boolean).join('; ') || null);
 }
-const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
+const startsWorld = (f) => startsWorldIn(f, readFileSync(join(ROOT, f), 'utf8'));
 
 // souls#7299: the client runs on the Node its package.json names. On an older one (Node 20) ten tests fail, each with
 // an error that does not say why (a `.ts` import refused, a daemon that ends as it starts), so it is said once, here.
@@ -262,9 +266,17 @@ if (kit && !existsSync(join(KIT, '.sha256'))) {
 const none = noPrograms(kit);
 files = choose(none);
 if (none && !noWorld && !walk && !named.length) console.log(`${all.filter((f) => !aside(f) && startsWorld(f)).length} tests that start a world program are set aside: ${none}`);
-// A file named by hand runs whatever it is; what it cannot pass on is said, or its tests only say "timed out".
-const cannot = named.map((f) => [f, relative(ROOT, resolve(f)).split(sep).join('/')]).filter(([, at]) => all.includes(at))
-  .map(([f, at]) => [f, aside(at) ?? (none && startsWorld(at) ? `starts a world program, and ${none}` : null)]).filter(([, why]) => why);
+// A file that needs a world program this machine has none of waited for it for ever: it is not run, and one line says so.
+const at = (f) => relative(ROOT, resolve(f)).split(sep).join('/');
+const lacking = none ? files.filter((f) => { try { return startsWorld(at(f)); } catch { return false; } }) : [];
+const notRun = lacking.length ? `not run: ${lacking.join(', ')} ${lacking.length === 1 ? 'starts' : 'start'} a world program, and ${none}` : '';
+if (notRun) {
+  files = files.filter((f) => !lacking.includes(f));
+  console.log(notRun);
+  if (!files.length) process.exit(1);
+}
+// Any other file named by hand runs whatever it is; what it cannot pass on is said, or its tests only say "timed out".
+const cannot = files.filter((f) => named.includes(f) && all.includes(at(f))).map((f) => [f, aside(at(f))]).filter(([, why]) => why);
 const known = cannot.map(([f, why]) => `${f} is set aside when it is not named, and may fail here whatever you changed: ${why}`).join('\n');
 if (known) console.log(known);
 const env = { ...process.env, SOULS_REPLICA_PKG: join(KIT, 'lib') };
@@ -286,17 +298,58 @@ const was = look();
 const guardDir = mkdtempSync(join(tmpdir(), 'souls-guard-')), caught = join(guardDir, 'caught');
 env.SOULS_TEST_GUARD = caught;
 env.SOULS_TEST_ROOT = tmpdir();
+env.SOULS_TEST_MINUTES = String(LIMIT);
 // The person's own homes are told to the guard and not to the tests, which get an empty home folder of the run's.
 env.SOULS_TEST_HOMES = JSON.stringify([REAL, join(person, '.souls'), ...(process.env.SOULS_HOME ? [process.env.SOULS_HOME] : [])].map(onDisk));
 delete env.SOULS_HOME;
 env.HOME = env.USERPROFILE = join(guardDir, 'home');
 mkdirSync(env.HOME);
 env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(join(ROOT, 'test/guard.mjs')).href}`.trim();
-const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
+/**
+ * The programs this run started that still go: each carries the run's own SOULS_TEST_GUARD (test/guard.mjs hands it on), so
+ * no other program is taken for one, whatever its number was before. Windows shows no program's environment: none there.
+ */
+function left() {
+  const mark = `SOULS_TEST_GUARD=${caught}`;
+  if (process.platform === 'win32') return [];
+  if (process.platform === 'linux') {
+    return readdirSync('/proc').filter((n) => /^\d+$/.test(n)).filter((n) => { try { return readFileSync(`/proc/${n}/environ`, 'utf8').split('\0').includes(mark); } catch { return false; } }).map(Number);
+  }
+  try {
+    return execFileSync('ps', ['-wwE', '-x', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').filter((l) => ` ${l} `.includes(` ${mark} `)).map((l) => parseInt(l, 10));
+  } catch { return []; }
+}
+/** Ends them: asked first, then made to. Looked for again each time, for one may start another as it ends. Says how many. */
+async function endLeft() {
+  const ended = new Set();
+  for (let i = 0; i < 20; i++) {
+    const still = left();
+    if (!still.length) break;
+    for (const pid of still) { ended.add(pid); try { process.kill(pid, i < 10 ? 'SIGTERM' : 'SIGKILL'); } catch { /* ended by itself */ } }
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+  return ended.size;
+}
+const r = await new Promise((done) => {
+  const run = spawn(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
+  let stopped;
+  // A test file ends itself at its limit (test/guard.mjs). One that waits in a call that lets nothing else run cannot: here.
+  const late = setInterval(() => {
+    let over = []; try { over = overdue(readFileSync(`${caught}.files`, 'utf8'), LIMIT * 60_000 + 10_000); } catch { /* none yet */ }
+    if (over.length) for (const pid of left()) if (over.includes(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* it ended */ } }
+  }, 5_000);
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopped = s; run.kill(s); });
+  run.once('error', (error) => { clearInterval(late); done({ status: null, error }); });
+  run.once('exit', (status, signal) => { clearInterval(late); done({ status: stopped ? 1 : status, signal: stopped ?? signal }); });
+});
 process.exitCode = r.status ?? 1;
+const strays = await endLeft();
+if (strays) console.log(`\n${strays} ${strays === 1 ? 'program' : 'programs'} the tests had left running ${strays === 1 ? 'was' : 'were'} ended`);
 // What is said from here on goes where the results went (stdout): on stderr it came out some 200 lines before the end of a
 // job's log, and the job looked red for no reason (soulsimulation/soul#525). The last line names every reason for a red end.
 const why = r.status === 0 ? [] : [`node --test ended with ${r.signal ? `signal ${r.signal}` : `status ${r.status}`}${r.error ? ` (${r.error.code ?? r.error.message})` : ''}; with no \`not ok\` or \`✖\` above, no test failed and the run itself did`];
+if (notRun) why.unshift(notRun), process.exitCode = 1;
 if (known && r.status) console.log(`\n${known}`);
 if (partial) console.log(`\n${partial}`); // again after the results: the end of a long output is what gets read
 const now = look();
