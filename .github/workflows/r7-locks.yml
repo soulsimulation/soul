@@ -4,7 +4,7 @@ name: r7-locks
 on: { push: { branches: ['trial/r7-locks'] } }
 permissions: { contents: read }
 concurrency: { group: r7-locks, cancel-in-progress: true }
-env: { GH_TOKEN: '${{ github.token }}', BRAIN_MODE: fake, HUSKY: 0, S697: bb414c1569aba876453f5af1a1be584e27900520, S685: eb0bb30646, S698: aa40b41a10d5fc5256db35c657e2d8e6bab00844, S699: 7b5677ef096432625b84318ea6cfa5aec5b6a1f9, SMAIN: 2d733b0eddf0 }
+env: { GH_TOKEN: '${{ github.token }}', BRAIN_MODE: fake, HUSKY: 0, S697: 2eddc5034a09e540d663d87d7758ef6be74d1b20, S685: eb0bb30646, S698: aa40b41a10d5fc5256db35c657e2d8e6bab00844, S699: 7b5677ef096432625b84318ea6cfa5aec5b6a1f9, SMAIN: 2d733b0eddf0 }
 jobs:
   t:
     name: ${{ matrix.job }}
@@ -16,6 +16,7 @@ jobs:
       matrix:
         include:
           - { job: box, on: ubuntu-24.04 }
+          - { job: windows, on: windows-2025 }
           - { job: 'linux-crowd', on: ubuntu-24.04 }
           - { job: 'linux-asleep', on: ubuntu-24.04 }
           - { job: 'linux-killed', on: ubuntu-24.04 }
