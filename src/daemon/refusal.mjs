@@ -46,17 +46,19 @@ export function sentDetail(text, rows, kinds = null, parts = null) {
 const refusalSaid = (text, kinds, put, parts) => (parts && partsSaid(parts, kinds, put)) ?? worldSaid(text, kinds, put);
 /** The most characters `detailWith` gives on: the kind's own words are cut to it, never what the world says. */
 const SAID_MOST = 400;
-/** A refusal's words from its parts: which are the kind's own is known, not looked for. Null when the world's alone are too long to give on whole. A name in
- *  the step that no command is written with (a kind defined before the world refused such names) is its author's still, and so is a cut step. */
+/** A refusal's words from its parts: which are the kind's own is known, not looked for. Null when the world's alone are too long to give on whole. In the
+ *  rest a name no command is written with (a kind defined before the world refused such names) is its author's still, and so is all from a `next:` on: the
+ *  world says its own step apart. A step that is cut or holds either is its author's too. */
 function partsSaid(parts, kinds, put) {
-  const [what, own, then, step] = [parts.what, parts.own, parts.then, parts.step].map((t) => cleanName(t, Infinity)), { odd } = authoredIn(kinds);
-  const names = odd.length ? new RegExp(odd.map((o) => o.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g') : null, apart = (t) => (names ? t.replace(names, (o) => put(o)) : t);
+  const [what, own, then, step] = [parts.what, parts.own, parts.then, parts.step].map((t) => cleanName(t, Infinity));
+  // As whole words, and none without a letter: a form named `2` is not the 2 of `in 12 s`.
+  const odd = authoredIn(kinds).odd.filter((o) => /\p{L}/u.test(o)).map((o) => o.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('|');
+  const theirs = new RegExp(`${NEXT}.*$${odd && `|(?<![\\p{L}\\p{N}_])(?:${odd})(?![\\p{L}\\p{N}_])`}`, 'gu'), apart = (t) => t.replace(theirs, (o) => put(o));
   const before = apart(what), after = apart(then);
-  const theirs = step && (step.endsWith('…') || step.includes(NEXT) || odd.some((o) => step.includes(o)));
-  const next = !step ? '' : theirs ? put(`${NEXT} ${step}`) : `${NEXT} ${step}`, last = `${after && !/^[;,]/.test(after) ? '; ' : ''}${after}${next ? `; ${next}` : ''}`;
-  const room = SAID_MOST - before.length - last.length - 4;
+  const next = !step ? '' : step.endsWith('…') || step.search(theirs) >= 0 ? put(`${NEXT} ${step}`) : `${NEXT} ${step}`, last = `${after && !/^[;,]/.test(after) ? '; ' : ''}${after}${next ? `; ${next}` : ''}`;
+  const room = SAID_MOST - before.length - last.length - 5; // a colon, a space, two quotes, the mark of a cut
   if (room < 0) return null;
-  const said = own && put(own.length <= room ? own : `${own.slice(0, Math.max(0, room - 1))}…`);
+  const said = own && put(own.length <= room ? own : `${own.slice(0, room)}…`);
   return `${before}${said ? `: ${said}` : ''}${last}`;
 }
 

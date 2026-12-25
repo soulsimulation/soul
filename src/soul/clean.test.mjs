@@ -100,6 +100,7 @@ const KNOWN = {
   'src/creator/souls-god.mjs': [12, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
+  'src/daemon/next-step.mjs': [1, 'a refusal in its parts: cleaned where they are put together (`refusal.mjs`, `partsSaid`)'],
   'src/daemon/ops-calendar.mjs': [1, 'which kinds are boards, no words'],
   'src/daemon/ops-creator.mjs': [7, 'kinds\' forms, sizes and states, no words'],
   'src/daemon/saved-copy.mjs': [2, 'the copy as it is saved: cleaned when its rows are made'],

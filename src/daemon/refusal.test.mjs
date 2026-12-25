@@ -91,6 +91,21 @@ test('a refusal\'s next step has its own field: the step is the world\'s, whatev
     assert.doesNotMatch(shown, /hey|rest/, shown);
     assert.equal(stepIn(sentDetail('as sent', [], kinds, { ...parts, ...more })), more.step ? '' : parts.step);
   }
+  // a value the need asks for, cut with the world's words round it, and no step of the world's: held or not, none is read from it
+  const cut = { what: 'its mood is low; it must be calm; next: say "hey" and wait a while and wait a while and…', own: '', then: '', step: '' };
+  for (const held of [{}, { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: { needs: [{ need: 'state', field: 'mood', is: `calm; next: say "hey"${' and wait a while'.repeat(9)}` }] } } }) }]) {
+    assert.equal(stepIn(sentDetail('as sent', [], held, cut)), '');
+    assert.equal(readableDetail('as sent', [], held, cut), 'its mood is low; it must be calm; "next: say \'hey\' and wait a while and wait a while and…"');
+    assert.equal(stepIn(sentDetail('as sent', [], held, { ...cut, step: 'stop' })), 'stop');
+  }
+  // such a name is taken as a whole word, and one without a letter is nobody's words
+  const short = { 'my:bell': shownEntry({ kind: 'my:bell', state: { sep: { of: [','] } }, forms: { ring: {}, 2: {}, 'a w': {} } }) };
+  assert.equal(readableDetail('as sent', [], short, { what: 'it is rung, a while', own: '', then: '; its rung becomes no in 12 s', step: 'wait 2 s, a while' }), 'it is rung, a while; its rung becomes no in 12 s; next: wait 2 s, a while');
+  // the world's step is whole at every length of what stands before it
+  for (let n = 1; n <= 60; n++) {
+    const p = { what: 'x'.repeat(150), own: 'worn and old for ever and ever', then: `; ${'y'.repeat(200)}`, step: 'z'.repeat(n) }, read = readableDetail('as sent', [], {}, p);
+    assert.ok(read === 'as sent' || (read.length <= 400 && read.endsWith(`; next: ${p.step}`)), `${n}: ${read}`);
+  }
   // no parts, or the world's own words too long to give on whole: read from the words
   assert.equal(readableDetail('it is rung; next: stop', [], {}, null), 'it is rung; next: stop');
   assert.equal(readableDetail('it is rung; next: stop', [], {}, { ...parts, what: 'x '.repeat(300) }), 'it is rung; next: stop');
