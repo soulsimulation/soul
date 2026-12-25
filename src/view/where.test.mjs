@@ -1,14 +1,14 @@
 // soulsimulation/soulsimulation#9535: one compass word beside every distance, and the same words read back as a place.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { dirOf, metresText, nearestOf, placeWords, pointOfPlace } from './where.mjs';
+import { awayText, dirOf, metresText, nearestOf, placeWords, pointOfPlace } from './where.mjs';
 
 const near = (a, b, why) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6, `${why ?? ''} ${a} is not ${b}`);
 
 test('a way is one of eight compass words, x east and z south, and none for what is at hand', () => {
   const ways = { N: [0, -3], NE: [3, -3], E: [3, 0], SE: [3, 3], S: [0, 3], SW: [-3, 3], W: [-3, 0], NW: [-3, -3] };
   for (const [w, [x, z]] of Object.entries(ways)) assert.deepEqual([dirOf(x, z), dirOf(x + 0.9 * Math.sign(x), z)], [w, w]);
-  assert.deepEqual([dirOf(0.1, 0.1), metresText(2.31, 'NE'), metresText(45.2, 'W'), metresText(3)], [undefined, '2.3 m NE', '45 m W', '3 m']);
+  assert.deepEqual([dirOf(0.1, 0.1), metresText(2.31, 'NE'), metresText(45.2, 'W'), metresText(3), awayText(3), awayText(3, 'N')], [undefined, '2.3 m NE', '45 m W', '3 m', '3 m away', '3 m N']);
   const metres = Object.assign((id) => ({ a: 5, b: 2 })[id], { dir: (id) => ({ a: 'N', b: 'W' })[id] });
   assert.deepEqual([nearestOf(metres, ['a', 'c', 'b']), nearestOf(metres, ['c'])], [{ m: 2, dir: 'W' }, { m: Infinity, dir: undefined }]);
 });
@@ -31,10 +31,9 @@ test('left and right are as the one who asks sees the thing: two who face each o
   assert.deepEqual([south.dir, north.dir], ['W', 'E']);
   near(pointOfPlace(placeWords('2 m W of the cup'), { at, me: [10, 6] }).point, south.point, 'what the one is told by the other');
   near(pointOfPlace(placeWords('2 m right of the cup'), { at, me: [14, 10] }).point, [10, 8]);
-  // beside it already: as the Soul faces; of itself: its own left, and nothing without a body that faces anywhere
-  near(pointOfPlace(placeWords('2 m left of the cup'), { at, me: at, face: [0, 1] }).point, [12, 10]);
-  near(pointOfPlace(placeWords('2 m left of me'), { at, me: at, face: [1, 0] }).point, [10, 8]);
-  near(pointOfPlace(placeWords('2 m ahead'), { at, me: at, face: [1, 0] }).point, [12, 10]);
+  // standing on it, or of the Soul itself, only a compass word says a side: which way it faces is not in the record
+  for (const words of ['2 m left of the cup', '2 m left of me', '2 m ahead', 'behind me']) assert.equal(pointOfPlace(placeWords(words), { at, me: at }), null, words);
+  near(pointOfPlace(placeWords('2 m N of me'), { at, me: at }).point, [10, 8]);
   assert.equal(pointOfPlace(placeWords('2 m left of the cup'), { at }), null);
 });
 

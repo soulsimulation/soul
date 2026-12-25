@@ -202,8 +202,7 @@ import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAIT
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
-import { byId, dirOf } from '../view/where.mjs';
-import { faceOf } from './said-place.mjs';
+import { byId } from '../view/where.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -2879,8 +2878,7 @@ function meNow(rows) {
   }
   // soulsimulation/soulsimulation#10182: aboard a bus, where it is, its next stop and when, and how to get off
   const ride = aboardWords(rideNow(rows), { refused: true });
-  const face = faceOf(rows, body), facing = face && dirOf(...face); // which way it faces: what is on its left is read from it
-  return { now, ...(facing ? { facing } : {}), ...(ride ? { ride } : {}), holding: [...(holdingOf(rows).holding ?? []), ...(work && !work.up ? [{ ...work.part, with: work.with }] : [])], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
+  return { now, ...(ride ? { ride } : {}), holding: [...(holdingOf(rows).holding ?? []), ...(work && !work.up ? [{ ...work.part, with: work.with }] : [])], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
 
 /**
