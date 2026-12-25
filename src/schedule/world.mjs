@@ -325,13 +325,13 @@ export function nextOf(out) {
   const rows = [...(out.programmes ?? []).flatMap(programmeRows), ...out.on];
   // a place this Soul holds where something is on comes first: another join would take it out of that place (souls#8012)
   const there = rows.find((x) => x.joined && x.phase === 'on');
-  if (there) return `\`look\` (you are at ${there.place} already; to go: \`leave ${there.placeId}\`)`;
+  if (there) return `\`look\` (you are at ${nameSaid(there.place)} already; to go: \`leave ${there.placeId}\`)`;
   const now = rows.find((r) => r.phase === 'on' && r.join);
   const far = (r) => (r.walk ? `; ${walkText(r)}` : '');
   if (now) return now.roles?.length || now.walk ? `\`${now.join}\` (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
-  if (held && !r) return `\`look\` (you are at ${held.place} already; to go: \`leave ${held.placeId}\`)`;
+  if (held && !r) return `\`look\` (you are at ${nameSaid(held.place)} already; to go: \`leave ${held.placeId}\`)`;
   // #8621: interest is offered only while an event not over is shown; one that ended (`out.ended`) has none to come to
   if (!r && !rows.some((x) => x.phase === 'on' || x.phase === 'soon')) {
     const h = out.hours ?? 3;
