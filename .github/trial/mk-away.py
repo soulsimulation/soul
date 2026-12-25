@@ -20,10 +20,10 @@ test('what comes back', { timeout: 900_000 }, async () => {
     say(`== ${reason}`); set();
     say('scheduled', JSON.stringify(souls('schedule', 'add', 'in 25s', `act walk:${named['the west chair']}`).answer?.added ?? null), 'a wake', JSON.stringify(souls('wake', 'add', 'idle', '1').answer?.added ?? souls('wake', 'list').answer?.rules?.length));
     const p = souls('plan', `act walk:${named['the chair in the square']}`, `act walk:${named['the west chair']}`).answer; say('plan', JSON.stringify(p?.plan ? { status: p.plan.status } : p));
-    const listener = spawn(process.execPath, [CLI, 'next', '--within', '100s'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] }); let heard = ''; listener.stdout.on('data', (d) => { heard += d; }); let end = null; listener.on('close', (c) => { end = { code: c, after: Date.now() }; });
     await sleep(1500); const before = { at: at(), plan: plan(), ...facts() }, pid = pidOf(), n = logLen(), t0 = Date.now();
     for (const x of pid) process.kill(x, 'SIGKILL'); await sleep(1500); say('killed', pid.length, 'running now', pidOf().length);
     const r = await dispatch(none); say('dispatch', JSON.stringify({ reason: r.reason, ms: Date.now() - t0 }), 'running now', pidOf().length, 'quit marker', existsSync(rt().quit));
+    const listener = spawn(process.execPath, [CLI, 'next', '--within', '100s'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] }); let heard = ''; listener.stdout.on('data', (d) => { heard += d; }); let end = null; listener.on('close', (c) => { end = { code: c, after: Date.now() }; });
     await sleep(45_000); const r2 = await dispatch(none); await sleep(15_000); const r3 = await dispatch(none);
     const st = await status(); say('a minute later', JSON.stringify({ reasons: [r2.reason, r3.reason], ran, processes: pidOf().length, sameOne: true, connected: st?.connected, before, after: { at: at(), plan: plan(), ...facts() } }));
     say('the listener', JSON.stringify({ code: end?.code, after_s: end ? Math.round((end.after - t0) / 1000) : null, said: heard.split('\n').filter(Boolean).map((l) => l.slice(0, 260)) })); if (!end) listener.kill('SIGKILL');
