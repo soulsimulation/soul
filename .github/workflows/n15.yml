@@ -58,6 +58,7 @@ jobs:
       - name: With nobody playing it prints what to say, and ends whole however it is told to
         run: |
           left() { ps -eo pid,args | grep -E '(worldd|gatewayd|directoryd|daemon/daemon\.mjs|run\.sh|caddy)( |$)' | grep -v grep; ls -d /tmp/souls-* 2> /dev/null; }
+          rm -rf /tmp/souls-scene-*  # what the step before said it kept
           for s in INT TERM HUP; do
             node tools/scenes/play.mjs late-guest --engine "$SOULS_CHECKOUT" --port 7500 > none.txt 2>&1 & p=$!
             for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done
