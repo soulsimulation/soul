@@ -1,5 +1,5 @@
 # god help builds-and-helpers
-When: builds in steps, helpers, held edits.
+When: steps, helpers, held edits.
 
 - `build start <name> --steps a,b,c [--brief '<words>']`: a build session on its first step; until `build done`, each
   edit carries its name and step. One at a time. `build step <step>`: the next; `build show [<name>]`: each step done,
