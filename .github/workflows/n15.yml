@@ -19,9 +19,8 @@ jobs:
         with: { path: .cache, key: "kit-${{ hashFiles('kit.pin.json') }}" }
       - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
       - run: ln -s ../../node_modules .local/before/node_modules && ln -s ../../kit .local/before/kit
-      - name: The world test
-        run: node tools/test.mjs src/cli/one-way.world.test.mjs
-      - name: The same evening, both ways
-        run: for k in 1 2 3; do node tools/client-eval/director/one-way.mjs --before .local/before --out "$RUNNER_TEMP/one-way-$k.json"; done
-      - if: always()
-        run: cat "$RUNNER_TEMP"/one-way-*.json
+      - name: On the client before
+        run: cp src/wake/lost.world.test.mjs .local/before/src/wake/ && cd .local/before && node tools/test.mjs src/wake/lost.world.test.mjs
+      - name: Here
+        if: always()
+        run: node tools/test.mjs src/wake/lost.world.test.mjs
