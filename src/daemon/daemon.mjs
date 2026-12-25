@@ -2822,10 +2822,14 @@ const driving = driveKeeper({
 /** A steer to a named place just sent as `sequence`: the act is the whole drive. What its answer says of it; null for any other act. */
 function beginDrive(sequence, c) {
   if (!c?.drive) return null;
-  const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
   driving.begin({ sequence, car: c.this, goal: c.drive });
+  return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
+}
+/** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
+function driveSaid(c) {
+  const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
   const metres = Math.round(legs.reduce((s, p, k) => s + Math.hypot(p[0] - (legs[k - 1] ?? at ?? p)[0], p[1] - (legs[k - 1] ?? at ?? p)[1]), 0));
-  return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) }, note: 'this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:' + c.this };
+  return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) } };
 }
 /** A thing driven by another that this Soul rides in came to stand: said once, when it has stood for a moment, with where. */
 let ridden = null;
@@ -3840,6 +3844,16 @@ async function answer(req, conn = null) {
       return { ok: true, stopped: ended.length, listener: listenerOf() };
     }
     case 'can': {
+      // soulsimulation/soulsimulation#4932: a drive asked about: what the copy knows; the way itself is the world's to find
+      if (Array.isArray(req.acts) && /^(drive|(carrier:)?steer:)/i.test(String(req.acts[0] ?? ''))) {
+        try {
+          const { candidates: [c], named } = await namedActs(req.acts);
+          if (c?.drive) return closing({ ok: true, can: 'unknown', ...driveSaid(c), detail: 'you sit at its wheel and the place is known; whether there is a way for it the world says when you send it', current: isCurrent(named ?? await ageAfter(), CURRENT_MS) }, null, { now: true });
+        } catch (e) {
+          if (!/^drive-/.test(e.code ?? '')) throw e;
+          return closing({ ok: true, can: 'no', reason: e.code, detail: e.message, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) }, null, { now: true });
+        }
+      }
       const intent = Array.isArray(req.acts) ? actsOf(req.acts)[0] : req.intent;
       if (moveForm(intent?.verb)) {
         // C14: a move is checked as the world checks it, on the copy and the body's last known posture.

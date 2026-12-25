@@ -10,7 +10,7 @@ import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
-import { argDefaults, isGesture, repeatsOf } from '../check/offers.mjs';
+import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
@@ -225,6 +225,16 @@ export function actsOf(words, { resolve = false } = {}) {
     }
     // soulsimulation/soulsimulation#4932: `drive:<place>` (its name, id or point) is the steer there of what this Soul drives,
     // and `drive:<car>` its wheel (`drive/act.mjs`); a name of several words not quoted is read on to the next act
+    // `steer:<car>`, its form that only turns the wheel, moved nothing and was answered done; with a thing or a name after it
+    // (`toward=<id>`, `the inn`) it is the drive there, and so is `carrier:steer:<car>` with anything but a point
+    const wheel = /^(carrier:)?steer:(.+)$/.exec(w), steered = wheel && ID.test(wheel[2]) ? (rows ??= rowsOf(copy)).get(wheel[2]) : null;
+    if (steered && drivenOf((kinds ??= heldKinds())[steered.entry ?? steered.kind])) {
+      const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
+      const to = /^(?:toward|to|at|place)=(.+)$/i.exec(after ?? '')?.[1] ?? (after !== undefined && ID.test(after) ? after : null);
+      if (to) { list.splice(i, 2, `drive:${to}`); i--; continue; }
+      if (more) { list.splice(i, 1 + more, `drive:${list.slice(i + 1, i + 1 + more).join(' ')}`); i--; continue; }
+      if (!wheel[1] || !/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+    }
     if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }

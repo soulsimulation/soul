@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
 import { actWords, offersOf } from '../check/offers.mjs';
-import { actsOf, bind, gestureOf, isNamespace, readOnTheCopy, towardOf } from './intents.mjs';
+import { rowsOf } from '../brief/copy.mjs';
+import { actsOf, bind, carrierParams, gestureOf, isNamespace, readOnTheCopy, towardOf } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
 
@@ -194,4 +195,33 @@ test('soulsimulation#10337: `act "take the blue cup"` sends the take and says wh
   assert.deepEqual([one.verb, one.this, one.resolved.name], ['eden:take', cup, 'blue cup']);
   assert.throws(() => actsOf(['take the blue cup']), (e) => e.resolvable && e.code === 'act-needs-an-id', 'on a copy not brought current yet, the words are read again once it is');
   assert.equal(actsOf(['the blue cup'], { resolve: true })[0].verb, 'eden:walk', 'a name alone is still a walk');
+});
+
+// soulsimulation/soulsimulation#4932: three live agents tried `steer:<car> toward=<id>`, answered done with the car still, and
+// `carrier:steer:<car> toward=<id>`, refused for want of a point no answer gives. Each is the drive to that place.
+test('soulsimulation#4932: a drive is one steer to the place named, whichever way it is said, and its words are kept with it', () => {
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const me = put([[1, ref(1)], [2, 'eden:humanoid'], [3, ref(2)], [9, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]], [10, []]]);
+  const at = (x, z) => [7, new Map([[2, [x * 1e6, 0, z * 1e6]]])];
+  const car = put([[1, ref(2)], [2, 'eden:cart'], [3, ref(9)], at(0, 0), [9, []], [10, [me]]]), inn = put([[1, ref(3)], [2, 'eden:hut'], [3, ref(9)], at(100, 30), [9, []], [10, []]]);
+  const road = put([[1, ref(4)], [2, 'eden:way'], [3, ref(9)], [6, new Map([[16, [[-200000, 0], [200000, 0]]], [17, 8000], [120, [2]]])], [9, []], [10, []]]);
+  const hall = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [car, inn, road]]]);
+  const cart = { vehicle: { drive: 'seat', steer: 'steer', ground: 'level' }, slots: { seat: { admits: 'body', posture: 'sit' } }, forms: { ride: {}, steer: {} } };
+  const copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, rows = rowsOf(copy), kinds = { 'eden:cart': cart, 'eden:humanoid': { forms: {} } };
+  assert.deepEqual([rows.get(id(4)).line, rows.get(id(4)).wide, rows.get(id(4)).road], [[[-200000, 0], [200000, 0]], 8000, [2]], 'a way in the copy: its line, its width, and that it is a road');
+  const findOne = (words) => ({ found: /inn/.test(words) ? [{ id: id(3), name: 'the inn' }] : [], tied: 1 });
+  const driveCtx = () => ({ rows, me: rows.get(id(1)), entryOf: (r) => kinds[r.kind], slotOf: () => 1, placeAt: (i) => { const p = rows.get(i)?.pos; return p ? [p[0] / 1e6, p[2] / 1e6] : null; }, findOne, wheelFree: () => false });
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy, driveCtx, findRows: () => [], findOne });
+  for (const words of [['drive:the inn'], ['drive:the', 'inn'], ['drive to the inn'], [`drive:${id(3)}`], [`steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, `toward=${id(3)}`], [`carrier:steer:${id(2)}`, id(3)], [`steer:${id(2)}`, 'the', 'inn']]) {
+    const [c, ...more] = actsOf(words, { resolve: true });
+    assert.deepEqual([c.verb, c.this, c.args, more.length], ['carrier:steer', id(2), { x: 100, z: 0 }, 0], words.join(' '));
+    assert.equal(c.drive.id, id(3));
+    assert.deepEqual(carrierParams(c).params, { 1: [100_000_000, 0] });
+  }
+  assert.throws(() => actsOf(['drive:the inn']), (e) => e.resolvable === true, 'a name is looked up on the current copy');
+  assert.throws(() => actsOf([`steer:${id(2)}`]), (e) => e.code === 'drive-where');
+  const [point] = actsOf([`carrier:steer:${id(2)}`, 'x=5', 'z=-6.5']);
+  assert.deepEqual([point.drive, carrierParams(point).params], [undefined, { 1: [5_000_000, -6_500_000] }], 'a steer to a point is as it was');
+  assert.match(carrierParams({ verb: 'carrier:steer', args: { x: 5 } }).bad, /takes x=<m> z=<m>/);
 });
