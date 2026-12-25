@@ -24,7 +24,7 @@ const bin = (n) => process.env[n.toUpperCase().replaceAll('-', '_')] ?? join(roo
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-')));
-const base = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', DIRECTORYD_WORLD_STORE: join(dir, 'store') };
+const base = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', DIRECTORYD_WORLD_STORE: join(dir, 'store'), DIRECTORYD_TEMPLATES: join(dir, 'templates') }; // with templates, none here, it reads the worlds' store
 const procs = [], daemons = [];
 let origin, front, directory, gateway, olive, cleo, creatorHome;
 
@@ -65,7 +65,7 @@ const page = async (path, body) => { const r = await fetch(`http://${directory}$
 const role = (...words) => { const r = spawnSync(bin('directoryd'), ['site-operator', ...words], { env: base, encoding: 'utf8' }); assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout; };
 
 before(async () => {
-  mkdirSync(join(dir, 'store'));
+  for (const d of ['store', 'templates']) mkdirSync(join(dir, d));
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   assert.equal(made.code, 0, made.out);
   // The site's one origin: the world under its name, everything else the directory's.
