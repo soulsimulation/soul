@@ -152,7 +152,7 @@ test('the words: what goes with --each and with --scatter, as an edit and as a c
 });
 
 test('the spot that covers or cuts off where somebody stands to take a seat: the nearest on that storey', () => {
-  const space = inn(), spots = [{ in: 'h-5', at: [47, 0] }, { in: 'h-7', at: [47.2, 0] }, { in: 'h-1', at: [48, 0] }], said = (x, floor, why = 'cover') => `slot 1 of the chair c (h-8) is free, and this edit would ${why} its stand point (${x}, 0.00) m on ${floor}${why === 'cut' ? ' off from the open ground' : ''}: a Soul could not walk there`;
+  const space = inn(), spots = [{ in: 'h-5', at: [47, 0] }, { in: 'h-7', at: [47.2, 0] }, { in: 'h-1', at: [48, 0] }], said = (x, floor, why = 'cover') => `slot 1 of the chair c (h-8) is free, and this edit would ${why} its stand point (${x}, 0.00) m on ${floor === 'h-4' ? 'loft (old)' : 'floor 3'} (${floor})${why === 'cut' ? ' off from the open ground' : ''}: a Soul could not walk there`;
   assert.deepEqual([spotBlocking(said('-2.70', 'h-3'), spots, space), spotBlocking(said('-2.70', 'h-4', 'cut'), spots, space), spotBlocking(said('47.00', 'h-1'), spots, space)], [[47, 0], [47.2, 0], [48, 0]]);
   assert.deepEqual([spotBlocking('a pipe lies there', spots, space), spotBlocking(undefined, spots, space), spotBlocking(said('0', 'h-99'), spots, space)], [null, null, null]);
 });

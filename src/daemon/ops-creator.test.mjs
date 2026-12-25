@@ -564,7 +564,7 @@ test('place --each and --scatter read the world: helpers\' areas, Souls, doorway
   said = { answer: 1, names: {} };
   assert.equal((await place({ kind: 'eden:lamp', each: 'eden:stool' })).ok, true);
   const two = at();
-  said = { answer: 2, reason: 'edit.free-place-blocked', detail: `slot 1 of the stool x (${text(9)}) is free, and this edit would cover its stand point (${two[1][0] + 0.2}, ${two[1][1]}) m on ${text(2)}: a Soul of the standard size could not walk there` };
+  said = { answer: 2, reason: 'edit.free-place-blocked', detail: `slot 1 of the stool x (${text(9)}) is free, and this edit would cover its stand point (${two[1][0] + 0.2}, ${two[1][1]}) m on ground 2 (${text(2)}): a Soul of the standard size could not walk there` };
   const by = await place({ kind: 'eden:lamp', each: 'eden:stool' });
   assert.deepEqual([by.code, by.spot], ['edit.free-place-blocked', two[1]], JSON.stringify(by));
   root = rootOf([bea, shed, harp, table, stool]);

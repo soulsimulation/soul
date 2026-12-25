@@ -605,7 +605,9 @@ export function standsOf(entry) {
 function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
-  const facts = kindFacts(self ? self.kind : what.kind, kinds, entries), bounds = facts.entry?.geometry?.bounds_mm;
+  // each kind looked up once: a town has hundreds of things round a spot, and the home hundreds of entries
+  const seen = new Map(), factsOf = (kind) => { if (!seen.has(kind)) seen.set(kind, kindFacts(kind, kinds, entries)); return seen.get(kind); };
+  const facts = factsOf(self ? self.kind : what.kind), bounds = facts.entry?.geometry?.bounds_mm;
   const half = self ? self.half : Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
   const seat = hasSeat(facts), given = rel.facing !== undefined;
   const moving = self ? new Set([self.id, ...space.within(self.id)]) : new Set();
@@ -613,7 +615,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   // thing set on it (a notice on a chess table's black stand) left that seat unreachable (`souls:no-way`)
   const standFills = (things) => things.flatMap((t) => {
     if (t.soul || moving.has(String(t.id))) return [];
-    const o = space.planOf(t.id), entry = o ? kindFacts(o.kind, kinds, entries).entry : null;
+    const o = space.planOf(t.id), entry = o ? factsOf(o.kind).entry : null;
     return standsOf(entry).map((st) => {
       const [x, z] = space.standAt(t.id, entry, st), k = STAND_KEEP_M;
       return { id: String(t.id), name: t.name, stand: { point: st.point, slots: st.slots }, poly: [[x - k, z - k], [x + k, z - k], [x + k, z + k], [x - k, z + k]] };
@@ -660,7 +662,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
       for (const t of input.things) {
         if (t.soul || moving.has(String(t.id))) continue;
         const o = space.planOf(t.id);
-        if (!o || !hasTop(kindFacts(o.kind, kinds, entries))) continue;
+        if (!o || !hasTop(factsOf(o.kind))) continue;
         const v = [o.centre[0] - p[0], o.centre[1] - p[1]], L = Math.hypot(...v);
         const gap = L ? L - reachAlong(o.half, o.yaw, [v[0] / L, v[1] / L]) : 0;
         if (gap <= TOP_M && (!best || gap < best.gap)) best = { gap, v };
