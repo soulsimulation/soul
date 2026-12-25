@@ -182,7 +182,7 @@ test('a Soul\'s copy finds the named place by its name and by an alias once the 
   assert.equal(find(all(), 'movie theater').found[0]?.name, 'Cinema');
 });
 
-test('#10541 "that room is Chiba\'s kitchen": the building\'s own room takes the words, by a thing or a Soul in it or by itself', () => {
+test('"that room is Chiba\'s kitchen": the building\'s own room takes the words, by a thing or a Soul in it or by itself', () => {
   // a house at (20, 30) m turned a quarter, one floor, two rooms side by side; a stove under its room, a crate and a Soul on the floor
   const house = [
     node(40, 1, 'eden:house@x', {}, on(1, [20e6, 0, 30e6], turned(Math.PI / 2))),
