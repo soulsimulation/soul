@@ -369,20 +369,38 @@ function indexOf(input) {
   return ix;
 }
 
+/** The items of the index `ix` whose cells the box meets, each once. */
+function* itemsAt(ix, box) {
+  const seen = new Set(ix.wide), [x0, z0, x1, z1] = cellsOf(box);
+  yield* ix.wide;
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const it of ix.cells.get(`${x},${z}`) ?? []) if (!seen.has(it)) { seen.add(it); yield it; }
+}
+/** Whether an item fills some of the footprint `rect` (its box `box`): the asked-about thing aside, but not the solids on
+ *  an outline asked about. */
+function fillsAt(input, rect, box, { f, r, box: its }) {
+  if (!meets(box, its)) return false;
+  if (!f) return overlap(rect, r.outline);
+  if (input.named && f.id === input.named.id && !f.over) return false;
+  return f.poly ? overlap(rect, f.poly) : discHits(rect, f.disc, THING_M);
+}
+
 /** What fills a W x D footprint centred at `p` (axis-aligned), by id, the asked-about thing aside (not the solids on an
  *  outline asked about). */
 export function blocking(input, p, sz) {
-  const rect = rectOf(p, sz), box = boxOf(rect), ix = indexOf(input), seen = new Set(ix.wide);
-  const [x0, z0, x1, z1] = cellsOf(box);
-  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const it of ix.cells.get(`${x},${z}`) ?? []) seen.add(it);
-  const out = new Map();
-  for (const { f, r } of [...seen].filter((it) => meets(box, it.box)).sort((a, b) => a.i - b.i)) {
-    if (f) {
-      if (input.named && f.id === input.named.id && !f.over) continue;
-      if (f.poly ? overlap(rect, f.poly) : discHits(rect, f.disc, THING_M)) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
-    } else if (overlap(rect, r.outline)) out.set(r.id, { ...named(r), room: true });
+  const rect = rectOf(p, sz), box = boxOf(rect), out = new Map();
+  for (const { f, r } of [...itemsAt(indexOf(input), box)].filter((it) => fillsAt(input, rect, box, it)).sort((a, b) => a.i - b.i)) {
+    if (f) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
+    else out.set(r.id, { ...named(r), room: true });
   }
   return [...out.values()];
+}
+/** Whether `blocking` gives anything, without the rest of it: what filled the last footprint is tried first, for it
+ *  mostly fills the next one, a metre on, too. */
+function filled(input, p, sz) {
+  const rect = rectOf(p, sz), box = boxOf(rect), ix = indexOf(input);
+  if (ix.last && fillsAt(input, rect, box, ix.last)) return true;
+  for (const it of itemsAt(ix, box)) if (fillsAt(input, rect, box, it)) { ix.last = it; return true; }
+  return false;
 }
 
 /** `clear`: whether the footprint at the point is free, and what is in it. */
@@ -397,9 +415,9 @@ export function clearOf(input, sz) {
  * the one given stood a scene placed `--at` it 3 cm into a house, refused `scene.no-room` by the same test).
  */
 export function freeOf(input, sz, most = FREE_M) {
-  const best = freeSpots(input, sz, most).next().value;
-  return best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
+  return freeAt(input, sz, most, freeSpots(input, sz, most).next().value);
 }
+const freeAt = (input, sz, most, best) => (best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most });
 
 /** The footprints free on the plan, in the order `free` takes them: ring by ring outward, nearest first in a ring. */
 export function* freeSpots(input, sz, most = FREE_M) {
@@ -409,7 +427,7 @@ export function* freeSpots(input, sz, most = FREE_M) {
     for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== k) continue;
       const p = [r1(x0 + i * STEP_M), r1(z0 + j * STEP_M)], d = Math.hypot(p[0] - x0, p[1] - z0);
-      if (d <= most && !blocking(input, p, sz).length) ring.push({ p, d });
+      if (d <= most && !filled(input, p, sz)) ring.push({ p, d });
     }
     yield* ring.sort((a, b) => a.d - b.d);
   }
@@ -441,10 +459,10 @@ export function probeOps(ground, [x, z], [w, d]) {
 /** `free` on the copy, each spot asked of the world (`ask`, the daemon) until it would take one. */
 export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
   const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
-  const plan = freeOf(input, sz, most);
+  const spots = freeSpots(input, sz, most), first = spots.next().value, plan = freeAt(input, sz, most, first);
   if (!ground || !plan.at) return { ...plan, world: 'unasked', ...(ground ? {} : { why: 'this world has no open ground' }) };
   const passed = [];
-  for (const s of freeSpots(input, sz, most)) {
+  for (let s = first; s; s = spots.next().value) {
     if (passed.length >= PROBE_MOST) break;
     const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
     if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...(passed.length ? { passed } : {}) };

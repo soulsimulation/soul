@@ -564,8 +564,8 @@ async function runPlan(plan, under = {}) {
  *  the land verbs' model cannot load. */
 async function liftOf() {
   try {
-    const [{ groundOf }, { heightAt }] = await Promise.all([import('../creator/terrain/land.mjs'), import('../creator/terrain/terrain.mjs')]);
-    const g = groundOf(copy);
+    const [{ heightsOn }, { heightAt }] = await Promise.all([import('../creator/terrain/land.mjs'), import('../creator/terrain/terrain.mjs')]);
+    const g = heightsOn(copy);
     if (!g) return {};
     return { ground: g.id, lift: (x, z) => { const h = heightAt(g.tiles, g.tileMm, BigInt(Math.round(x)), BigInt(Math.round(z))); return h === null ? null : Number(h); } };
   } catch (e) {
