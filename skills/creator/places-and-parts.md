@@ -2,14 +2,19 @@
 When: naming a place, labelling a part, a thing's words.
 
 - `node ~/.souls/soul.mjs god name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']`: a place every Soul's
-  `find` reaches, also a room in a building. `<where>`: `--around <id> [<id> ...] [--pad m]`
+  `find` reaches. "That room is Chiba's kitchen": `--room <id>`, a thing or a Soul in it, or the room: the building's own
+  room takes the name (its old one stays an alias), so nothing is made.
+
+      node ~/.souls/soul.mjs god name-place "Chiba's kitchen" --room <the stove's id> --alias 'the kitchen' --use cook
+
+  Any other `<where>`: `--around <id> [<id> ...] [--pad m]`
   (their box, padded 1.5 m, on their floor); `--here <your Soul> [--size w,d]` (6 by 6 m round it); `--rect cx,cz,w,d`, `--circle cx,cz,r` or `--area '[[x,z],...]'` in world
   metres (`where`, `look` give them), with `--in <building> --level <n>` in a building.
 
       node ~/.souls/soul.mjs god name-place Cinema --around <projector> <seat 1> <seat 40> --alias 'movie theater'
 
   The answer's `place`: id, outline in metres, what it holds. `reshape <id> <where>` draws it
-  again, `about <id>` fixes its words, `remove <id>` removes it. It moves and goes with its building.
+  again, `about <id>` fixes its words, `remove <id>` removes it (a room's name: `about <id> --clear`). It moves and goes with its building.
 - `node ~/.souls/soul.mjs god label '<name>' <where> [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]`:
   a part of a building's model (a screen, a counter) as a thing Souls find and walk to.
   `<where>` is where a Soul stands to use it, facing it: `--here <your Soul>`, or
