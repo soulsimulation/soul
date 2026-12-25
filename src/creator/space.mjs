@@ -772,8 +772,8 @@ async function messageAbout(id, ask) {
   const a = await ask({ op: 'about', id });
   if (a?.ok !== true) throw fail(a?.code ?? 'look.message', a?.detail ?? 'no answer from the daemon');
   if (a.about?.view) return a;
-  const first = a.about?.selected?.find((s) => !s.gone)?.id ?? a.about?.point;
-  throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : ' and names nothing: ask your owner which thing they mean'}`);
+  const first = a.about?.selected?.find((s) => !s.gone)?.id, spot = a.about?.point;
+  throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
 }
 
 /**
@@ -789,8 +789,9 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     const said = await messageAbout(message, ask);
     about = said.about;
     o.view = about.view;
-    o.ids = (about.selected ?? []).filter((s) => !s.gone).map((s) => s.id);
-    o.name = o.ids[0] ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
+    // an area, a room or the ground has no `at`: its own spot is often the world's middle, not where it lies
+    o.things = (about.selected ?? []).filter((s) => !s.gone && s.at).map((s) => [s.id, said.middle?.[s.id] ?? 0]);
+    o.name = about.selected?.find((s) => !s.gone)?.id ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
   }
   try {
     const page = pageOf(o, home, env);

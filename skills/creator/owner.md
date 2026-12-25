@@ -10,7 +10,7 @@ When: owner's messages, prayers.
     and `at` is where the page had it.
   - `box` (as `--rect` takes it) and `point` (as `--at` does): what they drew or clicked; "here" is there.
   - `view`: where the camera stands and looks, metres. `look --message <message id> [--out f.png]` draws what they saw,
-    as the world is now: `in_picture`, px from the top left, is where each thing selected stands in it.
+    as the world is now: `in_picture`, px from the top left, is where each thing selected stands, maybe behind another.
   - `near`, only when they chose nothing: the things closest to where they look. They did not choose these. If the words
     need one thing, ask which before you change or remove anything: `ack <message id> "<question>"`.
   `about` belongs to its own message. One without it says nothing of the one before: for "the one beside it", take what
