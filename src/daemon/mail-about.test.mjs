@@ -27,6 +27,8 @@ const rows = new Map([
   { id: id(4), name: 'Ana', kind: 'eden:humanoid', scale: 'soul', soul: 's_ana', parent: id(1), pos: at(4, 0, -1) },
   { id: id(5), name: 'far oak', kind: 'eden:tree', scale: 'thing', parent: id(1), pos: at(90, 0, 90) },
   { id: id(6), name: 'cafe', kind: 'eden:room', scale: 'place', parent: id(1), pos: at(4, 0, -3) },
+  { id: id(8), name: 'blue house', kind: 'eden:house', scale: 'building', parent: id(1), pos: at(40, 0, 40) },
+  { id: id(7), name: 'mown lawn', kind: 'eden:lawn', scale: 'thing', parent: id(1), pos: at(4, 0, -2), path: ['mown lawn', 'Eden'] },
 ].map((r) => [r.id, r]));
 
 test('the line is taken off the words, and the ids are written as commands take them', () => {
@@ -58,6 +60,11 @@ test('a selected thing is told from this copy, whatever the page called it; one 
 
 test('a box and a point come as commands take them', () => {
   assert.deepEqual(aboutOf(rows, { box: [2, -4, 6, 0], point: [1.5, 0.25, -3] }), { box: '4,-2,4,4', point: '1.5,-3', height: 0.25 });
+});
+
+test('ground and named areas have no spot of their own, and are not in themselves', () => {
+  assert.deepEqual(aboutOf(rows, { selected: [{ id: id(7) }] }).selected, [{ id: id(7), name: 'mown lawn', kind: 'eden:lawn', in: 'Eden' }]);
+  assert.deepEqual(aboutOf(rows, { view: { from: [30, 9, 30], to: [41, 0, 40] } }).near.map((n) => [n.name, n.at]), [['blue house', '40,40']]);
 });
 
 test('nothing selected: the nearest three things, called near and never selected, with the word to ask; no Soul, room or ground', () => {
