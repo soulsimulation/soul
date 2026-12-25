@@ -138,9 +138,11 @@ test('a room in a named cinema is found "in the cinema"; the cinema is in its bu
 
 test('soulsimulation#9535: a place beside one upstairs is refused from the ground with the floor named; gone up to it, the same words lead to a point on its floor', async () => {
   const all = () => cli(GOD, godHome, ['describe']).nodes, nodes = all(), kindIs = (n, k) => String(n.kind).split('@')[0].endsWith(`:${k}`);
-  const floors = nodes.filter((n) => kindIs(n, 'floor')).sort((a, b) => b.at[1] - a.at[1]), upper = floors.find((f) => nodes.some((n) => n.parent === f.id && kindIs(n, 'room')));
-  assert.ok(floors.length > 1 && upper.at[1] > 2, `a floor over another: ${JSON.stringify(floors.map((f) => f.at))}`);
-  const room = nodes.find((n) => n.parent === upper.id && kindIs(n, 'room')), status = cli(SOULS, soulHome, ['status']);
+  // The upper storey is the one a place round its room is named on: a floor's own `at` tells no height.
+  const roomOf = (f) => nodes.find((n) => n.parent === f.id && kindIs(n, 'room'));
+  const upper = nodes.filter((n) => kindIs(n, 'floor') && roomOf(n)).find((f, k) => cli(GOD, godHome, ['name-place', `Loft ${k}`, '--around', roomOf(f).id]).place?.level === 1);
+  assert.ok(upper, 'a floor over the ground floor, with a room');
+  const room = roomOf(upper), status = cli(SOULS, soulHome, ['status']);
   const floorOf = (list, id) => { for (let n = list.find((x) => x.id === id); n; n = list.find((x) => x.id === n.parent)) if (kindIs(n, 'floor')) return n.id; return null; };
   const walk = (...to) => cli(SOULS, soulHome, ['walk', ...to, '--wait']), stands = () => waitFor(() => { const l = all(); return { on: floorOf(l, status.body) }; });
   assert.equal(walk(room.id).ok, true);
