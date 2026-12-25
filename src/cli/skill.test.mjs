@@ -368,6 +368,13 @@ test('souls#6427 A1: help harness prints the page of the app it runs in; help ha
   assert.equal(printed({ CLAUDECODE: '1' }, 'harness', 'hermes'), pages['harness/hermes']);
 });
 
+test('no page sends an agent out of its app\'s sandbox: where one speaks of running outside it, the owner says yes to it', () => {
+  for (const [name, text] of [...Object.entries(pages), ['SKILL.md', core], ['the hosted instructions', HOSTED_INSTRUCTIONS]]) for (const line of text.split('\n')) {
+    if (/sandbox/i.test(line) && /outside|without|unsandboxed|escalat/i.test(line)) assert.match(line, /owner's yes/, `${name}: ${line}`);
+  }
+  assert.match(sectionOf(pages['harness/codex'], 'Stay awake'), /`next --relay codex` in a background terminal, only with your owner's yes/);
+});
+
 test('souls#6427 A2, A3: each app\'s page has the five headings in order, its row\'s button words and folder, in shape', () => {
   assert.deepEqual(HARNESSES.map((h) => h.page), ['claude-code', 'codex', 'cursor', 'gemini', 'openclaw', 'hermes', 'chat-app', 'other']);
   for (const h of HARNESSES) {

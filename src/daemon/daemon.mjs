@@ -179,7 +179,7 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
-import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
@@ -2713,6 +2713,8 @@ function refresh(newer = false) {
   return new Promise((ok) => syncing.waiters.push(Object.assign((v) => ok(v), { need: owed })));
 }
 
+/** Said with an act that no socket took: `ok: true, sent: false` alone reads as done. */
+const UNSENT = 'NOT sent: this client does not reach the world now. It keeps the act and sends it once it does, if that is in time.';
 /**
  * Ends an answer with the copy's version and what changed since the answer before, the copy brought current first
  * unless `now` (an act answers at once, from the copy as it is).
@@ -2726,7 +2728,9 @@ async function closing(out, f, { now = false, age = null } = {}) {
   // soulsimulation#8823: what a creator changed is said as the creator's, not again as a change nobody explained
   const { unexplained, changed } = changedWith(changes, changedBlock, { said: creatorSaid.splice(0), explained: creatorExplained, open: (id) => creatorTold.has(id) });
   const old = age.old_copy ? { old_copy: age.old_copy } : {}; // soulsimulation#10109: before anything else
-  return { ...old, ...out, ...(f ? f(rows, unexplained) : {}), at: atNow(), ...age, changed };
+  // An act taken while no world is reached: kept here, and said so, or `ok: true` reads as done.
+  const unsent = out.ok === true && out.sent === false && !signedIn ? { unsent: UNSENT } : {};
+  return { ...old, ...unsent, ...out, ...(f ? f(rows, unexplained) : {}), at: atNow(), ...age, changed };
 }
 
 /** Whether this Soul's body is in a thing whose slots admit bodies (a seat, a bed, a balloon's basket), as the copy has it. */
@@ -5008,7 +5012,8 @@ process.on('unhandledRejection', (e) => log(`unhandled: ${String(e?.stack ?? e).
 server.on('error', (e) => {
   log(`not started: the command socket: ${e.code ?? e.message}`);
   releaseLock();
-  process.exit(5);
+  // This computer's rules keep it from listening: said as that to the command that started it, never waited for.
+  process.exit(KEPT_FROM.includes(e.code) ? EXIT_KEPT_FROM : 5);
 });
 // K07: the copy as it was saved, given to the copy as a sync would be; then the world's hashes are compared as always.
 // One that is not this seat's, not whole or fails a hash is set aside and the copy begins from nothing.

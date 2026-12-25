@@ -116,6 +116,11 @@ export function runtimeOf(root, soul) {
   };
 }
 
+/** What this computer's rules (an agent app's sandbox) answer to a socket they keep from a program. */
+export const KEPT_FROM = ['EPERM', 'EACCES'];
+/** The daemon's exit code when they keep it from listening: no wait and no other try brings it up. */
+export const EXIT_KEPT_FROM = 6;
+
 /**
  * Runs `f(path)` with a path to the socket at `socket` that a Unix socket call accepts. A path beyond about 100
  * bytes fails, so a long one is reached from its folder by its bare name: `f` must use the path at once (`listen`

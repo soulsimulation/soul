@@ -22,9 +22,10 @@ export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'dae
 export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed', 'creator'];
 /**
  * Codes that end a stream: nothing it can do brings the Soul back by itself (`unknown-op`: a daemon of an older
- * client, which `quit` then any command replaces).
+ * client, which `quit` then any command replaces; `client-blocked`: this computer's rules keep the command from the
+ * client, and only the owner changes them).
  */
-export const STREAM_FATAL = new Set(['token-refused', 'which-soul', 'not-paired', 'unknown-op']);
+export const STREAM_FATAL = new Set(['token-refused', 'which-soul', 'not-paired', 'unknown-op', 'client-blocked']);
 
 const OFFERS = new Set(['conversation', 'give', 'carry', 'together']);
 const PHASES = ['', 'done', 'refused', 'accepted', 'resolved', 'unread'];
