@@ -16,7 +16,7 @@ function world(seats = {}, { at = [0, 0] } = {}) {
   for (const [n, name] of [[11, 'Ada'], [12, 'Bo']]) row({ id: id(n), name, kind: 'souls:body', soul: `s${n}`, parent: seats[n] ? id(3) : null, at });
   return { rows, me: rows.get(id(11)), entryOf: (r) => (r.kind === 'eden:open_car' ? CAR : null), slotOf: (b) => seats[Number(b.split('-')[1])] ?? null,
     placeAt: (i) => rows.get(i)?.at ?? null, wheelFree: () => !Object.values(seats).includes(1),
-    findOne: (w) => { const found = [...rows.values()].filter((r) => r.name.toLowerCase().includes(w.toLowerCase().replace(/^the /, ''))); return { found, tied: found.length }; } };
+    findOne: (w) => { const said = w.toLowerCase().replace(/^the /, '').replace('é', 'e').replace(/-/g, ' '), found = [...rows.values()].filter((r) => r.name.toLowerCase().replace(/-/g, ' ').includes(said)); return { found, tied: found.length }; } };
 }
 const refusal = (f) => { try { f(); } catch (e) { return e; } throw new Error('not refused'); };
 
@@ -43,10 +43,27 @@ test('each way of not being the driver is refused with the next command', () => 
   assert.match(rider.message, /Bo drives Open Car/);
   const free = refusal(() => driveAct('the inn', world({ 11: 2 })));
   assert.equal(free.code, 'drive-wheel-free');
-  assert.equal(free.try.command, `plan 'act rise' 'act ride:${id(3)}' 'act drive:${id(2)}'`);
+  assert.equal(free.try.command, `plan 'act ride:${id(3)}' 'act drive:${id(2)}'`);
   assert.equal(refusal(() => driveAct('the moon', world({ 11: 1 }))).code, 'drive-unknown-place');
   assert.equal(refusal(() => driveAct('', world({ 11: 1 }))).code, 'drive-where');
   assert.equal(refusal(() => driveAct('the inn', world({ 11: 1 }, { at: [100, 1.75] }))).code, 'drive-there');
+});
+
+test('one name on several rows of one place is that place; in two places it is a question', () => {
+  const w = world({ 11: 1 }), put = (r) => w.rows.set(r.id, { titled: true, ...r }), rings = new Map();
+  w.ringAt = (i) => rings.get(i) ?? null;
+  put({ id: id(20), name: 'Cafe', kind: 'eden:room', at: [60, 41] }); put({ id: id(21), name: 'the-cafe', kind: 'core:cafe', scale: 'building', at: [60, 40] }); put({ id: id(22), name: 'bus-stop-cafe', kind: 'core:sign', at: [90, 5] });
+  assert.equal(driveAct('the café', w).goal.id, id(21), 'the house, not the room in it nor the stop named after it');
+  // a town: its region and a place of the same name in it, the road through it
+  put({ id: id(23), name: 'bombay-beach', kind: 'eden:place', at: [-120, 90] }); rings.set(id(23), [[-190, -100], [-40, -100], [-40, 280], [-190, 280]]);
+  put({ id: id(24), name: 'Bombay Beach', kind: 'eden:area', at: [-100, 20] });
+  const town = driveAct('Bombay Beach', w).goal;
+  assert.deepEqual([[id(23), id(24)].includes(town.id), town.at[1]], [true, -1.75], 'on the road through it');
+  rings.delete(id(24)); w.rows.delete(id(24));
+  assert.deepEqual(driveAct('bombay-beach', w).goal.at, [-120, -1.75], 'a region alone: the road through it, though its middle is 90 m off');
+  put({ id: id(25), name: 'The Windmill', kind: 'core:mill', scale: 'building', at: [-150, 10] }); put({ id: id(26), name: 'The Windmill', kind: 'core:mill', scale: 'building', at: [150, 10] });
+  const two = refusal(() => driveAct('the windmill', w));
+  assert.deepEqual([two.code, two.choices.length], ['drive-which', 2]);
 });
 
 test('the car by its name is its wheel', () => {
@@ -75,10 +92,11 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 function drive({ legs = (a, b) => [b] } = {}) {
   let kept = null, t = 0, n = 1;
   const sent = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
-  const k = driveKeeper({ kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+  const braked = [];
+  const k = driveKeeper({ brake: (car) => braked.push(car), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
     going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
   k.begin({ sequence: 1, car: 'car', goal: { name: 'the inn', at: [100, 0] } });
-  return { k, v, sent, said, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
+  return { k, v, sent, said, braked, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
 
 test('a drive ends when the thing is put down at its goal, not when it sets off', () => {
@@ -168,6 +186,22 @@ test('another place the world finds no way to leaves the first drive as it was, 
   assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
 });
 
+test('a stop said while the world still looks for the way holds as it sets off, and a drive on ends an open stop', () => {
+  const d = drive();
+  d.k.stops({ sequence: 5, car: 'car' });
+  assert.equal(d.k.answered(5, 2, 'not-moving', ''), false, 'the refusal of the stop is the stop\'s own');
+  d.k.answered(1, 1, '-', '');
+  assert.deepEqual(d.braked, ['car']);
+  Object.assign(d.v, { moving: true, steer: { does: 'stops' } }); d.tick();
+  Object.assign(d.v, { moving: false, at: [12, 0], steer: { does: 'short', who: null } }); d.tick();
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'stopped-short']);
+  const e = drive();
+  e.k.answered(1, 1, '-', ''); e.v.moving = true; e.tick();
+  e.k.stops({ sequence: 5, car: 'car' }); e.k.answered(5, 1, '-', '');
+  e.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
+  assert.deepEqual(e.said.at(-1).slice(0, 2), [5, 'claim-taken']);
+});
+
 test('two places said before the world answers the first: only the last is driven to, each act ends once', () => {
   const d = drive();
   d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } });
@@ -183,4 +217,6 @@ test('who sits where is said to a driver and to a rider, with what each can do',
   assert.match(drivenWords(rider, { moving: true }), /Ada drives; to get out, ask for a stop or act carrier:stop:/);
   assert.equal(standsBy(w.rows, [100, 2], w.placeAt), 'on Main Road, by The Inn');
   assert.equal(standsBy(w.rows, [0, 190], w.placeAt), null);
+  assert.match(drivenWords({ ...rider, driver: null }, { moving: false }), /nobody sits at the wheel \(act ride:[^)]+ takes it\)/);
+  for (const o of [on, rider]) assert.doesNotMatch(drivenWords(o, { moving: true, by: 'on Main Road' }), /your owner/);
 });

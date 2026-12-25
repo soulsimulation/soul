@@ -2773,7 +2773,7 @@ function rideNow(rows) {
   const c = driveCtx(), on = c.me ? drivenAt(rows, c.me.id, c) : null;
   if (on) {
     const v = lookAtDriven(on.row.id), d = driving.current(), left = d ? receipts.get(d.sequence)?.answers.findLast((a) => a.expected_by)?.expected_by : null;
-    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), by: v?.moving ? null : standsBy(rows, v?.at, c.placeAt),
+    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), by: standsBy(rows, v?.at, c.placeAt),
       waits: v?.moving && v.steer?.does === 'waits' ? rows.get(v.steer.who)?.name ?? 'something in its way' : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
@@ -2787,7 +2787,7 @@ function driveCtx() {
   const rows = rowsOf(copy), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => kinds[r.entry ?? r.kind];
   const slotOf = (id) => poses.get(id)?.slot ?? null, me = [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null;
   const wheelFree = (car) => { const e = entryOf(car), n = Object.keys(e.slots).indexOf(drivenOf(e).drive) + 1; return ![...rows.values()].some((r) => r.parent === car.id && r.soul !== undefined && slotOf(r.id) === n); };
-  return { rows, me, entryOf, slotOf, placeAt: (id) => metresAt(rows, id), findOne: (words) => findOne(words, null), wheelFree };
+  return { rows, me, entryOf, slotOf, placeAt: (id) => metresAt(rows, id), ringAt: (id) => spotOf(rows, id)?.ring?.map((p) => p.map((v) => v / 1e6)) ?? null, findOne: (words) => findOne(words, null), wheelFree };
 }
 function lookAtDriven(id) {
   const rows = rowsOf(copy), row = rows.get(id);
@@ -2809,6 +2809,7 @@ const driving = driveKeeper({
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
+  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); },
   look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
   standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
   going: (sequence, d) => {
@@ -2826,6 +2827,8 @@ const driving = driveKeeper({
 });
 /** A steer to a named place just sent as `sequence`: the act is the whole drive. What its answer says of it; null for any other act. */
 function beginDrive(sequence, c) {
+  // a steer to a bare point is a drive there too: its end, `stop` and `now` are the same
+  if (c && !c.drive && c.verb === 'carrier:steer' && typeof c.args?.x === 'number' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(c.this) ?? {}))) c.drive = { name: `${c.args.x},${c.args.z}`, at: [c.args.x, c.args.z] };
   if (!c?.drive) return null;
   driving.begin({ sequence, car: c.this, goal: c.drive });
   return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
@@ -4278,7 +4281,7 @@ async function answer(req, conn = null) {
         const away = refused && last?.reason === 'boarding-frame-away' ? (() => {
           const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal(), rows, me: ME });
           const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(sentOf(last) ?? ''))?.[1]) || null);
-          return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
+          return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : verb);
         })() : null;
         // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
         const wait = refused && !away && !told && last?.reason === 'field_differs' && one.length === 1 ? waitTry(sentOf(last), `${verb}:${one[0]}`) : null;

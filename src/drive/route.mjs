@@ -150,9 +150,9 @@ export const BEFORE_MOST = 80;
  * world says which ways are roads and keeps to the right by itself, so the point is the road's middle; else it is in the
  * right-hand lane as the car comes from `from`.
  */
-export function stopBefore(roads, p, from, { marked = false } = {}) {
+export function stopBefore(roads, p, from, { marked = false, most = BEFORE_MOST } = {}) {
   const on = nearestOn(roads, p);
-  if (!on || on.off > BEFORE_MOST) return { at: p, road: false };
+  if (!on || on.off > most) return { at: p, road: false };
   if (marked || roads[on.road].wide < LANES) return { at: on.at, road: true };
   const way = alongRoads(roads, from, on.at), line = way ? inLane(way) : null;
   return { at: line?.length > 1 && far(line.at(-1), on.at) <= LANE * 2 ? line.at(-1) : on.at, road: true };
