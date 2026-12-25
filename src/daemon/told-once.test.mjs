@@ -76,7 +76,7 @@ async function client(t) {
     const said = map({ 1: sequence, 2: at, 3: map({ 1: 3 }), 4: map({ 1: 1, 2: id(5) }), 5: whisper ? map({ 1: 2, 2: id(4) }) : map({ 1: 1 }), 6: id(5), 7: [], 8: [map({ 1: 'souls:said', 2: map({ 1: map({ 21: id(300 + sequence) }), 2: 3000, 3: [id(4)], 4: 1_000_000 }) })] });
     const live = encode(map({ 31: encode(map({ 1: 9, 2: encode(said), 3: Buffer.from(words) })) }));
     return {
-      words, bytes: live,
+      words,
       live: async () => { roots.push(live); await until(`live: ${words}`, async () => (await ask('events', { since: 0 })).events.some((e) => e.sequence === sequence)); },
       kept: async () => { c.frame([item]); await until(`kept: ${words}`, () => roots.told.some((f) => f.inboxAck?.ids.includes(item.id))); },
     };
@@ -334,10 +334,15 @@ test('words said in the seconds a client starts again are told as heard, once, a
   const late = c.line('Wren, both ways');
   await late.kept();
   assert.deepEqual(await c.reads.next(), [[late.words], 0]);
-  c.roots.push(late.bytes); // its live copy, after all
-  const after = c.line('Wren, and then');
-  await after.live();
-  assert.deepEqual(await c.reads.next(), [[after.words], 0], 'the live copy that came late is not told again');
+  await late.live();
+  assert.deepEqual([await c.reads.next(), await c.rest()], [[[], 0], []], 'its live copy, after all: not told again');
+  const later = c.line('Wren, both ways, a new start between');
+  await c.again();
+  await later.kept();
+  assert.deepEqual(await c.reads.next(), [[later.words], 0]);
+  await c.again();
+  await later.live();
+  assert.deepEqual([await c.reads.next(), await c.rest()], [[[], 0], []], 'nor after a new start');
 });
 
 test('words kept over a long time away stay old words: a wake, and `pending`', async (t) => {

@@ -1294,7 +1294,7 @@ async function sendBulk(bytes, sequence) {
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
-  if (!signedIn) { backAt = away <= GAP_MOST_MS ? performance.now() : null; stoodIn.clear(); }
+  if (!signedIn) backAt = away <= GAP_MOST_MS ? performance.now() : null;
   signedIn = true;
   sayListening();
   tellRead();
@@ -2149,7 +2149,6 @@ function onItem(bytes) {
  */
 const GAP_MOST_MS = 60_000, BACK_MS = 10_000;
 let backAt = null; // when this client was back from a gap that short; else null
-const stoodIn = new Set(); // the keys of the kept words told so, for a live copy that comes after all
 function standIn(items) {
   if (backAt === null || performance.now() - backAt > BACK_MS) return;
   for (const i of items) {
@@ -2158,14 +2157,17 @@ function standIn(items) {
     if (nextQueue.hasSaid(key) || logged.some((e) => lineOfSaid(e)?.key === key)) continue; // heard live, and waiting
     // a number of its own, never one of the world's: the inbox does not carry the entry's
     const sequence = -1 - createHash('sha256').update(i.id).digest().readUIntBE(0, 6);
-    heardLine({ kind: 'heard', from, words: i.words, whisper: i.kind === 'whisper', sequence, at: i.saidAt * 1000 });
-    stoodIn.add(key);
+    const e = { kind: 'heard', from, words: i.words, whisper: i.kind === 'whisper', sequence, at: i.saidAt * 1000 };
+    if (lineOfSaid(e)?.key !== key) continue; // the world counts it as said to this Soul, this client does not: it stays kept
+    heardLine(e);
+    inbox.data.told.push({ key, at: i.saidAt, by: 'stood-in' }); // for a live copy that comes after all, through a new start too
+    saveWakes();
   }
 }
 /** Words heard, told to this Soul's reader, rules and memory. */
 function heardLine(e) {
   const said = lineOfSaid(e);
-  if (said && stoodIn.delete(said.key)) return; // told already: its kept copy stood in for it
+  if (said && inbox.met('stood-in', said.key)) { showedKept(e.sequence); logEvent(e); saveWakes(); return; } // told already, and remembered
   if (said && inbox.met('kept', said.key)) { showedKept(e.sequence); logEvent(e); save(); } // #9773: its kept copy was shown
   else {
     heardSince.push(e);
