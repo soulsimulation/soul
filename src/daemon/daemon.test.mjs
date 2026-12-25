@@ -4,6 +4,7 @@
 // R6_REPORT=1 prints each drop's time and the memory, for the PR.
 
 import { beenHere } from '../../test/been-here.mjs';
+import { compared } from '../../test/compared.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -253,10 +254,8 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
 
 test('R5b A2, A3: told stream.cannot-resume, it compares and descends through the gateway, ends current and resumes', async () => {
   // The previous answer can precede its replica update: establish the current OFF root before missing the next ON.
-  const before = await waitFor(async () => {
-    const s = await status(), roots = Object.values(s.roots);
-    return s.connected && roots.length === 1 && roots[0] === placeHash() && s;
-  }, 30_000);
+  const before = await waitFor(async () => { const { clean, status: s } = await compared(status, waitFor); return clean && s; }, 30_000);
+  assert.equal(Object.values(before.roots).length, 1);
   const snapshot = before.syncs.find((x) => x.kind === 'snapshot');
   assert.ok(snapshot, 'its first sign-in took its scope whole');
   // A cut long enough that resume fails: the relay drops all the gateway sends while the world answers more intents
@@ -283,8 +282,10 @@ test('R5b A2, A3: told stream.cannot-resume, it compares and descends through th
   const resync = s.syncs.at(-1);
   assert.equal(resync.kind, 'resync');
   assert.equal(s.cannotResume, before.cannotResume + 1);
-  // Current: its copy's hash of the place is the world's after the last intent the world took.
-  assert.deepEqual(Object.values(s.roots), [placeHash()]);
+  // Current: the copy moved with the lamp, and the next compare with the world had nothing to fetch.
+  assert.notDeepEqual(s.roots, before.roots);
+  const next = await compared(status, waitFor);
+  assert.ok(next.clean, `the copy was not the world: ${JSON.stringify(next.status.apply)}`);
   // A3: fewer records and bytes than a snapshot of the same scope, and what changed among them.
   assert.ok(resync.changed > 0 && resync.fetched > 0, `changed ${resync.changed}, fetched ${resync.fetched}`);
   assert.ok(resync.fetched < resync.held, `fetched ${resync.fetched} of ${resync.held}`);

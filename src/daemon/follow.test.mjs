@@ -8,6 +8,7 @@
 // R9B_SECONDS sets how long A and C act for A1 (default 15; the PR's run is 600). R9B_REPORT=1 prints the counts.
 
 import { beenHere } from '../../test/been-here.mjs';
+import { compared } from '../../test/compared.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -148,8 +149,8 @@ async function ask(req) {
   return a;
 }
 const status = () => ask({ op: 'status' });
-/** B's copy holds the world's place: its hash is the one the world wrote after its last change. */
-const current = async () => { const s = await status(); return s.connected && !s.syncing && Object.values(s.roots)[0] === placeHash() && s; };
+/** The hash of B's copy of the world's place. */
+const rootOf = (s) => Object.values(s.roots)[0];
 let A, C;
 
 before(async () => {
@@ -187,18 +188,19 @@ test('R9b A1: B applies the entries of the Souls near it; its copy is the world 
   const until = performance.now() + SECONDS * 1000;
   while (performance.now() < until) {
     // A and C each give their body a new name in turn: an entry of a body near B, which changes the world.
-    const who = acts % 2 === 0 ? A : C, was = placeHash();
+    const who = acts % 2 === 0 ? A : C, was = placeHash(), root = rootOf(await status());
     const a = await who.act('local:describe', `name ${acts}`);
     assert.equal(a.answer, 1, `a describe is a receipt: ${diagnostic(a)}`);
     acts++;
     // B's copy is current with no command asking for it: `status` reads it as it is.
     const t = performance.now();
     await waitFor(() => placeHash() !== was, 5000);
-    await waitFor(current, 5000);
+    await waitFor(async () => rootOf(await status()) !== root, 5000);
     most = Math.max(most, performance.now() - t);
     await sleep(PACE_MS);
   }
-  const s = await waitFor(current);
+  const { clean, status: s } = await compared(status, waitFor);
+  assert.ok(clean, `the copy was not the world: ${JSON.stringify(s.apply)}`);
   assert.ok(s.entries >= acts, `entries ${s.entries} of ${acts} acts`);
   assert.ok(s.follows > before.follows, `follows ${s.follows}`);
   if (process.env.R9B_REPORT) console.log(JSON.stringify({ seconds: SECONDS, acts, entries: s.entries, follows: s.follows, mostMs: Math.round(most), root: placeHash() }));
@@ -259,8 +261,10 @@ test('R9b A3: losing and regaining the stream resumes by hash and fires no refle
   const s = await waitFor(async () => { const x = await status(); return x.resumed > s0.resumed && x.connected && x; });
   // Resumed by its cursor, then brought current by hash: the copy is the world's place, with no command asking.
   assert.equal(s.cannotResume, s0.cannotResume);
-  await waitFor(current);
-  assert.ok((await status()).follows > s0.follows);
+  await waitFor(async () => rootOf(await status()) !== rootOf(s0));
+  const { clean, status: now } = await compared(status, waitFor);
+  assert.ok(clean, `the copy was not the world: ${JSON.stringify(now.apply)}`);
+  assert.ok(now.follows > s0.follows);
   // The line said while away is not replayed; the next one fires the rule once, and nothing fires twice.
   const back = await A.act('local:say', 'welcome back');
   assert.equal(back.answer, 1, diagnostic(back));

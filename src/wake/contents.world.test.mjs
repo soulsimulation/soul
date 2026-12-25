@@ -4,6 +4,7 @@
 // serve` behind the real gateway, as adopt.world.test.mjs has it. WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG
 // name a build (or the kit's).
 
+import { beenHere } from '../../test/been-here.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -88,6 +89,7 @@ before(async () => {
   const gatewayUrl = `ws://${m[1]}/v2/ws`;
   const soulId = `s_${soulToken.split('.')[0].slice('soul-'.length)}`;
   soulHome = homeFor('soul', soulId, soulToken, gatewayUrl);
+  beenHere(soulHome, soulId); // it stands in the world from the start: nobody asks it for a name
   godHome = homeFor('god', `c_${creator}`, godToken, gatewayUrl);
   // The Soul's own copy of the crate's entry, as a home holds the kinds it reads
   writeFileSync(join(soulHome, 'kinds', 'crate.json'), readFileSync(join(KINDS, 'storage/crate.json')));
