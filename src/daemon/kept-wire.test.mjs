@@ -66,9 +66,9 @@ test('soulsimulation/soulsimulation#10541: an undo and a redo name their edit as
     ageAfter: async () => 0, closing: (a) => a, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: new Uint8Array(16).fill(0x1a), seat: { world: 'local', grant: { actor: 'creator', counter: 1n } }, state: { sequence: 0 },
     unhex: (h) => new Uint8Array(Buffer.from(h, 'hex')),
-    send: (bytes, sequence) => { sent.push(bytes); queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', answer: 2, reason: 'undo.not-the-newest' })); },
+    send: (bytes, sequence) => { sent.push(bytes); queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', answer: 2, reason: 'undo.not-kept' })); },
     wire, daemon: { copyVersion: `8450${'2b'.repeat(16)}8250${'3c'.repeat(16)}010104`, signedIn: true },
   });
-  for (const [op, of] of [['undo', 41], ['redo', 7], ['undo', 0]]) assert.equal((await creatorOp({ op, of })).code, 'undo.not-the-newest');
+  for (const [op, of] of [['undo', 41], ['redo', 7], ['undo', 0]]) assert.equal((await creatorOp({ op, of })).code, 'undo.not-kept');
   assert.deepEqual(sent.map((b) => turnOf(decode(b))), [[[5, 1], [9, 41]], [[5, 2], [9, 7]], [[5, 1], [9, 0]]]);
 });
