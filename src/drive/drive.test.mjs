@@ -395,6 +395,21 @@ test('a stop is never undone: a rider\'s, while another place waits to be asked 
   assert.deepEqual([e.sent, ends(e)], [[[0, 90]], []]);
 });
 
+test('a place said while the car still brakes for a stop is driven to once it stands', () => {
+  for (const [who, onRow] of [['the driver', true], ['the driver', false], ['a rider', true]]) {
+    const d = drive();
+    d.k.answered(1, 1, '-', ''); Object.assign(d.v, { moving: true, at: [30, 0], endsInS: 60, steer: { does: 'goes', to: [100, 0], who: null } }); d.tick();
+    if (who === 'the driver') { d.k.stops({ sequence: 50, car: 'car' }); d.k.answered(50, 1, '-', ''); }
+    if (onRow) d.v.steer = { does: 'stops', to: [100, 0], who: null }; // else the copy does not show the braking yet
+    d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } }); d.k.answered(9, 2, 'stopping', 'it is stopping');
+    d.v.steer = { does: 'stops', to: [100, 0], who: null }; d.tick();
+    stands(d);
+    assert.deepEqual([d.sent.at(-1), d.k.current()?.sequence], [[0, 90], 9], who);
+    d.k.answered(d.last(), 1, '-', '');
+    assert.deepEqual(ends(d), [...(who === 'the driver' ? [[50, 'claim-taken']] : []), [1, 'claim-taken']], who);
+  }
+});
+
 test('a stop is never undone: a leg refused only after it was said is not asked for another way', () => {
   // the nearest place there is room for instead
   const d = onLeg(); d.tick(); d.k.stops({ sequence: 50, car: 'car' });

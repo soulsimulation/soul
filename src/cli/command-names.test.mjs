@@ -51,7 +51,7 @@ test('a gathering on now: the way there', () => {
     forms: { be_host: { who: 'anyone', effects: [{ change: 'link', link: 'host', from: 'actor' }] }, stop: { who: { link: 'host' }, effects: [{ change: 'unlink', link: 'host', from: 'actor' }] } } };
   const way = (name) => inCode(onElsewhere(new Map([[id(7), { id: id(7), name, titled: true, kind: 'w:fete', linked: {} }]]), { mine: ['me'], metres: () => 90, entryOf: () => entry, on: new Set([id(7)]) })[0]);
   assert.equal(plain(way(ODD)), `act walk:${id(7)}`);
-  assert.deepEqual(['Garden fete', 'Joe\'s fete'].map(way), ['find Garden fete', 'find "Joe\'s fete"']);
+  assert.deepEqual(['Garden fete', 'Joe\'s fete', 'Garden fete --late'].map(way), ['find Garden fete', 'find "Joe\'s fete"', 'find "Garden fete --late"']);
 });
 
 test('at a gathering: who is there to talk with, and the greeting', () => {

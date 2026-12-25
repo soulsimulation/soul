@@ -56,7 +56,7 @@ export function onElsewhere(rows, { mine, metres, entryOf, on = new Set(), near 
     out.push({ r, m, entry });
   }
   return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, entry }) => {
-    const purpose = purposeOf(entry), go = nameWords(r.name) !== r.name || r.name.startsWith('-') ? `act walk:${r.id}` : `find ${/[',]/.test(r.name) ? nameArg(r.name) : r.name}`;
+    const purpose = purposeOf(entry), go = nameWords(r.name) !== r.name || r.name.startsWith('-') ? `act walk:${r.id}` : `find ${/[',]|\s-/.test(r.name) ? nameArg(r.name) : r.name}`;
     return `the ${namedWord(local(plain(r.kind)).replace(/_/g, ' '), r)} is on now, ${metresText(m)} away${purpose ? ` (${purpose})` : ''}: to go there, \`${go}\``;
   });
 }
