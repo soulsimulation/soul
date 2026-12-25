@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [2d733b0eddf0e7aeffc95740083869c305555f7b, 9047101a92a430e85962135f705c7d37c31fde67]
+        head: [2d733b0eddf0e7aeffc95740083869c305555f7b]
         part: [1]
     env:
       BRAIN_MODE: fake
@@ -26,5 +26,5 @@ jobs:
         working-directory: soul
       - run: node tools/kit.mjs fetch
         working-directory: soul
-      - run: node ../trial/trial/save.mjs
+      - run: node ../trial/trial/number.mjs
         working-directory: soul
