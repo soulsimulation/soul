@@ -11,8 +11,9 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { boxesGlb } from '../../test/boxes-glb.mjs';
-import { LIMITS, adoptOf, fitRecord, glbFacts, overLimit, ownRecord, runAdopt } from './adopt.mjs';
+import { LIMITS, adoptOf, fitRecord, glbFacts, overLimit, ownRecord, runAdopt, withAliases } from './adopt.mjs';
 import { keepUpload, withTops } from './souls-god.mjs';
+import { find } from '../find/find.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GOD = join(here, 'souls-god.mjs');
@@ -122,7 +123,16 @@ test('the words: a name in the god\'s own namespace, --place with --at or --near
   for (const bad of [['m.glb'], ['m.png', '--name', 'mine:x'], ['m.glb', '--name', 'chair'], ['m.glb', '--name', 'mine:x', '--at', '1,2'], ['m.glb', '--name', 'mine:x', '--place']]) {
     assert.throws(() => adoptOf(bad), (e) => ['usage', 'adopt.name'].includes(e.code), bad.join(' '));
   }
+  assert.deepEqual(adoptOf(['m.glb', '--name', 'mine:chair', '--alias', 'Deck chair', '--alias', 'sunbed']).aliases, ['deck chair', 'sunbed']);
+  assert.throws(() => adoptOf(['m.glb', '--name', 'mine:chair', '--alias', '<b>']), { code: 'usage' });
   for (const ns of ['eden', 'souls']) assert.throws(() => adoptOf(['m.glb', '--name', `${ns}:chair`]), { code: 'adopt.name' });
+});
+
+test('--alias: another name is a word of the card beside those it borrows, and `find` finds the thing by it', () => {
+  const like = kindOf('seating/chair.json'), record = withAliases(fitRecord({ kind: 'mine:lounger', facts: glbFacts(boxesGlb(CHAIR)), like }).record, ['deck chair']);
+  assert.deepEqual(record.card.synonyms, [...(like.card.synonyms ?? []), 'also_deck_chair']);
+  assert.equal(record.text.also_deck_chair, 'deck chair');
+  assert.deepEqual(find([{ id: 'l', name: 'thing 1', kind: 'mine:lounger', scale: 'thing' }], 'deck chair', { kinds: { 'mine:lounger': record } }).found.map((r) => r.id), ['l']);
 });
 
 /** A creator's daemon that answers upload and define as the world does, and counts what it was asked. */
@@ -145,6 +155,7 @@ test('A4: the record is printed and saved in kinds-own, as defined; a held uploa
   assert.deepEqual(JSON.parse(d.asked[1].ops[0].entry), saved, 'and what is defined');
   assert.equal(saved.looks.model, `upload:${HASH}`);
   assert.equal(said.saved, 'kinds-own/mine.chair.json');
+  assert.match(said.names, /only as "chair".*--alias/, 'no other name given: the answer asks for one');
 
   const held = standIn({ ...allowed, state: 'held', reason: 'held for the owner\'s review' });
   const h = await runAdopt({ file, kind: 'mine:held', like: 'eden:chair' }, { home, ask: held.ask, library: [kindOf('seating/chair.json')], keepUpload, withTops });

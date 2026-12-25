@@ -1,6 +1,6 @@
 // soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
-//   god adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]
+//   god adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]
 //
 // - **Checked here first.** The file is read in this client (the GLB's JSON chunk and, for the tops, its own
 //   triangles; no mesh library): its bytes, triangles and texture sides against the world's limits (the gateway's
@@ -36,12 +36,14 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = 'adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]';
+const HOW = "adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]";
 
 /** `adopt`'s words: `{ file, kind, like?, place? }`. */
 export function adoptOf(words) {
   const args = [...words];
-  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at');
+  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), aliases = [];
+  for (let a; (a = takeOpt(args, '--alias')) !== undefined;) aliases.push(a.trim().toLowerCase());
+  if (aliases.some((a) => !/^[a-z0-9][a-z0-9' -]{0,39}$/.test(a))) throw usage("--alias is another name for the thing, at most 40 letters: --alias 'deck chair'");
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
   if (args.length !== 1 || !/\.glb$/i.test(args[0]) || !kind) throw usage(HOW);
@@ -56,7 +58,7 @@ export function adoptOf(words) {
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
-  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(place ? { place } : {}) };
+  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}) };
 }
 
 // ---------------------------------------------------------------- the model, read here
@@ -250,6 +252,13 @@ export function fitRecord({ kind, facts, like = null, model = 'upload:pending' }
   };
 }
 
+/** `record` with other names for its kind, which every Soul's `find` reads: each a word of the card, its text beside it. */
+export function withAliases(record, aliases = []) {
+  if (!aliases.length) return record;
+  const named = Object.fromEntries(aliases.map((a) => [`also_${a.replace(/[^a-z0-9]+/g, '_')}`, a]));
+  return { ...record, text: { ...record.text, ...named }, card: { ...record.card, synonyms: [...new Set([...(record.card?.synonyms ?? []), ...Object.keys(named)])] } };
+}
+
 /** Where `adopt` keeps a record in the god's home, to edit and define again. */
 export const ownRecord = (home, kind) => join(home, 'kinds-own', `${kind.replace(':', '.')}.json`);
 
@@ -271,7 +280,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     like = library.find((e) => e.kind === a.like || e.kind.split('@')[0] === a.like || e.kind.split(':').pop() === a.like) ?? null;
     if (!like) throw refused('adopt.unknown-kind', `no kind ${a.like} in this home's library: \`find <words>\` names one`);
   }
-  const { record, fitted } = fitRecord({ kind: a.kind, facts, like });
+  const { record: fit, fitted } = fitRecord({ kind: a.kind, facts, like }), record = withAliases(fit, a.aliases);
 
   const up = await ask({ op: 'upload', path: a.file }, 120_000);
   if (up?.ok === false) return up;
@@ -293,7 +302,8 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
-    defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision` };
+    defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
+    ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, the same command with --alias '<other name>'` }) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {
     const placed = await place(a.kind, record, a.place);
