@@ -154,6 +154,7 @@
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
 //   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent; by a
 //                                                thing in a room, on that room's floor: a thing moved goes there
+//                                                (with a new id; not one that something stands on)
 //   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
 //   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it;
 //                                                a room's id: against one of its walls, its back to it
@@ -319,7 +320,7 @@ import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
+import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -1498,7 +1499,6 @@ const withoutRelation = (words) => {
   return args;
 };
 
-const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 /**
  * The batch with its relation resolved on `world` (describe's answer: each node's parent and `at`, mm in it): beside
  * puts the thing `dist` metres (default 1) from the other toward `dir` (default e; north is −z), in the same parent;
@@ -1539,6 +1539,7 @@ export function resolve(req, relation, world) {
   let turned = [op], gap;
   if (solved) {
     // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
+    if (relation.facing !== undefined && !COMPASS[relation.facing] && !known(relation.facing).at) throw Object.assign(new Error(`cannot face ${relation.facing} from here`), { code: 'relation-unknown' });
     const space = copySpace(world.space ?? []);
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
     gap = relation.from ? spots[0].gap : undefined;
@@ -1557,7 +1558,8 @@ export function resolve(req, relation, world) {
     ops.splice(0, 1, ...placed);
     turned = ops;
   }
-  if (relation.facing !== undefined) {
+  // with a spot chosen, that is for the thing as it faces (`relationSpots`)
+  if (relation.facing !== undefined && !solved) {
     // it would be put back to where it last was (soulsimulation/soulsimulation#9775); a thing on a course goes on by it
     if (self?.moving && !self.now && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
