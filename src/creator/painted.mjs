@@ -7,11 +7,12 @@
 //   entry     every other kind (a creator's own too) by its entry: its palette's names, its shapes' tints and roles.
 //   unknown   a kind with no entry held here, or whose look is an uploaded model: any name passes.
 //   walls     a building's storeys are `level-0`, `level-1` and on: `walls` (or `wall`) is every one of them, those its kind
-//             comes with and those it has more of (an imported house can have six); a storey it has not is refused.
+//             comes with and those it has more of (an imported house can have six); a storey it has not is refused. The
+//             slabs over them, `slab-1` and on, are counted the same way.
 
 import { F_TINT, WHOLE } from './recolor.mjs';
 
-const NAME = /^[a-z][a-z0-9_-]{0,63}$/, LEVEL = /^level-\d$/;
+const NAME = /^[a-z][a-z0-9_-]{0,63}$/, LEVEL = /^level-\d$/, SLAB = /^slab-\d$/;
 /** `<kind> <part> <part> ...`: the library's kinds whose painted parts are not the ones their entries name. */
 const PAINTED = new Map(`
 eden:apple flesh leaf skin stem
@@ -171,7 +172,8 @@ export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => nu
     if (!own) { out.push(o); continue; }
     const was = heldOf(o.node), held = new Set((Array.isArray(was) ? was : []).map((r) => JSON.stringify(r)));
     const its = own.filter((p) => LEVEL.test(p)), levels = its.length ? Array.from({ length: Math.min(10, Math.max(its.length, storeysOf(o.node))) }, (_, k) => `level-${k}`) : [];
-    const parts = [...levels, ...own.filter((p) => !LEVEL.test(p))], rows = new Map(), walls = [];
+    const slabs = own.filter((p) => SLAB.test(p)), more = slabs.length ? Array.from({ length: Math.max(0, levels.length - its.length) }, (_, k) => `slab-${slabs.length + k + 1}`) : [];
+    const parts = [...levels, ...own.filter((p) => !LEVEL.test(p)), ...more], rows = new Map(), walls = [];
     for (const r of o.value) {
       if (!Array.isArray(r) || typeof r[0] !== 'string' || held.has(JSON.stringify(r))) { rows.set(r?.[0], r); continue; }
       const name = r[0].startsWith('part:') ? r[0].slice(5) : null;

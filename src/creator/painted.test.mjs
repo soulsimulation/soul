@@ -23,6 +23,12 @@ test('the walls of a building are its storeys, each of them, over what they had'
   const tall = { storeysOf: () => 4 };
   assert.deepEqual(on('eden:house', [['part:walls', 5]], tall).ops, set([0, 1, 2, 3].map((k) => [`part:level-${k}`, 5])));
   assert.deepEqual(on('eden:cottage', [['part:level-3', 5]], tall).ops, set([['part:level-3', 5]]));
+  // the slabs over them too: a house of six has six; one with none (a greenhouse) gets none
+  const six = { storeysOf: () => 6 };
+  for (const k of [1, 3, 6]) assert.deepEqual(on('eden:house', [[`part:slab-${k}`, 5]], six).ops, set([[`part:slab-${k}`, 5]]));
+  assert.deepEqual(on('eden:house', [['part:slab-7', 5]], six).names, ['walls', 'level-0', 'level-1', 'level-2', 'level-3', 'level-4', 'level-5', 'roof', 'slab-1', 'slab-2', 'slab-3', 'slab-4', 'slab-5', 'slab-6']);
+  assert.equal(on('eden:house', [['part:slab-3', 5]]).code, 'recolor.no-part');
+  assert.equal(on('eden:greenhouse', [['part:slab-1', 5]], six).code, 'recolor.no-part');
   const none = on('eden:cottage', [['part:level-1', 5]]);
   assert.deepEqual([none.code, none.names], ['recolor.no-part', ['walls', 'level-0', 'roof', 'slab-1']]);
   assert.deepEqual(on('eden:house', [['part:walls', 5]], { storeysOf: () => 1 }).ops.at(0).value.length, 2, 'never fewer than its kind is drawn with');
