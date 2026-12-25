@@ -884,7 +884,7 @@ const notedMail = new Set(); // messages an interim `ack` (no --close) answered
 function ownerOf() {
   const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
   if (!open.length) return null;
-  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m, { again: true }) }));
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m, { again: handedMail.has(m.id) || readMail.has(m.id) }) })); // what it is about: in full until a reader has had the message, then in short
   return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
 }
 /** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */

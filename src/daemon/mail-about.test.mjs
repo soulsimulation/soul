@@ -141,6 +141,18 @@ test('a creator\'s message: its words alone, and beside them what was selected, 
   assert.doesNotMatch(c.log(), /THAT|about:/, 'its words are never logged');
 });
 
+test('an agent that never listens meets a message in another answer: there in full, the note to ask too, until it has read it', async (t) => {
+  const c = await client(t, 'creator'), owner = async () => (await c.ask('describe', { within: 0 })).owner.messages.map((m) => m.about);
+  await c.put('m_1', `make THAT one red\n${line({ view: { from: [3, 8, 9], to: [3, 0, -2] } })}`); await c.put('m_2', SENT);
+  for (const time of ['first', 'second']) {
+    const [near, chosen] = await owner();
+    assert.deepEqual([near.near.map((n) => n.id), near.note, near.view.to], [[`${HEX}-2`], NEAR_NOTE, [3, 0, -2]], time);
+    assert.deepEqual([chosen.selected.length, chosen.selected[0].kind], [1, 'eden:lamp'], time);
+  }
+  await c.ask('pending', { within: 0, list: true });
+  assert.deepEqual(await owner(), [undefined, { selected: [{ id: `${HEX}-2`, at: '3,-2' }] }], 'read: in short');
+});
+
 test('a Soul\'s message is left as it came', async (t) => {
   const c = await client(t, 'soul');
   await c.put('m_1', SENT);
