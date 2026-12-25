@@ -24,7 +24,9 @@ const bin = (n) => process.env[n.toUpperCase().replaceAll('-', '_')] ?? join(roo
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-')));
-const base = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', DIRECTORYD_WORLD_STORE: join(dir, 'store'), DIRECTORYD_TEMPLATES: join(dir, 'templates') }; // with templates, none here, it reads the worlds' store
+// With a folder of templates, none in it here, the directory reads the worlds' store, and then it wants its machine's host key.
+const base = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', DIRECTORYD_WORLD_STORE: join(dir, 'store'), DIRECTORYD_TEMPLATES: join(dir, 'templates'),
+  DIRECTORYD_HOST_KEY: join(dir, 'host.key'), DIRECTORYD_HOST_PORT: '1', SOULS_MACHINES: join(dir, 'no-machines.json') };
 const procs = [], daemons = [];
 let origin, front, directory, gateway, olive, cleo, creatorHome;
 
@@ -66,6 +68,7 @@ const role = (...words) => { const r = spawnSync(bin('directoryd'), ['site-opera
 
 before(async () => {
   for (const d of ['store', 'templates']) mkdirSync(join(dir, d));
+  writeFileSync(join(dir, 'host.key'), randomBytes(32).toString('hex'));
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   assert.equal(made.code, 0, made.out);
   // The site's one origin: the world under its name, everything else the directory's.
