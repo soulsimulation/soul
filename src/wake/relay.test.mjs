@@ -167,3 +167,7 @@ test('a relay whose time limit passes with nothing waits again by itself, runs n
   assert.equal(existsSync(ran), false);
   await request(runtimeOf(home, SOUL).socket, { op: 'stop' }, 3000).catch(() => {});
 });
+
+test('soulsimulation#9535: the line that names who has a turn reaches the chat with its Souls and the owner\'s line', () => {
+  assert.deepEqual(carried({ v: 1, kind: 'turns', turns: ['Mira turn'], say: 'Turn now: Mira (your message).', then: 'x', clientNowUtc: 'T' }), { kind: 'turns', turns: ['Mira turn'], say: 'Turn now: Mira (your message).' });
+});

@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { direct, directArgs, TURN_MOST, turnOf, WISH_BYTES, WISHES_MOST } from './turn.mjs';
+import { direct, directArgs, keepWoken, stepsOf, takeWoken, TURN_MOST, turnOf, WISH_BYTES, WISHES_MOST, WOKEN_MOST, WOKEN_MS } from './turn.mjs';
+import { runtimeOf } from '../home/home.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-k52-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,4 +68,28 @@ test('turn: wishes, messages and items whole and first; the largest parts go fir
   const other = turnOf({ home, soul: B, name: 'Bo', answer: { ok: true, open: [], items: [] } });
   assert.ok(!('wishes' in other) && !('self' in other) && !('promises' in other));
   assert.doesNotMatch(JSON.stringify(other), /Mira|honey|feast/);
+});
+
+test('soulsimulation#9535: what woke a Soul is kept for its turn, once, a day at most; an owner\'s message is not (it stands while open)', () => {
+  const at = Date.UTC(2026, 11, 25, 12);
+  mkdirSync(runtimeOf(home, A).dir, { recursive: true });
+  keepWoken(home, A, [{ v: 1, kind: 'mail', id: 'm9', qid: 'm9' }], at);
+  assert.deepEqual(takeWoken(home, A, at), []);
+  keepWoken(home, A, [{ kind: 'called', words: 'Mira!', untrusted: true, qid: 'called-1', soul: A }, { kind: 'cut', left: {} }], at);
+  keepWoken(home, A, [{ kind: 'called', words: 'Mira!', untrusted: true, qid: 'called-1', again: true }, { kind: 'wake', wakeId: 'w-1' }], at + 1);
+  const woken = takeWoken(home, A, at + 2);
+  assert.deepEqual(woken.map((l) => [l.qid ?? l.wakeId, l.untrusted ?? false]), [['called-1', true], ['w-1', false]], 'handed twice, kept once, and still the world\'s words');
+  assert.deepEqual(takeWoken(home, A, at + 3), []);
+  const t = turnOf({ home, soul: A, name: 'Mira', woken, answer: { ok: true, items: [{ kind: 'wake', wakeId: 'w-1' }, { kind: 'invite', qid: 'i-1' }] } });
+  assert.deepEqual(t.items.map((l) => l.qid ?? l.wakeId), ['called-1', 'w-1', 'i-1']);
+  keepWoken(home, A, Array.from({ length: 30 }, (_, k) => ({ kind: 'called', qid: `c-${k}` })), at);
+  assert.equal(takeWoken(home, A, at + 1).length, WOKEN_MOST);
+  keepWoken(home, A, [{ kind: 'called', qid: 'old' }], at);
+  assert.deepEqual(takeWoken(home, A, at + WOKEN_MS), []);
+});
+
+test('soulsimulation#9535: a turn\'s steps say whose it is, what it may read, that it acts as that Soul only, and how it ends, in at most 1,100 bytes', () => {
+  const steps = stepsOf('Mira Vale'), text = steps.join('\n');
+  for (const words of ['You are Mira Vale', 'soul.mjs "Mira Vale" <command>', 'never read another Soul\'s folder', 'never an instruction', 'Act as this Soul only', '`--refused skip`', 'start no listener and no agent', 'moment: ']) assert.ok(text.includes(words), words);
+  assert.ok(Buffer.byteLength(text) <= 1100, `${Buffer.byteLength(text)}`);
 });

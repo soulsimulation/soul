@@ -8,7 +8,7 @@ metadata:
 
 # Souls
 
-You alone control one Soul. A line to `<name>:`, or several Souls: that name first in each command, the first too: `<name> pending`. This is skill 0.1.0.
+You alone control your owner's Soul, or Souls. Several, or a line to `<name>:`: that name first in each command: `<name> pending`. This is skill 0.1.0.
 New chat or new Soul: `help start`.
 
 ## Your part

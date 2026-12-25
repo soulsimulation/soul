@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { FIRST_MESSAGE } from './help-text.mjs';
-import { COMMAND_WORDS, homeSoulsNote, leadingSoul, requestOf } from './souls.mjs';
+import { COMMAND_WORDS, homeSoulsNote, leadingSoul, oneSoulEach, requestOf } from './souls.mjs';
 import { flagsBehind } from './request.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
@@ -95,6 +95,16 @@ test('A2: the first word names one Soul by its id or its name in any case; --sou
   assert.equal(asked('bob', 'look').refused, 'unknown-command', 'a word that names no Soul is the unknown command it is today');
   assert.deepEqual(leadingSoul(['look', 'mira'], TWO), ['look', 'mira'], 'a command word first is the command');
   assert.deepEqual(leadingSoul(['twin', 'look'], [{ id: 's_1', name: 'Twin' }, { id: 's_2', name: 'twin' }]), ['twin', 'look'], 'two Souls of one name: neither');
+  // soulsimulation/soulsimulation#9535: several names in front, or `all`, for the commands that take several.
+  assert.deepEqual(leadingSoul(['Mira,juniper', 'next', '--now'], TWO), ['next', '--now', '--soul', `${MIRA},${JUNIPER}`]);
+  assert.deepEqual(leadingSoul(['Mira, Juniper:', 'cast'], TWO), ['cast', '--soul', `${MIRA},${JUNIPER}`]);
+  assert.deepEqual(leadingSoul(['mira,juniper', 'direct', 'sing'], TWO), ['direct', `${MIRA},${JUNIPER}`, 'sing']);
+  assert.deepEqual([leadingSoul(['all', 'next'], TWO), leadingSoul(['all', 'direct', 'sing'], TWO)], [['next'], ['direct', 'all', 'sing']]);
+  assert.deepEqual(leadingSoul(['Mira,Bob', 'next'], TWO), ['Mira,Bob', 'next'], 'one that names no Soul: none is guessed');
+  assert.deepEqual(leadingSoul(['Vale, Ann', 'next'], [...TWO, { id: 's_4', name: 'Vale, Ann' }]), ['next', '--soul', 's_4'], 'a name with a comma is that Soul');
+  assert.equal(oneSoulEach(leadingSoul(['Mira,Juniper', 'act', 'sit:x-1'], TWO), () => TWO).code, 'one-soul-each');
+  assert.equal(oneSoulEach(leadingSoul(['Mira', 'act', 'sit:x-1'], TWO), () => TWO), null);
+  assert.equal(oneSoulEach(leadingSoul(['Mira,Juniper', 'next'], TWO), () => TWO), null);
   // history's --soul is its question; the named Soul is the one asking.
   const h = asked('mira', 'history', '--soul', 'Juniper');
   assert.deepEqual([h.soul, h.req], [MIRA, { op: 'history', soul: 'Juniper' }]);

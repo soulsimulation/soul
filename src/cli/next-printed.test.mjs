@@ -6,7 +6,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -135,4 +135,54 @@ test('a client that ends before the word came hands its items again when it is b
   const r = await next('next', '--now');
   assert.deepEqual(items(r.lines), all([id]), r.out); assert.ok(r.lines.every((l) => l.again === true), r.out);
   assert.equal(left(), 3);
+}));
+
+// soulsimulation/soulsimulation#9535: one way to look after one Soul, some or all.
+test('several Souls: the last line names who has a turn; each one\'s `turn` holds the steps and what woke it, once', async () => withHome(3, async ({ ids: [juniper, mira, bo], next }) => {
+  const some = await next('Mira,Bo', 'next', '--now'), last = some.lines.at(-1);
+  assert.deepEqual(items(some.lines), all([bo, mira]), some.out);
+  assert.deepEqual([last.kind, [...last.turns].sort()], ['turns', ['Bo turn', 'Mira turn']], some.out);
+  assert.match(last.say, /^Turn now: /);
+  assert.ok(!some.out.includes(juniper) && !last.say.includes('Juniper'), 'a run looks after the Souls it was started for');
+  const first = JSON.parse((await next('Mira', 'turn')).out), again = JSON.parse((await next('Mira', 'turn')).out);
+  assert.deepEqual(first.items.map((l) => l.qid ?? l.wakeId).sort(), ['called-1', 'invite-1', 'wake-1'], 'what `next` printed for it reaches its turn');
+  assert.ok(first.steps.length >= 4 && first.steps[0].includes('You are Mira'));
+  assert.deepEqual(again.items, [], 'once');
+  // One Soul: nothing beside its lines, as ever.
+  const one = await next('Juniper', 'next', '--now');
+  assert.deepEqual([items(one.lines), one.lines.length], [all([juniper]), 3], one.out);
+  const both = await next('Mira,Bo', 'act', 'sit:x-1');
+  assert.deepEqual([both.code, both.lines[0].code], [1, 'one-soul-each'], both.out);
+  const kept = JSON.parse((await next('Mira,Bo', 'direct', 'sing together')).out);
+  assert.deepEqual([kept.kept.length, kept.turns], [2, ['Mira turn', 'Bo turn']]);
+  const cast = JSON.parse((await next('mira,juniper', 'cast', '--json')).out);
+  assert.deepEqual(cast.souls.map((s) => s.name).sort(), ['Juniper', 'Mira']);
+  const yes = JSON.parse((await next('all', 'listening', 'yes')).out);
+  assert.deepEqual(yes.souls.map((s) => s.answer), ['yes', 'yes', 'yes']);
+}));
+
+test('several Souls: a wake the budget holds is said with its Soul, never left out in silence', async () => withHome(5, async ({ next }) => {
+  const names = ['Juniper', 'Mira', 'Bo', 'Wren', 'Pell'];
+  for (let k = 0; k < 8; k++) {
+    const r = await next('next', '--now'), last = r.lines.at(-1);
+    if (r.code === 3 && !last) return assert.ok(k > 0, 'nothing waits any more');
+    assert.equal(last.kind, 'turns', r.out);
+    for (const name of names) assert.ok(last.say.includes(name), `${name}: ${last.say}`);
+    if (r.code === 3) return assert.match(last.say, /^No turn now\. Waiting: .*held by the turn budget/);
+  }
+  assert.fail('never came to rest');
+}, { wakes: 4 }));
+
+test('a run for all listens for a Soul paired while it waits, and says who has no turn', async () => withHome(3, async ({ ids: [, , bo], next, home }) => {
+  await next('next', '--now');
+  const file = join(home, 'credentials.json'), whole = JSON.parse(readFileSync(file, 'utf8')), before = structuredClone(whole);
+  delete before.souls[bo];
+  writeFileSync(file, JSON.stringify(before), { mode: 0o600 });
+  const waiting = next('next', '--within', '30s');
+  await sleep(3000);
+  writeFileSync(file, JSON.stringify(whole), { mode: 0o600 });
+  await sleep(4500);
+  const listening = await request(runtimeOf(home, bo).socket, { op: 'status' }, 3000);
+  assert.equal(listening.listener?.next?.waiting, true, 'the run already waiting listens for Bo');
+  assert.equal((await waiting).code, 3);
 }));

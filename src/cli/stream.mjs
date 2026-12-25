@@ -4,7 +4,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
-import { cutLine, printed, shownWhole } from './fit.mjs';
+import { CHARS_LEAST, cutLine, fitAnswer, printed, shownWhole } from './fit.mjs';
+import { turnsLine } from '../wake/turn.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -137,6 +138,9 @@ export const NEXT_READ_S = 45;
 const TOGETHER_MS = 250, NOW_TOGETHER_MS = 6000;
 /** Characters kept for the line that counts what was left out. */
 const CUT_ROOM = 250;
+/** Of a character budget, kept for the last line of a run for several Souls (`turnsLine`); how long it waits for a Soul's
+ *  word on what still waits for it, and how often a run that listens for all looks for a Soul paired since. */
+const TURNS_ROOM = 800, WAITS_MS = 1500, JOINED_MS = 3000;
 
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
@@ -153,10 +157,17 @@ const CUT_ROOM = 250;
  * waits for now is `held` and left to it. A Soul taken later by a newer listener is `lost`. Either drops that Soul
  * alone: the others are still listened for, and the delivery starts with one `listener` line naming what was dropped.
  * Only a run left with no Soul ends, 4, saying who holds them.
+ * soulsimulation#9535: `several` (`{prefix, off, woken, joined}`) is one way for one Soul, some or all: a run for more than one Soul that
+ * hands something ends with one `turns` line, who has a turn now and who has not, with what waits for those and why (a
+ * `--now` that hands nothing says it when something waits); `woken(soul, lines)` is given what each was handed, for its
+ * `turn`; `joined(known)` answers the Souls paired since the run began, and they are listened for too.
  */
-export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, flush = async () => {}, later = null, readS = NEXT_READ_S,
+export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, flush = async () => {}, later = null, several = null, readS = NEXT_READ_S, joinedMs = JOINED_MS,
   togetherMs = now ? NOW_TOGETHER_MS : TOGETHER_MS, patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
+  const all = [...souls]; // soulsimulation#9535: and those paired while it waits
+  const ofSeveral = () => several !== null && all.length + (several.off?.length ?? 0) > 1;
+  const budget = () => (chars && ofSeveral() ? Math.max(CHARS_LEAST, chars - TURNS_ROOM) : chars);
   const done = new AbortController();
   signal?.addEventListener('abort', () => done.abort(), { once: true });
   const ended = new Promise((ok) => { if (done.signal.aborted) ok(); else done.signal.addEventListener('abort', () => ok(), { once: true }); });
@@ -170,11 +181,13 @@ export async function next(souls, print, { within = null, now = false, chars = n
       const left = until === null ? Infinity : until - Date.now();
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
-      const asked = ask({ op: 'next', listener, start, now, seconds, confirm: true, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
+      const asked = ask({ op: 'next', listener, start, now, seconds, confirm: true, ...(take ? { take: true } : {}), ...(chars ? { chars: budget() } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
         .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
       const got = await Promise.race([asked, ended.then(() => null)]);
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
       if (got?.ok !== true) {
+        // soulsimulation#9535: one of several that cannot go on, or was told to stop, leaves the others listened for
+        if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null };
         if (STREAM_FATAL.has(String(got?.code))) return { code: NEXT_EXIT.cannot, soul, error: { kind: 'error', code: got.code, detail: got.detail ?? null, fatal: true } };
         // The daemon restarted or is not answering yet: wait through it, as a new listener of the next one.
         start = true;
@@ -185,66 +198,116 @@ export async function next(souls, print, { within = null, now = false, chars = n
       start = false; backoff = 1000;
       if (got.held) return { dropped: 'held', soul, since: got.since ?? null };
       if (got.superseded) return { dropped: 'lost', soul };
+      if (got.stopped && ofSeveral()) return { dropped: 'off', soul };
       if (got.stopped) return { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'listening-off', say: 'your owner said stop: run next again only when they ask' } };
       if (got.lines?.length) return itemsOf(soul, got);
       if (now) return { code: NEXT_EXIT.nothing, soul };
     }
   };
-  const runs = souls.map((s) => one(s).then((r) => {
+  const run = (s) => one(s).then((r) => {
     // What several Souls have at once is one delivery: the first items give the other reads a moment more.
-    if (r?.code === NEXT_EXIT.items && souls.length > 1) together ??= setTimeout(() => done.abort(), togetherMs);
-    else if (r && !r.dropped && r.code !== NEXT_EXIT.nothing && !(now && souls.length > 1)) done.abort();
+    if (r?.code === NEXT_EXIT.items && all.length > 1) together ??= setTimeout(() => done.abort(), togetherMs);
+    else if (r && !r.dropped && r.code !== NEXT_EXIT.nothing && !(now && all.length > 1)) done.abort();
     return r;
-  }));
-  const all = (await Promise.all(runs)).filter(Boolean);
-  clearTimeout(together);
-  const nameOf = (id) => souls.find((s) => s.soul === id)?.name ?? id;
-  const dropped = all.filter((r) => r.dropped), results = all.filter((r) => !r.dropped);
+  });
+  const runs = all.map(run);
+  const joining = several?.joined && !now ? setInterval(() => {
+    let more = [];
+    try { more = several.joined(new Set(all.map((s) => s.soul))); } catch { /* the home is being written: asked again */ }
+    for (const s of more) { all.push(s); runs.push(run(s)); }
+  }, joinedMs) : null;
+  const ends = [];
+  for (let k = 0; k < runs.length; k = ends.length) ends.push(...await Promise.all(runs.slice(k)));
+  clearTimeout(together); clearInterval(joining);
+  const answers = ends.filter(Boolean);
+  const nameOf = (id) => all.find((s) => s.soul === id)?.name ?? id;
+  const dropped = answers.filter((r) => r.dropped), results = answers.filter((r) => !r.dropped);
   const held = dropped.filter((r) => r.dropped === 'held').map((r) => nameOf(r.soul)), lost = dropped.filter((r) => r.dropped === 'lost').map((r) => nameOf(r.soul));
   const first = results.find((r) => r.code === NEXT_EXIT.items) ?? results.find((r) => r.code === NEXT_EXIT.cannot) ?? results.find((r) => r.code === NEXT_EXIT.stopped);
   const at = () => clock().toISOString(), quoted = (w) => (/\s/.test(w) ? JSON.stringify(w) : w);
-  if (dropped.length && dropped.length === souls.length) {
+  const why = { held: 'another chat listens for it', lost: 'another chat listens for it', off: 'you said no to listening', broken: 'it cannot go on: its `status` says why' };
+  if (dropped.length && dropped.length === all.length && !held.length && !lost.length) {
+    const broken = dropped.filter((r) => r.dropped === 'broken');
+    for (const r of broken) line(r.soul, { kind: 'error', code: r.code, detail: r.detail, fatal: true });
+    if (broken.length) return NEXT_EXIT.cannot;
+    print({ v: 1, kind: 'stopped', why: 'listening-off', souls: dropped.map((r) => nameOf(r.soul)), clientNowUtc: at(), say: 'your owner said stop: run next again only when they ask' });
+    return NEXT_EXIT.stopped;
+  }
+  if (dropped.length && dropped.length === all.length) {
     const names = dropped.map((r) => nameOf(r.soul)), them = names.join(', ');
     print({ v: 1, kind: 'stopped', why: lost.length ? 'newer-listener' : 'held', souls: names, clientNowUtc: at(),
       say: `${lost.length ? 'a newer listener took over' : 'another listener is waiting for'} ${them}: do not run next again from here as it was. ` +
         `To listen for one of them here, take it by name: \`next ${quoted(names[0])}\` (the other listener then stops listening for it).` });
     return NEXT_EXIT.stopped;
   }
-  if (dropped.length) {
+  if (held.length || lost.length) {
     print({ v: 1, kind: 'listener', lost, held, clientNowUtc: at(),
       say: `${[lost.length ? `taken by a newer listener: ${lost.join(', ')}` : '', held.length ? `another listener waits for ${held.join(', ')}` : ''].filter(Boolean).join('; ')}. ` +
         'This run listens for the others; `next <soul>` takes one back.' });
   }
+  /** soulsimulation#9535: what waits still for each Soul not in `turns`, asked of its client: `[{ soul, name, n, why }]`. */
+  const waitsFor = async (turns) => {
+    const rest = all.filter((s) => !turns.has(s.soul) && !dropped.some((r) => r.soul === s.soul));
+    const asked = await Promise.all(rest.map((s) => Promise.resolve(s.ask({ op: 'status', peek: true, cast: true }, WAITS_MS)).catch(() => null)));
+    return rest.flatMap(({ soul }, k) => {
+      const w = asked[k]?.ok === true ? asked[k].waiting ?? { items: 0, wakes: 0 } : null, name = nameOf(soul);
+      if (!w) return [{ soul, name, why: 'its client did not answer: `next` goes on asking' }];
+      return w.items ? [{ soul, name, n: w.items + w.wakes, why: 'not taken up yet: its turn is still going, or it needs one' }] : w.wakes ? [{ soul, name, n: w.wakes, why: 'held by the turn budget: `automation`' }] : [];
+    });
+  };
+  /** The run's last line: who of its Souls has a turn now (`turns`: what was printed for each), and who has not. */
+  const whose = (turns, waits) => {
+    const left = waits.filter((w) => !turns.has(w.soul)), named = new Set([...turns.keys(), ...left.map((w) => w.soul), ...dropped.map((r) => r.soul)]);
+    const l = turnsLine({ turns: [...turns].map(([soul, lines]) => ({ name: nameOf(soul), kinds: lines.map((x) => x.kind).filter((x) => x !== 'cut') })), waits: left, prefix: several.prefix,
+      quiet: all.filter((s) => !named.has(s.soul)).map((s) => nameOf(s.soul)),
+      apart: [...dropped.map((r) => ({ name: nameOf(r.soul), why: why[r.dropped] })), ...(several.off ?? []).map((name) => ({ name, why: why.off }))] });
+    const whole = { v: 1, ...l, clientNowUtc: at() };
+    print(chars ? JSON.parse(fitAnswer(whole, TURNS_ROOM)) : whole);
+  };
   // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
-  if (!first) return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
+  if (!first) {
+    if (now && ofSeveral() && results.length) { const waits = await waitsFor(new Map()); if (waits.length) whose(new Map(), waits); }
+    return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
+  }
   if (!first.lines) { line(first.soul, first.error); return first.code; }
   // One delivery: every Soul's items are printed, whoever answered first. Within a character budget the first Soul's
   // fit; beside them others' that do not fit are left, and wait on. Only then is each client told what was printed: what
   // no word comes for (this process was killed, its output closed) is handed again.
   let used = 0, k = 0;
   const mails = (r) => r.lines.some((l) => l.kind === 'mail');
-  for (let list = results.filter((r) => r.lines); list.length; list = late.splice(0)) {
-    list.sort((a, b) => mails(b) - mails(a)); // the owner first
-    const said = [], left = {};
-    for (const r of list) {
-      const shown = [], places = []; // the lines printed, and their places in the client's answer
-      for (const [n, l] of r.lines.entries()) {
-        const size = printed(l, r.soul);
-        if (chars && k > 0 && used + size > chars - CUT_ROOM) { left[l.kind] = (left[l.kind] ?? 0) + 1; continue; }
-        used += size; shown.push(l); places.push(n); line(r.soul, l);
+  const turns = new Map(); // soulsimulation#9535: each Soul handed something, with what was printed for it
+  const deliver = async (list) => {
+    for (; list.length; list = late.splice(0)) {
+      list.sort((a, b) => mails(b) - mails(a)); // the owner first
+      const said = [], left = {};
+      for (const r of list) {
+        const shown = [], places = []; // the lines printed, and their places in the client's answer
+        for (const [n, l] of r.lines.entries()) {
+          const size = printed(l, r.soul);
+          if (chars && k > 0 && used + size > budget() - CUT_ROOM) { left[l.kind] = (left[l.kind] ?? 0) + 1; continue; }
+          used += size; shown.push(l); places.push(n); line(r.soul, l);
+        }
+        k++;
+        if (shown.some((l) => l.kind !== 'cut')) turns.set(r.soul, [...(turns.get(r.soul) ?? []), ...shown]);
+        if (ofSeveral()) several.woken?.(r.soul, shown); // before its client is told: a run killed here loses none
+        const { ask } = all.find((s) => s.soul === r.soul), quiet = (req) => ask(req, patienceMs).catch(() => null);
+        said.push(async () => {
+          if (tell === true) await quiet({ op: 'told', whole: shownWhole({ items: r.lines }, { items: shown }) });
+          // An older client (its update waits for an act's end) asks for no word, and would take it for a command of the turn.
+          if (r.confirm) await quiet({ op: 'printed', listener, lines: places });
+        });
       }
-      k++;
-      const { ask } = souls.find((s) => s.soul === r.soul), quiet = (req) => ask(req, patienceMs).catch(() => null);
-      said.push(async () => {
-        if (tell === true) await quiet({ op: 'told', whole: shownWhole({ items: r.lines }, { items: shown }) });
-        // An older client (its update waits for an act's end) asks for no word, and would take it for a command of the turn.
-        if (r.confirm) await quiet({ op: 'printed', listener, lines: places });
-      });
+      if (Object.keys(left).length) print({ v: 1, ...cutLine(chars, left), clientNowUtc: at() });
+      if (later) { later.push(...said); continue; }
+      await flush();
+      await Promise.all(said.map((f) => f()));
     }
-    if (Object.keys(left).length) print({ v: 1, ...cutLine(chars, left), clientNowUtc: at() });
-    if (later) { later.push(...said); continue; }
-    await flush();
-    await Promise.all(said.map((f) => f()));
+  };
+  await deliver(results.filter((r) => r.lines));
+  if (ofSeveral()) {
+    const waits = await waitsFor(turns);
+    await deliver(late.splice(0)); // what came while they were asked
+    whose(turns, waits);
   }
   return first.code;
 }

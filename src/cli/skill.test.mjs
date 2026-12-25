@@ -338,9 +338,12 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
   for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
-  for (const words of ['`<soul>` your id', '`pending`', '`direct`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  for (const words of ['`<soul> turn` starts it', '`pending`', '`direct`', 'never read another Soul\'s folder', '**A helper each.**', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  // soulsimulation#9535: the loop is taught once, for one Soul and for ten, in help awake
+  for (const words of ['One way, for one Soul, some or all', '`Mira,Bo next`', '`turns`', '`Mira turn`', 'Start `next` again, last']) assert.ok(pages.awake.includes(words), words);
+  assert.ok(!/^\d\. /m.test(pages.director), 'help director numbers no loop of its own');
   // soulsimulation#9535: what a conductor missed: who starts a first turn, and how a group's goal is held by the world
-  assert.ok(pages.director.includes('**First turns.** Neither `cast up` nor a wish starts a turn'));
+  assert.ok(pages.director.includes('**First turns.** Neither `cast up` nor a wish starts a turn') && pages.director.includes('`turns`'));
   for (const words of ['never one sentence to `all`', '"in a rule"', 'stays open 60 seconds', 'It is done when the world says so']) assert.ok(pages['director-together'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });

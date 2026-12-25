@@ -26,6 +26,7 @@ import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Refused, soulsWithTokens } from './home.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
+import { turnRun } from '../wake/turn.mjs';
 import { LOOK_PRESETS } from '../cli/request.mjs';
 import { pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
@@ -230,9 +231,11 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   const failed = rows.filter((r) => r.paired === 'failed' || r.joined === false || (r.dressed && r.dressed !== true));
   const ready = rows.filter((r) => r.joined && !failed.includes(r)).length;
   const reason = (r) => r.dressed?.pending ? `receipt ${r.dressed.sequence} --wait` : r.code ?? r.dressed?.unknown ?? r.dressed?.refused ?? 'failed';
-  return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
+  // soulsimulation#9535: a Soul just paired has had no turn, and nothing wakes it: its first is named here
+  const turns = rows.filter((r) => r.joined && r.paired !== 'kept').map((r) => turnRun(r.name));
+  return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
     say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ` +
-      `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). Next: \`help director\`.` };
+      `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). ${turns.length ? 'Give each its first turn now (\`turns\`), then \`next\`: ' : 'Next: '}\`help director\`.` };
 }
 
 /**

@@ -45,7 +45,8 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 
 ## The Soul's commands
 
-`node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
+`node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`, and `<soul>,<soul>` or `all`
+in front of `next`, `cast`, `direct` and `listening` (any other: `one-soul-each`, nothing sent); any command takes
 `--soul <id>`, `--home <path>` and `--chars <n>`. A flag the command has no use for is refused (`unknown-flag`, with the
 command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the table.
 
@@ -62,7 +63,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `calendar` | `calendar` \| `calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["<description>"]` \| `calendar interest\|not-coming <id>` | `items`, `blank`, `calendarNote`, `board`, `then`, `item`; an invited Soul's `not-coming`: `event`, `not_coming`, `told`, `note`, `next` | help time | 0.1.0 |
 | `can` | `can <act> [<arg id>...]` | `can`, `reason`, `current`, `aboard` | help acts | 0.1.0 |
 | `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `load_unseen`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
-| `cast` | `cast [--json]` \| `cast up <cast.json\|picnic\|workshop> [--world <url>] [--owner <person>]` | `home`, `souls`, `more`, `paused`, `budget`, `listener`, `step`, `world`, `link`, `waiting`, `notes`, `ms`, `say` | help director | 0.1.0 |
+| `cast` | `[<name>[,<name>]...] cast [--json]` \| `cast up <cast.json\|picnic\|workshop> [--world <url>] [--owner <person>]` | `home`, `souls`, `more`, `paused`, `budget`, `listener`, `step`, `world`, `link`, `waiting`, `turns`, `notes`, `ms`, `say` | help director | 0.1.0 |
 | `catalog` | `catalog [--cursor <n>] [--fresh]` | `kinds`, `total`, `from`, `next`, `nodes`, `entries` | help find | 0.1.0 |
 | `consolidate` | `consolidate [--force]` | `soul`, `skipped`, `consolidated`, `clipped`, `lines`, `notesMerged`, `proposed`, `calls`, `tokens`, `usd` | none | 0.1.0 |
 | `context` | `context [<words>] [--cursor <n>] [--kinds] [--fresh]` | `total`, `targets`, `nextCursor`, `hidden`, `note` | help find | 0.1.0 |
@@ -73,7 +74,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `default` | `default <Soul id or name>` \| `default none`; pairing a second Soul makes the first the default | `default` | help away-setup | 0.1.0 |
 | `develop` | `develop` (the steps, as text) \| `develop guide <step>` (one step's page, as text) \| `develop known "<words>" [--words-yes] [--send <code>]` \| `develop known --case <case id> [--send <code>]` (without `--send` it shows the exact words and sends nothing) \| `develop known --file <path>... [--world] [--send <code>]` (open pull requests that change those files; the paths are never sent) \| `develop work [--all\|--wishes]` \| `develop mine (--user <GitHub name>\|--gh)`; each takes `--gh` \| `develop folder [--in <folder>]` (makes one folder for a rehearsal, in `/tmp` or else in `TMPDIR`, never under a folder that holds a `.souls`, and prints the lines to run there with their real paths; it fetches and runs nothing) \| `develop outgoing <file>...` (a check, on this computer, of text about to be published; it fails when anything was found or could not be read) (for an owner who asked to work on Souls itself; reads public GitHub and writes nothing; taught by `help develop`, a page nothing in play names: soulsimulation/soulsimulation#8641) | `folder`, `made`, `yes`, `lines`, `sent`, `wouldSend`, `leftOut`, `send`, `total`, `matches`, `untrusted`, `github`, `then`, `labels`, `marked`, `free`, `work` (each with `needs`, `size`, `proof`, `claimed`, `lastWord`, `pull`, `unread` where they apply), `unmarked`, `wishes`, `say`, `user`, `contributions` (an open issue with `marked`, `claimed`, `by`, `pull`, `pullPage`, `next`), `result`, `lookedFor`, `files`, `found`, `more`, `notChecked`, `lookAt`, `cannot` | help develop | 0.6.36 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
-| `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
+| `direct` | `direct <Soul[,Soul]\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `turns`, `note`, `file`, `souls` | help director | 0.1.0 |
 | `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`; `memory-line-kept`: a cut-off line of a Soul's memory, set aside beside its log, with `soul`, `files`, `say`), `copies` (how a client started from this home keeps its copy: `kept`, `applied` or `by-hash`, and `say`), `reap`, `otherHomes` (as `daemons` has it), `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | none | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul`, `unsaved` | help account | 0.1.0 |
@@ -93,7 +94,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |
 | `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | none | 0.1.0 |
-| `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
+| `listening` | `[<name>[,<name>]...] listening [yes\|no]` | `soul`, `answer`, `offer`, `next`; for several `souls` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
@@ -102,7 +103,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
 | `moments` | `moments [--day <YYYY-MM-DD>] [--days <n>] [--json]` | `moments`, `more`, `note` | help pictures | 0.1.0 |
 | `news` | `news [--all\|--new]` | `items`, `from`, `note`, `new`, `newest`, `then` | help news | 0.1.0 |
-| `next` | `next [--soul <id>]... [--within <time>] [--now]` | lines: `v`, `kind`, `soul` | help director | 0.1.0 |
+| `next` | `[<name>[,<name>]...] next [--soul <id>]... [--within <time>] [--now]` | lines: `v`, `kind`, `soul`; for several Souls the last is `turns`: `turns`, `say`, `then` | help awake | 0.1.0 |
 | `now` | `now "<line>"` \| `now [--clear]` | `now` | help talk | 0.1.0 |
 | `object` | `object <id> [<offer> [<name>=<value>...\|'<params json>']] [--for <message id>]` | as `inspect`; with an offer, as `act` | help acts | 0.1.0 |
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
@@ -140,7 +141,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |
 | `together` | `together kinds` \| `together offer <word> <name\|id>...` \| `together accept\|decline\|leave <offer id\|word>` \| `together withdraw <offer id\|activity>` | `basis`, `activities`; the wait fields | help together | 0.1.0 |
-| `turn` | `turn [--soul <id>]` | `soul`, `connected`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | none | 0.1.0 |
+| `turn` | `turn [--soul <id>]` | `soul`, `connected`, `steps`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | none | 0.1.0 |
 | `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping`, `skillEdited`, `skillBack`, `skillMissing` | help start | 0.1.0 |
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |

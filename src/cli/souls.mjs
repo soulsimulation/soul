@@ -31,9 +31,10 @@
 //   souls.mjs output [--chars <n>|off]        K47: the home's character budget for next, look and act --wait: over it,
 //                                             the most important part first and what was left out named; a command's
 //                                             own `--chars <n>` (0: all) wins (an app that shows only 2,000, Hermes)
-//   souls.mjs turn [--soul <id>]              K52: what one Soul's turn starts from, in at most 6,000 bytes: who it
-//                                             is, the owner's wishes, what waits for it (ids), its plan, promises,
-//                                             goals, next scheduled items and the brief; takes what it shows (wake/turn.mjs)
+//   souls.mjs turn [--soul <id>]              K52: what one Soul's turn starts from, in at most 6,000 bytes: the steps of
+//                                             a turn, who it is, the owner's wishes, what woke it and what waits (ids),
+//                                             its plan, promises, goals, next scheduled items and the brief; takes what
+//                                             it shows (wake/turn.mjs)
 //   souls.mjs direct <Soul|all> "<words>"     K52: keeps an owner's wish for a Soul's turns; `direct <Soul>` lists
 //                                             them, `--done <n>` and `--clear` end them (at most 5, 300 bytes each)
 //   souls.mjs listening [yes|no]              the owner's answer to live listening, kept in the Soul's folder (D2);
@@ -241,7 +242,9 @@
 //                                             offers where known, a page at a time (K11)
 //   souls.mjs context [<words>] [--cursor n] [--kinds]  the named places and things, with the world's text for them (#3704)
 //   souls.mjs views <name> [<name>...] [--out f.png]   reference pictures: each drawn here as shoot draws it (#3704)
-//   any of them [--soul <id>]                 which Soul, when the home has more than one
+//   any of them [--soul <id>]                 which Soul, when the home has more than one; its name in front is the same
+//   souls.mjs Mira,Bo next | cast | direct "<words>" | listening yes   some of them (`all` in front: every one);
+//                                             any other command is one Soul's own and is refused for several
 //
 // The home is SOULS_HOME, else the nearest .souls; the daemon's library is SOULS_REPLICA_PKG.
 
@@ -284,7 +287,7 @@ import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
-import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
+import { BRIEF_BYTES, TURN_MOST, direct, directArgs, keepWoken, severalSouls, takeWoken, turnOf, turnsLine } from '../wake/turn.mjs';
 import { COMMAND_WORDS, LOCAL, OPS, UNLISTED, USAGES, asksHow, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
@@ -309,6 +312,7 @@ export function agentLabel(env = process.env) {
 
 /**
  * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now] [--relay <app>]`.
+ * `Mira,Bo next` arrives as one `--soul` with both ids (soulsimulation/soulsimulation#9535).
  * A Soul by its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home. souls#6567:
  * `--relay` takes a name of the relay table (wake/relay.mjs) and nothing else, and never goes with `--now`.
  */
@@ -343,7 +347,7 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
   if (relay?.refused) { say({ kind: 'error', ...relay.refused, fatal: true }); return NEXT_EXIT.usage; }
   const tokens = soulsWithTokens(home);
   let souls;
-  try { souls = a.souls.length ? [...new Set(a.souls.map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
+  try { souls = a.souls.length ? [...new Set(a.souls.flatMap((s) => severalSouls(s, listSouls(home))?.ids ?? [s]).map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
     say({ kind: 'error', code: e.code ?? 'no-such-soul', detail: String(e.message ?? e).slice(0, 200), fatal: true }); return NEXT_EXIT.usage;
   }
   if (!souls.length) { say({ kind: 'error', code: 'not-paired', detail: 'no Soul is paired in this home', fatal: true }); return NEXT_EXIT.cannot; }
@@ -353,12 +357,18 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     return NEXT_EXIT.stopped;
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
-  const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  const askOf = (soul, name) => ({ soul, name: name ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) });
+  const asks = souls.filter((s) => !off.includes(s)).map((soul) => askOf(soul, names.get(soul)));
+  // soulsimulation/soulsimulation#9535: with none named it listens for all, one paired while it waits too; and a run for
+  // several Souls ends with who has a turn now and who has not, `woken` keeping for each what woke it, for its `turn`.
+  const several = { off: off.map((s) => names.get(s) ?? s), prefix: commandPrefix(),
+    woken: (soul, got) => keepWoken(home, soul, got),
+    ...(a.souls.length || a.now ? {} : { joined: (known) => soulsWithTokens(home).filter((s) => !known.has(s) && listeningOf(soulDirOf(home, s))?.answer !== 'no').map((s) => askOf(s, listSouls(home).find((x) => x.id === s)?.name)) }) };
   // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
   if (signal) signal.addEventListener('abort', stop, { once: true });
   else for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
-  const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
+  const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal, several };
   if (relay) {
     // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
     // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
@@ -386,14 +396,15 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
 }
 
 /** K52 (#6204): `turn [--soul <id>]`: the daemon's `turn` read (it takes what it hands), with the Soul's own folder. */
-async function turnCommand(home, words) {
+async function turnCommand(home, words, chars = null) {
   if (!(words.length === 0 || (words.length === 2 && words[0] === '--soul'))) throw Object.assign(new Error('usage: turn [--soul <id>]'), { code: 'turn-usage' });
   const { soul, resident } = await chooseCommandSoul(home, words[1]);
   const req = { op: 'turn', most: BRIEF_BYTES, tell: true };
   const answer = resident ? await request(runtimeOf(home, soul).socket, req, DAEMON_PATIENCE_MS)
     : await call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
   if (answer?.ok === false) return { ...answer, soul };
-  const turn = turnOf({ home, soul, name: listSouls(home).find((x) => x.id === soul)?.name ?? null, answer });
+  // soulsimulation/soulsimulation#9535: what woke this Soul, as the `next` of the chat that looks after several printed it
+  const turn = turnOf({ home, soul, name: listSouls(home).find((x) => x.id === soul)?.name ?? null, answer, woken: takeWoken(home, soul), prefix: commandPrefix(), ...(chars ? { most: Math.min(TURN_MOST, chars) } : {}) });
   // soulsimulation#9773: words cut to fit the turn were not told: they wait on
   await request(runtimeOf(home, soul).socket, { op: 'told', whole: shownWhole(answer, turn) }, DAEMON_PATIENCE_MS).catch(() => null);
   return turn;
@@ -413,11 +424,12 @@ export function directWords(words, souls) {
   return souls.some((s) => s.id === id && named(s)) ? [id, ...rest] : [id, first, ...rest];
 }
 
-/** K52: `direct <Soul|all> "<words>" | direct <Soul> [--done <n> | --clear]`: the owner's wishes, in each Soul's folder. */
+/** K52: `direct <Soul|all> "<words>" | direct <Soul> [--done <n> | --clear]`: the owner's wishes, in each Soul's folder.
+ *  Several: `Mira,Bo direct "<words>"` (soulsimulation/soulsimulation#9535). */
 function directCommand(home, words) {
   const rows = listSouls(home), a = directArgs(directWords(words, rows));
   if (a.refused) throw Object.assign(new Error(a.refused), { code: 'direct-usage' });
-  const ids = a.who === 'all' ? rows.map((s) => s.id) : [chooseSoul(home, a.who)];
+  const ids = a.who === 'all' ? rows.map((s) => s.id) : severalSouls(a.who, rows)?.ids ?? [chooseSoul(home, a.who)];
   if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
   return direct(a, ids.map((id) => ({ id, name: rows.find((r) => r.id === id)?.name ?? null, dir: soulDirOf(home, id) })));
 }
@@ -532,6 +544,9 @@ export function pendingOffers(home, soul, { skill = true } = {}) {
  * yet, so offer it once), `listening yes|no` records what the owner said. Only the owner's own words set it.
  */
 function listening(home, named, args) {
+  // soulsimulation/soulsimulation#9535: `Mira,Bo listening yes`, `all listening`: one answer kept for each
+  const several = named === undefined ? null : severalSouls(named, listSouls(home));
+  if (several) return { ok: true, souls: several.ids.map((id) => listening(home, id, args)).map(({ ok: _ok, offer: _offer, ...one }) => one) };
   const soul = chooseSoul(home, named, soulsWithTokens(home)), dir = soulDirOf(home, soul);
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
@@ -564,6 +579,8 @@ export async function runViews(args, shootOne) {
 export function leadingSoul(words, souls) {
   const [given, ...rest] = words;
   if (given === undefined || given.startsWith('-') || COMMAND_WORDS.has(given)) return words;
+  const several = severalSouls(given, souls);
+  if (several) return severalWords(several, rest);
   // souls#8014: written as the owner's line names it (`Milo: look`), the name with its colon or comma is the same.
   const first = given.replace(/[:,]$/, '');
   const byId = souls.filter((s) => s.id === first);
@@ -571,6 +588,24 @@ export function leadingSoul(words, souls) {
   if (found.length !== 1) return words;
   const flag = rest[0] === 'history' ? '--as' : '--soul';
   return rest.includes(flag) ? rest : [...rest, flag, found[0].id];
+}
+
+/** The commands that take one Soul, some or all of them in front (soulsimulation/soulsimulation#9535). Every other command is one Soul's own. */
+export const SEVERAL = new Set(['next', 'cast', 'direct', 'listening']);
+/** The words of a command several Souls were named before: `--soul <id>,<id>` behind it. `all` is what `next` and `cast` do unnamed. */
+function severalWords({ ids, all }, rest) {
+  const [command, ...args] = rest;
+  if (command === 'direct') return ['direct', all ? 'all' : ids.join(','), ...args];
+  if (all && (command === 'next' || command === 'cast')) return rest;
+  return command === undefined ? rest : [...rest, '--soul', ids.join(',')];
+}
+/** The refusal of a command that is one Soul's own, given for several: what one Soul does is decided in its own turn. Else null. */
+export function oneSoulEach(argv, souls) {
+  const k = argv.indexOf('--soul'), ids = k >= 0 ? (argv[k + 1] ?? '').split(',') : [], command = argv[0];
+  if (ids.length < 2 || SEVERAL.has(command) || !COMMAND_WORDS.has(command)) return null;
+  const rows = souls(), names = ids.map((id) => { const s = rows.find((r) => r.id === id); return s && (s.name ?? s.id); });
+  if (!names.every(Boolean)) return null; // one Soul's name with a comma in it
+  return { ok: false, code: 'one-soul-each', detail: `\`${command}\` is one Soul's own: nothing was sent. Give each its own turn (\`${names[0]} turn\`) and send it there, one name in front`, help: 'help director' };
 }
 
 /**
@@ -794,7 +829,9 @@ function severalLine({ names, word, login, first }, name) {
       : first === me ? `this chat runs ${me}, the default: commands with no --soul go to it; the others need --soul and their name.`
         : `this chat runs ${me}, so add --soul ${word} to each of its commands; commands with no --soul keep going to ${first}, the default.`) +
     (names.length > 3 ? ` For several at once, \`${p} help director --soul ${word}\` teaches cast up.` : '') +
-    (login ? '' : ` \`${p} help account --soul ${word}\` says how a login makes the next Soul with no card.`);
+    (login ? '' : ` \`${p} help account --soul ${word}\` says how a login makes the next Soul with no card.`) +
+    // soulsimulation#9535: the session that had one Soul goes on with the listener it has
+    ` A listener this chat has waiting with no name in it takes in ${me} too: start no second.`;
 }
 
 /** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
@@ -1042,6 +1079,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // soulsimulation/soulsimulation#8804: before anything is read or asked, what is the owner's is refused to an away turn.
   const theirs = refusedAway(process.argv.slice(2));
   if (theirs) { out(theirs); process.exit(1); }
+  // soulsimulation/soulsimulation#9535: a command that is one Soul's own is never sent for several at once.
+  const each = oneSoulEach(process.argv.slice(2), () => listSouls(findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed })));
+  if (each) { out(each); process.exit(1); }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file);
   // souls#6426: `help skill` prints this home's core.
@@ -1075,8 +1115,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     newsHome = home;
     keepGoodSettings(home); // #6073: the settings' last good copy, for `doctor --fix`
     (await import('../home/elsewhere.mjs')).noteHome(home); // souls#6570: an older home this command uses, for `doctor` elsewhere
-    // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
-    const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
+    // K47: the home's budget holds for the agent's own reads (`next`, `turn`, `look`, `act --wait`); a command's --chars for any.
+    const agentRead = process.argv[2] === 'next' || process.argv[2] === 'turn' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
     if (!FLOOR_FREE.has(process.argv[2]) && !process.env[FLOOR_MARK]) {
       const exit = await keepToFloor(home, given, named);
@@ -1097,7 +1137,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     if (process.argv[2] === 'next') process.exit(await nextCommand(home, process.argv.slice(3), fitChars));
     // K52 (#6204): `turn` and `direct` (wake/turn.mjs), printed whole and alone: no news or help is added to a turn's read.
     if (process.argv[2] === 'turn' || process.argv[2] === 'direct') {
-      const answer = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3)) : directCommand(home, process.argv.slice(3));
+      const answer = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3), fitChars) : directCommand(home, process.argv.slice(3));
       process.stdout.write(JSON.stringify(answer) + '\n');
       process.exit(answer.ok === false ? 1 : 0);
     }
