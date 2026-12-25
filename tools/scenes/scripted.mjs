@@ -80,7 +80,7 @@ export const PLAYS = {
         [/brings the loaf/, async (me) => {
           const [loaf, table] = [await me.id('loaf'), await me.id('supper table')];
           await me.act(`pick_up:${loaf}`); await me.act(`walk:${table}`);
-          const there = (await me.cmd('set-down', loaf, 'next_to', table, '--wait')).ok !== false;
+          const there = (await me.cmd('set-down', loaf, 'on', table, '--wait')).ok !== false;
           await me.say('Supper is ready, come and sit down!'); await me.sit('supper chair');
           return there ? 'the loaf is there and I sit' : 'the loaf is not there';
         }],

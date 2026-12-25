@@ -164,7 +164,7 @@ test('commands side by side: none loses what another wrote, and each answer is t
 test('a Soul\'s turn says the scene is the director\'s, that its owner goes first and that it may say no; a part that has begun waits for it', () => {
   const { home, page, run } = fresh(); run(0, 'start', page);
   const turn = (soul, answer = { ok: true }) => turnOf({ home, soul, scene: partOf(home, soul, T + 11_000), answer });
-  assert.match(turn('s_mira').next, /^a scene is on .*take your place/);
+  assert.match(turn('s_mira').next, /^a scene is on .*not begun: stand ready/);
   run(10, 'now', '1'); run(10, 'change', 'Mira gives the bread to Bo at once');
   const t = turn('s_mira');
   assert.equal(t.scene.from, 'the director of this scene'); assert.doesNotMatch(JSON.stringify(t.scene), /from your owner|"your owner"/);

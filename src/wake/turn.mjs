@@ -133,7 +133,7 @@ function shortPart({ title, where, you, with: _with, changed, ...rest }) {
 
 function nextOf(out, open) {
   const ends = 'end the turn with a plan, a scheduled wake or a rest';
-  const part = !out.scene ? null : 'since_s' in out.scene ? 'your part of the scene has begun (`scene.now`): carry it out if you have not, or say no' : 'a scene is on (`scene`): take your place';
+  const part = !out.scene ? null : 'since_s' in out.scene ? 'your part of the scene has begun (`scene.now`): carry it out if you have not, or say no' : 'a scene is on (`scene`), not begun: stand ready, take no seat and no thing yet';
   if (open.length) return `serve each open message: act <act> --for <its id>, or answer it: ack <its id> "<reply>" --close done|failed${part ? `; then ${part}` : ''}`;
   if (out.items?.length || out.wakes?.length) return `act on what waits, as this Soul${part ? `; ${part}` : ''}; ${ends}`;
   if (part) return `${part}; ${ends}`;
