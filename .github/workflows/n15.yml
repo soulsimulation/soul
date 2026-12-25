@@ -29,7 +29,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - run: node tools/scenes/play.mjs ${{ matrix.scene }} --minds scripted
+      - run: SCENE_TRACE=1 node tools/scenes/play.mjs ${{ matrix.scene }} --minds scripted
   one-command:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
