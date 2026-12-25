@@ -1,11 +1,15 @@
 // G10 (#2800): `shoot` is anonymous, says why when there is no browser and answers in words, and sends the creator's
 // list picture. The browser itself is driven in the proof (a local world, a warm profile), not here.
+import { pairedHome } from '../../test/paired-home.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { help } from '../cli/souls.mjs';
+import { runLook } from '../creator/space.mjs';
+import { runView } from '../view/view.mjs';
+import { worldPage } from './recordings.mjs';
 import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
@@ -25,13 +29,31 @@ test('the browser opens the page anonymous: no sign-in parameter, no credentials
   assert.equal(u.hash, '#w=eden&l=ab&t=5', "V9's link places the shot in time");
 });
 
-test('the page: --page, SOULS_PAGE, else the home\'s one world', () => {
-  const home = mkdtempSync(join(tmpdir(), 'g10-'));
-  assert.throws(() => pageOf({}, home), { code: 'which-page' });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { eden: { url: 'https://soul.example/eden', page: 'https://soul.example/v2/?world=eden' } } }));
-  assert.equal(pageOf({}, home), 'https://soul.example/v2/?world=eden');
+test('the page: --page, SOULS_PAGE, else the home\'s one world: its own page, never the site\'s front page', async () => {
+  assert.throws(() => pageOf({}, mkdtempSync(join(tmpdir(), 'g10-'))), { code: 'which-page' });
+  const { home, page } = await pairedHome({ world: 'meadow' });
+  assert.equal(pageOf({}, home), page);
   assert.equal(pageOf({}, home, { SOULS_PAGE: 'https://x/' }), 'https://x/');
   assert.equal(pageOf({ page: 'https://y/' }, home), 'https://y/');
+  // the other address a home keeps (`account`, and homes of old), and a page named by hand
+  const of = (row) => worldPage('meadow', row);
+  assert.equal(of({ url: 'https://soul.example/w/meadow' }), 'https://soul.example/w/meadow/');
+  assert.equal(of({ url: 'https://soul.example/v2/?world=eden' }), 'https://soul.example/v2/?world=eden');
+  assert.equal(of({ url: 'https://soul.example', page: 'https://y/' }), 'https://y/');
+  assert.equal(of(undefined), undefined);
+});
+
+test('shoot, view and god mode\'s look, each without --page, open the world\'s own page in a home the client paired', async () => {
+  const opened = async (creator, run) => {
+    const { home, page } = await pairedHome({ world: 'meadow', creator }), urls = [];
+    const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [{ evaluate: async () => true, goto: async (u) => { urls.push(u); throw new Error('far enough'); } }], clearCookies: async () => {}, close: async () => {} }) } };
+    await run({ home, pw, cwd: home }).catch((e) => assert.equal(e.code, 'page-not-reachable', String(e)));
+    return [urls, [`${page}?shot=1`]];
+  };
+  const who = { soul: 's_wren', grant: 'soul-ab-0' };
+  assert.deepEqual(...await opened(false, (o) => runShoot(['lamp'], o)));
+  assert.deepEqual(...await opened(false, (o) => runView([], { ...o, who })));
+  assert.deepEqual(...await opened(true, (o) => runLook(['lamp'], o)));
 });
 
 test('A3: with no browser, the answer is words and why', async () => {
@@ -111,12 +133,22 @@ test('#5934 A2: with the capture hook the camera is named: aimed at a thing, or 
   assert.match(eyes.camera.is, /own eyes/);
 });
 
-test('#5934 A1: no flag at all: a page that stays drawn counts, a blank one is refused', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'g10-'));
-  const page = (bytes) => fakePw({ how: null, shotBytes: bytes }).chromium.launchPersistentContext(home, {}).then((c) => c.pages()[0]);
-  assert.equal((await drawnOf(await page(60_000), { fallback: true, held: 0 })).ready, 'canvas');
-  await assert.rejects(drawnOf(await page(5_000), { fallback: true, held: 0 }), { code: 'page-not-drawing' });
-  await assert.rejects(drawnOf(await page(60_000), { fallback: false }), { code: 'page-not-drawing' }, 'callers that need the hook still wait for it');
+test('a page that is no world\'s is refused, however large a picture it makes: the site\'s front page, another world\'s page, a page with no flag', async () => {
+  const { home, site, page } = await pairedHome({ world: 'meadow' }), out = join(home, 'x.png');
+  // `shown`: where the site leads the browser
+  const at = async (shown, how, asked = page) => {
+    const shots = [], pw = fakePw({ how, shotBytes: 200_000, shots }), ctx = await pw.chromium.launchPersistentContext(home, {});
+    ctx.pages()[0].url = () => shown;
+    return shoot(parseShoot(['lamp']), { page: asked, out, profile: join(home, 'p'), pw: { chromium: { launchPersistentContext: async () => ctx } } }).then((r) => ({ r, shots }), (e) => ({ e, shots }));
+  };
+  for (const how of ['capture', 'shot-ready', null]) for (const [shown, words] of [[`${site}/?shot=1`, /another page than the world meadow's \(\/\)/], [`${site}/w/harbour/?shot=1`, /another page than the world meadow's \(\/w\/harbour\/\)/]]) {
+    const { e, shots } = await at(shown, how);
+    assert.equal(e?.code, 'page-not-drawing', `${how} ${shown}`); assert.match(e.message, words); assert.deepEqual(shots, [], 'no picture of it is taken');
+  }
+  const front = await at(`${site}/?shot=1`, null, `${site}/`); // named by hand
+  assert.equal(front.e?.code, 'page-not-drawing'); assert.deepEqual(front.shots, []);
+  assert.doesNotMatch(front.e.message, /older/);
+  assert.equal((await at(`${page}?shot=1`, 'capture')).r.ok, true, 'its own page is drawn');
 });
 
 /** A page over real, short times: `at(ms)` gives its title, its arrival's steps and files (`[name, ms]`), whether its
@@ -141,7 +173,7 @@ function pageOver(at) {
   };
 }
 const came = [['snapshot-received', 20], ['entity-built', 40]];
-const waits = (at, o = {}) => { const page = pageOver(at), said = []; return drawnOf(page, { within: 200, upTo: 900, held: 0, sayAt: 100, say: (l) => said.push(l), ...o }).then((d) => ({ d, said, ms: page.asked() }), (e) => ({ e, said, ms: page.asked() })); };
+const waits = (at, o = {}) => { const page = pageOver(at), said = []; return drawnOf(page, { within: 200, upTo: 900, sayAt: 100, say: (l) => said.push(l), ...o }).then((d) => ({ d, said, ms: page.asked() }), (e) => ({ e, said, ms: page.asked() })); };
 
 test('a page still loading its world is waited for past the first limit, and one line says why it takes long', async () => {
   const slow = (ms) => (ms < 500 ? { title: 'loading', steps: came } : { title: 'ready', steps: came, how: 'capture' });

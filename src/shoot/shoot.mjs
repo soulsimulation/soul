@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
+import { worldPage } from './recordings.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -110,13 +111,13 @@ export function anonymous(page) {
   return u.href;
 }
 
-/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the `page` (or `url`) of the home's only world. */
+/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the page of the home's only world. */
 export function pageOf(o, home, env = {}) {
   if (o.page) return o.page;
   if (env.SOULS_PAGE) return env.SOULS_PAGE;
   let worlds = {};
   try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
-  const all = Object.values(worlds).map((w) => w.page ?? w.url).filter(Boolean);
+  const all = Object.entries(worlds).map(([key, w]) => worldPage(key, w)).filter(Boolean);
   if (all.length === 1) return all[0];
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }
@@ -228,11 +229,6 @@ export async function picture(page, out, clip = null) {
   return at;
 }
 
-/** A drawn page's picture is far larger than a blank one's: a JPEG at quality 50 of a world is tens of KB. */
-const DRAWN_BYTES = 20_000;
-/** How long a page with no readiness flag must stay drawn before its picture counts, ms. */
-const HELD_MS = 2_000;
-
 /** In the page: how it shows it has drawn the world, or that it has none; false while neither. */
 const DRAWN = () => {
   const g = globalThis;
@@ -259,12 +255,12 @@ const goesOn = (at, within) => !!at && (at.busy || (at.loading && (at.here || at
 
 /**
  * How the page at hand shows it has drawn the world (#5934): its capture hook ready (`capture`); else, with
- * `fallback`, the `?shot=1` flag every page sets once drawn (`shot-ready`); else a canvas that has drawn a world
- * picture for 2 s (`canvas`). `{capture, why, ready}`, or refused `page-not-drawing`: after `within` when the page does
- * not say it is loading, or its world stays away and nothing new comes; a page still loading is waited for up to `upTo`,
- * and `say` hears once, after `sayAt`, why it takes long.
+ * `fallback`, the `?shot=1` flag every world page sets once drawn (`shot-ready`). `{capture, why, ready}`, or refused
+ * `page-not-drawing`: after `within` when the page does not say it is loading, or its world stays away and nothing new
+ * comes; a page still loading is waited for up to `upTo`, and `say` hears once, after `sayAt`, why it takes long. What
+ * a page looks like never counts: a site's front page is a large picture too, and no world's.
  */
-export async function drawnOf(page, { fallback = false, within = READY_MS, upTo = LOADING_MS, held = HELD_MS, sayAt = SAY_MS, noCard = false, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export async function drawnOf(page, { fallback = false, within = READY_MS, upTo = LOADING_MS, sayAt = SAY_MS, noCard = false, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const t0 = Date.now();
   const drawn = (ms) => page.waitForFunction(DRAWN, null, { timeout: ms, polling: 100 }).then((h) => (typeof h?.jsonValue === 'function' ? h.jsonValue() : 'capture'), () => null);
   let how = null, at = null, over = false;
@@ -279,17 +275,15 @@ export async function drawnOf(page, { fallback = false, within = READY_MS, upTo 
     while (!how && goesOn(at = await loadingOf(page), within) && Date.now() - t0 < upTo) how = await drawn(Math.max(1, Math.min(within / 4, upTo - (Date.now() - t0))));
   } finally { over = true; clearTimeout(saying); }
   if (how === 'capture') return { capture: true, ready: 'capture' };
-  const seconds = Math.round((Date.now() - t0) / 1000), none = how === 'no-world' ? 'the page has no world to draw'
+  if (how === 'shot-ready' && fallback) return { capture: false, ready: 'shot-ready', why: 'this page has no capture hook (an older world page), so the picture is the page\'s own camera' };
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  throw fail('page-not-drawing', how === 'no-world' ? 'the page has no world to draw'
     : goesOn(at, within) ? `the page was still loading the world after ${seconds} s; what it fetched is kept, so asking again can be quicker`
-      : at?.loading ? `the page says it is loading, but its world did not come and nothing new did for ${Math.round(at.quiet / 1000)} s` : `the page drew no world within ${within / 1000} s`;
-  if (!fallback || at?.loading || goesOn(at, within)) throw fail('page-not-drawing', none);   // its own word: what it shows is its opening card
-  const why = 'this page has no capture hook (an older world page), so the picture is the page\'s own camera';
-  if (how === 'shot-ready') return { capture: false, ready: 'shot-ready', why };
-  // No flag at all: a picture of the page that stays a drawn world's size for `held` ms.
-  const big = async () => { try { return (await page.screenshot({ type: 'jpeg', quality: 50 })).length > DRAWN_BYTES; } catch { return false; } };
-  if (await big()) { await page.waitForTimeout(held); if (await big()) return { capture: false, ready: 'canvas', why }; }
-  throw fail('page-not-drawing', none);
+      : at?.loading ? `the page says it is loading, but its world did not come and nothing new did for ${Math.round(at.quiet / 1000)} s` : `the page drew no world within ${within / 1000} s`);
 }
+
+/** The world a page's address names (`/w/<world>/`), or null. */
+const worldIn = (address) => /^\/w\/([^/]+)/.exec(new URL(address).pathname)?.[1] ?? null;
 
 /**
  * The page at `address`, anonymous, in the headless browser on `profile`, once it has drawn the world: `f(page, drawn)`'s
@@ -307,7 +301,11 @@ export async function withWorld({ address, profile, size, pw, fallback = false, 
     await page.goto(anonymous(address), { waitUntil: 'domcontentloaded', timeout: READY_MS })
       .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}`); });
     if (timings) timings.loadMs = Date.now() - t0 - timings.launchMs;
+    // the site may answer a world it does not have with another page of its own: never a picture of that
+    const itsOwn = () => { const asked = worldIn(address), shown = page.url?.() ?? address; if (asked !== null && worldIn(shown) !== asked) throw fail('page-not-drawing', `the site answered with another page than the world ${asked}'s (${new URL(shown).pathname})`); };
+    itsOwn();
     const drawn = await drawnOf(page, { fallback, noCard });
+    itsOwn();
     if (timings) timings.drawnMs = Date.now() - t0 - timings.launchMs - timings.loadMs;
     return await f(page, { ...drawn, browser });
   } finally {
