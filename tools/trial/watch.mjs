@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 const [engine, log, out] = process.argv.slice(2), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const { chromium } = createRequire(join(engine, 'apps/web/package.json'))('playwright');
+const { chromium } = createRequire(join(engine, 'apps/web/package.json'))('@playwright/test');
 mkdirSync(out, { recursive: true });
 let url = null;
 for (let k = 0; k < 900 && !url; k++) { url = existsSync(log) ? /a world of its own: (\S+)/.exec(readFileSync(log, 'utf8'))?.[1] : null; if (!url) await sleep(1000); }
