@@ -37,6 +37,7 @@ import { command, makeHome, pairInto } from '../director/home.mjs';
 import { bigTemplate } from '../names/big.mjs';
 import { costOf, followed, idsIn, moved, moveOf, ORIGINS, originsOf, readOrigins } from '../follow.mjs';
 import { savedCopy } from '../saved.mjs';
+import { nameSaid } from '../../../src/soul/clean.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -547,8 +548,8 @@ export function unseen(cast, view) {
   for (const c of cast) {
     const b = view.bodies.get(c.name), doing = b?.doing ?? '';
     const ok = !b ? false
-      : c.act === 'sit' ? doing.split('; ').includes(`sitting on ${c.on.name}`)
-      : c.act === 'hold' ? doing.split('; ').some((d) => d.startsWith('holding ') && d.slice(8).split(', ').includes(c.thing.name))
+      : c.act === 'sit' ? doing.split('; ').includes(`sitting on ${nameSaid(c.on.name)}`)
+      : c.act === 'hold' ? doing.split('; ').some((d) => d.startsWith('holding ') && d.slice(8).split(', ').includes(nameSaid(c.thing.name)))
       : c.act === 'stand' ? !doing
       : c.act === 'join' ? !doing
       : c.act === 'offer' || c.act === 'accept' ? ((o) => Boolean(o && ((a) => a && (o.full ? !a.free : true))(activityOf(view.activities, o.activity, [o.name, ...o.with]))))(c.act === 'offer' ? c : cast.find((x) => x.name === c.from))
