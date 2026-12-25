@@ -552,7 +552,7 @@ export async function runViews(args, shootOne) {
   const views = [];
   for (const [i, name] of names.entries()) {
     try { views.push({ name, ...(await shootOne([name, ...file(i)])) }); } catch (e) {
-      const refused = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) };
+      const refused = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 400) };
       views.push({ name, ...refused });
       // the same page for every name: one that drew nothing is not waited for again
       if (e.code === 'page-not-drawing') { views.push(...names.slice(i + 1).map((n) => ({ name: n, ...refused }))); break; }
