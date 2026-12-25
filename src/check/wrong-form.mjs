@@ -10,7 +10,7 @@
 
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
-import { rolesOf } from '../together/join.mjs';
+import { buildOf, rolesOf } from '../together/join.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The most choices a refusal names. */
@@ -128,6 +128,12 @@ function nearNames(words, { findOne }) {
  */
 export function noSuchAct(verb, words, ctx) {
   const a = ctx.findOne?.(words, null), row = nearestOf(a) ?? a?.found?.[0];
+  // `act join:<name>` is run as the `join` command (`joinOfAct`): of two things that go by the name none is taken, each is named with its id
+  if (/^(join|leave)$/.test(verb) && a?.tied > 1) {
+    const acts = a.found.slice(0, Math.min(a.tied, CHOICES_MOST)).filter((r) => ID.test(String(r.id))).map((r) => ({ command: `${verb} ${r.id}`, name: r.name, ...(typeof r.metres === 'number' ? { metres: r.metres } : {}) }));
+    const e = helped('act-needs-an-id', `${verb}:${words} names ${a.tied} things, so nothing was sent; send one: ${line(acts.map((x) => ({ ...x, act: x.command })))}`, acts, 'intent.not-a-form-on-a-node');
+    delete e.try; return e;
+  }
   if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return null;
   return notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
 }
@@ -152,11 +158,12 @@ export function missingColon(verb, rest, ctx) {
  *  other offers are named as what it offers, never as the act that was meant (soulsimulation#9749); and a Soul with no
  *  body in the world (`ctx.away`) is told how to come in, since the act may be its body's own. A `join` or
  *  `leave` of a thing with roles (souls#7325: what `to_join` lists, from the same roles, `rolesOf`) is the `join` or
- *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. */
+ *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. So is one of an open
+ *  activity, and of a thing Souls build together (a rack bay: `buildOf`), whose `join` joins its build or begins it. */
 export function notOffered(form, id, ctx) {
   const row = ctx.rows.get(id), name = row?.name ?? id, entry = ctx.kinds[row?.entry ?? row?.kind];
-  const roles = rolesOf(entry);
-  if ((form === 'join' || form === 'leave') && roles.length) {
+  const roles = rolesOf(entry), asked = form === 'join' || form === 'leave';
+  if (asked && (roles.length || row?.members || buildOf(row, { kinds: ctx.kinds, entryOf: (r) => ctx.kinds[r.entry ?? r.kind] }))) {
     const cmds = form === 'leave' ? [`leave ${id}`] : [`join ${id}`, ...roles.map((r) => `join ${id} ${r.role}`)];
     const acts = cmds.slice(0, CHOICES_MOST).map((command) => ({ command, name }));
     return Object.assign(new Error(`${form}:${id} is not an act: ${name} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {

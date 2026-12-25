@@ -6,6 +6,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from './wrong-form.mjs';
+import { joinOfAct } from '../together/join.mjs';
 
 const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
 const kinds = { 'eden:humanoid': kind('body/humanoid'), 'eden:practice_mat': kind('camp/practice_mat'), 'eden:guitar_stool': kind('music/guitar_stool'), 'eden:kettle': kind('kitchen/kettle') };
@@ -250,6 +251,17 @@ test('souls#7288: a word no act goes by, on a thing\'s name (music:practice mat)
   assert.match(e.message, /^practice mat 2 offers no music \(it offers walk, .*unroll/);
   assert.notEqual(answerOf(e).code, 'intent.not-a-form-on-a-node');
   assert.equal(noSuchAct('fly', 'cinema', named), null, 'words that name nothing go to the world as they are');
+});
+
+test('act join:<name> with two things of that name: none is taken, each is named with its id; the one alone is joined by its command', () => {
+  const deck = (n, metres) => ({ id: id(n), name: 'deck', kind: 'eden:deck', metres, in: `yard ${n}` }), of = (...found) => ({ ...named, rows: new Map(found.map((r) => [r.id, r])), kinds: { 'eden:deck': { roles: { builder: {} }, forms: {} } }, findOne: () => ({ found, ...(found.length > 1 ? { tied: found.length } : {}) }) });
+  const e = noSuchAct('join', 'deck', of(deck(30, 4), deck(31, 9)));
+  assert.equal(e.code, 'act-needs-an-id');
+  assert.equal(e.message, `join:deck names 2 things, so nothing was sent; send one: join ${id(30)} (deck, 4 m); join ${id(31)} (deck, 9 m)`);
+  assert.equal(e.try, undefined);
+  assert.deepEqual(e.choices.map((c) => c.command), [`join ${id(30)}`, `join ${id(31)}`]);
+  assert.equal(joinOfAct({ op: 'act', acts: ['join:deck'] }, { ...answerOf(e), sent: false }), null, 'the client runs no join of its own');
+  assert.notEqual(noSuchAct('join', 'deck', of(deck(30, 4))).code, 'act-needs-an-id');
 });
 
 test('soulsimulation#10337: "take the blue cup" is that act on the cup, not a walk to it; a thing with the word in its name, and a word nothing there offers, are names as before', () => {

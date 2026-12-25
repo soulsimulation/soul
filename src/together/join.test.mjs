@@ -21,6 +21,7 @@ const commandIn = (line) => {
 };
 import { slotsCard } from './members.mjs';
 import { lagging } from './line.mjs';
+import { notOffered } from '../check/wrong-form.mjs';
 import { ARRIVE_M, buildAt, buildOf, NOBODY_BUILDS, opensBuild, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
@@ -1663,6 +1664,11 @@ test('#10042: a plan whose entry names a build is offered by its own id while no
       { opens: w.site, name: 'the plan', word: 'build', role: 'souls:any', place: 'any', world_run: true, starts_with: 2 });
     assert.equal(joinPlan(w.rows, { activity: w.site, place: 'roof' }, w.ctx()).code, 'role-unknown');
     assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).code, 'not-joined');
+    // `act join:<plan>` is refused naming that command, which `act` then runs in its place
+    const byAct = (form, on) => notOffered(form, on, { rows: w.rows, kinds: w.ctx().kinds, find: () => [] });
+    assert.deepEqual([byAct('join', w.site).try.command, byAct('leave', w.site).try.command], [`join ${w.site}`, `leave ${w.site}`], kind);
+    assert.match(byAct('join', w.site).message, /is joined by the join command, not `act`: try `join /);
+    assert.deepEqual(joinOfAct({ op: 'act', acts: [`join:${w.site}`] }, { wrong: 'act-not-offered', sent: false, try: byAct('join', w.site).try }), { op: 'join', activity: w.site });
     // one is open: its line and its join, and the plan's id means it
     w.build(30, [{ role: 'mars:front', body: ada, soul: id(102) }]);
     assert.equal(lines().length, 1);
@@ -1673,6 +1679,7 @@ test('#10042: a plan whose entry names a build is offered by its own id while no
     w.build(30, [{ role: 'mars:back', body: me, soul: id(99) }]);
     assert.equal(joinPlan(w.rows, { activity: w.site }, w.ctx()).code, 'already-member');
     assert.equal(joinPlan(w.rows, { activity: w.site, leave: true }, w.ctx()).leave, id(30));
+    assert.equal(byAct('join', id(30)).try.command, `join ${id(30)}`, 'the open build, by its own id');
   }
 });
 

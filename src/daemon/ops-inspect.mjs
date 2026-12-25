@@ -25,9 +25,9 @@ import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon } = d);
 }
 
 /** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
@@ -301,12 +301,22 @@ export function thingOf(id) {
     ...(gone.length ? { not_reached: gone } : {}), fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
-/** `inspect <id>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
+/** The one thing `find` gives for `words` on the copy, as an act by name reads it (`oneMatch`): `{words, id, name}`; null
+ *  when it finds none, several fit equally or a word had to be dropped. */
+function oneNamed(words) {
+  const a = String(words ?? '').trim() ? findOne?.(words, null) : null, row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
+  return row ? { words, id: row.id, name: row.name } : null;
+}
+
+/** `inspect <id, or a name one thing here has>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
 export async function inspect(req) {
   // K08: answered at once from the copy, with its age; a compare starts behind it (`--fresh` waits for one first). An
   // activity's members and a bay's slots change while others act far from this Soul: an answer with `gap` or `stale`
   // says to look again before choosing.
-  const age = await readAge(req), seen = thingOf(req.this);
+  const age = await readAge(req);
+  let seen = thingOf(req.this);
+  const resolved = seen.ok || ID.test(String(req.this ?? '')) ? null : oneNamed(req.this);
+  if (resolved) seen = thingOf(resolved.id);
   if (!seen.ok) return closing(seen, null, { age });
   const { row, entry, offers, fields, ways, not_reached } = seen;
   const rows = titledRows(rowsOf(copy), heldKinds()), poses = posesOf(copy);
@@ -316,7 +326,7 @@ export async function inspect(req) {
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
-    ok: true, id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...activity, ...slots,
+    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...activity, ...slots,
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)

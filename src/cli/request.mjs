@@ -111,6 +111,8 @@ function slips(a, b) {
 }
 /** Words that are no command here, and the command that does it: `search` is the creator's client's word for `find`. */
 const OTHER_WORDS = { search: 'find' };
+/** `choices` is a part of an answer, never a command: an agent that read of them asked for them so. */
+const CHOICES_ARE = '"choices" is no command: an answer that has several gives them itself, in its `choices`, each ready to send. What is near and what it offers: `look`; anything else: `find <words>`';
 /**
  * What an unknown command's refusal says: the word that was not read, then the next step. A slip (one letter, two from
  * six letters on) of a command `help` lists, or of a word of `OTHER_WORDS`: that command, at most three. A command after
@@ -119,6 +121,7 @@ const OTHER_WORDS = { search: 'find' };
  * `say` or `stop` seemed not to exist.
  */
 export function unknownCommand(word, rest = []) {
+  if (word.toLowerCase() === 'choices') return CHOICES_ARE;
   // Shown without what a terminal obeys or a reader cannot see, and not whole when it is long.
   const text = plainName(word.slice(0, 200), 41), shown = JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text), said = word.toLowerCase().replace(/^-+/, '');
   const near = [...[...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [c, c]), ...Object.entries(OTHER_WORDS)]
@@ -443,7 +446,7 @@ export function requestOf(argv, env = process.env) {
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
   // souls#7174: an act not waited for answers at once with its sequence; its end comes to the listener as a line.
   if (op === 'act' && !waits) req.endLine = true;
-  if (op === 'inspect') req.this = rest[0];
+  if (op === 'inspect') req.this = rest.length ? rest.join(' ') : undefined; // an id, or a name of several words
   // K11: `browse [<id>]` and `catalog`, a page from --cursor.
   if (op === 'browse') {
     if (rest.includes('--all')) { req.all = true; rest.splice(rest.indexOf('--all'), 1); }

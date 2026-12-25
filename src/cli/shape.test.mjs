@@ -108,6 +108,8 @@ test('an unknown command names the word it did not read and the next step, whole
   // No command is near: none is guessed. A verb alone is told the form of an act.
   for (const word of ['config', 'sit', 'dance']) assert.equal(said(word), `"${word}" is no command; \`help\` lists them, and what your Soul does is \`act <verb>:<name or id>\``);
   for (const [slip, hidden] of [['reaq', /`reap`/], ['hok', /`hook`/]]) assert.doesNotMatch(said(slip), hidden, 'a command `help` does not list is not offered');
+  // `choices` is a part of an answer: where they stand is said.
+  for (const w of ['choices', 'Choices']) assert.match(said(w), /in its `choices`, each ready to send\. What is near and what it offers: `look`/);
   // A command after it: the word stood where a Soul's name goes.
   assert.equal(said('bob', 'look'), '"bob" is no command, nor the name of one Soul here: `list` names them');
   // soulsimulation/soulsimulation#9433: it may be a slip of a command too, so both are said.
