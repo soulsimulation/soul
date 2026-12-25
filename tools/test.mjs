@@ -20,13 +20,12 @@ import { availableParallelism, homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeAbove } from '../src/develop/folder.mjs';
+import { startsWorldIn } from './lib/starts-world.mjs';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
 export const WALK = ["served/e2e/world.test.mjs"];
 const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']);
-/** A test that starts a world program: it names one, or is a `*.world.test.mjs`. */
-const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\(\s*['"`](worldd|gatewayd|directoryd|testworld|assets-check|register-world)|target\/(debug|release)|e2e\/faults\.mjs/;
 /**
  * Tests that still reach a file which stayed in soulsimulation/soulsimulation when the client moved (the list on
  * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
@@ -162,7 +161,7 @@ function socketsRefused() {
   return Promise.all([tryOne({ port: 0, host: '127.0.0.1' }, 'listening on 127.0.0.1'), byPath])
     .then((found) => found.filter(Boolean).join('; ') || null);
 }
-const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
+const startsWorld = (f) => startsWorldIn(f, readFileSync(join(ROOT, f), 'utf8'));
 
 // souls#7299: the client runs on the Node its package.json names. On an older one (Node 20) ten tests fail, each with
 // an error that does not say why (a `.ts` import refused, a daemon that ends as it starts), so it is said once, here.

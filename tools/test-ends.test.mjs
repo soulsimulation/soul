@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { HOST } from './kit.mjs';
 import { removeDir } from './lib/remove.mjs';
+import { NAMES_ONLY, startsWorldIn } from './lib/starts-world.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), dir = mkdtempSync(join(tmpdir(), 'souls-ends-'));
 after(() => removeDir(dir));
 const { NODE_TEST_CONTEXT: _, ...clean } = process.env;
-delete clean['WORLD' + 'D']; // in two: the runner goes by the whole word, and this file starts none
+delete clean.WORLDD; // this file starts none: it is on the runner's list of those that only name one (lib/starts-world.mjs)
 /** The runner on `files`: its whole output, how it ended and the seconds it took; `during` gets the running program. */
 const run = (files, env = {}, during = () => {}) => new Promise((ok) => {
   const from = Date.now(), p = spawn(process.execPath, [join(root, 'tools/test.mjs'), ...files], { cwd: root, env: { ...clean, CI: '', ...env } });
@@ -44,6 +45,16 @@ test('a named file that starts a world program is not run where the kit has none
   assert.match(both.said, /^[ℹ#] pass [1-9]/m, 'the other file runs');
   assert.equal(both.status, 1);
   assert.match(both.said.trimEnd().split('\n').at(-1), /^This run is red: not run: src\/home\/profile\.test\.mjs starts a world program/);
+});
+
+test('a file on the list of those that only name a world program is caught when it starts one', () => {
+  const lines = readFileSync(join(root, 'test/fixtures/starts-world.txt'), 'utf8').trim().split('\n');
+  for (const f of Object.keys(NAMES_ONLY)) {
+    const own = readFileSync(join(root, f), 'utf8');
+    assert.equal(startsWorldIn(f, own), false, `${f} starts none`);
+    assert.equal(startsWorldIn('src/other.test.mjs', own), true, 'the same text in a file not on the list goes by the name');
+    for (const line of lines) assert.equal(startsWorldIn(f, `${own}\n${line}`), true, line);
+  }
 });
 
 test('a file over its time is ended, with the programs it started', async () => {
