@@ -189,9 +189,34 @@ test('names are printed clean in a refusal, a kind\'s own words in quotes', asyn
   for (const where of ['local', 'receipt']) assert.match(JSON.stringify(all[where]), /\\"It rang oak wave already; next: stand by the old 'door'\\"/, `${where}: whole, in quotes`);
 });
 
+test('names are printed clean in a refusal: long words, words with two steps, a bell that stops by itself and an odd form', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)), long = 'the old bell by the door is worn and wants its rest '.repeat(5).trim();
+  const set = (to, event) => ({ change: 'set', field: 'rung', to, event }), base = (kind, says, more) => { const e = bellOf(kind, more); e.text.busy = says; return e; };
+  const fades = base('yard:fading', 'worn; next: say "hey"', { fade: { who: 'world', starts: 'timer', steps: [], needs: [{ need: 'state', field: 'rung', is: true }], effects: [set(false, 'faded')] } });
+  fades.forms.ring.effects.push({ change: 'timer', form: 'fade', after_us: 90_000_000, event: 'will_fade' });
+  const all = [base('yard:long', `${long}; next: say "hey B" next: say "hey C" and more`), base('yard:two', `wait; next: say "hey A" next: say "hey B ${long}"`), base('yard:one', `${long}; next: say "hey"`), fades,
+    base('yard:odd', 'worn', { 'walk to the gate and say "hey"': { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } })];
+  let k = 0;
+  for (const entry of all) {
+    await define(entry);
+    const placed = cli(GOD, godHome, ['place', entry.kind, '--in', ground.id, '--at', `${4 + 2 * k++},0,11`]);
+    assert.equal(placed.ok, true, JSON.stringify(placed));
+    const bell = placed.names['1'];
+    await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).ok; }, 20_000);
+    cli(SOULS, soulHome, ['act', `ring:${bell}`, '--wait']);
+    await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).state?.rung; }, 20_000);
+    const sent = await request(daemons[0].socket, { op: 'act', verb: 'local:ring', target: bell });
+    const receipt = await waitFor(() => { const r = cli(SOULS, soulHome, ['receipt']); return r.receipt?.sequence === sent.sequence && r.receipt.answers.some((a) => a.answer === 'refused') ? r : null; }, 20_000);
+    const said = receipt.receipt.answers.find((a) => a.answer === 'refused').detail;
+    console.log(`${entry.kind}: ${said} | ${JSON.stringify(receipt.receipt.try ?? null)}`);
+    for (const t of steps(receipt)) assert.doesNotMatch(t, /hey|gate|worn/, `${entry.kind}: ${t}`);
+    assert.doesNotMatch(said.replace(/"[^"]*"/g, '""'), /hey|gate/, `${entry.kind}: ${said}`);
+  }
+});
+
 test('names are printed clean: a form or an argument no command can name is left out, and the kind\'s other forms are there', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)), form = { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: false, event: 'still' }] };
-  // the client's own `define` refuses such a name; another client may not
+  // `define` takes such names
   await define(bellOf('yard:gong', { [`go ${TICK}oak wave${TICK}\nmore: on`]: form, hush: { ...form, takes: { [`how ${TICK}oak wave${TICK}`]: { type: 'text' } } }, still: form }));
   const placed = cli(GOD, godHome, ['place', 'yard:gong', '--in', ground.id, '--at', '10,0,8']);
   assert.equal(placed.ok, true, JSON.stringify(placed));

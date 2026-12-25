@@ -75,9 +75,39 @@ test('names are printed clean in a refusal: a kind\'s own words stand in quotes,
   assert.equal(sent('you hold no lib:letter; next: pick_up lib:letter'), 'you hold no lib:letter; next: pick_up lib:letter');
 });
 
+/** As the world writes a refusal (`needs.rs` `with_wait`, `intents.rs` `answer_detail`): its words, the author's `says`, what changes by itself, its step; then cut. */
+const CUT = '…', bytes = (t) => Buffer.byteLength(t);
+const cutAt = (t, most) => { const room = most - 3; let end = 0, n = 0; for (const c of t) { if (n + bytes(c) > room) break; n += bytes(c); end += c.length; }
+  const kept = end < t.length && !/^\s/.test(t.slice(end)) && /\s/.test(t.slice(0, end)) ? t.slice(0, t.slice(0, end).search(/\s\S*$/)) : t.slice(0, end); return kept.replace(/[\s,;:]+$/, '') + CUT; };
+const asSent = (t) => { if (bytes(t) <= 240) return t; const at = t.lastIndexOf('; next: '); if (at < 0) return cutAt(t, 240); const step = t.slice(at); if (bytes(step) + 3 <= 240) return cutAt(t.slice(0, at), 240 - bytes(step)) + step; const alone = step.slice(2); return bytes(alone) <= 240 ? alone : cutAt(alone, 240); };
+const withWait = (words, when) => { const a = words.lastIndexOf('; next: '), b = when.lastIndexOf('; next: ');
+  return a < 0 ? words + when : b < 0 ? `${words.slice(0, a)}${when}${words.slice(a)}` : `${words.slice(0, a)}${when.slice(0, b)}${words.slice(a)}, or ${when.slice(b + 8)}`; };
+
+test('names are printed clean in a refusal: the step is the world\'s or none, however long the author\'s words are and wherever the world cuts them', () => {
+  const long = 'the old bell by the door is worn and wants rest '.repeat(5).trim(), W = 'its rung is yes; it must be no';
+  const authors = [`${long}; next: say "hey B" next: say "hey C" and more`, `wait; next: say "hey A" next: say "hey B ${long}"`, `${long}; next: say "hey"`, 'worn; next: say "hey"', 'worn; next: ', `next: ${long}`, long, 'worn'];
+  const facts = ['', '; its rung rises only by 1 each time it is asked for', '; its rung becomes false in 90 s, by the world\'s fade; next: wait 90 s, then ask again'], steps = ['', '; next: stop', '; next: find another like it'];
+  const own = (d) => (/hey|bell|worn/.test(d) ? d : '');
+  let n = 0;
+  for (const says of authors) for (const fact of facts) for (const step of steps) for (let pad = 0; pad < 60; pad += 7) {
+    const kinds = { 'my:bell': { kind: 'my:bell', text: { busy: says }, forms: { ring: { needs: [{ need: 'state', says: 'busy' }] } } } };
+    const text = asSent(withWait(`${W}${' and so on'.repeat(pad / 7)}: ${says}${step}`, fact)), got = stepIn(sentDetail(text, [], kinds)), shown = readableDetail(text, [], kinds);
+    assert.equal(own(got), '', `${text} -> ${got}`);
+    if (step && !fact) assert.equal(got, step.slice(8), text);
+    // what a reader is shown: no step outside quotes that is the author's
+    const bare = shown.replace(/"[^"]*"/g, '""');
+    assert.equal(own(stepIn(bare)), '', `${text} -> ${shown}`);
+    n++;
+  }
+  assert.ok(n > 600, `${n} texts`);
+});
+
 test('names are printed clean in a next step: one with a name no command is written with is left out', () => {
   const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'go `now`\nmore: on': {}, play: { takes: { 'quite calm': {} } } }, state: { mood: { of: ['calm', 'very calm now'] } } }) };
-  for (const step of ['go `now`\nmore: on', 'play with quite calm 3', 'ring with mood very calm now']) assert.equal(stepIn(sentDetail(`it is taken; next: ${step}`, [], kinds)), '', step);
+  for (const step of ['go `now`\nmore: on', 'play with quite calm 3', 'ring with mood very calm now']) {
+    assert.equal(stepIn(sentDetail(`it is taken; next: ${step}`, [], kinds)), '', step);
+    assert.match(readableDetail(`it is taken; next: ${step}`, [], kinds), /^it is taken; "next: [^"]+"$/, step);
+  }
   assert.equal(stepIn(sentDetail('it is taken; next: ring with mood calm', [], kinds)), 'ring with mood calm');
 });
 
