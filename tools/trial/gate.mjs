@@ -8,6 +8,8 @@ const world = await startWorld({ engine: process.env.SOULS_CHECKOUT, log: consol
 const which = process.argv[2], setting = JSON.parse(readFileSync(join(S, 'blocked-door.setting.json'), 'utf8')), at = (name) => setting.ops.find((o) => o.name === name);
 if (which === 'field') at('gate').kind = 'eden:field_gate';
 if (which.startsWith('horse')) { Object.assign(at('gate'), { kind: 'eden:sawhorse', title: 'Sawhorse' }); for (const o of setting.ops) { if (/hedge-(front|back)-(left|right)/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 2.85; if (/hedge-(left|right)-/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 4.8; } setting.footprint_m = [11, 15]; }
+if (which === 'horse-yaw' || which === 'horse-wide') at('bench').yaw = 1.5708;
+if (which === 'horse-wide') { for (const o of setting.ops) if (/hedge-front/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 3.1; }
 const file = join(tmpdir(), 'setting.json'); writeFileSync(file, JSON.stringify(setting));
 const set = await world.god('scene', 'place', file, '--at', '0,-14');
 console.log(cut(set, 400));
@@ -33,7 +35,8 @@ if (which.startsWith('horse')) {
   await cmd('Dov', 'act', 'walk:0.715,-13.387', '--wait'); await reach('Dov', `open:${gate}`, id(3)); await cmd('Dov', 'act', 'walk:3,-12.5', '--wait');
 }
 await see('after Dov', gate);
-if (which !== 'horse') { await go('in line, before the way in', '0,-10.5'); await go('nearer', '0,-12.2'); await go('through', '0,-16.4'); }
+if (which === 'horse-turn') { for (const deg of ['90']) { const a = await cmd('Bo', 'carry', 'turn', crew.id, deg); await sleep(9000); console.log('TURN', cut(a, 500)); } }
+if (which !== 'horse') { await go('in line, before the way in', '0,-10.5'); await go('through', '0,-16.4'); }
 await go('to the blanket', blanket);
 await cmd('Bo', 'carry', 'list');
 await cmd('Bo', 'carry', 'set-down', crew.id);
