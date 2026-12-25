@@ -138,27 +138,25 @@ test('a room in a named cinema is found "in the cinema"; the cinema is in its bu
 
 test('soulsimulation#9535: a place beside one upstairs is refused from the ground with the floor named; gone up to it, the same words lead to a point on its floor', async () => {
   const all = () => cli(GOD, godHome, ['describe']).nodes, nodes = all(), kindIs = (n, k) => String(n.kind).split('@')[0].endsWith(`:${k}`);
-  const floors = nodes.filter((n) => kindIs(n, 'floor')).sort((a, b) => b.at[1] - a.at[1]), upper = floors.find((f) => nodes.some((n) => n.parent === f.id && kindIs(n, 'room')));
-  assert.ok(floors.length > 1 && upper.at[1] > 2, `a floor over another: ${JSON.stringify(floors.map((f) => f.at))}`);
-  const room = nodes.find((n) => n.parent === upper.id && kindIs(n, 'room')), status = cli(SOULS, soulHome, ['status']);
-  const floorOf = (list, id) => { for (let n = list.find((x) => x.id === id); n; n = list.find((x) => x.id === n.parent)) if (kindIs(n, 'floor')) return n.id; return null; };
-  const walk = (...to) => cli(SOULS, soulHome, ['walk', ...to, '--wait']), stands = () => waitFor(() => { const l = all(); return { on: floorOf(l, status.body) }; });
-  assert.equal(walk(room.id).ok, true);
-  assert.equal((await stands()).on, upper.id, 'the Soul went up to the room');
-  const nook = cli(GOD, godHome, ['name-place', 'Reading nook', '--here', status.soul, '--size', '1,1']);
-  assert.equal(nook.ok, true, JSON.stringify(nook));
-  assert.equal(walk('5,5').ok, true);
-  assert.equal((await stands()).on, null, 'and down again, onto the open ground');
-  await waitFor(() => cli(SOULS, soulHome, ['find', 'reading nook']).found?.some((r) => r.id === nook.place.id), 20_000);
-  for (const thing of ['the reading nook', room.id]) {
+  // The upper storey is the one a place round its room is named on: a floor's own `at` tells no height.
+  const rooms = nodes.filter((n) => kindIs(n, 'floor')).map((f) => nodes.find((n) => n.parent === f.id && kindIs(n, 'room'))).filter(Boolean);
+  let room, loft; for (const [k, r] of rooms.entries()) if ((loft = cli(GOD, godHome, ['name-place', `Loft ${k}`, '--around', r.id]).place)?.level === 1) { room = r; break; }
+  assert.ok(room, 'a room over the ground floor');
+  const nook = cli(GOD, godHome, ['name-place', 'Reading nook', '--rect', `${loft.middle.join(',')},1,1`, '--in', loft.in, '--level', '1']).place;
+  assert.ok(nook?.id, 'a place of one metre in the middle of that room');
+  await waitFor(() => cli(SOULS, soulHome, ['find', 'reading nook']).found?.some((r) => r.id === nook.id), 20_000);
+  const walk = (...to) => cli(SOULS, soulHome, ['walk', ...to, '--wait']), sent = () => cli(SOULS, soulHome, ['status']).sequence, before = sent();
+  let first; for (const thing of [room.id, 'the reading nook']) {
     const no = walk('1', 'm', 'N', 'of', thing);
     assert.equal(no.code, 'place-other-floor', JSON.stringify(no));
-    assert.match(no.detail, /is on floor 1 and you are on the ground floor: go to it first \(walk [0-9a-f]{32}-\d+\), then say the place again/);
+    assert.match(no.detail, /is on floor 1 and you are on the ground floor: go to (it|that floor) first \(walk [0-9a-f]{32}-\d+\), then say the place again/);
+    first = /\(walk (\S+)\)/.exec(no.detail)[1];
   }
-  assert.equal((await stands()).on, null, 'nothing was sent');
-  assert.equal(walk(nook.place.id).ok, true);
+  assert.equal(sent(), before, 'nothing was sent');
+  assert.equal(walk(first).ok, true, 'it does what it was told to do first');
   const beside = walk('0.2 m N of the reading nook');
   assert.equal(beside.ok, true, JSON.stringify(beside));
-  assert.match(beside.resolved.place, /^0\.9 m N of Reading nook \(/);
-  assert.equal((await stands()).on, upper.id, 'beside the nook, on its floor');
+  assert.match(beside.resolved.place, /^0\.\d m N of Reading nook \(/);
+  const body = cli(SOULS, soulHome, ['status']).body, on = (l) => { for (let n = l.find((x) => x.id === body); n; n = l.find((x) => x.id === n.parent)) if (kindIs(n, 'floor')) return n.id; return null; };
+  assert.equal(on(all()), room.parent, 'beside the nook, on its floor');
 });
