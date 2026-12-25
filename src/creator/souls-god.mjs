@@ -591,6 +591,7 @@ export const FIX = {
   'strike.off-the-ground': 'strike somewhere on the world\'s ground',
   'import.file': 'import <file>: a file export wrote, readable here',
   'import.format': 'import a souls-world/1 file, as export writes it',
+  'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
   'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',

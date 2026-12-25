@@ -12,6 +12,7 @@ When: every refusal code, and `trace`.
 | `edit.checker-busy` | 8 earlier edits are still being checked: wait for their answers, send again |
 | `edit.too-large` | the batch's fields are over 16 MB: split it, or the field is as large as it can be |
 | `kind.invalid` · `kind.too-large` | not a record the world can keep (`detail` names the part); over 64 KiB, or a `bounds_mm` over 1 km |
+| `import.kind` | the file defines a kind made before a rule this world has: `kinds` names each, its definition's `id` there and what to put right; mend it in the world it comes from (`fix`), then export again |
 | `kind.effects` | a form would always fail: it creates a kind the world lacks (use its full name), into a slot not admitting it, a kind with solids into a slot not a hand, or its timers start each other in a ring under 50 ms |
 | `kind.audience` · `kind.namespace` | a kind is defined for everyone; that namespace is not yours |
 | `kind.collision` · `kind.in-use` | defined already: place it by the name `describe` lists; things of it still placed, or a form still creates it |
