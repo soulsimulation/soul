@@ -259,7 +259,7 @@ import { reconnectWait } from './reconnect.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, UNNAMED, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
@@ -1883,14 +1883,15 @@ function connect() {
       if (b !== '-') { state.seen = b === state.cursor ? (state.seen ?? 1) + 1 : 1; state.cursor = b; }
       // soulsimulation/soulsimulation#8862: the edits the world keeps for undo, answered to the question alone: no
       // receipt, no event. A world before the question refuses its bytes unread, under no sequence.
-      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? [...editsWaiting].filter(([, f]) => f.kept).map(([s]) => s) : [];
+      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? unreadEdits(editsWaiting) : [];
       if (asked.length) {
         const kept = c === '6' ? JSON.parse(wire.wireKept(bytes)) : null;
         for (const s of asked) {
           const k = state.unanswered.indexOf(s);
           if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
           rankedOf.delete(s);
-          editsWaiting.get(s)?.({ kept });
+          const one = editsWaiting.get(s);
+          one?.(one.named ? UNNAMED : { kept });
         }
         save();
         return;
@@ -3197,6 +3198,7 @@ const OPS = new Set([
   'history',
   'import',
   'inspect',
+  'kept',
   'lie',
   'listen',
   'look',
@@ -3978,7 +3980,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': case 'names': case 'who': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);

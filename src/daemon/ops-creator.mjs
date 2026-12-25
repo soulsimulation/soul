@@ -267,6 +267,19 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
+/** A `first` as the wire carries it, or null: a whole number, 0 among them. */
+const firstOf = (v) => (/^\d{1,19}$/.test(String(v)) ? BigInt(v) : null);
+/** Whether this kit can name the edit an undo means (soulsimulation/soulsimulation#10541). */
+const namesUndos = () => typeof wire?.wireTurnOf === 'function';
+/** The answer to an undo that names its edit, by a world that cannot read the name: it did nothing. */
+export const UNNAMED = { kind: 'answer', answer: 2, reason: 'undo.cannot-name', detail: 'this world cannot be told which edit an undo means, and nothing was turned' };
+/** Which of the edits that `waiting` holds a world refused unread, under no sequence: an undo that names its edit, which
+ *  a world before soulsimulation/soulsimulation#10541 cannot read, else a question for the kept edits, which one before
+ *  #8862 cannot. Each is refused in its turn, so one that has both waiting refuses twice. */
+export function unreadEdits(waiting) {
+  const all = [...waiting], named = all.filter(([, f]) => f.named).map(([s]) => s).slice(0, 1);
+  return named.length ? named : all.filter(([, f]) => f.kept).map(([s]) => s);
+}
 /** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
  *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
  *  ended since), and as facts (`staysIn`). */
@@ -285,6 +298,11 @@ async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   // An undo or a redo (G4, #3694) carries no batch; a build's step carries its build's and step's names.
   const undo = req.op !== 'edit';
+  // soulsimulation/soulsimulation#10541: `of` is the one edit meant, by its `first` in the list of those kept: the world
+  // turns that one or none. Never sent without the name instead: that would take back whichever is the newest.
+  const of = undo && req.of !== undefined ? firstOf(req.of) : null;
+  if (undo && req.of !== undefined && of === null) return { ok: false, code: 'undo.of-form', sent: false, local: true, detail: 'of is the number `first` of a kept edit' };
+  if (of !== null && !namesUndos()) return { ok: false, code: 'undo.cannot-name', sent: false, local: true, detail: 'this client\'s kit cannot name the edit an undo means: update the client' };
   // soulsimulation/soulsimulation#8271: `check: true` asks the world to check the batch only, with every rule an edit
   // meets, and to answer it as its commit would; nothing is written. A kit without the check cannot ask it.
   const check = !undo && req.check === true;
@@ -321,6 +339,8 @@ async function editOnce(req) {
   try {
     bytes = check
       ? wire.wireEditCheck(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), batch)
+      : of !== null
+      ? wire.wireTurnOf(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), req.op === 'redo', of)
       : undo || step
       ? wire.wireEditAsked(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), undo ? req.op : 'step', batch ?? '', step?.build ?? '', step?.step ?? '')
       : wire.wireEdit(scope, seat.grant.counter, true, BigInt(state.sequence), unhex(daemon.copyVersion), batch);
@@ -336,7 +356,8 @@ async function editOnce(req) {
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
-    editsWaiting.set(sequence, (a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); });
+    // `named`: a world before #10541 refuses such an undo unread (`unreadEdits`)
+    editsWaiting.set(sequence, Object.assign((a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { named: of !== null }));
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
@@ -371,12 +392,13 @@ async function editOnce(req) {
 /** A whole build undone, step by step (#3694); with `to`, a rewind (#3727): only its edits after the last of that step.
  *  soulsimulation/soulsimulation#9881: the world has one list of a creator's edits, the page's among them, and an undo
  *  takes the newest that stands. So the world is asked before each step, and the next is sent only while that is the
- *  build's. An undo cannot name the edit it means: what went is looked at after each. */
+ *  build's. Each undo names the edit it means (soulsimulation/soulsimulation#10541), so one made on the page meanwhile is
+ *  never taken instead; a kit or a world that cannot name one takes the newest, and what went is looked at after each. */
 async function undoBuild(build, to, dry) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   const its = (e) => e.build === build && !(to !== null && e.step === to), isTo = (e) => e.build === build && e.step === to;
   const what = [];
-  let steps = 0, last = null, meant = null;
+  let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null;
   const undone = []; // the answers of the steps undone: what each left is said, not the last one's alone
   const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
@@ -410,7 +432,11 @@ async function undoBuild(build, to, dry) {
       if (steps) break;
       return stop('undo.no-step', `no step of build ${build} is among the edits that stand`);
     }
-    last = await editOnce({ op: 'undo' });
+    const one = await editOnce({ op: 'undo', ...(byName ? { of: top.first } : {}) });
+    if (byName && one.code === 'undo.cannot-name') { byName = false; continue; } // a world from before: nothing was done
+    // another edit came between the question and the undo, and nothing was taken: what is on top now is asked again
+    if (one.code === 'undo.not-the-newest' && missed !== top.first) { missed = top.first; continue; }
+    last = one;
     if (!last.ok) return { ...last, ...sum() };
     undone.push(last);
     const went = last[TURNED];
@@ -817,6 +843,17 @@ export async function creatorOp(req) {
       return editOnce(req);
     }
     case 'redo': return editOnce(req);
+    // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the
+    // undone ones first, then the newest first; `before`: those after the edit of that `first` in this order
+    case 'kept': {
+      if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+      const before = req.before === undefined ? undefined : firstOf(req.before);
+      if (before === null) return { ok: false, code: 'kept.before-form', detail: 'before is the number `first` of a kept edit' };
+      const a = await askKept(before);
+      if (a.kept) return closing({ ok: true, edits: a.kept.edits, older: a.kept.older }, null, { now: true });
+      return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
+        : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
+    }
     case 'undo': {
       if (req.build === undefined) return editOnce(req);
       return undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);
