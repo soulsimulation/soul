@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { HOST } from './kit.mjs';
+import { overdue } from './lib/overdue.mjs';
 import { removeDir } from './lib/remove.mjs';
 import { NAMES_ONLY, startsWorldIn } from './lib/starts-world.mjs';
 
@@ -74,6 +75,19 @@ test('a file that waits in a call that lets nothing else run is ended too', { sk
   assert.equal(r.status, 1, r.said);
   assert.ok(r.seconds < 60, `${r.seconds} s`);
   assert.ok(!alive(f.pid()), 'the program is gone');
+});
+
+test('a file that ended is off the list of those with a limit: its number may be another program\'s', async () => {
+  assert.deepEqual(overdue('7 1000\n8 1000\n7 ended\n', 500, 2000), [8]);
+  assert.deepEqual(overdue('7 1000\n7 ended\n7 1900\n', 500, 2000), [], 'a later file of that number has its own time');
+  const first = join(dir, 'a-first.test.mjs'), second = join(dir, 'b-second.test.mjs'), out = join(dir, 'list');
+  writeFileSync(first, "import { test } from 'node:test'; test('ends', () => {});");
+  writeFileSync(second, `import { copyFileSync } from 'node:fs'; import { test } from 'node:test'; test('reads', () => copyFileSync(process.env.SOULS_TEST_GUARD + '.files', ${JSON.stringify(out)}));`);
+  const r = await run([first, second], { TEST_CONCURRENCY: '1' });
+  assert.equal(r.status, 0, r.said);
+  const list = readFileSync(out, 'utf8'), pids = [...list.matchAll(/^(\d+) \d+$/gm)].map((m) => Number(m[1]));
+  assert.equal(pids.length, 2, list);
+  assert.deepEqual(overdue(list, -60_000), [pids[1]], 'only the one that still runs');
 });
 
 test('a run ended by hand ends what it started', { skip: process.platform === 'win32' && 'no signal is sent there' }, async () => {

@@ -23,6 +23,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { Readable, Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { isMainThread } from 'node:worker_threads';
 
 const { appendFileSync, existsSync, lstatSync, readlinkSync, realpathSync, writeSync } = fs;
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
@@ -171,8 +172,9 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
   process.on('exit', endsRed);
   // Its limit: Node's own `--test-timeout` ends a test and leaves the file waiting for what the test had opened.
   const most = Number(process.env.SOULS_TEST_MINUTES);
-  if (LOG && most) {
+  if (LOG && most && isMainThread) {
     appendFileSync(`${LOG}.files`, `${process.pid} ${Date.now()}\n`);
+    process.on('exit', () => { try { appendFileSync(`${LOG}.files`, `${process.pid} ended\n`); } catch { /* the run is over */ } });
     setTimeout(() => { try { writeSync(2, `${basename(process.argv[1])} took longer than ${most} minutes and is ended (tools/test.mjs, LIMIT)\n`); } catch { /* nobody reads it */ } exit.call(process, 1); }, most * 60_000).unref();
   }
   setImmediate(() => { process.off('exit', endsRed); process.on('exit', endsRed); }).unref(); // after the test runner's own, which sets the code

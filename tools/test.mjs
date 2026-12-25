@@ -21,6 +21,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homeAbove } from '../src/develop/folder.mjs';
 import { startsWorldIn } from './lib/starts-world.mjs';
+import { overdue } from './lib/overdue.mjs';
 import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
@@ -92,8 +93,8 @@ const SECONDS = {
   'src/daemon/ready.test.mjs': 10,
 };
 const QUICK = 3;
-/** The most minutes one test file may take: the slowest takes five, on the Windows runner. SOULS_TEST_MINUTES says another. */
-const LIMIT = Number(process.env.SOULS_TEST_MINUTES) || 10;
+/** The most minutes one test file may take: the slowest takes eight, on the hosted Linux runner. SOULS_TEST_MINUTES says another. */
+const LIMIT = Number(process.env.SOULS_TEST_MINUTES) || 15;
 const seconds = (f) => SECONDS[f] ?? QUICK;
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
@@ -335,8 +336,7 @@ const r = await new Promise((done) => {
   let stopped;
   // A test file ends itself at its limit (test/guard.mjs). One that waits in a call that lets nothing else run cannot: here.
   const late = setInterval(() => {
-    let files = []; try { files = readFileSync(`${caught}.files`, 'utf8').trim().split('\n').map((l) => l.split(' ')); } catch { /* none yet */ }
-    const over = files.filter(([, since]) => Date.now() - since > LIMIT * 60_000 + 10_000).map(([pid]) => Number(pid));
+    let over = []; try { over = overdue(readFileSync(`${caught}.files`, 'utf8'), LIMIT * 60_000 + 10_000); } catch { /* none yet */ }
     if (over.length) for (const pid of left()) if (over.includes(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* it ended */ } }
   }, 5_000);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopped = s; run.kill(s); });
