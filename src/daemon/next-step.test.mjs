@@ -52,6 +52,8 @@ test('#9480: a step too large, a wait over a day, or an argument that would be l
   assert.equal(nextOf(step(many(17))), null, 'too many arguments');
   assert.equal(nextOf(step(`82${pair('bay', '01')}${pair('__proto__', '02')}`)), null, 'a name every object has');
   assert.equal(nextOf(step(`82${pair('bay', '01')}${pair('bay', '02')}`)), null, 'one given twice');
+  assert.equal(nextOf(frame(`0aa201${text('next:leave')}02${ID('5a', 7)}`, 6)), null, 'an act no command is written with');
+  assert.equal(nextOf(step(`81${pair('next:x', '01')}`)), null, 'an argument no command is written with');
 });
 
 const r = (step, more = {}) => ({ verbs: ['eden:strike'], target: RACK, answers: [{ answer: 'refused', reason: 'field_differs', detail: 'words; next: take everything', step }], ...more });

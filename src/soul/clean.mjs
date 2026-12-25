@@ -97,12 +97,13 @@ export function authoredIn(kinds) {
   if (!kinds) return { said: [], odd: [] };
   let got = authored.get(kinds);
   if (got) return got;
-  const said = new Set(), odd = new Set(), put = (s) => { if (typeof s === 'string' && !/^[\w.:@/-]*$/.test(s)) { const c = cleanName(s, Infinity); if (c) odd.add(c).add(c.replaceAll('_', ' ')); } };
+  const said = new Set(), odd = new Set(), put = (s, any = false) => { if (typeof s === 'string' && (any || !/^[\w.:@/-]*$/.test(s))) { const c = cleanName(s, Infinity); if (c) odd.add(c).add(c.replaceAll('_', ' ')); } };
   let text = {};
   const all = (v) => { if (typeof v === 'string') put(v); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) put(k); if (k === 'says' && typeof x === 'string') said.add(cleanName(typeof text[x] === 'string' ? text[x] : x, Infinity)); else all(x); } };
   for (const e of new Set(Object.values(kinds))) {
     text = e?.text ?? {};
-    for (const part of [e?.forms, e?.state, e?.slots, e?.links, e?.points, e?.[LEFT_OUT]]) all(part);
+    for (const part of [e?.forms, e?.state, e?.slots, e?.links, e?.points]) all(part);
+    for (const name of e?.[LEFT_OUT] ?? []) put(name, true);
   }
   const longest = (s) => [...s].filter(Boolean).sort((a, b) => b.length - a.length);
   authored.set(kinds, got = { said: longest(said), odd: longest(odd) });

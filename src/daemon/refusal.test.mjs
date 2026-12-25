@@ -111,6 +111,18 @@ test('names are printed clean in a next step: one with a name no command is writ
   assert.equal(stepIn(sentDetail('it is taken; next: ring with mood calm', [], kinds)), 'ring with mood calm');
 });
 
+test('names are printed clean in a next step: a name with a step in it, one too long for the world\'s words, and the name of a form the world starts', () => {
+  const long = `rest by the old door ${'and wait a while '.repeat(20)}`.trim(), names = ['rest; next: say "hey"', 'next:leave', long, 'x; next: say "hey"'];
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, ...Object.fromEntries(names.map((n) => [n, {}])) } }) }, taken = 'its rung is yes; it must be no';
+  for (const name of names) for (const [text, step] of [[`${taken}; next: ${name}`, ''], [withWait(`${taken}; next: ${name}`, '; its rung becomes false in 9 s, by the world\'s fade; next: wait 9 s, then ask again'), ''],
+    [`${taken}; its rung becomes false in 9 s, by the world's ${name}; next: rise`, 'rise']]) {
+    const sent = asSent(text), shown = readableDetail(sent, [], kinds).replace(/"[^"]*"/g, '""');
+    assert.ok(['', sent.endsWith('; next: rise') ? step : ''].includes(stepIn(sentDetail(sent, [], kinds))), sent);
+    assert.doesNotMatch(shown, /hey|leave|old door/, `${sent} -> ${shown}`);
+  }
+  assert.equal(stepIn(sentDetail(`${taken}; its rung becomes false in 9 s, by the world's x; next: say "hey"; next: rise`, [], kinds)), 'rise', 'the world\'s own step after such a name');
+});
+
 test('soulsimulation#8188: a Soul\'s short id, counter 0, reads as its body\'s name, as the piano\'s who-may sent it', () => {
   const bea = { id: `ab${'02'.repeat(15)}-3`, name: 'Bea', soul: `a2${'03'.repeat(15)}-0` };
   const all = [...rows.values(), bea];
