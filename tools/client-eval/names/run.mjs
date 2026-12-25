@@ -24,10 +24,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { rowsOf } from '../../../src/brief/copy.mjs';
-import { loadInto, readSaved } from '../../../src/daemon/saved-copy.mjs';
 import { isMain } from '../../lib/is-main.mjs';
-import { served } from '../search/run.mjs';
+import { savedCopy } from '../saved.mjs';
+import { costOf } from '../follow.mjs';
+import { costs, movedLine, served, todays } from '../search/run.mjs';
 import { atEnd } from '../ends.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -97,7 +97,7 @@ const round = (x) => (x === null ? null : Math.round(x * 100) / 100);
 export function score(results) {
   const by = Object.fromEntries(GROUPS.map((g) => { const of = results.filter((r) => r.q.group === g); return [g, { hits: of.filter((r) => r.outcome.right).length, of: of.length }]; }));
   const ms = results.map((r) => r.ms);
-  return { hits: results.filter((r) => r.outcome.right).length, of: results.length, group: by, ms: { median: round(median(ms)), p95: round(pct(ms, 95)) } };
+  return { hits: results.filter((r) => r.outcome.right).length, of: results.length, group: by, ms: { median: round(median(ms)), p95: round(pct(ms, 95)) }, ...costs(results) };
 }
 
 // ---- The world ------------------------------------------------------------------------------------------------------
@@ -145,8 +145,7 @@ for (const s of ${JSON.stringify(steps)}) {
 }
 
 /** Starts `name` with its batches applied: `served()`'s world, plus the creator's and the Soul's homes. */
-export async function start(name, dir, eng) {
-  const world = SET.worlds[name];
+export async function start(name, dir, eng, world = SET.worlds[name]) {
   if (!world) throw new Error(`no world ${name}: ${Object.keys(SET.worlds).join(', ')}`);
   mkdirSync(dir, { recursive: true });
   const w = await served(name, world, dir, eng, { script: creatorSteps(world, dir) });
@@ -154,25 +153,15 @@ export async function start(name, dir, eng) {
   return { ...w, creatorHome: join(dir, 'creator', '.souls'), soulHome: join(dir, 'searcher', '.souls'), soul: readdirSync(soulsDir)[0] };
 }
 
-/** The Soul's copy as it saved it on a clean stop: its bytes on disk, and its rows read back through the client's own
- *  `rowsOf` (the rows `find` reads). */
-async function savedCopy(home, soul, pkg) {
-  const rt = join(home, 'souls', soul, 'runtime'), paths = { copy: join(rt, 'copy.records'), copyHead: join(rt, 'copy.json') };
-  const disk = { records: statSync(paths.copy).size, head: statSync(paths.copyHead).size };
-  disk.total = disk.records + disk.head;
-  const saved = readSaved(paths, {});
-  if (!saved.head) throw new Error(`the Soul's saved copy did not read back: ${saved.why}`);
-  const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
-  wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
-  const copy = new wire.Copy();
-  loadInto(copy, saved);
-  return { disk, rows: [...rowsOf(copy).values()] };
-}
-
 // ---- The run --------------------------------------------------------------------------------------------------------
 
 async function measure(name, dir, eng) {
-  const t = performance.now(), w = await start(name, dir, eng), queries = SET.queries.filter((q) => q.world === name);
+  const t = performance.now();
+  if (!SET.worlds[name]) throw new Error(`no world ${name}: ${Object.keys(SET.worlds).join(', ')}`);
+  mkdirSync(dir, { recursive: true });
+  const { world, queries, moved } = await todays(name, SET.worlds[name], SET.queries.filter((q) => q.world === name), dir, eng, { script: creatorSteps(SET.worlds[name], dir), origins: `names:${name}` });
+  if (moved) console.log(`${name}: the template changed since the set was pinned: ${movedLine(moved)}`);
+  const w = await start(name, dir, eng, world);
   try {
     const bad = queries.flatMap((q) => (q.accept === 'none' ? [] : q.accept.filter((a) => w.rows.get(a.id)?.name !== a.name).map((a) => `${q.id}: ${a.id} is ${w.rows.get(a.id)?.name ?? 'not in the copy'}, the set says ${a.name}`)));
     if (bad.length) throw new Error(`${name}: not the world the set was written for:\n  ${bad.slice(0, 10).join('\n  ')}`);
@@ -184,17 +173,18 @@ async function measure(name, dir, eng) {
       const times = [];
       for (let k = 0; k < 5; k++) { const a = performance.now(); await w.ask(req); times.push(performance.now() - a); }
       const found = answer.found ?? [];
-      results.push({ q, found: found.slice(0, 5).map((f) => ({ id: f.id, name: f.name, kind: f.kind })), ms: median(times), outcome: judge(q, found) });
+      results.push({ q, found: found.slice(0, 5).map((f) => ({ id: f.id, name: f.name, kind: f.kind })), ms: median(times), cost: costOf(answer), outcome: judge(q, found) });
+      results.at(-1).within = results.at(-1).outcome.rank !== null;
     }
     await w.ask({ op: 'stop' }, 10_000).catch(() => {}); // a clean stop writes the copy to disk
     const copy = await savedCopy(w.soulHome, w.soul, eng.pkg);
-    return { results, world: { rows: w.rows.size, readyS: round(ready / 1000), counts: counts(copy.rows), copy: copy.disk } };
+    return { results, world: { ...(moved ? { moved } : {}), rows: w.rows.size, readyS: round(ready / 1000), counts: counts([...copy.rows.values()]), copy: copy.disk } };
   } finally { await w.stop(); }
 }
 
 export function table(name, s, world) {
   const c = world.counts, g = s.group;
-  const lines = [`${name}: ${s.hits} of ${s.of} right at the first row (name ${g.name.hits}/${g.name.of}, use ${g.use.hits}/${g.use.of}, place ${g.place.hits}/${g.place.of}, incidental ${g.incidental.hits}/${g.incidental.of}); find p50 ${s.ms.median} ms, p95 ${s.ms.p95} ms`];
+  const lines = [`${name}: ${s.hits} of ${s.of} right at the first row (name ${g.name.hits}/${g.name.of}, use ${g.use.hits}/${g.use.of}, place ${g.place.hits}/${g.place.of}, incidental ${g.incidental.hits}/${g.incidental.of}); find p50 ${s.ms.median} ms, p95 ${s.ms.p95} ms${s.tokens ? `; an answer ${s.tokens.median} tokens (p95 ${s.tokens.p95}, bytes / 4); one call settles ${s.oneCall.n} of ${s.oneCall.of}` : ''}`];
   lines.push(`  rows ${world.rows}; by scale (rows: title, template slug, kind and counter): ${SCALES.map((k) => { const b = c.byScale[k]; return `${k} ${b.rows}: ${b.title}, ${b.slug}, ${b.counter}`; }).join('; ')}`);
   lines.push(`  unnamed buildings ${c.unnamedBuildings}, unnamed rooms ${c.unnamedRooms}; things sharing a name in one place: ${c.shared.rows} in ${c.shared.groups} groups`);
   lines.push(`  copy on disk ${world.copy.total} bytes; words on ${c.worded} rows, ${c.bytes.total} bytes (titles ${c.bytes.titles}, other names ${c.bytes.aliases}, descriptions ${c.bytes.descriptions}, uses ${c.bytes.uses})`);
