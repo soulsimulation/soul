@@ -317,11 +317,13 @@ const busy = makeBusy({ log });
 // --- One per Soul ---------------------------------------------------------------------------------------------
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 function takeLock() {
+  let left = null; // what the lock it took over named, for the log: said once the lock is its own
   for (let tries = 0; tries < 2; tries++) {
     try {
       const fd = whileGoing(() => openSync(rt.lock, 'wx', 0o600)); // one just being removed (Windows) is waited for
       writeSync(fd, JSON.stringify({ pid: process.pid, soul }) + '\n');
       closeSync(fd);
+      if (left) log(left);
       return;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
@@ -335,6 +337,7 @@ function takeLock() {
         process.stderr.write(`daemon-already-running: ${soul} has a daemon, pid ${held.pid}\n`);
         process.exit(3);
       }
+      left = Number.isSafeInteger(held.pid) ? `took over the lock left by process ${held.pid}, which has ended` : 'took over a lock that named no process';
       rmSync(rt.lock, { force: true }); // left by a process that ended
     }
   }
@@ -345,7 +348,11 @@ takeLock();
 // The owner's quit marker ends with this start: Away never starts a quit daemon, so whoever started it is the owner.
 rmSync(rt.quit, { force: true });
 const releaseLock = () => {
-  try { if (JSON.parse(readFileSync(rt.lock, 'utf8')).pid === process.pid) rmSync(rt.lock); } catch { /* gone */ }
+  // What it found is logged where it is not its own lock, removed: a lock was once left after a hand-over on Windows, and nothing said why.
+  try {
+    const { pid } = JSON.parse(readFileSync(rt.lock, 'utf8'));
+    if (pid === process.pid) rmSync(rt.lock); else log(`the lock is process ${pid}'s, not this one's (${process.pid}): left as it is`);
+  } catch (e) { log(e.code === 'ENOENT' ? 'the lock was gone before this process ended' : `the lock was not removed: ${e.code ?? e.message}`); }
   rmSync(rt.socket, { force: true });
 };
 
