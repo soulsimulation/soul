@@ -204,7 +204,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` \| `place <kind> --each <kind or ids> [--in\|--near --radius\|--area\|--not] [--dist <m>]` \| `place <kind>[,<kind>] --scatter <n> (--in <area or id>\|--near <x,z or id> --radius <m>\|--area\|--rect\|--circle) [--gap <m>]` | `names`, `defines`, `did`, `passed`, `fits`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `prayers` | `prayers [--all] [--after <place>]` \| `prayers --aside <prayer id> [--undo]` | `prayers`, `waiting`, `more`, `handled`, `more_handled`, `note`; `--aside`: `prayer` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
-| `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
+| `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint`; refused `recolor.no-part`: `names` (the parts that take a colour) | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
 | `redo` | `redo [--edit <n>]` | `redone`, `what`, `closed`, `note`, `stays` (read as undo's) | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |

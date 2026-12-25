@@ -23,5 +23,5 @@ When: your own models and pictures, tints.
   `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); served copies may stay in caches.
 - Then `node ~/.souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
   over 0.44 m: `walk.top-too-high`).
-- `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part; `undo`
-  takes it back.
+- `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part
+  (`walls`, `roof`; a wrong name is answered with the right ones); `undo` takes it back.
