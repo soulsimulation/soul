@@ -225,7 +225,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
 | `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note` (the world's words of what is not as it was before the edit), `stays` (the same as facts, in the world's own names: `thing`, `fact`, `why`, `field`, `other`. The fact was left as it is now, but for `there`, why `gone-on`: the thing is back, by itself, for `other` has gone on without it), `stays_more` (how many more a build's undo left, at least: of one undo the world says 32 as facts and counts the rest in `note`), `build`, `steps`, `to`, `on_top`, `took` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
-| `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
+| `uploads` | `uploads`, `uploads clear`, `uploads remove <hash> [--lose-past]` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `past_files`, `past_bytes`, `most_past_bytes`, `removed`, `state`, `cached`, `past`; `clear`: `removed`, `kept_for_the_past`, `not_known_yet` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
 | `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |

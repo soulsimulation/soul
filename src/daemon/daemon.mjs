@@ -1249,8 +1249,8 @@ async function upload(req) {
 }
 
 /** souls#6471: the world's uploads and its quota (`GET /v2/uploads`), or one removed by hash (`DELETE
- *  /v2/uploads/<hash>`), the creator's; the gateway's answer, or its refusal with what it names (`kind`, the quota's
- *  figures). The token never leaves here. */
+ *  /v2/uploads/<hash>`; `losePast`: also one that only the world's recorded past shows), the creator's; the gateway's
+ *  answer, or its refusal with what it names (`kind`, the quota's figures). The token never leaves here. */
 async function uploads(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'upload.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   const remove = req.remove === undefined ? null : String(req.remove);
@@ -1260,7 +1260,8 @@ async function uploads(req) {
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads${remove ? `/${remove}` : ''}`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetchFresh(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+    const lose = remove && req.losePast === true ? { body: '{"past":"lose"}' } : {};
+    const r = await fetchFresh(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, ...lose, signal: AbortSignal.timeout(15_000) });
     let a = {};
     try { a = await r.json(); } catch { /* not JSON */ }
     if (r.status !== 200) { const { refused, ...rest } = a; return { ok: false, code: refused ?? `upload.http-${r.status}`, ...rest }; }
