@@ -133,5 +133,5 @@ test('a room in a named cinema is found "in the cinema"; the cinema is in its bu
   console.log(`look: ${JSON.stringify({ room: look.room, place: look.place, outward: look.outward })}`);
   assert.equal(look.place.name, 'Meeting spot');
   assert.equal(look.place.id, spot.place.id);
-  assert.match(look.outward.find((o) => o.name === 'Yard').away, /^2[78] m$/, 'the yard\'s near edge is 27 m from the spot\'s middle');
+  assert.match(look.outward.find((o) => o.name === 'Yard').away, /^2[78] m E$/, 'the yard\'s near edge is 27 m from the spot\'s middle');
 });

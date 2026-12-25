@@ -338,8 +338,9 @@ export function requestOf(argv, env = process.env) {
   // any other words are one place, by its name or by a side of a thing (`walk 2 m left of the bench`).
   if (args[0] === 'walk') {
     const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), end = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? '')) ? 2 : more < 0 ? args.length : more;
-    if (end < 2) return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
-    args.splice(0, end, 'act', `walk:${args.slice(1, end).join(' ')}`);
+    const said = args.slice(1, end).join(' '); // `walk north`: a side of nothing, with no distance, is no place
+    if (!said || placeWords(`1 m ${said}`)?.of === 'me') return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | 2 m N | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
+    args.splice(0, end, 'act', `walk:${said}`);
   }
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).

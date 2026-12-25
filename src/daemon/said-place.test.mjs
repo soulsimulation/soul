@@ -66,7 +66,7 @@ test('`carry to <crew> 2 m left of the blue cup` plans the same point, and says 
 test('on the command line the words after `walk` and `carry to <crew>` are one place, up to a flag, a parameter or a next act', () => {
   const acts = (...words) => { const r = requestOf(['walk', ...words], {}); return r.refused ?? r.req.acts; };
   assert.deepEqual([acts('2', 'm', 'left', 'of', 'the', 'bench', '--wait'), acts('2 m left of the bench'), acts('notice', 'board', 'gait=run')], [['walk:2 m left of the bench'], ['walk:2 m left of the bench'], ['walk:notice board', 'gait=run']]);
-  assert.deepEqual([acts('3,-4', `sit:${id(3)}`), acts('N', 'of', 'the', 'well', `sit:${id(3)}`), acts(), acts('--wait')], [['walk:3,-4', `sit:${id(3)}`], ['walk:N of the well', `sit:${id(3)}`], 'walk-usage', 'walk-usage']);
+  assert.deepEqual([acts('3,-4', `sit:${id(3)}`), acts('N', 'of', 'the', 'well', `sit:${id(3)}`), acts(), acts('--wait'), acts('north'), acts('2', 'm', 'north')], [['walk:3,-4', `sit:${id(3)}`], ['walk:N of the well', `sit:${id(3)}`], 'walk-usage', 'walk-usage', 'walk-usage', ['walk:2 m north']]);
   const to = (...words) => { const { crew, where, slot } = requestOf(['carry', 'to', id(7), ...words], {}).req; return [crew === id(7), where, slot]; };
   assert.deepEqual([to('2', 'm', 'E', 'of', 'bench'), to('behind', 'bench'), to('E of bench'), to('3,4'), to(id(3), 'left')], [[true, '2 m E of bench', undefined], [true, 'behind bench', undefined], [true, 'E of bench', undefined], [true, '3,4', undefined], [true, id(3), 'left']]);
 });
