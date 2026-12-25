@@ -4,6 +4,7 @@
 // (beyond JOIN_NEAR_M) is pointed to: its name, how far, and `find <name>`. On now: its lead role is held (as
 // `whatson` reads an activity under way) or a calendar item on now names it as its place. No kind is named here.
 
+import { nameArg, nameWords } from '../cli/command-names.mjs';
 import { JOIN_NEAR_M, leadOf, rolesOf } from './join.mjs';
 
 const local = (v) => String(v ?? '').replace(/^[^:]*:/, '');
@@ -40,7 +41,7 @@ export function toldApart(open, { rows, entryOf }) {
 /**
  * The named gatherings on now beyond `near` metres: each thing with roles that has its own name, is on (its lead role
  * held, or its id in `on`: the places of the calendar items on now) and that no body of this Soul's holds a role at,
- * nearest first, at most `most`, one line each ending in `find <its name>`. `metres(id)`: from this Soul.
+ * nearest first, at most `most`, one line each ending in `find <its name>` (`act walk:<its id>` for a name that is not plain words). `metres(id)`: from this Soul.
  */
 export function onElsewhere(rows, { mine, metres, entryOf, on = new Set(), near = JOIN_NEAR_M, most = ON_ELSEWHERE_MOST }) {
   const out = [];
@@ -55,7 +56,7 @@ export function onElsewhere(rows, { mine, metres, entryOf, on = new Set(), near 
     out.push({ r, m, entry });
   }
   return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, entry }) => {
-    const purpose = purposeOf(entry);
-    return `the ${namedWord(local(plain(r.kind)).replace(/_/g, ' '), r)} is on now, ${metresText(m)} away${purpose ? ` (${purpose})` : ''}: to go there, \`find ${r.name}\``;
+    const purpose = purposeOf(entry), go = nameWords(r.name) !== r.name || r.name.startsWith('-') ? `act walk:${r.id}` : `find ${/[',]/.test(r.name) ? nameArg(r.name) : r.name}`;
+    return `the ${namedWord(local(plain(r.kind)).replace(/_/g, ' '), r)} is on now, ${metresText(m)} away${purpose ? ` (${purpose})` : ''}: to go there, \`${go}\``;
   });
 }
