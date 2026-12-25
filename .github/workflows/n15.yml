@@ -7,6 +7,7 @@ jobs:
   scene:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { scene: [late-guest, blocked-door, small-performance] } }
     env: { BRAIN_MODE: fake }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,4 +29,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - run: node tools/trial/explore.mjs
+      - run: node tools/scenes/play.mjs ${{ matrix.scene }} --minds scripted
