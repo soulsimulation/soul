@@ -2803,7 +2803,12 @@ function driveSeconds(car, at, legs) {
 const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
-  steer: (car, to) => sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true }).sequence,
+  // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
+  steer: (car, to) => {
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true });
+    const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
+    return sequence;
+  },
   look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
   standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
   going: (sequence, d) => {
@@ -2832,8 +2837,11 @@ function driveSaid(c) {
   return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) } };
 }
 /** A thing driven by another that this Soul rides in came to stand: said once, when it has stood for a moment, with where. */
-let ridden = null;
+let ridden = null, riddenAt = null;
 function rideSeen(now) {
+  // looked at only when the copy changed, or while a thing just put down has not stood long enough
+  if (!ridden?.since && riddenAt === copyAt()) return;
+  riddenAt = copyAt();
   const c = driveCtx(), on = c.me ? drivenAt(c.rows, c.me.id, c) : null;
   if (!on || on.wheel) { ridden = null; return; }
   if (on.row.moving) { ridden = { car: on.row.id, went: true, since: null }; return; }
