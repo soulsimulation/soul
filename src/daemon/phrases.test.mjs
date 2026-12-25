@@ -16,18 +16,18 @@ const kinds = Object.fromEntries(readdirSync(KINDS, { recursive: true }).filter(
 const id = (n) => `${Buffer.from('scope').toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
 const called = (kind) => kind.replace(/^.*:/, '').replace(/_/g, ' ');
 
-/** A world with this Soul's body and one thing of each of `of` (`{kind: metres}`), 2 the first; `Ada`: another Soul's body; `names`: given names by number. Gives `say(words)`: what is sent. */
+/** A world with this Soul's body and the things `of` (`{kind: metres}`, several as a list), 2 the first; `Ada`: another Soul's body; `names`: given names by number. Gives `say(words)`: what is sent. */
 function world(of, { Ada = false, names = {} } = {}) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const node = (n, kind, x, soul) => put([[1, ref(n)], [2, kind], [3, ref(1)], [7, new Map([[2, [x * 1e6, 0, 0]]])], [9, soul ? [[1, new Map([[1, 'souls:body-of'], [2, [ref(n), ref(soul)]]])]] : []], [10, []]]);
-  const things = Object.entries(of).map(([kind, x], i) => node(i + 2, kind, x));
+  const things = Object.entries(of).flatMap(([kind, xs]) => [xs].flat().map((x) => [kind, x])).map(([kind, x], i) => node(i + 2, kind, x));
   const hall = put([[1, ref(1)], [2, 'eden:ground'], [9, []], [10, [node(900, 'eden:humanoid', 0, 901), ...(Ada ? [node(800, 'eden:humanoid', 4, 801)] : []), ...things]]]);
   const copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, rows = rowsOf(copy);
   if (Ada) rows.get(id(800)).name = 'Ada';
   for (const [n, name] of Object.entries(names)) rows.get(id(n)).name = name;
   const search = (words, verb, self) => find(rows, words, { verb, kinds, self, metres: (r) => (r.pos ? r.pos[0] / 1e6 : undefined) });
   bind({ NS: 'eden', ME: id(901), heldKinds: () => kinds, copy, findRows: (w, v) => search(w, v).found ?? [], findOne: (w, v) => search(w, v, id(901)), readyChoices: () => [], unreachedNow: () => null, slidesNow: () => null });
-  const name = (i) => (i === id(900) ? 'me' : i === id(800) ? 'Ada' : i ? called(rows.get(i).kind) : '');
+  const name = (i) => (i === id(900) ? 'me' : i === id(800) ? rows.get(i).name : i ? called(rows.get(i).kind) : '');
   return (...words) => {
     try {
       const [c, ...more] = actsOf(words, { resolve: true });
@@ -51,14 +51,36 @@ test('every act of several words in the kit, said in plain words, is that act on
 });
 
 test('the own body\'s acts: with a thing they are done to it, or to another Soul; alone they are the body\'s; `look` and `wait` are no commands there', () => {
-  const say = world({ 'eden:campfire': 3, 'eden:cup': 5 }, { Ada: true }), forms = Object.entries(kinds['eden:humanoid'].forms).filter(([f, form]) => f.includes('_') && askable(form));
+  const say = world({ 'eden:campfire': 3, 'eden:cup': 5, 'eden:table': 7 }, { Ada: true }), forms = Object.entries(kinds['eden:humanoid'].forms).filter(([f, form]) => f.includes('_') && askable(form));
   for (const [f, form] of forms) {
     const w = f.split('_').join(' '), takes = Object.values(form.takes ?? {}).filter((t) => !t.select);
-    if (takes.length === 1 && takes[0].type === 'thing' && f !== 'go_to') { assert.equal(say(`${w} the campfire`), `${f} me campfire`); assert.equal(say(`${w} Ada`), `${f} me Ada`); }
+    const moves = (form.needs ?? []).find((n) => n.need === 'moves');
+    // what is carried or pushed, and nothing else: no fire, no Soul
+    if (moves) { assert.equal(say(`${w} the ${moves.by === 'carry' ? 'cup' : 'table'}`), `${f} me ${moves.by === 'carry' ? 'cup' : 'table'}`); for (const x of ['the campfire', 'Ada']) assert.equal(say(`${w} ${x}`)?.code, 'act-not-offered', `${w} ${x}`); }
+    else if (takes.length === 1 && takes[0].type === 'thing' && f !== 'go_to') { assert.equal(say(`${w} the campfire`), `${f} me campfire`); assert.equal(say(`${w} Ada`), `${f} me Ada`); }
     else if (f !== 'go_to') assert.equal(say(w), `${f} me`);
   }
   assert.equal(say('pick the cup up'), 'pick_up me cup'); assert.equal(say('sit down on the campfire'), 'sit campfire');
   assert.equal(say('go to the campfire'), 'walk campfire');
+});
+
+test('an act of the own body alone is never aimed at another Soul: refused with that act alone and the walk to them', () => {
+  const say = world({ 'eden:campfire': 3 }, { Ada: true });
+  for (const [words, f] of [['dance with Ada', 'dance'], ['sit down with Ada', 'sit_down'], ['dance:Ada', null]]) {
+    const e = say(words); assert.ok(e instanceof Error, `${words}: ${e}`);
+    assert.equal(e.choices?.at(-1).act ?? e.try?.act, `walk:${id(800)}`, words);
+    if (f) { assert.match(e.message, new RegExp(`^nothing was sent: ${f} is done by your own body alone, not to Ada: send ${f}, or walk to them, walk:`)); assert.equal(e.try.act, f); }
+  }
+  assert.match(say('meet Ada').message, /^nothing was sent: there is no act meet toward Ada: walk to them, walk:/);
+  for (const words of ['wave at Ada', 'wave to Ada', 'wave towards Ada']) assert.equal(say(words), 'wave_at me Ada', words);
+  assert.equal(say('bow to Ada'), 'bow_to me Ada'); assert.equal(say('nod to Ada'), 'nod_at me Ada'); assert.equal(say('walk to Ada'), 'walk Ada'); assert.equal(say('Ada'), 'walk Ada');
+});
+
+test('a hand takes what is carried: no "take a look" of a Soul called so, and no Soul for a thing its last name fits', () => {
+  const say = world({ 'eden:floor_lamp': 5, 'eden:cup': 7 }, { Ada: true, names: { 2: 'hall light', 800: 'Mark Light' } });
+  for (const words of ['take a light', 'take a look', 'take Mark Light']) assert.ok(say(words) instanceof Error, `${words}: ${say(words)}`);
+  assert.match(say('look at the light').message, /^look_at:the light names 2 things, so nothing was sent/);
+  assert.equal(say('look at Mark'), 'look_at me Mark Light'); assert.equal(say('look at Mark Light'), 'look_at me Mark Light'); assert.equal(say('take a cup'), 'take cup');
 });
 
 test('an act said without quotes is one phrase; words that are acts by turns stay a list', () => {
@@ -66,6 +88,24 @@ test('an act said without quotes is one phrase; words that are acts by turns sta
   for (const words of ['put out the fire', 'put the fire out', 'put_out the fire', 'add fuel to the fire']) assert.equal(say(...words.split(' ')), say(words), words);
   assert.equal(say('put', 'the', 'fire', 'out'), 'put_out campfire'); assert.equal(say('look', 'around'), 'look_around me');
   assert.equal(say('wave', 'clap'), 'wave me +eden:clap');
+});
+
+test('one thing goes before several and the nearer before the farther; a small word after an act of one word makes it one phrase; what is called so is walked to', () => {
+  // only hearths offer `sit_by`, and the camp fire is the one to sit at
+  const camp = world({ 'eden:campfire': 6, 'eden:hearth': [40, 50] });
+  for (const words of ['sit by the fire', 'sit at the campfire']) { assert.equal(camp(words), 'sit campfire', words); assert.equal(camp(...words.split(' ')), 'sit campfire', words); }
+  assert.equal(world({ 'eden:campfire': 6, 'eden:hearth': 40 })('sit by the fire'), 'sit campfire');
+  assert.equal(world({ 'eden:campfire': 60, 'eden:hearth': 4 })('sit by the fire'), 'sit_by hearth'); assert.equal(world({ 'eden:campfire': 6, 'eden:hearth': 40 })('sit by the hearth'), 'sit_by hearth');
+  // the boiler of the locomotive (`light_fire`) is not what is meant, also with two fires to light
+  const rail = world({ 'eden:campfire': 6, 'eden:locomotive': 80 });
+  assert.equal(rail('light the fire'), 'light campfire'); assert.equal(rail('light', 'the', 'fire'), 'light campfire');
+  for (const words of ['put out fire', 'put out the fire', 'light fire', 'light a fire']) for (const got of [rail(words), rail(...words.split(' '))]) assert.equal(got, `${words.startsWith('put') ? 'put_out' : 'light'} campfire`, words);
+  assert.equal(world({ 'eden:cup': 6, 'eden:locomotive': 80 })('light fire'), 'light_fire locomotive');
+  const two = world({ 'eden:campfire': 6, 'eden:hearth': 40, 'eden:locomotive': 80 });
+  for (const e of [two('light the fire'), two('light fire'), two('light', 'the', 'fire')]) assert.match(e.message, /^light:(?:the )?fire names 2 things, so nothing was sent/);
+  // a house of that name has `go_to_room`
+  const home = world({ 'eden:cabin': 9, 'eden:campfire': 6 }, { names: { 2: 'living-room' } });
+  for (const words of ['go to the living room', 'walk to the living room']) { assert.equal(home(words)?.message ?? home(words), 'walk cabin', words); assert.equal(home(...words.split(' '))?.message ?? home(...words.split(' ')), 'walk cabin', words); }
 });
 
 test('an act nothing named offers is refused with what the thing does offer and the walk to it, and is never a walk answered done', () => {
@@ -87,6 +127,7 @@ test('two that fit are named and none is sent; a name with an act\'s word in it,
   const say = world({ 'eden:pull_up_bar': 3, 'eden:campfire': 6, 'eden:climbing_frame': 12, 'eden:parasol': 15 });
   for (const [words, does] of [['pull up bar', 'walk pull up bar'], ['pull up the pull up bar', 'pull_up pull up bar'], ['campfire', 'walk campfire'], ['the campfire', 'walk campfire'], ['near the campfire', 'walk campfire'], ['walk to the campfire', 'walk campfire'],
     ['light the campfire', 'light campfire'], ['climb climbing frame', 'climb climbing frame'], ['open parasol', 'open parasol']]) assert.equal(say(words)?.message ?? say(words), does, words);
+  assert.equal(world({ 'eden:wave_to_each_other': 3, 'eden:nod_to_each_other': 6 })('wave to each other'), 'walk wave to each other');
   // several of one name, which an act's word begins (`top_up`): the walks to them, as before
   assert.match(world({ 'eden:room': 3, 'eden:floor': 6, 'eden:watering_can': 9 }, { names: { 2: 'Top room', 3: 'Top room' } })('Top room').message, /^walk:Top room names 2 things, so nothing was sent/);
 });

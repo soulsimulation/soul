@@ -203,7 +203,7 @@ export function actsOf(words, { resolve = false } = {}) {
   const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS }))).get(w);
   // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
   if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {
-    const phrase = phraseAct(list.join(' '), wrong(), { together: true });
+    const phrase = phraseAct(list.join(' '), wrong(), { together: COMMANDS.has(list[0]) ? 'command' : 'list' });
     if (phrase) list.splice(0, list.length, phrase);
   }
   // souls#6429: a name read as `<verb>:<id>` (`meant`), sent back through the loop; its candidate says what was meant
@@ -375,7 +375,7 @@ export function actsOf(words, { resolve = false } = {}) {
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
         // soulsimulation#10337: `act "take the blue cup"` is that act on the thing the rest names, never a walk to it;
         // soulsimulation#10850: an act of several words too, before its first is read as a command (`act "look around"`)
-        const ctx = wrong(), phrase = phraseAct(w, ctx, { together: COMMANDS.has(w.trim().split(/\s/)[0]) });
+        const ctx = wrong(), phrase = phraseAct(w, ctx, { together: COMMANDS.has(w.trim().split(/\s/)[0]) ? 'command' : null });
         if (phrase) { list.splice(i, 1, phrase); i--; continue; }
         notACommand(w);
         const unmet = unmetAct(w, ctx);
