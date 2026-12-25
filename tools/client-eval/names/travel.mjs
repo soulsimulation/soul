@@ -89,16 +89,17 @@ async function main(argv) {
     out.thing = await travels(() => god('about', other.id, '--alias', 'zebrawood perch'), () => [['zebrawood perch', other.id]]);
     await pause(2000);
     const kind = things.map((r) => String(r.kind).replace(/@.*$/, '')).find((k) => /^eden:(bench|chair|table|sofa|bed|bench_seat|stool)$/.test(k)), offered = async (word) => (await w.ask({ op: 'find', words: word })).found?.some((f) => String(f.kind).replace(/@.*$/, '') === kind);
-    if (!kind) throw new Error('this world has none of the common kinds this gives a word');
-    const d1 = pipe.seen.down, t1 = performance.now(); await god('kind-words', kind, '--alias', 'quillon'); const t2 = performance.now();
-    while (!(await offered('quillon')) && performance.now() - t2 < 10_000) await pause(20);
-    out.kind = { kind, creatorMs: Math.round(t2 - t1), foundMsAfterAnswer: await offered('quillon') ? Math.round(performance.now() - t2) : null, bytesDown: pipe.seen.down - d1 };
+    if (kind) { // a world of one-off models (Mars College) has none of these
+      const d1 = pipe.seen.down, t1 = performance.now(); await god('kind-words', kind, '--alias', 'quillon'); const t2 = performance.now();
+      while (!(await offered('quillon')) && performance.now() - t2 < 10_000) await pause(20);
+      out.kind = { kind, creatorMs: Math.round(t2 - t1), foundMsAfterAnswer: await offered('quillon') ? Math.round(performance.now() - t2) : null, bytesDown: pipe.seen.down - d1 };
+    }
 
     await away(); out.backNothingChanged = await back(synced);
     await away();
-    await god('about', at.id, '--alias', 'the vermilion trough'); await god('kind-words', kind, '--alias', 'quillon', '--alias', 'taboret');
+    await god('about', at.id, '--alias', 'the vermilion trough'); if (kind) await god('kind-words', kind, '--alias', 'quillon', '--alias', 'taboret');
     const p2 = await god('name-place', 'Larkspur nook', '--around', other.id, '--pad', '2'), id2 = p2.place?.id ?? p2.place ?? Object.values(p2.names ?? {})[0];
-    out.backThreeWords = await back(async () => (await right('the vermilion trough', at.id)) && (await right('Larkspur nook', id2)) && offered('taboret'));
+    out.backThreeWords = await back(async () => (await right('the vermilion trough', at.id)) && (await right('Larkspur nook', id2)) && (!kind || offered('taboret')));
     await away();
     const copy = readdirSync(runtime).filter((f) => f.startsWith('copy.'));
     out.copyBytesOnDisk = copy.reduce((n, f) => n + statSync(join(runtime, f)).size, 0);
