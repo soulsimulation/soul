@@ -19,8 +19,13 @@ test('a library kind takes the parts its picture has, and any other name is refu
 
 test('the walls of a building are its storeys, each of them, over what they had', () => {
   for (const name of ['walls', 'wall']) assert.deepEqual(on('eden:house', [['part:level-1', 9], ['part:roof', 7], [`part:${name}`, 5]], { heldOf: () => [['part:level-1', 9], ['part:roof', 7]] }).ops, set([['part:level-0', 5], ['part:level-1', 5], ['part:roof', 7]]));
-  // a storey more than the kind has as it comes: a building can be given one
-  assert.deepEqual(on('eden:cottage', [['part:level-1', 5]]).ops, set([['part:level-1', 5]]));
+  // an imported building can have more storeys than its kind comes with: `walls` is all of them; one it has not is refused
+  const tall = { storeysOf: () => 4 };
+  assert.deepEqual(on('eden:house', [['part:walls', 5]], tall).ops, set([0, 1, 2, 3].map((k) => [`part:level-${k}`, 5])));
+  assert.deepEqual(on('eden:cottage', [['part:level-3', 5]], tall).ops, set([['part:level-3', 5]]));
+  const none = on('eden:cottage', [['part:level-1', 5]]);
+  assert.deepEqual([none.code, none.names], ['recolor.no-part', ['walls', 'level-0', 'roof', 'slab-1']]);
+  assert.deepEqual(on('eden:house', [['part:walls', 5]], { storeysOf: () => 1 }).ops.at(0).value.length, 2, 'never fewer than its kind is drawn with');
   // a thing with no storeys has no walls
   assert.equal(on('eden:bench', [['part:walls', 5]], { entryOf: () => ({ looks: { shape: { shapes: [{ tint: 'wood' }] } } }) }).code, 'recolor.no-part');
 });
@@ -46,7 +51,7 @@ test('another size is refused: the world would go by it and nobody would see it'
   const { requestOf, opsOf, withFix } = await import('./souls-god.mjs');
   const no = paintedOps(requestOf(['set', 'a-1', '23', '2000000']).req.ops, { kindOf: () => 'eden:crate' });
   assert.deepEqual([no.ok, no.code], [false, 'set.size']);
-  assert.match(withFix(no).fix, /define/);
+  assert.match(withFix(no).fix, /define.*`remove` this one and `place`/, 'never a change to every thing of its name');
   assert.throws(() => opsOf('place', ['eden:crate', '--in', 'a-0', '--at', '1,2', '--field', '23=2000000']), { code: 'set.size' });
   assert.equal(paintedOps([{ op: 'set', node: 'a-1', field: 28, value: 1 }, { op: 'place', name: 1, kind: 'eden:crate', fields: { 23: 5 } }], { kindOf: () => 'eden:crate' }).ops.length, 2, 'what an import brings is kept');
 });

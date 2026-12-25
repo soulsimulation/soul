@@ -607,7 +607,7 @@ export const FIX = {
   'claim.unknown': 'build claims lists the live claims',
   'edit.owner-malformed': 'own <id> <soul id|god|group:<name>|none>; access <id> private|public|none',
   'recolor.no-part': '`names` are the parts of it that take a colour (`walls` is every storey of a building); without --part, the whole of it',
-  'set.size': 'another size is a kind of its own: `define` it (help kinds), then `select --in <what it stands in> --name <its name> --replace <kind>`',
+  'set.size': 'another size is a kind of its own: `define` it (help kinds), then `remove` this one and `place` the new kind where it stood (`describe <id>` says where)',
   'edit.tint-malformed': "recolor <id> '#rrggbb' [--part <part>]: one colour per part, at most 16",
   'edit.zone-malformed': `zone <name> <${'residential|commercial|park|farm|civic|industrial|wild'}> with an outline of 3 to 64 points`,
   'zone.unknown': 'layers lists the zones',
