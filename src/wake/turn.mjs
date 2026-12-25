@@ -2,7 +2,7 @@
 // starts from, and the owner's wishes for it.
 //
 //   turn [--soul <id>]                 one answer of at most TURN_MOST bytes: the steps of a turn, who the Soul is
-//                                      (its SOUL.md), the owner's wishes, the owner's open messages, what woke it and
+//                                      (its SOUL.md), the owner's wishes and its part of a scene that is on (../home/scene.mjs), the owner's open messages, what woke it and
 //                                      the items handed or waiting for it (with their ids), its plan, its open
 //                                      promises and goals, its next scheduled items and the brief; it says what it left
 //                                      out and which command shows it
@@ -61,7 +61,7 @@ export const stepsOf = (name, prefix = 'node ~/.souls/soul.mjs') => [
  * Optional parts go largest first while it is over; if the parts that never go are over alone, the words of the
  * messages and items are cut, never their ids.
  */
-export function turnOf({ home, soul, name = null, answer, woken = [], prefix, now = Date.now(), most = TURN_MOST }) {
+export function turnOf({ home, soul, name = null, answer, woken = [], scene = null, prefix, now = Date.now(), most = TURN_MOST }) {
   const leftOut = [], dir = soulDirOf(home, soul);
   const wishes = shownWishes(readWishes(dir).wishes);
   const self = textOf(join(dir, 'SOUL.md'));
@@ -80,7 +80,7 @@ export function turnOf({ home, soul, name = null, answer, woken = [], prefix, no
   const items = [...woken.filter((l) => !had.has(lineKey(l))), ...(answer.items ?? [])];
   // In the order a turn reads them: who, the owner's wishes, what waits for it, what it was doing, then the room.
   const out = {
-    ok: true, soul: { id: soul, ...(name ? { name } : {}) }, connected: answer.connected ?? null, steps: stepsOf(name ?? soul, prefix),
+    ok: true, soul: { id: soul, ...(name ? { name } : {}) }, connected: answer.connected ?? null, steps: stepsOf(name ?? soul, prefix), ...(scene ? { scene } : {}),
     ...(wishes.length ? { wishes: { from: 'your owner', note: WISH_NOTE, words: wishes } } : {}),
     open: answer.open ?? [], items, ...(answer.wakes?.length ? { wakes: answer.wakes } : {}),
     ...(answer.inbox ? { inbox: answer.inbox } : {}),

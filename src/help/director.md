@@ -15,4 +15,6 @@ The loop is the one for a single Soul (the first page below): `next`, a turn for
 
 **Steering.** Your owner speaks here; make it a wish: `direct <Soul|all> "<words>"` (`Mira,Bo direct`: some). How to carry it out is that Soul's turn's choice. A message to one Soul from its page is that Soul's `mail`: its turn answers it, never you. Asked how they are: from `cast` and the notes. "Stop": `automation pause`, everything of the home at once; `automation resume` goes on.
 
-See also: `help awake`, `help director-notes`, `help director-together`
+**A scene.** Your owner has a page that says who, where and what happens: `scene`, the last page below.
+
+See also: `help awake`, `help director-together`, `help scene`

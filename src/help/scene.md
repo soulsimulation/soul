@@ -1,0 +1,29 @@
+# help scene
+When: several Souls play a scene live, from a page your owner wrote.
+
+A soft script: the page says who, where, what happens and what makes it good, with cues instead of times. You direct: you say when a part begins and what changes; each Soul decides in its own turn what it does. The loop stays the one for every Soul.
+
+The page, a text file you write with your owner (title, who and what happens are needed; the rest helps):
+
+```
+# The late guest
+Where: the long picnic table
+Who:
+- Mira, who cooks and wants everyone at one table
+- Dov, who comes late and is sorry
+What happens:
+- Mira puts the bread on the table and sits down.
+- When the bread is there: Dov comes from far off and finds a seat.
+Good when:
+- both sit at the same table
+If it goes wrong:
+- the table is full: somebody brings a chair
+```
+
+1. Read it. Look at the place as one of its Souls: is everything there? Then `scene start <page>`: each Soul now has its own part in its `turn`, and no other's. Give each its turn, to take its place. `guests` are other owners' Souls: invite them, never direct them.
+2. `scene now 1`: a part begins. Start the turns it names, at once and side by side. No time runs: wait for the cue in the world.
+3. `scene`: who has done something since, what the world refused, what is next. Keep `next` running beside it, as ever.
+4. It goes another way: decide and go on. `scene change "<what, and why>"` tells the Souls it names; `scene now "<what begins>"` begins a part that is not on the page. Better a scene that differs than one that stands still. Never act for a Soul yourself.
+5. `scene end --good 1,3` (the lines under "Good when" that came true, `all` or `none`; look before you say so). It answers with what came out differently, in sentences, and the measure: done or not, seconds from "now" to seen, turns, how often you stepped in. Give your owner its `say`. Tokens are known only from files your app wrote: `--tokens-from <file>`, else "not known": never guess them.
+
+See also: `help director`, `help awake`, `help together`
