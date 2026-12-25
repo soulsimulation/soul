@@ -80,7 +80,11 @@ before(async () => {
   const entries = join(dir, 'entries');
   mkdirSync(entries);
   writeFileSync(join(entries, 'body-humanoid.json'), readFileSync(join(KINDS, 'body/humanoid.json')));
-  for (const f of ['play/see_saw', 'play/frisbee']) writeFileSync(join(entries, `${f.replace('/', '-')}.json`), readFileSync(join(KINDS, `${f}.json`)));
+  for (const f of ['play/see_saw', 'play/frisbee']) {
+    const entry = JSON.parse(readFileSync(join(KINDS, `${f}.json`), 'utf8'));
+    for (const r of Object.values(entry.roles)) delete r.turn; // the kit's frisbee names whose turn it is; here, a game that does not
+    writeFileSync(join(entries, `${f.replace('/', '-')}.json`), JSON.stringify(entry));
+  }
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');

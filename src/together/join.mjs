@@ -29,6 +29,7 @@ import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { standThere } from '../cli/act-wait.mjs';
+import { nameArg, nameCalled, nameWords } from '../cli/command-names.mjs';
 import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
 
@@ -676,7 +677,8 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  *   `unlinked`), those on its hands hold too (`holding`, the kinds in them, a second hand of cards is not drawn; `free`,
  *   how many of the two hold nothing), and the client's own check does not refuse it (`applies(id, form)`);
  * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
- *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
+ *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. A
+ *   link everybody loses takes it on when the act needs it and gives its actor another (the round, for who won it). An
  *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
  *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
  *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
@@ -718,7 +720,8 @@ export function ownNext(row, entry, role, { mine = [], applies = () => null, lat
   for (const [i, k] of own.entries()) {
     const needs = (forms[k].needs ?? []).filter(thingNeed), effects = forms[k].effects ?? [];
     const on = effects.some((e) => (e.change === 'set' && (typeof e.by === 'number' ? usesUp(e, needs) : needs.some((n) => n.field === e.field) && (!back(e.to) || effects.some((x) => x.change === 'create'))))
-      || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link)));
+      || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link))
+      || (e.change === 'unlink' && e.from === 'all' && needs.some((n) => n.need === 'linked' && n.link === e.link) && effects.some((x) => x.change === 'link' && x.link !== e.link && x.from === 'actor')));
     if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || !(forms[k].needs ?? []).every(inHand) || applies(row.id, k) === false || mustWords(entry, k)) continue;
     return k;
   }
@@ -977,11 +980,11 @@ export const freeRoles = (places) => { const out = (places ?? []).filter((p) => 
 /** Names in a line: `Ada`, `Ada and Bo`, `Ada, Bo and Cy`. */
 const andList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(''));
 
-/** souls#7903: the other Souls that hold a place at a thing with roles (`roles`: `rolePlaces`), by name, never this
- *  Soul's own bodies: those a member can talk to there. */
+/** souls#7903: the other Souls that hold a place at a thing with roles (`roles`: `rolePlaces`), by name (`nameWords`: with
+ *  its id where the name is not plain words), never this Soul's own bodies: those a member can talk to there. */
 export function talkersAt(rows, roles, { mine, nameOf }) {
   const bodies = [...new Set(roles.flatMap((r) => r.held))].filter((b) => !mine.includes(b) && rows.get(b)?.soul !== undefined && !mine.includes(rows.get(b).soul));
-  return bodies.map(nameOf);
+  return bodies.map((b) => nameWords(nameOf(b), b));
 }
 
 /** souls#7916: the other Souls at a thing that hold no place there (within `near` metres of it), by name: a guest
@@ -992,7 +995,7 @@ export function presentAt(rows, thing, roles, { mine, at, nameOf, near = USE_NEA
   for (const r of rows.values()) {
     if (r.soul === undefined || held.has(r.id) || mine.includes(r.id) || mine.includes(r.soul)) continue;
     const p = at(r.id)?.pos;
-    if (p && Math.hypot(p[0] - c[0], p[2] - c[2]) <= near * 1e6) out.push(nameOf(r.id));
+    if (p && Math.hypot(p[0] - c[0], p[2] - c[2]) <= near * 1e6) out.push(nameWords(nameOf(r.id), r.id));
   }
   return out;
 }
@@ -1076,7 +1079,7 @@ export function usesText(uses) {
  *  none. */
 export function talkText(names) {
   if (!names?.length) return null;
-  const first = /\s/.test(names[0]) ? JSON.stringify(names[0]) : names[0], named = names.slice(0, HOLDERS_NAMED), more = names.length - named.length;
+  const first = nameArg(names[0]), named = names.slice(0, HOLDERS_NAMED), more = names.length - named.length;
   return `${more ? `${named.join(', ')} and ${more} more` : andList(named)} ${names.length > 1 ? 'are' : 'is'} here with you, to talk to: \`converse start ${first} "<words>"\``;
 }
 
@@ -1407,9 +1410,6 @@ export function roleNext(role, { own = false, talk = false, use = false, step = 
   return `you are the ${role}: while you stay you may ${andList(may)}, or hold \`wait\` for what comes${now}`;
 }
 
-/** A name as one word of a command: quoted when it has a space; a double quote in it is dropped. */
-const wordOf = (name) => { const n = String(name).replaceAll('"', ''); return /\s/.test(n) ? `"${n}"` : n; };
-
 /**
  * souls#7916: the one plain next step at a gathering, in this order: with other Souls there (`talk`, their names: its
  * role holders, then `present`, the others at it),
@@ -1420,8 +1420,8 @@ const wordOf = (name) => { const n = String(name).replaceAll('"', ''); return /\
  */
 export function gatheringStep({ own = null, talk = [], uses = [], me = null } = {}) {
   if (own) return { step: 'own', command: own };
-  const self = me ? `, I'm ${String(me).replaceAll('"', '')}` : '';
-  if (talk?.length === 1) { const to = String(talk[0]).replaceAll('"', ''); return { step: 'talk', command: `say --to ${wordOf(to)} "Hello ${to}${self}"` }; }
+  const mine = me ? nameWords(me) : '', self = mine ? `, I'm ${mine}` : '';
+  if (talk?.length === 1) { const to = nameArg(talk[0]); return { step: 'talk', command: to ? `say --to ${to} "Hello ${nameCalled(talk[0])}${self}"` : `say "Hello${self}"` }; }
   if (talk?.length > 1) return { step: 'talk', command: `say "Hello${self}"` };
   if (uses?.length && uses[0].act) return { step: 'use', command: uses[0].act };
   return { step: 'wait', command: 'wait' };

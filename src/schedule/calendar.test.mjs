@@ -625,7 +625,7 @@ test('#9872: calendar add starts in the minutes given; a length lost on the way 
 // was the other's for that moment (`thing-reserved`), and nobody was told.
 /** One Soul (body 10) that posts "Tea" in a world where the board answers each take by `board(k)`: 'reserved', 'free' or
  *  'other' (refused for another reason). Time is the test's: `sleep` moves it. Resolves with what was noted. */
-async function posts(t, board, { newerAct = false } = {}) {
+async function posts(t, board, { newerAct = false, title = 'Tea' } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'calendar-two-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, 'kinds'));
@@ -654,7 +654,7 @@ async function posts(t, board, { newerAct = false } = {}) {
   };
   bind({ copy: { roots: () => world().roots(), record: (h) => world().record(h) }, home, ME: text(100), state: {}, closing: async (a) => a, answer, receipts,
     refresh: async () => {}, sleep: async (ms) => { t.mock.timers.tick(ms); }, note: (e) => { notes.push(e); ended(); } });
-  const out = await calendar({ op: 'calendar', do: 'add', title: 'Tea', place: text(3), in: 5, for_minutes: 30, description: 'bring a cup' });
+  const out = await calendar({ op: 'calendar', do: 'add', title, place: text(3), in: 5, for_minutes: 30, description: 'bring a cup' });
   assert.equal(out.ok, true, JSON.stringify(out));
   await over;
   return { notes, sent, seconds: (Date.now() - at) / 1000 };
@@ -681,4 +681,9 @@ test('#9535: a notice that does not come up is handed by `next`, with why and th
     assert.equal(unchargedWhy([line]), "an act's end", 'and costs no turn of the hour');
     t.mock.timers.reset();
   }
+});
+
+test('the command that posts a notice again has its title quoted', async (t) => {
+  const { notes } = await posts(t, () => 'other', { title: 'Tea for $5' });
+  assert.equal(notes[0].again, `calendar add "Tea for \\$5" --place ${text(3)} --in 5 --for 30 "bring a cup"`);
 });

@@ -160,7 +160,7 @@ async function edenSlice() {
   facts.things.push(
     thing('bench-1', 'e2e-bench@1', [...BENCH, 0], 'the square bench', [slot(1, 'left', [-400, 465, 20]), slot(2, 'right', [400, 465, 20])]),
     thing('chair-1', 'e2e-chair@1', [...CHAIR, 0], 'the square chair', [slot(1, 'seat', [0, 470, 20])]),
-    thing('stump-1', 'e2e-stump@1', [...STUMP, 0], 'the square stump', []),
+    thing('stump-1', 'e2e-stump@1', [...STUMP, 0], 'the square stump'), // no list of places of its own: its entry's are its places
     thing('shelf-1', 'e2e-shelf@1', [...SHELF, 0], 'the square shelf', [{ n: 1, id: 'shelf', kind: 'thing', at: [0, 1015, -10], yaw: 0, capacity: 3 }]),
     { ...thing('apple-1', 'e2e-apple@1', [0, 1015, -10, 0], 'an apple', []), parent: 'shelf-1', slot: { n: 1 } },
     thing('fridge-1', 'e2e-fridge@1', [...FRIDGE, 0], 'the square fridge', []),

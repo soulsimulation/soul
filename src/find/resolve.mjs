@@ -7,6 +7,7 @@
 
 import { offersOf } from '../check/offers.mjs';
 import { unreachedForms } from '../check/no-reach.mjs';
+import { nameArg } from '../cli/command-names.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 /** The answers `resolve` gives, by default and at most: each carries its place, contents, state and acts. */
@@ -53,7 +54,7 @@ function readied(f, { rows, kinds, kids, self, unreached }) {
   }
   // a Soul: what it is doing, and how to go to it or talk with it
   if (f.soul) {
-    const name = f.name;
+    const name = nameArg(f.name, f.id);
     return { ...base, scale: 'soul', ...(f.doing ? { doing: f.doing } : {}), acts: [`act walk:${f.id}`, `converse start ${name} "<words>"`, `say --to ${name} "<words>"`] };
   }
   if (!row) return { ...base, acts: [`act walk:${f.id}`] };

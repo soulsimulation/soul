@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { driveAct, driveWords, nameWords } from './act.mjs';
+import { nameWords } from '../cli/command-names.mjs';
+import { driveAct, driveWords } from './act.mjs';
 import { drivenAt, drivenWords, driveKeeper, nearerOf, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
@@ -360,6 +361,71 @@ test('a stop is never undone: another place that waits to be asked again is not 
   d.k.stops({ sequence: 50, car: 'car' }); d.k.answered(50, 1, '-', ''); d.v.steer = { does: 'stops', to: [100, 0] }; d.tick();
   stands(d);
   assert.deepEqual([d.sent, ends(d)], [[], [[9, 'stopped'], [1, 'stopped-short'], [50, 'completed']]]);
+});
+
+test('a stop is never undone: two places said before anything set off, neither is driven to', () => {
+  // the first is farther than one steer reaches, so it is the client that asks for its first leg
+  const two = () => {
+    const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
+    d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); d.tick();
+    d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } }); d.k.answered(d.last(), 2, 'steer-overtaken', ''); d.tick();
+    return d;
+  };
+  const d = two();
+  d.k.stops({ sequence: 50, car: 'car' }); assert.equal(d.k.answered(50, 2, 'not-moving', ''), false); d.k.answered(9, 2, 'steer-overtaken', '');
+  for (let i = 0; i < 12; i++) d.tick();
+  assert.deepEqual([d.sent, d.said, d.k.current()], [[[40, 0]], [[9, 'stopped', 'you stopped it before it set off'], [1, 'stopped', 'you stopped it before it set off']], null]);
+  // a rider said it: all the driver's client hears is that the world let go of the steer
+  const e = two(); e.k.answered(9, 2, 'steer-overtaken', ''); for (let i = 0; i < 12; i++) e.tick();
+  assert.deepEqual([e.sent, ends(e), e.k.current()], [[[40, 0]], [[9, 'stopped'], [1, 'stopped']], null]);
+  assert.match(e.said[0][2], /^somebody in it stopped it/);
+});
+
+test('a stop is never undone: a rider\'s, while another place waits to be asked again', () => {
+  const d = drive();
+  d.k.answered(1, 1, '-', ''); Object.assign(d.v, { moving: true, at: [30, 0], endsInS: 60, steer: { does: 'goes', to: [100, 0] } }); d.tick();
+  d.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } }); d.k.answered(9, 2, 'way-search-off', 'not now');
+  d.v.steer = { does: 'stops', to: [100, 0], who: null }; for (let i = 0; i < 6; i++) d.tick();
+  assert.deepEqual(d.sent, [], 'not asked again as it brakes');
+  stands(d);
+  assert.deepEqual([d.sent, ends(d)], [[], [[9, 'stopped'], [1, 'stopped-short']]]);
+  // the copy is behind: it still shows the stand before the first drive set off, which stops nothing
+  const e = drive(); Object.assign(e.v, { steer: { does: 'short', to: [5, 0], who: null } }); e.k.answered(1, 1, '-', '');
+  e.k.begin({ sequence: 9, car: 'car', goal: { name: 'the pier', at: [0, 90] } }); e.k.answered(9, 2, 'way-search-off', 'not now'); for (let i = 0; i < 4; i++) e.tick();
+  assert.deepEqual([e.sent, ends(e)], [[[0, 90]], []]);
+});
+
+test('a stop is never undone: a leg refused only after it was said is not asked for another way', () => {
+  // the nearest place there is room for instead
+  const d = onLeg(); d.tick(); d.k.stops({ sequence: 50, car: 'car' });
+  d.k.answered(d.last(), 2, 'no-way-for-its-size', 'it can come to (60.0, 0.0) m, the nearest place a way was found to');
+  assert.equal(d.sent.length, 2, 'no nearer place');
+  d.k.answered(50, 1, '-', ''); stands(d);
+  assert.deepEqual([d.sent.length, ends(d)], [2, [[1, 'stopped-short'], [50, 'completed']]]);
+  // that nearest place itself, farther than one steer reaches: not by legs
+  const e = drive({ legs: () => [[40, 0], [100, 0]] });
+  e.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); e.k.answered(e.last(), 1, '-', '');
+  Object.assign(e.v, { moving: true, at: [30, 0], endsInS: 7, steer: { does: 'goes', to: [40, 0] } }); e.tick();
+  e.k.answered(e.last(), 2, 'no-way-for-its-size', 'it can come to (90.0, 0.0) m, the nearest place a way was found to');
+  assert.deepEqual(e.sent, [[40, 0], [100, 0], [90, 0]]);
+  e.k.stops({ sequence: 50, car: 'car' }); e.k.answered(e.last(), 2, 'out-of-bounds', 'more than 1200 m');
+  assert.equal(e.sent.length, 3, 'no legs');
+  e.k.answered(50, 1, '-', ''); stands(e);
+  assert.deepEqual([e.sent.length, ends(e)], [3, [[1, 'stopped-short'], [50, 'completed']]]);
+});
+
+test('a leg asked for again from a stand: standing in a copy that is behind its answer is not yet put down', () => {
+  const d = drive({ legs: () => [[40, 0], [100, 0]] });
+  d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); d.k.answered(d.last(), 1, '-', '');
+  Object.assign(d.v, { moving: true, at: [30, 0], endsInS: 7, steer: { does: 'goes', to: [40, 0] } }); d.tick();
+  d.k.answered(d.last(), 2, 'way-search-off', '');
+  Object.assign(d.v, { moving: false, at: [40, 0], endsInS: null, steer: null }); for (let i = 0; i < 4; i++) d.tick();
+  assert.deepEqual(d.sent, [[40, 0], [100, 0], [100, 0]]);
+  d.k.answered(d.last(), 1, '-', ''); d.tick();
+  assert.deepEqual(ends(d), [], 'the copy still shows the stand it set off from');
+  Object.assign(d.v, { moving: true, at: [50, 0], endsInS: 7, steer: { does: 'goes', to: [100, 0] } }); d.tick();
+  Object.assign(d.v, { moving: false, at: [100, 0], endsInS: null, steer: null }); d.tick();
+  assert.deepEqual(ends(d), [[1, 'completed']]);
 });
 
 test('a next leg refused for the moment is asked for again once it stands, when nobody stopped it', () => {
