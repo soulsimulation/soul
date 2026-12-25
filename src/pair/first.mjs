@@ -92,7 +92,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   const add = (id, m, name) => { if (ID.test(id ?? '') && id !== self && m !== null && m <= FIRST_FAR_M && !(things.get(id)?.m <= m)) things.set(id, { id, m, name }); };
   for (const f of (await read({ op: 'find', words: '', verb: 'sit', limit: 6 }))?.found ?? []) add(f.id, typeof f.metres === 'number' ? f.metres : metres(f.apart), f.name);
   for (const h of look?.here ?? []) {
-    const m = /^(.*) \(([^,()\s]+), ([\d.]+) m\)$/.exec(String(h));
+    const m = /^(.*) \(([^,()\s]+), ([\d.]+) m(?: [NESW]{1,2})?\)$/.exec(String(h));
     if (m) add(m[2], Number(m[3]), m[1]);
   }
   // One other Soul near, or none: alone, nothing is chosen that waits for another to start (souls#7326).

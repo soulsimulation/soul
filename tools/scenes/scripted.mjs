@@ -26,7 +26,7 @@ const handsOf = (h, name, log, { kept, did, refused }) => {
     ids: async (words) => ((await me.cmd('find', words)).found ?? []).filter((f) => f.name?.toLowerCase().includes(words.toLowerCase())).map((f) => f.id),
     id: async (words) => (await me.ids(words))[0] ?? null,
     /** The nearest thing `look` shows, `{name, metres}`: no Soul and no crew. */
-    nearest: async () => ((await me.cmd('look')).here ?? []).map((t) => /^(.+) \([0-9a-f]{32}-\d+, ([\d.]+) m\)/.exec(t)).filter((m) => m && !/_activity\b/.test(m[1])).map((m) => ({ name: m[1], metres: Number(m[2]) })).sort((x, y) => x.metres - y.metres)[0] ?? null,
+    nearest: async () => ((await me.cmd('look')).here ?? []).map((t) => /^(.+) \([0-9a-f]{32}-\d+, ([\d.]+) m(?: [NESW]{1,2})?\)/.exec(t)).filter((m) => m && !/_activity\b/.test(m[1])).map((m) => ({ name: m[1], metres: Number(m[2]) })).sort((x, y) => x.metres - y.metres)[0] ?? null,
     act: async (...acts) => (await me.cmd('act', ...acts, '--wait')).ok !== false,
     /** One act, done as its refusals say: from the place one names, else from `aside` first. */
     async reach(what, aside) {
