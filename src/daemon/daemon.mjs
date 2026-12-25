@@ -388,6 +388,8 @@ function readState(file) {
 }
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
+/** When the process before this one last wrote its state, ms: its last sign of life where it kept no `heardAt` (a client before 0.6.37). */
+const stateWritten = statSync(rt.state, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
 // soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
 const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
@@ -1294,7 +1296,7 @@ async function sendBulk(bytes, sequence) {
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
-  if (!signedIn) backAt = away <= GAP_MOST_MS ? performance.now() : null;
+  if (!signedIn) backAt = (state.heardAt === undefined ? Date.now() - stateWritten : away) <= GAP_MOST_MS ? performance.now() : null;
   signedIn = true;
   sayListening();
   tellRead();

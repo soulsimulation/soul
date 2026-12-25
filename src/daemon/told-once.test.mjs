@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -60,10 +60,13 @@ async function client(t) {
   };
   await start();
   t.after(async () => { await ask('stop').catch(() => child.kill()); await gone; await removeDir(root); });
-  /** The client ends and starts again, `off` ms after it last heard the world (its own word for it, set here). */
-  const again = async (off = 0) => {
+  /** The client ends and starts again, `off` ms after it last heard the world (its own word for it, set here). `older`: the
+   *  one that ended was a client before 0.6.37, which kept no such word. */
+  const again = async (off = 0, { older = false } = {}) => {
     await ask('stop'); await gone;
-    if (off) { const s = JSON.parse(readFileSync(rt.state, 'utf8')); writeFileSync(rt.state, JSON.stringify({ ...s, heardAt: Date.now() - off }), { mode: 0o600 }); }
+    const s = JSON.parse(readFileSync(rt.state, 'utf8'));
+    if (off || older) writeFileSync(rt.state, JSON.stringify({ ...s, heardAt: older ? undefined : Date.now() - off }), { mode: 0o600 });
+    if (older) utimesSync(rt.state, new Date(), new Date(Date.now() - off));
     await start();
   };
   const c = { ask, until, roots, home, again };
@@ -330,6 +333,10 @@ test('words said in the seconds a client starts again are told as heard, once, a
     assert.deepEqual(await c.reads[by](), [[l.words], 0], `${by}, ${whisper ? 'whispered' : 'by name'}`);
     assert.deepEqual(await c.rest(), [], `${by}: told once`);
   }
+  await c.again(0, { older: true });
+  const renewed = c.line('Wren, as an older client renewed');
+  await renewed.kept();
+  assert.deepEqual([await c.reads.next(), await c.rest()], [[[renewed.words], 0], []]);
   await c.again();
   const late = c.line('Wren, both ways');
   await late.kept();
@@ -347,11 +354,14 @@ test('words said in the seconds a client starts again are told as heard, once, a
 
 test('words kept over a long time away stay old words: a wake, and `pending`', async (t) => {
   const c = await client(t);
-  await c.again(3_600_000);
-  const l = c.line('Wren, last night');
-  await l.kept();
-  assert.deepEqual(await c.reads.next(), [[], 1]);
-  assert.deepEqual((await c.reads.pending())[0], [l.words]);
+  for (const older of [false, true]) {
+    await c.again(3_600_000, { older });
+    const l = c.line(`Wren, last night${older ? ', to an older client' : ''}`);
+    await l.kept();
+    assert.deepEqual(await c.reads.next(), [[], 1]);
+    assert.deepEqual((await c.reads.pending())[0], [l.words]);
+    await c.ask('look');
+  }
 });
 
 test('words cut at a prompt survive a new start and the prompt after it', async (t) => {
