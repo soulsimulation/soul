@@ -297,3 +297,9 @@ test('a body standing on a floor is in the room it stands in by find, as by look
   const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
   assert.equal(find(landing, 'Dot').found[0].in, 'eden-house-1-kitchen, place-eden-housing');
 });
+
+test('soulsimulation#9535: look says once which way the Soul faces, and beside each distance which way the thing is', () => {
+  const rows = hall(2, 1), metres = Object.assign(() => 2, { dir: () => 'NE' });
+  const b = brief(rows, { me: 'me', facing: 'W', metres });
+  assert.deepEqual([b.facing, b.here[0], 'facing' in brief(rows, { me: 'me', metres })], ['W', 'long table chair 0 (t0, 2 m NE)', false]);
+});
