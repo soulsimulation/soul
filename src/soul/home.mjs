@@ -290,6 +290,18 @@ function readJsonQuietly(file) { try { return JSON.parse(readFileSync(file, "utf
 
 /** The home's lock (`locked`): after how long one that is there was left by a process that ended, and the longest it is tried for in all. */
 const LEFT_MS = 2000, LOCKED_MOST_MS = 15_000;
+/** Removes the lock if it is still the one that was left. Several processes wait for the same one, and looking at it and removing it are two
+ *  steps, so one at a time does both and looks again first (as a memory's lock is passed over): else the second removes the first's live lock. */
+function passOver(lock) {
+  const steal = `${lock}.steal`;
+  // its time may lie ahead too, where the clock was set back since
+  const isLeft = (f) => { try { return Math.abs(Date.now() - statSync(f).mtimeMs) > LEFT_MS; } catch (e) { if (e.code === "ENOENT" || lockMet(e)) return false; throw e; } };
+  try { closeSync(openSync(steal, "wx", 0o600)); }
+  catch (e) { if (!lockMet(e)) throw e; if (isLeft(steal)) { try { unlinkSync(steal); } catch { /* someone did */ } } return; }
+  try { if (isLeft(lock)) whileGoing(() => unlinkSync(lock)); }
+  catch (e) { if (e.code !== "ENOENT") throw e; /* the holder released it */ }
+  finally { try { removeHeld(steal); } catch { /* the next one passes it over */ } }
+}
 export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
   keepOutOfGit(root);
   const at = (...p) => join(root, ...p);
@@ -307,7 +319,7 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
         if (!met || now > until || (!there && now - from > LEFT_MS)) throw e;
         if (met === "going" || now - from <= LEFT_MS) { sleepMs(20); continue; }
         // there for two seconds: left by a process that ended. One that can't be removed is said, not waited for.
-        try { whileGoing(() => unlinkSync(lock)); } catch (left) { if (left.code !== "ENOENT") throw left; /* the holder released it */ }
+        passOver(lock);
         from = Date.now(); there = false;
       }
     }

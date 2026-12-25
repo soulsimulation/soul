@@ -4,7 +4,7 @@
 // also told so by a stand-in, whatever the system: a part of its tries at a lock are refused with one of the two codes.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -53,7 +53,7 @@ async function together(dir, home, name, work, share = 0.4) {
   writeFileSync(go, '');
   return Promise.all(runs.map((r) => r.done));
 }
-const ended = (runs) => { for (const [code, err] of runs) assert.deepEqual([code, err], [0, '']); assert.ok(runs.reduce((n, r) => n + r[2], 0) > 0, 'some tries were refused'); };
+const ended = (runs, some = true) => { for (const [code, err] of runs) assert.deepEqual([code, err], [0, '']); if (some) assert.ok(runs.reduce((n, r) => n + r[2], 0) > 0, 'some tries were refused'); };
 function homeAt(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-one-lock-'))), home = join(dir, '.souls'); t.after(() => removeDir(dir));
   mkdirSync(join(soulDirOf(home, SOUL), 'worlds'), { recursive: true });
@@ -121,6 +121,17 @@ test('a lock left by a process that ended is taken over while others are refused
   ended(await together(dir, home, 'left', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}); const h = openHome(home);`,
     does: `for (let i = 0; i < EACH; i++) h.ensureWorld('https://' + me + '-' + i + '.example');` }, 0.8));
   assert.equal(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).length, MANY * EACH);
+});
+
+test('several processes that waited for the same left lock: one passes it over, and none removes the lock another has taken since', async (t) => {
+  for (let round = 0; round < 4; round++) { // none refused, so that they all meet the left lock's end at one moment
+    const { dir, home } = homeAt(t);
+    writeFileSync(join(home, '.lock'), '');
+    ended(await together(dir, home, 'passed', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}); const h = openHome(home);`,
+      does: `for (let i = 0; i < EACH; i++) h.ensureWorld('https://' + me + '-' + i + '.example');` }, 0), false);
+    assert.equal(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).length, MANY * EACH, `round ${round}`);
+    assert.deepEqual(readdirSync(home).filter((f) => f.startsWith('.lock')), [], 'no lock is left');
+  }
 });
 
 test('a memory folder that cannot be written is said as that, never as a pass that is running', (t) => {
