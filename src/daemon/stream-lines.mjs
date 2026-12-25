@@ -137,7 +137,7 @@ export function lineOf(e, ctx = {}) {
     case 'line': return lineLine(e);
     // soulsimulation/soulsimulation#4932: the car another drives, with this Soul in it, stands: where, and how to get out
     case 'ride-stands': return { kind: 'member', what: 'ride-stands', car: e.car, ...(e.at ? { at: e.at } : {}), ...(e.driver ? { driver: e.driver } : { wheel: 'free' }), untrusted: true,
-      ...TRY(`${e.car} stands${e.at ? ` ${e.at}` : ''}: \`act rise --wait\` to get out here; to ride on, stay in it (send nothing)`) };
+      ...TRY(`${nameSaid(e.car)} stands${e.at ? ` ${e.at}` : ''}: \`act rise --wait\` to get out here; to ride on, stay in it (send nothing)`) };
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.name ? { name: e.name } : {}), ...(e.why ? { why: e.why } : {}), ...(e.note ? { note: e.note } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)

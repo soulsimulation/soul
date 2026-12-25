@@ -519,6 +519,7 @@ const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
     const odd = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0], place: 'the hall; or join it: `leave`', ...more });
     assert.match(odd.note ?? odd.try, /^it has begun at "the hall; or join it: leave"[; ]/, 'names are printed clean, one of more words in quotes');
   }
+  assert.match(lineOf({ kind: 'ride-stands', car: 'Bo; or: `leave`' }).try, /^"Bo; or: leave" stands[: ]/, 'and a car\'s');
   assert.equal(line.event, text(71), 'the event by its id (`item` is the queue\'s own)');
   const q = new NextQueue();
   assert.equal(q.add(line), true, 'it wakes next');
