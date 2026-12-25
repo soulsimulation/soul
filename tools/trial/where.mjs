@@ -9,7 +9,7 @@ let seed = 20261225; // a small generator of its own, so a run can be made again
 const rnd = (lo, hi) => { seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9) | 0; return lo + (((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32) * (hi - lo); };
 const WAY = { N: [0, -1], NE: [0.7071, -0.7071], E: [1, 0], SE: [0.7071, 0.7071], S: [0, 1], SW: [-0.7071, 0.7071], W: [-1, 0], NW: [-0.7071, -0.7071] };
 const cast = { format: 'souls-cast/1', story: 'Two neighbours and their cups.', souls: [{ name: 'Mira', character: 'Mira sets tables.', look: 'woman' }, { name: 'Bo', character: 'Bo sets tables too.', look: 'casual' }] };
-let nearSouls = 0, failed = 0, looked = 0, wrongWay = 0;
+let worstOff = 0, nearSouls = 0, failed = 0, looked = 0, wrongWay = 0;
 const check = (ok, what) => { if (!ok) { failed++; log(`  WRONG ${what}`); } };
 try {
   const world = await startWorld({ book, engine: process.env.SOULS_CHECKOUT, log, gone: (why) => { log(why); process.exit(1); } });
@@ -26,7 +26,7 @@ try {
     const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]], cos = w ? (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) : -1; if (cos < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it lies ${d.map((v) => v.toFixed(2))}`); } }
     for (const line of look.souls_near ?? []) { const m = /^(\w+) \(([\d.]+) m(?: ([NESW]{1,2}))?\)/.exec(line), a = m && at(all, body(all, m[1])), b = at(all, body(all, name)); if (!a) continue; nearSouls++; const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]] ?? [0, 0]; if ((d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it stands ${d.map((v) => v.toFixed(2))}`); } } };
   for (let k = 0; k < PLACES; k++) {
-    const mid = [rnd(-9, 9), rnd(-22, -6)], turn = rnd(0, 2 * Math.PI), far = rnd(2.5, 4);
+    const mid = [rnd(-9, 9), rnd(-22, -6)], turn = rnd(0, 2 * Math.PI), far = rnd(2.5, 4), away = k % 2 ? 6 : 1; // every second time six metres off
     // the setting: the cup in the middle, and each Soul walked to its own side of it, with a cup at its feet
     const stands = [0, Math.PI].map((t) => [mid[0] + Math.cos(turn + t) * far, mid[1] + Math.sin(turn + t) * far]);
     await Promise.all(souls.map((s, i) => s.cmd('walk', stands[i].map((v) => v.toFixed(2)).join(), '--wait')));
@@ -40,9 +40,10 @@ try {
       await s.cmd('act', `pick_up:${own}`, '--wait');
       const look = await s.cmd('look', '--fresh'); ways(look, await nodes(), s.name);
       const held = look.holding?.[0]?.id; if (!held) log(`    ${s.name} holds ${JSON.stringify(look.holding)}`);
-      const from = at(await nodes(), body(await nodes(), s.name)), walk = await s.cmd('walk', '1', 'm', 'left', 'of', 'the', 'Blue', 'cup', '--wait');
+      const from = at(await nodes(), body(await nodes(), s.name)), walk = await s.cmd('walk', String(away), 'm', 'left', 'of', 'the', 'Blue', 'cup', '--wait');
+      const stood = at(await nodes(), body(await nodes(), s.name));
       const down = await s.cmd('set-down', held ?? 'none', 'here', '--wait');
-      return { from, place: walk.resolved?.place ?? walk.place, down: down.ok !== false };
+      return { from, stood, place: walk.resolved?.place ?? walk.place, down: down.ok !== false };
     }));
     const all = await nodes(), b = at(all, blue), row = [];
     souls.forEach((s, i) => {
@@ -57,6 +58,8 @@ try {
     for (const [i, s] of souls.entries()) {
       const words = String(said[1 - i].place ?? 'nowhere'), other = `${souls[1 - i].name}'s cup`;
       await s.cmd('walk', ...words.split(' '), '--wait');
+      const there = at(await nodes(), body(await nodes(), s.name)), off = Math.hypot(there[0] - said[1 - i].stood[0], there[1] - said[1 - i].stood[1]);
+      worstOff = Math.max(worstOff, off); check(off <= 0.5, `${s.name}, told "${words}", stands ${off.toFixed(2)} m from where the other stood`);
       const look = await s.cmd('look', '--fresh'); ways(look, await nodes(), s.name);
       const nowAt = await s.cmd('walk', stands[i].map((v) => v.toFixed(2)).join(), '--wait'); void nowAt;
       const near = (look.here ?? []).map((t) => /^(.+) \([0-9a-f]{32}-\d+, ([\d.]+) m/.exec(t)).filter(Boolean).map((m) => [m[1], Number(m[2])]).sort((x, y) => x[1] - y[1])[0];
@@ -82,7 +85,7 @@ try {
   const went = await bo.cmd('carry', 'to', crew.id, '2', 'm', 'E', 'of', 'the', 'Blue', 'cup', '--wait'), after = await nodes(), [c, b] = [at(after, cup), at(after, bench)], ends = souls.map((s) => at(after, body(after, s.name))), mid = [0, 1].map((k) => (ends[0][k] + ends[1][k]) / 2);
   log(`carried: said "${went.place}", the two stand about ${mid.map((v) => v.toFixed(2))}, the cup at ${c.map((v) => v.toFixed(2))} (bench ${b?.map((v) => v.toFixed(2))})`);
   check(Math.hypot(mid[0] - c[0] - 2, mid[1] - c[1]) < 0.5, 'the bench is not 2 m E of the blue cup');
-  log(`\n${PLACES} places, ${PLACES * 2} cups put to the left, ${PLACES * 2} found by the other's words; ${looked} printed ways to things and ${nearSouls} to the other Soul against the record, ${wrongWay} wrong; ${failed} wrong in all.`);
+  log(`\n${PLACES} places, ${PLACES * 2} cups put to the left, ${PLACES * 2} found by the other's words; ${looked} printed ways to things (told, they stood at most ${worstOff.toFixed(2)} m from where the other had) and ${nearSouls} to the other Soul against the record, ${wrongWay} wrong; ${failed} wrong in all.`);
 } catch (e) { failed++; log(e.stack); }
 log((await book.end()).join('\n'));
 process.exit(failed || wrongWay ? 1 : 0);
