@@ -35,6 +35,8 @@ test('views: a page that drew nothing is not waited for once more by each furthe
   });
   assert.deepEqual(asked, ['bench', 'pier', 'lamp']);
   assert.deepEqual([r.ok, ...r.views.map((v) => `${v.name} ${v.code ?? 'drawn'}`)], [true, 'bench nothing-by-that-name', 'pier drawn', 'lamp page-not-drawing', 'gate page-not-drawing']);
+  const each = await runViews(['lamp', 'gate'], async ([name]) => { if (name === 'lamp') throw Object.assign(new Error('lamp cannot be shown'), { code: 'page-not-drawing', aimed: true }); return { ok: true }; });
+  assert.deepEqual(each.views.map((v) => v.ok), [false, true], 'a page that drew all but the lamp is asked for the gate');
 });
 
 /** A table's rows: `command` → its cells. A cell's `\|` is a choice inside it, not a cell's end. */

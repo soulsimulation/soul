@@ -97,7 +97,7 @@ export function worldPage(key, { page, url } = {}) {
   return u.href;
 }
 
-/** The world page to film in: `--page`, else `SOULS_PAGE`, else the page of the record's world in config.json, else the home's only one. */
+/** The world page to film in: `--page`, else `SOULS_PAGE`, else the page of the record's world in config.json; a record that names no world: the home's only one. */
 export function pageFor(home, world, { page = null, env = {} } = {}) {
   if (page) return page;
   if (env.SOULS_PAGE) return env.SOULS_PAGE;
@@ -106,7 +106,7 @@ export function pageFor(home, world, { page = null, env = {} } = {}) {
   const own = world ? worldPage(world, worlds[world]) : null;
   if (own) return own;
   const all = Object.entries(worlds).map(([key, w]) => worldPage(key, w)).filter(Boolean);
-  if (all.length === 1) return all[0];
+  if (!world && all.length === 1) return all[0];
   throw fail('which-page', 'no page for this world in config.json: give it as --page <url>');
 }
 
