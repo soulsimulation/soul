@@ -165,7 +165,8 @@
 //   it. An intent sent and not answered by the next sign-in stays `unanswered` in `status`.
 //
 //   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
-//   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
+//   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows;
+//   --if-free: it signs in as a replaced daemon does, only if no other client holds the seat, until a command needs it)
 
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -1101,8 +1102,10 @@ const joinsOf = new Set(); // own join sequences: only a successful receipt requ
 
 // --- The socket to the gateway ------------------------------------------------------------------------------------
 let ws = null, signedIn = false, attempt = 0, refusals = 0, stopping = false, since = Date.now(), signedInAt = 0;
-let replacedAt = null; // when another client of this Soul took it, while this daemon waits for its next command
-let retryTimer = null, gaveUpAt = -Infinity; // the next sign-in (or ask whether the Soul is free); a sign-in given up
+/** `--if-free`: started for no command of the seat's own (a hand-over's), so it does not take a seat in use elsewhere. */
+const IF_FREE = process.argv.includes('--if-free');
+let replacedAt = IF_FREE ? Date.now() : null; // when another client of this Soul took it, while this daemon waits for its next command
+let retryTimer = null, gaveUpAt = IF_FREE ? Date.now() : -Infinity; // the next sign-in (or ask whether the Soul is free); a sign-in given up
 let lostAt = null; // #4977: when a signed-in socket was lost, until the next is current
 // souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
 // plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).

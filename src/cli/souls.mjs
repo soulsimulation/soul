@@ -1206,6 +1206,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // Before the owner approves there is no Soul here: look and status say where the pairing stands, plainly.
       const waiting = ['look', 'status'].includes(req.op) && soulsWithTokens(home).length === 0 ? pairingState(home) : null;
       if (waiting) { out(waiting); process.exit(0); }
+      // A client that installs itself stops each process of its home and starts it again with this one command, a creator's
+      // and a helper's too: refused here, that process stayed away and the whole home went back to the client it had. Such
+      // a seat is started and asked by its exact id, and only where nobody holds it (it may be in use in another home);
+      // every other command is a Soul's.
+      if (req.op === 'status' && named?.startsWith('c_') && soulsWithTokens(home).includes(named)) {
+        const answer = await call(home, named, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS, ifFree: true });
+        out(answer); process.exit(answer.ok === false ? 1 : 0);
+      }
       const { soul, resident } = await chooseCommandSoul(home, named);
       sawPaired(home); // soulsimulation/soulsimulation#8101: a command reached a paired Soul: pairing finished
       // First day (26 Nov): on a busy machine a daemon answered after 9 to 25 s, and every command had already said

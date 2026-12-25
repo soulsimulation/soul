@@ -172,6 +172,50 @@ test('A1, A2, A4: the site serves 1.1.0; with no command, all five processes mov
   assert.match(lineOf({ ...row, clientVersion: '1.0.0' }, Date.now(), '1.1.0'), /client 1\.0\.0/);
 });
 
+test('a home that holds a creator and a helper beside its Soul moves too: each process runs the new client, and neither seat is taken from another home', { skip, timeout: 120_000 }, async () => {
+  const at = join(dir, 'makers'), makers = join(at, '.souls'), mine = { ...env, SOULS_HOME: makers };
+  const [ADA, MAKER, HELPER] = ['s_ada', `c_${'0a'.repeat(16)}-0`, `c_${'0b'.repeat(16)}-0`];
+  // Where each process dials: its seat's world, and whether it asks only for a free seat.
+  const dials = [], gate = createServer().on('upgrade', (req, socket) => { dials.push(req.url); socket.destroy(); });
+  await new Promise((ok) => gate.listen(0, '127.0.0.1', ok));
+  const run = (args) => new Promise((ok) => {
+    const p = spawn(process.execPath, [join(makers, 'bin', 'eden.mjs'), ...args], { cwd: at, env: mine, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
+    p.on('close', (code) => ok({ code, out }));
+  });
+  const all = [ADA, MAKER, HELPER], askIn = (s, req) => request(runtimeOf(makers, s).socket, req, 3000);
+  const versions = () => Promise.all(all.map((s) => askIn(s, { op: 'status' }).then((r) => r.daemonClient?.version, () => null)));
+  try {
+    mkdirSync(at, { recursive: true });
+    serving = served.v1;
+    await firstInstall({ home: makers, url: site });
+    const worldOf = { [ADA]: 'soul', [MAKER]: 'maker', [HELPER]: 'helper' };
+    writeFileSync(join(makers, 'config.json'), JSON.stringify({ ...readConfig(makers),
+      worlds: Object.fromEntries(Object.values(worldOf).map((w) => [w, { gateway: `ws://127.0.0.1:${gate.address().port}/${w}` }])), souls: { [ADA]: { name: 'Ada', world: 'soul' } } }));
+    const tokenOf = { [ADA]: `soul-${'01'.repeat(16)}-2`, [MAKER]: `creator-${MAKER.slice(2)}`, [HELPER]: `creator-${HELPER.slice(2)}` };
+    writeFileSync(join(makers, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(all.map((s) => [s, { [worldOf[s]]: { token: `${tokenOf[s]}.${randomBytes(32).toString('hex')}` } }])) }), { mode: 0o600 });
+    writeFileSync(join(makers, 'helpers.json'), JSON.stringify({ [HELPER]: { claim: 'claim-1', world: 'helper', expires_at: new Date(Date.now() + 3600_000).toISOString() } }), { mode: 0o600 });
+    for (const words of [['status', '--soul', ADA], ['god', 'status', '--creator', MAKER], ['god', 'status', '--creator', HELPER]]) await run(words);
+    await waitFor(async () => (await versions()).every((v) => v === '1.0.0'), 60_000, 'three processes on 1.0.0');
+    assert.ok(dials.every((url) => !url.includes('free')), 'a command of its own takes the seat, as before');
+    serving = served.v2;
+    await waitFor(() => readRecord(makers)?.to === '1.1.0' && !existsSync(join(makers, AUTO_LOCK)), 60_000, 'the record');
+    const { ok, reason } = readRecord(makers);
+    assert.deepEqual([ok, reason, readConfig(makers).client], [true, undefined, '1.1.0']);
+    assert.deepEqual(await versions(), ['1.1.0', '1.1.0', '1.1.0']);
+    await waitFor(() => ['maker', 'helper'].every((w) => dials.some((url) => url.startsWith(`/${w}?`) && url.includes('free=1'))), 20_000, 'both seats asked for only if free');
+    // Any other command with a creator's id, and an id with no token here, are refused as before.
+    for (const words of [['look', '--soul', MAKER], ['say', 'hello', '--soul', MAKER], ['status', '--soul', `c_${'0c'.repeat(16)}-0`]]) assert.match((await run(words)).out, /"code":"no-such-soul"/, words.join(' '));
+    assert.deepEqual(readdirSync(join(makers, 'souls')).sort(), [...all].sort(), 'and start nothing');
+  } finally {
+    for (const s of all) await askIn(s, { op: 'stop' }).catch(() => {});
+    gate.closeAllConnections?.();
+    gate.close();
+    serving = served.v2;
+  }
+});
+
 test('A3: a served client with a wrong hash leaves the home as it was, is told once with the next delivery, and is not tried again', { skip, timeout: 60_000 }, async () => {
   const before = { client: clientFiles(), souls: soulFiles() };
   serving = served.bad;
