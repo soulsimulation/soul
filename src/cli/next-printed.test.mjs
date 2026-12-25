@@ -138,6 +138,12 @@ test('a client that ends before the word came hands its items again when it is b
 }));
 
 // soulsimulation/soulsimulation#9535: one way to look after one Soul, some or all.
+test('what `next` printed for one of several Souls is in that Soul\'s next `turn`: whoever takes the turn knows what woke it', async () => withHome(2, async ({ ids: [, mira], next }) => {
+  assert.deepEqual(items((await next('next', '--now')).lines).filter((l) => l.startsWith(mira)), all([mira]));
+  const turn = JSON.parse((await next('turn', '--soul', mira)).out);
+  assert.deepEqual(turn.items.map((l) => l.qid ?? l.wakeId).sort(), ['called-1', 'invite-1', 'wake-1']);
+}));
+
 test('several Souls: the last line names who has a turn; each one\'s `turn` holds the steps and what woke it, once', async () => withHome(3, async ({ ids: [juniper, mira, bo], next }) => {
   const some = await next('Mira,Bo', 'next', '--now'), last = some.lines.at(-1);
   assert.deepEqual(items(some.lines), all([bo, mira]), some.out);

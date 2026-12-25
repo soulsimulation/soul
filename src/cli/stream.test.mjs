@@ -369,6 +369,8 @@ test('next for several: a Soul that cannot go on, or was told to stop, leaves th
   assert.match(printed[1].say, /Turn now: Mira \(your message\)\. Not listened for here: Bo \(it cannot go on: its `status` says why\), Cass \(you said no to listening\)\./);
   const broken = await nextRun([waitingOn('Mira', [{ ok: false, code: 'token-refused' }]), waitingOn('Bo', [{ ok: true, lines: [], stopped: true }])], { several: several() });
   assert.deepEqual([broken.code, broken.printed.map((l) => [l.kind, l.code])], [NEXT_EXIT.cannot, [['error', 'token-refused']]]);
+  const same = await nextRun(['Mira', 'Bo'].map((n) => waitingOn(n, [{ ok: false, code: 'token-refused' }])), { several: several() });
+  assert.deepEqual([same.code, same.printed.map((l) => [l.code, l.souls])], [NEXT_EXIT.cannot, [['token-refused', ['Mira', 'Bo']]]], 'one cause, one line');
   const off = await nextRun([waitingOn('Mira', [{ ok: true, lines: [], stopped: true }]), waitingOn('Bo', [{ ok: true, lines: [], stopped: true }])], { several: several() });
   assert.deepEqual([off.code, off.printed.map((l) => [l.kind, l.why])], [NEXT_EXIT.stopped, [['stopped', 'listening-off']]]);
 });

@@ -228,7 +228,10 @@ export async function next(souls, print, { within = null, now = false, chars = n
   const why = { held: 'another chat listens for it', lost: 'another chat listens for it', off: 'you said no to listening', broken: 'it cannot go on: its `status` says why' };
   if (dropped.length && dropped.length === all.length && !held.length && !lost.length) {
     const broken = dropped.filter((r) => r.dropped === 'broken');
-    for (const r of broken) line(r.soul, { kind: 'error', code: r.code, detail: r.detail, fatal: true });
+    for (const code of new Set(broken.map((r) => r.code))) { // one line for one cause, whichever Souls it stops
+      const of = broken.filter((r) => r.code === code), error = { kind: 'error', code, detail: of[0].detail, fatal: true };
+      if (of.length === 1) line(of[0].soul, error); else print({ v: 1, ...error, souls: of.map((r) => nameOf(r.soul)), clientNowUtc: at() });
+    }
     if (broken.length) return NEXT_EXIT.cannot;
     print({ v: 1, kind: 'stopped', why: 'listening-off', souls: dropped.map((r) => nameOf(r.soul)), clientNowUtc: at(), say: 'your owner said stop: run next again only when they ask' });
     return NEXT_EXIT.stopped;
