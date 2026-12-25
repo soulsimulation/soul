@@ -321,6 +321,9 @@ test('kept words are done with once they were shown, not once their wake was han
   assert.deepEqual(await c.rest(), []);
 });
 
+/** This moment as the world counts it, µs. */
+const now = () => Date.now() * 1000;
+
 test('words said in the seconds a client starts again are told as heard, once, and cost no wake, however many were spent', async (t) => {
   const c = await client(t);
   let k = 0;
@@ -328,22 +331,22 @@ test('words said in the seconds a client starts again are told as heard, once, a
   for (const by of ['next', 'wait', 'stream', 'pending', 'turn']) for (const whisper of [true, false]) {
     await c.again();
     await c.streamsFromHere();
-    const l = c.line(`Wren, meanwhile ${++k}`, { whisper });
+    const l = c.line(`Wren, meanwhile ${++k}`, { whisper, at: now() });
     await l.kept();
     assert.deepEqual(await c.reads[by](), [[l.words], 0], `${by}, ${whisper ? 'whispered' : 'by name'}`);
     assert.deepEqual(await c.rest(), [], `${by}: told once`);
   }
   await c.again(0, { older: true });
-  const renewed = c.line('Wren, as an older client renewed');
+  const renewed = c.line('Wren, as an older client renewed', { at: now() });
   await renewed.kept();
   assert.deepEqual([await c.reads.next(), await c.rest()], [[[renewed.words], 0], []]);
   await c.again();
-  const late = c.line('Wren, both ways');
+  const late = c.line('Wren, both ways', { at: now() });
   await late.kept();
   assert.deepEqual(await c.reads.next(), [[late.words], 0]);
   await late.live();
   assert.deepEqual([await c.reads.next(), await c.rest()], [[[], 0], []], 'its live copy, after all: not told again');
-  const later = c.line('Wren, both ways, a new start between');
+  const later = c.line('Wren, both ways, a new start between', { at: now() });
   await c.again();
   await later.kept();
   assert.deepEqual(await c.reads.next(), [[later.words], 0]);
@@ -356,12 +359,34 @@ test('words kept over a long time away stay old words: a wake, and `pending`', a
   const c = await client(t);
   for (const older of [false, true]) {
     await c.again(3_600_000, { older });
-    const l = c.line(`Wren, last night${older ? ', to an older client' : ''}`);
+    const l = c.line(`Wren, last night${older ? ', to an older client' : ''}`, { at: now() });
     await l.kept();
     assert.deepEqual(await c.reads.next(), [[], 1]);
     assert.deepEqual((await c.reads.pending())[0], [l.words]);
     await c.ask('look');
   }
+});
+
+test('words an hour old stay old words when the connection drops once just after the return, before they came', async (t) => {
+  const c = await client(t), hour = 3_600_000;
+  const drop = async () => {
+    const dialled = c.roots.dialled.length;
+    c.roots.cut();
+    await c.until('back', async () => { const s = await c.ask('status'); return c.roots.dialled.length > dialled && s.connected && !s.syncing; });
+  };
+  for (const older of [false, true]) {
+    await c.again(hour, { older });
+    await drop();
+    const l = c.line(`Wren, an hour ago${older ? ', to an older client' : ''}`, { at: now() - hour * 1000 });
+    await l.kept();
+    assert.deepEqual(await c.reads.next(), [[], 1], 'a wake, not words heard now');
+    assert.deepEqual((await c.reads.pending())[0], [l.words]);
+    await c.ask('look');
+  }
+  await drop();
+  const l = c.line('Wren, as the connection was gone', { at: now() });
+  await l.kept();
+  assert.deepEqual([await c.reads.next(), await c.rest()], [[[l.words], 0], []], 'said during the drop: told as heard');
 });
 
 test('words cut at a prompt survive a new start and the prompt after it', async (t) => {

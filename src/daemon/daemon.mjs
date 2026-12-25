@@ -2147,7 +2147,8 @@ function onItem(bytes) {
  * was lost) reach it in the kept inbox alone, whose wake the turn budget holds back once it is spent. They are talk still
  * going on: after a gap of at most GAP_MOST_MS the kept words that come within BACK_MS of the return are told as if heard
  * live. Both copies then have one key, so handing one lets go of the other, uncharged (#9773). After a longer time away
- * kept words are old words, and wait as they did.
+ * kept words are old words, and wait as they did; so are those said before the gap, which a connection lost again just
+ * after a long time away brings only at the second return.
  */
 const GAP_MOST_MS = 60_000, BACK_MS = 10_000;
 let backAt = null; // when this client was back from a gap that short; else null
@@ -2155,6 +2156,7 @@ function standIn(items) {
   if (backAt === null || performance.now() - backAt > BACK_MS) return;
   for (const i of items) {
     if (typeof i.words !== 'string') continue; // an invitation has no live copy
+    if (Date.now() - i.saidAt > GAP_MOST_MS + BACK_MS) continue; // said before the gap
     const from = i.speaker.replace('.', '-'), key = lineKey(from, i.saidAt, i.words);
     if (nextQueue.hasSaid(key) || logged.some((e) => lineOfSaid(e)?.key === key)) continue; // heard live, and waiting
     // a number of its own, never one of the world's: the inbox does not carry the entry's
