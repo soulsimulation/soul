@@ -63,7 +63,10 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * souls#6441 (`early`: a plain act that declares no `for=`): one the world expects to take more than EARLY_OVER_S while
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
- * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
+ * waited on as before. soulsimulation/soulsimulation#4932: not an act that is over once this Soul sits (`places`, the
+ * daemon's: a car's `board`): the world gives it no length, only a limit, and "running" was read as "in it", so a car
+ * drove off without its riders. It is waited for to its end, some seconds.
+ * souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  * soulsimulation/soulsimulation#8853 (`waits`, `join`'s sit): a sit the world holds while a body stands still in its way
  * answers at once, running, with the world's words (`waits`), so `join` can try another free seat; the sit goes on.
  */
@@ -121,7 +124,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const secondsTo = (by) => Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000));
     const limit_s = last?.ends_by ? secondsTo(last.ends_by) : last?.left_s;
     const own_s = last?.expected_by ? secondsTo(last.expected_by) : sent.lasts_s !== undefined ? Math.min(sent.lasts_s, limit_s ?? Infinity) : undefined;
-    if (early && last?.answer === 'accepted' && (own_s ?? limit_s) > EARLY_OVER_S && polled.listener === true) {
+    if (early && last?.answer === 'accepted' && (own_s ?? limit_s) > EARLY_OVER_S && polled.listener === true && !(polled.places && own_s === undefined)) {
       early = false;   // asked once: refused (an older daemon) or ended meanwhile, the wait goes on as before
       const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
       if (marked?.ok === true && !marked.ended) {

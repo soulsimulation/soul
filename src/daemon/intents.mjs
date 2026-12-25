@@ -11,7 +11,7 @@ import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
-import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
+import { argDefaults, drivenOf, endsInPlace, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
@@ -449,6 +449,12 @@ let helping = false;
 export function repeatsFor(c) {
   const r = c?.form ? rowsOf(copy).get(c.this) : null;
   return r ? repeatsOf(heldKinds()[r.entry ?? r.kind]?.forms?.[c.form], c.args) : undefined;
+}
+
+/** soulsimulation/soulsimulation#4932: whether candidate `c`'s form is over once the body sits (`endsInPlace`). */
+export function placesFor(c) {
+  const r = c?.form ? rowsOf(copy).get(c.this) : null;
+  return Boolean(r) && endsInPlace(heldKinds()[r.entry ?? r.kind]?.forms?.[c.form]);
 }
 
 /** D8 (`check/stand.mjs`): a stand on this Soul's own seated or lying body goes as its seat's rise. */

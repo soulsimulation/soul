@@ -32,6 +32,27 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.equal(short.phase, 'done');
 });
 
+// soulsimulation/soulsimulation#4932: with a listener open, `act board:<car> --wait` answered `ok` at once, on its way (the world
+// gives a sit no length, only a limit of half an hour). It was read as "in it", and the car drove off without its riders.
+test('#4932: an act that is over once the body sits is answered then, a listener open or not', async () => {
+  const run = async (sent, places) => {
+    let t = 0;
+    const asked = [], ends_by = new Date(Date.now() + 1_800_000).toISOString();
+    const ask = async (r) => {
+      asked.push(r.op);
+      if (r.op === 'act-end-line') return { ok: true, sequence: 7 };
+      const answers = [{ answer: 'accepted', left_s: 1800, ends_by }, ...(t >= 2800 ? [{ answer: 'receipt' }] : [])];
+      return { ok: true, receipt: { sequence: 7, answers }, ...(r.quiet ? { mail: [], listener: true, ...(places ? { places } : {}) } : {}) };
+    };
+    const end = await actEnd(ask, { ok: true, sequence: 7, sent: true, ...sent }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
+    return { phase: end.phase, running: end.stillRunning, after: t, lines: asked.filter((op) => op === 'act-end-line').length };
+  };
+  assert.deepEqual(await run({}, true), { phase: 'done', running: undefined, after: 2800, lines: 0 });
+  // one that keeps something up for a time of its own is still answered at once
+  assert.deepEqual(await run({ lasts_s: 45 }, true), { phase: 'running', running: true, after: 0, lines: 1 });
+  assert.deepEqual(await run({}, false), { phase: 'running', running: true, after: 0, lines: 1 });
+});
+
 // soulsimulation/soulsimulation#8396. The wait has a sequence, so a lost read
 // cannot require another submission. A later detail read can lose less than that.
 const timeout = () => { throw Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' }); };
