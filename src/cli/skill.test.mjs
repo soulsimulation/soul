@@ -404,6 +404,9 @@ test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or r
     'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
 });
 
+// A helper that read only `here` and `next_to` laid the bread on the grass beside the table.
+test('help acts says how a held thing is put on a table', () => assert.match(pages.acts, /`set-down <held id> on <table id>`/));
+
 test('souls#6432: Away is an optional beta: no page offers it unasked; its pages, the listening page and each app\'s page call it a beta', () => {
   for (const dir of ['skill', 'src/help']) {
     for (const f of readdirSync(join(client, dir), { recursive: true }).map(String).filter((f) => f.endsWith('.md'))) {
