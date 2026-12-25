@@ -26,6 +26,17 @@ const listOf = (text) => [...text.matchAll(/`([A-Za-z_]\w*)`/g)].map((m) => m[1]
 const COMMON = new Set(listOf(/\*\*Fields any answer may carry\*\*([\s\S]*?)\n\n/.exec(PAGE)?.[1] ?? ''));
 const WAIT = new Set(listOf(/\*\*The wait fields\*\*([\s\S]*?)\n\n/.exec(PAGE)?.[1] ?? ''));
 
+test('views: a page that drew nothing is not waited for once more by each further name', async () => {
+  const asked = [], r = await runViews(['bench', 'pier', 'lamp', 'gate'], async ([name]) => {
+    asked.push(name);
+    if (name === 'bench') throw Object.assign(new Error('nothing called bench'), { code: 'nothing-by-that-name' });
+    if (name === 'lamp') throw Object.assign(new Error('the page was still loading the world after 90 s'), { code: 'page-not-drawing' });
+    return { ok: true, picture: 'v.png' };
+  });
+  assert.deepEqual(asked, ['bench', 'pier', 'lamp']);
+  assert.deepEqual([r.ok, ...r.views.map((v) => `${v.name} ${v.code ?? 'drawn'}`)], [true, 'bench nothing-by-that-name', 'pier drawn', 'lamp page-not-drawing', 'gate page-not-drawing']);
+});
+
 /** A table's rows: `command` → its cells. A cell's `\|` is a choice inside it, not a cell's end. */
 const rowsOf = (heading) => new Map([...section(heading).matchAll(/^\| `([a-z][a-z-]*)` \|(.*)\|$/gm)]
   .map((m) => [m[1], m[2].split(/(?<!\\)\|/).map((c) => c.trim())]));

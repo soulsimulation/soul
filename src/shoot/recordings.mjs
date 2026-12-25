@@ -86,15 +86,26 @@ export function momentAddress(page, moment) {
   return u.href;
 }
 
+/** A world's own page: its row's `page`; else its `url`, which pairing keeps as the site's address alone (`pair.mjs`), so
+ *  the world's place on it, `/w/<world>/`, is added: the site's front page draws no world. */
+export function worldPage(key, { page, url } = {}) {
+  if (page || !url) return page;
+  let u;
+  try { u = new URL(url); } catch { return url; }
+  if (u.pathname === '/' && !u.search) u.pathname = `/w/${encodeURIComponent(key)}/`;
+  else if (/^\/w\/[^/]+$/.test(u.pathname)) u.pathname += '/';
+  return u.href;
+}
+
 /** The world page to film in: `--page`, else `SOULS_PAGE`, else the page of the record's world in config.json, else the home's only one. */
 export function pageFor(home, world, { page = null, env = {} } = {}) {
   if (page) return page;
   if (env.SOULS_PAGE) return env.SOULS_PAGE;
   let worlds = {};
   try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
-  const own = world && worlds[world] ? worlds[world].page ?? worlds[world].url : null;
+  const own = world ? worldPage(world, worlds[world]) : null;
   if (own) return own;
-  const all = Object.values(worlds).map((w) => w.page ?? w.url).filter(Boolean);
+  const all = Object.entries(worlds).map(([key, w]) => worldPage(key, w)).filter(Boolean);
   if (all.length === 1) return all[0];
   throw fail('which-page', 'no page for this world in config.json: give it as --page <url>');
 }
