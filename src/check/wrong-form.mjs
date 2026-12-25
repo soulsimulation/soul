@@ -128,6 +128,12 @@ function nearNames(words, { findOne }) {
  */
 export function noSuchAct(verb, words, ctx) {
   const a = ctx.findOne?.(words, null), row = nearestOf(a) ?? a?.found?.[0];
+  // `act join:<name>` is run as the `join` command (`joinOfAct`): of two things that go by the name none is taken, each is named with its id
+  if (/^(join|leave)$/.test(verb) && a?.tied > 1) {
+    const acts = a.found.slice(0, Math.min(a.tied, CHOICES_MOST)).filter((r) => ID.test(String(r.id))).map((r) => ({ command: `${verb} ${r.id}`, name: r.name, ...(typeof r.metres === 'number' ? { metres: r.metres } : {}) }));
+    const e = helped('act-needs-an-id', `${verb}:${words} names ${a.tied} things, so nothing was sent; send one: ${line(acts.map((x) => ({ ...x, act: x.command })))}`, acts, 'intent.not-a-form-on-a-node');
+    delete e.try; return e;
+  }
   if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return null;
   return notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
 }
