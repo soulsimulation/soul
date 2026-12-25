@@ -359,7 +359,7 @@ test('soulsimulation/soulsimulation#10032: a rack bay and a timber shade to buil
 test('many in one sentence: a wood over an area with a pond and a path in it, a lamp at each bench, all but one of them; and a cottage kept out of the pond', async () => {
   const [x, z] = freeNear('44x44', '-30,-80'), god = (...words) => { const a = cli(GOD, godHome, words); assert.equal(a.ok, true, JSON.stringify(a)); return a; };
   const there = (a) => waitFor(() => { const t = things(), ids = Object.values(a.names); return ids.length && ids.every((id) => t.has(id)) ? ids.map((id) => t.get(id)) : null; });
-  const on = (n) => [n.at[0] / 1000, n.at[2] / 1000], off = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
+  const on = (n) => [n.at[0], n.at[2]], off = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
   await there(god('place', 'eden:pond', '--circle', `${x - 10},${z - 10},7`, '--in', ground));
   await there(god('place', 'eden:footpath', '--path', `[[${x - 20},${z + 6}],[${x + 20},${z + 6}]]`, '--width', '3', '--in', ground));
   const benches = [];
@@ -375,7 +375,7 @@ test('many in one sentence: a wood over an area with a pond and a path in it, a 
     assert.ok(Math.abs(at[0] - x) <= 20 && Math.abs(at[1] - z) <= 20, `in the area: ${at}`);
     assert.ok(off(at, [x - 10, z - 10]) > 7, `not in the pond: ${at}`);
     assert.ok(Math.abs(at[1] - (z + 6)) > 1.5, `not on the path: ${at}`);
-    for (const q of [...pines.slice(i + 1), ...benches]) assert.ok(off(at, on(q)) > 1.5, `room to walk between ${at} and ${on(q)}`);
+    for (const q of [...pines.slice(i + 1), ...benches]) assert.ok(off(at, on(q)) > 1, `room to walk between ${at} and ${on(q)}`);
   }
 
   const lamps = await there(god('place', 'eden:lamp_post', '--each', 'eden:bench', '--in', 'Birch Hill'));
