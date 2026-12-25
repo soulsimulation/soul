@@ -7,7 +7,7 @@ const S = join(import.meta.dirname, '../scenes'), sleep = (ms) => new Promise((o
 const world = await startWorld({ engine: process.env.SOULS_CHECKOUT, log: console.log });
 const which = process.argv[2], setting = JSON.parse(readFileSync(join(S, 'blocked-door.setting.json'), 'utf8')), at = (name) => setting.ops.find((o) => o.name === name);
 if (which === 'field') at('gate').kind = 'eden:field_gate';
-if (which === 'horse') { Object.assign(at('gate'), { kind: 'eden:sawhorse', title: 'Sawhorse' }); for (const o of setting.ops) { if (/hedge-(front|back)-(left|right)/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 2.85; if (/hedge-(left|right)-/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 4.8; } setting.footprint_m = [11, 15]; }
+if (which.startsWith('horse')) { Object.assign(at('gate'), { kind: 'eden:sawhorse', title: 'Sawhorse' }); for (const o of setting.ops) { if (/hedge-(front|back)-(left|right)/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 2.85; if (/hedge-(left|right)-/.test(o.name)) o.at[0] = Math.sign(o.at[0]) * 4.8; } setting.footprint_m = [11, 15]; }
 const file = join(tmpdir(), 'setting.json'); writeFileSync(file, JSON.stringify(setting));
 const set = await world.god('scene', 'place', file, '--at', '0,-14');
 console.log(cut(set, 400));
@@ -25,17 +25,15 @@ await cmd('Bo', 'carry', 'lift', crew.id, bench);
 const go = async (label, to) => { const a = await cmd('Bo', 'carry', 'to', crew.id, to); await sleep(12_000); const d = await world.god('describe'); const n = (i) => d.nodes?.find((x) => String(x.id) === String(i)); console.log(`TRY ${label} -> ${to}: ${a.ok === false ? a.code : 'accepted'}; bench ${cut(n(bench), 300)}`); return a.ok !== false; };
 await go('shut', blanket);
 await go('back, in line', '0,-7.5');
-if (which === 'horse') {
-  await cmd('Dov', 'act', `pick_up:${gate}`, '--wait'); await cmd('Dov', 'act', 'walk:-3.5,-11', '--wait');
+if (which.startsWith('horse')) {
+  await reach('Dov', `pick_up:${gate}`, '-2.5,-12.4'); await cmd('Dov', 'act', 'walk:-3.5,-11', '--wait');
   if ((await cmd('Dov', 'set-down', gate, '--wait')).ok === false) await cmd('Dov', 'set-down', gate, 'next_to', id(2), '--wait');
   await cmd('Dov', 'act', 'walk:-5,-9', '--wait');
 } else {
   await cmd('Dov', 'act', 'walk:0.715,-13.387', '--wait'); await reach('Dov', `open:${gate}`, id(3)); await cmd('Dov', 'act', 'walk:3,-12.5', '--wait');
 }
 await see('after Dov', gate);
-await go('in line, before the way in', '0,-10.5');
-await go('nearer', '0,-12.2');
-await go('through', '0,-16.4');
+if (which !== 'horse') { await go('in line, before the way in', '0,-10.5'); await go('nearer', '0,-12.2'); await go('through', '0,-16.4'); }
 await go('to the blanket', blanket);
 await cmd('Bo', 'carry', 'list');
 await cmd('Bo', 'carry', 'set-down', crew.id);
