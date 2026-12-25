@@ -782,7 +782,7 @@ test('#6451: a slot with no card name is named from its posture and its key; a c
 test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest bench, with its state and its act', () => {
   for (const rows of [park(), [...park().values()]]) {
     const f = askParts(rows, 'a free seat on the bench').found;
-    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, state: 'free', act: 'sit:b1 seat=b1/right', why: ['part: right seat', 'of: bench'], apart: undefined });
+    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, dir: 'E', state: 'free', act: 'sit:b1 seat=b1/right', why: ['part: right seat', 'of: bench'], apart: undefined });
     const left = f.find((x) => x.id === 'b1/left');
     assert.ok(!left || f.indexOf(left) > 0, 'the taken seat is not the free one');
     const taken = askParts(rows, 'the left seat of the bench').found[0];

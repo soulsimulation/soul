@@ -13,6 +13,7 @@ import { sitByKind } from '../check/by-kind.mjs';
 import { deckForm, deckRead } from '../check/deck.mjs';
 import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
+import { pointSaid, saidPlace } from './said-place.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
@@ -288,6 +289,22 @@ export function actsOf(words, { resolve = false } = {}) {
       const ground = groundIn(rows) ?? own().row?.parent ?? null;
       if (!ground) throw Object.assign(new Error('no open ground in the copy yet: look first'), { code: 'walk-no-ground' });
       out.push({ verb: `${NS}:walk`, this: ground, point: pointOf(w.slice(5)) });
+    }
+    // soulsimulation/soulsimulation#9535: `walk:2 m left of the bench`: that point, read on the copy brought current, since the side
+    // is as this Soul sees it now; the answer says the place in compass words (`resolved.place`)
+    else if (/^walk:/.test(w) && saidPlace(w.slice(5), rows ??= rowsOf(copy))) {
+      if (!resolve) throw resolvable(Object.assign(new Error(`${w}: that place is looked up on the current copy`), { code: 'walk-looked-up' }));
+      const p = saidPlace(w.slice(5), rows), side = w.slice(5, w.length - p.of.length), ground = groundIn(rows) ?? own().row?.parent ?? null;
+      const id = p.of === 'me' ? null : ID.test(p.of) ? p.of : named('walk', p.of)?.slice(5);
+      if (id === undefined || (id && !rows.get(id))) {
+        const ready = id ? [] : readyChoices?.('walk', p.of) ?? [], e = needsAnId('walk', p.of, wrongCtx(), ready);
+        if (ready.length) e.choices = ready.map((c) => ({ ...c, act: `walk:${side}${c.id}` }));
+        throw e;
+      }
+      const at = pointSaid(p, id ? rows.get(id) : null, { rows, kinds: kinds ??= heldKinds(), me: own().row });
+      if (at.code || !ground) throw Object.assign(new Error(at.detail ?? 'no open ground in the copy yet: look first'), { code: at.code ?? 'walk-no-ground' });
+      meant = { at: out.length, resolved: { ...(meant?.resolved ?? {}), words: w.slice(5), place: at.place } };
+      out.push({ verb: `${NS}:walk`, this: ground, point: at.point });
     }
     // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it
     else if (/^sit:/.test(w) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));

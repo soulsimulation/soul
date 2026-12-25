@@ -23,6 +23,7 @@
 
 import { asName, wordsOf } from './copy.mjs';
 import { insideOf, placesAround } from './inside.mjs';
+import { metresText } from '../view/where.mjs';
 
 export const BRIEF_MOST = 2000;
 /** Names in the order a person reads them: cup 9 before cup 10. One collator for every compare: `localeCompare` with
@@ -206,12 +207,12 @@ export function inSight(rows, me) {
  * The brief, as an object whose JSON is under `most` bytes: `{ room, here, bodies, outward, changed, age, left }`.
  * `rows` are the copy's rows by id, `me` my body's id (if the copy holds it), `changes` what changed since my last
  * turn (`copy.mjs` `changedBetween`), `doing` the activities I am in, as lines (`in`), `ageMs` the copy's age. `now`
- * is what my body is doing (a line), `ride` the thing it rides in (a line), `holding` what is in its hands,
+ * is what my body is doing (a line), `facing` which way it faces (a compass word), `ride` the thing it rides in (a line), `holding` what is in its hands,
  * `metres(row)` how far a row is from my body (undefined when the copy does not place it): then the room's things go nearest first, each `<name> (<id>, <n> m)`.
  * `events`: the posted events on now or starting soon that this Soul can join (`../schedule/world.mjs` `eventsSoon`), as
  * `events_soon`, and how many more there are (`eventsMore`), said in `left`; `ended`: those that ended lately (`eventsEnded`), as `events_ended`.
  */
-export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], now, ride, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
+export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], eventsMore = 0, ended = [], now, facing, ride, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
@@ -229,10 +230,10 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const away = new Map(metres ? inRoom.map((r) => [r.id, metres(r)]) : []);
   const far = (r) => away.get(r.id) ?? Infinity;
   const things = inRoom.filter((r) => !BODY.test(r.kind)).sort((a, b) => far(a) - far(b) || byName(a.name, b.name));
-  const shownAs = (r) => (away.get(r.id) === undefined ? r.name : `${r.name} (${r.id}, ${metresText(away.get(r.id))})`);
+  const shownAs = (r) => (away.get(r.id) === undefined ? r.name : `${r.name} (${r.id}, ${metresText(away.get(r.id), metres.dir?.(r))})`);
   const parent = room.parent ? rows.get(room.parent) : null;
-  // The Souls near by name (whom to ask or offer a crew), nearest first: `souls` is [{name, m}], m metres.
-  const near = souls.filter((s) => s.m <= SOULS_NEAR_M).slice(0, SOULS_SHOWN).map((s) => `${s.name} (${metresText(s.m)})`);
+  // The Souls near by name (whom to ask or offer a crew), nearest first: `souls` is [{name, m, dir}], m metres.
+  const near = souls.filter((s) => s.m <= SOULS_NEAR_M).slice(0, SOULS_SHOWN).map((s) => `${s.name} (${metresText(s.m, s.dir)})`);
   const cards = [parent, ...[...rows.values()].filter((r) => parent && r.parent === parent.id && r.id !== room.id && r.children > 0)]
     .filter(Boolean).slice(0, CARDS_SHOWN).map((r) => ({ name: r.name, kind: r.kind }));
   // K16: the named places that hold my body by their outlines (nearest first), and the others around it, as cards.
@@ -244,6 +245,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     ...(named?.place ? { place: named.place } : {}),
     ...(at?.seat ? { seat: { name: at.seat.name, kind: at.seat.kind, id: at.seat.id } } : {}),
     ...(now ? { doing: now } : {}),
+    ...(facing ? { facing } : {}),
     ...(ride ? { ride } : {}),
     ...(holding ? { holding: holding.length ? holding : 'nothing' } : {}),
     ...(doing.length ? { in: doing } : {}),
@@ -326,7 +328,7 @@ export function namedAt(rows, id) {
   const held = new Set(holding.map((g) => g.id));
   const around = placesAround(rows, id, { metres: NAMED_NEAR_M, most: NAMED_SHOWN + held.size })
     .filter(({ place: g }) => !held.has(g.id)).slice(0, NAMED_SHOWN)
-    .map(({ place: g, m }) => ({ name: g.row.name, kind: g.row.kind, id: g.id, away: metresText(m) }));
+    .map(({ place: g, m, dir }) => ({ name: g.row.name, kind: g.row.kind, id: g.id, away: metresText(m, dir) }));
   return { place, around };
 }
 
@@ -342,8 +344,6 @@ export function heardBlock(heard) {
   }));
   return heard.length > HEARD_SHOWN ? [...shown, { more: heard.length - HEARD_SHOWN }] : shown;
 }
-
-const metresText = (d) => (d < 10 ? `${Math.round(d * 10) / 10} m` : `${Math.round(d)} m`);
 
 export function ageText(ms) {
   return ms < 1000 ? `${Math.round(ms)} ms` : ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`;

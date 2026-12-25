@@ -558,7 +558,7 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
     out.push({
       ...(r.title !== undefined ? { title: r.title } : { wordsWithheld: true }),
       ...(of?.title !== undefined ? { of: of.title } : {}),
-      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m) } : {}), ...(walk ? { walk: walk.walk } : {}),
+      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m), ...(metres.dir?.(row) ? { dir: metres.dir(row) } : {}) } : {}), ...(walk ? { walk: walk.walk } : {}),
       ...(r.phase === 'on' ? { on: true } : { starts_in_s: Math.max(0, Math.round((startMs.get(r.id) - nowMs) / 1000)) }), ...(r.at ? { at: r.at } : {}),
       ...(can === 'held' ? { joined: true } : can === 'later' && r.phase === 'soon' ? { join_at_start: `join ${r.placeId}` } : can ? { join: `join ${r.placeId}` } : {}),
       ...(open ? { places: open } : {}), ...(free?.length ? { roles: free } : {}),

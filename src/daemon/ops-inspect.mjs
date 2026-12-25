@@ -300,6 +300,13 @@ export function thingOf(id) {
     ...(gone.length ? { not_reached: gone } : {}), fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
+/** How far row `row` is from this Soul and which way (`metres`, `dir`), as `find` gives them; nothing for its own body or
+ *  what the copy places nowhere. */
+function awayOf(rows, row) {
+  const me = [...rows.values()].find((x) => x.soul === ME), from = me && me.id !== row.id ? metresFrom(rows, me.id, { placed: true }) : null, m = from?.(row);
+  return m === undefined ? {} : { metres: Math.round(m * 10) / 10, ...(from.dir(row) ? { dir: from.dir(row) } : {}) };
+}
+
 /** `inspect <id>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
 export async function inspect(req) {
   // K08: answered at once from the copy, with its age; a compare starts behind it (`--fresh` waits for one first). An
@@ -315,7 +322,7 @@ export async function inspect(req) {
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
-    ok: true, id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...activity, ...slots,
+    ok: true, id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...activity, ...slots,
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)

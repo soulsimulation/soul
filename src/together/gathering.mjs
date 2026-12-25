@@ -6,10 +6,10 @@
 
 import { nameArg, nameWords } from '../cli/command-names.mjs';
 import { JOIN_NEAR_M, leadOf, rolesOf } from './join.mjs';
+import { metresText } from '../view/where.mjs';
 
 const local = (v) => String(v ?? '').replace(/^[^:]*:/, '');
 const plain = (k) => String(k ?? '').replace(/@.*$/, '');
-const metresText = (m) => `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)} m`;
 /** The most far gatherings `to_join` points to. */
 export const ON_ELSEWHERE_MOST = 2;
 
@@ -56,7 +56,7 @@ export function onElsewhere(rows, { mine, metres, entryOf, on = new Set(), near 
     out.push({ r, m, entry });
   }
   return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, entry }) => {
-    const purpose = purposeOf(entry), go = nameWords(r.name) !== r.name || r.name.startsWith('-') ? `act walk:${r.id}` : `find ${/[',]|\s-/.test(r.name) ? nameArg(r.name) : r.name}`;
-    return `the ${namedWord(local(plain(r.kind)).replace(/_/g, ' '), r)} is on now, ${metresText(m)} away${purpose ? ` (${purpose})` : ''}: to go there, \`${go}\``;
+    const purpose = purposeOf(entry), way = metres.dir?.(r.id), go = nameWords(r.name) !== r.name || r.name.startsWith('-') ? `act walk:${r.id}` : `find ${/[',]|\s-/.test(r.name) ? nameArg(r.name) : r.name}`;
+    return `the ${namedWord(local(plain(r.kind)).replace(/_/g, ' '), r)} is on now, ${metresText(m)} away${way ? ` ${way}` : ''}${purpose ? ` (${purpose})` : ''}: to go there, \`${go}\``;
   });
 }

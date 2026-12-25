@@ -261,7 +261,7 @@ test('a Soul standing on a building\'s floor sees the room it stands in, or whos
   const b = look(rows);
   assert.equal(b.room.name, 'Shop', 'in the Shop\'s doorway: the Shop, not the floor');
   assert.deepEqual(b.here.map((h) => h.split(' (')[0]), ['shop-counter', 'shop-bench', 'shop-shelf-2'], 'what is in it, nearest first');
-  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m\)$/);
+  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m N\)$/);
   assert.equal(b.bodies, 1, 'Bo stands on the floor in the Shop');
   // In the middle of the room, the same; well outside its outline (a landing, a balcony), the floor as before.
   const inside = new Map(rows), away = new Map(rows);
