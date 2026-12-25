@@ -10,6 +10,9 @@ const ONE = 2 ** 30, ID = /^[0-9a-f]{32}-\d+$/, isBody = (r) => r?.soul !== unde
 /** The way a thing's own front looks on the plan, [x, z]: its +z, as the world turns it. */
 const frontOf = (rows, r) => { const v = turn(placeOf(rows, r.id).rot, [0, 0, ONE]); return [v[0], v[2]]; };
 
+/** The way a body is seen to face, [x, z]: where it goes while it walks, else as it stands, its +x as the world has it. */
+const aheadOf = (rows, r) => { const v = r.pace ? turn(placeOf(rows, r.parent)?.rot ?? [ONE, 0, 0, 0], r.pace) : turn(placeOf(rows, r.id).rot, [ONE, 0, 0]); return Math.hypot(v[0], v[2]) > 0 ? [v[0], v[2]] : null; };
+
 /** What `words` say, unless a thing here has them for its own name ("East of Eden"): `placeWords`'s, or null. `of` is the id
  *  where the thing is written as an answer writes it (`Bench (<id>)`, `Bench (<id>, 2.3 m NE)`); any other brackets are its name. */
 export function saidPlace(words, rows) {
@@ -58,7 +61,7 @@ function missed(rows, mine, its, [x, z]) {
 /**
  * The point `p` (`saidPlace`'s) is, by the thing's row `r` (null for `me`): `{ point: [x, z] µm, place }`, or a refusal
  * `{ code, detail }`. The thing's size and front are its boxes', as the world reads them: one with none, or the same
- * turned a quarter, has no front of its own, and no Soul has: its record does not say which way it stands (`where.mjs`).
+ * turned a quarter, has no front of its own, and no other Soul has: beside one it is the side toward this Soul.
  */
 export function pointSaid(p, r, { rows, kinds, me }) {
   const m = (v) => v / 1e6, mine = me && rows.get(me.id) ? placeOf(rows, me.id) : null, of = r ?? me;
@@ -68,8 +71,8 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   const entry = kinds[r?.entry ?? r?.kind], boxes = r && !isBody(r) ? boxesOf(placeOf(rows, r.id), Array.isArray(r.solids) ? { geometry: { solids_mm: r.solids } } : entry) : [];
   const corners = boxes.flatMap((b) => [-1, 1].flatMap((i) => [-1, 1].map((k) => { const q = b.inv, v = turn([q[0], -q[1], -q[2], -q[3]], [i * b.half[0], 0, k * b.half[1]]); return [m(b.c[0] + v[0]), m(b.c[1] + v[2])]; })));
   const own = boxes.some((b) => Math.hypot(b.c[0] - spot[0], b.c[1] - spot[2]) > 1000 || Math.abs(b.half[0] - b.half[1]) > 1000);
-  const at = pointOfPlace({ ...p, of: r ? 'it' : 'me' }, { at: [m(spot[0]), m(spot[2])], edge: spot.ring ? spot.ring.map(([x, z]) => [m(x), m(z)]) : corners, front: own ? frontOf(rows, r) : null, me: [m(mine.pos[0]), m(mine.pos[2])] });
-  if (!at) return { code: 'place-no-side', detail: `which side that is can't be told ${r ? 'from where you stand' : 'of yourself'}: say N, E, S or W${r ? ` of ${of.name}` : ''}` };
+  const at = pointOfPlace({ ...p, of: r ? 'it' : 'me' }, { at: [m(spot[0]), m(spot[2])], edge: spot.ring ? spot.ring.map(([x, z]) => [m(x), m(z)]) : corners, front: r ? (own ? frontOf(rows, r) : null) : aheadOf(rows, rows.get(me.id)), me: [m(mine.pos[0]), m(mine.pos[2])] });
+  if (!at) return { code: 'place-no-side', detail: `which side that is can't be told from where you stand: say N, E, S or W${r ? ` of ${of.name}` : ''}` };
   const point = at.point.map((v) => Math.round(v * 1e6)), room = r ? roomBy(rows, r, spot) : null;
   if (r) {
     const num = (x) => { const n = floorUnder(rows, x)?.level; return Number.isFinite(n) ? n : 0; }, named = (n) => (n ? `on floor ${n}` : 'on the ground floor'), body = rows.get(me.id);

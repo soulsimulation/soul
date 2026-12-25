@@ -1,8 +1,8 @@
 // soulsimulation/soulsimulation#9535: which way a thing is, one compass word beside its distance ("2.3 m NE"), and a place said
 // in such words ("2 m left of the bench"). Printed is always the compass (x east, z south, north up, as the page's map
 // has it): the same word for two Souls who face each other, and still true when one turns. Left and right are only
-// read, of a thing, as the asking Soul sees it from where it stands. Never of the Soul itself: the world's record keeps no
-// turn of a body that walked to a bare point, so which way it is seen to face is not known here. Pure: metres on the plan.
+// read: of a thing, as the asking Soul sees it from where it stands; of the Soul itself, by the way it goes or stands,
+// as the world has it. Pure: metres on the plan.
 
 const WINDS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], R = Math.SQRT1_2;
 const TOWARD = { N: [0, -1], NE: [R, -R], E: [1, 0], SE: [R, R], S: [0, 1], SW: [-R, R], W: [-1, 0], NW: [-R, -R] };
@@ -51,16 +51,16 @@ const me = (thing) => (/^(me|myself)$/i.test(thing) ? 'me' : thing);
 
 /**
  * The point such a place is, on the plan in metres: `{ point, said }`, `said` the same in compass words from the thing's
- * middle, as the printed distances are, for whoever is told it to find the same point; null for left, right, front or behind of the Soul itself
- * or of what it stands on. `at` the thing's middle, `edge` its corners there, `front` the way its own front looks
- * ([x, z]) or null; `me` where the Soul stands. A thing's front and back are its own where it has a front, as the
+ * middle, as the printed distances are, for whoever is told it to find the same point; null for left, right, front or behind
+ * of what the Soul stands on. `at` the thing's middle, `edge` its corners there, `front` the way its own front looks
+ * ([x, z]) or null, for `me` the way the Soul itself goes or stands; `me` where the Soul stands. A thing's front and back are its own where it has a front, as the
  * world's `in_front_of` and `behind` are, else the side toward the Soul and the one beyond. A distance that would end
  * on the thing itself, or none, counts from its edge.
  */
 export function pointOfPlace({ by, side, of, off }, { at, edge = [], front = null, me = null }) {
   if (off) return { point: [at[0] + off[0], at[1] + off[1]], said: legs(off) };
-  const own = of === 'me', look = !own && me && Math.hypot(at[0] - me[0], at[1] - me[1]) >= HERE_M ? [at[0] - me[0], at[1] - me[1]] : null;
-  const back = own ? null : front ? [-front[0], -front[1]] : look; // `look`: from the Soul to it, and its left is that look's left
+  const own = of === 'me', look = own ? front : me && Math.hypot(at[0] - me[0], at[1] - me[1]) >= HERE_M ? [at[0] - me[0], at[1] - me[1]] : null;
+  const back = front ? [-front[0], -front[1]] : look; // `look`: from the Soul to it, and its left is that look's left
   const u = TOWARD[side] ?? (side === 'behind' ? back : side === 'front' ? back && [-back[0], -back[1]] : look && (side === 'left' ? [look[1], -look[0]] : [-look[1], look[0]]));
   const l = u ? Math.hypot(u[0], u[1]) : 0;
   if (!l) return null;
