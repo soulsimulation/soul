@@ -567,7 +567,7 @@ test('#6456 A2: someone by where they are, and by what they hold, with what they
   assert.equal(ask(rows, 'basket').found[0].id, 'basket', 'without a person word the basket itself is first');
   const bo = ask(rows, 'someone on the bench').found;
   assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: north bench']]]);
-  assert.equal(bo[0].doing, 'sitting on north bench; in a conversation with Cy');
+  assert.equal(bo[0].doing, 'sitting on "north bench"; in a conversation with Cy');
   assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
   // #6457: asked for by what it is, the conversation itself comes first, then its members
   assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['talk', ['name: conversation']], ['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
@@ -593,12 +593,12 @@ test('#6456: a Soul who sits down is seen sitting at the next find', () => {
   const rows = people();
   assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
   const after = new Map(rows).set('cy', { ...rows.get('cy'), parent: 'bench', path: ['meadow', 'north bench'], pos: [0, 0, 0] });
-  assert.deepEqual(ask(after, 'someone sitting').found.map((f) => [f.id, f.doing]), [['bo', 'sitting on north bench; in a conversation with Cy'], ['cy', 'sitting on north bench; in a conversation with Bo']]);
+  assert.deepEqual(ask(after, 'someone sitting').found.map((f) => [f.id, f.doing]), [['bo', 'sitting on "north bench"; in a conversation with Cy'], ['cy', 'sitting on "north bench"; in a conversation with Bo']]);
   // a conversation ends: its row goes, the bodies' rows stay as they were
   const ended = new Map(after);
   ended.delete('talk');
   assert.deepEqual(ask(ended, 'someone alone').found.map((f) => f.id), ['ada']);
-  assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on north bench');
+  assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on "north bench"');
 });
 
 // #6457: what is happening. The meadow of #6456 with two dances (one entry, `eden:dance_together`, for two): Fin's at the

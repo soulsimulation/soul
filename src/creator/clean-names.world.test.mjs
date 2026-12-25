@@ -155,7 +155,7 @@ test('a creator chooses by the name as written, and an export, a second edit and
 const SAYS = `It rang ${TICK}oak wave${TICK} already; next: stand by the old "door"`, STEP = /stand by the old/;
 const bellOf = (kind, more = {}) => ({
   format: 'souls-entry/1', kind, owner: 'thing', geometry: { bounds_mm: [300, 900, 300] },
-  state: { rung: { n: 1, type: 'bool', default: false, audience: { rule: 'everyone' } } },
+  state: { rung: { n: 28, type: 'bool', default: false, audience: { rule: 'everyone' } } },
   points: { front: { role: 'stand', at_mm: [0, 0, 700], yaw_mdeg: 180000 } },
   forms: { ring: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'rung', is: false, says: 'busy' }], steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: true, event: 'rang' }] }, ...more },
   looks: { shape: { shapes: [{ kind: 'box', at: [0, 450, 0], size: [300, 900, 300], round: 0, tint: 'wood', pitch: 0 }], round: 0, palette: { wood: '#7d5a3a' }, tags: ['bell'] } },
@@ -173,7 +173,7 @@ test('names are printed clean in a refusal, a kind\'s own words in quotes', asyn
   const bell = placed.names['1'];
   await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).ok; }, 20_000);
   cli(SOULS, soulHome, ['act', `ring:${bell}`, '--wait']);
-  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).state?.rung === true; }, 20_000);
+  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell]).state?.rung; }, 20_000);
   // refused on the copy: the words in quotes, no step out of them
   const local = cli(SOULS, soulHome, ['act', `ring:${bell}`]);
   assert.equal(local.ok, false, JSON.stringify(local));

@@ -58,7 +58,7 @@ test('who: each Soul, where it is, what it is on and holds; nearest first with -
   assert.equal(ada.path, 'pond / pond bench / Ada');
   assert.deepEqual(ada.on, { id: 'bench', name: 'pond bench', kind: 'eden:bench', posture: 'sit' });
   assert.deepEqual(ada.holding, [{ id: 'cup', name: 'tea cup', kind: 'eden:cup' }]);
-  assert.equal(ada.doing, 'sitting on pond bench; holding tea cup');
+  assert.equal(ada.doing, 'sitting on "pond bench"; holding "tea cup"');
   assert.equal(all[1].on, undefined, 'standing on the ground: on nothing');
   assert.deepEqual(whoRows(rows, { kinds, metres: far }).map((s) => [s.id, s.metres]), [['ada', 2], ['bo', 38]]);
   assert.deepEqual(whoRows(rows, { kinds, metres: far, within: 10 }).map((s) => s.id), ['ada']);

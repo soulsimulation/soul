@@ -23,6 +23,8 @@
 import { idText } from '../brief/copy.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
+/** What a thing is told as when its name is not known. */
+const NAMELESS = 'a thing';
 export const CREATOR_ITEM = 11;
 export const SETTLE_MS = 2000, SETTLE_MOST_MS = 60_000;
 /** The most things a line names; the rest it has are counted (things the Soul can see or uses, never the world's count). */
@@ -101,7 +103,7 @@ export function creatorEvent(b, { name = () => null, seen = () => false, using =
   for (const [id, t] of b.things) {
     const use = Boolean(t.used) || using(id);
     if (!(use || t.seen || seen(id))) continue;
-    told.push({ id, how: t.how, name: (t.how === 'removed' ? t.name : name(id) ?? t.name) ?? 'a thing', using: use });
+    told.push({ id, how: t.how, name: (t.how === 'removed' ? t.name : name(id) ?? t.name) ?? NAMELESS, using: use });
   }
   if (!told.length) return null;
   const kept = [...told.filter((t) => t.using), ...told.filter((t) => !t.using)].slice(0, EVENT_THINGS_MOST);
@@ -114,7 +116,7 @@ export function creatorEvent(b, { name = () => null, seen = () => false, using =
 export function creatorWords(e) {
   const by = { moved: [], added: [], back: [], removed: [] };
   for (const t of e.things) by[t.how].push(t);
-  const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${nameSaid(ts[0].name)}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
+  const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${ts[0].name === NAMELESS ? NAMELESS : nameSaid(ts[0].name)}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
   return `The creator ${list} near you.${e.left ? ` It changed ${e.left} more you can see.` : ''}`;
 }
