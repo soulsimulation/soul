@@ -18,6 +18,15 @@ const handsOf = (h, name, log) => {
     ids: async (words) => ((await me.cmd('find', words)).found ?? []).filter((f) => f.name?.toLowerCase().includes(words.toLowerCase())).map((f) => f.id),
     id: async (words) => (await me.ids(words))[0] ?? null,
     act: async (...acts) => (await me.cmd('act', ...acts, '--wait')).ok !== false,
+    /** One act, done as its refusals say: from the place one names, else from `aside` first. */
+    async reach(what, aside) {
+      for (let k = 0; k < 4; k++) {
+        const a = await me.cmd('act', what, '--wait'), at = /stand at \((-?\d+), (-?\d+)\) mm/.exec(JSON.stringify(a));
+        if (a.ok !== false) return true;
+        await me.act(`walk:${at ? `${at[1] / 1000},${at[2] / 1000}` : aside}`);
+      }
+      return false;
+    },
     say: (words) => me.cmd('say', words),
     /** Sits on the first free one of the seats by that name. */
     sit: async (words) => { const seats = await me.ids(words); return seats.length > 0 && me.act(...seats.map((s) => `sit:${s}`)); },
@@ -136,9 +145,7 @@ export const PLAYS = {
       Dov: [
         [/opens the garden gate/, async (me) => {
           const gate = await me.id('garden gate'), aside = await me.id('hedge');
-          let open = await me.act(`open:${gate}`);
-          if (!open) { await me.act(`walk:${aside}`); open = await me.act(`open:${gate}`); } // round the two with the bench, as the refusal says
-          if (!open) return 'the gate stays shut';
+          if (!(await me.reach(`open:${gate}`, aside))) return 'the gate stays shut'; // round the two with the bench
           await me.act(`walk:${aside}`); await me.say('It is open, mind the posts!');
           return 'the gate is open';
         }],
