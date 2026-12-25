@@ -200,15 +200,16 @@ test('souls#8147: select --set lit=true on 20 lamps is 20 sets by the kind\'s st
   assert.equal(recolorOps(painted, ['d'], 'brown').code, 'select.flag');
 });
 
-test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon reads them; help batches shows all three', async () => {
+test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon reads them; help many shows all three', async () => {
   const { requestOf } = await import('./souls-god.mjs');
   assert.deepEqual(requestOf(['select', '--kind', 'eden:bench', '--area', '-42,95,32,134', '--replace', 'eden:log', '--keep-title']).req, { op: 'edit', world: { verb: 'select', keepTitle: true, replace: 'eden:log', kind: 'eden:bench', area: '-42,95,32,134' } });
   assert.deepEqual(requestOf(['select', '--kind', 'eden:candle', '--set', 'lit=true', '--set', 'level=3']).req.world.set, { lit: true, level: 3 });
   assert.deepEqual(requestOf(['select', '--in', 'aa-1', '--recolor', '#8b5a2b', '--part', 'Seat']).req.world, { verb: 'select', recolor: '#8b5a2b', part: 'part:seat', in: 'aa-1' });
   assert.throws(() => requestOf(['select', '--kind', 'x', '--part', 'seat']), (e) => e.code === 'usage');
   assert.throws(() => requestOf(['select', '--kind', 'x', '--keep-title']), (e) => e.code === 'usage');
-  const page = creatorPageText('batches');
-  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'at most 128']) assert.ok(page.includes(flag), flag);
+  const page = creatorPageText('many');
+  assert.equal(creatorPageText('select'), page);
+  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'At most 128']) assert.ok(page.includes(flag), flag);
 });
 
 test('soulsimulation/soulsimulation#9634: a move given no turn keeps the thing\'s, its slot\'s with it when it leaves one; a turn or a slot given is sent as given', () => {

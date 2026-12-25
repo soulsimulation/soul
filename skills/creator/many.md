@@ -1,0 +1,30 @@
+# god help many
+When: one sentence about many things: swap, line up, spread, turn, recolour, take away.
+
+`select <which> <what to do>` changes everything it picks as one edit: one `undo` takes all of it back, and if one
+thing can't be changed, none is, and the answer names it (`thing`, `detail`).
+
+| They say | You send, after `god select` |
+|---|---|
+| make every bench in the park a log | `--kind eden:bench --in park --replace eden:log` |
+| line up the lamps by the door | `--kind lamp --near 12,4 --radius 8 --line-up` |
+| spread the stools evenly from here to there | `--kind eden:stool --in <id> --between 2,1,9,1` |
+| turn all the chairs to the stage | `--kind eden:chair --in <id> --face <the stage's id>` |
+| paint the chairs brown | `--kind eden:chair --in <id> --recolor '#8b5a2b'` |
+| take away the crates in the yard | `--kind eden:crate --in yard --remove` |
+
+    node ~/.souls/soul.mjs god select --kind eden:bench --in park --replace eden:log
+
+- Which: `--kind` (`eden:bench` is that kind only; `bench` any kind with that in its name), `--name <words>`, `--in <id
+  or area name>`, `--area x0,z0,x1,z1`, `--near x,z --radius m`; together, all of them hold. With nothing to do, it lists.
+- `check select ...` with the same words changes nothing, and says how many it would.
+- Over 20 things: the first answer is `select.how-many`, with the count. Say the number to the person if they
+  didn't; then send the same words with `--expect <count>`. At most 128.
+- A Soul's own things (`own`) are left as they are, and the answer names them; `--owned` takes them too, when the person
+  said so.
+- `--line-up`: onto the straight line that fits them; `--spread [--gap m]`: the same distance apart; both together, a
+  row. `--between x0,z0,x1,z1`: a row from one point to the other. `--face <x,z or id>` or `--yaw r` goes with them.
+- `--replace <kind> [--keep-title] [--drop-contents]`: the new one stands where the old one did. No such kind? `find`,
+  or make one (`help kinds`).
+- `--by dx,dz [--yaw r]`: all of them that far over. `--set <state>=<v>`: `god select --kind eden:candle --set lit=true`.
+  `--recolor '#rrggbb' [--part p]`.

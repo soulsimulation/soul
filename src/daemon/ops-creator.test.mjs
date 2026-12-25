@@ -407,6 +407,50 @@ test('soulsimulation/soulsimulation#9921: select --replace asks the kinds the wo
   assert.equal(sent.length, 1);
 });
 
+test('many things in one sentence: lined up as one edit; a refusal names the thing; many wait for their count; a Soul\'s own stay', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-many-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n], text = (n) => `${'4d'.repeat(16)}-${n}`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const pose = (x, z) => new Map([[2, [x * 1e6, 0, z * 1e6]], [3, [1 << 30, 0, 0, 0]], [4, new Map([[1, 1], [2, id(2)], [3, 0]])]]);
+  const thing = (n, kind, x, z, fields = []) => put(new Map([[1, id(n)], [2, kind], [3, id(2)], ...(fields.length ? [[6, new Map(fields)]] : []), [7, pose(x, z)]]));
+  const benches = [[3, 0, 0.2], [4, 3, 0], [5, 4, 0.2], [6, 9, 0]].map(([n, x, z]) => thing(n, 'eden:bench@1220aa', x, z));
+  const own = thing(7, 'eden:bench@1220aa', 5, 0, [[143, id(90)]]), stools = Array.from({ length: 24 }, (_, k) => thing(20 + k, 'eden:stool@1220bb', k, 9));
+  const ground = put(new Map([[1, id(2)], [2, 'eden:field@1220cc'], [3, id(1)], [10, [...benches, own, ...stools]]]));
+  const root = Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  const editsWaiting = new Map(), sent = [];
+  let said = { answer: 1, names: {} };
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting,
+    heldKinds: () => ({}), home, INTENT_MOST: 1 << 20, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const select = (world, op = 'edit') => creatorOp({ op, world: { verb: 'select', ...world } });
+  const row = await select({ kind: 'eden:bench', lineUp: true, spread: true });
+  assert.equal(row.ok, true, JSON.stringify(row));
+  assert.match(row.did, new RegExp(`^lined up and spread 3 m apart 4 eden:bench, .*: 4 selected; left as they are, a Soul's own: eden:bench \\(${text(7)}\\) at 5, 0, the Soul ${text(90)}'s$`));
+  assert.deepEqual(sent.map((ops) => ops.map((o) => [o.op, o.node, o.at[0] / 1e6, o.at[2] / 1e6])), [[['move', text(3), 0, 0.1], ['move', text(4), 3, 0.1], ['move', text(5), 6, 0.1], ['move', text(6), 9, 0.1]]]);
+  // the world refuses the third: said of the thing, not of `op 2`
+  said = { answer: 2, reason: 'edit.overlaps-thing', op: 2, detail: 'it would stand in the wall' };
+  const no = await select({ kind: 'eden:bench', lineUp: true });
+  assert.deepEqual([no.ok, no.code, no.thing], [false, 'edit.overlaps-thing', text(5)]);
+  assert.equal(no.detail, `eden:bench (${text(5)}) at 4, 0.2: it would stand in the wall. Nothing changed`);
+  // 24 stools: counted first, by a check or by the first answer; made once the count is said
+  said = { answer: 1, names: {} }; sent.length = 0;
+  const many = await select({ kind: 'stool', remove: true });
+  assert.deepEqual([many.ok, many.code, many.count, sent.length], [false, 'select.how-many', 24, 0], JSON.stringify(many));
+  assert.match((await select({ kind: 'stool', remove: true }, 'check')).would, /^removed 24 .*: 24 selected$/);
+  assert.equal((await select({ kind: 'stool', remove: true, expect: '23' })).code, 'select.count-changed');
+  assert.equal((await select({ kind: 'stool', remove: true, expect: '24' })).ok, true);
+  assert.equal(sent.length, 1, 'one edit');
+  // a Soul's own, when nothing else was meant; and said so
+  const theirs = await select({ near: '5,0', radius: '0.5', remove: true });
+  assert.deepEqual([theirs.ok, theirs.code, theirs.count], [false, 'select.owned', 1]);
+  assert.equal((await select({ near: '5,0', radius: '0.5', remove: true, owned: true })).ok, true);
+});
+
 test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s receipt reaches the creator, from one edit and from an import\'s several', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-edit-says-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

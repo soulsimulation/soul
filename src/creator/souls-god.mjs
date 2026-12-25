@@ -51,6 +51,11 @@
 //                                                slot, set, or tinted: one edit, one undo, refused whole if one is
 //                                                refused; any change to over 128 matches is refused select.too-many,
 //                                                with the count
+//                         [--line-up] [--spread [--gap m]] [--between x0,z0,x1,z1] [--face <x,z or id> | --yaw r]
+//                                                onto one straight line, the same distance apart, turned towards a
+//                                                point (`arrange.mjs`), one edit too
+//                         [--expect <n>] [--owned]   a change of over 20 is made once its count is said; a Soul's own
+//                                                things are left as they are, and named, unless --owned
 //   souls-god.mjs clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]   copies of it and all in it (doorways
 //                                                and stairs too), the first one step away unless --at (metres)
 //   souls-god.mjs set <id> <field> <value>       one field, by its kind's name for it (lit) or its number: an integer,
@@ -586,7 +591,13 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p]] [--expect <n>] [--owned]",
+  'select.how-many': 'read how many first; if it is what was meant, send the same words again with --expect <count>, or narrow with --kind, --in, --area or --near',
+  'select.count-changed': 'something came or went since it was counted: read the count, and send the same words with --expect <count> if it is right',
+  'select.owned': 'leave them; or, when their owner is meant too, add --owned',
+  'select.in-slot': 'take it out of its place first (move <id> --in <id> --at x,y,z), or narrow the selection to the things that stand free',
+  'select.too-few': 'widen the filters, or give the line with --between x0,z0,x1,z1',
+  'select.one-spot': 'give the line they shall stand on: --between x0,z0,x1,z1, in metres',
   'select.holds': 'what a replaced thing holds is removed with it: move it out first (move <id> --in <id>), or add --drop-contents to lose it',
   'select.replace-shape': 'a path or area is drawn by its points, not replaced: narrow with --kind, or remove it and place the new one',
   'select.nothing': 'nothing matches: describe, or widen the filters',
@@ -1190,11 +1201,11 @@ export function worldVerbOf(verb, words) {
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
-    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw'],
+    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
   if (verb === 'select') {
-    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
+    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
     for (const f of ['replace', 'recolor']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
     const sets = takeAll(args, '--set');
@@ -1208,7 +1219,7 @@ export function worldVerbOf(verb, words) {
     if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
-  const bad = verb === 'select' ? selectRefusal(out) : null;
+  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
   const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field'] }[verb] ?? [];
@@ -1260,6 +1271,17 @@ export function worldVerbOf(verb, words) {
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
+}
+
+/** Why the words of `select` that line up, spread, turn or count are not ones it takes, or null. */
+function arrangeRefusal(w) {
+  const given = (k) => w[k] !== undefined && w[k] !== false, arranges = ['lineUp', 'spread', 'between', 'face'].some(given);
+  if (given('gap') && !(given('spread') && !given('between') && Number(w.gap) > 0 && Number(w.gap) <= 100)) return '--gap m goes with --spread, without --between: more than 0, at most 100 m';
+  if (given('yaw') && !given('by') && !arranges) return '--yaw r goes with --by, --line-up or --spread (to turn only: --by 0,0 --yaw r, or --face x,z)';
+  if (given('yaw') && !Number.isFinite(Number(w.yaw))) return `--yaw r in radians, not ${w.yaw}`;
+  if (given('face') && given('yaw')) return '--face or --yaw, not both';
+  if (given('expect') && !/^\d+$/.test(w.expect)) return `--expect <n>: how many things the change means, not ${w.expect}`;
+  return null;
 }
 
 /** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
@@ -1771,7 +1793,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
-  : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
+  : out?.ok === false && FIX[out.code] ? { ...out, fix: out.count === undefined ? FIX[out.code] : FIX[out.code].replace('<count>', out.count) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
@@ -2064,9 +2086,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;

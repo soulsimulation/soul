@@ -100,14 +100,14 @@ const shifted = (pts, dx, dz) => pts.map(([x, z]) => [Number(x) + dx, Number(z) 
 
 /**
  * The batch that moves each of `refs` by `by` ([dx, dz] metres) on `nodes` (an export of the copy), turned to `yaw`
- * (radians) when given. `lift(xUm, zUm)` is the open ground's height there (µm, null off it), for things resting on
+ * (radians) when given; each may be a function of the ref instead (`arrange.mjs`), and `called(id)` names it in a refusal. `lift(xUm, zUm)` is the open ground's height there (µm, null off it), for things resting on
  * `ground` (its id). A ref under another ref rides with it. Gives { ops, says } or a refusal by name.
  */
-export function moveByOps(nodes, refs, by, { yaw, ground, lift } = {}) {
+export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) => id } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const missing = refs.filter((r) => !byId.has(r));
   if (!refs.length || missing.length) return no('move.where', `move <id> --by dx,dz: no ${missing.join(', ') || 'id'} in this world`);
-  const [dx, dz] = by.map((v) => Math.round(v * 1000));
+  const byOf = typeof by === 'function' ? by : () => by, yawOfRef = typeof yaw === 'function' ? yaw : () => yaw;
   const chosen = new Set(refs);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
   const ops = [];
@@ -115,26 +115,27 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift } = {}) {
     const n = byId.get(id);
     if (n.parent === null) return no('edit.root', 'the world\'s root is never moved');
     if (under(n)) continue;
+    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = yawOfRef(id);
     // A shape (a footpath, a lawn, a place) stands at its parent's origin and draws its points: they move, not it.
     const shape = [F.OUTLINE, F.LINE].filter((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape.length) {
       for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(n.fields[f], dx, dz) });
       continue;
     }
-    if (!n.pose) return no('move.no-pose', `${id} has no spot to move from`);
+    if (!n.pose) return no('move.no-pose', `${called(id)} has no spot to move from`);
     const [x, y, z] = n.pose.at.map(um), nx = x + dx * 1000, nz = z + dz * 1000;
     let ny = y;
     if (n.parent === ground && lift) {
       const h0 = lift(x, z), h1 = lift(nx, nz);
-      if (h1 === null) return no('move.off-the-ground', `${id} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
+      if (h1 === null) return no('move.off-the-ground', `${called(id)} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
       ny = y + (h1 - (h0 ?? h1));
     }
     ops.push({
-      op: 'move', node: id, atUm: [nx, ny, nz], orientation: yaw === undefined ? n.pose.orientation.map(um) : quatOf(yaw),
+      op: 'move', node: id, atUm: [nx, ny, nz], orientation: turn === undefined ? n.pose.orientation.map(um) : quatOf(turn),
       ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
     });
   }
-  return { ops, says: `moved ${new Set(ops.map((o) => o.node)).size} by (${by[0]}, ${by[1]}) m` };
+  return { ops, says: `moved ${new Set(ops.map((o) => o.node)).size}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m`}` };
 }
 
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
@@ -360,7 +361,9 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
 }
 
 /** What a `select` does with what it picks, and the filters that pick it. */
-export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+/** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
+export const ARRANGE_ACTS = ['lineUp', 'spread', 'between', 'face'], ARRANGE_FLAG = { lineUp: 'line-up' };
 /**
  * soulsimulation/soulsimulation#9877: why `select`'s words `w` pick more than they say, or null. A filter that got lost
  * on the way must never widen a change to the whole world, so a change needs a filter (a list needs none), and a radius
@@ -371,8 +374,52 @@ export function selectRefusal(w) {
   if (blank) return `--${blank} has no value`;
   if (given('radius') && !given('near')) return '--radius <m> goes with --near x,z';
   const act = SELECT_ACTS.find(given);
-  if (act && !SELECT_FILTERS.some(given)) return `select --${act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
+  if (act && !SELECT_FILTERS.some(given)) return `select --${ARRANGE_FLAG[act] ?? act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
   return null;
+}
+
+/** A change of more things than this says how many it means (`--expect <n>`), so nobody changes many things unread. */
+export const SELECT_LARGE = 20;
+/**
+ * Why a change of `count` things is not made yet, or null: many, with nobody having said how many; or another number
+ * than the one said (something came or went since it was counted). `under` more go with them.
+ */
+export function countRefusal(count, expect, { under = 0, kinds = [] } = {}) {
+  if (expect === undefined && count <= SELECT_LARGE) return null;
+  if (Number(expect) === count) return null;
+  const what = `${count} thing${count === 1 ? '' : 's'}${kinds.length ? ` (${kinds.join(', ')})` : ''}${under ? `, and ${under} in them` : ''}`;
+  return expect === undefined ? { ...no('select.how-many', `this would change ${what}. Nothing changed yet`), count }
+    : { ...no('select.count-changed', `--expect ${expect}, and it is ${what}. Nothing changed`), count };
+}
+
+/**
+ * Whose of `ids` are a Soul's, by id: the Soul's id its nearest mark names (its own, else what it stands in: a chair in
+ * a Soul's house), and with `inside` one that holds a Soul's thing too. `owner:god`, a group and none are not a Soul's.
+ */
+export function soulsOf(nodes, ids, { inside = false } = {}) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), kids = inside ? kidsOf(nodes) : null, out = new Map();
+  const marked = (n) => { const o = n?.fields?.[F_MARKS[0]]; return o && typeof o === 'object' && o.id ? o.id : null; };
+  for (const id of ids) {
+    let who = null;
+    for (let n = byId.get(id); n && !who; n = byId.get(n.parent)) { who = marked(n); if (!who && (n.fields?.[F_MARKS[0]] || n.fields?.[F_MARKS[1]])) break; }
+    if (!who && inside) who = subtree(kids, id).map((x) => marked(byId.get(x))).find(Boolean) ?? null;
+    if (who) out.set(id, who);
+  }
+  return out;
+}
+
+/** A thing as a person knows it: its title, else its kind, with its id and its spot (metres) to find it by. */
+export function calledOf(n, spot, title) {
+  const at = spot ? ` at ${[spot.x, spot.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')}` : '';
+  return `${title ? `"${title}"` : plainKind(n)} (${n.id})${at}`;
+}
+
+/** The node operation `op` of `ops` is about, for a refusal that gives only its number: the node it changes; for a place
+ *  in the stead of a thing (`replaceOps`), the thing taken away for it. */
+export function nodeOfOp(ops, op) {
+  const o = ops?.[op], before = ops?.[op - 1];
+  if (o?.node !== undefined) return String(o.node);
+  return o?.op === 'place' && before?.op === 'remove' ? String(before.node) : null;
 }
 
 /** The batch that removes `ids` (one under another goes with it). */
@@ -389,6 +436,7 @@ export function removeOps(nodes, ids) {
 export const SELECT_MOST = 128;
 
 /** Each of `ids` that is not under another of them (what is under one goes with it). */
+export const topsOf = (nodes, ids) => tops(new Map(nodes.map((n) => [n.id, n])), ids);
 const tops = (byId, ids) => {
   const chosen = new Set(ids);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
