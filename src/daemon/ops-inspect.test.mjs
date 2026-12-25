@@ -147,7 +147,7 @@ test('soulsimulation#8122: a fill with no tap near names the nearest thing that 
   sent('eden:walk', id(4), 'receipt');
   const first = fill();
   assert.deepEqual([first.act, first.name, first.then, first.command], [`walk:${id(4)}`, 'walk', `fill:${id(3)}`, undefined]);
-  assert.match(first.why, new RegExp(`it needs a tap or sink or washbasin or rain collector near you: walk to ${id(4)}, the nearest \\(31 m in a straight line\\), then send it again`));
+  assert.match(first.why, new RegExp(`it needs a tap or sink or washbasin or rain collector or drinking fountain or trough near you: walk to ${id(4)}, the nearest \\(31 m in a straight line\\), then send it again`));
   // asked again without going: the same thing, still the step
   assert.equal(fill().act, `walk:${id(4)}`);
   // a walk its own Soul stopped says nothing of the tap either; one that got there and did not help gives way to the next
@@ -219,7 +219,8 @@ test('an act refused thing-missing on a thing in a closed container names the co
   const looks = (needs) => ({ who: 'anyone', starts: 'act', needs, steps: [], effects: [{ change: 'link', link: 'looker', from: 'actor', event: 'looked_inside' }] });
   const chest = { ...kindAt('storage/chest.json'), links: { looker: { n: 1, from: 'body', most: 40, audience: { rule: 'everyone' } } }, closed: { audience: { rule: 'linked', link: 'looker' }, fields: [] },
     forms: { close: { who: 'anyone', starts: 'act', needs: [], steps: [], effects: [{ change: 'unlink', link: 'looker', from: 'all', event: 'closed' }] }, open: looks([]), look_in: looks([]) } };
-  const kinds = Object.fromEntries([body, loaf, stump, chest, locker].map((e) => [e.kind, e]));
+  const vault = { ...locker, kind: 'eden:vault', forms: {} };
+  const kinds = Object.fromEntries([body, loaf, stump, chest, locker, vault].map((e) => [e.kind, e]));
   // the loaf (4) in `box` (3), another loaf (5) a little further off, on the floor or in that box too
   const world = (box, { looker = [], second = 'floor', no = [] } = {}) => {
     const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
@@ -254,8 +255,11 @@ test('an act refused thing-missing on a thing in a closed container names the co
   world(stump);
   assert.equal(step('eden:take', id(77)).act, `take:${id(5)}`, 'never one in a closed container');
   // no act of the container's lets it in, and no other loaf in the open: a find, never either loaf there
-  world(locker, { second: 'box' });
+  world(vault, { second: 'box' });
   assert.deepEqual([step().act, step().command], [undefined, 'find take']);
+  // the kit's own lockers open to whoever opens them
+  world(locker, { second: 'box' });
+  assert.equal(step().act, `open:${id(3)}`);
 });
 
 // soulsimulation/soulsimulation#10067: two suggestions that did not work, found by a sweep of every Eden act.

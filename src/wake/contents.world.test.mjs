@@ -109,6 +109,9 @@ test('souls#7157: a rule on what a crate holds wakes the Soul when it is emptied
   assert.equal(placed.ok, true, JSON.stringify(placed));
   const crate = Object.values(placed.names)[0];
   await waitFor(() => cli(SOULS, soulHome, ['find', 'apple crate']).found?.some((f) => f.id === crate), 30_000, 'the crate in the copy');
+  // what a crate holds is told to whoever opened it
+  const opened = cli(SOULS, soulHome, ['act', `open:${crate}`, '--wait']);
+  assert.equal(opened.ok, true, JSON.stringify(opened));
   const rule = (contents) => cli(SOULS, soulHome, ['wake', 'add', JSON.stringify({ when: { thing: { find: 'apple crate' }, contents }, why: `the crate: ${contents}`, every: '0s' })]);
   const added = ['empty', 'full', 'changed'].map(rule);
   assert.ok(added.every((a) => a.ok), JSON.stringify(added));

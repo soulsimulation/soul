@@ -1116,7 +1116,7 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.3: nobody holds the floor: the line says it is open; the plain join comes last (the strangers' policy runs it)
   const empty = panelOf(PANEL);
   const open = lineOf(empty);
-  assert.equal(open, `the hall panel (${panel}, 7.2 m, announced (phase), the floor is open) has free places: speaker (4), listener (4), moderator. ${stays}: \`join ${panel} speaker\` or \`join ${panel} moderator\` or \`join ${panel}\``);
+  assert.equal(open, `the hall panel (${panel}, 7.2 m, the floor is open) has free places: speaker (4), listener (4), moderator. ${stays}: \`join ${panel} speaker\` or \`join ${panel} moderator\` or \`join ${panel}\``);
   assert.equal(commandIn(open), `join ${panel}`);
   assert.equal(joinPlan(empty.rows, { activity: panel }, empty.ctx()).role, 'listener');
   assert.deepEqual(joinPlan(empty.rows, { activity: panel, place: 'moderator' }, empty.ctx()),
@@ -1125,11 +1125,11 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.1, 2.3: two speakers at their own places, Bo with the floor, Cy moderating, Frame listening
   const linked = { 'eden:speaker': [ada, bo], 'eden:floor': [bo], 'eden:moderator': [cy], 'eden:listener': [frame] };
   const two = panelOf(PANEL, linked, [[ada, 1], [bo, 2]], [[cy, benchL, 1], [frame, benchL, 2]]);
-  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
+  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; yours to send here: take_the_floor (\`act <verb>:${panel}\`); Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
   assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
@@ -1192,7 +1192,7 @@ test('souls#6477 A2: each of the seven games is joinable, listed in to_join with
 test('souls#6477 A1: a plain join at the chess table seats the first as white and the next as black; leave frees each', () => {
   const chess = opened(entryAt('games/chess_table.json')), table = id(81);
   const first = thingAt(chess, table);
-  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], asks: { move_white: 'from=<count> to=<count> promotion=<count> (`help chess table` says what to write)' }, turn: { field: 'turn', is: 'white', begins: ['begin'] } });
+  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], asks: { move_white: 'from=<count> to=<count> (`help chess table` says what to write)' }, turn: { field: 'turn', is: 'white', begins: ['begin'] } });
   const second = thingAt(chess, table, { linked: { 'eden:white': [ada] }, standing: [[ada, 1]] });
   assert.equal(joinPlan(second.rows, { activity: table }, second.ctx()).role, 'black');
   assert.match(toJoinLines(openNear(second.rows, second.ctx()), [], { nameOf: (k) => second.rows.get(k)?.name ?? k })[0], new RegExp(`white Ada\\) has free places: black\\. .*: \`join ${table}\`$`));
@@ -2170,6 +2170,7 @@ test('#8373: the see-saw\'s and the frisbee\'s moves open from the entry\'s need
   const { movesNow, movesHeld } = await import('./join.mjs');
   const { moveNotes } = await import('./members.mjs');
   const seesaw = entryAt('play/see_saw.json'), frisbee = entryAt('play/frisbee.json'), saw = id(91), disc = id(92);
+  for (const r of Object.values(frisbee.roles)) delete r.turn; // the kit's names whose turn it is (below); here, one that does not
   const at = (e, tid, linked, fields) => { const { rows } = thingAt(e, tid, { linked }); rows.get(tid).fields = new Map(fields); return rows; };
   const low = (end, riders) => at(seesaw, saw, { 'eden:rider': riders }, [[28, `eden:${end}`]]);
   const forms = (rows, tid, e, as = mine, later) => movesNow(rows.get(tid), e, as, later ? { later } : {}).map((m) => m.form);
