@@ -406,7 +406,7 @@ async function turnCommand(home, words, chars = null) {
   if (!(words.length === 0 || (words.length === 2 && words[0] === '--soul'))) throw Object.assign(new Error('usage: turn [--soul <id>]'), { code: 'turn-usage' });
   const { soul, resident } = await chooseCommandSoul(home, words[1]);
   const souls = listSouls(home), name = souls.find((x) => x.id === soul)?.name ?? null, woken = readWoken(home, soul); // what woke it, as the `next` for several printed it
-  const made = (answer) => turnOf({ home, soul, name, front: frontOf({ id: soul, name }, souls), answer, woken, scene: partOf(home, soul), prefix: commandPrefix(), ...(chars ? { most: Math.min(TURN_MOST, chars) } : {}) });
+  const made = (answer) => turnOf({ home, soul, name, front: frontOf({ id: soul, name }, souls), answer, woken: woken.lines, late: woken.late, scene: partOf(home, soul), prefix: commandPrefix(), ...(chars ? { most: Math.min(TURN_MOST, chars) } : {}) });
   made({});
   const req = { op: 'turn', most: BRIEF_BYTES, tell: true };
   const answer = resident ? await request(runtimeOf(home, soul).socket, req, DAEMON_PATIENCE_MS)
@@ -414,7 +414,7 @@ async function turnCommand(home, words, chars = null) {
   if (answer?.ok === false) return { answer: { ...answer, soul } };
   const turn = made(answer);
   return { answer: turn, printed: async () => {
-    dropWoken(home, soul, wokenShown(woken, turn, answer));
+    dropWoken(home, soul, { lines: wokenShown(woken.lines, turn, answer), late: woken.late });
     // soulsimulation#9773: words cut to fit the turn were not told: they wait on
     await request(runtimeOf(home, soul).socket, { op: 'told', whole: shownWhole(answer, turn) }, DAEMON_PATIENCE_MS).catch(() => null);
   } };
@@ -442,8 +442,8 @@ function directCommand(home, words) {
   const ids = a.who === 'all' ? rows.map((s) => s.id) : severalSouls(a.who, rows)?.ids ?? [chooseSoul(home, a.who)];
   if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
   const answer = direct(a, ids.map((id) => { const name = rows.find((r) => r.id === id)?.name ?? null; return { id, name, front: frontOf({ id, name }, rows), dir: soulDirOf(home, id) }; }));
-  if (a.words !== undefined) sceneDirected(home);
-  return answer;
+  // the wish stands either way; a scene's measure that missed it says so here, not later
+  return a.words !== undefined && !sceneDirected(home) ? { ...answer, scene: 'not counted in the scene\'s measure: another command was writing it' } : answer;
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
@@ -1150,7 +1150,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // K52 (#6204): `turn` and `direct` (wake/turn.mjs), printed whole and alone: no news or help is added to a turn's read.
     if (process.argv[2] === 'turn' || process.argv[2] === 'direct') {
       const { answer, printed } = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3), fitChars) : { answer: directCommand(home, process.argv.slice(3)) };
-      await new Promise((ok, no) => process.stdout.write(JSON.stringify(answer) + '\n', (e) => (e ? no(e) : ok())));
+      const lost = () => { process.stderr.write(`${process.argv[2]}: its answer could not be printed\n`); process.exit(1); };
+      process.stdout.once('error', lost); // its reader is gone: what a turn would show is not taken
+      await new Promise((ok) => process.stdout.write(JSON.stringify(answer) + '\n', (e) => (e ? lost() : ok())));
       await printed?.();
       process.exit(answer.ok === false ? 1 : 0);
     }
