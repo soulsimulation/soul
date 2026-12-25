@@ -71,23 +71,32 @@ test('turn: wishes, messages and items whole and first; the largest parts go fir
 });
 
 /** Takes what `turn` would: read, shown whole, then taken. */
-const takeWoken = (home, soul, now) => { const lines = readWoken(home, soul, now); dropWoken(home, soul, lines, now); return lines; };
+const takeWoken = (home, soul, now) => { const kept = readWoken(home, soul, now); dropWoken(home, soul, kept, now); return kept; };
 test('soulsimulation#9535: what woke a Soul is kept for its turn, once, an hour at most; an owner\'s message is not (it stands while open)', () => {
   const at = Date.UTC(2026, 11, 25, 12);
   mkdirSync(runtimeOf(home, A).dir, { recursive: true });
   keepWoken(home, A, [{ v: 1, kind: 'mail', id: 'm9', qid: 'm9' }], at);
-  assert.deepEqual(takeWoken(home, A, at), []);
+  assert.deepEqual(takeWoken(home, A, at), { lines: [], late: 0 });
   keepWoken(home, A, [{ kind: 'called', words: 'Mira!', untrusted: true, qid: 'called-1', soul: A }, { kind: 'cut', left: {} }], at);
   keepWoken(home, A, [{ kind: 'called', words: 'Mira!', untrusted: true, qid: 'called-1', again: true }, { kind: 'wake', wakeId: 'w-1' }], at + 1);
-  const woken = takeWoken(home, A, at + 2);
+  const { lines: woken } = takeWoken(home, A, at + 2);
   assert.deepEqual(woken.map((l) => [l.qid ?? l.wakeId, l.untrusted ?? false]), [['called-1', true], ['w-1', false]], 'handed twice, kept once, and still the world\'s words');
-  assert.deepEqual(takeWoken(home, A, at + 3), []);
+  assert.deepEqual(takeWoken(home, A, at + 3), { lines: [], late: 0 });
   const t = turnOf({ home, soul: A, name: 'Mira', woken, answer: { ok: true, items: [{ kind: 'wake', wakeId: 'w-1' }, { kind: 'invite', qid: 'i-1' }] } });
   assert.deepEqual(t.items.map((l) => l.qid ?? l.wakeId), ['called-1', 'w-1', 'i-1']);
   keepWoken(home, A, Array.from({ length: 30 }, (_, k) => ({ kind: 'called', qid: `c-${k}` })), at);
-  assert.equal(takeWoken(home, A, at + 1).length, WOKEN_MOST);
+  // What is let go is counted until a turn has said it: past the most kept, or an hour old.
+  const many = takeWoken(home, A, at + 1);
+  assert.deepEqual([many.lines.length, many.late], [WOKEN_MOST, 30 - WOKEN_MOST]);
   keepWoken(home, A, [{ kind: 'called', qid: 'old' }], at);
-  assert.deepEqual(takeWoken(home, A, at + WOKEN_MS), []);
+  const gone = readWoken(home, A, at + WOKEN_MS);
+  assert.deepEqual(gone, { lines: [], late: 1 });
+  keepWoken(home, A, [{ kind: 'called', qid: 'new' }], at + WOKEN_MS);
+  assert.deepEqual(readWoken(home, A, at + WOKEN_MS + 1).late, 1, 'still counted once the file is written again');
+  const said = turnOf({ home, soul: A, name: 'Mira', woken: gone.lines, late: gone.late, answer: { ok: true, items: [] } });
+  assert.deepEqual(said.left_out[0], { part: 'older items', gone: 1, why: `kept for an hour, ${WOKEN_MOST} at most` });
+  dropWoken(home, A, gone, at + WOKEN_MS + 2);
+  assert.deepEqual([readWoken(home, A, at + WOKEN_MS + 3).late, takeWoken(home, A, at + WOKEN_MS + 3).lines.map((l) => l.qid)], [0, ['new']], 'said once');
 });
 
 test('soulsimulation#9535: a turn\'s steps say whose it is, what it may read, that it acts as that Soul only, and how it ends, in at most 1,100 bytes', () => {
@@ -96,7 +105,7 @@ test('soulsimulation#9535: a turn\'s steps say whose it is, what it may read, th
   assert.ok(Buffer.byteLength(text) <= 1100, `${Buffer.byteLength(text)}`);
 });
 
-test('soulsimulation#9535: the owner\'s words come first and are never cut, however much woke the Soul; the newest lines are shown, the older wait for the next turn', () => {
+test('soulsimulation#9535: the owner\'s words are never cut and stand last, however much woke the Soul; the older lines wait for the next turn only where there is no room', () => {
   const at = Date.UTC(2026, 11, 25, 12), words = (k) => `${k} ${'come over to the fire and bring the drum, we begin when you are here '.repeat(3)}`.slice(0, 170);
   const open = [{ id: 'm1', text: 'x'.repeat(240), at: 1 }], brief = { room: 'the meadow', things: Array.from({ length: 60 }, (_, k) => `a stone ${k}`) };
   const lines = Array.from({ length: 15 }, (_, k) => ({ kind: 'called', from: 'Otto', words: words(k), untrusted: true, qid: `c-${k}`, handedAt: new Date(at + k).toISOString() }));
@@ -105,10 +114,18 @@ test('soulsimulation#9535: the owner\'s words come first and are never cut, howe
   assert.deepEqual([t.open, 'brief' in t], [open, true], 'whole, and the room stands beside it');
   const few = turnOf({ home, soul: A, name: 'Mira', woken: lines.slice(-4), answer });
   assert.deepEqual(Object.keys(few), Object.keys(t), 'fifteen lines push out no more than four do');
-  assert.deepEqual(Object.keys(t).slice(3, 6), ['open', 'wishes', 'steps']);
+  assert.deepEqual(Object.keys(t).slice(-2), ['wishes', 'open'], 'last, where an app that shows only the end shows them');
   const shown = wokenShown(lines, t, answer);
   assert.ok(shown.length >= 3 && shown.at(-1) === lines.at(-1), `the newest ${shown.length}`);
   assert.deepEqual(t.left_out[0], { part: 'older items', more: 15 - shown.length, show: 'the next `turn`' });
+  // Room enough: every line, though together they take more than their share.
+  const long = lines.slice(0, 4).map((l) => ({ ...l, words: 'y'.repeat(400) })), roomy = turnOf({ home, soul: B, name: 'Bo', woken: long, answer: { ok: true, open, items: [] } });
+  assert.deepEqual([roomy.items.length, wokenShown(long, roomy, answer).length, (roomy.left_out ?? []).some((l) => l.part === 'older items')], [4, 4, false]);
+  // An app that shows the last 2,000 characters shows a message whole, or the line that says how long it is.
+  for (const n of [600, 1500, 2000]) {
+    const said = { id: 'm2', text: 'z'.repeat(n), at: 1 }, end = JSON.stringify(turnOf({ home, soul: A, name: 'Mira', woken: lines, answer: { ...answer, open: [said] }, most: 2000 })).slice(-2000);
+    assert.ok(end.includes(JSON.stringify(said)) || end.includes(`your owner wrote ${n} characters in 1 open message: not whole above? \`pending\` shows them whole`), `${n}: ${end.slice(0, 80)}`);
+  }
   // However small the budget: an answer the owner's words take over it is over it.
   const small = turnOf({ home, soul: A, name: 'Mira', woken: lines, answer, most: 500 });
   assert.deepEqual([small.open, small.items.length, small.wishes.words.length], [open, 1, 5]);
@@ -129,10 +146,10 @@ test('soulsimulation#9535: a file that cannot be written loses nothing and stops
     assert.equal(newlyApart(home, B, 'token-refused', at + 3), false, 'what cannot be noted is not new, or a run would end for it for ever');
   } finally { chmodSync(runtime, 0o700); }
   dropWoken(home, B, read, at + 4);
-  assert.deepEqual(readWoken(home, B, at + 5).map((l) => l.qid), ['two']);
+  assert.deepEqual(readWoken(home, B, at + 5).lines.map((l) => l.qid), ['two']);
   // Why a Soul is not listened for is new once, and again after it could be.
   assert.deepEqual(['token-refused', 'token-refused', null, null, 'token-refused'].map((code) => newlyApart(home, B, code, at + 6)), [true, false, false, false, true]);
-  assert.deepEqual(readWoken(home, B, at + 7).map((l) => l.qid), ['two']);
+  assert.deepEqual(readWoken(home, B, at + 7).lines.map((l) => l.qid), ['two']);
 });
 
 test('soulsimulation#9535: the words that start a turn work as they are printed, whatever the Soul\'s name', () => {
