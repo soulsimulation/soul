@@ -108,6 +108,9 @@ stream. It exits 0 when everything held. `SOULS_WALK_OUT=<file>` writes how many
 **A case of your own.** A scripted playtest is a test file. The smallest one to copy is
 `src/cli/next-once.world.test.mjs` (120 lines: one world, one Soul paired, commands run as an app runs them); run
 yours with `node tools/test.mjs <your file>` (16 s for that one). `node tools/test.mjs --list` names every test.
+The world programs are built for Linux only: elsewhere a file that starts one is not run, and one line says so. A file
+that takes more than 10 minutes is ended (`SOULS_TEST_MINUTES` says another limit), and so is every program a run leaves
+behind, but on Windows.
 
 **Against your world's own release.** Find the kit tagged at the release's commit, fetch it, and point the checkout
 at it:

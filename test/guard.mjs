@@ -169,5 +169,11 @@ if (/\.test\.mjs$/.test(process.argv[1] ?? '')) {
     if (code) try { writeSync(2, `${basename(process.argv[1])} ended with code ${code} after ${Math.round(performance.now())} ms; open: ${process.getActiveResourcesInfo().join(', ') || 'nothing'}; ${by}\n`); } catch { /* nobody reads it */ }
   };
   process.on('exit', endsRed);
+  // Its limit: Node's own `--test-timeout` ends a test and leaves the file waiting for what the test had opened.
+  const most = Number(process.env.SOULS_TEST_MINUTES);
+  if (LOG && most) {
+    appendFileSync(`${LOG}.files`, `${process.pid} ${Date.now()}\n`);
+    setTimeout(() => { try { writeSync(2, `${basename(process.argv[1])} took longer than ${most} minutes and is ended (tools/test.mjs, LIMIT)\n`); } catch { /* nobody reads it */ } exit.call(process, 1); }, most * 60_000).unref();
+  }
   setImmediate(() => { process.off('exit', endsRed); process.on('exit', endsRed); }).unref(); // after the test runner's own, which sets the code
 }
