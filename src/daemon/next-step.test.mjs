@@ -2,7 +2,7 @@
 // given as the refusal's `try`. A world that sends none is answered from the words, as before.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { answerNext, nextOf, stepTry } from './next-step.mjs';
+import { answerNext, answerParted, nextOf, partsOf, stepTry } from './next-step.mjs';
 import { againTry } from './refusal.mjs';
 
 // `{1: 4, 2: {1: actor, 2: 9, 3: 2, 4: "field_differs", 5: 4, <more>}}`: the frame of world-stand.txt's first line with
@@ -21,6 +21,18 @@ test('#9480: the step is read from the bytes: an act, its arguments, or a wait; 
   // one not wholly read is none: the words are read then
   assert.equal(nextOf(step(`8182${text('bay')}80`)), null);
   assert.equal(nextOf(frame('0aa10420', 6)), null, 'a wait below zero');
+});
+
+test('a refusal\'s next step has its own field: its words are read in their parts, or not at all', () => {
+  const bytes = (t) => { const b = Buffer.from(t); return `58${b.length.toString(16).padStart(2, '0')}${b.toString('hex')}`; };
+  const parts = (...of) => frame(`0da${of.length}${of.map(([n, t]) => `0${n}${t}`).join('')}`, 6);
+  const whole = parts([1, bytes('it is rung')], [2, bytes('worn; next: stand by the old door')], [3, bytes('; its rung becomes no in 9 s')], [4, bytes('stop')]);
+  assert.deepEqual(partsOf(whole), { what: 'it is rung', own: 'worn; next: stand by the old door', then: '; its rung becomes no in 9 s', step: 'stop' });
+  assert.deepEqual(partsOf(parts([1, bytes('it is rung')])), { what: 'it is rung', own: '', then: '', step: '' });
+  assert.equal(partsOf(frame('', 5)), null, 'an older world sends none');
+  assert.equal(partsOf(parts([1, text('it is rung')])), null, 'not as the world writes them');
+  assert.equal(partsOf(parts([4, bytes('stop')])), null, 'a step of nothing');
+  assert.equal(answerParted('1', whole), null, 'only a refusal has them');
 });
 
 test('soulsimulation#10067: a thing to look for is read as its kinds and where the act takes it from; one not wholly read is none', () => {

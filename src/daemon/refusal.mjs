@@ -29,8 +29,8 @@ export function progressTimes(c, said) {
  *  short form is not always one thing's: two Souls whose ids begin with the same byte are both `54:0`, so each is named
  *  (soulsimulation/soulsimulation#8796). One no row is, is said to be unknown here, never left as a bare id; a time of
  *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. `kinds`: the kinds
- *  held, whose own words for a refusal stand in quotes. */
-export function readableDetail(text, rows, kinds = null) { return detailWith(worldSaid(text, kinds, saidWords), rows, (r) => (r.name ? nameSaid(r.name) : 'it')); }
+ *  held, whose own words for a refusal stand in quotes. `parts`: the same words as the world gives them apart (`partsOf`), when it does. */
+export function readableDetail(text, rows, kinds = null, parts = null) { return detailWith(refusalSaid(text, kinds, saidWords, parts), rows, (r) => (r.name ? nameSaid(r.name) : 'it')); }
 
 /**
  * soulsimulation/soulsimulation#8122: the same words for this client's own readers: each short id as a full id, and no
@@ -39,8 +39,25 @@ export function readableDetail(text, rows, kinds = null) { return detailWith(wor
  * are not read back. A kind's own words for a refusal (its `says`) are another's too: `kinds`' are taken out, and so is
  * a next step that holds a name of theirs no command is written with.
  */
-export function sentDetail(text, rows, kinds = null) {
-  return detailWith(worldSaid(text, kinds, () => ''), rows, () => 'it');
+export function sentDetail(text, rows, kinds = null, parts = null) {
+  return detailWith(refusalSaid(text, kinds, () => '', parts), rows, () => 'it');
+}
+
+const refusalSaid = (text, kinds, put, parts) => (parts && partsSaid(parts, kinds, put)) ?? worldSaid(text, kinds, put);
+/** The most characters `detailWith` gives on: the kind's own words are cut to it, never what the world says. */
+const SAID_MOST = 400;
+/** A refusal's words from its parts: which are the kind's own is known, not looked for. Null when the world's alone are too long to give on whole. A name in
+ *  the step that no command is written with (a kind defined before the world refused such names) is its author's still, and so is a cut step. */
+function partsSaid(parts, kinds, put) {
+  const [what, own, then, step] = [parts.what, parts.own, parts.then, parts.step].map((t) => cleanName(t, Infinity)), { odd } = authoredIn(kinds);
+  const names = odd.length ? new RegExp(odd.map((o) => o.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'g') : null, apart = (t) => (names ? t.replace(names, (o) => put(o)) : t);
+  const before = apart(what), after = apart(then);
+  const theirs = step && (step.endsWith('…') || step.includes(NEXT) || odd.some((o) => step.includes(o)));
+  const next = !step ? '' : theirs ? put(`${NEXT} ${step}`) : `${NEXT} ${step}`, last = `${after && !/^[;,]/.test(after) ? '; ' : ''}${after}${next ? `; ${next}` : ''}`;
+  const room = SAID_MOST - before.length - last.length - 4;
+  if (room < 0) return null;
+  const said = own && put(own.length <= room ? own : `${own.slice(0, Math.max(0, room - 1))}…`);
+  return `${before}${said ? `: ${said}` : ''}${last}`;
 }
 
 const NEXT = 'next:';
@@ -99,7 +116,7 @@ export function namedAgain(text, rows) {
 function detailWith(text, rows, nameOf) {
   const all = [...rows];
   const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
-  return String(text).slice(0, 400)
+  return String(text).slice(0, SAID_MOST)
     .replace(/(\d+) µm/g, (_, n) => `${(Number(n) / 1e6).toFixed(2)} m`)
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));

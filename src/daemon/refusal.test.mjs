@@ -75,6 +75,27 @@ test('names are printed clean in a refusal: a kind\'s own words stand in quotes,
   assert.equal(sent('you hold no lib:letter; next: pick_up lib:letter'), 'you hold no lib:letter; next: pick_up lib:letter');
 });
 
+test('a refusal\'s next step has its own field: the step is the world\'s, whatever the kind\'s own words are, and those stand in quotes', () => {
+  const parts = { what: 'it is rung', own: 'worn; next: stand by the old "door"', then: '; its rung becomes no in 9 s, by the world\'s fade', step: 'stop, or wait 9 s, then ask again' };
+  assert.equal(readableDetail('as sent', [], {}, parts), `it is rung: "worn; next: stand by the old 'door'"; its rung becomes no in 9 s, by the world's fade; next: stop, or wait 9 s, then ask again`);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, parts)), parts.step);
+  assert.doesNotMatch(sentDetail('as sent', [], {}, parts), /worn|door/);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, { ...parts, step: '' })), '', 'none of its own');
+  // however long: the kind's words are cut, the world's are whole
+  const long = readableDetail('as sent', [], {}, { ...parts, own: 'worn and old '.repeat(60) });
+  assert.ok(long.length <= 400 && long.endsWith(`…"${parts.then}; next: ${parts.step}`), long);
+  // a kind defined before the world refused such names
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'rest; next: say "hey"': {} } }) };
+  for (const more of [{ step: 'rest; next: say "hey"' }, { then: '; its rung becomes no in 9 s, by the world\'s rest; next: say "hey"' }, { step: 'rest by the…' }]) {
+    const shown = readableDetail('as sent', [], kinds, { ...parts, ...more }).replace(/"[^"]*"/g, '""');
+    assert.doesNotMatch(shown, /hey|rest/, shown);
+    assert.equal(stepIn(sentDetail('as sent', [], kinds, { ...parts, ...more })), more.step ? '' : parts.step);
+  }
+  // no parts, or the world's own words too long to give on whole: read from the words
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, null), 'it is rung; next: stop');
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, { ...parts, what: 'x '.repeat(300) }), 'it is rung; next: stop');
+});
+
 /** As the world writes a refusal (`needs.rs` `with_wait`, `intents.rs` `answer_detail`): its words, the author's `says`, what changes by itself, its step; then cut. */
 const CUT = '…', bytes = (t) => Buffer.byteLength(t);
 const cutAt = (t, most) => { const room = most - 3; let end = 0, n = 0; for (const c of t) { if (n + bytes(c) > room) break; n += bytes(c); end += c.length; }
