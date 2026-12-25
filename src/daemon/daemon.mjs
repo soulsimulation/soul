@@ -2773,7 +2773,7 @@ function rideNow(rows) {
   const c = driveCtx(), on = c.me ? drivenAt(rows, c.me.id, c) : null;
   if (on) {
     const v = lookAtDriven(on.row.id), d = driving.current(), left = d ? receipts.get(d.sequence)?.answers.findLast((a) => a.expected_by)?.expected_by : null;
-    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), by: standsBy(rows, v?.at, c.placeAt),
+    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), fresh: ridden?.car === on.row.id && ridden.went && v?.steer?.does !== 'short', by: standsBy(rows, v?.at, c.placeAt),
       waits: v?.moving && v.steer?.does === 'waits' ? rows.get(v.steer.who)?.name ?? 'something in its way' : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
@@ -2809,7 +2809,9 @@ const driving = driveKeeper({
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
-  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); },
+  brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
+  aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
+  gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
   look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
   standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
   going: (sequence, d) => {
@@ -2839,7 +2841,10 @@ function driveSaid(c) {
   const metres = Math.round(legs.reduce((s, p, k) => s + Math.hypot(p[0] - (legs[k - 1] ?? at ?? p)[0], p[1] - (legs[k - 1] ?? at ?? p)[1]), 0));
   return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) } };
 }
-/** A thing driven by another that this Soul rides in came to stand: said once, when it has stood for a moment, with where. */
+/** A thing driven by another that this Soul rides in came to stand: said once, with where. The world puts it down at the end of a
+ *  leg as at the end of the way, and only a stop leaves a word on it (`short`): with none, it is said once it has stood
+ *  longer than it does between two legs, since who gets out there is left behind (soulsimulation/soulsimulation#4932). */
+const STOPPED_MS = 2500, STOOD_MS = 12_000;
 let ridden = null, riddenAt = null;
 function rideSeen(now) {
   // looked at only when the copy changed, or while a thing just put down has not stood long enough
@@ -2850,7 +2855,7 @@ function rideSeen(now) {
   if (on.row.moving) { ridden = { car: on.row.id, went: true, since: null }; return; }
   if (!ridden?.went || ridden.car !== on.row.id) return;
   ridden.since ??= now;
-  if (now - ridden.since < 2500) return;
+  if (now - ridden.since < (steerOf(on.row.steer, idText)?.does === 'short' || !on.driver ? STOPPED_MS : STOOD_MS)) return;
   ridden = { car: on.row.id, went: false };
   note({ kind: 'ride-stands', car: on.row.name, id: on.row.id, at: standsBy(c.rows, metresAt(c.rows, on.row.id), c.placeAt), driver: on.driver?.name ?? null });
 }

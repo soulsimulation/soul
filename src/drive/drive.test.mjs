@@ -97,11 +97,11 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 function drive({ legs = (a, b) => [b] } = {}) {
   let kept = null, t = 0, n = 1;
   const sent = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
-  const braked = [];
-  const k = driveKeeper({ brake: (car) => braked.push(car), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+  const braked = [], inIt = new Map(), logged = [];
+  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
     going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
   k.begin({ sequence: 1, car: 'car', goal: { name: 'the inn', at: [100, 0] } });
-  return { k, v, sent, said, braked, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
+  return { k, v, sent, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
 
 test('a drive ends when the thing is put down at its goal, not when it sets off', () => {
@@ -224,4 +224,58 @@ test('who sits where is said to a driver and to a rider, with what each can do',
   assert.equal(standsBy(w.rows, [0, 190], w.placeAt), null);
   assert.match(drivenWords({ ...rider, driver: null }, { moving: false }), /nobody sits at the wheel \(act ride:[^)]+ takes it\)/);
   for (const o of [on, rider]) assert.doesNotMatch(drivenWords(o, { moving: true, by: 'on Main Road' }), /your owner/);
+});
+
+/** A drive of three legs that stands at the end of its first, with Bo and Cy in it since it set off. */
+function between() {
+  const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
+  d.inIt.set('Bo', true); d.inIt.set('Cy', true);
+  d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m'); d.k.answered(d.last(), 1, '-', '');
+  Object.assign(d.v, { moving: true, endsInS: 30, steer: { does: 'goes' } }); d.tick();
+  Object.assign(d.v, { moving: false, at: [40, 0], steer: null });
+  return d;
+}
+
+test('who got out while it stood between two legs is not driven away from, and the driver is told who', () => {
+  const d = between(); d.inIt.set('Bo', false); d.tick();
+  assert.deepEqual(d.sent, [[40, 0]], 'the next leg is not sent');
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'stopped-short']);
+  assert.match(d.said.at(-1)[2], /60 m short of the inn: Bo got out on the way, so it did not go on\. Next: ask Bo by name to get in again, then act drive:the inn/);
+  assert.equal(d.k.current(), null);
+  // out while the world looks for the next leg's way: that steer is called back, and what is answered to it is nobody's news
+  const e = between(); e.tick(); assert.equal(e.sent.length, 2);
+  e.inIt.set('Bo', false); e.inIt.set('Cy', false); e.tick();
+  assert.deepEqual([e.braked, e.said.at(-1)[1]], [['car'], 'stopped-short']);
+  assert.match(e.said.at(-1)[2], /: Bo and Cy got out/);
+  const told = e.said.length;
+  assert.deepEqual([e.k.answered(e.last(), 2, 'steer-overtaken', ''), e.k.answered(901, 2, 'not-moving', ''), e.said.length], [true, true, told]);
+  // out just as it set off again: it brakes, and the drive ends once it stands
+  const f = between(); f.tick(); f.k.answered(f.last(), 1, '-', ''); f.inIt.set('Bo', false); Object.assign(f.v, { moving: true, endsInS: 9, steer: { does: 'goes' } }); f.tick();
+  assert.deepEqual([f.braked, f.said.length], [['car'], 1]);
+  Object.assign(f.v, { moving: false, at: [46, 0], steer: { does: 'short', who: null } }); f.tick();
+  assert.match(f.said.at(-1)[2], /54 m short of the inn: Bo got out/);
+});
+
+test('with everybody in it goes on by itself, and one who left the world holds nobody up', () => {
+  const d = between(); d.inIt.delete('Cy'); d.tick();
+  assert.deepEqual([d.sent.at(-1), d.said.length, d.braked.length], [[70, 0], 1, 0]);
+  assert.ok(d.logged.some((l) => /stands between two legs/.test(l)));
+});
+
+test('a stop said while it stands between two legs ends the drive, though the world had nothing to stop', () => {
+  const d = between();
+  d.k.stops({ sequence: 50, car: 'car' });
+  assert.equal(d.k.answered(50, 2, 'not-moving', 'it stands and stays'), true);
+  assert.deepEqual(d.said.slice(1).map((s) => s.slice(0, 2)), [[1, 'stopped-short'], [50, 'completed']]);
+  d.tick(); assert.deepEqual(d.sent, [[40, 0]], 'and it does not go on');
+});
+
+test('between two legs nobody is told that it stands: the driver reads that it goes on, a rider that it may', () => {
+  const w = world({ 11: 1, 12: 2 }), on = drivenAt(w.rows, id(11), w), rider = drivenAt(w.rows, id(12), w);
+  const mine = drivenWords(on, { moving: false, by: 'on Main Road', drive: { name: 'the inn' } });
+  assert.match(mine, /driving to the inn: it waits a moment for the way, now on Main Road, and drives on by itself\. To let somebody out here, act carrier:stop:\S+ first/);
+  assert.doesNotMatch(mine, /stands/);
+  const theirs = drivenWords(rider, { moving: false, by: 'on Main Road', fresh: true });
+  assert.match(theirs, /came to stand just now on Main Road; Ada drives and may go on in a moment: stay in it/);
+  assert.match(drivenWords(rider, { moving: false }), /which stands; Ada drives: act rise gets out/);
 });
