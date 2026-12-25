@@ -21,7 +21,7 @@ import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..'), KINDS = join(root, 'kit/share/content/kinds');
 const bin = (n) => process.env[n.toUpperCase().replaceAll('-', '_')] ?? join(root, 'target/debug', n);
-const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOULS = join(root, 'src/cli/souls.mjs');
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-')));
 const base = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', DIRECTORYD_WORLD_STORE: join(dir, 'store') };
@@ -49,7 +49,8 @@ async function waitFor(f, ms = 30_000) {
 }
 /** The command line in `home`: its last line, read. Not in step with this process: the origin above answers it. */
 async function cli(home, ...args) {
-  const p = spawn(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+  const words = args[0] === 'god' ? [GOD, ...args.slice(1)] : [SOULS, ...args]; // as the client a world serves sends them on
+  const p = spawn(process.execPath, words, { env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { out += d; });
