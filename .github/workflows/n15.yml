@@ -60,3 +60,41 @@ jobs:
           node tools/scenes/play.mjs late-guest --engine "$SOULS_CHECKOUT" --port 7500 > none.txt 2>&1 & p=$!
           for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done; tail -8 none.txt
           kill -INT $p; wait $p; echo "ended with $?"; ! pgrep -f 'worldd|gatewayd|directoryd'
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { scene: [late-guest, blocked-door, small-performance] } }
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund && npm install -g pnpm@10
+      - run: node tools/kit.mjs fetch
+      - name: The engine's repository at the kit's commit, with its page
+        run: |
+          ENGINE=$(node -p "require('./kit/kit.json').commit")
+          git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
+          cd "$RUNNER_TEMP/souls" && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
+          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
+            echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
+      - name: Its page's packages, media and a browser
+        run: |
+          cd "$SOULS_CHECKOUT" && pnpm install --frozen-lockfile 2>&1 | tail -3
+          timeout 840 pnpm assets:pull --quiet --set web,runtime
+          pnpm --filter @souls/web exec playwright install --with-deps --only-shell chromium 2>&1 | tail -3
+      - name: Play it, and look
+        run: |
+          touch play.txt; node tools/trial/watch.mjs "$SOULS_CHECKOUT" play.txt shots > watch.txt 2>&1 & w=$!
+          node tools/scenes/play.mjs ${{ matrix.scene }} --engine "$SOULS_CHECKOUT" --page --minds scripted > play.txt 2>&1; c=$?
+          tail -5 play.txt | cut -c1-1500; wait $w || true; tail -30 watch.txt; exit $c
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "shots-${{ matrix.scene }}", path: "shots", retention-days: 3 }
