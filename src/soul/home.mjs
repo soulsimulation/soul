@@ -4,7 +4,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
-import { lockMet, removeHeld } from "../home/held.mjs";
+import { lockMet, removeHeld, whileGoing } from "../home/held.mjs";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
@@ -288,6 +288,8 @@ export function runtimeLocks(dir, alive) {
 }
 function readJsonQuietly(file) { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return existsSync(file) ? {} : null; } }
 
+/** The home's lock (`locked`): after how long one that is there was left by a process that ended, and the longest it is tried for in all. */
+const LEFT_MS = 2000, LOCKED_MOST_MS = 15_000;
 export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
   keepOutOfGit(root);
   const at = (...p) => join(root, ...p);
@@ -296,13 +298,17 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
 
   // Two chats in one home can finish a pairing at the same moment; a config or credentials change is one short exclusive step.
   function locked(fn) {
-    const lock = at(".lock");
-    for (let i = 0; ; i++) {
+    const lock = at(".lock"), until = Date.now() + LOCKED_MOST_MS;
+    for (let from = Date.now(), there = false; ;) {
       try { closeSync(openSync(lock, "wx", 0o600)); break; }
       catch (e) {
-        const met = lockMet(e);
-        if (!met || (met === "going" && i >= 100)) throw e;
-        if (i >= 100) { try { unlinkSync(lock); } catch { /* the holder released it */ } } else sleepMs(20);
+        const met = lockMet(e), now = Date.now();
+        there ||= met === "there";
+        if (!met || now > until || (!there && now - from > LEFT_MS)) throw e;
+        if (met === "going" || now - from <= LEFT_MS) { sleepMs(20); continue; }
+        // there for two seconds: left by a process that ended. One that can't be removed is said, not waited for.
+        try { whileGoing(() => unlinkSync(lock)); } catch (left) { if (left.code !== "ENOENT") throw left; /* the holder released it */ }
+        from = Date.now(); there = false;
       }
     }
     try { return fn(); } finally { try { removeHeld(lock); } catch { /* taken over */ } }

@@ -21,6 +21,13 @@ const remove = (dir) => {
 /** A home whose `locks` cannot be written, refused by name; `lock` is the system's code, by which a caller knows it. */
 const shut = (home, name, e) => Object.assign(new Refused('home-unreadable', unwritable(home, join(home, 'locks'), `${name}.lock`, e)), { lock: e.code });
 
+/** Whether another folder can be made in `locks` now: a name that refuses while others can be made is one just being removed. */
+function writes(locks) {
+  const trial = join(locks, `${randomUUID()}.try`);
+  try { mkdirSync(trial, { mode: 0o700 }); } catch { return false; }
+  remove(trial);
+  return true;
+}
 const FULL = ['ENOSPC', 'EDQUOT'];
 /** What to do about `name`, refused with `e` in `folder` (the home or its `locks`): the folder's own fault, or, in one that
  *  can be written, a file held for a moment or kept from the client by this computer's rules (a sandbox, an agent's file
@@ -42,8 +49,8 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
       const met = lockMet(e);
-      if (met === 'going') return null; // being removed: held
-      if (!met) throw shut(home, name, e);
+      if (met === 'going' && writes(join(home, 'locks'))) return null; // being removed: held
+      if (met !== 'there') throw shut(home, name, e);
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;

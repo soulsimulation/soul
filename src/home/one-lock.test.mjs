@@ -3,13 +3,13 @@
 // "somebody has it" too (`lockMet`, held.mjs), so nobody ends on it and nothing written is lost. Here every process is
 // also told so by a stand-in, whatever the system: a part of its tries at a lock are refused with one of the two codes.
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { lockMet } from './held.mjs';
+import { lockMet, whileGoing } from './held.mjs';
 import { rememberIn, soulDirOf } from '../memory/memory.mjs';
 import { TEST_HOME } from '../../test/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
@@ -91,4 +91,53 @@ test('a lock that never goes ends in its own error, not in a wait without end', 
   const runs = await together(dir, home, 'never', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}), { rememberIn } = await import(${at('../memory/memory.mjs')}); const h = openHome(home);`,
     does: `for (const f of [() => h.ensureWorld('https://a.example'), () => rememberIn(home, '${SOUL}', ['--self', 'Never.'])]) { let code = null; try { f(); } catch (e) { code = e.code ?? e.message; } if (!['EPERM', 'EBUSY'].includes(code)) throw new Error('ended with ' + code); }` }, 1);
   ended(runs);
+});
+
+/** `code` in one process that takes itself for `platform`; `refuse(p)` names the files whose making and removing are refused with EPERM. → [exit code, what it printed] */
+function alone(platform, refuse, code) {
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    Object.defineProperty(process, 'platform', { value: '${platform}' });
+    const refused = ${refuse}, no = (f) => (p, ...r) => { if (refused(String(p))) throw Object.assign(new Error('EPERM: stand-in'), { code: 'EPERM' }); return f(p, ...r); };
+    for (const f of ['unlinkSync', 'rmSync']) fs[f] = no(fs[f]);
+    if (${platform === 'win32'}) { const open = fs.openSync; fs.mkdirSync = no(fs.mkdirSync); fs.openSync = (p, flags, ...r) => (flags === 'wx' ? no(open) : open)(p, flags, ...r); }
+    syncBuiltinESMExports();
+    const said = async (f) => { try { return JSON.stringify(await f()); } catch (e) { return [e.code, e.message].join(' '); } };
+    ${code}`], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' }, encoding: 'utf8', timeout: 30_000 });
+  return [r.status, `${r.stdout}${r.stderr}`];
+}
+
+test('a lock left behind that cannot be removed is said, on every system, and not waited for without end', (t) => {
+  const { home } = homeAt(t);
+  writeFileSync(join(home, '.lock'), '');
+  for (const platform of ['linux', 'win32']) {
+    const [code, said] = alone(platform, '(p) => /[\\\\/]\\.lock$/.test(p)', `const { openHome } = await import(${at('../soul/home.mjs')}); console.log(await said(() => openHome(${JSON.stringify(home)}).ensureWorld('https://a.example')));`);
+    assert.deepEqual([code, said.slice(0, 5)], [0, 'EPERM'], `${platform}: ${said}`);
+  }
+});
+
+test('a lock left by a process that ended is taken over while others are refused for a moment, and every change is kept', async (t) => {
+  const { dir, home } = homeAt(t);
+  writeFileSync(join(home, '.lock'), '');
+  ended(await together(dir, home, 'left', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}); const h = openHome(home);`,
+    does: `for (let i = 0; i < EACH; i++) h.ensureWorld('https://' + me + '-' + i + '.example');` }, 0.8));
+  assert.equal(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).length, MANY * EACH);
+});
+
+test('a memory folder that cannot be written is said as that, never as a pass that is running', (t) => {
+  const { home } = homeAt(t), soulDir = soulDirOf(home, SOUL);
+  rememberIn(home, SOUL, ['--self', 'Before.']);
+  const [code, said] = alone('win32', '(p) => /consolidate/.test(p)', `const { consolidate } = await import(${at('../soul/consolidate.mjs')}); console.log(await said(() => consolidate(${JSON.stringify(soulDir)}, { force: true })));`);
+  assert.deepEqual([code, said.slice(0, 5)], [0, 'EPERM'], said);
+});
+
+test('a named lock in a folder that cannot be written is refused by name, on Windows too', (t) => {
+  const { home } = homeAt(t);
+  const [code, said] = alone('win32', '(p) => /locks[\\\\/]./.test(p)', `const { withHomeLock } = await import(${at('./lock.mjs')}); console.log(await said(() => withHomeLock(${JSON.stringify(home)}, 'count', () => 1, { waitMs: 200 })));`);
+  assert.equal(code, 0, said);
+  assert.match(said, /^home-unreadable /);
+});
+
+test('only Windows waits for a lock that is being removed: elsewhere the refusal is a real one, thrown at its first try', () => {
+  const tries = (platform) => { let n = 0; assert.throws(() => whileGoing(() => { n++; throw Object.assign(new Error('no'), { code: 'EPERM' }); }, platform), { code: 'EPERM' }); return n; };
+  assert.deepEqual([tries('linux'), tries('darwin'), tries('win32')], [1, 1, 15]);
 });

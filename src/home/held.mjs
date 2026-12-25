@@ -22,6 +22,17 @@ export const isHeld = (e) => HELD.includes(e?.code);
  */
 export const lockMet = (e, platform = process.platform) => (e?.code === 'EEXIST' ? 'there' : platform === 'win32' && isHeld(e) ? 'going' : null);
 
+/** `step()`, which makes or removes a lock, tried again while that is 'going' (`lockMet`): about a second, on Windows alone; elsewhere the refusal
+ *  is a real one and is thrown at once. */
+export function whileGoing(step, platform = process.platform) {
+  for (let tries = 1; ; tries++) {
+    try { return step(); } catch (e) {
+      if (lockMet(e, platform) !== 'going' || tries === TRIES) throw e;
+      pause(10 * tries);
+    }
+  }
+}
+
 /** `step()`, tried again while the file is held: 15 times, 10 to 140 ms apart. */
 export function whileHeld(step) {
   for (let tries = 1; ; tries++) {
