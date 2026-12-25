@@ -136,7 +136,7 @@ test('K12: the CLI asks the Soul\'s running client for help <activity>; with non
   }
 });
 
-test('soulsimulation#10336: help says who holds a thing in words, and drives a bicycle by the steer that goes there', () => {
+test('soulsimulation#10336: help says who holds a thing in words, and drives a bicycle by the place it goes to', () => {
   const cup = { kind: 'eden:cup', text: { card: 'A cup.' }, card: { text: 'card' }, forms: { take: { who: 'anyone' }, sip: { who: 'holder' } } };
   assert.deepEqual(howToOf(cup).acts, ['act take:<id>   anyone', 'act sip:<id>   whoever holds it']);
   const bicycle = { kind: 'eden:bicycle', text: { card: 'A bicycle.', howto_ride: 'Get on, then steer.' }, card: { text: 'card' },
@@ -144,6 +144,6 @@ test('soulsimulation#10336: help says who holds a thing in words, and drives a b
     forms: { ride: { who: 'anyone' }, steer: { who: 'holder', takes: { toward: { type: 'thing', select: { of: 'things' } } } } },
     howtos: { ride: { text: 'howto_ride', steps: [{ form: 'ride' }, { form: 'steer' }] } } };
   const h = howToOf(bicycle);
-  assert.deepEqual(h.how, ['Get on, then steer. (act ride:<id>, then act carrier:steer:<id> x=<m> z=<m>)']);
-  assert.deepEqual(h.acts, ['act ride:<id>   anyone', 'act carrier:steer:<id> x=<m> z=<m>   whoever sits in its saddle']);
+  assert.deepEqual(h.how, ['Get on, then steer. (act ride:<id>, then act drive:<place>)']);
+  assert.deepEqual(h.acts, ['act ride:<id>   anyone', 'act drive:<place>   whoever sits in its saddle']);
 });

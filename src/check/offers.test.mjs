@@ -100,9 +100,12 @@ test('soulsimulation#10336: a thing driven on level ground offers its rider the 
     slots: { front_seat: { posture: 'sit', kinds: ['souls:body'] }, basket: { kinds: ['eden:cup'] } },
     forms: { ride: { who: 'anyone' }, steer: { who: 'holder', takes: { toward: { type: 'thing', select: { of: 'things' } } } }, sell: { who: 'anyone' } } };
   const standing = offersOf(ID, cart), going = offersOf(ID, cart, { moving: true });
-  assert.deepEqual(standing.map((o) => o.usage), [`act ${ID}`, `act sit:${ID}`, `act ride:${ID}`, `act sell:${ID}`, `act carrier:steer:${ID} x=<m> z=<m>`]);
+  assert.deepEqual(standing.map((o) => o.usage), [`act ${ID}`, `act sit:${ID}`, `act ride:${ID}`, `act sell:${ID}`, 'act drive:<place>'], 'where to by its name (soulsimulation#4932)');
   assert.deepEqual(standing.at(-1).needs, ['you sit in its front seat']);
   assert.deepEqual(going.map((o) => o.name), ['walk', 'sit', 'ride', 'sell', 'steer', 'stop'], 'under way it is stopped too; it has no home to land at');
+  // soulsimulation#4932: a car whose forms put a body in its seats says by them which is the wheel: no bare sit beside them
+  const seat = (into) => ({ who: 'anyone', effects: [{ change: 'reparent', what: 'actor', into }] });
+  assert.deepEqual(offersOf(ID, { ...cart, forms: { ride: seat('front_seat'), board: seat({ arg: 'seat' }), steer: cart.forms.steer } }).map((o) => o.name), ['walk', 'ride', 'board', 'steer']);
   const boat = { ...cart, vehicle: { ...cart.vehicle, ground: 'deep_water' } };
   assert.deepEqual(offersOf(ID, boat).map((o) => o.act), [`walk:${ID}`, `sit:${ID}`, `ride:${ID}`, `steer:${ID}`, `sell:${ID}`], 'a boat as before');
 });
