@@ -140,6 +140,9 @@ test('the kinds a world defines go in by their records, without the full name; o
   // both there, in another order, and one more; the thing is the one of its kind
   const has = world(T, [kind(`${T}-7`, T, 'gate'), kind(`${T}-8`, T, 'lamp'), kind(`${T}-9`, T, 'bell'), node(`${T}-10`, `yard:bell@1220${'ab'.repeat(32)}`, `${T}-1`)]);
   assert.deepEqual(drain(importOf(file, has)), []);
+  // two worlds of one start: another kind under the same id is another kind, and the same one under another id is the same
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(S, [kind(`${S}-2`, S, 'gate')]))).flat().map((o) => [o.op, o.kind]), [['place', 'souls:kind@1']]);
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(S, [kind(`${S}-2`, S, 'gate'), kind(`${S}-3`, S, 'bell')]))), []);
   // one kind here and one there, each the only one: not the same, and neither is written over
   assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(T, [kind(`${T}-7`, T, 'gate')]))).flat().map((o) => o.op), ['place']);
 });

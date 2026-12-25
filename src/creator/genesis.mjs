@@ -149,13 +149,13 @@ export function importOf(file, target) {
   for (const n of file.nodes) {
     if (n === root) continue;
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
-    const same_ = there.get(n.id);
-    if (same_ && same_.kind === n.kind) { match(n, same_); continue; }
     if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
       const own = kinds.get(n.fields?.[1]);
       if (own) match(n, own); else placed.push(n);
       continue;
     }
+    const same_ = there.get(n.id);
+    if (same_ && same_.kind === n.kind) { match(n, same_); continue; }
     const tp = ids.get(n.parent);
     const sibs = (srcKids.get(n.parent) ?? []).filter((x) => x.kind === n.kind);
     const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === n.kind) : [];
