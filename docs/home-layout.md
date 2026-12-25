@@ -100,6 +100,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `kinds/.activities-<world>.json` | the activities a world serves; removed when it serves none | `pair/pair.mjs` | client | no | the world's |
 | `kinds/<world>.kinds` | a world's kinds, as text | `pair/pair.mjs` | client | no | the world's |
 | `kinds/.kinds-<world>.json` | the tag of the kinds kept | `pair/pair.mjs` | client | no | none |
+| `operator/<world>/**` | a world this computer edits as an operator of its site (`god <verb> --world <world> --as-operator`): a small home of its own, laid out as this one, with that world's address, copy, build sessions and process; its `credentials.json`, mode 0600, holds a token of some minutes for that world alone, and is emptied by the operator's `logout` | `account/operator.mjs`, and as in this table | client | no | as this home's |
 | `helpers/<claim>/config.json` | a world creator's short-lived helper: its own small home, made by a client before soulsimulation/soul#122 (souls#6581), which keeps a helper's seat in `credentials.json` and `helpers.json` instead; an older one is left alone and still works when `SOULS_HOME` names it | `creator/souls-god.mjs` | client | no | as `config.json` |
 | `helpers/<claim>/credentials.json` | the helper's token, mode 0600 | `creator/souls-god.mjs` | client | no | as `credentials.json` |
 | `helpers/<claim>/helper.json` | the helper's claim, creator and expiry | `creator/souls-god.mjs` | client | no | none |
@@ -237,7 +238,7 @@ needs it and is never written to an argument, an environment variable, a log lin
 Every module of the client that writes to disk, and where. The test checks this list against the code: a module
 that writes and is not here fails it.
 
-- `account/account.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
+- `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;

@@ -19,6 +19,7 @@
 //   beyond it says so, with what it left out. At most LINES_MOST lines, newest first, the rest counted, and the whole
 //   answer within ANSWER_MOST bytes: an hour of raw rows never reaches a model.
 
+import { isOperator } from '../account/operator-id.mjs';
 import { CLOSED_NOTE, ownLine, ownRows } from './kept.mjs';
 
 /** World time units, µs (T5; V4's split and coarse levels). */
@@ -249,7 +250,7 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   // A line names who, unless the question is that Soul, and where, unless it is the thing or place asked about.
   const who = (f) => {
     if (f.by === 3) return 'the world';
-    if (f.by === 2) return f.actor === me ? 'me' : 'the creator';
+    if (f.by === 2) return f.actor === me ? 'me' : isOperator(f.actor) ? 'an operator of the site' : 'the creator';
     const all = f.actors.map(nameOf);
     return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0];
   };

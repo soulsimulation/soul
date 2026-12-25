@@ -94,7 +94,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |
 | `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | none | 0.1.0 |
 | `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
-| `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
+| `login` | `login [--as <alias>] [--operator] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
