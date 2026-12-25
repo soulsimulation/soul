@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { sendPlan } from '../creator/named.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { bind, creatorOp, keptEdits } from './ops-creator.mjs';
+import { bind, creatorOp, keptEdits, NO_ROWS_OUT, UNNAMED, unreadEdits } from './ops-creator.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -47,7 +47,7 @@ test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own 
   bind({
     ageAfter: async () => 0, closing: (a) => a, copy: null, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
-    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)(said ? { kind: 'answer', sequence, ...said } : editsWaiting.get(unreadEdits(editsWaiting)[0]).unread)),
     wire, daemon: { copyVersion: '00', signedIn: true },
   });
   const ops = [{ op: 'set', node: 'a-1', field: 4, value: 1 }];
@@ -58,6 +58,13 @@ test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own 
   said = { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'through the table' };
   const no = await creatorOp({ op: 'edit', check: true, ops });
   assert.deepEqual([no.ok, no.code, no.detail], [false, 'edit.overlaps-thing', 'through the table']);
+  // soulsimulation/soulsimulation#10541: what a world that can't read an operation says of it, under no sequence
+  said = null;
+  for (const more of [{ check: true }, {}]) {
+    const out = await creatorOp({ op: 'edit', ...more, ops: [{ op: 'rows-out', node: 'a-1', field: 25, rows: [[1, 2, { hex: '00'.repeat(32) }]] }] });
+    assert.deepEqual([out.ok, out.code, out.detail], [false, 'edit.cannot-take-out', NO_ROWS_OUT.detail]);
+  }
+  assert.deepEqual(made.splice(2).map(([k]) => k), ['check', 'edit']);
   // A kit without the check never sends one as an edit.
   delete wire.wireEditCheck;
   const old = await creatorOp({ op: 'edit', check: true, ops });
@@ -110,7 +117,7 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
 
 /** A world with one list of its creator's edits, as the engine keeps it: an undo takes the newest that stands, whoever
  *  made it, and the question tells the undone ones first. `page()` edits it as the creator's page does. */
-function oneList(t, { tells = true } = {}) {
+function oneList(t, { tells = true, names = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'souls-one-list-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const w = { done: [], undone: [], n: 0, undos: 0, answers: Infinity, mute: false, beforeUndo: null };
@@ -139,6 +146,25 @@ function oneList(t, { tells = true } = {}) {
         };
         return new Uint8Array(8);
       },
+      // #10541: `names: true` a kit and a world that can name the edit meant, `'kit'` a kit alone: that world refuses it unread
+      ...(names ? { wireTurnOf: (...x) => {
+        const [redo, first] = x.slice(4);
+        next = () => {
+          if (names === 'kit') return [UNNAMED];
+          w.beforeUndo?.();
+          const from = redo ? w.undone : w.done, at = from.findIndex((e) => BigInt(e.first) === first);
+          if (!from.length) return [{ kind: 'answer', answer: 2, reason: 'undo.nothing' }];
+          if (at < 0) return [{ kind: 'answer', answer: 2, reason: 'undo.not-kept', detail: 'no edit that stands has that number' }];
+          w.undos++;
+          // somebody's chair is in it: all of it stays, and it is not turned
+          if (w.sat?.has(from[at].first)) return [{ kind: 'answer', answer: 1 }, new Map([[2, new Map([[5, []], [12, [new Map([[1, [new Uint8Array(16).fill(26), from[at].first]], [2, 'thing'], [4, 'holds'], [5, [new Uint8Array(16).fill(26), 99]]])]]])]])];
+          from.push(...from.splice(at, 1));
+          const entries = undo();
+          w.afterUndo?.();
+          return [{ kind: 'answer', answer: 1 }, new Map([[2, new Map([[5, entries]])]])];
+        };
+        return new Uint8Array(8);
+      } } : {}),
       wireEditsKept: (...x) => {
         next = () => {
           if (!tells) return [{ kept: null }];
@@ -290,6 +316,90 @@ test('soulsimulation/soulsimulation#9881: an edit made on the page between the q
     const b = await creatorOp({ op: 'undo', build: 'hut' });
     assert.deepEqual([b.ok, b.code, b.steps, x.stands()], [false, 'undo.unread', under ? 1 : 0, ['wall', 'bench']], JSON.stringify(b));
   }
+});
+
+test('soulsimulation/soulsimulation#10541: an undo that names its edit takes that one or none, and a build is undone by name', async (t) => {
+  const list = async () => (await creatorOp({ op: 'kept' })).edits.map((e) => [e.first, e.state, e.build]);
+  let w = oneList(t, { names: true });
+  await w.step('wall', 'town', 'a'); await w.step('roof', 'town', 'b'); w.page.place('bench');
+  assert.deepEqual(await list(), [[3, 'made', undefined], [2, 'made', 'town'], [1, 'made', 'town']]);
+  w.sat = new Set([2]);
+  let a = await creatorOp({ op: 'undo', of: 2 });
+  assert.deepEqual([a.ok, a.undone, a.stands, a.stays?.map((s) => s.why), w.stands()], [true, false, true, ['holds'], ['wall', 'roof', 'bench']], `all of it stays: ${JSON.stringify(a)}`);
+  w.sat.clear();
+  a = await creatorOp({ op: 'undo', of: 2 });
+  assert.deepEqual([a.ok, a.undone, 'stands' in a, w.stands()], [true, true, false, ['wall', 'bench']], JSON.stringify(a));
+  a = await creatorOp({ op: 'undo', of: 2 }); // sent twice, as after an answer that never came
+  assert.deepEqual([a.ok, a.code, w.undos, w.stands()], [false, 'undo.not-kept', 2, ['wall', 'bench']]);
+  assert.deepEqual((await list())[0], [4, 'undone', 'town']);
+  for (const of of ['', '-1', '1.5', 'x', null, {}]) assert.equal((await creatorOp({ op: 'undo', of })).code, 'undo.of-form', String(of));
+  assert.equal((await creatorOp({ op: 'kept', before: 'x' })).code, 'kept.before-form');
+  // a build goes by name, whatever else was made between its steps, after them, or between the question and the undo
+  const hut = async () => { const x = oneList(t, { names: true }); x.page.place('well'); await x.step('wall', 'hut', 'walls'); x.page.place('fence'); await x.step('roof', 'hut', 'roof'); await x.step('door', 'hut', 'door'); x.page.place('bench'); return x; };
+  w = await hut();
+  w.beforeUndo = () => { w.beforeUndo = null; w.page.place('lamp'); };
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.steps, a.what, w.undos, w.stands()], [true, 3, 'placed door; placed roof; placed wall', 3, ['well', 'fence', 'bench', 'lamp']], JSON.stringify(a));
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.code, w.undos], [false, 'undo.no-step', 3]);
+  // back to a step of it, and what was undone on the page meanwhile is asked again
+  w = await hut();
+  a = await creatorOp({ op: 'undo', build: 'hut', to: 'walls', dry: true });
+  assert.deepEqual([a.would, a.on_top, w.undos], [['roof', 'door'], 'placed bench', 0], JSON.stringify(a));
+  w.beforeUndo = () => { w.beforeUndo = null; w.done.splice(w.done.findIndex((e) => e.step === 'door'), 1); };
+  a = await creatorOp({ op: 'undo', build: 'hut', to: 'walls' });
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 1, ['well', 'wall', 'fence', 'bench']], JSON.stringify(a));
+  // a step of which all stays is asked once, counted and named, and the others go; that gone, the same undo takes it
+  w = await hut(); w.sat = new Set([4]); // the roof
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.undone, a.steps, a.steps_left, a.stays.length, 'stands' in a, w.undos, w.stands()], [true, true, 2, 1, 1, false, 3, ['well', 'fence', 'roof', 'bench']], JSON.stringify(a));
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.undone, a.steps, a.steps_left, w.undos], [true, false, 0, 1, 4], JSON.stringify(a));
+  w.sat.clear();
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.undone, a.steps, 'steps_left' in a, w.stands()], [true, true, 1, false, ['well', 'fence', 'bench']], JSON.stringify(a));
+  // the kit can name one and the world cannot: a build goes the way from before, an undo of one edit is refused
+  w = oneList(t, { names: 'kit' });
+  await w.step('wall', 'hut', 'walls'); await w.step('roof', 'hut', 'roof');
+  a = await creatorOp({ op: 'undo', of: 2 });
+  assert.deepEqual([a.ok, a.code, w.undos], [false, 'undo.cannot-name', 0]);
+  a = await creatorOp({ op: 'undo', build: 'hut' });
+  assert.deepEqual([a.ok, a.steps, w.stands()], [true, 2, []], JSON.stringify(a));
+  // a kit that cannot name one sends nothing in its place
+  w = oneList(t);
+  w.page.place('wall');
+  a = await creatorOp({ op: 'undo', of: 1 });
+  assert.deepEqual([a.ok, a.code, a.sent, w.undos, w.stands()], [false, 'undo.cannot-name', false, 0, ['wall']]);
+  // and a world that cannot tell what it keeps says so
+  oneList(t, { tells: false });
+  assert.equal((await creatorOp({ op: 'kept' })).code, 'kept.cannot-say');
+});
+
+test('soulsimulation/soulsimulation#10541: an edit can say which export it was made from, and is planned at that version', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-edit-at-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), planned = [], version = (n) => Buffer.from(encode([0, 0, 0, n])).toString('hex'), daemon = { copyVersion: version(7), signedIn: true };
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => '{}', record: () => null, rows: () => new Uint8Array() }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: (h) => h,
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1 })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { planned.push(a.at(-2)); return new Uint8Array(8); } }, daemon,
+  });
+  const ops = [{ op: 'remove', node: 'a-1' }], write = async () => (await creatorOp({ op: 'export', file: join(home, 'w.json') })).at, at = await write();
+  daemon.copyVersion = version(9); // somebody has put something down since
+  assert.equal((await creatorOp({ op: 'edit', ops, at })).ok, true); assert.equal((await creatorOp({ op: 'edit', ops })).ok, true);
+  assert.deepEqual([planned, at], [[version(7), version(9)], 7]);
+  // one that this running client has not written, or not lately, is never taken for the newest
+  const a = await creatorOp({ op: 'edit', ops, at: 8 }); assert.deepEqual([a.ok, a.code, a.sent, planned.length], [false, 'edit.at-unknown', false, 2]);
+  for (let n = 10; n < 18; n++) { daemon.copyVersion = version(n); await write(); }
+  assert.equal((await creatorOp({ op: 'edit', ops, at })).code, 'edit.at-unknown'); assert.equal((await creatorOp({ op: 'edit', ops, at: 10 })).ok, true);
+});
+
+test('soulsimulation/soulsimulation#10541: a refusal without a sequence is the edit\'s that an older world can\'t read, then the question\'s', () => {
+  const q = Object.assign(() => {}, { kept: true }), u = Object.assign(() => {}, { unread: UNNAMED }), e = Object.assign(() => {}, { unread: null });
+  assert.deepEqual(unreadEdits(new Map([[1, q], [2, u], [3, e]])), [2]);
+  assert.deepEqual(unreadEdits(new Map([[1, q], [3, e]])), [1]);
+  assert.deepEqual(unreadEdits(new Map([[3, e]])), []);
 });
 
 test('soulsimulation/soulsimulation#9881: a world that cannot say which edits stand keeps the way from before, and the answer says so', async (t) => {
