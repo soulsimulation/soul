@@ -54,8 +54,17 @@ export function faceClip(aim, [w, h], fov = PAGE_FOV) {
   return side < 32 ? null : { x: Math.max(0, Math.min(w - side, x)), y: Math.max(0, Math.min(h - side, Math.round(top[1]))), width: side, height: side };
 }
 
-/** A shot waits at most this long for the page's first drawn frame, ms. */
+/** A page that does not say it is loading, or whose world stays away with nothing new coming, is given up after this long, ms. */
 const READY_MS = 20_000;
+/**
+ * A page that says it is still loading (every world page's title is `loading` until its picture is drawn, `?shot=1`)
+ * is waited for this long in all, ms. Measured until it was drawn: with a graphics card 3 to 25 s (a large world seen
+ * for the first time), without one 21 to 50 s in a small world and 41 to 64 s in a large one. The picture itself comes
+ * on top: without a card 80 to 157 s in all.
+ */
+const LOADING_MS = 90_000;
+/** After this long a shot says, once, why it is still waiting, ms. */
+const SAY_MS = 10_000;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
@@ -151,9 +160,13 @@ async function launch(pw, profile, size) {
         viewport: { width: size[0], height: size[1] }, deviceScaleFactor: 1,
       });
       const page = ctx.pages()[0] ?? await ctx.newPage();
-      if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) {
+      const gl = await page.evaluate(() => {
+        const g = document.createElement('canvas').getContext('webgl2');
+        return !!g && (String((g.getExtension?.('WEBGL_debug_renderer_info') && g.getParameter(37446)) || '') || 'webgl2');
+      });
+      if (gl) {
         await ctx.clearCookies();
-        return { ctx, page, browser: t.channel ?? 'default' };
+        return { ctx, page, browser: t.channel ?? 'default', noCard: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gl) };
       }
       last = 'no WebGL';
       await ctx.close();
@@ -220,25 +233,62 @@ const DRAWN_BYTES = 20_000;
 /** How long a page with no readiness flag must stay drawn before its picture counts, ms. */
 const HELD_MS = 2_000;
 
+/** In the page: how it shows it has drawn the world, or that it has none; false while neither. */
+const DRAWN = () => {
+  const g = globalThis;
+  if (g.v2?.capture?.ready()) return 'capture';
+  if (g.__shotReady && !g.v2?.capture) return 'shot-ready';
+  return g.document?.title === 'no-entity-world' ? 'no-world' : false;
+};
+/** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
+ *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
+ *  not fetched before: one asked for again and again is nothing new), ms. */
+const LOADING = () => {
+  const files = new Map(), steps = performance.getEntriesByType('mark').filter((m) => m.name.startsWith('sim:'));
+  for (const f of performance.getEntriesByType('resource')) { const name = f.name.split(/[?#]/)[0]; if (!files.has(name)) files.set(name, f.responseEnd); }
+  return { loading: ['loading', 'ready'].includes(document.title), here: steps.some((m) => m.name === 'sim:snapshot-received'),
+    quiet: performance.now() - Math.max(0, ...files.values(), ...steps.map((m) => m.startTime)) };
+};
+/** What the page says of its loading; `busy` when it does not answer for 2 s (it is computing), null when it cannot. */
+async function loadingOf(page) {
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(r, 2_000, { busy: true }); });
+  try { return await Promise.race([Promise.resolve(page.evaluate(LOADING)).then((v) => v ?? null, () => null), late]); } finally { clearTimeout(timer); }
+}
+const goesOn = (at, within) => !!at && (at.busy || (at.loading && (at.here || at.quiet < within)));
+
 /**
  * How the page at hand shows it has drawn the world (#5934): its capture hook ready (`capture`); else, with
  * `fallback`, the `?shot=1` flag every page sets once drawn (`shot-ready`); else a canvas that has drawn a world
- * picture for 2 s (`canvas`). `{capture, why, ready}`, or refused `page-not-drawing`.
+ * picture for 2 s (`canvas`). `{capture, why, ready}`, or refused `page-not-drawing`: after `within` when the page does
+ * not say it is loading, or its world stays away and nothing new comes; a page still loading is waited for up to `upTo`,
+ * and `say` hears once, after `sayAt`, why it takes long.
  */
-export async function drawnOf(page, { fallback = false, within = READY_MS, held = HELD_MS } = {}) {
-  const how = await page.waitForFunction(() => {
-    const g = globalThis;
-    if (g.v2?.capture?.ready()) return 'capture';
-    return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
-  }, null, { timeout: within, polling: 100 }).then((h) => (typeof h?.jsonValue === 'function' ? h.jsonValue() : 'capture'), () => null);
+export async function drawnOf(page, { fallback = false, within = READY_MS, upTo = LOADING_MS, held = HELD_MS, sayAt = SAY_MS, noCard = false, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const t0 = Date.now();
+  const drawn = (ms) => page.waitForFunction(DRAWN, null, { timeout: ms, polling: 100 }).then((h) => (typeof h?.jsonValue === 'function' ? h.jsonValue() : 'capture'), () => null);
+  let how = null, at = null, over = false;
+  const saying = setTimeout(async () => {
+    const now = await loadingOf(page);
+    if (over || !goesOn(now, within)) return;
+    say(`Still waiting for the picture: ${noCard ? 'this computer draws without a graphics card, so one can take up to 3 minutes'
+      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}.`);
+  }, sayAt);
+  try {
+    how = await drawn(within);
+    while (!how && goesOn(at = await loadingOf(page), within) && Date.now() - t0 < upTo) how = await drawn(Math.max(1, Math.min(within / 4, upTo - (Date.now() - t0))));
+  } finally { over = true; clearTimeout(saying); }
   if (how === 'capture') return { capture: true, ready: 'capture' };
-  if (!fallback) throw fail('page-not-drawing', `the page drew no world within ${within / 1000} s`);
+  const seconds = Math.round((Date.now() - t0) / 1000), none = how === 'no-world' ? 'the page has no world to draw'
+    : goesOn(at, within) ? `the page was still loading the world after ${seconds} s; what it fetched is kept, so asking again can be quicker`
+      : at?.loading ? `the page says it is loading, but its world did not come and nothing new did for ${Math.round(at.quiet / 1000)} s` : `the page drew no world within ${within / 1000} s`;
+  if (!fallback || at?.loading || goesOn(at, within)) throw fail('page-not-drawing', none);   // its own word: what it shows is its opening card
   const why = 'this page has no capture hook (an older world page), so the picture is the page\'s own camera';
   if (how === 'shot-ready') return { capture: false, ready: 'shot-ready', why };
   // No flag at all: a picture of the page that stays a drawn world's size for `held` ms.
   const big = async () => { try { return (await page.screenshot({ type: 'jpeg', quality: 50 })).length > DRAWN_BYTES; } catch { return false; } };
   if (await big()) { await page.waitForTimeout(held); if (await big()) return { capture: false, ready: 'canvas', why }; }
-  throw fail('page-not-drawing', `the page drew no world within ${within / 1000} s`);
+  throw fail('page-not-drawing', none);
 }
 
 /**
@@ -250,14 +300,14 @@ export async function drawnOf(page, { fallback = false, within = READY_MS, held 
 export async function withWorld({ address, profile, size, pw, fallback = false, timings = null, prepare = null }, f) {
   if (!pw) throw fail('no-browser', NO_BROWSER);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const t0 = Date.now(), { ctx, page, browser } = await launch(pw, profile, size);
+  const t0 = Date.now(), { ctx, page, browser, noCard } = await launch(pw, profile, size);
   if (timings) timings.launchMs = Date.now() - t0;   // #6086: what a picture costs, step by step
   try {
     if (prepare) await prepare(page);
     await page.goto(anonymous(address), { waitUntil: 'domcontentloaded', timeout: READY_MS })
       .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}`); });
     if (timings) timings.loadMs = Date.now() - t0 - timings.launchMs;
-    const drawn = await drawnOf(page, { fallback });
+    const drawn = await drawnOf(page, { fallback, noCard });
     if (timings) timings.drawnMs = Date.now() - t0 - timings.launchMs - timings.loadMs;
     return await f(page, { ...drawn, browser });
   } finally {

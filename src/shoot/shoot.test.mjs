@@ -119,6 +119,60 @@ test('#5934 A1: no flag at all: a page that stays drawn counts, a blank one is r
   await assert.rejects(drawnOf(await page(60_000), { fallback: false }), { code: 'page-not-drawing' }, 'callers that need the hook still wait for it');
 });
 
+/** A page over real, short times: `at(ms)` gives its title, its arrival's steps and files (`[name, ms]`), whether its
+ *  picture is drawn (`how`) and whether it is computing and answers nothing (`busy`), `ms` after the page opened. */
+function pageOver(at) {
+  const t0 = Date.now(), now = () => at(Date.now() - t0);
+  const inPage = (fn, v) => {
+    const kept = [globalThis.v2, globalThis.__shotReady, Object.getOwnPropertyDescriptor(globalThis, 'performance')], ms = Date.now() - t0;
+    globalThis.v2 = { capture: { ready: () => v.how === 'capture' } };
+    globalThis.document = { title: v.title };
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => ms, getEntriesByType: (k) => (k === 'mark' ? (v.steps ?? []).map(([name, startTime]) => ({ name: `sim:${name}`, startTime })) : (v.files ?? []).map(([name, responseEnd]) => ({ name, responseEnd }))) } });
+    try { return fn(); } finally { globalThis.v2 = kept[0]; globalThis.__shotReady = kept[1]; delete globalThis.document; Object.defineProperty(globalThis, 'performance', kept[2]); }
+  };
+  return {
+    asked: () => Date.now() - t0,
+    screenshot: async () => Buffer.alloc(100_000), waitForTimeout: async () => {},
+    evaluate: async (fn) => { while (now().busy) await new Promise((r) => setTimeout(r, 5)); if (now().gone) throw new Error('Target crashed'); return inPage(fn, now()); },
+    waitForFunction: async (fn, _, { timeout }) => {
+      for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 5))) { const v = now().busy ? false : inPage(fn, now()); if (v) return { jsonValue: async () => v }; }
+      throw new Error('timeout');
+    },
+  };
+}
+const came = [['snapshot-received', 20], ['entity-built', 40]];
+const waits = (at, o = {}) => { const page = pageOver(at), said = []; return drawnOf(page, { within: 200, upTo: 900, held: 0, sayAt: 100, say: (l) => said.push(l), ...o }).then((d) => ({ d, said, ms: page.asked() }), (e) => ({ e, said, ms: page.asked() })); };
+
+test('a page still loading its world is waited for past the first limit, and one line says why it takes long', async () => {
+  const slow = (ms) => (ms < 500 ? { title: 'loading', steps: came } : { title: 'ready', steps: came, how: 'capture' });
+  const card = await waits(slow), none = await waits(slow, { noCard: true });
+  assert.deepEqual([card.d, none.d], [{ capture: true, ready: 'capture' }, { capture: true, ready: 'capture' }]);
+  assert.equal(card.said.length, 1); assert.equal(none.said.length, 1);
+  assert.match(card.said[0], /^Still waiting for the picture: the world is there, .* longest the first time; this can take up to 1 s\.$/);
+  assert.match(none.said[0], /without a graphics card, so one can take up to 3 minutes\.$/);
+  assert.deepEqual((await waits((ms) => ({ title: 'loading', steps: came, how: ms > 50 ? 'capture' : null }))).said, [], 'a quick one says nothing');
+  const busy = await waits((ms) => ({ title: 'loading', steps: came, busy: ms > 60 && ms < 400, how: ms >= 400 ? 'capture' : null }));
+  assert.equal(busy.d?.ready, 'capture', 'a page too busy to answer is still at it');
+});
+
+test('a page whose world is slow to come is waited for while something new comes; its upper end is said as still loading', async () => {
+  const files = (ms) => Array.from({ length: Math.floor(ms / 100) }, (_, i) => [`https://x.example/part-${i}.bin?t=1`, i * 100]);
+  const coming = await waits((ms) => ({ title: 'loading', files: files(Math.min(ms, 600)), how: ms > 600 ? 'capture' : null }));
+  assert.equal(coming.d?.ready, 'capture'); assert.match(coming.said[0], /the world is still arriving/);
+  const never = await waits(() => ({ title: 'loading', steps: came }), { fallback: true });
+  assert.equal(never.e.code, 'page-not-drawing'); assert.match(never.e.message, /still loading the world after 1 s; .* asking again can be quicker/);
+  assert.ok(never.ms >= 900 && never.ms < 1_900, `${never.ms} ms`);
+});
+
+test('a page that is not loading fails at the first limit: no word of loading, a world that stays away, a page gone; one with no world at once', async () => {
+  const early = async (at, words, o) => { const r = await waits(at, o); assert.equal(r.e?.code, 'page-not-drawing'); assert.match(r.e.message, words); assert.ok(r.ms < 700, `${r.ms} ms`); return r; };
+  assert.deepEqual((await early(() => ({ title: 'Some other site' }), /drew no world within 0\.2 s/)).said, []);
+  // the server is gone, as a real page showed it: later steps are marked without a world, and the same file is asked for again and again
+  await early((ms) => ({ title: 'loading', steps: [['stream-claimed', 5], ['entity-built', 6]], files: Array.from({ length: Math.ceil(ms / 20) }, (_, i) => [`https://x.example/world?try=${i}`, i * 20]) }), /its world did not come and nothing new did/, { fallback: true }).then((r) => assert.match(r.said[0], /the world is still arriving/));
+  await early((ms) => (ms > 150 ? { gone: true, title: '' } : { title: 'loading', steps: came }), /drew no world/);
+  assert.ok((await early(() => ({ title: 'no-entity-world', steps: came }), /no world to draw/)).ms < 150, 'at once');
+});
+
 test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'s Chromium, else its default; with none, no terminal line', async () => {
   const home = mkdtempSync(join(tmpdir(), 'g10-')), out = join(home, 'x.png');
   const drew = async (missing) => (await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', missing }) })).browser;
