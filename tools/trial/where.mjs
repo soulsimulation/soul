@@ -9,7 +9,7 @@ let seed = 20261225; // a small generator of its own, so a run can be made again
 const rnd = (lo, hi) => { seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9) | 0; return lo + (((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32) * (hi - lo); };
 const WAY = { N: [0, -1], NE: [0.7071, -0.7071], E: [1, 0], SE: [0.7071, 0.7071], S: [0, 1], SW: [-0.7071, 0.7071], W: [-1, 0], NW: [-0.7071, -0.7071] };
 const cast = { format: 'souls-cast/1', story: 'Two neighbours and their cups.', souls: [{ name: 'Mira', character: 'Mira sets tables.', look: 'woman' }, { name: 'Bo', character: 'Bo sets tables too.', look: 'casual' }] };
-let failed = 0, looked = 0, wrongWay = 0;
+let nearSouls = 0, failed = 0, looked = 0, wrongWay = 0;
 const check = (ok, what) => { if (!ok) { failed++; log(`  WRONG ${what}`); } };
 try {
   const world = await startWorld({ book, engine: process.env.SOULS_CHECKOUT, log, gone: (why) => { log(why); process.exit(1); } });
@@ -23,7 +23,8 @@ try {
   const start = await nodes(), ground = String(start.find((n) => String(n.id) === body(start, 'Mira')).parent);
   /** Every distance the copy printed with a way, against the record: within half a wind of it, and a little for the cups' own size. */
   const ways = (look, all, name) => { for (const line of look.here ?? []) { const m = /\(([0-9a-f]{32}-\d+), ([\d.]+) m(?: ([NESW]{1,2}))?\)/.exec(line), a = m && at(all, m[1]), b = at(all, body(all, name)); if (!a || Number(m[2]) < 0.5) continue; looked++;
-    const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]], cos = w ? (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) : -1; if (cos < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it lies ${d.map((v) => v.toFixed(2))}`); } } };
+    const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]], cos = w ? (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) : -1; if (cos < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it lies ${d.map((v) => v.toFixed(2))}`); } }
+    for (const line of look.souls_near ?? []) { const m = /^(\w+) \(([\d.]+) m(?: ([NESW]{1,2}))?\)/.exec(line), a = m && at(all, body(all, m[1])), b = at(all, body(all, name)); if (!a) continue; nearSouls++; const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]] ?? [0, 0]; if ((d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it stands ${d.map((v) => v.toFixed(2))}`); } } };
   for (let k = 0; k < PLACES; k++) {
     const mid = [rnd(-9, 9), rnd(-22, -6)], turn = rnd(0, 2 * Math.PI), far = rnd(2.5, 4);
     // the setting: the cup in the middle, and each Soul walked to its own side of it, with a cup at its feet
@@ -64,16 +65,11 @@ try {
     log(`${k + 1}. blue cup at ${mid.map((v) => v.toFixed(1))}: ${row.join('; ')}; ${found.join(', ')}`);
     await god([blue, ...souls.map((s) => id(`${s.name}'s cup`))].map((node) => ({ op: 'remove', node })));
   }
-  // which way each says it faces: ahead of it, and to its own left, by the record
-  for (let k = 0; k < 6; k++) for (const s of souls) {
-    await s.cmd('walk', [rnd(-6, 6), rnd(-18, -8)].map((v) => v.toFixed(2)).join(), '--wait');
-    const { facing } = await s.cmd('look', '--fresh'), f = WAY[facing] ?? [0, 0];
-    for (const [words, w] of [['1.5 m ahead', f], ['1.5 m left', [f[1], -f[0]]]]) {
-      const all = await nodes(), from = at(all, body(all, s.name)), a = await s.cmd('walk', ...words.split(' '), '--wait'), then = await nodes(), to = at(then, body(then, s.name)), d = [to[0] - from[0], to[1] - from[1]];
-      const cos = (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d); if (words.endsWith('ahead') && k < 2) log(`${s.name} faces ${facing}; ${words}: ${d.map((v) => v.toFixed(2))} (${a.resolved?.place})`);
-      check(facing && Math.abs(Math.hypot(...d) - 1.5) < 0.3 && cos > Math.cos((24 * Math.PI) / 180), `${s.name} said it faces ${facing}; ${words} took it ${d.map((v) => v.toFixed(2))}`);
-      if (words.endsWith('ahead')) { const again = (await s.cmd('look', '--fresh')).facing; check(again === facing, `${s.name} walked ahead and faces ${again}, not ${facing}`); }
-    }
+  // a side of the Soul itself is a compass word, or it is said why not
+  for (const s of souls) {
+    const all = await nodes(), from = at(all, body(all, s.name)), a = await s.cmd('walk', '2', 'm', 'N', '--wait'), then = await nodes(), to = at(then, body(then, s.name)), no = await s.cmd('walk', '2', 'm', 'ahead', '--wait');
+    log(`${s.name}: 2 m N took it ${[0, 1].map((k) => (to[k] - from[k]).toFixed(2))} (${a.resolved?.place}); 2 m ahead: ${no.detail}`);
+    check(Math.hypot(to[0] - from[0], to[1] - from[1] + 2) < 0.3 && no.ok === false, `${s.name}'s 2 m N`);
   }
   // two carry a bench to a side of a thing, said in words
   const laid = await god([{ op: 'place', name: 1, kind: 'eden:cup', in: ground, at: [4, 0, -14], title: 'Blue cup' }, { op: 'place', name: 2, kind: 'eden:bench', in: ground, at: [-4, 0, -14], title: 'Bench' }]), [cup, bench] = [1, 2].map((n) => String(laid.names[n])), [mira, bo] = souls;
@@ -86,7 +82,7 @@ try {
   const went = await bo.cmd('carry', 'to', crew.id, '2', 'm', 'E', 'of', 'the', 'Blue', 'cup', '--wait'), after = await nodes(), [c, b] = [at(after, cup), at(after, bench)], ends = souls.map((s) => at(after, body(after, s.name))), mid = [0, 1].map((k) => (ends[0][k] + ends[1][k]) / 2);
   log(`carried: said "${went.place}", the two stand about ${mid.map((v) => v.toFixed(2))}, the cup at ${c.map((v) => v.toFixed(2))} (bench ${b?.map((v) => v.toFixed(2))})`);
   check(Math.hypot(mid[0] - c[0] - 2, mid[1] - c[1]) < 0.5, 'the bench is not 2 m E of the blue cup');
-  log(`\n${PLACES} places, ${PLACES * 2} cups put to the left, ${PLACES * 2} found by the other's words; ${looked} printed ways against the record, ${wrongWay} wrong; ${failed} wrong in all.`);
+  log(`\n${PLACES} places, ${PLACES * 2} cups put to the left, ${PLACES * 2} found by the other's words; ${looked} printed ways to things and ${nearSouls} to the other Soul against the record, ${wrongWay} wrong; ${failed} wrong in all.`);
 } catch (e) { failed++; log(e.stack); }
 log((await book.end()).join('\n'));
 process.exit(failed || wrongWay ? 1 : 0);
