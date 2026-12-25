@@ -20,6 +20,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync, realpathSync } fro
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expandScene } from '../../src/creator/scenes.mjs';
 import { makeHome, startWorld } from './world.mjs';
 
 const HERE = import.meta.dirname;
@@ -60,7 +61,7 @@ async function main() {
     h = await makeHome(world, file('cast.json'));
     copyFileSync(file('md'), join(h.dir, `${a.name}.md`));
     log(`${h.people.map((p) => p.name).join(', ')} are in the world; the page: ${a.name}.md\n\n${readFileSync(file('md'), 'utf8')}`);
-    if (a.minds === 'scripted') { const { play } = await import('./scripted.mjs'); await end(await play({ name: a.name, world, h, set, log }) ? 0 : 1); return; }
+    if (a.minds === 'scripted') { const { play } = await import('./scripted.mjs'); await end(await play({ name: a.name, world, h, log, titles: new Map(expandScene(JSON.parse(readFileSync(file('setting.json'), 'utf8'))).map((o, k) => [String(set.names?.[k + 1]), o.title])) }) ? 0 : 1); return; }
     if (a.minds === 'claude') {
       const dir = realpathSync(h.dir), p = spawn('claude', claudeArgs(a.name, dir), { cwd: dir, stdio: 'inherit', env: { ...process.env, SOULS_HOME: h.home } });
       p.on('error', (e) => { console.error(`Claude Code did not start: ${e.message}`); end(1); });

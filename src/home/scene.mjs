@@ -85,6 +85,9 @@ export function pageFaults(page) {
 /** The names of `cast` that `words` say, as whole words. */
 const namesIn = (words, cast) => cast.filter(({ name }) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(words)).map((c) => c.name);
 
+/** Of `names`, those the words have doing something: at the start of a clause (`Mira welcomes Dov, and Bo claps`: Mira, Bo). */
+const doing = (words, names) => names.filter((n) => new RegExp(`(?:^|[,;.]\\s*|\\b(?:and|then|while)\\s+)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(words));
+
 // ---- the scene that is on ----
 
 export function sceneOn(home, now = Date.now()) {
@@ -255,7 +258,7 @@ export function endScene(home, args, now = Date.now()) {
     if (p.n && scene.begun.some((b) => b.n === p.n && b.at > p.at)) continue;
     const idle = own(p).filter((s) => s.seenS === null);
     for (const s of idle.filter((x) => x.refused.length)) out.push(`In ${stepName(p)} the world refused what ${s.name} tried (${counted(s.refused)}).`);
-    const none = idle.filter((x) => !x.refused.length).map((s) => s.name);
+    const does = doing(p.words, p.who), none = idle.filter((x) => !x.refused.length && (!does.length || does.includes(x.name))).map((s) => s.name);
     if (none.length) out.push(`In ${stepName(p)} ${none.join(' and ')} did nothing that shows.`);
   }
   for (const c of scene.changes) out.push(`Changed: ${c.words.replace(/[.!]$/, '')}.`);

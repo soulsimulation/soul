@@ -25,13 +25,14 @@ const handsOf = (h, name, log) => {
   return me;
 };
 
-/** The world as its creator reads it: `one(title)` and `all(title)` things by their title, `on(id)` who is in one. */
-async function eyesOf(world) {
-  const nodes = (await world.god('describe')).nodes ?? [], titled = (t) => nodes.filter((n) => String(n.text ?? '').toLowerCase() === t);
-  return { all: titled, one: (t) => titled(t)[0] ?? null, on: (id) => nodes.filter((n) => n.parent === id && /^souls:body/.test(n.kind)).length,
+/** The world as its creator reads it: `one(title)`, `all(title)` the setting's things (`titles`: id → title), `on(id)` who is in one. */
+async function eyesOf(world, titles) {
+  const nodes = (await world.god('describe')).nodes ?? [], titled = (t) => nodes.filter((n) => titles.get(String(n.id))?.toLowerCase() === t);
+  return { all: titled, one: (t) => titled(t)[0] ?? null, on: (id) => nodes.filter((n) => String(n.parent) === String(id) && /^souls:body/.test(n.kind)).length,
     fields: async (id) => (await world.god('describe', id)).fields ?? {} };
 }
-const metres = (a, b) => (a?.at && b?.at ? Math.hypot(a.at[0] - b.at[0], a.at[2] - b.at[2]) / 1000 : Infinity);
+/** How far apart two things of one floor stand, m; what lies on the other is with it. */
+const metres = (a, b) => (a && b && String(a.parent) === String(b.id) ? 0 : a?.at && b?.at && String(a.parent) === String(b.parent) ? Math.hypot(a.at[0] - b.at[0], a.at[2] - b.at[2]) : Infinity);
 
 /**
  * Each scene. `minds`: what a Soul does with the words its turn shows it, first match, the newest change before what has
@@ -143,13 +144,13 @@ export const PLAYS = {
       { last: true, is: (e) => e.on(e.one('garden bench')?.id) === 2 },
       { is: async (e) => (await e.fields(e.one('garden gate').id)).open === true }],
     /** What a carrier sees of its own load, here read from the world. */
-    sees: (world) => ({ there: async () => { const e = await eyesOf(world); return metres(e.one('garden bench'), e.one('blanket')) < 1; }, down: async () => { const e = await eyesOf(world), b = e.one('garden bench'); return metres(b, e.one('blanket')) < 1.5 && !/carry/.test(JSON.stringify(b.marks ?? '')); } }),
+    sees: (world, titles) => ({ there: async () => { const e = await eyesOf(world, titles); return metres(e.one('garden bench'), e.one('blanket')) < 1; }, down: async () => { const e = await eyesOf(world, titles), b = e.one('garden bench'); return metres(b, e.one('blanket')) < 1.5; } }),
   },
 };
 
 /** Plays scene `name` in `world` with the Souls of the home `h`. True when it was played to its end, mishap and all. */
-export async function play({ name, world, h, log }) {
-  const { minds, mends, good, sees } = PLAYS[name], reports = new Map(), last = new Map(), used = new Set(), so = good.map(() => false), on = sees?.(world);
+export async function play({ name, world, h, titles, log }) {
+  const { minds, mends, good, sees } = PLAYS[name], reports = new Map(), last = new Map(), used = new Set(), so = good.map(() => false), on = sees?.(world, titles);
   const director = async (...words) => { const r = await h.souls(words, { ms: 60_000 }), a = r.lines.at(-1) ?? { ok: r.code === 0, detail: (r.out + r.err).slice(-400) }; log(`$ ${words.join(' ')}\n  ${cut(a, 1500)}`); return a; };
   const turn = async (who) => {
     const me = handsOf(h, who, log), t = await me.cmd('turn'), words = [...(t.scene?.changed ?? []).slice(-1), t.scene?.now ?? ''], key = JSON.stringify([t.scene?.changed ?? [], words.at(-1)]);
@@ -162,7 +163,7 @@ export async function play({ name, world, h, log }) {
   const turns = (list) => Promise.all((list ?? []).map((c) => turn(c.replace(/ turn$/, ''))));
   // the loop beside the scene, as ever: whoever was spoken to gets a turn
   const loop = async () => { await turns((await director('next', '--now')).turns); };
-  const look = async (end = false) => { const now = JSON.stringify((await director('scene')).begun ?? []), e = await eyesOf(world); for (const [k, g] of good.entries()) if (!so[k] && (end || !g.last)) so[k] = Boolean(await g.is(e, h, now)); };
+  const look = async (end = false) => { const now = JSON.stringify((await director('scene')).begun ?? []), e = await eyesOf(world, titles); for (const [k, g] of good.entries()) if (!so[k] && (end || !g.last)) so[k] = Boolean(await g.is(e, h, now)); };
 
   await director('help', 'scene');
   const start = await director('scene', 'start', `${name}.md`);

@@ -114,6 +114,9 @@ test('a scene that goes another way: what came out differently is said in senten
     'Changed: Bo brings a chair, the bench is full.', 'Did not come true: "somebody says something to Dov".']);
   assert.deepEqual([measure.done, measure.by_hand], [false, { changes: 1, not_on_page: 1, wishes: 1 }]);
   assert.match(say.at(-1), /stepped in 3 times\.$/);
+  // Who is only spoken of in a part is not said to have done nothing; who was to act and did not is.
+  run(100, 'start', page); run(110, 'now', 'Mira welcomes Dov, and Bo says something kind'); trace(home, 's_mira', act(111, 9, 'souls:say'));
+  assert.deepEqual(run(120, 'end', '--good', 'none').say.filter((s) => /did nothing/.test(s)), ['In "Mira welcomes Dov, and Bo says something kind" Bo did nothing that shows.']);
 });
 
 test('tokens are read from what the app wrote, once for each message and within the scene only; a file with none is not known', () => {
