@@ -183,6 +183,7 @@ import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as held
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
@@ -573,6 +574,7 @@ const replacedBy = new Map(); // #5670: a serving act → the agent's newer move
 const endedOf = new Map(); // #5920: the latest own acts' ends, {kind, reason}: a replacer's end may come before the one it replaced
 const mailGot = new Map(); // #5670: a message → when this daemon was given it (ms, this machine's clock)
 const replyOf = new Map(); // C15: a message's reply, sent with its close
+const saidOf = new Map(); // what a creator's last messages were about (id → `said`), kept past their close for `look --message`
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
@@ -883,7 +885,7 @@ const notedMail = new Set(); // messages an interim `ack` (no --close) answered
 function ownerOf() {
   const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
   if (!open.length) return null;
-  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at }));
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m, { again: handedMail.has(m.id) || readMail.has(m.id) }) })); // what it is about: in full until a reader has had the message, then in short
   return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
 }
 /** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
@@ -1449,6 +1451,8 @@ function onText(text, sock) {
     if (readMail.has(m.id)) { toldRead.delete(m.id); tellRead(); }
     return;
   }
+  if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
+  if (m.said) { saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -3447,6 +3451,13 @@ async function answer(req, conn = null) {
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
   switch (req.op) {
+    // `look --message <id>`: what the owner's message was about, in full, open or closed
+    case 'about': {
+      const id = String(req.id ?? ''), said = saidOf.get(id);
+      if (said) return { ok: true, id, about: aboutFor({ said }).about ?? {} };
+      if (mail.has(id) || closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
+      return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
+    }
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
       // sends nothing and takes nothing. A daemon just signed in waits for the gateway's first read of the mailbox
@@ -4961,12 +4972,21 @@ function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
 /** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
  *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
 function meantFor(m) {
+  const about = aboutFor(m);
   try {
     const rows = rowsOf(copy);
-    if (!rows.size || !String(m.text ?? '').trim()) return {};
+    if (!rows.size || !String(m.text ?? '').trim()) return about;
     const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
-    return meant.length ? { meant } : {};
-  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return {}; }
+    return { ...about, ...(meant.length ? { meant } : {}) };
+  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
+}
+/** What a creator's message says it is about (`about`, mail-about.mjs), as the copy has it now; none when it says nothing. `how`: `{ again }`, the short form. */
+function aboutFor(m, how) {
+  if (!m.said) return {};
+  try {
+    const about = aboutOf(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), m.said, how);
+    return Object.keys(about).length ? { about } : {};
+  } catch (e) { log(`about: ${String(e.message ?? e).slice(0, 160)}`); return { about: m.said }; }
 }
 /** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
 const readyChoices = (verb, words) => {

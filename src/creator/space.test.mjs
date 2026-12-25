@@ -239,6 +239,28 @@ test('look with no picture answers in words from the copy: what, where, what is 
   assert.ok(pw, 'drawn() stand-in left as it was');
 });
 
+test('look --message: the view a message came with is drawn, and each thing selected is found in the picture', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'look-message-')), { ask: rest } = asking(), view = { from: [100, 8, 12], to: [100, 0, 0] }, evaluated = [];
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
+  const abouts = { m_1: { selected: [{ id: 'b-1', at: '100,0' }, { id: 'b-9', gone: true }], view }, m_2: { selected: [{ id: 'b-1' }] }, m_3: {} };
+  const ask = async (r) => (r.op === 'about' ? { ok: true, id: r.id, about: abouts[r.id] } : rest(r));
+  const page = {
+    goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }),
+    evaluate: async (fn, args) => { if (String(fn).includes('webgl2')) return true; if (args) { evaluated.push(args); return { eye: args[0], target: args[1], at: { 'b-1': [640, 360] } }; } return String(fn).includes('director') ? 7 : undefined; },
+  };
+  const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  const seen = await runLook([], { home, ask, pw, cwd: home, message: 'm_1' });
+  assert.deepEqual([seen.ok, seen.camera.mode, seen.camera.eye, seen.camera.target, seen.in_picture], [true, 'message', view.from, view.to, { 'b-1': [640, 360] }]);
+  assert.deepEqual([seen.picture, seen.about], [join(home, 'shot-message-m_1.png'), abouts.m_1]);
+  assert.deepEqual(evaluated.at(-1), [view.from, view.to, ['b-1']], 'what is gone is not looked for');
+  // no browser: the words are of the thing selected, and what the message was about is told all the same
+  const words = await runLook([], { home, ask, pw: null, cwd: home, message: 'm_1' });
+  assert.deepEqual([words.picture, words.words.of.id, words.about], [null, 'b-1', abouts.m_1]);
+  await assert.rejects(runLook([], { home, ask, pw, cwd: home, message: 'm_2' }), (e) => e.code === 'look.no-view' && /look b-1 shows/.test(e.message));
+  await assert.rejects(runLook([], { home, ask, pw, cwd: home, message: 'm_3' }), (e) => e.code === 'look.no-view' && /ask your owner/.test(e.message));
+  await assert.rejects(runLook([], { home, ask: async () => ({ ok: false, code: 'look.message-unknown', detail: 'no message' }), pw, cwd: home, message: 'm_4' }), { code: 'look.message-unknown' });
+});
+
 // souls#6931: the creator Start's picture on a fresh home. The first look has no browser driver: it answers in words, and
 // its `next` names the one setup step. That step (`recordings setup --yes`, here from a stand-in registry whose driver
 // draws a stand-in page and writes the file it is asked for) is done, and the same look then writes the picture.

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { help } from '../cli/souls.mjs';
-import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
+import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, lookFrom, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
   const o = parseShoot(['the', 'west', 'chair', '--out', 'c.jpg', '--size', '640x360']);
@@ -162,4 +162,15 @@ test('--face: a Soul\'s head and shoulders, drawn large and cut to its face band
   assert.deepEqual([framed.face.framed, framedShots.at(-1).clip], ['page', undefined], 'a page that frames the face is taken whole');
   await assert.rejects(shoot(parseShoot(['lamp', '--face']), { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) }), { code: 'face-is-a-souls' });
   await assert.rejects(shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'shot-ready' }) }), { code: 'face-needs-capture' });
+});
+
+test('look --message: the camera stands where the owner\'s did, and a thing is found where it is drawn', () => {
+  const was = [globalThis.v2, globalThis.innerWidth, globalThis.innerHeight], put = [];
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } set(...a) { [this.x, this.y, this.z] = a; } toArray() { return [this.x, this.y, this.z]; } project() { return new P(this.x / 10, this.y / 10, 0.5); } }
+  const camera = { position: new P(), lookAt: (...a) => put.push(a), updateMatrixWorld() {} }, at = { 's.1': [5, 5, 0], 's.2': [20, 0, 0] };
+  Object.assign(globalThis, { innerWidth: 1000, innerHeight: 500, v2: { director: { free: () => put.push('free') }, cam: { camera, controls: { target: new P(), update: () => put.push('update') } }, world: { nodes: new Map(Object.keys(at).map((k) => [k, {}])), frame: (k) => ({ elements: [...Array(12).fill(0), ...at[k], 1] }) } } });
+  try {
+    assert.deepEqual(lookFrom([[1, 2, 3], [4, 5, 6], ['s-1', 's-2', 's-9']]), { eye: [1, 2, 3], target: [4, 5, 6], at: { 's-1': [750, 125], 's-2': false, 's-9': false } });
+    assert.deepEqual(put, ['free', [4, 5, 6], 'update']);
+  } finally { [globalThis.v2, globalThis.innerWidth, globalThis.innerHeight] = was; }
 });
