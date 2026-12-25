@@ -40,20 +40,27 @@ function roomBy(rows, r, [x, , z]) {
 // `level_under`), so a place beside a thing is reached by a point only where the thing's own level is that one.
 /** Two levels this far apart are never one step, µm: under half a storey, over a table or a raised floor. */
 const APART = 1_200_000;
+/** What a walk that way keeps from a raised floor's edge, µm. */
+const CLEAR = 400_000;
 const floorUnder = (rows, r) => { let at = r; for (let n = 0; at && n < 64 && !/:floor$/.test(String(at.kind)); n++) at = rows.get(at.parent); return at ?? null; };
 /** The heights a floor or deck is walked at, µm, each with its outline on the plan. */
 const topsOf = (rows, f) => { const { pos, rot } = placeOf(rows, f.id); return (f.surfaces ?? []).map(([y, ring]) => ({ on: f.id, y: pos[1] + y * 1000, ring: ring.map(([x, z]) => { const v = turn(rot, [x * 1000, 0, z * 1000]); return [v[0] + pos[0], v[2] + pos[2]]; }) })); };
+/** Every top there is at the plan's [x, z] µm. */
+const topsAt = (rows, [x, z]) => [...rows.values()].filter((f) => /:floor$/.test(String(f.kind))).flatMap((f) => topsOf(rows, f)).filter((t) => inRing(t.ring, x, z));
 /** What row `r` stands on (a floor's or deck's id, null for the open ground), that level's height (the top under it, else its own),
- *  and the height `base` its house or deck stands at. */
+ *  and the height `base` its house or deck stands at. One in no floor of the tree is on the top it stands at, if any; one that
+ *  hangs past its own floor's edge is over the next top below. */
 function levelOf(rows, r) {
-  const f = floorUnder(rows, r), y = (x) => placeOf(rows, x.id).pos[1], own = y(r), tops = f ? topsOf(rows, f).map((t) => t.y) : [], under = tops.filter((v) => v <= own + 300_000);
-  let top = r; for (let up = rows.get(r.parent), n = 0; up && !/:ground$/.test(String(up.kind)) && n < 64; up = rows.get(up.parent), n++) top = up;
-  return { on: f?.id ?? null, y: under.length ? Math.max(...under) : tops.length ? Math.min(...tops) : own, base: tops.length ? y(top) : null };
+  const y = (x) => placeOf(rows, x.id).pos[1], own = y(r), spot = spotOf(rows, r.id) ?? placeOf(rows, r.id).pos, at = [spot[0], spot[2]], under = (tops, most = Infinity) => tops.filter((t) => t.y <= own + 300_000 && t.y >= own - most).sort((a, b) => b.y - a.y)[0];
+  let f = floorUnder(rows, r), tops = f ? topsOf(rows, f) : [], on = under(tops);
+  if (!f || (tops.length && !tops.some((t) => inRing(t.ring, ...at)))) { const next = under(topsAt(rows, at), f ? Infinity : 300_000); if (next) { on = next; f = rows.get(next.on); tops = [next]; } }
+  let top = f && f.id === on?.on ? f : r; for (let up = rows.get(top.parent), n = 0; up && !/:ground$/.test(String(up.kind)) && n < 64; up = rows.get(up.parent), n++) top = up;
+  return { on: f?.id ?? null, y: on ? on.y : tops.length ? Math.min(...tops.map((t) => t.y)) : own, base: tops.length ? y(top) : null };
 }
 /** Why a walk from `mine` to the bare `point` [x, z] µm may end on another level than `its` (both `levelOf`'s): 'edge', where its
  *  raised floor does not reach that far, 'level', where another is nearer the walker's height, or null. */
 function missed(rows, mine, its, [x, z]) {
-  const there = [...rows.values()].filter((f) => /:floor$/.test(String(f.kind))).flatMap((f) => topsOf(rows, f)).filter((t) => inRing(t.ring, x, z)), gap = Math.abs(its.y - mine.y), apart = (t) => Math.abs(t.y - its.y) > APART;
+  const there = topsAt(rows, [x, z]), gap = Math.abs(its.y - mine.y), apart = (t) => Math.abs(t.y - its.y) > APART;
   if (its.base !== null && Math.abs(its.y - its.base) > APART && there.every(apart)) return 'edge';
   return (gap > APART && its.on !== null && its.on !== mine.on) || there.some((t) => apart(t) && Math.abs(t.y - mine.y) < gap) ? 'level' : null;
 }
@@ -82,6 +89,15 @@ export function pointSaid(p, r, { rows, kinds, me }) {
     if (why) {
       const far = Math.abs(its.y - own.y) / 1e6, how = there === here ? `${Math.round(far * 10) / 10} m ${its.y > own.y ? 'higher' : 'lower'} than you` : `${named(there)} and you are ${named(here)}`;
       return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
+    }
+  }
+  if (!r) {
+    // Off the raised floor the Soul itself stands on a walk ends on the ground under it: how far that way the floor goes
+    const own = { ...levelOf(rows, rows.get(me.id)), y: mine.pos[1] }, off = [point[0] - mine.pos[0], point[1] - mine.pos[2]], far = Math.hypot(...off), on = (d) => missed(rows, own, own, [0, 1].map((k) => mine.pos[k * 2] + off[k] * d / far)) !== 'edge';
+    if (far && !on(far)) {
+      let d = 0; for (const step of [500_000, 100_000, 10_000]) while (on(d + step)) d += step;
+      const most = Math.round((d - CLEAR) / 1e5) / 10;
+      return { code: 'place-off-floor', detail: `${at.said} of where you stand is off the edge of the floor you stand on: ${most > 0 ? `at most ${most} m that way` : 'the edge is right there: say another side'}` };
     }
   }
   return { point, place: `${at.said} of ${r ? `${of.name} (${of.id})` : 'where you stood'}` };
