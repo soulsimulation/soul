@@ -5,7 +5,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { kindsIn, withBody } from './state.mjs';
+import { shownKindsIn, withBody } from './state.mjs';
 
 /** One value kept for one key: `get(key, make)` makes it again only when an element of `key` (a list) differs. */
 export function keptOne() {
@@ -42,7 +42,7 @@ export function folderStamp(dir) {
  *  took 0.4 to 0.8 s on a loaded machine, and every change to the copy read them all again. */
 export function keptKinds() {
   const kept = keptOne();
-  return (dir, body) => withBody(kept.get([dir, folderStamp(dir)], () => kindsIn(dir)), body);
+  return (dir, body) => withBody(kept.get([dir, folderStamp(dir)], () => shownKindsIn(dir)), body);
 }
 
 /**

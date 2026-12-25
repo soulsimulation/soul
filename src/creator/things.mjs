@@ -16,6 +16,7 @@
 
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -353,7 +354,7 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     if (area && !(s.x >= Math.min(area[0], area[2]) && s.x <= Math.max(area[0], area[2]) && s.z >= Math.min(area[1], area[3]) && s.z <= Math.max(area[1], area[3]))) continue;
     if (near && Math.hypot(s.x - near[0], s.z - near[1]) > radius) continue;
     if (within && (within.ids.includes(n.id) || !within.rings.some((r) => inside([s.x, s.z], r)))) continue;
-    out.push({ id: n.id, kind: k, ...(nm ? { name: nm } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
+    out.push({ id: n.id, kind: k, ...(nm ? { name: cleanName(nm) } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
     if (out.length >= most) break;
   }
   return out;

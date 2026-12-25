@@ -32,6 +32,7 @@ import { standThere } from '../cli/act-wait.mjs';
 import { nameArg, nameCalled, nameWords } from '../cli/command-names.mjs';
 import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
+import { cleanName, NAME_IN_WORDS } from '../soul/clean.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -1062,7 +1063,7 @@ export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, mos
  */
 export function thingName(rows, r, entry = null) {
   const k = local(plainKind(r?.kind));
-  if (r?.name && (r.titled || r.name !== `${k} ${String(r.id ?? '').replace(/^.*-/, '')}`)) return r.name;
+  if (r?.name && (r.titled || r.name !== `${k} ${String(r.id ?? '').replace(/^.*-/, '')}`)) return cleanName(r.name, NAME_IN_WORDS);
   let said = null;
   for (const x of rows.values()) if (x.parent === null && x.kindWords) { said = x.kindWords; break; }
   const common = entry?.card?.name, named = typeof entry?.text?.[common] === 'string' ? entry.text[common].trim() : '';

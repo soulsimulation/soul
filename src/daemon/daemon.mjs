@@ -278,6 +278,7 @@ import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
+import { cleanLine, cleanText } from '../soul/clean.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -2130,7 +2131,7 @@ function onItem(bytes) {
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
-  const e = { kind: 'heard', from, words: words === '-' ? null : Buffer.from(words, 'hex').toString('utf8'), whisper: audience !== '-', sequence: Number(sequence), at: Number(at) };
+  const e = { kind: 'heard', from, words: words === '-' ? null : cleanText(Buffer.from(words, 'hex').toString('utf8')), whisper: audience !== '-', sequence: Number(sequence), at: Number(at) };
   // Its own line comes by its grant's id or its body's: not heard, but kept in memory as said.
   // #8719: that copy says whether the Soul it was said to heard it, which its `say --to` waits for.
   if (mineIn(rowsOf(copy)).includes(from)) { if (saidToThem.any()) saidToThem.copied(intentBehind(entryOf(item)), heardTo(item)); rememberLine(e); return; }
@@ -4426,7 +4427,9 @@ const server = createServer((c) => {
           // code (#5950: `feedback` sends the last few ops and codes, never their words). The CLI's own waiting polls
           // (`act --wait`'s quiet receipts) print nothing and are not traced; a request the CLI sends as part of the one
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
-          const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
+          // The last net under the names cleaned where they come in: nothing unseen leaves here (`cleanLine`), but in what a creator's
+          // command reads to write again (`fields`) or to choose a thing by (`written`).
+          const line = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }), said = (op === 'fields' || asked?.written === true ? line : cleanLine(line)) + '\n';
           if (name !== null) answered.tell(name, said);
           const polled = op === 'receipt' && asked?.quiet === true;
           // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.

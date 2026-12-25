@@ -12,6 +12,7 @@ import { valuesText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
 import { DECIDE } from './errand.mjs';
+import { quoted } from '../soul/quoted.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -198,7 +199,7 @@ export function lineOf(e, ctx = {}) {
  * `not-released`, with its `leave`).
  */
 export function overNote(e, held) {
-  const ev = e.event, name = ev?.title !== undefined ? `the event "${ev.title}"` : ev ? 'the event held there' : 'the time of what was held there';
+  const ev = e.event, name = ev?.title !== undefined ? `the event ${quoted(ev.title)}` : ev ? 'the event held there' : 'the time of what was held there';
   const out = held === false ? 'you have been let out of your place' : 'the world is letting you out of your place (your own exit, as a leave would)';
   return `${name} ended${ev?.ended_at ? ` at ${ev.ended_at}` : ''}, so it is over for everyone there: ${out} at ${e.activity}; nothing to send to leave`;
 }

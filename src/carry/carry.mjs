@@ -52,6 +52,7 @@ import { ownPlace } from '../brief/roams.mjs';
 import { isSpot, sideSpot, toSpot } from './spot.mjs';
 import { onceAnEntry } from '../check/once-an-entry.mjs';
 import { nameArg } from '../cli/command-names.mjs';
+import { answersTo, calledOf } from '../soul/clean.mjs';
 
 export const CARRY_ENTRY = 'mars:carry';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -433,10 +434,10 @@ export function byName(req, rows) {
     const v = out[k];
     if (v === undefined || ID.test(String(v)) || v === 'here' || pointOf(v)) continue;
     const want = String(v).trim().toLowerCase();
-    let named = all.filter((r) => [r.name, ...(r.aliases ?? [])].some((n) => String(n ?? '').trim().toLowerCase() === want));
+    let named = all.filter((r) => answersTo(r, want));
     // None by the whole name: as said ("the loading spot" for `loading-spot`), dashes and underscores as spaces.
     const said = (n) => String(n ?? '').trim().toLowerCase().replace(/^the\s+/, '').replace(/[\s_-]+/g, ' ');
-    if (!named.length) named = all.filter((r) => [r.name, ...(r.aliases ?? [])].some((n) => said(n) === said(v)));
+    if (!named.length) named = all.filter((r) => calledOf(r).some((n) => said(n) === said(v)));
     // A map's place can share a thing's name (Mars College's `rack-bay` place and its rack bay): a place is never
     // gripped, taken or seated into, so with a thing of that name the thing is meant.
     const things = named.filter((r) => !/:place$/.test(String(r.kind ?? '')));

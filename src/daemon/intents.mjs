@@ -77,7 +77,7 @@ export function soulNamed(w, code, usage, ambiguous = code) {
   const want = String(w ?? '').trim(), lower = want.toLowerCase();
   const souls = rows.filter((r) => r !== me && (r.soul !== undefined || r.kind === me?.kind));
   const exact = souls.filter((r) => r.id === want || r.soul === want);
-  const found = exact.length ? exact : souls.filter((r) => r.name.toLowerCase() === lower);
+  const byShown = exact.length ? exact : souls.filter((r) => r.name.toLowerCase() === lower), found = byShown.length ? byShown : souls.filter((r) => r.called?.some((n) => n.trim().toLowerCase() === lower));
   if (found.length === 1) return { id: found[0].id, name: found[0].name };
   if (found.length > 1) return { code: ambiguous, detail: `${found.length} Souls are called ${want}: use the id (${found.map((r) => r.id).join(', ')})` };
   if (ID.test(want) && want !== me?.id) return { id: want, name: want };

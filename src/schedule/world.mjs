@@ -5,6 +5,8 @@ import { worldNow } from '../clock/clock.mjs';
 import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 const DAY = 86_400_000_000n;
 const floor = (p, q) => p >= 0n ? p / q : -((-p + q - 1n) / q);
@@ -164,6 +166,7 @@ function wordsOf(v, words) {
  */
 export function calendarItems(copy, kinds) {
   const out = [], words = publicWordsOf(copy);
+  const shown = (said) => (said === null ? null : cleanName(said, Infinity)); // a Soul's words: one plain line
   for (const m of recordsOf(copy)) {
     const id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
     if (!id || !isCalendarEntry(entry)) continue;
@@ -179,7 +182,7 @@ export function calendarItems(copy, kinds) {
       if (name && other) links[name].push(other);
     }
     const num = (v) => (typeof v === 'bigint' ? Number(v) : Number.isSafeInteger(v) ? v : null);
-    out.push({ id, kind, parent: m.has(3) ? idOf(m.get(3)) : null, start: num(field('start')), end: num(field('end')), words: wordsOf(field('words'), words), links });
+    out.push({ id, kind, parent: m.has(3) ? idOf(m.get(3)) : null, start: num(field('start')), end: num(field('end')), words: shown(wordsOf(field('words'), words)), links });
   }
   return out;
 }
@@ -582,8 +585,8 @@ export function comingWakes(items, { rows, me, all = items }) {
     if (i.start === null || out.has(i.id)) return;
     // #8543: an event's place is its place link alone; a programme's part with none is still woken at its parent (#8450)
     const placeId = placeOfItem(i) ?? (i.links.part_of?.length ? i.parent : null), place = placeId ? rows.get(placeId)?.name ?? placeId : null;
-    const title = i.words === null ? 'an event (its words withheld)' : `"${i.words}"`;
-    const of = programme ? `, part of ${programme.words === null ? 'a programme' : `"${programme.words}"`}` : '';
+    const title = i.words === null ? 'an event (its words withheld)' : quoted(i.words);
+    const of = programme ? `, part of ${programme.words === null ? 'a programme' : quoted(programme.words)}` : '';
     const wake = `${title} starts now${place ? ` at ${place}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
     // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told
     // as missed. Keyed by its start too: an event moved to a new start wakes again.
@@ -651,7 +654,7 @@ export const eventsEnded = (items, view, most = SOON_SHOWN) => [...endedAt(items
 
 /** #8522: the words a `to_join` line or an event's row says of an ended event: `its event "<title>" ended at 18:52`
  *  (a title's brackets dropped: a line's brackets are read by them). */
-export const endedWords = (e) => `its event${e.title !== undefined ? ` "${String(e.title).replace(/[()]/g, '')}"` : ''} ended${e.ended_at ? ` at ${e.ended_at}` : ''}`;
+export const endedWords = (e) => `its event${e.title !== undefined ? ` ${quoted(String(e.title).replace(/[()]/g, ''))}` : ''} ended${e.ended_at ? ` at ${e.ended_at}` : ''}`;
 
 /** #8522: `to_join`'s things (`openNear`) with each at a place in `ended` (`endedAt`) that this Soul holds no place at
  *  saying its event ended (`endedWords`) among the facts in its line's brackets. */

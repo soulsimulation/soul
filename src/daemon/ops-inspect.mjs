@@ -21,6 +21,7 @@ import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
@@ -350,10 +351,10 @@ export async function historyAnswer(req) {
   const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
   if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();
-  for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, String(v.person.name).slice(0, 40));
+  for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, cleanName(v.person.name, 40) || v.person.id);
   // #6062: a joined body is its own node; the world's history and memory name its Soul, so `--soul <name>` asks that.
   for (const r of rows.values()) if (r.soul && r.name && !names.has(r.soul)) names.set(r.soul, r.name);
-  const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low);
+  const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low) ?? [...rows.values()].find((r) => r.called?.some((n) => n.toLowerCase() === low));
   const id = ID.test(asked) ? asked : low === 'me' ? ME
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };

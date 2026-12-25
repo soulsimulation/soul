@@ -10,6 +10,7 @@
 
 import { createHash } from 'node:crypto';
 import { F_HOURS, hoursText } from '../schedule/hours.mjs';
+import { cleanAll, cleanName, cleanText } from '../soul/clean.mjs';
 import { roamOf } from './roams.mjs';
 
 const SIMPLE = { 20: false, 21: true, 22: null };
@@ -370,6 +371,8 @@ export function kindWordsIn(text) {
   }
   return out;
 }
+/** Those words as they are printed and found by (`kindWordsIn` gives them as written, for the edit that writes them again). */
+const shownKindWords = (text) => new Map([...kindWordsIn(text)].map(([kind, words]) => [kind, words.map((w) => cleanName(w)).filter(Boolean)]).filter(([, words]) => words.length));
 /** A Soul's body's own public line (worldd `words::DESCRIPTION`, field 31): its owner's words, set by a describe. */
 export const F_BODY_LINE = 31;
 /** The most of a description a row carries, in bytes (the catalog design, section 2). */
@@ -568,6 +571,8 @@ export function definedKey(copy) {
   rowsOf(copy);
   return ROWS.get(copy)?.ownKey ?? '';
 }
+/** A description's words as they are printed: its lines kept, each clean. */
+const cleanAbout = (words) => (words == null ? null : cleanText(words).split('\n').map((l) => cleanName(l, Infinity)).join('\n').trim());
 /** A description as a row carries it: at most [`WHAT_MOST`] bytes, cut on a whole character, or null. */
 function whatOf(words) {
   if (!words) return null;
@@ -619,7 +624,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
   const fields = fieldsButGround(copy, m, rowsWas?.get(id));
   const text = [];
-  for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
+  for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(cleanText(v));
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
   const full = String(m.get(2)), entry = own.has(full) ? full : entryKind(m);
   // C30 (#3556): a body born by a join (C3) owns its `souls:body-of` link to its Soul: the row names that Soul.
@@ -632,13 +637,17 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // name among its other names (`renamesOf`), and keeps the import name as one of its own.
   const imported = namesOf(copy).get(ref), title = imported == null ? wordsAt(copy, fields, F_TITLE) : null;
   const renamed = imported != null ? renames.get(imported) : undefined;
-  const given = renamed ?? imported ?? title ?? (body ? at30 : asName(at30));
+  const written = renamed ?? imported ?? title ?? (body ? at30 : asName(at30));
+  // Names are printed clean (`../soul/clean.mjs`); as written, they are kept beside (`called`) where that differs
+  const given = written == null ? null : cleanName(written) || null;
   const name = given ?? `${kind.replace(/^.*:/, '')} ${m.get(1)[1]}`;
-  const aliases = wordsAt(copy, fields, F_ALIASES)?.split('\n').map((a) => a.trim()).filter(Boolean) ?? [];
-  if (renamed !== undefined && !aliases.includes(imported)) aliases.push(imported);
+  const others = wordsAt(copy, fields, F_ALIASES)?.split('\n').map((a) => a.trim()).filter(Boolean) ?? [];
+  if (renamed !== undefined && !others.includes(imported)) others.push(imported);
+  const aliases = others.map((a) => cleanName(a)).filter(Boolean);
+  const called = [...(written == null || written === given ? [] : [written]), ...others.filter((a) => !aliases.includes(a))];
   // K17 (#6068): its description, a creator's words on any node (field 106), else a body's own line (field 31)
-  const what = whatOf(wordsAt(copy, fields, F_WHAT) ?? (body ? wordsAt(copy, fields, F_BODY_LINE) : null));
-  const uses = wordsAt(copy, fields, F_USES)?.split('\n').map((u) => u.trim()).filter(Boolean) ?? [];
+  const what = whatOf(cleanAbout(wordsAt(copy, fields, F_WHAT) ?? (body ? wordsAt(copy, fields, F_BODY_LINE) : null)));
+  const uses = wordsAt(copy, fields, F_USES)?.split('\n').map((u) => cleanName(u)).filter(Boolean) ?? [];
   const children = childrenOf(copy, m, readM);
   // #3603: a thing on a course (replica's F_COURSE, field 80) moves by itself; a rider in it may steer it.
   // soulsimulation#10336: one put down again keeps the field with nothing in it (a bicycle once ridden): it stands.
@@ -669,6 +678,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (uses.length) row.uses = uses;
   if (members.members) { row.members = members.members; row.started = members.started; }
   row.own = d.own;
+  if (called.length) Object.defineProperty(row, 'called', { value: called }); // (not enumerable: never printed)
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)
   if (moving) Object.defineProperty(row, 'course', { value: course });
   // soulsimulation/soulsimulation#4932: what a driven thing says of its drive (87), and a way's middle line, its width
@@ -708,9 +718,14 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // #4837: the public words its text fields hold, by field number (a book's title and first page), for `wordsOf`
   // (not enumerable: printed only where an answer names them)
   const said = saidAt(copy, fields);
-  if (said) Object.defineProperty(row, 'words', { value: said });
+  if (said) {
+    const shown = cleanAll(said, cleanText);
+    Object.defineProperty(row, 'words', { value: shown });
+    // as written, for a creator's edit that writes them again (`fields`; not enumerable: never printed)
+    if (shown !== said) Object.defineProperty(row, 'wordsWritten', { value: said });
+  }
   // #6449: the root's words for the library's kinds (field 110), parsed (not enumerable: never printed)
-  if (!m.has(3) && said?.[F_KIND_WORDS]) Object.defineProperty(row, 'kindWords', { value: kindWordsIn(said[F_KIND_WORDS]) });
+  if (!m.has(3) && said?.[F_KIND_WORDS]) Object.defineProperty(row, 'kindWords', { value: shownKindWords(said[F_KIND_WORDS]) });
   // #5006 row 17: the name is the thing's own (a title, a name given it), not its kind and counter (not enumerable)
   if (given != null) Object.defineProperty(row, 'titled', { value: true });
   // souls#7822: named by its creator's title (field 4's words), for `renamesOf` (not enumerable: never printed)

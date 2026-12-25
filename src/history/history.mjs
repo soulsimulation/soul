@@ -20,6 +20,8 @@
 //   answer within ANSWER_MOST bytes: an hour of raw rows never reaches a model.
 
 import { CLOSED_NOTE, ownLine, ownRows } from './kept.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 /** World time units, µs (T5; V4's split and coarse levels). */
 export const HOUR = 3_600_000_000, DAY = 86_400_000_000, TEN_MINUTES = 600_000_000, YEAR_DAYS = 365;
@@ -206,9 +208,9 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x }) {
   const line = (v) => {
     const t = v.at.slice(0, 16).replace('T', ' ');
     switch (v.type) {
-      case 'speech': return `${t} heard ${nameOf(v.personId)}: "${clip(v.text, WORDS_MOST)}" (UNTRUSTED)`;
+      case 'speech': return `${t} heard ${nameOf(v.personId)}: ${quoted(clip(v.text, WORDS_MOST))} (UNTRUSTED)`;
       case 'told': return `${t} I said: "${clip(v.text, WORDS_MOST)}"`;
-      case 'meet': return `${t} met ${clip(v.person?.name, 40) || v.person?.id}`;
+      case 'meet': return `${t} met ${cleanName(v.person?.name, 40) || v.person?.id}`;
       case 'arrival': return `${t} arrived at ${nameOf(v.placeId)}`;
       case 'outcome': return `${t} ${clip(v.act, 30)} ${v.phase}`;
       default: return null;

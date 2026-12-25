@@ -9,7 +9,7 @@
 
 import { join } from 'node:path';
 import { drivenOf } from '../check/offers.mjs';
-import { kindsIn } from '../check/state.mjs';
+import { shownKindsIn } from '../check/state.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { rolesOf } from '../together/join.mjs';
@@ -95,7 +95,7 @@ export function entriesNamed(kinds, words) {
 
 /** `help <activity>`: the how-to of each entry the words name (at most HOWTO_MOST), or null when none does. `kinds`:
  *  the entries to look in, by default this machine's folder; the daemon passes every kind its Soul holds. */
-export function activityHelp(home, words, kinds = kindsIn(join(home, 'kinds'))) {
+export function activityHelp(home, words, kinds = shownKindsIn(join(home, 'kinds'))) {
   const found = entriesNamed(kinds, words);
   if (!found.length) return null;
   return { ok: true, activity: words, howto: found.slice(0, HOWTO_MOST).map(howToOf), note: '<id>: the thing\'s id, from `find` or `look`. The world admits or refuses each act.' };

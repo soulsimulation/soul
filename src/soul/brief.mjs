@@ -5,6 +5,7 @@
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
 import { OWNER_LABEL, printed, quoted } from "./quoted.mjs";
+import { unticked } from "./clean.mjs";
 
 /** The default budget, and what `look` gives the brief in an agent's turn (soulsimulation/soulsimulation#8730). The brief never
  *  exceeds what it is given, whatever the log holds, counted as it is printed: inside a JSON answer, its quotes escaped. */
@@ -22,7 +23,7 @@ export const LABEL_ROOM = 122;
 /** What a value's own two quotes, and the line's, add to it as printed. */
 const QUOTES = 6;
 
-const named = (v) => quoted(v, NAME_BYTES);
+const named = (v) => quoted(unticked(v), NAME_BYTES);
 /** An id is shown bare only when it is plainly one; a source's comes from a world. */
 const tag = (id) => `[${/^[\w:.-]{1,160}$/.test(id ?? "") ? id : "id withheld"}]`;
 const times = (n) => (n === 1 ? "once" : `${n} times`);
