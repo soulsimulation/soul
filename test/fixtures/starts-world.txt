@@ -1,5 +1,5 @@
 const at = process.env.WORLDD ?? 'worldd';
 const p = spawn(WORLDD, ['serve']);
-await run(bin('gatewayd'), ['--listen', '127.0.0.1:0']);
+await run(bin('gatewayd'), []);
 const built = join(root, 'target/debug/testworld');
 import { faults } from '../e2e/faults.mjs';
