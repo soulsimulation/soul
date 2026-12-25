@@ -165,7 +165,7 @@ export const PLAYS = {
 /** Plays scene `name` in `world` with the Souls of the home `h`. True when it was played to its end, mishap and all. */
 export async function play({ name, world, h, titles, log }) {
   const { minds, mends, good, sees } = PLAYS[name], reports = new Map(), last = new Map(), used = new Set(), heard = new Map(), so = good.map(() => false), on = sees?.(world, titles);
-  const director = async (...words) => { const r = await h.souls(words, { ms: 60_000 }), a = r.lines.at(-1) ?? { ok: r.code === 0, detail: (r.out + r.err).slice(-400) }; log(`$ ${words.join(' ')}\n  ${cut(a, 1500)}`); return a; };
+  const director = async (...words) => { const r = await h.souls(words, { ms: 60_000 }), a = r.lines.at(-1) ?? (r.code === 3 ? { ok: true, nothing: 'waits' } : { ok: r.code === 0, detail: (r.out + r.err).slice(-400) }); log(`$ ${words.join(' ')}\n  ${cut(a, 1500)}`); return a; };
   const turn = async (who) => {
     const me = handsOf(h, who, log), t = await me.cmd('turn'), words = [...(t.scene?.changed ?? []).slice(-1), t.scene?.now ?? ''], key = JSON.stringify([t.scene?.changed ?? [], words.at(-1)]);
     heard.set(who, `${heard.get(who) ?? ''} ${JSON.stringify(t.items ?? [])}`);

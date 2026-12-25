@@ -1,6 +1,6 @@
 # Scenes to play live
 
-Three soft scripts for up to four Souls, each with something in the way that nobody is told about.
+Three soft scripts for up to four Souls, each with something in the way on purpose.
 
 | Scene | What happens | What is in the way |
 |---|---|---|
