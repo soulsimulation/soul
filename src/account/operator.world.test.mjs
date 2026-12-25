@@ -152,6 +152,8 @@ test('an operator edits a world by its name, says so at every step, and ends wit
   assert.ok(JSON.stringify(await cli(home, 'god', 'uploads', ...as)).includes(up.hash));
   const placed = await cli(home, 'god', 'place', 'eden:table', '--in', ground, '--at', '7,5', ...as);
   assert.deepEqual([placed.ok, /as an operator/.test(placed.acting)], [true, true], JSON.stringify(placed));
+  assert.equal((await cli(creatorHome, 'god', 'status')).ok, true);
+  await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
   const own = await cli(creatorHome, 'god', 'place', 'eden:chair', '--in', ground, '--at', '9,5');
   assert.deepEqual([own.ok, own.acting], [true, undefined], JSON.stringify(own));
   // What the creator keeps in a chest is not in the operator's copy, so not in its export either.
