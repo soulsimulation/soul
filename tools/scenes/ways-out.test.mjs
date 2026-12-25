@@ -1,12 +1,13 @@
 // soulsimulation/soulsimulation#9535: whichever way a scene ends, what it started is stopped, nothing else is, and what
 // stays is said. The real command with stand-ins for the engine's `run.sh`, the client and Claude Code; no world, no model.
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { processes } from '../../src/home/daemons.mjs';
+import { lacking } from './play.mjs';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-ways-out-'))), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -26,7 +27,7 @@ const where = process.argv[2]; mkdirSync(where, { recursive: true });
 writeFileSync(where + '/god', '#!/bin/sh\\necho \\'{"ok":true,"names":{}}\\'\\n', { mode: 0o755 });
 const s = createServer((_q, a) => a.end(readFileSync(new URL('client.mjs', import.meta.url)))).listen(0, '127.0.0.1', () => console.log('world http://127.0.0.1:' + s.address().port + '/w/x/\\nsoul  ' + where + '/soul look\\nend   Ctrl-C'));
 setTimeout(() => process.exit(), 60000);`;
-const CLIENT = `import { spawn } from 'node:child_process'; import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const CLIENT = `import { spawn, spawnSync } from 'node:child_process'; import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const home = process.env.SOULS_HOME, [a, b, c] = process.argv.slice(2), file = home + '/daemon/daemon.mjs';
 if (a === 'quit') { const p = home + '/souls/' + c + '/pid'; if (existsSync(p)) process.kill(Number(readFileSync(p, 'utf8'))); console.log('{"ok":true}'); process.exit(); }
 mkdirSync(home + '/daemon', { recursive: true }); writeFileSync(file, 'setTimeout(() => {}, 60000)');
@@ -45,7 +46,7 @@ async function play(name, { minds = 'none', until, then = () => {}, env = {}, ha
   for (const d of [tools, tmp, bin]) mkdirSync(d, { recursive: true });
   writeFileSync(join(tools, 'run.sh'), RUN); writeFileSync(join(tools, 'world.mjs'), WORLD);
   writeFileSync(join(tools, 'client.mjs'), CLIENT.replace('HALF', String(half))); writeFileSync(pids, '');
-  writeFileSync(join(bin, 'claude'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n'); console.log('chat open');\n${chat}\nsetTimeout(() => {}, 60000);`); chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'claude'), `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n'); console.log('chat open');\n${chat}\nsetTimeout(() => {}, 60000);`); chmodSync(join(bin, 'claude'), 0o755); writeFileSync(join(bin, 'caddy'), '', { mode: 0o755 });
   const p = spawn(process.execPath, [join(import.meta.dirname, 'play.mjs'), 'late-guest', '--engine', engine, '--minds', minds], { detached: true,
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, PIDS: pids, WHERE: join(tmp, 'copy'), SLOW: '', SOULS_HOME: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
@@ -90,4 +91,17 @@ test('what was played is kept, and said; what somebody else wrote there is left 
     assert.deepEqual([r.code, r.runs, r.clients, r.left.length, kept?.[2].split(', '), readdirSync(kept[1]).sort()], [0, [], 0, 1, files, files], r.out);
   }
   assert.ok(!existsSync(join(dir, 'played/tmp/copy')));
+});
+
+test('without caddy one sentence says what is missing and where to get it, and nothing is started', () => {
+  const own = join(dir, 'no-caddy'), tools = join(own, 'engine/v2/tools/dev'), tmp = join(own, 'tmp');
+  for (const d of [tools, tmp]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(tools, 'run.sh'), `#!/bin/bash\ntouch '${join(own, 'started')}'\n`);
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'play.mjs'), 'late-guest', '--engine', join(own, 'engine')], { encoding: 'utf8', env: { ...process.env, PATH: join(own, 'bin'), CADDY: '', TMPDIR: tmp } });
+  assert.deepEqual([r.status, r.stdout, existsSync(join(own, 'started')), readdirSync(tmp)], [2, '', false, []], r.stderr);
+  assert.match(r.stderr, process.platform === 'win32' ? /^A world of its own needs macOS or Linux.* Nothing was started\.\n$/ : /^caddy is missing, .* How to get it: https:.*development\.md; .* Nothing was started\.\n$/);
+  writeFileSync(join(own, 'mine'), '', { mode: 0o755 });
+  const lacks = (of) => lacking('/e', { platform: 'linux', ...of });
+  if (process.platform !== 'win32') assert.deepEqual([lacks({ caddy: join(own, 'mine') }), lacks({ caddy: 'mine', path: own })], [null, null]);
+  assert.match(lacks({ caddy: `${own}/not-there` }), /not-there is missing/);
 });
