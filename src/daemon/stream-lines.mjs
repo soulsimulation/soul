@@ -13,6 +13,7 @@ import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
 import { DECIDE } from './errand.mjs';
 import { quoted } from '../soul/quoted.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -129,8 +130,8 @@ export function lineOf(e, ctx = {}) {
     // its command and the plain join last, as a word said to it
     case 'event-start': return { kind: 'member', what: 'event-started', activity: e.placeId, place: e.place, event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), untrusted: true,
       // soulsimulation#9215: one on its way to its place by its own join is told so: news, with no command to send
-      ...(e.arriving ? { note: `it has begun at ${e.place}; you are on your way to your place there: your join goes on, send nothing for it` }
-        : TRY(`it has begun at ${e.place} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
+      ...(e.arriving ? { note: `it has begun at ${nameSaid(e.place)}; you are on your way to your place there: your join goes on, send nothing for it` }
+        : TRY(`it has begun at ${nameSaid(e.place)} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
     // soulsimulation/soulsimulation#9143: this Soul's line for a full role: its place (news), and what became of the
     // place when it came free (a turn)
     case 'line': return lineLine(e);

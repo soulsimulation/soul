@@ -19,6 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -141,7 +142,7 @@ async function turnWait(s, seconds = 10) {
 const drain = (s) => request(s.rt.socket, { op: 'wait', seconds: 0 }, 15_000);
 /** The name `s` is known by to the others: its body's in another's copy. */
 const nameOf = (s) => { const other = four.find((x) => x !== s); return cli(SOULS, other.home, ['inspect', s.body]).name; };
-const ended = (had) => (had === 'you' ? 'your turn ended' : `${had}'s turn ended`);
+const ended = (had) => (had === 'you' ? 'your turn ended' : `${nameSaid(had)}'s turn ended`);
 const brief = ({ what, had, has, why, act, by, note }) => ({ what, ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why } : {}), ...(act ? { act } : {}), ...(by ? { by } : {}), note });
 
 /** `act` passes the turn of `thing`: `has` (null: nobody) is told "your turn", and each of `told` one note as `expect`
@@ -178,15 +179,15 @@ test('#9141: at the card table every member hears the turn pass, by a card playe
   for (const s of four) draw(s, table);
   const [a, b, c, d] = four, [A, B, C] = [a, b, c].map(nameOf);
   await passes({ thing: table, has: a, told: [b, c, d], act: () => ok(a, 'act', `deal:${table}`, '--wait'),
-    expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
+    expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${nameSaid(A)}'s turn` }) });
   await passes({ thing: table, has: b, told: [a, c, d], late: d, quiet: [a], act: () => ok(a, 'act', `play_card:${table}`, '--wait'),
-    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'play_card', note: `turn: ${ended(had)} by play_card; ${B}'s turn` }; } });
+    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'play_card', note: `turn: ${ended(had)} by play_card; ${nameSaid(B)}'s turn` }; } });
   await passes({ thing: table, has: c, told: [a, d], late: a, act: () => ok(b, 'leave', table),
-    expect: () => ({ what: 'turn-passed', had: B, has: C, why: 'left', note: `turn: ${B} left; ${C}'s turn` }) });
+    expect: () => ({ what: 'turn-passed', had: B, has: C, why: 'left', note: `turn: ${nameSaid(B)} left; ${nameSaid(C)}'s turn` }) });
   // the one who left is a member no more: it hears nothing of the turns after
   await drain(b);
   await passes({ thing: table, has: d, told: [a, c], quiet: [c], act: () => ok(c, 'act', `play_card:${table}`, '--wait'),
-    expect: (s) => { const had = s === c ? 'you' : C, has = nameOf(d); return { what: 'turn-passed', had, has, why: 'act', act: 'play_card', note: `turn: ${ended(had)} by play_card; ${has}'s turn` }; } });
+    expect: (s) => { const had = s === c ? 'you' : C, has = nameOf(d); return { what: 'turn-passed', had, has, why: 'act', act: 'play_card', note: `turn: ${ended(had)} by play_card; ${nameSaid(has)}'s turn` }; } });
   assert.deepEqual((await drain(b)).events.filter((e) => e.kind === 'turn'), []);
   for (const s of [a, c, d]) ok(s, 'leave', table);
 });
@@ -227,20 +228,20 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   const [A, B] = [a, b].map(nameOf);
   await sleep(1500);
   await passes({ thing: panel, has: a, told: [b, c, d], quiet: [c, d], act: () => ok(a, 'act', `take_the_floor:${panel}`, '--wait'),
-    expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
+    expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${nameSaid(A)}'s turn` }) });
   await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
-    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${B}'s turn, by take_the_floor` }; } });
+    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'act', act: 'take_the_floor', by: B, note: `turn: ${ended(had)}; ${nameSaid(B)}'s turn, by take_the_floor` }; } });
   // soulsimulation#8122: two that leave the same links behind, told apart only by the world's word: the floor given up, and
   // taken back by the moderator. The listener, seated too far off to hear an act end, is told neither: the note says no more than that the turn ended.
-  const by = (act, who) => (s) => { const had = s === b ? 'you' : B, doer = who === b ? null : s === who ? 'you' : nameOf(who), whose = doer === null ? '' : doer === 'you' ? 'your ' : `${doer}'s `;
+  const by = (act, who) => (s) => { const had = s === b ? 'you' : B, doer = who === b ? null : s === who ? 'you' : nameOf(who), whose = doer === null ? '' : doer === 'you' ? 'your ' : `${nameSaid(doer)}'s `;
     return s !== d ? { what: 'turn-passed', had, why: 'act', act, ...(doer ? { by: doer } : {}), note: `turn: ${ended(had)} by ${whose}${act}; nobody's turn now` } : { what: 'turn-passed', had, why: 'ended', note: `turn: ${ended(had)}; nobody's turn now` }; };
-  const takesIt = () => passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'), expect: () => ({ what: 'turn-passed', has: B, note: `turn: ${B}'s turn` }) });
+  const takesIt = () => passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'), expect: () => ({ what: 'turn-passed', has: B, note: `turn: ${nameSaid(B)}'s turn` }) });
   await passes({ thing: panel, has: null, told: four, quiet: [b, c, d], act: () => ok(b, 'act', `yield_the_floor:${panel}`, '--wait'), expect: by('yield_the_floor', b) });
   await takesIt();
   await passes({ thing: panel, has: null, told: four, quiet: [c, d], act: () => ok(c, 'act', `open_the_floor:${panel}`, '--wait'), expect: by('open_the_floor', c) });
   await takesIt();
   await passes({ thing: panel, has: null, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'leave', panel),
-    expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${B} left; nobody's turn now` }) });
+    expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${nameSaid(B)} left; nobody's turn now` }) });
   for (const s of [a, c, d]) ok(s, 'leave', panel);
 });
 
