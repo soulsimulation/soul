@@ -17,7 +17,7 @@ What happens:
 Good when:
 - both sit at the same table
 If it goes wrong:
-- the table is full: somebody brings a chair
+- the table is full: both still sit at one table
 ```
 
 Its line under "Who" is that Soul's alone. A step is shown whole to every Soul it names, and to all when it names none: no secrets there. Another owner's Soul: `- Otto (guest), who sings`; invite it, never direct it.
