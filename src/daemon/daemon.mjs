@@ -174,7 +174,7 @@ import { Away } from './away.mjs';
 import { entriesFrom } from '../brief/laid.mjs';
 import { roamsBy } from '../brief/roams.mjs';
 import { KeptInbox, lineKey } from './inbox.mjs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -397,6 +397,8 @@ function readState(file) {
 }
 /** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
 const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
+/** When the process before this one last wrote its state, ms: its last sign of life where it kept no `heardAt` (a client before 0.6.37). */
+const stateWritten = statSync(rt.state, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
 // soulsimulation/soulsimulation#6444: between a mind's commands, the last answers' garbage goes back
 const garbage = givesBack({ count: busy.count, log, inUse: () => midway() });
@@ -1303,6 +1305,7 @@ async function sendBulk(bytes, sequence) {
 function current() {
   const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); passed = []; updateCheck(signedInAt); } // a new sign-in knows nothing yet
+  if (!signedIn) backAt = (state.heardAt === undefined ? Date.now() - stateWritten : away) <= GAP_MOST_MS ? performance.now() : null;
   signedIn = true;
   sayListening();
   tellRead();
@@ -1433,7 +1436,8 @@ function onText(text, sock) {
     // #5864: the gateway's word on this Soul's bell rides in the inbox frame; kept with the next durable save.
     if ('bell' in f.inbox) state.bell = bellOf(f.inbox.bell);
     try {
-      if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) for (const w of wakers.splice(0)) w();
+      const had = new Set(inbox.data.items.map((i) => i.id));
+      if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) { standIn(inbox.data.items.filter((i) => !had.has(i.id))); for (const w of wakers.splice(0)) w(); }
       invitesSeen().catch(invitesFailed);
     } catch { log('inbox durable save or acknowledgment failed; frame remains replayable'); }
     return;
@@ -2147,9 +2151,36 @@ function onItem(bytes) {
   if (e.whisper && heldInvitation(e)) { save(); invitesSeen().catch(invitesFailed); return; }
   heardLine(e);
 }
+/**
+ * Words said to this Soul in the seconds its client was away (it started again, a newer client took over, the connection
+ * was lost) reach it in the kept inbox alone, whose wake the turn budget holds back once it is spent. They are talk still
+ * going on: after a gap of at most GAP_MOST_MS the kept words that come within BACK_MS of the return are told as if heard
+ * live. Both copies then have one key, so handing one lets go of the other, uncharged (#9773). After a longer time away
+ * kept words are old words, and wait as they did; so are those said before the gap, which a connection lost again just
+ * after a long time away brings only at the second return.
+ */
+const GAP_MOST_MS = 60_000, BACK_MS = 10_000;
+let backAt = null; // when this client was back from a gap that short; else null
+function standIn(items) {
+  if (backAt === null || performance.now() - backAt > BACK_MS) return;
+  for (const i of items) {
+    if (typeof i.words !== 'string') continue; // an invitation has no live copy
+    if (Date.now() - i.saidAt > GAP_MOST_MS + BACK_MS) continue; // said before the gap
+    const from = i.speaker.replace('.', '-'), key = lineKey(from, i.saidAt, i.words);
+    if (nextQueue.hasSaid(key) || logged.some((e) => lineOfSaid(e)?.key === key)) continue; // heard live, and waiting
+    // a number of its own, never one of the world's: the inbox does not carry the entry's
+    const sequence = -1 - createHash('sha256').update(i.id).digest().readUIntBE(0, 6);
+    const e = { kind: 'heard', from, words: i.words, whisper: i.kind === 'whisper', sequence, at: i.saidAt * 1000 };
+    if (lineOfSaid(e)?.key !== key) continue; // the world counts it as said to this Soul, this client does not: it stays kept
+    heardLine(e);
+    inbox.data.told.push({ key, at: i.saidAt, by: 'stood-in' }); // for a live copy that comes after all, through a new start too
+    saveWakes();
+  }
+}
 /** Words heard, told to this Soul's reader, rules and memory. */
 function heardLine(e) {
   const said = lineOfSaid(e);
+  if (said && inbox.met('stood-in', said.key)) { showedKept(e.sequence); logEvent(e); saveWakes(); return; } // told already, and remembered
   if (said && inbox.met('kept', said.key)) { showedKept(e.sequence); logEvent(e); save(); } // #9773: its kept copy was shown
   else {
     heardSince.push(e);

@@ -2,7 +2,7 @@
 // a background command exits (tried on 0.163.0: the command ended, the chat stayed idle), so B is out; a message put
 // into the chat from outside (`codex queue --thread <id>`) does start a turn. The relay is the client itself
 // (souls#6567, `next --relay codex`): it waits as `next` does and queues its lines into this chat as one message. The
-// chat starts it as the last step of each turn, in a background terminal outside the sandbox (the sandbox refuses
+// chat starts it as the last step of each turn, in a background terminal, only with the owner's yes (the sandbox refuses
 // `codex queue` its daemon's socket): one hand per relay, so nothing is handed twice.
 //
 // The harness here is Codex's own app server (`codex app-server`, the core its terminal app drives) with one chat in

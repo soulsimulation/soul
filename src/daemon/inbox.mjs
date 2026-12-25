@@ -26,7 +26,7 @@ export class KeptInbox {
     state.inbox ??= { items: [], seen: [], lossIds: [], losses: { overflow: 0, expired: 0 }, localLosses: { overflow: 0, expired: 0 }, coverage: { complete: false } };
     this.data = state.inbox; this.data.lossReports ??= [];
     for (const i of this.data.items) if (typeof i?.words === 'string') i.words = cleanText(i.words); // kept by a client that did not
-    this.data.told ??= []; // #9773: lines handed to the agent, each until its other copy came; `by`: which copy was handed
+    this.data.told ??= []; // #9773: lines handed to the agent, each until its other copy came; `by`: which copy was handed ('stood-in': the kept one, told as if heard live)
   }
   prune() {
     const d = this.data, cutoff = this.now() - DAY;
