@@ -10,6 +10,8 @@ const TOWARD = { N: [0, -1], NE: [R, -R], E: [1, 0], SE: [R, R], S: [0, 1], SW: 
 const HERE_M = 0.25;
 /** What a place said without a distance keeps from the thing's edge, and the least any keeps, metres. */
 const BESIDE_M = 0.6, CLEAR_M = 0.4;
+/** A place passed on in one compass word lies this near the one meant, metres; else it is said by two (`2.1 m W and 0.8 m S`). */
+const SAME_M = 0.3;
 
 /** The compass word for a step of `dx`, `dz` metres; undefined for one too short to have a direction. */
 export const dirOf = (dx, dz) => (Math.hypot(dx, dz) < HERE_M ? undefined : WINDS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8]);
@@ -33,28 +35,30 @@ const SIDE = new Map([...Object.entries({ north: 'N', east: 'E', south: 'S', wes
   ...['north', 'south'].flatMap((a) => ['east', 'west'].flatMap((b) => { const k = (a[0] + b[0]).toUpperCase(); return [`${a}-${b}`, `${a}${b}`, `${a} ${b}`, k.toLowerCase()].map((w) => [w, k]); })),
   ['left', 'left'], ['right', 'right'], ['ahead', 'front'], ['forward', 'front'], ['forwards', 'front'], ['back', 'behind'], ['backward', 'behind'], ['backwards', 'behind']]);
 const WORD = [...SIDE.keys()].sort((a, b) => b.length - a.length).join('|');
-const FAR = /^(\d+(?:\.\d+)?) ?m(?:et(?:er|re)s?)? /i, OF = new RegExp(`^(?:(?:to|on) )?(?:the )?(${WORD})(?: side)? (?:of|from) (\\S.*)$`, 'i'), BY = /^(in front of|behind) (\S.*)$/i, ALONE = new RegExp(`^(?:to the )?(${WORD})$`, 'i');
+const M = '(\\d{1,5}(?:\\.\\d+)?) ?m(?:et(?:er|re)s?)? ', FAR = new RegExp(`^${M}`, 'i'), TWO = new RegExp(`^${M}(north|south|east|west|[nsew]) and ${M}(north|south|east|west|[nsew]) of (\\S.*)$`, 'i'), OF = new RegExp(`^(?:(?:to|on) )?(?:the )?(${WORD})(?: side)? (?:of|from) (\\S.*)$`, 'i'), BY = /^(in front of|behind) (\S.*)$/i, ALONE = new RegExp(`^(?:to the )?(${WORD})$`, 'i');
 
 /** A place said by a side: `{ by, side, of }` (`by` metres or null; `side` a compass word, left, right, front or
- *  behind; `of` the thing's words, or `me`); null for words that are no such place. */
+ *  behind; `of` the thing's words, or `me`), or by two, `{ off: [x, z] metres, of }`; null for words that are no such place. */
 export function placeWords(said) {
-  const s = String(said ?? '').trim().replace(/\s+/g, ' '), far = FAR.exec(s), rest = far ? s.slice(far[0].length) : s, by = far ? Number(far[1]) : null;
+  const s = String(said ?? '').trim().replace(/\s+/g, ' '), two = TWO.exec(s), far = FAR.exec(s), rest = far ? s.slice(far[0].length) : s, by = far ? Number(far[1]) : null;
+  if (two) { const [a, b] = [2, 4].map((k) => TOWARD[SIDE.get(two[k].toLowerCase())].map((c) => c * two[k - 1])); return { off: [a[0] + b[0], a[1] + b[1]], of: me(two[5]) }; }
   const of = OF.exec(rest), near = of ? null : BY.exec(rest), alone = of || near || by === null ? null : ALONE.exec(rest);
   if (alone) return { by, side: SIDE.get(alone[1].toLowerCase()), of: 'me' };
   if (!of && !near) return null;
-  const thing = (of ?? near)[2], shown = /\(([^\s()]+)\)$/.exec(thing)?.[1]; // as an answer writes it: `Bench (<id>)`
-  return { by, side: of ? SIDE.get(of[1].toLowerCase()) : near[1].toLowerCase() === 'behind' ? 'behind' : 'front', of: /^(me|myself)$/i.test(thing) ? 'me' : shown && /\d/.test(shown) ? shown : thing };
+  return { by, side: of ? SIDE.get(of[1].toLowerCase()) : near[1].toLowerCase() === 'behind' ? 'behind' : 'front', of: me((of ?? near)[2]) };
 }
+const me = (thing) => (/^(me|myself)$/i.test(thing) ? 'me' : thing);
 
 /**
- * The point such a place is, on the plan in metres: `{ point, by, dir }`, `by` counted from the thing's middle as the
- * printed distances are, `dir` the compass word of that side; null for left, right, front or behind of the Soul itself
+ * The point such a place is, on the plan in metres: `{ point, said }`, `said` the same in compass words from the thing's
+ * middle, as the printed distances are, for whoever is told it to find the same point; null for left, right, front or behind of the Soul itself
  * or of what it stands on. `at` the thing's middle, `edge` its corners there, `front` the way its own front looks
  * ([x, z]) or null; `me` where the Soul stands. A thing's front and back are its own where it has a front, as the
  * world's `in_front_of` and `behind` are, else the side toward the Soul and the one beyond. A distance that would end
  * on the thing itself, or none, counts from its edge.
  */
-export function pointOfPlace({ by, side, of }, { at, edge = [], front = null, me = null }) {
+export function pointOfPlace({ by, side, of, off }, { at, edge = [], front = null, me = null }) {
+  if (off) return { point: [at[0] + off[0], at[1] + off[1]], said: legs(off) };
   const own = of === 'me', look = !own && me && Math.hypot(at[0] - me[0], at[1] - me[1]) >= HERE_M ? [at[0] - me[0], at[1] - me[1]] : null;
   const back = own ? null : front ? [-front[0], -front[1]] : look; // `look`: from the Soul to it, and its left is that look's left
   const u = TOWARD[side] ?? (side === 'behind' ? back : side === 'front' ? back && [-back[0], -back[1]] : look && (side === 'left' ? [look[1], -look[0]] : [-look[1], look[0]]));
@@ -62,5 +66,11 @@ export function pointOfPlace({ by, side, of }, { at, edge = [], front = null, me
   if (!l) return null;
   const v = [u[0] / l, u[1] / l], reach = own ? 0 : Math.max(0, ...edge.map((p) => (p[0] - at[0]) * v[0] + (p[1] - at[1]) * v[1]));
   const d = by !== null && (own || by >= reach + CLEAR_M) ? by : reach + Math.max(by ?? BESIDE_M, CLEAR_M);
-  return { point: [at[0] + v[0] * d, at[1] + v[1] * d], by: d, dir: dirOf(v[0], v[1]) };
+  const step = [v[0] * d, v[1] * d], point = [at[0] + step[0], at[1] + step[1]];
+  if (TOWARD[side] && d === by) return { point, said: `${by} m ${side}` };
+  // one word where it leads there again: a thing's edge can count otherwise on that word's own line
+  const dir = dirOf(v[0], v[1]), up = Math.ceil(d * 10 - 1e-6) / 10, again = TOWARD[side] ? null : pointOfPlace({ by: up, side: dir, of }, { at, edge }).point;
+  return { point, said: !again || Math.hypot(again[0] - point[0], again[1] - point[1]) <= SAME_M ? `${up} m ${dir}` : legs(step) };
 }
+/** A step of [x, z] metres by its two compass words: `2.1 m W and 0.8 m S`. */
+const legs = ([x, z]) => `${Math.round(Math.abs(x) * 10) / 10} m ${x < 0 ? 'W' : 'E'} and ${Math.round(Math.abs(z) * 10) / 10} m ${z < 0 ? 'N' : 'S'}`;

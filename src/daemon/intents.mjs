@@ -294,11 +294,11 @@ export function actsOf(words, { resolve = false } = {}) {
     // is as this Soul sees it now; the answer says the place in compass words (`resolved.place`)
     else if (/^walk:/.test(w) && saidPlace(w.slice(5), rows ??= rowsOf(copy))) {
       if (!resolve) throw resolvable(Object.assign(new Error(`${w}: that place is looked up on the current copy`), { code: 'walk-looked-up' }));
-      const p = saidPlace(w.slice(5), rows), side = w.slice(5, w.length - p.of.length), ground = groundIn(rows) ?? own().row?.parent ?? null;
+      const p = saidPlace(w.slice(5), rows), side = w.slice(5, w.lastIndexOf(p.of)), ground = groundIn(rows) ?? own().row?.parent ?? null;
       const id = p.of === 'me' ? null : ID.test(p.of) ? p.of : named('walk', p.of)?.slice(5);
       if (id === undefined || (id && !rows.get(id))) {
-        const ready = id ? [] : readyChoices?.('walk', p.of) ?? [], e = needsAnId('walk', p.of, wrongCtx(), ready);
-        if (ready.length) e.choices = ready.map((c) => ({ ...c, act: `walk:${side}${c.id}` }));
+        const ready = (id ? [] : readyChoices?.('walk', p.of) ?? []).map((c) => ({ ...c, act: `walk:${side}${c.id}` })), e = needsAnId('walk', p.of, wrongCtx(), ready);
+        if (ready.length) e.choices = ready;
         throw e;
       }
       const at = pointSaid(p, id ? rows.get(id) : null, { rows, kinds: kinds ??= heldKinds(), me: own().row });
