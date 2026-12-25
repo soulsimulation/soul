@@ -40,20 +40,21 @@ export function readableDetail(text, rows, kinds = null) { return detailWith(wor
  * a next step that holds a name of theirs no command is written with.
  */
 export function sentDetail(text, rows, kinds = null) {
-  const words = worldSaid(text, kinds, () => '');
-  const at = words.lastIndexOf('next:'), step = at < 0 ? '' : words.slice(at + 5);
-  return detailWith(step && authoredIn(kinds).odd.some((o) => step.includes(o)) ? words.slice(0, at).replace(/[;\s]+$/, '') : words, rows, () => 'it');
+  return detailWith(worldSaid(text, kinds, () => ''), rows, () => 'it');
 }
 
 const NEXT = 'next:';
+/** Whether the step `step` of the world's words may be the author's `own`: the same, `own` with the world's words after it, or `own` cut (`…`). */
+const beginsAs = (step, own) => step === own || (step.startsWith(own) && /^[;,.…\s]/.test(step.slice(own.length))) || (step.endsWith('…') && own.startsWith(step.slice(0, -1).trim()));
 /**
  * The world's words `text` for a refusal, clean, with each author's words of `kinds` in them as `put` gives them (`''`: out, with the colon before
  * them). The world writes those raw, after its own (`<its words>: <theirs>; next: <its step>`), and cuts what is too long with a mark (replica
- * `answer_detail`): the beginning before the mark is found too, and an end that stands alone because it reads as a step.
+ * `answer_detail`): the beginning before the mark is found too. A step that begins as one in an author's words does, or holds a name of theirs that no
+ * command is written with, is theirs or not to be told from it: then all from the first `next:` on is.
  */
 function worldSaid(text, kinds, put) {
   let out = cleanName(text, Infinity);
-  const { said } = authoredIn(kinds), kept = [];
+  const { said, odd } = authoredIn(kinds), kept = [], whole = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, k) => kept[Number(k)]);
   const take = (from, to) => {
     const words = put(out.slice(from, to));
     if (words) kept.push(words);
@@ -68,11 +69,12 @@ function worldSaid(text, kinds, put) {
       if (said.some((own) => own.startsWith(out.slice(at + 2, cut)))) { take(at + 2, cut + 1); break; }
     }
   }
-  for (const own of said) for (let from = own.indexOf(NEXT); from >= 0; from = own.indexOf(NEXT, from + 1)) {
-    const end = own.slice(from), at = out.lastIndexOf(NEXT), last = out.slice(at);
-    if (at >= 0 && (last === end || (last.endsWith('…') && end.startsWith(last.slice(0, -1))))) take(at, out.length);
+  const step = out.includes(NEXT) ? out.slice(out.lastIndexOf(NEXT) + NEXT.length).trim() : '';
+  if (step && (odd.some((o) => step.includes(o)) || said.some((own) => own.split(NEXT).slice(1).some((s) => beginsAs(step, s.trim()))))) {
+    const from = out.indexOf(NEXT), words = put(whole(out.slice(from)));
+    out = `${out.slice(0, from).replace(/[;\s]+$/, '')}${words && from > 0 ? '; ' : ''}${words}`;
   }
-  return out.replace(/\u0000(\d+)\u0000/g, (_, k) => kept[Number(k)]).trim();
+  return whole(out).trim();
 }
 
 /** The next step in `sentDetail`'s words, `''` for none: the last, as the world puts its own (`answer_detail`). Its answer's own field comes first
