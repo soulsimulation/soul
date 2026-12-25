@@ -13,7 +13,7 @@ const handsOf = (h, name, log) => {
   const me = { name,
     async cmd(...words) {
       const r = await h.souls([name, ...words], { ms: 150_000 }), a = r.lines.at(-1) ?? { ok: false, code: 'unread', detail: (r.out + r.err).slice(-300) };
-      log(`    ${name} ${words.join(' ')}${a.ok === false ? `  REFUSED ${a.code ?? a.reason ?? ''}: ${cut(a.detail ?? a, 500)}` : words[1] === 'to' ? `  ${cut(a, 700)}` : ''}`);
+      log(`    ${name} ${words.join(' ')}${a.ok === false ? `  REFUSED ${a.code ?? a.reason ?? ''}: ${cut(a.detail ?? a, 500)}` : process.env.SCENE_TRACE && /^(to|sit:.*)$/.test(words[1]) ? `  ${cut(a, 4000)}` : ''}`);
       return a;
     },
     /** The things here by that name, nearest first. */
