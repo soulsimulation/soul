@@ -295,7 +295,9 @@ async function exported(name, world, dir) {
   }
   const done = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', template, '--map', world.map, '--out', facts], null, { cwd: souls });
   if (done.code !== 0) throw new Error(`${name}: the export failed: ${done.out.slice(-1000)}`);
-  return { facts, sha: createHash('sha256').update(readFileSync(facts)).digest('hex') };
+  // the facts name their template's file: one made here lies in this run's own folder, so the folder is left out of the hash
+  const text = world.town ? readFileSync(facts, 'utf8').replaceAll(dir, '') : readFileSync(facts);
+  return { facts, sha: createHash('sha256').update(text).digest('hex') };
 }
 
 /** One line on a set that was moved: how many ids, what today's template calls otherwise, what it no longer has. */
