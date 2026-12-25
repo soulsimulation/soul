@@ -120,10 +120,10 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
 function oneList(t, { tells = true, names = false } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'souls-one-list-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const w = { done: [], undone: [], n: 0, undos: 0, answers: Infinity, mute: false, beforeUndo: null };
-  const make = (thing, build, step) => { w.undone = []; w.done.push({ first: ++w.n, at: w.n, state: 'made', ...(build ? { build, step } : {}), things: [{ did: 'placed', id: `${'1a'.repeat(16)}-${w.n}`, kind: `eden:${thing}` }] }); };
-  const undo = () => { const e = w.done.pop(); if (e) w.undone.push({ ...e, first: ++w.n, state: 'undone', turned: w.n }); return e ? [w.n] : null; };
-  const redo = () => { const e = w.undone.pop(); if (e) w.done.push({ ...e, first: ++w.n, state: 'redone', turned: w.n }); return e ? [w.n] : null; };
+  const w = { done: [], undone: [], n: 0, undos: 0, answers: Infinity, mute: false, beforeUndo: null, later: 0 }, now = () => Date.now() * 1000 + w.later; // µs, as the world's
+  const make = (thing, build, step) => { w.undone = []; w.done.push({ first: ++w.n, at: now(), state: 'made', ...(build ? { build, step } : {}), things: [{ did: 'placed', id: `${'1a'.repeat(16)}-${w.n}`, kind: `eden:${thing}` }] }); };
+  const undo = () => { const e = w.done.pop(); if (e) w.undone.push({ ...e, first: ++w.n, state: 'undone', turned: now() }); return e ? [w.n] : null; };
+  const redo = () => { const e = w.undone.pop(); if (e) w.done.push({ ...e, first: ++w.n, state: 'redone', turned: now() }); return e ? [w.n] : null; };
   const state = { sequence: 0 }, editsWaiting = new Map();
   let next = null;
   bind({
@@ -352,6 +352,16 @@ test('soulsimulation/soulsimulation#10541: an undo that names its edit takes tha
   assert.deepEqual([both.edits.map((e) => [e.edit, e.did, e.yours]), 'undone' in both], [[[9, 'placed wall', true], [8, 'placed bench', undefined], [5, 'placed lamp', undefined]], false], JSON.stringify(both));
   const no = await creatorOp({ op: 'redo', of: 7 });
   assert.deepEqual([no.ok, no.code, w.stands()], [false, 'undo.nothing', ['lamp', 'bench', 'wall']]);
+  // the world put back from an older copy gives its numbers again: ten minutes on, the owner's first edit has the agent's old one
+  const mine = async () => { const k = await creatorOp({ op: 'kept', told: 20 }); return [k.edits.map((e) => [e.edit, e.yours]), /undone or redone since/.test(k.note)]; };
+  w.done = []; w.n = 8; w.later = 600e6;
+  w.page.place('tent');
+  assert.deepEqual(await mine(), [[[9, undefined]], true]);
+  // and at once too, when the agent goes on building there: its own is its own, the numbers from before are let go
+  w.done = []; w.n = 3; w.later = 0;
+  await w.step('gate', 'town', 'c');
+  w.n = 8; w.page.place('tent');
+  assert.deepEqual(await mine(), [[[9, undefined], [4, true]], true]);
   w.done = [];
   assert.match((await creatorOp({ op: 'kept', told: 20 })).note, /from its last start on/);
   for (const of of ['', '-1', '1.5', 'x', null, {}]) assert.equal((await creatorOp({ op: 'undo', of })).code, 'undo.of-form', String(of));
