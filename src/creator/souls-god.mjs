@@ -246,6 +246,9 @@
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs)
+//   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
+//                                                what the owner saw as they wrote that message (the view it came with), and
+//                                                where in the picture each thing they had selected is (`in_picture`, px)
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
@@ -1330,10 +1333,11 @@ export function requestOf(argv) {
   if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]';
+    const how = 'look <place|thing|soul|id> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
-    try { parseShoot(rest); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
-    return { look: rest, creator };
+    if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
+    try { parseShoot(message === undefined ? rest : ['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
+    return { look: rest, ...(message === undefined ? {} : { message }), creator };
   }
   if (verb === 'where' || verb === 'clear' || verb === 'free') { parseSpace(verb, rest); return { space: verb, args: rest, creator }; }
   if (verb === 'event') return { event: eventOf(rest), creator };
@@ -2145,10 +2149,10 @@ if (isMain(import.meta.url)) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
       const drawn = (asked.look ?? asked.args).includes('--page') || !!process.env.SOULS_PAGE;
-      const who = drawn && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
+      const who = drawn && !asked.message && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
       if (answersFor && asked.look && !drawn) { const page = pageOfWorld(home, answersFor); if (page) asked.look.push('--page', page); }
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's

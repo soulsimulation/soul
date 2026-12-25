@@ -23,6 +23,7 @@ export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
   aimed: 'a camera put on the named Soul, place or thing from outside it',
+  message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
 export const USAGE = 'shoot <place|soul|thing> [--eyes | --face] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
@@ -169,19 +170,50 @@ async function launch(pw, profile, size) {
 }
 
 /**
+ * Runs in the page (serialized: it uses nothing from this module): the camera put at `from`, looking at `to` (metres),
+ * and where in the picture, px from its top left, each thing of `ids` stands; false for one out of the picture.
+ */
+export function lookFrom([from, to, ids]) {
+  const v = globalThis.v2, c = v.cam.camera, P = c.position.constructor;
+  v.director.free();
+  c.position.set(...from);
+  v.cam.controls.target.set(...to);
+  c.lookAt(...to);
+  v.cam.controls.update();
+  c.updateMatrixWorld();
+  const spot = (id) => {
+    const key = id.replace(/-(\d+)$/, '.$1');
+    if (!v.world.nodes.has(key)) return false;
+    const e = v.world.frame(key).elements, p = new P(e[12], e[13], e[14]).project(c);
+    return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : false;
+  };
+  return { eye: c.position.toArray(), target: v.cam.controls.target.toArray(), at: Object.fromEntries(ids.map((id) => [id, spot(id)])) };
+}
+
+/**
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
- * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given).
+ * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given). `o.view` (`{ from, to }`,
+ * metres; `look --message`) puts the camera there instead of aiming at a name; `o.ids` are the things found in it.
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]) }) {
   const started = Date.now();
   return withWorld({ address, profile, size: o.size, pw, fallback: true }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
+      if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
       if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
       if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
       await settle(page);
       const at = await picture(page, out);
       return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
+    }
+    if (o.view) {
+      const put = () => page.evaluate(lookFrom, [o.view.from, o.view.to, o.ids ?? []]);
+      await put();
+      await settle(page);
+      const stood = await put(), at = await picture(page, out); // again: what was selected may move
+      const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
+      return { ok: true, picture: out, camera: { mode: 'message', is: CAMERAS.message, eye: r1(stood.eye), target: r1(stood.target) }, ...(o.ids?.length ? { in_picture: stood.at } : {}), at, browser: drawn.browser, ms: Date.now() - started };
     }
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
