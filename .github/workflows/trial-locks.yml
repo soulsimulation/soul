@@ -1,0 +1,32 @@
+name: trial-locks
+on:
+  push:
+    branches: ['trial/n43-locks-*']
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [2d733b0eddf0e7aeffc95740083869c305555f7b, b4bebbc519ea8502c0fb2b7d323a71c0ef3ed1be]
+        part: [1, 2, 3]
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: trial }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: soul, ref: '${{ matrix.head }}' }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+        working-directory: soul
+      - run: node tools/kit.mjs fetch
+        working-directory: soul
+      - run: node ../trial/trial/diag.mjs
+        working-directory: soul
+      - run: node ../trial/trial/loop.mjs 4 2
+        working-directory: soul
