@@ -51,7 +51,7 @@ export const operatorWorldOf = (home) => (basename(dirname(home)) === FOLDER && 
 /** What the gateway's refusal means for the person. */
 const REFUSED = {
   'not-an-operator': 'the connected account is no operator of this site (or no more): the people who run the site give that role',
-  'session-refused': 'this site does not take this operator\'s connection: it was disconnected, or its engine knows no operators yet; `login <world url> --operator --again` connects anew',
+  'session-refused': 'this site does not take this operator\'s connection: it ended after 30 days, it was disconnected, or its engine knows no operators yet; `login <world url> --operator --again` connects anew',
   'not-the-creator': 'this site\'s engine knows no operators yet',
 };
 

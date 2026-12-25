@@ -29,7 +29,7 @@ function site() {
     if (at.pathname.endsWith('/v1/config')) return json(200, { worldName: at.pathname.includes('eden') ? 'Eden 2026' : 'Mars' });
     if (at.pathname === '/v1/agent/account/login') return json(200, { approvalURL: `${SITE}/pair?request=aq_1`, intervalSeconds: 0, request: { id: 'aq_1', confirm: 'K7QX', ...(body.operator && !s.old ? { operator: true } : {}) } });
     if (at.pathname === '/v1/agent/account/requests/poll') return json(200, { request: { status: 'ready' }, token: 'sacct_op', account: { id: 'acct_1' } });
-    if (at.pathname === '/v1/agent/account/logout') return json(200, { ok: true });
+    if (at.pathname === '/v1/agent/account/logout') return s.ended ? json(401, { refused: 'account.expired' }) : json(200, { ok: true });
     if (at.pathname.endsWith('/v2/creator-token')) {
       if (auth !== 'Bearer operator:sacct_op') return json(401, { refused: 'session-refused' });
       if (s.role === null) return json(503, { refused: 'directory-unavailable', detail: 'whether this account is an operator could not be asked just now, so nothing was allowed: try again in a few seconds' });
@@ -136,6 +136,15 @@ test('a logout takes every world\'s seat with it', async () => {
   await accountCommand(home, 'logout', ['--as', 'operator'], s.io);
   assert.deepEqual([connectedAccounts(home).accounts, credentials(at)], [[], {}]);
   await assert.rejects(asOperator(home, 'eden', s.io), refused('operator-login-first'));
+});
+
+test('a connection that ended by itself is logged out here as any other, and says how to connect anew', async () => {
+  const s = site(), home = await connected(s);
+  s.ended = true;
+  const gone = { ...s.io, send: async (at, o) => (new URL(at).pathname.endsWith('/v2/creator-token') ? { ok: false, status: 401, json: async () => ({ refused: 'session-refused' }) } : s.io.send(at, o)) };
+  await assert.rejects(asOperator(home, 'eden', gone), (e) => e.code === 'session-refused' && /ended after 30 days.*--operator --again/.test(e.detail ?? e.message));
+  await accountCommand(home, 'logout', ['--as', 'operator'], s.io);
+  assert.deepEqual(connectedAccounts(home).accounts, []);
 });
 
 test('what is the creator\'s alone is not asked for', () => {

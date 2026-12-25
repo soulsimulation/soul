@@ -300,7 +300,7 @@ export async function accountCommand(home, command, args = [], io = {}) {
     return connectedAccounts(home);
   }
   const a = await connection(home, option(args, '--as'), { ...io, operator: true });
-  try { await post(a.address, '/v1/agent/account/logout', {}, a.token, io.send); } catch (e) { if (!['account.revoked', 'account.unknown'].includes(e.code)) throw e; }
+  try { await post(a.address, '/v1/agent/account/logout', {}, a.token, io.send); } catch (e) { if (!['account.revoked', 'account.unknown', 'account.expired'].includes(e.code)) throw e; }
   const creds = read(home, CREDENTIALS); delete creds.accounts[a.alias]; put(home, CREDENTIALS, creds);
   const c = read(home, 'config.json'); delete c.accounts[a.alias]; if (c.activeAccount === a.alias) delete c.activeAccount; put(home, 'config.json', c);
   if (a.meta.operator) await endOperators(home, a.alias);
