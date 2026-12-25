@@ -32,7 +32,9 @@ const handsOf = (h, name, log) => {
     say: (words) => me.cmd('say', words),
     /** Sits on the first free one of the seats by that name. */
     sit: async (words) => { const seats = await me.ids(words); return seats.length > 0 && me.act(...seats.map((s) => `sit:${s}`)); },
-    crew: async () => (await me.cmd('carry', 'list')).crews?.[0] ?? null };
+    crew: async () => (await me.cmd('carry', 'list')).crews?.[0] ?? null,
+    /** The crew's load to a point, waited for: past a thing at its feet it steps clear first, then goes on. */
+    carry: async (crew, to) => (await me.cmd('carry', 'to', crew.id, to.join(), '--wait')).ok !== false };
   return me;
 };
 
@@ -116,14 +118,11 @@ export const PLAYS = {
       Bo: [
         [/way is free/, async (me, on) => {
           const crew = await me.crew();
-          for (const to of [on.before, on.inside]) { // in line with the doorway first, then straight in
-            await me.cmd('carry', 'to', crew.id, to.join());
-            for (let k = 0; k < 20 && !(await on.at(to)); k++) await sleep(WAIT_MS);
-          }
+          for (const to of [on.before, on.inside]) await me.carry(crew, to); // in line with the doorway first, then straight in
           const a = await me.cmd('carry', 'set-down', crew.id); await me.cmd('carry', 'leave', crew.id);
           return a.ok !== false ? 'the bench is down' : 'the bench is not down yet';
         }],
-        [/step back/, async (me, on) => { await me.say('Dov, the doorway, please! Our hands are full.'); const crew = await me.crew(); return (await me.cmd('carry', 'to', crew.id, on.back.join())).ok !== false ? 'we stand back' : 'we cannot step back'; }],
+        [/step back/, async (me, on) => { await me.say('Dov, the doorway, please! Our hands are full.'); const crew = await me.crew(); return (await me.carry(crew, on.back)) ? 'we stand back' : 'we cannot step back'; }],
         [/lift it together/, async (me) => {
           const bench = await me.id('garden bench');
           await me.cmd('carry', 'grip', bench, 'front'); await me.cmd('carry', 'offer', 'Cass');
@@ -132,9 +131,8 @@ export const PLAYS = {
           return crew && (await me.cmd('carry', 'lift', crew.id, bench)).ok !== false ? 'we have the bench off the ground' : 'we could not lift it';
         }],
         [/carry it through/, async (me, on) => {
-          const crew = await me.crew(), a = await me.cmd('carry', 'to', crew.id, on.inside.join());
-          for (let k = 0; k < 12 && a.ok !== false && !(await on.at(on.inside)); k++) await sleep(WAIT_MS);
-          return a.ok !== false && await on.at(on.inside) ? 'we are through' : 'we cannot get through: something stands in the doorway';
+          const crew = await me.crew(), through = await me.carry(crew, on.inside);
+          return through && await on.at(on.inside) ? 'we are through' : 'we cannot get through: something stands in the doorway';
         }],
         [/sit down on it/, async (me) => ((await me.sit('garden bench')) ? 'I sit on it' : 'I cannot sit on it')]],
       Cass: [
@@ -148,10 +146,10 @@ export const PLAYS = {
         [/carry it through/, async () => 'I hold my end and walk with Bo'],
         [/sit down on it/, async (me) => ((await me.sit('garden bench')) ? 'I sit on it' : 'I cannot sit on it')]],
       Dov: [
-        [/clears the doorway/, async (me) => {
+        [/clears the doorway/, async (me, on) => {
           const it = await me.id('sawhorse'), aside = await me.id('hedge');
           if (!(await me.reach(`pick_up:${it}`, aside))) return 'I cannot take it'; // round the two with the bench
-          await me.act(`walk:${aside}`); const down = (await me.cmd('set-down', it, '--wait')).ok !== false;
+          await me.act(`walk:${on.aside.join()}`); const down = (await me.cmd('set-down', it, '--wait')).ok !== false;
           await me.say('The way is free, mind the hedge!');
           return down ? 'the doorway is free' : 'I hold the sawhorse, the doorway is free';
         }],
@@ -165,7 +163,7 @@ export const PLAYS = {
       { is: (e) => { const s = e.one('sawhorse'); return Math.hypot(s.at[0] - SPOT[0], s.at[2] - SPOT[1]) > 1.2; } }],
     /** The points a carrier goes by, and what it sees of its load, here read from the world. */
     sees: (world, titles) => { const point = (m) => [SPOT[0], SPOT[1] + m], held = async () => (await eyesOf(world, titles)).between('Bo', 'Cass');
-      return { back: point(6.5), before: point(3.5), inside: point(-2.6), at: async ([x, z]) => { const p = await held(); return Boolean(p) && Math.hypot(p[0] - x, p[1] - z) < 0.6; }, down: async () => (await eyesOf(world, titles)).one('garden bench').at[2] < SPOT[1] - 1 }; },
+      return { back: point(6.5), before: point(3.5), inside: point(-2.6), aside: [SPOT[0] - 4, SPOT[1] + 3], at: async ([x, z]) => { const p = await held(); return Boolean(p) && Math.hypot(p[0] - x, p[1] - z) < 0.6; }, down: async () => (await eyesOf(world, titles)).one('garden bench').at[2] < SPOT[1] - 1 }; },
   },
 };
 
