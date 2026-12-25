@@ -135,7 +135,8 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) =>
       ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
     });
   }
-  return { ops, says: `moved ${new Set(ops.map((o) => o.node)).size}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m`}` };
+  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1];
+  return { ops, says: still && yaw !== undefined ? `turned ${many}` : `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${yaw === undefined ? '' : ', and turned'}`}` };
 }
 
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
