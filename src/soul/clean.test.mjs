@@ -97,7 +97,7 @@ const KNOWN = {
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
   'src/creator/genesis.mjs': [1, 'an export: the words as they were written'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
-  'src/creator/souls-god.mjs': [12, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
   'src/daemon/ops-calendar.mjs': [1, 'which kinds are boards, no words'],
@@ -119,9 +119,9 @@ const KNOWN_JSON = Object.fromEntries([
     'creator/session 1, creator/trace 1, daemon/client 3, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
-    'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/startup 1, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
+    'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 1, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
     'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/moments 1, shoot/recordings 2, shoot/setup 1, soul/home 6, ' +
-    'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 1, wake/turns 4'],
+    'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 1, creator/scenes 3, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
@@ -134,7 +134,7 @@ const KNOWN_JSON = Object.fromEntries([
   ['files of the client itself',
     'help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
-    'carry/body-size 1, daemon/archived 1, develop/github 2, pair/address 4, shoot/shoot 2'],
+    'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
   ['cleaned on a line after it',
     'check/state 4, find/page-names 1, home/news 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
