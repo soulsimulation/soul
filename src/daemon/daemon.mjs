@@ -1824,6 +1824,7 @@ function refreshKinds() {
  * long. A site that says no is asked again as after a refused sign-in: minutes apart, or at the next command.
  */
 const operating = operatorWorldOf(home) !== null;
+const OPERATOR_IN_MS = 10_000; // what a command waits for the first copy, inside the least it is given (`souls-god.mjs`, 15 s)
 let taking = false, tokenTimer = null;
 function connect() {
   clearTimeout(retryTimer);
@@ -1854,6 +1855,13 @@ function connect() {
     dropRetry = true;
     retryTimer = setTimeout(connect, reconnectWait(attempt++, refusals, Math.random, Date.now() - downSince));
   });
+}
+/** Whether an operator's client is not in its world yet, or holds no copy of it that the world has confirmed. */
+const operatorOut = () => operating && (!signedIn || confirmedAt === null);
+/** A command of such a client waits for that while it signs in: unlike a creator's, whose pairing ends connected, its
+ *  first command is often the first the world hears of it, and an empty world is no answer. */
+async function operatorIn() {
+  for (const end = performance.now() + (confirmedAt === null ? OPERATOR_IN_MS : REFRESH_WITHIN); operatorOut() && (taking || ws) && !stopping && performance.now() < end;) await sleep(20);
 }
 function dial() {
   if (stopping) return; // a retry due while the daemon stops opens nothing
@@ -4418,7 +4426,8 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        const run = () => requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
