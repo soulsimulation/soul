@@ -14,7 +14,7 @@
 //
 // Bodies (a node owning a `souls:body-of` link) and what they hold are left out: a Soul is not content.
 
-import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, plainKind, publicWordsOf } from '../brief/copy.mjs';
+import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, isChunk, plainKind, publicWordsOf } from '../brief/copy.mjs';
 
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
@@ -50,8 +50,9 @@ function poseOf(p) {
 
 /** Every node of the copy, parents first, bodies and what they hold left out; and the bodies' count. A record is taken as
  *  the rows were read from it (`heldRecord`), so a command on a large world does not decode all of it again. `tiles: false`,
- *  for an edit made on the copy: the open ground's tiles are `[]`, there and not read out (megabytes, as hex). */
-export function exportOf(copy, { names = new Map(), world = null, at = null, tiles = true } = {}) {
+ *  for an edit made on the copy: the open ground's tiles are `[]`, there and not read out (megabytes, as hex). `made`: what
+ *  a walk before made of each record, taken again as it is: a record never changes, the changed one is another. */
+export function exportOf(copy, { names = new Map(), world = null, at = null, tiles = true, made = null } = {}) {
   const read = (h) => heldRecord(copy, h);
   const roots = Object.values(JSON.parse(copy.roots()));
   const todo = [...roots].reverse(), seen = new Set(), nodes = [], refs = [];
@@ -62,28 +63,41 @@ export function exportOf(copy, { names = new Map(), world = null, at = null, til
     seen.add(hash);
     const m = read(hash);
     if (!m) continue;
+    const was = made?.get(m);
+    if (was) {
+      if (was.node) { nodes.push(was.node); refs.push(...was.refs); todo.push(...was.todo); } else bodies++;
+      continue;
+    }
     const owned = (m.get(9) ?? []).filter(([, l]) => l instanceof Map);
-    if (owned.some(([, l]) => plainKind(l.get(1)) === 'souls:body-of')) { bodies++; continue; }
+    if (owned.some(([, l]) => plainKind(l.get(1)) === 'souls:body-of')) { bodies++; made?.set(m, {}); continue; }
     const ground = !tiles && (m.get(0) ?? []).some(([n]) => Number(n) === F_TILES);
     const all = m.get(6) instanceof Map ? [...(ground ? fieldsButGround(copy, m).set(F_TILES, []) : allFields(copy, m))] : [];
     const fields = Object.fromEntries(all.map(([k, v]) => [Number(k), plainValue(v)]));
     // #5006 row 33: the words a field names (a title, a calendar entry's), so an import can send them as words
-    for (const [, v] of all) { const ref = wordsRef(v); if (ref) refs.push(ref); }
+    const its = all.map(([, v]) => wordsRef(v)).filter(Boolean);
+    refs.push(...its);
     const pose = poseOf(m.get(7));
     nodes.push({
       id: idText(m.get(1)), kind: String(m.get(2)), parent: m.has(3) ? idText(m.get(3)) : null, fields,
       ...(pose ? { pose } : {}),
       ...(owned.length ? { links: owned.map(([id, l]) => ({ id: idText(id), type: String(l.get(1)), ends: l.get(2).map(idText), owner: Number(l.get(3)) })) } : {}),
     });
-    const children = childrenOf(copy, m, read);
-    for (let k = children.length - 1; k >= 0; k--) todo.push(children[k]);
+    const children = childrenOf(copy, m, read).reverse();
+    for (const hash of children) todo.push(hash);
+    // kept only when nothing it names is still to come: its fields' own records, its children's lists
+    if (made && whole(m, fields, read)) made.set(m, { node: nodes.at(-1), refs: its, todo: children });
   }
   return { format: FORMAT, world, at, nodes, bodies, names: Object.fromEntries(names), words: saidOf(copy, refs), ...(tiles ? {} : { refs }) };
 }
 /** The words the copy was told for `refs`, by the reference. */
 const saidOf = (copy, refs) => { const said = publicWordsOf(copy); return Object.fromEntries(refs.filter((r) => said.has(r)).map((r) => [r, said.get(r)])); };
 
-const seenOf = byRoots((copy) => exportOf(copy, { tiles: false }));
+/** Whether `m` was read whole: each field held in a record of its own is among `fields`, and its children are listed in
+ *  `m` itself, not in records of lists (which may still come). */
+const whole = (m, fields, read) => (m.get(0) ?? []).every(([n]) => Number(n) in fields) && !(m.get(10)?.length && isChunk(read(hex(m.get(10)[0]))));
+const MADE = new WeakMap(); // copy → what the last walks made, by the record (weakly: gone with the copy's own)
+const madeOf = (copy) => { if (!MADE.has(copy)) MADE.set(copy, new WeakMap()); return MADE.get(copy); };
+const seenOf = byRoots((copy) => exportOf(copy, { tiles: false, made: madeOf(copy) }));
 /** The copy's nodes for an edit made on it: `exportOf`'s without the ground's tiles, made again only when the world has
  *  changed (a move read all of Eden twice, 0.4 s of its answer) and shared: a caller never changes them. Words can be told
  *  with no change of the world, so they are read each time. */

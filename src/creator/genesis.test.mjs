@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
 import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf } from './genesis.mjs';
+import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
@@ -155,5 +156,31 @@ test('viewOf: an export\'s nodes for an edit, read again only when the world cha
   worldOf(copy);
   assert.deepEqual(exportOf(copy).nodes, whole, 'the world\'s own read left the records as they were');
   root = rootWith(2e6);
-  assert.deepEqual(viewOf(copy).nodes.at(-1).pose.at, [2e6, 0, 0], 'the world changed');
+  const moved = viewOf(copy).nodes;
+  assert.deepEqual(moved.at(-1).pose.at, [2e6, 0, 0], 'the world changed');
+  assert.deepEqual(moved.filter((n) => !n.fields[24]), exportOf(copy).nodes.filter((n) => !n.fields[24]));
+});
+
+test('viewOf after a change: what did not change is taken as it was made, a field that had not come yet is read when it has', () => {
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const text = put(new Map([[6, new Map([[106, 'a long text']])]])), late = Buffer.from(text).toString('hex'), held = records.get(late);
+  const thing = (n, x, more = []) => put(new Map([...more, [1, id(n)], [2, 'eden:bench@1220aa'], [3, id(2)], [6, new Map([[28, 1]])], [7, new Map([[2, [x, 0, 0]], [3, [1 << 30, 0, 0, 0]]])]]));
+  const rootWith = (x) => {
+    const house = put(new Map([[1, id(2)], [2, 'eden:hall@1220bb'], [3, id(1)], [10, [thing(3, x), thing(4, 5, [[0, [[106, text]]]]), thing(5, 9)]]]));
+    return Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [house]]]))).toString('hex');
+  };
+  let root = rootWith(1);
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  records.delete(late);
+  rowsOf(copy);
+  const first = viewOf(copy).nodes;
+  assert.deepEqual(first.map((n) => n.fields[106] ?? null), [null, null, null, null, null]);
+  records.set(late, held);
+  root = rootWith(2);
+  rowsOf(copy);
+  const next = viewOf(copy).nodes;
+  assert.deepEqual(next, exportOf(copy).nodes);
+  assert.equal(next[3].fields[106], 'a long text');
+  assert.equal(next[4], first[4], 'the bench nobody touched');
 });

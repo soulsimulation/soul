@@ -37,6 +37,7 @@ const MINUTE_US = 60_000_000;
 
 const no = (code, detail) => ({ ok: false, code, detail });
 
+const WHOLE = new WeakMap(); // a held record → itself with the fields held apart read into its field 6
 /** Every node record of the copy, from its roots down: `{ id, m }`, `m` the decoded record. */
 function* records(copy) {
   const todo = Object.values(JSON.parse(copy.roots()));
@@ -49,7 +50,13 @@ function* records(copy) {
     if (!held) continue;
     // souls#6687: a node's fields held apart (key 0) are read into its field 6, for every reader below; into a map of its
     // own, the held record being every reader's.
-    const m = held.has(0) ? new Map(held).set(6, allFields(copy, held)) : held;
+    let m = WHOLE.get(held) ?? held;
+    if (m === held && held.has(0)) {
+      const f = allFields(copy, held);
+      m = new Map(held).set(6, f);
+      // kept with the held record, but not the open ground's (megabytes), nor one with a field still to come
+      if (held.get(0).every(([n]) => Number(n) !== TILES && f.has(n))) WHOLE.set(held, m);
+    }
     yield { id: idText(m.get(1)), m };
     todo.push(...childrenOf(copy, m, (h) => heldRecord(copy, h)));
   }
@@ -64,7 +71,7 @@ export function worldOf(copy) {
   for (const r of records(copy)) {
     nodes.set(r.id, r.m);
     if (!root && !r.m.has(3)) root = r.id;
-    const f = allFields(copy, r.m);
+    const f = fieldsOf(r.m);
     if (!world && f.has(SKY.DAY_S)) world = { id: r.id, fields: f };
     if (!ground && f.has(TILES)) ground = { id: r.id, fields: f };
   }

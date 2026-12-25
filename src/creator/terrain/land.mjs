@@ -96,17 +96,14 @@ function childOf(copy, hash) {
   return c;
 }
 
-/** The open ground and what stands on it, from the copy: its id and tiles, the place kind its places use, the things
- *  resting on it (with their facing and support, as a move must keep them) and the bodies standing on it.
- *  #8466: the ground is the node with tiles nearest the roots, and only its own children are read: what rests on it
- *  and its places. Nothing else of the copy is decoded (on Eden, 2,400 of 10,400 records). */
-export function groundOf(copy) {
-  const roots = Object.values(JSON.parse(copy.roots()));
-  const read = (h) => heldRecord(copy, h);
+const tilesOf = (f) => (f.get(F.TILES) ?? []).map(([tx, tz, h, c]) => ({ tx: num(tx), tz: num(tz), heights: heightsOf(h), classes: new Uint8Array(c) }));
+/** The node with tiles nearest the roots: `{ id, m, f }`, or null. `same(m)`: true for the record whose fields the caller
+ *  has already, which are then not read (`f` null). */
+function groundNode(copy, read, same = () => false) {
   // breadth first, each level's nodes in the order a walk from the last root and last child first takes them
-  let level = [...roots].reverse(), ground = null;
+  let level = Object.values(JSON.parse(copy.roots())).reverse();
   const seen = new Set();
-  while (level.length && !ground) {
+  while (level.length) {
     const next = [];
     for (const hash of level) {
       if (seen.has(hash)) continue;
@@ -114,15 +111,41 @@ export function groundOf(copy) {
       const m = read(hash);
       if (!m) continue;
       if (holds(m, F.TILES)) {
+        if (same(m)) return { id: idText(m.get(1)), m, f: null };
         const f = allFields(copy, m);
-        if (f.has(F.TILES)) { ground = { id: idText(m.get(1)), m, f }; break; }
+        if (f.has(F.TILES)) return { id: idText(m.get(1)), m, f };
       }
       next.push(...childrenOf(copy, m, read).reverse());
     }
     level = next;
   }
+  return null;
+}
+
+/** How long a copy's heights are kept after an edit asked for them: they are megabytes (86 at 4 km a side). */
+const HEIGHTS_KEPT_MS = 60_000;
+const HEIGHTS = new WeakMap();
+/** The open ground's id and heights, and nothing of what stands on it: `{ id, tileMm, tiles }`, never to be changed, or
+ *  null. The tiles are read again only when they changed (their record's hash), so an edit that puts one thing on the
+ *  ground does not read all of it, before and after. */
+export function heightsOn(copy) {
+  const was = HEIGHTS.get(copy), apart = (m) => { const h = (m.get(0) ?? []).find(([k]) => Number(k) === F.TILES)?.[1]; return h ? Buffer.from(h).toString('hex') : null; };
+  const g = groundNode(copy, (h) => heldRecord(copy, h), (m) => was !== undefined && apart(m) === was.hash);
+  if (!g) return null;
+  clearTimeout(was?.timer);
+  const tiles = g.f ? tilesOf(g.f) : was.tiles, tileMm = g.f ? num(g.f.get(TILE_SIZE)) : was.tileMm, hash = apart(g.m);
+  if (hash) HEIGHTS.set(copy, { hash, tiles, tileMm, timer: setTimeout(() => HEIGHTS.delete(copy), HEIGHTS_KEPT_MS).unref() });
+  return { id: g.id, tileMm, tiles };
+}
+
+/** The open ground and what stands on it, from the copy: its id and tiles, the place kind its places use, the things
+ *  resting on it (with their facing and support, as a move must keep them) and the bodies standing on it.
+ *  #8466: the ground is the node with tiles nearest the roots, and only its own children are read: what rests on it
+ *  and its places. Nothing else of the copy is decoded (on Eden, 2,400 of 10,400 records). */
+export function groundOf(copy) {
+  const read = (h) => heldRecord(copy, h), ground = groundNode(copy, read);
   if (!ground) return null;
-  const tiles = (ground.f.get(F.TILES) ?? []).map(([tx, tz, h, c]) => ({ tx: num(tx), tz: num(tz), heights: heightsOf(h), classes: new Uint8Array(c) }));
+  const tiles = tilesOf(ground.f);
   const things = [], bodies = [], waters = new Map();
   let placeKind = null, extent = null;
   const mine = new Set();
