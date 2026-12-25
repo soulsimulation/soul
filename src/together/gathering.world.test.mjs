@@ -33,7 +33,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-7944-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['food-shared_meal.json', 'food/shared_meal.json'], ['celebration-party.json', 'celebration/party.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['food-shared_meal.json', 'food/shared_meal.json'], ['food-ladle.json', 'food/ladle.json'], ['food-spoon.json', 'food/spoon.json'], ['celebration-party.json', 'celebration/party.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });

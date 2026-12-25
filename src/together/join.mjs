@@ -677,7 +677,8 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  *   `unlinked`), those on its hands hold too (`holding`, the kinds in them, a second hand of cards is not drawn; `free`,
  *   how many of the two hold nothing), and the client's own check does not refuse it (`applies(id, form)`);
  * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
- *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
+ *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. A
+ *   link everybody loses takes it on when the act needs it and gives its actor another (the round, for who won it). An
  *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
  *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
  *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
@@ -719,7 +720,8 @@ export function ownNext(row, entry, role, { mine = [], applies = () => null, lat
   for (const [i, k] of own.entries()) {
     const needs = (forms[k].needs ?? []).filter(thingNeed), effects = forms[k].effects ?? [];
     const on = effects.some((e) => (e.change === 'set' && (typeof e.by === 'number' ? usesUp(e, needs) : needs.some((n) => n.field === e.field) && (!back(e.to) || effects.some((x) => x.change === 'create'))))
-      || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link)));
+      || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link))
+      || (e.change === 'unlink' && e.from === 'all' && needs.some((n) => n.need === 'linked' && n.link === e.link) && effects.some((x) => x.change === 'link' && x.link !== e.link && x.from === 'actor')));
     if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || !(forms[k].needs ?? []).every(inHand) || applies(row.id, k) === false || mustWords(entry, k)) continue;
     return k;
   }
