@@ -99,6 +99,20 @@ after(async () => {
 });
 
 
+test('indoors: a thing placed near, against or between things in a room, or against the room itself, is in that room', async () => {
+  const god = (...words) => { const a = cli(GOD, godHome, words); assert.equal(a.ok, true, `${words.join(' ')}: ${JSON.stringify(a)}`); return a; };
+  const room = god('describe').nodes.find((n) => /^eden:room/.test(n.kind)), names = [];
+  assert.ok(room, 'the test world\'s building has rooms');
+  const put = (...words) => { const a = god('place', 'eden:chair', ...words), id = Object.values(a.names)[0]; names.push(id); return { id, chose: a.chose }; };
+  const first = put('--inside', room.id), wall = put('--against', room.id), all = [wall, put('--between', first.id, wall.id), put('--near', first.id), put('--against', first.id)];
+  for (const { id, chose } of all) {
+    const n = god('describe', id);
+    assert.deepEqual([n.parent, god('where', chose.at.join(',')).room?.id], [room.id, room.id], `${id} at ${chose.at}`);
+  }
+  for (const _ of names) god('undo');
+  await waitFor(() => { const left = new Set(god('describe').nodes.map((n) => n.id)); return names.every((id) => !left.has(id)); });
+});
+
 test('A2: a chair placed --against a table faces it, and the seeded Soul sits on it', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes, ground = nodes.find((n) => /:ground$/.test(n.kind));
   assert.ok(ground, 'the test world\'s open ground');

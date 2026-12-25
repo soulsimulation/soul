@@ -388,3 +388,63 @@ test('#5689: nothing is kept clear round the world\'s middle for a court, and a 
   assert.deepEqual(space.standAt('p-4', LAID['eden:planter'], st), space.pointOf('p-4', st.at_mm));
   assert.deepEqual(space.outlinedNear([5, 5], 80), []);
 });
+
+// An inn 12 m by 6: the hall and the kitchen side by side, the loft over both. A stool 0.5 m from the hall's east wall, one
+// in the middle of the kitchen, one in the loft; a door in the middle of the hall's north wall, one from hall to kitchen.
+const sq = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p) => p.map((v) => v * 1000)), put = (x, z) => ({ pos: [x * 1e6, 0, z * 1e6] }), STOOL = { kind: 'eden:stool@1', solids: [[0, 0, 200, 200, 0]] };
+const inn = (...more) => copySpace([
+  { id: 'i-1', name: 'ground', kind: 'eden:ground@1', parent: null },
+  { id: 'i-2', name: 'inn', kind: 'eden:building@1', parent: 'i-1', ...put(50, 0) }, { id: 'i-3', kind: 'eden:floor@1', parent: 'i-2', ...put(0, 0) }, { id: 'i-4', kind: 'eden:floor@1', parent: 'i-2', pos: [0, 3e6, 0] },
+  { id: 'i-5', name: 'hall', kind: 'eden:room@1', parent: 'i-3', ...put(-3, 0), outline: sq(-3, -3, 3, 3), doors: [[-3000, -3000, 0, 900], [0, 2000, 90_000, 900]] },
+  { id: 'i-6', name: 'kitchen', kind: 'eden:room@1', parent: 'i-3', ...put(3, 0), outline: sq(-3, -3, 3, 3) }, { id: 'i-7', name: 'loft', kind: 'eden:room@1', parent: 'i-4', ...put(0, 0), outline: sq(-6, -3, 6, 3) },
+  { id: 'i-8', name: 'stool', parent: 'i-5', ...put(2.3, 0), ...STOOL }, { id: 'i-9', name: 'stool', parent: 'i-6', ...put(0, 0), ...STOOL }, { id: 'i-10', name: 'stool', parent: 'i-7', ...put(-3, 0), ...STOOL },
+  { id: 'i-15', name: 'post', parent: 'i-1', ...put(110, 0), ...STOOL }, { id: 'i-16', name: 'fence', kind: 'eden:fence@1', parent: 'i-1', ...put(110, 0), solids: [[320, 0, 40, 4000, 0]] }, ...more,
+]);
+const ROOMS = { 'i-5': [44, -3, 50, 3], 'i-6': [50, -3, 56, 3], 'i-7': [44, -3, 56, 3] }, LAMP = 0.15;
+const spot = (rel, space = inn(), kind = 'eden:lamp_post') => { const spots = relationSpots(rel, { kind }, { space, entries: WORLD.entries, ground: 'i-1' }); return spots[0]; };
+const wholly = (s, room, half = LAMP) => { const [x0, z0, x1, z1] = ROOMS[room]; assert.equal(s.in, room); assert.ok(s.at[0] - half >= x0 && s.at[0] + half <= x1 && s.at[1] - half >= z0 && s.at[1] + half <= z1, `${room}: ${s.at}`); };
+
+test('indoors: beside, against, between and along a thing in a room are in that room, on its storey, half a metre from a wall too', () => {
+  const at = { 'i-8': 'i-5', 'i-9': 'i-6', 'i-10': 'i-7' };
+  for (const [id, room] of Object.entries(at)) for (const rel of [{ near: id }, { against: id }, { along: id, count: 1 }]) wholly(spot(rel), room);
+  wholly(spot({ near: 'i-32' }, inn({ id: 'i-32', name: 'stool', parent: 'i-5', ...put(2.5, 0.5), ...STOOL }), 'eden:chair'), 'i-5', 0.22); // too wide for the 0.3 m to the wall
+  const two = [{ id: 'i-20', name: 'stool', parent: 'i-6', ...put(2, 0), ...STOOL }], mid = spot({ between: ['i-9', 'i-20'] }, inn(...two));
+  wholly(mid, 'i-6');
+  assert.ok(Math.hypot(mid.at[0] - 54, mid.at[1]) < 0.01, `the middle of the gap: ${mid.at}`);
+  // what stands in the room is in the way, what stands in the room below is not
+  const rug = (id, parent) => ({ id, name: 'rug', kind: 'eden:crate@1', parent, ...put(0, 0), solids: [[0, 0, 2900, 2900, 0]] });
+  assert.throws(() => spot({ near: 'i-9' }, inn(rug('i-21', 'i-6'))), { code: 'place.no-room' });
+  const up = spot({ near: 'i-10' }, inn(rug('i-21', 'i-6'), rug('i-22', 'i-5')));
+  wholly(up, 'i-7');
+  assert.ok(Math.hypot(up.at[0] - 47, up.at[1]) < 0.7, `right by its stool: ${up.at}`);
+});
+
+test('indoors: against a room is against one of its walls, its back to it, and never in a doorway', () => {
+  const a = spot({ against: 'i-5' });
+  wholly(a, 'i-5');
+  assert.ok(near(a.at[1], -3 + LAMP + 0.05), `at the north wall: ${a.at}`);
+  assert.ok(Math.abs(a.at[0] - 47) >= 0.45 + LAMP, `beside the door in its middle: ${a.at}`);
+  assert.ok(near(a.yaw, 0), 'its back to the wall, a seat too');
+  assert.ok(near(spot({ against: 'i-5' }, inn(), 'eden:chair').yaw, 0));
+  // a thing by the door from hall to kitchen, from either side
+  for (const [room, x] of [['i-5', 1.98], ['i-6', -1.98]]) {
+    const s = spot({ near: 'i-30' }, inn({ id: 'i-30', name: 'stool', parent: room, ...put(x, 2), ...STOOL }));
+    wholly(s, room);
+    assert.ok(Math.abs(s.at[0] - 50) >= 0.8 + LAMP || Math.abs(s.at[1] - 2) >= 0.45 + LAMP, `${room}: not in the doorway: ${s.at}`);
+  }
+  // in a house that stands turned; and a thing from elsewhere goes into the room
+  const op = of('place', 'eden:chair', '--against', 'r-8').ops[0];
+  assert.ok(op.in === 'r-8' && Math.max(Math.abs(op.at[0]), Math.abs(op.at[2])) > 2600 && Math.max(Math.abs(op.at[0]), Math.abs(op.at[2])) <= 2800, JSON.stringify(op));
+  const moved = of('move', 'c-10', '--against', 'r-8').ops[0];
+  assert.deepEqual([moved.op, moved.in], ['move', 'r-8']);
+  assert.throws(() => spot({ against: 'i-6' }, inn({ id: 'i-21', name: 'rug', kind: 'eden:crate@1', parent: 'i-6', ...put(0, 0), solids: [[0, 0, 2900, 2900, 0]] })), (e) => e.code === 'place.no-room' && /along the walls of i-6/.test(e.message));
+});
+
+test('a fence by a thing: its own side first, the far side only when there is no other', () => {
+  // walled north and south, two pegs close by west: the nearest spots free are 0.3 m off, east over the fence and west past the pegs
+  const close = { id: 'i-31', name: 'ring', kind: 'eden:crate@1', parent: 'i-1', ...put(110, 0), solids: [[-165, 350, 435, 100, 0], [-165, -350, 435, 100, 0], [-400, 120, 20, 20, 0], [-400, -120, 20, 20, 0]] };
+  const s = spot({ near: 'i-15' }, inn(close));
+  assert.ok(s.at[0] < 110.28, `west of the fence: ${s.at}`);
+  const wall = { ...close, solids: [[-1700, 0, 1400, 4000, 0], [0, 2300, 270, 2000, 0], [0, -2300, 270, 2000, 0]] };
+  assert.ok(spot({ near: 'i-15' }, inn(wall)).at[0] > 110.36, 'beyond it when nothing else is free');
+});

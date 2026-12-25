@@ -805,6 +805,8 @@ export function shapesOf(copy) {
     const { m } = d, f = fieldsButGround(copy, m), get = (n) => f.get(n) ?? f.get(BigInt(n)), s = {};
     if (m.has(4)) s.slot = Number(m.get(4));
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
+    // a room's doorways, in its floor's frame: [x, z, turn mdeg, width], mm
+    if (Array.isArray(get(22))) s.doors = get(22).filter((r) => Array.isArray(r) && r.length > 5).map((r) => nums(r.slice(2, 6)));
     if (get(23) !== undefined) s.scale = Number(get(23));
     out.set(idText(m.get(1)), s);
     todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));
