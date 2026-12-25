@@ -26,7 +26,7 @@
 // refused by name.
 
 import { endianness } from 'node:os';
-import { allFields, childrenOf, decode, decodeKeys, idText, plainKind } from '../../brief/copy.mjs';
+import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
 
 /** A body's radius and margin on the open ground (`sim::ground::HUMAN_RADIUS + MARGIN`), µm: the world's own. */
@@ -72,7 +72,7 @@ function childOf(copy, hash) {
   const kind = String(m.get(2));
   let c = { id, parent };
   if (plainKind(kind) === 'eden:place') {
-    const f = allFields(copy, decode(bytes));
+    const f = allFields(copy, heldRecord(copy, hash));
     c.place = { kind, ...(f.has(F.WATER_LEVEL) ? { water: num(f.get(F.WATER_LEVEL)) } : {}),
       ...(f.get(F.PLACE_OF) === EXTENT ? { extent: (f.get(F.OUTLINE) ?? []).map(([x, z]) => [num(x) / 1000, num(z) / 1000]) } : {}) };
   } else {
@@ -102,7 +102,7 @@ function childOf(copy, hash) {
  *  and its places. Nothing else of the copy is decoded (on Eden, 2,400 of 10,400 records). */
 export function groundOf(copy) {
   const roots = Object.values(JSON.parse(copy.roots()));
-  const read = (h) => { const b = copy.record(h); return b ? decode(b) : null; };
+  const read = (h) => heldRecord(copy, h);
   // breadth first, each level's nodes in the order a walk from the last root and last child first takes them
   let level = [...roots].reverse(), ground = null;
   const seen = new Set();

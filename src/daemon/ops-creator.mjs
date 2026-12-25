@@ -12,7 +12,7 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { exportOf, importOf } from '../creator/genesis.mjs';
+import { exportOf, importOf, viewOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
@@ -537,7 +537,7 @@ export const worldNowOrReal = () => worldNow(clockOf(copy)) ?? Date.now() * 1000
 /** #3728: today's furnish recipes on the copy (`creator/furnish.mjs`), as one edit, checked on the copy under the
  *  edit's claim (#3701). */
 function furnishBatch(w, claim) {
-  const out = furnishOps(exportOf(copy).nodes, w.ref, { style: w.style, kinds: pinned(), entries: kindsIn(join(home, 'kinds')) });
+  const out = furnishOps(viewOf(copy).nodes, w.ref, { style: w.style, kinds: pinned(), entries: kindsIn(join(home, 'kinds')) });
   if (out.ok === false) return out;
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }
@@ -640,7 +640,7 @@ async function moveBatch(w) {
   if (yaw !== undefined && !Number.isFinite(yaw)) return { ok: false, code: 'move.by', detail: `--yaw r in radians, not ${w.yaw}` };
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
-  return moveByOps(exportOf(copy).nodes, w.refs ?? [], by, { yaw, ...lifted });
+  return moveByOps(viewOf(copy).nodes, w.refs ?? [], by, { yaw, ...lifted });
 }
 
 /** #3728: `select` (today's `eden-god select`): what matches on the copy, as a list; with `--remove` or `--by` the
@@ -657,7 +657,7 @@ async function selectBatch(w) {
   if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
   const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false);
   if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
-  const { nodes, words } = exportOf(copy);
+  const { nodes, words } = viewOf(copy);
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
   // stands inside it), its bounds read from the copy's outline and its names from the copy's rows: no world call
   const inside = w.in === undefined ? {} : selectIn(nodes, new Map([...rowsOf(copy).values()].map((r) => [r.id, calledOf(r)])), w.in);
@@ -694,7 +694,7 @@ async function clonePlan(w) {
   for (const [v, f] of [[at, 'at'], [step, 'step']]) if (v && (v.length !== 2 || v.some((n) => !Number.isFinite(n)))) return { ok: false, code: 'clone.flag', detail: `--${f} x,z in metres` };
   if (yaw !== undefined && !Number.isFinite(yaw)) return { ok: false, code: 'clone.flag', detail: `--yaw r in radians, not ${w.yaw}` };
   if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
-  const target = exportOf(copy), src = target.nodes.find((n) => n.id === String(w.ref ?? ''));
+  const target = viewOf(copy), src = target.nodes.find((n) => n.id === String(w.ref ?? ''));
   const width = src ? kindsIn(join(home, 'kinds'))[String(src.kind).split('@')[0]]?.geometry?.bounds_mm?.[0] : undefined;
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
@@ -713,7 +713,7 @@ async function worldBatch(req) {
   // The places count toward the world's 256 operations an edit, so a batch they push past it is refused here, by name.
   const ridden = (w) => {
     if (!Array.isArray(w?.ops) || !w.ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return w;
-    const ops = withRiders(exportOf(copy).nodes, w.ops);
+    const ops = withRiders(viewOf(copy).nodes, w.ops);
     return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} named places that go with them: at most 256` } : { ...w, ops };
   };
   if (!req.world) { const g = await grounded(req.ops); return g.ok === false ? g : ridden(g); }
@@ -731,9 +731,9 @@ async function worldBatch(req) {
     let kind = want;
     if (!want.includes('@') && !Object.keys(pinned()).length) for (const m of found.nodes.values()) if (String(m.get(2)).split('@')[0] === want) { kind = String(m.get(2)); break; }
     // K15: a labelled part, where a Soul stands to use it (`creator/parts.mjs`)
-    if (req.world.verb === 'label') return partOps(kind, req.world, { nodes: exportOf(copy).nodes, rows: [...rowsOf(copy).values()], entries: kindsIn(join(home, 'kinds')) });
+    if (req.world.verb === 'label') return partOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], entries: kindsIn(join(home, 'kinds')) });
     // K14: a named place, from things, a Soul or a shape (`creator/places.mjs`)
-    if (req.world.verb !== 'place') return placeOps(kind, req.world, { nodes: exportOf(copy).nodes, rows: [...rowsOf(copy).values()], ground: found.ground?.id });
+    if (req.world.verb !== 'place') return placeOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], ground: found.ground?.id });
     return shapeOps(kind, req.world, found.ground?.id);
   }
   if (req.world.verb === 'furnish') return furnishBatch(req.world, req.claim);
@@ -742,7 +742,7 @@ async function worldBatch(req) {
   // soulsimulation#8369: one area's own ground cover, as one edit; the whole ground's answer names the areas that
   // keep their own cover over it, so a seat that set the palette is told what still draws over it
   if (req.world.verb === 'ground' && req.world.palette !== undefined) {
-    const ground = worldOf(copy).ground?.id, nodes = exportOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
+    const ground = worldOf(copy).ground?.id, nodes = viewOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
     if (req.world.area !== undefined) return ridden(areaCoverOps(nodes, ground, req.world, pinned(), names));
     const w = worldOps(copy, req.world, worldNowOrReal());
     return w.ok === false || !ground ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names, pinned()) };
