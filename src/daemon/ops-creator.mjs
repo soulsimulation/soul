@@ -2,7 +2,7 @@
 // answer, a bulk edit's upload, and the world batches (furnish, move, select, clone, shapes) as plans of edits.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
@@ -802,7 +802,7 @@ export async function creatorOp(req) {
       // #3728: every node of the copy, brought current first, to the file the creator named (absolute).
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       const file = String(req.file ?? '');
-      if (!file.startsWith('/')) return { ok: false, code: 'export.file', detail: 'export <file>: the command passes its absolute path' };
+      if (!isAbsolute(file)) return { ok: false, code: 'export.file', detail: 'export <file>: the command passes its absolute path' };
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
