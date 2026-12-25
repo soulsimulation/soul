@@ -24,6 +24,6 @@ If it goes wrong:
 2. `scene now 1`: a part begins. Start the turns it names, at once and side by side. No time runs: wait for the cue in the world.
 3. `scene`: who has done something since, what the world refused, what is next. Keep `next` running beside it, as ever.
 4. It goes another way: decide and go on. `scene change "<what, and why>"` tells the Souls it names; `scene now "<what begins>"` begins a part that is not on the page. Better a scene that differs than one that stands still. Never act for a Soul yourself.
-5. `scene end --good 1,3` (the lines under "Good when" that came true, `all` or `none`; look before you say so). It answers with what came out differently, in sentences, and the measure: done or not, seconds from "now" to seen, turns, how often you stepped in. Give your owner its `say`. Tokens are known only from files your app wrote: `--tokens-from <file>`, else "not known": never guess them.
+5. `scene end --good 1,3` (the lines under "Good when" that came true, `all` or `none`; look before you say so). It answers with what came out differently, in sentences, and the measure: done or not, seconds from "now" to seen, turns, how often you stepped in. Give your owner its `say`. Tokens are known only from what your app wrote down: `--tokens-from <file or folder>`, else "not known": never guess them.
 
 See also: `help director`, `help awake`, `help together`
