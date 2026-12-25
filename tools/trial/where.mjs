@@ -19,19 +19,19 @@ try {
   const god = async (ops) => { const a = await world.god('batch', JSON.stringify(ops)); if (a.ok === false) throw new Error(`not placed: ${JSON.stringify(a).slice(0, 700)}`); return a; };
   const nodes = async () => (await world.god('describe')).nodes ?? [], at = (all, id) => { const n = all.find((x) => String(x.id) === id); let [x, z] = [0, 0]; for (let k = n; k?.at; k = all.find((o) => o.id === k.parent)) { x += k.at[0]; z += k.at[2]; } return n ? [x, z] : null; };
   const souls = h.people.map(({ name }) => ({ name, cmd: async (...words) => { const r = await h.souls([name, ...words], { ms: 150_000 }), a = r.lines.at(-1) ?? { ok: false, detail: (r.out + r.err).slice(-300) }; if (a.ok === false || process.env.TRACE) log(`    ${name} ${words.join(' ')} -> ${JSON.stringify(a).slice(0, 700)}`); return a; } }));
-  const ground = String((await nodes()).find((n) => /ground/.test(n.kind) && !n.parent)?.id ?? 'ground');
   const body = (all, name) => String(all.find((n) => /^souls:body/.test(n.kind) && n.name === name).id);
+  const start = await nodes(), ground = String(start.find((n) => String(n.id) === body(start, 'Mira')).parent);
   /** Every distance the copy printed with a way, against the record: within half a wind of it, and a little for the cups' own size. */
   const ways = (look, all, name) => { for (const line of look.here ?? []) { const m = /\(([0-9a-f]{32}-\d+), ([\d.]+) m(?: ([NESW]{1,2}))?\)/.exec(line), a = m && at(all, m[1]), b = at(all, body(all, name)); if (!a || Number(m[2]) < 0.5) continue; looked++;
     const d = [a[0] - b[0], a[1] - b[1]], w = WAY[m[3]], cos = w ? (d[0] * w[0] + d[1] * w[1]) / Math.hypot(...d) : -1; if (cos < Math.cos((24 * Math.PI) / 180)) { wrongWay++; log(`  WRONG WAY ${line}: it lies ${d.map((v) => v.toFixed(2))}`); } } };
   for (let k = 0; k < PLACES; k++) {
-    const mid = [rnd(-9, 9), rnd(-22, -6)], turn = rnd(0, 2 * Math.PI), far = rnd(2.5, 4), first = await nodes(), had = new Set(first.map((n) => String(n.id)));
+    const mid = [rnd(-9, 9), rnd(-22, -6)], turn = rnd(0, 2 * Math.PI), far = rnd(2.5, 4);
     // the setting: the cup in the middle, and each Soul walked to its own side of it, with a cup at its feet
     const stands = [0, Math.PI].map((t) => [mid[0] + Math.cos(turn + t) * far, mid[1] + Math.sin(turn + t) * far]);
     await Promise.all(souls.map((s, i) => s.cmd('walk', stands[i].map((v) => v.toFixed(2)).join(), '--wait')));
-    await god([{ op: 'place', name: 1, kind: 'eden:cup', in: ground, at: [mid[0], 0, mid[1]], title: 'Blue cup' }, ...souls.map((s, i) => ({ op: 'place', name: i + 2, kind: 'eden:cup', in: ground, at: [stands[i][0] + 0.3, 0, stands[i][1]], title: `${s.name}'s cup` }))]);
-    const now = await nodes(), id = (title) => String(now.find((n) => !had.has(String(n.id)) && (n.title ?? n.name) === title)?.id ?? '');
-    const blue = id('Blue cup'); if (!blue) { log(JSON.stringify(now.filter((n) => !had.has(String(n.id)))).slice(0, 900)); throw new Error('the cups are not in the record by name'); }
+    const laid = await god([{ op: 'place', name: 1, kind: 'eden:cup', in: ground, at: [mid[0], 0, mid[1]], title: 'Blue cup' }, ...souls.map((s, i) => ({ op: 'place', name: i + 2, kind: 'eden:cup', in: ground, at: [stands[i][0] + 0.3, 0, stands[i][1]], title: `${s.name}'s cup` }))]);
+    const id = (title) => String(laid.names?.[title === 'Blue cup' ? 1 : souls.findIndex((s) => title.startsWith(s.name)) + 2]), blue = id('Blue cup');
+    if (!/-\d+$/.test(blue)) throw new Error(`the cups' ids: ${JSON.stringify(laid).slice(0, 500)}`);
     // each Soul: takes its own cup, and is asked to put it to the left of the blue one
     const said = await Promise.all(souls.map(async (s) => {
       await s.cmd('act', `pick_up:${s.name}'s cup`, '--wait');
