@@ -326,7 +326,7 @@ export async function todays(name, world, queries, dir, eng, options = {}) {
     writeFileSync(file, JSON.stringify({ ...moved({ ...pass, ops: pass.ops.filter((o) => !lost.has(o.id)) }, move) }));
   }
   rmSync(at, { recursive: true, force: true });
-  return { queries: f.queries, pass: file, world: { ...world, factsSha256: sha, rows: Math.min(rows.size, w.rows.size), cast, regions: (world.regions ?? []).filter((id) => !lost.has(id)).map((id) => move.to.get(id)) },
+  return { queries: f.queries.filter((q) => !f.unasked.includes(q.id)), pass: file, world: { ...world, factsSha256: sha, rows: Math.min(rows.size, w.rows.size), cast, regions: (world.regions ?? []).filter((id) => !lost.has(id)).map((id) => move.to.get(id)) },
     moved: { rows: rows.size, ids: ids.length, renamed: [...move.renamed.values()], lost: move.lost, unasked: f.unasked } };
 }
 
