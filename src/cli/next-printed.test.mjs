@@ -6,7 +6,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -165,6 +165,28 @@ test('several Souls: the last line names who has a turn; each one\'s `turn` hold
   assert.deepEqual(cast.souls.map((s) => s.name).sort(), ['Juniper', 'Mira']);
   const yes = JSON.parse((await next('all', 'listening', 'yes')).out);
   assert.deepEqual(yes.souls.map((s) => s.answer), ['yes', 'yes', 'yes']);
+}));
+
+test('a `turn` where the home cannot be written (a helper\'s sandbox) has all that waited, and loses none of it', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => withHome(2, async ({ ids: [, mira], next, home }) => {
+  const { dir } = runtimeOf(home, mira);
+  await next('next', '--now');
+  chmodSync(dir, 0o500);
+  try {
+    const closed = await next('Mira', 'turn');
+    assert.deepEqual([closed.code, closed.lines[0]?.items?.map((l) => l.qid ?? l.wakeId).sort()], [0, ['called-1', 'invite-1', 'wake-1']], closed.out);
+  } finally { chmodSync(dir, 0o700); }
+  const turns = [];
+  for (let k = 0; k < 2; k++) turns.push((await next('Mira', 'turn')).lines[0].items.length);
+  assert.deepEqual(turns, [3, 0], 'shown once more, now that it can be noted, and then taken');
+}));
+
+test('what cannot be read in the Soul\'s folder stops its `turn` before its client gives anything up', async () => withHome(1, async ({ ids: [id], next, home }) => {
+  const file = join(home, 'souls', id, 'memory', 'schedule.md');
+  mkdirSync(file, { recursive: true }); // a folder where a file belongs
+  const bad = await next('turn');
+  assert.deepEqual([bad.code, bad.lines[0]?.ok], [1, false], bad.out);
+  await removeDir(file);
+  assert.deepEqual((await next('turn')).lines[0].items.map((l) => l.qid ?? l.wakeId).sort(), ['called-1', 'invite-1', 'wake-1']);
 }));
 
 test('several Souls: a wake the budget holds is said with its Soul, never left out in silence', async () => withHome(5, async ({ next }) => {

@@ -28,7 +28,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync 
 import { basename, join } from 'node:path';
 import { Refused } from '../match/match.mjs';
 import { openTrace } from '../stats/trace.mjs';
-import { turnRun } from '../wake/turn.mjs';
+import { frontOf, turnRun } from '../wake/turn.mjs';
 import { putPrivate } from './held.mjs';
 import { runtimeOf } from './home.mjs';
 
@@ -105,6 +105,8 @@ const keep = (home, { stale: _s, ...s }) => { mkdirSync(dirOf(home), { recursive
 const quoted = (w) => `"${w.replace(/\.$/, '')}"`;
 const stepName = (b) => (b.n ? `step ${b.n} (${quoted(b.words)})` : quoted(b.words));
 
+const runOf = (c) => turnRun(frontOf({ id: c.soul, name: c.name }));
+
 /** `scene start <page>`: `souls` are the home's Souls (`{id, name}`). */
 export function startScene(home, file, souls, now = Date.now()) {
   const on = sceneOn(home, now);
@@ -114,6 +116,8 @@ export function startScene(home, file, souls, now = Date.now()) {
   const page = readPage(text), faults = pageFaults(page);
   if (faults.length) throw new Refused('scene-page', faults.join('; '));
   const cast = page.who.map((w) => { const of = souls.filter((s) => s.name?.toLowerCase() === w.name.toLowerCase()); return { ...w, soul: of.length === 1 ? of[0].id : null, ...(of.length === 1 ? { name: of[0].name } : {}) }; });
+  const twins = page.who.find((w) => souls.filter((s) => s.name?.toLowerCase() === w.name.toLowerCase()).length > 1);
+  if (twins) throw new Refused('scene-cast', `two Souls of this home are called ${twins.name}: a page cannot say which; give one another name first (\`profile name\`)`);
   const own = cast.filter((c) => c.soul), guests = cast.filter((c) => !c.soul).map((c) => c.name);
   if (!own.length) throw new Refused('scene-cast', `none of ${cast.map((c) => c.name).join(', ')} is one Soul of this home: \`list\` names them, \`cast up\` makes them`);
   const steps = page.steps.map((s) => { const who = namesIn(s.words, cast); return { ...s, who: who.length ? who : cast.map((c) => c.name) }; });
@@ -121,11 +125,11 @@ export function startScene(home, file, souls, now = Date.now()) {
   keep(home, scene);
   return { ok: true, scene: page.title, where: page.where, cast: cast.map((c) => `${c.name}${c.part ? `: ${c.part}` : ''}`), ...(guests.length ? { guests, guestsSay: 'not Souls of this home: invite them in the world; they are never directed' } : {}),
     steps: steps.map((s) => `${s.n}. ${s.cue ? `${s.cue}: ` : ''}${s.words}`), ...(page.good.length ? { good: page.good.map((g, k) => `${k + 1}. ${g}`) } : {}), ...(page.wrong.length ? { wrong: page.wrong } : {}), ...(page.unread.length ? { unread: page.unread } : {}),
-    turns: own.map((c) => turnRun(c.name)),
+    turns: own.map(runOf),
     then: `each its turn now, to take its place (\`turns\`); when they stand ready, \`scene now 1\`. The page is soft: \`scene\` says who has done something; when it goes another way, \`scene change "<what, and why>"\`` };
 }
 
-const turnsOf = (scene, names) => scene.cast.filter((c) => c.soul && names.includes(c.name)).map((c) => turnRun(c.name));
+const turnsOf = (scene, names) => scene.cast.filter((c) => c.soul && names.includes(c.name)).map(runOf);
 
 /** `scene now <n|words>`: a part begins. */
 export function sceneNow(home, words, now = Date.now()) {

@@ -4,8 +4,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
-import { CHARS_LEAST, cutLine, fitAnswer, printed, shownWhole } from './fit.mjs';
-import { turnsLine } from '../wake/turn.mjs';
+import { CHARS_LEAST, cutLine, printed, shownWhole } from './fit.mjs';
+import { frontOf, turnsLine } from '../wake/turn.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -138,9 +138,10 @@ export const NEXT_READ_S = 45;
 const TOGETHER_MS = 250, NOW_TOGETHER_MS = 6000;
 /** Characters kept for the line that counts what was left out. */
 const CUT_ROOM = 250;
-/** Of a character budget, kept for the last line of a run for several Souls (`turnsLine`); how long it waits for a Soul's
- *  word on what still waits for it, and how often a run that listens for all looks for a Soul paired since. */
-const TURNS_ROOM = 800, WAITS_MS = 1500, JOINED_MS = 3000;
+/** Of a character budget, kept for the last line of a run for several Souls (`turnsLine`), and more for each of them, whose
+ *  names are never cut; how long it waits for a Soul's word on what still waits for it, and how often a run that listens
+ *  for all looks for a Soul paired since. */
+const TURNS_ROOM = 800, TURNS_EACH = 14, WAITS_MS = 1500, JOINED_MS = 3000;
 
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
@@ -160,14 +161,18 @@ const TURNS_ROOM = 800, WAITS_MS = 1500, JOINED_MS = 3000;
  * soulsimulation#9535: `several` (`{prefix, off, woken, joined}`) is one way for one Soul, some or all: a run for more than one Soul that
  * hands something ends with one `turns` line, who has a turn now and who has not, with what waits for those and why (a
  * `--now` that hands nothing says it when something waits); `woken(soul, lines)` is given what each was handed, for its
- * `turn`; `joined(known)` answers the Souls paired since the run began, and they are listened for too.
+ * `turn`; `joined(known)` answers the Souls paired since the run began, and they are listened for too. A Soul that cannot
+ * go on (its token refused) ends the run once, with that line, when `cannot(soul, code)` says it is new; from then on the
+ * line has it whenever one is printed, and at every end with nothing.
  */
 export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), tell = souls.length > 1, flush = async () => {}, later = null, several = null, readS = NEXT_READ_S, joinedMs = JOINED_MS,
   togetherMs = now ? NOW_TOGETHER_MS : TOGETHER_MS, patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
   const all = [...souls]; // soulsimulation#9535: and those paired while it waits
   const ofSeveral = () => several !== null && all.length + (several.off?.length ?? 0) > 1;
-  const budget = () => (chars && ofSeveral() ? Math.max(CHARS_LEAST, chars - TURNS_ROOM) : chars);
+  const frontOne = (s) => s.front ?? frontOf({ id: s.soul, name: s.name }, all.map((x) => ({ id: x.soul, name: x.name })));
+  const room = () => TURNS_ROOM + all.reduce((n, s) => n + 2 * frontOne(s).length + TURNS_EACH, 0) + (several?.off ?? []).join().length;
+  const budget = () => (chars && ofSeveral() ? Math.max(CHARS_LEAST, chars - room()) : chars);
   const done = new AbortController();
   signal?.addEventListener('abort', () => done.abort(), { once: true });
   const ended = new Promise((ok) => { if (done.signal.aborted) ok(); else done.signal.addEventListener('abort', () => ok(), { once: true }); });
@@ -187,7 +192,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
       if (got?.ok !== true) {
         // soulsimulation#9535: one of several that cannot go on, or was told to stop, leaves the others listened for
-        if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null };
+        if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null, news: several.cannot?.(soul, got.code) === true };
         if (STREAM_FATAL.has(String(got?.code))) return { code: NEXT_EXIT.cannot, soul, error: { kind: 'error', code: got.code, detail: got.detail ?? null, fatal: true } };
         // The daemon restarted or is not answering yet: wait through it, as a new listener of the next one.
         start = true;
@@ -195,6 +200,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
         backoff = Math.min(backoff * 2, 30_000);
         continue;
       }
+      if (start && ofSeveral()) several.cannot?.(soul, null);
       start = false; backoff = 1000;
       if (got.held) return { dropped: 'held', soul, since: got.since ?? null };
       if (got.superseded) return { dropped: 'lost', soul };
@@ -206,7 +212,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   };
   const run = (s) => one(s).then((r) => {
     // What several Souls have at once is one delivery: the first items give the other reads a moment more.
-    if (r?.code === NEXT_EXIT.items && all.length > 1) together ??= setTimeout(() => done.abort(), togetherMs);
+    if ((r?.code === NEXT_EXIT.items && all.length > 1) || r?.news) together ??= setTimeout(() => done.abort(), togetherMs);
     else if (r && !r.dropped && r.code !== NEXT_EXIT.nothing && !(now && all.length > 1)) done.abort();
     return r;
   });
@@ -224,7 +230,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   const dropped = answers.filter((r) => r.dropped), results = answers.filter((r) => !r.dropped);
   const held = dropped.filter((r) => r.dropped === 'held').map((r) => nameOf(r.soul)), lost = dropped.filter((r) => r.dropped === 'lost').map((r) => nameOf(r.soul));
   const first = results.find((r) => r.code === NEXT_EXIT.items) ?? results.find((r) => r.code === NEXT_EXIT.cannot) ?? results.find((r) => r.code === NEXT_EXIT.stopped);
-  const at = () => clock().toISOString(), quoted = (w) => (/\s/.test(w) ? JSON.stringify(w) : w);
+  const at = () => clock().toISOString();
   const why = { held: 'another chat listens for it', lost: 'another chat listens for it', off: 'you said no to listening', broken: 'it cannot go on: its `status` says why' };
   if (dropped.length && dropped.length === all.length && !held.length && !lost.length) {
     const broken = dropped.filter((r) => r.dropped === 'broken');
@@ -240,7 +246,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
     const names = dropped.map((r) => nameOf(r.soul)), them = names.join(', ');
     print({ v: 1, kind: 'stopped', why: lost.length ? 'newer-listener' : 'held', souls: names, clientNowUtc: at(),
       say: `${lost.length ? 'a newer listener took over' : 'another listener is waiting for'} ${them}: do not run next again from here as it was. ` +
-        `To listen for one of them here, take it by name: \`next ${quoted(names[0])}\` (the other listener then stops listening for it).` });
+        `To listen for one of them here, take it by name: \`next ${frontOne(all.find((s) => s.soul === dropped[0].soul))}\` (the other listener then stops listening for it).` });
     return NEXT_EXIT.stopped;
   }
   if (held.length || lost.length) {
@@ -261,15 +267,16 @@ export async function next(souls, print, { within = null, now = false, chars = n
   /** The run's last line: who of its Souls has a turn now (`turns`: what was printed for each), and who has not. */
   const whose = (turns, waits) => {
     const left = waits.filter((w) => !turns.has(w.soul)), named = new Set([...turns.keys(), ...left.map((w) => w.soul), ...dropped.map((r) => r.soul)]);
-    const l = turnsLine({ turns: [...turns].map(([soul, lines]) => ({ name: nameOf(soul), kinds: lines.map((x) => x.kind).filter((x) => x !== 'cut') })), waits: left, prefix: several.prefix,
+    const l = turnsLine({ most: chars ? room() : null, turns: [...turns].map(([soul, lines]) => ({ name: nameOf(soul), front: frontOne(all.find((s) => s.soul === soul)), kinds: lines.map((x) => x.kind).filter((x) => x !== 'cut') })), waits: left, prefix: several.prefix,
       quiet: all.filter((s) => !named.has(s.soul)).map((s) => nameOf(s.soul)),
       apart: [...dropped.map((r) => ({ name: nameOf(r.soul), why: why[r.dropped] })), ...(several.off ?? []).map((name) => ({ name, why: why.off }))] });
-    const whole = { v: 1, ...l, clientNowUtc: at() };
-    print(chars ? JSON.parse(fitAnswer(whole, TURNS_ROOM)) : whole);
+    print({ v: 1, ...l, clientNowUtc: at() });
   };
   // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
   if (!first) {
-    if (now && ofSeveral() && results.length) { const waits = await waitsFor(new Map()); if (waits.length) whose(new Map(), waits); }
+    const broken = dropped.filter((r) => r.dropped === 'broken'), news = broken.some((r) => r.news);
+    if (ofSeveral() && !signal?.aborted && (broken.length || (now && results.length))) { const waits = await waitsFor(new Map()); if (broken.length || waits.length) whose(new Map(), waits); }
+    if (news) { await flush(); return NEXT_EXIT.items; }
     return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
   }
   if (!first.lines) { line(first.soul, first.error); return first.code; }
