@@ -14,7 +14,7 @@
 //
 // Bodies (a node owning a `souls:body-of` link) and what they hold are left out: a Soul is not content.
 
-import { allFields, childrenOf, decode, idText, plainKind, publicWordsOf } from '../brief/copy.mjs';
+import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, plainKind, publicWordsOf } from '../brief/copy.mjs';
 
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
@@ -48,35 +48,46 @@ function poseOf(p) {
   };
 }
 
-/** Every node of the copy, parents first, bodies and what they hold left out; and the bodies' count. */
-export function exportOf(copy, { names = new Map(), world = null, at = null } = {}) {
+/** Every node of the copy, parents first, bodies and what they hold left out; and the bodies' count. A record is taken as
+ *  the rows were read from it (`heldRecord`), so a command on a large world does not decode all of it again. `tiles: false`,
+ *  for an edit made on the copy: the open ground's tiles are `[]`, there and not read out (megabytes, as hex). */
+export function exportOf(copy, { names = new Map(), world = null, at = null, tiles = true } = {}) {
+  const read = (h) => heldRecord(copy, h);
   const roots = Object.values(JSON.parse(copy.roots()));
-  const todo = [...roots].reverse(), seen = new Set(), nodes = [], words = {}, said = publicWordsOf(copy);
+  const todo = [...roots].reverse(), seen = new Set(), nodes = [], refs = [];
   let bodies = 0;
   while (todo.length) {
     const hash = todo.pop();
     if (seen.has(hash)) continue;
     seen.add(hash);
-    const bytes = copy.record(hash);
-    if (!bytes) continue;
-    const m = decode(bytes);
+    const m = read(hash);
+    if (!m) continue;
     const owned = (m.get(9) ?? []).filter(([, l]) => l instanceof Map);
     if (owned.some(([, l]) => plainKind(l.get(1)) === 'souls:body-of')) { bodies++; continue; }
-    const all = m.get(6) instanceof Map ? [...allFields(copy, m)] : [];
+    const ground = !tiles && (m.get(0) ?? []).some(([n]) => Number(n) === F_TILES);
+    const all = m.get(6) instanceof Map ? [...(ground ? fieldsButGround(copy, m).set(F_TILES, []) : allFields(copy, m))] : [];
     const fields = Object.fromEntries(all.map(([k, v]) => [Number(k), plainValue(v)]));
     // #5006 row 33: the words a field names (a title, a calendar entry's), so an import can send them as words
-    for (const [, v] of all) { const ref = wordsRef(v); if (ref && said.has(ref)) words[ref] = said.get(ref); }
+    for (const [, v] of all) { const ref = wordsRef(v); if (ref) refs.push(ref); }
     const pose = poseOf(m.get(7));
     nodes.push({
       id: idText(m.get(1)), kind: String(m.get(2)), parent: m.has(3) ? idText(m.get(3)) : null, fields,
       ...(pose ? { pose } : {}),
       ...(owned.length ? { links: owned.map(([id, l]) => ({ id: idText(id), type: String(l.get(1)), ends: l.get(2).map(idText), owner: Number(l.get(3)) })) } : {}),
     });
-    const children = childrenOf(copy, m);
+    const children = childrenOf(copy, m, read);
     for (let k = children.length - 1; k >= 0; k--) todo.push(children[k]);
   }
-  return { format: FORMAT, world, at, nodes, bodies, names: Object.fromEntries(names), words };
+  return { format: FORMAT, world, at, nodes, bodies, names: Object.fromEntries(names), words: saidOf(copy, refs), ...(tiles ? {} : { refs }) };
 }
+/** The words the copy was told for `refs`, by the reference. */
+const saidOf = (copy, refs) => { const said = publicWordsOf(copy); return Object.fromEntries(refs.filter((r) => said.has(r)).map((r) => [r, said.get(r)])); };
+
+const seenOf = byRoots((copy) => exportOf(copy, { tiles: false }));
+/** The copy's nodes for an edit made on it: `exportOf`'s without the ground's tiles, made again only when the world has
+ *  changed (a move read all of Eden twice, 0.4 s of its answer) and shared: a caller never changes them. Words can be told
+ *  with no change of the world, so they are read each time. */
+export function viewOf(copy) { const { nodes, refs } = seenOf(copy); return { nodes, words: saidOf(copy, refs) }; }
 
 /** The id of the words record a field value names (`{21: id}`, as `brief/copy.mjs` `wordsAt` reads it), or null. */
 const wordsRef = (v) => (v instanceof Map && v.size === 1 && isId(v.get(21)) ? idText(v.get(21)) : null);

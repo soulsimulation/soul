@@ -3,7 +3,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
-import { FORMAT, OPS_MOST, batchValue, depthOf, importOf } from './genesis.mjs';
+import { createHash } from 'node:crypto';
+import { encode } from '../history/day.mjs';
+import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf } from './genesis.mjs';
+import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
 const S = '0'.repeat(32), T = 'f'.repeat(32);
@@ -129,4 +132,28 @@ test('#5006 row 33: a title and a calendar entry\'s words go over as words; a wo
   assert.deepEqual(drain(same), []);
   assert.deepEqual(batchValue(says('x-1'), new Map(), { 'x-1': 'a b' }), { words: 'a b' });
   assert.equal(batchValue({ map: [[22, { id: 'x-1' }]] }, new Map(), { 'x-1': 'a b' }), null, 'only a words record');
+});
+
+test('viewOf: an export\'s nodes for an edit, read again only when the world changed, the ground\'s tiles left out; no reader changes a record', () => {
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const tiles = put(new Map([[6, new Map([[25, [[0, 0, new Uint8Array([1, 2]), new Uint8Array([3])]]]])]]));
+  const rootWith = (x) => {
+    const bench = put(new Map([[1, id(3)], [2, 'eden:bench@1220aa'], [3, id(2)], [6, new Map([[28, 1]])], [7, new Map([[2, [x, 0, 0]], [3, [1 << 30, 0, 0, 0]]])]]));
+    const ground = put(new Map([[0, [[25, tiles]]], [1, id(2)], [2, 'eden:field@1220bb'], [3, id(1)], [6, new Map([[24, 64000]])], [10, [bench]]]));
+    return Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  };
+  let root = rootWith(1e6), reads = 0;
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => { reads++; return records.get(h) ?? null; } };
+  const whole = exportOf(copy).nodes, seen = viewOf(copy).nodes, ground = seen.find((n) => n.fields[24]);
+  assert.deepEqual(whole.find((n) => n.fields[24]).fields[25], [[0, 0, { hex: '0102' }, { hex: '03' }]], 'an export has the tiles');
+  assert.deepEqual(ground.fields, { 24: 64000, 25: [] }, 'an edit sees only that they are there');
+  assert.deepEqual(seen.filter((n) => n !== ground), whole.filter((n) => !n.fields[24]));
+  const before = reads;
+  assert.equal(viewOf(copy).nodes, seen);
+  assert.equal(reads, before, 'nothing is read again');
+  worldOf(copy);
+  assert.deepEqual(exportOf(copy).nodes, whole, 'the world\'s own read left the records as they were');
+  root = rootWith(2e6);
+  assert.deepEqual(viewOf(copy).nodes.at(-1).pose.at, [2e6, 0, 0], 'the world changed');
 });

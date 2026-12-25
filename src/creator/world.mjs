@@ -15,7 +15,7 @@
 //
 // A refusal is by name, with what was wrong, before anything is sent. Levels are today's 0 to 1 and E6's 0 to 100.
 
-import { allFields, childrenOf, decode, idText } from '../brief/copy.mjs';
+import { allFields, childrenOf, heldRecord, idText } from '../brief/copy.mjs';
 import GROUND_LIST from '../../content/ground/palettes.json' with { type: 'json' };
 
 /** E6's fields on the world node (`v2/crates/replica/src/sky.rs`). */
@@ -45,13 +45,13 @@ function* records(copy) {
     const hash = todo.pop();
     if (seen.has(hash)) continue;
     seen.add(hash);
-    const bytes = copy.record(hash);
-    if (!bytes) continue;
-    const m = decode(bytes);
-    // souls#6687: a node's fields held apart (key 0) are read into its field 6, for every reader below.
-    if (m.has(0)) m.set(6, allFields(copy, m));
+    const held = heldRecord(copy, hash);
+    if (!held) continue;
+    // souls#6687: a node's fields held apart (key 0) are read into its field 6, for every reader below; into a map of its
+    // own, the held record being every reader's.
+    const m = held.has(0) ? new Map(held).set(6, allFields(copy, held)) : held;
     yield { id: idText(m.get(1)), m };
-    todo.push(...childrenOf(copy, m));
+    todo.push(...childrenOf(copy, m, (h) => heldRecord(copy, h)));
   }
 }
 
