@@ -38,7 +38,7 @@ try {
       for (let t = 0; t < 10 && !own; t++) { own = ((await s.cmd('find', `${s.name}'s`, 'cup', '--fresh')).found ?? []).find((f) => f.name === `${s.name}'s cup`)?.id; if (!own) await new Promise((ok) => setTimeout(ok, 500)); }
       await s.cmd('act', `pick_up:${own}`, '--wait');
       const look = await s.cmd('look', '--fresh'); ways(look, await nodes(), s.name);
-      const held = /\(([0-9a-f]{32}-\d+)/.exec(JSON.stringify(look.holding ?? ''))?.[1]; if (!held) log(`    ${s.name} holds ${JSON.stringify(look.holding)}`);
+      const held = look.holding?.[0]?.id; if (!held) log(`    ${s.name} holds ${JSON.stringify(look.holding)}`);
       const from = at(await nodes(), body(await nodes(), s.name)), walk = await s.cmd('walk', '1', 'm', 'left', 'of', 'the', 'Blue', 'cup', '--wait');
       const down = await s.cmd('set-down', held ?? 'none', 'here', '--wait');
       return { from, place: walk.resolved?.place ?? walk.place, down: down.ok !== false };
@@ -52,10 +52,12 @@ try {
     });
     // each is told the other's words, walks there, and reads off its own look whose cup is there
     const found = [];
+    await Promise.all(souls.map((s, i) => s.cmd('walk', stands[i].map((v) => v.toFixed(2)).join(), '--wait'))); // back first: nobody stands where the other is to go
     for (const [i, s] of souls.entries()) {
       const words = String(said[1 - i].place ?? 'nowhere'), other = `${souls[1 - i].name}'s cup`;
       await s.cmd('walk', ...words.split(' '), '--wait');
       const look = await s.cmd('look', '--fresh'); ways(look, await nodes(), s.name);
+      const nowAt = await s.cmd('walk', stands[i].map((v) => v.toFixed(2)).join(), '--wait'); void nowAt;
       const near = (look.here ?? []).map((t) => /^(.+) \([0-9a-f]{32}-\d+, ([\d.]+) m/.exec(t)).filter(Boolean).map((m) => [m[1], Number(m[2])]).sort((x, y) => x[1] - y[1])[0];
       found.push(`${s.name} finds ${near?.join(' ')} m`); check(near?.[0] === other, `${s.name}, told "${words}", finds ${near?.[0]} and not ${other}`);
     }
