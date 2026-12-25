@@ -18,7 +18,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | Old command | `soul.mjs god` | Status |
 |---|---|---|
 | `register`, `mint`, `pair` | `pair <world url> --creator <grant>` asks the world's directory once and prints the link and code for the owner; `start [--within <s>]` waits for the answer | has |
-| none | `<verb> ... --world <name> --as-operator`: the same verb as an operator of the site, in one of its worlds, after `login <world url> --operator`; every answer says so (`acting`), and nothing is done as an operator without the word | new |
+| none | `<verb> ... --world <name> --as-operator`: the same verb as an operator of the site, in one of its worlds, after `login <world url> --operator`; every answer says so (`acting`), and nothing is done as an operator without the word. The connection lasts 30 days, then `--again` and one Approve. Every agent that works in the same Souls folder can use the word, so connect an operator in a folder that holds no Souls | new |
 | `status` | `status` (the background process: connected, copy version); `quit` (or `stop`) ends it | has |
 | `doctor [--fix]` | `status`, `quit`; the background process holds the token and the copy, so there is no lock file to repair | retired: no locks |
 | `help`, `schema [--md]` | no arguments prints the usage; `describe` lists each kind and what it admits | has |
