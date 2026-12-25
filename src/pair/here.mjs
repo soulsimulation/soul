@@ -188,7 +188,7 @@ function asking(home, file) {
   const lock = join(home, `${file}.asking`), mine = String(process.pid);
   for (let tries = 0; ; tries++) {
     try {
-      writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 });
+      whileHeld(() => writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 })); // one just being removed (Windows) is waited for
       // released only while it is still this pair's: one taken over as stale is another's by then
       return () => { try { if (readFileSync(lock, 'utf8') === mine) rmSync(lock, { force: true }); } catch { /* gone */ } };
     } catch (e) {

@@ -178,6 +178,7 @@ import { randomBytes } from 'node:crypto';
 import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { whileHeld } from '../home/held.mjs';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
@@ -318,7 +319,7 @@ function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { ret
 function takeLock() {
   for (let tries = 0; tries < 2; tries++) {
     try {
-      const fd = openSync(rt.lock, 'wx', 0o600);
+      const fd = whileHeld(() => openSync(rt.lock, 'wx', 0o600)); // one just being removed (Windows) is waited for
       writeSync(fd, JSON.stringify({ pid: process.pid, soul }) + '\n');
       closeSync(fd);
       return;

@@ -1,0 +1,94 @@
+// Several processes of one home take its locks at once: a memory's log, the home's own files, a named lock of the home. On Windows a
+// lock that is just being removed refuses with EPERM or EBUSY where another system says EEXIST or makes it: that is
+// "somebody has it" too (`lockMet`, held.mjs), so nobody ends on it and nothing written is lost. Here every process is
+// also told so by a stand-in, whatever the system: a part of its tries at a lock are refused with one of the two codes.
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { lockMet } from './held.mjs';
+import { rememberIn, soulDirOf } from '../memory/memory.mjs';
+import { TEST_HOME } from '../../test/home.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+
+const at = (p) => JSON.stringify(new URL(p, import.meta.url).href), root = fileURLToPath(new URL('../..', import.meta.url));
+const SOUL = 's_lock', EACH = 12, MANY = 4;
+
+test('a lock that is there or being removed is somebody\'s; any other refusal is not', () => {
+  const met = (code, on) => lockMet(Object.assign(new Error(code), { code }), on);
+  assert.deepEqual(['EEXIST', 'EPERM', 'EBUSY', 'EACCES', 'ENOENT', 'ENOSPC'].map((c) => met(c, 'win32')), ['there', 'going', 'going', 'going', null, null]);
+  assert.deepEqual(['EEXIST', 'EPERM', 'EBUSY', 'EACCES', 'ENOENT', 'ENOSPC'].map((c) => met(c, 'linux')), ['there', null, null, null, null, null], 'elsewhere those codes say the folder cannot be written');
+});
+
+/** What each process does first: be Windows for the client's code, and refuse `share` of the tries at making a lock. */
+const standIn = (share) => `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  let n = 0; globalThis.refused = 0;
+  const isLock = (p) => /(\\.memory\\.lock|[\\\\/]\\.lock|[\\\\/]count\\.lock)$/.test(String(p));
+  const going = (p) => { if (!isLock(p) || (n++ * 7 + process.pid) % 10 >= ${share * 10}) return; refused++; const code = ['EPERM', 'EBUSY'][n % 2]; throw Object.assign(new Error(code + ': stand-in'), { code, syscall: 'open', path: String(p) }); };
+  const open = fs.openSync, make = fs.mkdirSync;
+  fs.openSync = (p, flags, ...r) => { if (flags === 'wx') going(p); return open(p, flags, ...r); };
+  fs.mkdirSync = (p, ...r) => { going(p); return make(p, ...r); };
+  syncBuiltinESMExports();`;
+
+/** `work` (it has \`home\`, \`me\`, \`EACH\`) in MANY processes that begin together. → [code, stderr, the tries refused] of each */
+async function together(dir, home, name, work, share = 0.4) {
+  const go = join(dir, `go-${name}`);
+  const code = `${standIn(share)}
+    const { existsSync } = fs, home = ${JSON.stringify(home)}, me = process.argv[1], EACH = ${EACH};
+    ${work.ready}
+    console.log('ready'); while (!existsSync(${JSON.stringify(go)}));
+    ${work.does}
+    console.log('refused ' + refused);`;
+  const runs = Array.from({ length: MANY }, (_, i) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code, String(i)], { cwd: root, env: { ...process.env, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+    let out = '', err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    return { ready: new Promise((ok) => { child.stdout.on('data', (d) => { out += d; ok(); }); child.once('close', ok); }), done: new Promise((ok) => child.on('close', (c) => ok([c, err, Number(/refused (\d+)/.exec(out)?.[1] ?? 0)]))) };
+  });
+  await Promise.all(runs.map((r) => r.ready));
+  writeFileSync(go, '');
+  return Promise.all(runs.map((r) => r.done));
+}
+const ended = (runs) => { for (const [code, err] of runs) assert.deepEqual([code, err], [0, '']); assert.ok(runs.reduce((n, r) => n + r[2], 0) > 0, 'some tries were refused'); };
+function homeAt(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-one-lock-'))), home = join(dir, '.souls'); t.after(() => removeDir(dir));
+  mkdirSync(join(soulDirOf(home, SOUL), 'worlds'), { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: {}, souls: { [SOUL]: { name: 'Wren' } } }));
+  writeFileSync(join(soulDirOf(home, SOUL), 'worlds', 'eden.json'), '{}'); // the world it was last seen in
+  return { dir, home };
+}
+
+test('a memory\'s lock: several processes write at once, and every memory is kept', async (t) => {
+  const { dir, home } = homeAt(t);
+  rememberIn(home, SOUL, ['--self', 'Before.']);
+  ended(await together(dir, home, 'memory', { ready: `const { rememberIn } = await import(${at('../memory/memory.mjs')});`,
+    does: `for (let i = 0; i < EACH; i++) rememberIn(home, '${SOUL}', ['--self', 'From ' + me + '-' + i + '.']);` }));
+  const log = readFileSync(join(soulDirOf(home, SOUL), 'memory', 'log', 'memory-events.jsonl'), 'utf8');
+  for (let p = 0; p < MANY; p++) for (let i = 0; i < EACH; i++) assert.ok(log.includes(`From ${p}-${i}.`), `${p}-${i}`);
+});
+
+test('the lock on config.json: several processes change it at once, and every change is kept', async (t) => {
+  const { dir, home } = homeAt(t);
+  ended(await together(dir, home, 'config', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}); const h = openHome(home);`,
+    does: `for (let i = 0; i < EACH; i++) h.ensureWorld('https://' + me + '-' + i + '.example');` }));
+  assert.equal(Object.keys(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds).length, MANY * EACH);
+});
+
+test('a named lock of the home: one process at a time, null while another has it, never an error', async (t) => {
+  const { dir, home } = homeAt(t), count = join(dir, 'count');
+  writeFileSync(count, '0');
+  ended(await together(dir, home, 'named', { ready: `const { withHomeLock } = await import(${at('./lock.mjs')});`,
+    does: `for (let i = 0; i < EACH; i++) { let done = null; while (done === null) done = withHomeLock(home, 'count', () => { fs.writeFileSync(${JSON.stringify(count)}, String(Number(fs.readFileSync(${JSON.stringify(count)}, 'utf8')) + 1)); return true; }); }` }));
+  assert.equal(readFileSync(count, 'utf8'), String(MANY * EACH));
+});
+
+test('a lock that never goes ends in its own error, not in a wait without end', async (t) => {
+  const { dir, home } = homeAt(t);
+  const runs = await together(dir, home, 'never', { ready: `const { openHome } = await import(${at('../soul/home.mjs')}), { rememberIn } = await import(${at('../memory/memory.mjs')}); const h = openHome(home);`,
+    does: `for (const f of [() => h.ensureWorld('https://a.example'), () => rememberIn(home, '${SOUL}', ['--self', 'Never.'])]) { let code = null; try { f(); } catch (e) { code = e.code ?? e.message; } if (!['EPERM', 'EBUSY'].includes(code)) throw new Error('ended with ' + code); }` }, 1);
+  ended(runs);
+});

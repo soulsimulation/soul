@@ -4,6 +4,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
+import { lockMet, removeHeld } from "../home/held.mjs";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
@@ -299,11 +300,12 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
     for (let i = 0; ; i++) {
       try { closeSync(openSync(lock, "wx", 0o600)); break; }
       catch (e) {
-        if (e.code !== "EEXIST") throw e;
+        const met = lockMet(e);
+        if (!met || (met === "going" && i >= 100)) throw e;
         if (i >= 100) { try { unlinkSync(lock); } catch { /* the holder released it */ } } else sleepMs(20);
       }
     }
-    try { return fn(); } finally { try { unlinkSync(lock); } catch { /* taken over */ } }
+    try { return fn(); } finally { try { removeHeld(lock); } catch { /* taken over */ } }
   }
   const updateConfig = (fn) => locked(() => { const c = config(), r = fn(c); writeJson(at("config.json"), c); return r; });
   // Most saves change no secret (a cursor moved): they neither lock nor write. `fn` must be safe to apply twice.

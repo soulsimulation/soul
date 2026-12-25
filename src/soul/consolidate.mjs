@@ -5,6 +5,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
+import { lockMet } from "../home/held.mjs";
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -106,7 +107,9 @@ function takePass(memory) {
   for (let i = 0; i < 2; i++) {
     try { const fd = openSync(file, "wx", 0o600); writeSync(fd, String(process.pid)); closeSync(fd); return () => { try { unlinkSync(file); } catch { /* gone */ } }; }
     catch (e) {
-      if (e.code !== "EEXIST") throw e;
+      const met = lockMet(e);
+      if (!met) throw e;
+      if (met === "going") return null; // another pass is just ending: the next one is in time
       let alive = false, old = true;
       try { const pid = Number(readFileSync(file, "utf8")); process.kill(pid, 0); alive = true; } catch (err) { alive = err.code === "EPERM"; }
       try { old = Date.now() - statSync(file).mtimeMs > LOCK_OLD_MS; } catch { /* gone */ }

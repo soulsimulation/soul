@@ -16,6 +16,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { whileHeld } from './held.mjs';
 import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulsWithTokens } from './home.mjs';
 import { exportSoul, importSoul, listSouls } from './commands.mjs';
 import { processes } from './daemons.mjs';
@@ -141,7 +142,7 @@ function takeRunLock(root) {
   const file = join(root, '.lock');
   for (let tries = 0; tries < 2; tries++) {
     try {
-      writeFileSync(file, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 });
+      whileHeld(() => writeFileSync(file, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 }));
       return () => { if (readJson(file).pid === process.pid) rmSync(file, { force: true }); };
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;

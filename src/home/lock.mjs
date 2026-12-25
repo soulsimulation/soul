@@ -5,7 +5,7 @@
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { alive, isHeld } from './held.mjs';
+import { alive, isHeld, lockMet } from './held.mjs';
 import { Refused } from './home.mjs';
 
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
@@ -41,8 +41,9 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   try { mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 }); } catch (e) { throw shut(home, name, e); }
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
-      if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
-      if (e.code !== 'EEXIST') throw shut(home, name, e);
+      const met = lockMet(e);
+      if (met === 'going') return null; // being removed: held
+      if (!met) throw shut(home, name, e);
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
       let age = 0;
