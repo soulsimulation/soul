@@ -29,3 +29,5 @@ jobs:
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
       - run: node tools/test.mjs src/brief/inside.world.test.mjs
+      - if: always()
+        run: node tools/test.mjs src/brief/levels.world.test.mjs

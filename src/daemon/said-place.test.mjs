@@ -13,15 +13,17 @@ let floors = 0;
 const scope = 'ab'.repeat(16), id = (n) => `${scope}-${n}`, ref = (n) => [Buffer.from(scope, 'hex'), n];
 const half = (yaw) => [Math.round(Math.cos(yaw / 2) * 2 ** 30), 0, Math.round(Math.sin(yaw / 2) * 2 ** 30), 0];
 
-/** Open ground with this Soul's body (1) at `me` ([x, z, yaw]) and `things`: `[n, kind, name, x, z, yaw, links, what it holds]`. */
-function ground(me, things) {
+/** Open ground with this Soul's body (1) at `me` ([x, z, yaw, floor]), `things`: `[n, kind, name, x, z, yaw, links, what it holds, floor]`, and storeys with nothing on them. */
+function ground(me, things, empty = []) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
-  const node = (n, kind, name, x, z, yaw = 0, links = [], holds = []) => put([[1, ref(n)], [2, kind], [3, ref(9)], [6, new Map([[4, new Map([[21, ref(n + 50)]])]])], [7, new Map([[2, [x * 1e6, 0, z * 1e6]], [3, half(yaw)]])], [9, links], [10, holds]]);
-  const made = ([n, kind, name, x, z, yaw, links, holds = [], floor]) => on(floor, node(n, kind, name, x, z, yaw, links, holds.map(made)));
-  /** On floor `level` of a house of its own, at the world's middle. */
-  const on = (level, h) => (level ? put([[1, ref(40 + (floors += 1))], [2, 'eden:floor'], [6, new Map([[5, level]])], [7, new Map([[2, [0, 0, 0]], [3, half(0)]])], [9, []], [10, [h]]]) : h);
-  const body = on(me[3], node(1, 'eden:humanoid', 'Mira', me[0], me[1], me[2] ?? 0, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]));
-  const root = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [body, ...things.map(made)]]]);
+  const node = (n, kind, name, x, z, yaw = 0, links = [], holds = [], y = 0, up = 9) => put([[1, ref(n)], [2, kind], [3, ref(up)], [6, new Map([[4, new Map([[21, ref(n + 50)]])]])], [7, new Map([[2, [x * 1e6, y * 1e6, z * 1e6]], [3, half(yaw)]])], [9, links], [10, holds]]);
+  const made = ([n, kind, name, x, z, yaw, links, holds = [], floor]) => on(floor, (y, up) => node(n, kind, name, x, z, yaw, links, holds.map(made), y, up));
+  const square = (h) => [[Math.round(h * 1000), [[-15000, -15000], [15000, -15000], [15000, 15000], [-15000, 15000]]]];
+  const storey = (level, h, holds) => put([[1, ref(400 + (floors += 1))], [2, 'eden:floor'], [3, ref(9)], [6, new Map([[5, level], [14, square(h)]])], [7, new Map([[2, [0, 0, 0]], [3, half(0)]])], [9, []], [10, holds(400 + floors)]]);
+  /** What `h(y, parent)` makes, on the storey `floor`, `[level, its height in m]`, 30 m square round the world's middle; `{ y }`: on the open ground at that height. */
+  const on = (floor, h) => (Array.isArray(floor) ? storey(...floor, (up) => [h(floor[1], up)]) : h(floor?.y ?? 0));
+  const body = on(me[3], (y, up) => node(1, 'eden:humanoid', 'Mira', me[0], me[1], me[2] ?? 0, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]], [], y, up));
+  const root = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [body, ...things.map(made), ...empty.map((f) => storey(...f, () => []))]]]);
   const kinds = { 'eden:cup': { forms: {}, geometry: { bounds_mm: [90, 90, 90] } }, 'eden:bench': { forms: {}, geometry: { bounds_mm: [1800, 850, 600] } } };
   const findOne = (words) => { const w = words.toLowerCase().replace(/^the /, ''); const found = things.filter((t) => t[2].toLowerCase() === w).map((t) => ({ id: id(t[0]), name: t[2], ...(t[1] === 'eden:place' ? {} : { metres: 1 }) })); const room = found.length === 1 && found[0].metres === undefined ? [{ id: id(77), name: 'east room above', metres: 59 }] : []; return { found: [...found, ...room], ...(found.length > 1 ? { tied: found.length } : {}) }; };
   const copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
@@ -87,17 +89,30 @@ test('what stands in brackets is an id only when it is a whole one; else it is p
 });
 
 test('a place beside a thing on another floor is refused with both floors named: a point names none, and the world takes the Soul\'s own', async () => {
-  const house = (me, thing) => ground([...me.slice(0, 2), 0, me[2]], [[...thing.slice(0, 5), 0, [], [], thing[5]], [7, 'eden:carry_activity', 'Crew', 10, 14, 0, [], [[8, 'eden:bench', 'Garden bench', 0, 0]]]]);
-  const up = house([10, 14], [2, 'eden:cup', 'Blue cup', 10, 10, 1]);
+  const house = (me, thing) => ground([...me.slice(0, 2), 0, me[2]], [[...thing.slice(0, 5), 0, [], [], thing[5]], [7, 'eden:carry_activity', 'Crew', 10, 14, 0, [], [[8, 'eden:bench', 'Garden bench', 0, 0]]]], [[0, 0]]), one = [1, 2.8];
+  const up = house([10, 14], [2, 'eden:cup', 'Blue cup', 10, 10, one]);
   assert.throws(() => up('2 m N of the blue cup'), (e) => e.code === 'place-other-floor' && e.message === `Blue cup (${id(2)}) is on floor 1 and you are on the ground floor: go to it first (walk ${id(2)}), then say the place again`);
   assert.equal((await carry({ op: 'carry', kind: 'carry', do: 'to', crew: id(7), where: '2 m N of the blue cup', plan: true })).code, 'place-other-floor');
-  assert.throws(() => house([10, 14, 1], [2, 'eden:cup', 'Blue cup', 10, 10])('2 m N of the blue cup'), (e) => /is on the ground floor and you are on floor 1/.test(e.message));
-  assert.deepEqual(house([10, 14, 1], [2, 'eden:cup', 'Blue cup', 10, 10, 1])('2 m N of the blue cup')[2], [10, 8]);
+  assert.throws(() => house([10, 14, one], [2, 'eden:cup', 'Blue cup', 10, 10, [0, 0]])('2 m N of the blue cup'), (e) => /is on the ground floor and you are on floor 1/.test(e.message));
+  assert.deepEqual(house([10, 14, one], [2, 'eden:cup', 'Blue cup', 10, 10, one])('2 m N of the blue cup')[2], [10, 8]);
+});
+
+test('levels go by their height, as the world\'s do, not by a floor\'s number: a terrace, a slope, two unlike houses', () => {
+  /** What is said, or the point, from `floor` at 10,14 to 2 m north of the cup at 10,10 on `its`, with `empty` storeys over it. */
+  const from = (floor, its, empty = [], at = [10, 10]) => { try { return ground([10, 14, 0, floor], [[2, 'eden:cup', 'Blue cup', ...at, 0, [], [], its]], empty)('2 m N of the blue cup')[2]; } catch (e) { assert.equal(e.code, 'place-other-floor'); return /\) is (.*): go to it first/.exec(e.message)[1]; } };
+  assert.equal(from(undefined, [0, 3]), '3 m higher than you', 'on a terrace, or a rack\'s second storey, from the garden');
+  assert.equal(from([0, 3], undefined), '3 m lower than you', 'under the terrace this Soul stands on');
+  assert.equal(from({ y: 3 }, [0, 0], [[1, 2.4]]), '3 m lower than you', 'the ground floor of a house, from the slope over it: its upper floor is nearer');
+  assert.equal(from([1, 5], [1, 2.4], [[2, 4.8]]), '2.6 m lower than you', 'floor 1 of a hall and floor 1 of a house');
+  assert.deepEqual(from([1, 2.8], undefined, [], [10, -30]), [10, -32], 'a tree in the garden, from upstairs: only the open ground lies there');
+  assert.deepEqual(from({ y: 3 }, undefined, []), [10, 8], 'down a slope');
+  assert.deepEqual([from([1, 2.8], [1, 2.4]), from(undefined, [0, 0.5])], [[10, 8], [10, 8]], 'a storey of about this height in the next house; a raised ground floor');
 });
 
 test('for a named place on another floor the refusal names the nearest room of that floor: a walk to the place itself ends below it', () => {
   const row = (n, kind, parent, x, more = {}) => [id(n), { id: id(n), name: `n${n}`, kind, parent: parent && id(parent), pos: [x * 1e6, 0, 0], rot: [2 ** 30, 0, 0, 0], ...more }];
-  const nook = (within) => new Map([row(9, 'eden:ground', null, 0), row(1, 'eden:humanoid', 9, 3), row(20, 'x:house', 9, 0), row(30, 'x:house', 9, 0), row(21, 'eden:floor', 20, 0, { level: 0 }), row(22, 'eden:floor', 20, 0, { level: 1 }), row(32, 'eden:floor', 30, 0, { level: 1 }),
+  const UPPER = [[2800, [[-9000, -9000], [9000, -9000], [9000, 9000], [-9000, 9000]]]];
+  const nook = (within) => new Map([row(9, 'eden:ground', null, 0), row(1, 'eden:humanoid', 9, 3), row(20, 'x:house', 9, 0), row(30, 'x:house', 9, 0), row(21, 'eden:floor', 20, 0, { level: 0 }), row(22, 'eden:floor', 20, 0, { level: 1, surfaces: UPPER }), row(32, 'eden:floor', 30, 0, { level: 1, surfaces: UPPER }),
     row(23, 'eden:room', 21, 5, { level: 0 }), row(24, 'eden:room', 22, 1, { level: 1 }), row(25, 'eden:room', 22, 5.5, { level: 1 }), row(33, 'eden:room', 32, 5, { level: 1 }), row(4, 'eden:place', 9, 5, { name: 'Reading nook', within })]);
   const said = (rows) => pointSaid({ side: 'n', metres: 1, of: id(4) }, rows.get(id(4)), { rows, kinds: {}, me: rows.get(id(1)) });
   assert.equal(said(nook({ in: id(20), level: 1 })).detail, `Reading nook (${id(4)}) is on floor 1 and you are on the ground floor: go to that floor first (walk ${id(25)}), then say the place again`);
