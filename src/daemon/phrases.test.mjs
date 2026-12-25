@@ -16,14 +16,15 @@ const kinds = Object.fromEntries(readdirSync(KINDS, { recursive: true }).filter(
 const id = (n) => `${Buffer.from('scope').toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
 const called = (kind) => kind.replace(/^.*:/, '').replace(/_/g, ' ');
 
-/** A world with this Soul's body and one thing of each of `of` (`{kind: metres}`), 2 the first; `Ada`: another Soul's body. Gives `say(words)`: what is sent. */
-function world(of, { Ada = false } = {}) {
+/** A world with this Soul's body and one thing of each of `of` (`{kind: metres}`), 2 the first; `Ada`: another Soul's body; `names`: given names by number. Gives `say(words)`: what is sent. */
+function world(of, { Ada = false, names = {} } = {}) {
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const node = (n, kind, x, soul) => put([[1, ref(n)], [2, kind], [3, ref(1)], [7, new Map([[2, [x * 1e6, 0, 0]]])], [9, soul ? [[1, new Map([[1, 'souls:body-of'], [2, [ref(n), ref(soul)]]])]] : []], [10, []]]);
   const things = Object.entries(of).map(([kind, x], i) => node(i + 2, kind, x));
   const hall = put([[1, ref(1)], [2, 'eden:ground'], [9, []], [10, [node(900, 'eden:humanoid', 0, 901), ...(Ada ? [node(800, 'eden:humanoid', 4, 801)] : []), ...things]]]);
   const copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, rows = rowsOf(copy);
   if (Ada) rows.get(id(800)).name = 'Ada';
+  for (const [n, name] of Object.entries(names)) rows.get(id(n)).name = name;
   const search = (words, verb, self) => find(rows, words, { verb, kinds, self, metres: (r) => (r.pos ? r.pos[0] / 1e6 : undefined) });
   bind({ NS: 'eden', ME: id(901), heldKinds: () => kinds, copy, findRows: (w, v) => search(w, v).found ?? [], findOne: (w, v) => search(w, v, id(901)), readyChoices: () => [], unreachedNow: () => null, slidesNow: () => null });
   const name = (i) => (i === id(900) ? 'me' : i === id(800) ? 'Ada' : i ? called(rows.get(i).kind) : '');
@@ -86,4 +87,6 @@ test('two that fit are named and none is sent; a name with an act\'s word in it,
   const say = world({ 'eden:pull_up_bar': 3, 'eden:campfire': 6, 'eden:climbing_frame': 12, 'eden:parasol': 15 });
   for (const [words, does] of [['pull up bar', 'walk pull up bar'], ['pull up the pull up bar', 'pull_up pull up bar'], ['campfire', 'walk campfire'], ['the campfire', 'walk campfire'], ['near the campfire', 'walk campfire'], ['walk to the campfire', 'walk campfire'],
     ['light the campfire', 'light campfire'], ['climb climbing frame', 'climb climbing frame'], ['open parasol', 'open parasol']]) assert.equal(say(words)?.message ?? say(words), does, words);
+  // several of one name, which an act's word begins (`top_up`): the walks to them, as before
+  assert.match(world({ 'eden:room': 3, 'eden:floor': 6, 'eden:watering_can': 9 }, { names: { 2: 'Top room', 3: 'Top room' } })('Top room').message, /^walk:Top room names 2 things, so nothing was sent/);
 });

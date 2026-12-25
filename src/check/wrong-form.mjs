@@ -164,17 +164,19 @@ export function phraseAct(words, ctx, { together = false } = {}) {
   const t = wordsIn(words), going = ['go', 'walk'].includes(low(t[0]));
   const some = (said) => (ctx.findOne?.(said, null)?.found ?? []).some((r) => r.id !== ctx.me?.id && isNamed(r, said));
   // all the words after the first are a thing's name: "take the wooden blank" is a `take` of it, no `take_blank` of a bench
-  const after = t.slice(t.findIndex((w, i) => i > 0 && !WHICH.has(low(w)))), named = [after[0], after.at(-1)].every((w) => !passed(w) && !PARTICLES.has(low(w))) && some(after.join(' '));
+  const after = t.slice(t.findIndex((w, i) => i > 0 && !WHICH.has(low(w))));
+  let whole = null;
+  const named = () => (whole ??= [after[0], after.at(-1)].every((w) => !passed(w) && !PARTICLES.has(low(w))) && some(after.join(' ')));
   for (const { form, rest } of readings(t, actsHere(ctx))) {
-    if (form === 'walk' || (together && !form.includes('_')) || (named && rest.length !== t.length - 1)) continue;
+    if (form === 'walk' || (together && !form.includes('_')) || (rest.length !== t.length - 1 && named())) continue;
     if (!rest.length) { if (offeredHere(form, ctx)) return form; continue; }
     // the thing goes by those words, not its act's ("close the vent" finds what offers `close_vent`), and no other is called just that
     const said = thingIn(rest), found = offeringIt(said, form, ctx);
     const offers = found.some((r) => !r.why || r.why.some((l) => !l.startsWith('does:'))) && (found.some((r) => isNamed(r, said)) || !some(said));
     // "go to the pond" is a walk, though a body has an act of that name
     if (!offers && (going || !onAnyThing(form, ctx) || (PARTICLES.has(low(rest[0])) && !passed(rest[0])) || !actsOnFound(form, said, ctx).length)) continue;
-    const whole = WHICH.has(low(rest[0])) ? null : nearestOf(ctx.findOne?.(t.join(' '), null)), name = parts(whole?.name);
-    return form.split('_').every((w) => name.includes(w)) ? null : `${form}:${said}`;
+    const all = WHICH.has(low(rest[0])) ? [] : ctx.findOne?.(t.join(' '), null)?.found ?? [];
+    return all.some((r) => form.split('_').every((w) => parts(r.name).includes(w))) ? null : `${form}:${said}`;
   }
   return null;
 }
@@ -189,9 +191,9 @@ export function phraseAct(words, ctx, { together = false } = {}) {
 export function unmetAct(words, ctx) {
   const t = wordsIn(words), first = snakeOf(low(t[0]));
   if (t.length < 2 || passed(first) || WHERE.has(first)) return null;
-  const acts = actsHere(ctx), whole = nearestOf(ctx.findOne?.(t.join(' '), null)), which = WHICH.has(low(t[1]));
-  const says = which ? !low(whole?.name).includes(`${first} ${low(t[1])}`) : !calledBy(whole).includes(first) && [...acts].some((a) => a === first || a.startsWith(`${first}_`));
-  if (!says) return null;
+  const acts = actsHere(ctx), whole = ctx.findOne?.(t.join(' '), null)?.found ?? [], which = WHICH.has(low(t[1]));
+  if (whole.some((r) => (which ? low(r.name).includes(`${first} ${low(t[1])}`) : calledBy(r).includes(first)))) return null;
+  if (!which && ![...acts].some((a) => a === first || a.startsWith(`${first}_`))) return null;
   // the act said is one there is, with a thing after it or between its words, else the first word
   const known = readings(t, acts).filter((r) => r.rest.length);
   for (const { form, rest } of [...known, { form: first, rest: t.slice(1) }]) {
@@ -200,13 +202,13 @@ export function unmetAct(words, ctx) {
     // the thing nearest those words does offer the act: they are not all its name ("put out the fire please")
     const its = ctx.kinds[row.entry ?? row.kind]?.forms ?? {}, has = known.find((r) => Object.hasOwn(its, r.form));
     if (has) return helped('act-needs-an-id', `nothing was sent: ${row.name} offers ${has.form}, and "${thingIn(has.rest)}" names it only in part: send ${has.form}:${row.id}`, [{ act: `${has.form}:${row.id}`, name: row.name }], 'intent.not-a-form-on-a-node');
-    if (a.unmatched?.length && form !== first) continue;
+    if (a.unmatched?.length || !a.found?.length) continue;
     const e = notOffered(form, row.id, ctx);
     e.message = `nothing was sent: ${e.message}`;
     e.choices = [...(e.choices ?? (e.try ? [{ act: e.try.act, name: e.try.name }] : [])), { act: `walk:${row.id}`, name: row.name }];
     return e;
   }
-  return needsAnId('walk', t.join(' '), ctx);
+  return known.length ? needsAnId(known[0].form, thingIn(known[0].rest), ctx) : needsAnId('walk', t.join(' '), ctx);
 }
 
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
