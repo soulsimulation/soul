@@ -1,0 +1,27 @@
+# Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and a scripted session in a test world this job starts.
+name: trial-one-way
+on: { push: { branches: [trial/n15-one-way] } }
+permissions: { contents: read }
+concurrency: { group: "trial-one-way-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: 2d733b0eddf0e7aeffc95740083869c305555f7b, path: .local/before }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: .cache, key: "kit-${{ hashFiles('kit.pin.json') }}" }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch
+      - run: ln -s ../../node_modules .local/before/node_modules && ln -s ../../kit .local/before/kit
+      - name: The world test
+        run: node tools/test.mjs src/cli/one-way.world.test.mjs
+      - name: The same evening, both ways
+        run: for k in 1 2 3; do node tools/client-eval/director/one-way.mjs --before .local/before --out "$RUNNER_TEMP/one-way-$k.json"; done
+      - if: always()
+        run: cat "$RUNNER_TEMP"/one-way-*.json
