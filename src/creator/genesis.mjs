@@ -118,6 +118,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** The world node's fields an import carries: the sky's palette. Its clock, calendar and weather are the world's own
  *  (E6 runs them, and its weather is set whole by the weather verb). */
 const ROOT_CARRIED = [89];
+/** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
+const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
 
@@ -125,7 +127,8 @@ const SELF = { get: (id) => id };
  * The import of `file` (an export) into the world `target` (an export of the copy it goes into), step by step: each
  * `next()` is one edit's operations, and `took(answer)` records the ids its places became. The file's root is the
  * target's root; a node whose id the target holds with the same kind, or the one node of its kind under a node both
- * share (the open ground), is that node, and only its fields that differ are set; every other node is placed, parents
+ * share (the open ground), is that node, and only its fields that differ are set; a kind the target defines too, by its
+ * full name, is that kind; every other node is placed, parents
  * first (a child rests on its parent, which an edit names by id, so a level's places follow the level above's answer).
  * Then each link the target lacks (a doorway, a stair), once its ends and its door are there: one `link` operation
  * makes it with its row in its owner's field and the door naming it, so a world's rows never name a link it does not
@@ -133,7 +136,7 @@ const SELF = { get: (id) => id };
  */
 export function importOf(file, target) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
-  const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n]));
+  const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
   const root = file.nodes.find((n) => n.parent === null), troot = target.nodes.find((n) => n.parent === null);
@@ -148,6 +151,11 @@ export function importOf(file, target) {
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
     const same_ = there.get(n.id);
     if (same_ && same_.kind === n.kind) { match(n, same_); continue; }
+    if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
+      const own = kinds.get(n.fields?.[1]);
+      if (own) match(n, own); else placed.push(n);
+      continue;
+    }
     const tp = ids.get(n.parent);
     const sibs = (srcKids.get(n.parent) ?? []).filter((x) => x.kind === n.kind);
     const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === n.kind) : [];
@@ -182,6 +190,7 @@ export function importOf(file, target) {
     const out = {};
     for (const [k, v] of Object.entries(n.fields ?? {})) {
       if (n.parent === null && !ROOT_CARRIED.includes(Number(k))) continue;
+      if (Number(k) === 1 && definesKind(n)) continue; // the world writes the full name from the record, and takes no text that long
       if (namesLink(v)) continue; // its link's operation writes it
       const b = batchValue(v, ids, file.words ?? {});
       if (b === null || depthOf(b) > SET_DEPTH) drop(n, k); else out[k] = b;
@@ -196,7 +205,8 @@ export function importOf(file, target) {
   // Places by level: a level goes once every node above it is answered.
   const levels = [];
   for (const n of placed) { const d = depth.get(n.id); (levels[d] ??= []).push(n); }
-  const todo = levels.filter(Boolean).flat();
+  // and the kinds the file defines before every thing of them
+  const todo = levels.filter(Boolean).flat().sort((a, b) => definesKind(b) - definesKind(a));
   let waiting = null; // the batch sent and not yet answered: name -> source id
   const spot = (n) => {
     const p = n.pose;
