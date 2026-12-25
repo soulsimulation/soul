@@ -82,12 +82,20 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
   /** The next leg, or the goal itself; false when there is none left. */
   const next = (d) => { if (!d.legs?.length) return false; const [to, ...rest] = d.legs; ask(d, to, { legs: rest, seen: d.seen && look(d.car)?.moving === true }); return true; };
 
-  /** Told to stop before it set off: it never does. The drive it was to take the place of is the one that is stopped. */
-  function unsaid(d) { const was = d.was ?? null; end(d, 2, 'stopped', 'you stopped it before it set off'); if (was) keep(was); }
+  /** Told to stop before it set off: it never does. The drive it was to take the place of is the one that is stopped; one that
+   *  had not set off either never does. */
+  function unsaid(d, who = 'you') {
+    const was = d.was ?? null, why = `${who} stopped it before it set off`;
+    end(d, 2, 'stopped', why);
+    if (was?.off) keep(was);
+    else if (was) { if (was.asked) own.add(was.asked); end(was, 2, 'stopped', why); }
+  }
 
   function refused(d, reason, detail) {
     const v = look(d.car), at = v?.at ?? null;
     if (d.halt && !d.off) { unsaid(d); return; }
+    // Overtaken, and by no later steer of this Soul's: a stop somebody else in it said, before anything set off.
+    if (reason === 'steer-overtaken' && !d.off && d.was && !d.was.off) { unsaid(d, 'somebody in it'); return; }
     if (AGAIN.has(reason) && (d.again ?? 0) < AGAIN_MOST) { d.again = (d.again ?? 0) + 1; d.asked = null; d.againAt = now() + AGAIN_MS; keep(d); return; }
     // Farther than one steer reaches: by legs, from where it is.
     if (reason === 'out-of-bounds' && !d.legs && at && !held(d)) {
@@ -189,11 +197,17 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
         end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on. Next: ask ${who} by name to get in again, then ${again(d)}; or, if ${who} ${d.out.length > 1 ? 'stay' : 'stays'} here, ${again(d)} now`);
         return;
       }
-      if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) { const was = d.off ? null : d.was ?? null; end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); if (was) keep(was); } return; }
+      const was = d.off ? null : d.was ?? null; // the drive this one is to take the place of: the thing still goes there
+      if (was?.off && !was.seen && look(d.car)?.moving) { was.seen = true; keep(d); }
+      if (d.asked) { if (now() - d.askedAt > UNANSWERED_MS) { end(d, 5, 'steer-unanswered', 'the world did not answer the steer: look where it stands, then drive again'); if (was) keep(was); } return; }
       const v = look(d.car);
       // Under way nothing is asked again before it stands, and not where somebody stopped it: that is the drive's end.
+      if (d.againAt && was?.off && was.seen && v?.steer && !v.steer.who) { // the same for another place that is not on its way yet
+        if (v.moving && v.steer.does === 'stops') return;
+        if (!v.moving && v.steer.does === 'short') { unsaid(d, 'somebody in it'); return; }
+      }
       if (d.againAt && d.off) { if (!v || v.moving || held(d)) return; if (v.steer?.does === 'short') { d.againAt = null; keep(d); } }
-      if (d.againAt) { if (now() >= d.againAt) ask(d, d.to, { againAt: null }); return; }
+      if (d.againAt) { if (now() >= d.againAt) ask(d, d.to, { againAt: null, seen: d.seen && v?.moving === true }); return; }
       if (!v) return;
       if (v.moving) {
         if (!d.seen) { d.seen = true; keep(d); }
