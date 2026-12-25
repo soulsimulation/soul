@@ -5,7 +5,7 @@
 // what a member is told: what it waits for, who stands there, and what to do.
 import { decode, idText } from '../brief/copy.mjs';
 import { textOf } from '../daemon/stuck.mjs';
-import { plainName } from '../soul/home.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 export const LOAD_WAITS = 'souls:set-down-waiting';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -16,7 +16,7 @@ export const WAIT_FRESH_MS = 120_000;
 /** One that has gone this far, mm, stands somewhere else. */
 const MOVED_MM = 500;
 /** Another's word for a reader: one line, short, with no mark that closes a command's quotes or is not seen. */
-export const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
+export const shown = (v, most = 40) => cleanName(v, most);
 
 /** Field 5's bodies, null for one kept from a member (the world's `souls:somebody`). */
 export function bodiesOf(v) {

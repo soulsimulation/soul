@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { heldNote, readHeld } from './held.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 export const HOME_NAME = '.souls';
 export const CREDENTIALS = 'credentials.json';
@@ -219,5 +220,5 @@ export function readSeat(root, soul) {
   const m = /^(soul|creator)-([0-9a-f]{32})-(\d+)\.[0-9a-f]{64}$/.exec(token);
   if (!m) throw new Refused('token-not-a-soul-token', `the token for ${soul} is not a Soul's or a creator's v2 token`);
   return { world: key, gateway, grant: { actor: m[1], scope: m[2], counter: BigInt(m[3]) }, token, ...(typeof history === 'string' ? { history } : {}),
-    ...(typeof name === 'string' && name ? { worldName: name } : {}) };
+    ...(typeof name === 'string' && name ? { worldName: cleanName(name, 60) } : {}) };
 }

@@ -19,6 +19,7 @@
 // Each function here is plain: it reads the state it is given (`{sent, got, hosts, guests, asked}`) and the calendar's items.
 
 import { isPosted } from './world.mjs';
+import { quoted } from '../soul/quoted.mjs';
 
 const ID = '[0-9a-f]{32}-\\d+';
 const MARK = new RegExp(`\\[souls:(invited|not-coming) (${ID}) (\\d+)\\]\\s*$`);
@@ -36,7 +37,7 @@ const KEPT = 200;
 export const emptyInvites = () => ({ sent: {}, got: {}, hosts: {}, guests: {}, asked: [] });
 
 /** The whisper that asks a Soul to an event, and the one that says no: words a person can read, and the mark. */
-export const invitationWords = (item) => `Will you come to ${item.words ? `"${String(item.words).slice(0, 300)}"` : 'an event of mine'}? It is on the calendar. [souls:invited ${item.id} ${item.start}]`;
+export const invitationWords = (item) => `Will you come to ${item.words ? quoted(String(item.words).slice(0, 300)) : 'an event of mine'}? It is on the calendar. [souls:invited ${item.id} ${item.start}]`;
 export const refusalWords = (item) => `I am not coming. [souls:not-coming ${item.id} ${item.start}]`;
 
 /** What a whisper marks: `{what: 'invited' | 'not-coming', event, start}`, or null for an ordinary one. */

@@ -9,6 +9,8 @@
 // 90° field around the gaze, and with no tall solid (1.5 m or more, spanning the eye's height) on the straight line
 // in plan between the eyes and it. A thing's own solids never hide it.
 
+import { cleanName } from '../soul/clean.mjs';
+
 const TAU = Math.PI * 2;
 export const HFOV = Math.PI / 2;
 export const wrap = (a) => { let x = a % TAU; if (x > Math.PI) x -= TAU; if (x < -Math.PI) x += TAU; return x; };
@@ -66,7 +68,7 @@ export function clearLine(blocks, e, t, skip = () => false) {
   return true;
 }
 
-const clean = (s, n = 48) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const clean = (s, n = 48) => cleanName(String(s ?? '').replace(/[<>]/g, ' '), n);
 const m = (d) => (d < 10 ? `${r1(d)} m` : `${Math.round(d)} m`);
 const art = (name) => (/^(the|a|an)\s/i.test(name) ? name : `the ${name}`);
 

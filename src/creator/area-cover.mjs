@@ -9,6 +9,7 @@
 
 import { removeOps } from './things.mjs';
 import { shapeOps } from './shapes.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 const ORIGIN = 1, OUTLINE = 11, SOLIDS = 12, LINE = 16, WATER = 18, PLACE_OF = 20;
 /** What each kind is as ground cover, from the world's own fact (soulsimulation#8371): a kind's entry says it (section
@@ -41,7 +42,7 @@ const no = (code, detail) => ({ ok: false, code, detail });
 const bare = (k) => String(k ?? '').split('@')[0].split(':').pop();
 const textOf = (v) => (v && typeof v === 'object' && v.hex !== undefined ? Buffer.from(v.hex, 'hex').toString() : typeof v === 'string' ? v : '');
 /** A node's name: the one `names` gives it (the copy's rows: a title, an import name), else its origin, else its id. */
-const named = (names) => (n) => names?.get(n.id) || textOf(n.fields?.[ORIGIN]) || n.id;
+const named = (names) => (n) => names?.get(n.id) || cleanName(textOf(n.fields?.[ORIGIN])) || n.id;
 const ringOf = (n) => {
   const r = n.fields?.[OUTLINE];
   return Array.isArray(r) && r.length >= 3 && !n.fields?.[LINE] ? r.map((p) => [Number(p[0]), Number(p[1])]) : null;

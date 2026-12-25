@@ -21,6 +21,7 @@ import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwri
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
+import { answersTo } from '../soul/clean.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -165,7 +166,7 @@ export function copySpace(nodes) {
     const want = String(asked).trim(), low = want.toLowerCase();
     const hit = byId.get(want) ?? byId.get(want.replace(/\.(\d+)$/, '-$1'));
     if (hit) return hit;
-    const exact = nodes.filter((n) => String(n.name ?? '').toLowerCase() === low || (n.aliases ?? []).some((a) => a.toLowerCase() === low));
+    const exact = nodes.filter((n) => answersTo(n, low));
     const part = exact.length ? exact : nodes.filter((n) => String(n.name ?? '').toLowerCase().includes(low));
     if (part.length > 1) {
       const e = fail('name-ambiguous', `${part.length} things are called "${want}": give one of their ids`);
@@ -704,7 +705,7 @@ const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 
 /** The creator's copy as `copySpace` reads it, from the daemon (`ask`); throws the daemon's refusal. */
 async function copyOf(ask) {
-  const d = await ask({ op: 'space' });
+  const d = await ask({ op: 'space', written: true });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
   return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [] };
 }

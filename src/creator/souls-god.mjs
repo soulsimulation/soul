@@ -338,6 +338,7 @@ import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { answersTo, cleanLine, cleanName } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -958,7 +959,7 @@ export function programmePlaces(parts, nodes) {
   const places = [];
   for (const p of parts) {
     if (byId.has(p.place)) { places.push(p.place); continue; }
-    const named = nodes.filter((n) => typeof n.name === 'string' && n.name.toLowerCase() === p.place.toLowerCase());
+    const named = nodes.filter((n) => typeof n.name === 'string' && answersTo(n, p.place));
     if (named.length !== 1) {
       return { ok: false, code: named.length ? 'programme.place-ambiguous' : 'programme.unknown-place',
         detail: `${p.place} (${p.title}) ${named.length ? `names ${named.length} things: give an id` : 'is no id or name in this copy: describe lists them'}; nothing was posted`,
@@ -1678,11 +1679,11 @@ const inside = ([x0, z0, x1, z1], x, z) => x >= x0 && x < x1 && z >= z0 && z < z
 export function districtView(row, claims) {
   const [id, title, plots, roads, chapters] = row;
   const claimOf = (p) => claims.find((c) => inside(c.area, Number(p[1]), Number(p[2])));
-  const view = plots.map((p) => ({ id: bare(p[0]), at: [metres(p[1]), metres(p[2])], size: [metres(p[3]), metres(p[4])], yaw: p[5], ...(p[6] ? { use: bare(p[6]) } : {}), status: claimOf(p) ? 'claimed' : 'planned', ...(claimOf(p) ? { claim: claimOf(p).id } : {}) }));
+  const view = plots.map((p) => ({ id: bare(p[0]), at: [metres(p[1]), metres(p[2])], size: [metres(p[3]), metres(p[4])], yaw: p[5], ...(p[6] ? { use: cleanName(bare(p[6])) } : {}), status: claimOf(p) ? 'claimed' : 'planned', ...(claimOf(p) ? { claim: claimOf(p).id } : {}) }));
   const groups = chapters.length ? chapters.map((c) => c.map(bare)) : view.map((p) => [p.id]);
   const open = groups.find((g) => g.every((p) => view.find((v) => v.id === p)?.status === 'planned'));
   return {
-    id: bare(id), title: bare(title), plots: view, roads: roads.map(([r, w, path]) => ({ id: bare(r), width: metres(w), path: rowsIn(path).reduce((o, n, i) => (i % 2 ? (o.at(-1).push(metres(n)), o) : [...o, [metres(n)]]), []) })),
+    id: bare(id), title: cleanName(bare(title)), plots: view, roads: roads.map(([r, w, path]) => ({ id: bare(r), width: metres(w), path: rowsIn(path).reduce((o, n, i) => (i % 2 ? (o.at(-1).push(metres(n)), o) : [...o, [metres(n)]]), []) })),
     counts: { plots: view.length, claimed: view.filter((p) => p.status === 'claimed').length, planned: view.filter((p) => p.status === 'planned').length },
     next: open ? { plots: open, then: `build claim <part> --district ${bare(id)} --plots ${open.join(',')}` } : null,
   };
@@ -1708,7 +1709,7 @@ async function buildOnce(b, ask, mint, kept) {
   const set = (field, value) => ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field, value }] });
   const find = (id) => plans.find((r) => r[0] === named('d', id));
   if (b.act === 'districts') return { ok: true, districts: plans.map((r) => { const v = districtView(r, claims); return { id: v.id, title: v.title, counts: v.counts }; }) };
-  if (b.act === 'claims') return { ok: true, claims: claims.map((c) => ({ ...c, area: c.area.map(metres) })) };
+  if (b.act === 'claims') return { ok: true, claims: claims.map((c) => ({ ...c, part: cleanName(c.part), area: c.area.map(metres) })) };
   if (b.act === 'district') { const r = find(b.id); return r ? { ok: true, district: districtView(r, claims) } : fail('district.unknown', `no plan ${b.id}`); }
   if (b.act === 'record') {
     if (find(b.id)) return fail('district.exists', `plan ${b.id} is recorded`);
@@ -2046,7 +2047,7 @@ export async function runKindWords(k, ask, known) {
 }
 
 /** The zones a root field holds, as a creator reads them. */
-export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: bare(n), use: bare(u), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
+export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: cleanName(bare(n)), use: cleanName(bare(u)), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
 
 /** Runs a layer request through the daemon; the answer to print. */
 export async function runLayer(l, ask) {
@@ -2089,7 +2090,7 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
-  const out = (v) => process.stdout.write(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v) + '\n');
+  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v)) + '\n');
   try {
     const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
@@ -2190,7 +2191,7 @@ if (isMain(import.meta.url)) {
     if (asked.event?.programme) {
       // souls#6483: the places by id or name on the creator's copy, each part's times on its clock, then one edit.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
-      const d = await ask({ op: 'describe' });
+      const d = await ask({ op: 'describe', written: true });
       const found = d.ok === false ? d : programmePlaces(e.programme.parts, d.nodes ?? []);
       const into = e.into ?? (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).replace(/@.*$/, '')))?.id;
       const when = found.ok === false ? found : !into ? { ok: false, code: 'programme.no-ground', detail: 'no open ground in this copy: give --into <room or ground id>' }

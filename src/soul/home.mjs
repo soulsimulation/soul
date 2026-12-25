@@ -9,6 +9,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { commandPrefix } from "../cli/help-text.mjs";
+import { cleanName } from "./clean.mjs";
 
 export const HOME_NAME = ".souls", LEGACY_STATE = ".eden-agent.json", STATE_FILE = "state.json", CREDENTIALS = "credentials.json";
 export const RUNTIME_LOCKS = [".listen.lock", ".eden-serve.lock"];
@@ -209,7 +210,7 @@ export function newsOf(cfg, version) {
 }
 /** A world's name for a Soul or itself, as this home keeps it: one plain line. It reaches the guide an agent reads, and a
  *  world may be hostile, so no line breaks, control or invisible characters, and a cap well above any name a world allows. */
-export const plainName = (v, max = 64) => String(v ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+export const plainName = (v, max = 64) => cleanName(v, max);
 /** The name a person can type for a Soul: "Old Mira" answers to old-mira. */
 export const norm = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
 

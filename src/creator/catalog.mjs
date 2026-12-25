@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { noteOf } from './receipt-note.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
 const STOP = new Set('a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over'.split(' '));
@@ -33,7 +34,7 @@ const STOP = new Set('a an the and or with of to in on at by for from near next 
 const WHERE = new Set(['in', 'by', 'near', 'under', 'beside']);
 const words = (s) => String(s ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const singular = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|xes|ses)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
-const said = (e, key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
+const said = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[key] : key, Infinity);
 
 /**
  * The entries a world's creator reads: those the pairing fetched for `world` (its mark file lists them), else every

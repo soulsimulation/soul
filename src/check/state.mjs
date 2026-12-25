@@ -9,6 +9,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cleanEntries, cleanEntry } from '../soul/clean.mjs';
 import { childrenOf, decode, entryKind, fieldsButGround, heldRecord, idText, plainKind } from '../brief/copy.mjs';
 
 /** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
@@ -31,6 +32,8 @@ export function kindsIn(dir, body) {
   }
   return withBody(kinds, body);
 }
+/** `kindsIn` with each entry's words as they are printed (`../soul/clean.mjs`); a creator's own edit reads `kindsIn`. */
+export const shownKindsIn = (dir, body) => cleanEntries(kindsIn(dir, body));
 /** `kinds` with the family entry for `body` where it has none of its own (`kindsIn`); `kinds` itself is not changed. */
 export function withBody(kinds, body) {
   const families = body && !kinds[body] ? Object.values(kinds).filter((e) => e.owner === 'family') : [];
@@ -68,8 +71,9 @@ export function definedIn(copy, bindings = {}) {
       try {
         const e = JSON.parse(Buffer.from(b).toString('utf8'));
         if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || plainKind(full) !== e.kind) continue;
-        kinds[full] = e;
-        (plains[e.kind] ??= []).push(e);
+        const shown = cleanEntry(e); // its creator's words, as they are printed
+        kinds[full] = shown;
+        (plains[e.kind] ??= []).push(shown);
       } catch { /* not a record */ }
     }
   }
@@ -79,7 +83,7 @@ export function definedIn(copy, bindings = {}) {
 
 /** Every kind entry this Soul holds: the world's, from `dir`, and the creator's own from the copy (`definedIn`). */
 export function kindsHeld(dir, copy, body, bindings = {}) {
-  const entries = kindsIn(dir, body);
+  const entries = shownKindsIn(dir, body);
   return { ...definedIn(copy, bindings), ...entries };
 }
 

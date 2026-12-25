@@ -5,6 +5,7 @@
 // say how far the walk got, and keeps R1b's suggestion off a stuck walk (every offer of its target needs the same way
 // there).
 import { decode } from '../brief/copy.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 /** The refusals that mean the body could not get there. */
 export const STUCK = new Set(['walk.blocked', 'goal-unreachable']);
@@ -14,10 +15,10 @@ export const ORDER_ENDED = 'souls:order-ended';
 /** A text field as the daemon's entry JSON gives it: a name as itself, bytes as the hex of their encoding. */
 export function textOf(v) {
   if (typeof v !== 'string') return null;
-  if (!/^[0-9a-f]+$/.test(v) || v.length % 2) return v;
+  if (!/^[0-9a-f]+$/.test(v) || v.length % 2) return cleanName(v, Infinity);
   try {
     const b = decode(Buffer.from(v, 'hex'));
-    return b instanceof Uint8Array ? new TextDecoder().decode(b) : typeof b === 'string' ? b : v;
+    return b instanceof Uint8Array ? cleanName(new TextDecoder().decode(b), Infinity) : typeof b === 'string' ? cleanName(b, Infinity) : v;
   } catch {
     return v;
   }
