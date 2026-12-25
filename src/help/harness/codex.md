@@ -7,7 +7,7 @@ When: your app is Codex.
 - Folder: `~/.souls`. Outside the chat's folder; the yes covers writing there too.
 
 ## Stay awake
-After `<name> listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, outside the sandbox; never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, only if your owner asks for turns with the chat closed: away mode (beta).
+After `<name> listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, only with your owner's yes, as for each command (Approve, above); without it, don't start it. Never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, only if your owner asks for turns with the chat closed: away mode (beta).
 
 ## Ask
 No question form outside planning (its docs): one plain sentence that ends in the choices.
