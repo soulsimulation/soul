@@ -65,8 +65,13 @@ test('a lamp at each bench: one beside each, on its square too, never on the roa
   assert.deepEqual(spots.map((s) => s.of), ['g-9', 'g-10']);
   for (const [s, b] of [[spots[0], [18, 2]], [spots[1], [-5, -7]]]) assert.ok(Math.hypot(s.at[0] - b[0], s.at[1] - b[1]) < 3 && !overlap(box(s.at, [0.4, 0.4]), box(b, [1.8, 0.6])), JSON.stringify(s));
   assert.ok(spots[1].at[1] > -8 + 0.2, 'off the road');
-  const two = eachSpots(['g-9', 'g-9'], 'eden:lamp', { ...made(), entries, ground: 'g-2' });
-  assert.ok(!overlap(box(two[0].at, [0.4, 0.4]), box(two[1].at, [0.4, 0.4])), 'a second is not put in the first');
+  const again = made(), [one] = eachSpots(['g-9'], 'eden:lamp', { ...again, entries, ground: 'g-2' }), [, two] = eachSpots(['g-10', 'g-9'], 'eden:lamp', { ...again, entries, ground: 'g-2' });
+  assert.ok(!overlap(box(one.at, [0.4, 0.4]), box(two.at, [0.4, 0.4])), 'a second is not put in the first');
+  // the spots kept from before stay, in the order of the things, and a new one goes round them
+  const kept = { 'g-10': { in: 'g-2', at: [-5, -6], yaw: 0 }, 'g-9': { in: 'g-2', at: one.at, yaw: 0 } }, w3 = made(), looked = [];
+  assert.deepEqual(eachSpots(['g-9', 'g-10'], 'eden:lamp', { ...w3, entries, ground: 'g-2', kept }).map((s) => [s.of, s.at]), [['g-9', one.at], ['g-10', [-5, -6]]]);
+  const [new9] = eachSpots(['g-9', 'g-10'], 'eden:lamp', { ...made(), entries, ground: 'g-2', kept: { 'g-10': { in: 'g-2', at: one.at, yaw: 0 } }, guard: (p) => { looked.push(p); return null; } });
+  assert.ok(looked.length && looked.every((p) => Math.hypot(p[0] - 18, p[1] - 2) < 4) && !overlap(box(new9.at, [0.4, 0.4]), box(one.at, [0.4, 0.4])), 'looked for by its own bench only, and not in the kept one');
   const ops = placesOf(spots, { space: w.space, ground: 'g-2', kind: 'eden:lamp' });
   assert.deepEqual(ops.map((o) => [o.op, o.name, o.kind, o.in, o.on_ground]), [['place', 1, 'eden:lamp', 'g-2', true], ['place', 2, 'eden:lamp', 'g-2', true]]);
   assert.ok(Math.abs(ops[0].at[0] / 1000 - spots[0].at[0]) < 0.002 && ops[0].at[1] === 0);
@@ -158,8 +163,21 @@ test('the spot that covers or cuts off where somebody stands to take a seat: the
 });
 
 test('a spot the world refuses is passed over and another chosen; any other refusal is told as it is', async () => {
-  const asked = [], send = (answers) => async (avoid) => { asked.push(avoid.map((p) => p[0])); return answers.shift(); };
+  const asked = [], send = (answers) => async ({ avoid = [] }) => { asked.push(avoid.map((p) => p[0])); return answers.shift(); };
   assert.deepEqual(await sendMany(send([{ ok: false, code: 'edit.overlaps-thing', spot: [1, 1] }, { ok: false, code: 'edit.claimed', spot: [2, 2] }, { ok: true }]), SPOT_TAKEN), { ok: true, passed: 2 });
   assert.deepEqual(asked, [[], [1], [1, 2]]);
   assert.deepEqual(await sendMany(send([{ ok: false, code: 'edit.unknown-kind', spot: [1, 1] }]), SPOT_TAKEN), { ok: false, code: 'edit.unknown-kind', spot: [1, 1] });
+});
+
+test('things the world leaves no spot beside are named all at once: after the first the rest are only asked about, never placed', async () => {
+  const refused = (x, kept) => ({ ok: false, code: 'edit.free-place-blocked', spot: [x, 0], kept }), none = (id, not) => ({ ok: false, code: 'place.no-room', detail: `no spot beside ${id}`, not, without: [id], named: [`the ${id}`] });
+  const run = async (answers) => { const asked = []; return [await sendMany(async (more) => { asked.push(JSON.parse(JSON.stringify(more))); return answers.shift(); }, SPOT_TAKEN), asked]; };
+  const [a, asked] = await run([refused(1, { b: 1 }), none('a', 'a'), refused(2, { d: 1 }), none('b', 'a,b'), { ok: true, did: 'would place 1' }]);
+  assert.deepEqual([a.ok, a.code, a.not, a.passed, 'kept' in a, 'without' in a, 'named' in a], [false, 'place.no-room', 'a,b', 2, false, false, false]);
+  assert.match(a.detail, /^the world takes no spot beside 2 of them: the a; the b\. Nothing placed: for the others/);
+  assert.deepEqual(asked, [{}, { avoid: [[1, 0]], kept: { b: 1 } }, { avoid: [[1, 0]], kept: { b: 1 }, without: ['a'], check: true }, { avoid: [[1, 0], [2, 0]], kept: { d: 1 }, without: ['a'], check: true }, { avoid: [[1, 0], [2, 0]], kept: { d: 1 }, without: ['a', 'b'], check: true }]);
+  // one alone is told in the finder's own words; without a pass, all were named already
+  assert.equal((await run([refused(1, {}), none('a', 'a'), { ok: true }]))[0].detail, 'no spot beside a');
+  const [first, once] = await run([none('a', 'a')]);
+  assert.deepEqual([first, once], [{ ok: false, code: 'place.no-room', detail: 'no spot beside a', not: 'a' }, [{}]]);
 });
