@@ -676,7 +676,7 @@ function namingThing(v, w) {
   const id = nodeOfOp(w.ops, Number(v.op));
   // some of the world's details name it already
   const said = v.detail ?? v.code;
-  return id === null ? v : { ...v, thing: id, detail: `${new RegExp(`${id}(?!\\d)`).test(said) ? '' : `${w.called(id)}: `}${said}. Nothing changed` };
+  return id === null ? v : { ...v, thing: id, detail: `${(said.match(/[0-9a-f]+-\d+/g) ?? []).includes(id) ? '' : `${w.called(id)}: `}${said}. Nothing changed` };
 }
 
 /** #3728: `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` as an import plan of the copies. */
