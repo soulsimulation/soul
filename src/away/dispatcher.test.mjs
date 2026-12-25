@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:
 import { resolve, join } from 'node:path';
 import { dispatch, setMode, awayStatus } from './dispatcher.mjs';
 import { readState, writeState } from './state.mjs';
-import { logWake } from './log.mjs';
+import { logWake, readRows } from './log.mjs';
 import { setAutomation } from '../wake/turns.mjs';
 
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url));
@@ -136,11 +136,16 @@ test('a daemon that was ended is restarted also while Away starts no turn: pause
   };
   for (const [reason, set] of Object.entries(why)) {
     const { f, soul } = downFixture(t); await setMode(f, true); set(f.home);
-    const none = { ...f, monitor: false, run: () => assert.fail(reason) };
+    const none = { ...f, monitor: false, run: () => assert.fail(reason) }, spent = readRows(f.home), before = f.calls.length;
     assert.equal((await dispatch(none)).reason, reason);
     assert.deepEqual(f.restarts, [soul], reason);
     assert.equal((await dispatch(none)).reason, reason);
     assert.deepEqual(f.restarts, [soul], 'one that runs is left alone');
+    // It is up and hears, and no more: no turn, nothing claimed for one, nothing spent; the owner sees that it is up.
+    assert.deepEqual([...new Set(f.calls.slice(before).map((c) => `${c.op} ${c.do}`))], ['away snapshot'], reason);
+    assert.deepEqual(readRows(f.home), spent, reason);
+    const row = (await awayStatus({ ...f, jobLoaded: async () => true })).souls[0];
+    assert.deepEqual([row.soul, row.connected, row.code, row.pending.length], [soul, true, undefined, 1], reason);
     f.down = true; f.quitSouls.add(soul); await dispatch(none);
     assert.deepEqual(f.restarts, [soul], 'one its owner quit stays down');
   }
