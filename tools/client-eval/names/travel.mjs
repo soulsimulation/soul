@@ -78,7 +78,7 @@ async function main(argv) {
     const q0 = pipe.seen.down; await pause(10_000);
     out.quietBytesPerSecond = Math.round((pipe.seen.down - q0) / 10);
     await god('status'); await god('describe').catch(() => {}); await pause(3000); // the creator's own process, up before a time is taken
-    const things = [...w.rows.values()].filter((r) => !r.root && /bowl|basin|bench|chair|table/i.test(`${r.name} ${r.kind}`));
+    const things = [...w.rows.values()].filter((r) => !r.root && !/:(room|place|area)(@|$)/.test(r.kind) && /bowl|basin|bench|chair|table/i.test(`${r.name} ${r.kind}`));
     const [at, other] = [things[0], things.at(-1)];
     out.things = [at, other].map((r) => `${r.name} (${r.kind})`);
     let place;

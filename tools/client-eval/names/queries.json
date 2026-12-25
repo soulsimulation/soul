@@ -853,6 +853,10 @@
     {
      "origin": "e_a45d7244",
      "name": "the-cafe"
+    },
+    {
+     "origin": "e_a45d7244/cafe",
+     "name": "Cafe"
     }
    ]
   },
@@ -1030,6 +1034,14 @@
     {
      "origin": "e_3d7d4890",
      "name": "showers"
+    },
+    {
+     "origin": "e_3d7d4890/shower-2",
+     "name": "Shower bay 2 (north-east bay)"
+    },
+    {
+     "origin": "e_3d7d4890/shower-1",
+     "name": "Shower bay 1 (south-west bay)"
     }
    ]
   },

@@ -1072,6 +1072,9 @@ function otherwise(q, h, w) {
   const at = q.indexOf(h);
   if (at < 1 || fieldOf(h, w) !== 'what') return false;
   const before = q[at - 1];
+  // souls#6389: a row called by the word before alone is that thing, and the wanted word says what it is ("the Quarry"
+  // is also "quarry gate": "the quarry building" is it, no other thing)
+  if (w.names.some((n) => n.length === 1 && hit(before, n))) return false;
   // K48: the name's next word is a word, not a number ("post a letter" is no "postbox 1" said otherwise)
   // souls#7175: the next word is the name's own head ("swimming pond"), not a word between ("office lounge television":
   // "the office telly" is that television)
@@ -1212,6 +1215,8 @@ export function* forgiving(q, held, vocab, head = q.at(-1)) {
   yield { alts: altsOf(words), unmatched };
   // a clause about its state: the words before it ("a chess table waiting for players")
   const cut = words.findIndex((w, i) => i > 0 && CLAUSE.has(w));
+  // souls#6389: its own words first, when one row holds them all ("the wagon that lost its wheels")
+  if (cut > 0) { const said = words.filter((w) => !CLAUSE.has(w)); yield { alts: altsOf(said, true), unmatched: [...unmatched, ...words.filter((w) => CLAUSE.has(w))] }; }
   if (cut > 0) { unmatched = [...unmatched, ...words.slice(cut)]; words = words.slice(0, cut); yield { alts: altsOf(words), unmatched }; }
   // the rows holding the words some row holds are only the nearest: a word no row holds is not left out of `found`
   const lost = words.filter((w) => !held(w) && !spelt(w, vocab(), words.length > 1).length && !SAME.has(stem(w)));
