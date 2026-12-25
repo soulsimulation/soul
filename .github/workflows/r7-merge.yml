@@ -1,0 +1,27 @@
+# Trial, never merged: the creator's tests on a merge of drafts with its shared data frozen, and what the test runner of soul #694 can end.
+# Publishes nothing; every world and program is started by its job.
+name: r7-merge
+on: { push: { branches: ['trial/r7-merge'] } }
+permissions: { contents: read }
+concurrency: { group: r7-merge, cancel-in-progress: true }
+env: { GH_TOKEN: '${{ github.token }}', BRAIN_MODE: fake, HUSKY: 0, MERGE: 880b807664efe4373348bb10d16b159dd4bda739, RUNNER694: 64588b6c5568ab814227ed77d98d876e0eda8c7e }
+jobs:
+  frozen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The trial
+        run: bash .github/trial/$JOB.sh
+        env: { JOB: '${{ github.job }}' }
+  pids-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps: *steps
+  pids-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps: *steps
