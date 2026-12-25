@@ -2,7 +2,7 @@
 // setting in it, on a checkout of the engine's repository (its `v2/tools/dev/run.sh --copy empty`, every address
 // loopback), and a home with the scene's Souls on this checkout's client. Nothing here thinks; play.mjs says who does.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -24,7 +24,7 @@ export function run(file, args, { cwd, env = process.env, ms = 120_000 } = {}) {
 /** An empty world on the engine checkout `engine`, serving this checkout's client. `page`: drawn as soul.game draws it. */
 export async function startWorld({ engine, port = 7400, page = false, log = () => {} }) {
   const folder = mkdtempSync(join(tmpdir(), 'souls-scene-client-')), client = join(folder, 'client');
-  const built = await run(process.execPath, [join(CLIENT, 'served/build.mjs'), '--out', client, '--version', JSON.parse(readFileSync(join(CLIENT, 'package.json'), 'utf8')).version], { cwd: CLIENT });
+  const built = await run(process.execPath, [join(CLIENT, 'served/build.mjs'), '--out', client, '--version', '0.0.1'], { cwd: CLIENT });
   if (built.code) throw new Error(`the client was not built: ${built.err.slice(-600)}`);
   const p = spawn('bash', [join(engine, 'v2/tools/dev/run.sh'), '--copy', 'empty', ...(page ? ['--page'] : []), '--port', String(port), '--client', client], { cwd: engine, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
