@@ -50,6 +50,21 @@ export function nextOf(bytes) {
   return { act, this: on, ...(given.length ? { args } : {}) };
 }
 
+/** The answer frame `bytes`' words in their parts (a refusal's field 13, `{1: what, 2: own, 3: then, 4: step}`), `{what, own, then, step}`, each `''` where
+ *  it has none: the world's words, the kind's own, what changes by itself, and what to do next. Null where the answer gives none, or not all as text. */
+export function partsOf(bytes) {
+  let frame;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, p = a instanceof Map && num(a.get(3)) === 2 ? a.get(13) : null;
+  if (!(p instanceof Map)) return null;
+  const parts = [1, 2, 3, 4].map((n) => p.get(n) ?? new Uint8Array());
+  if (!parts.every((v) => v instanceof Uint8Array)) return null;
+  const [what, own, then, step] = parts.map((v) => new TextDecoder().decode(v));
+  return what ? { what, own, then, step } : null;
+}
+/** The daemon's read of them: a refusal's (`code` 2); else none. */
+export const answerParted = (code, bytes) => (Number(code) === 2 ? partsOf(bytes) : null);
+
 /** The `try` of refused act `r` (its receipt) from its answer's `step` (`nextOf`), or undefined when it has none: that
  *  act, then the refused one again unless the step is it with another choice; or the wait, then it again. What was sent is
  *  given back as a command only where it can be whole (`sameAgain`); else `why` says to send the same again. `checked` is

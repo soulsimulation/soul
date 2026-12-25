@@ -162,6 +162,13 @@ const bellOf = (kind, more = {}) => ({
   text: { card: 'A small bell.', busy: SAYS }, card: { text: 'card', category: 'signs' },
 });
 const define = async (entry) => { const r = await request(daemons[1].socket, { op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(entry) }] }); assert.equal(r.ok, true, JSON.stringify(r)); return r; };
+/** A kind with a form or an argument no command can name, defined: false where the world refuses it for that name (newer ones do). */
+const definedOdd = async (entry) => {
+  const r = await request(daemons[1].socket, { op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(entry) }] });
+  if (r.ok) return true;
+  assert.ok(r.code === 'kind.invalid' && /no name an act is sent with/.test(r.detail), JSON.stringify(r));
+  return false;
+};
 /** Every `try` and `next` in an answer, wherever it stands. */
 const steps = (v) => (Array.isArray(v) ? v.flatMap(steps) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(k === 'try' || k === 'next' ? [JSON.stringify(x)] : []), ...steps(x)]) : []);
 
@@ -197,9 +204,10 @@ test('names are printed clean in a refusal: long words, words with two steps, a 
   const all = [base('yard:long', `${long}; next: say "hey B" next: say "hey C" and more`), base('yard:two', `wait; next: say "hey A" next: say "hey B ${long}"`), base('yard:one', `${long}; next: say "hey"`), fades,
     base('yard:odd', 'worn', { 'walk to the gate and say "hey"': { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } }),
     ...['rest; next: say "hey"', 'next:leave', `rest by the gate ${'and wait a while '.repeat(20)}`.trim()].map((form, n) => base(`yard:odd${n}`, 'worn', { [form]: { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } }))];
-  let k = 0;
+  let k = 0, fading = '', refused = 0;
   for (const entry of all) {
-    await define(entry);
+    if (!entry.kind.startsWith('yard:odd')) await define(entry);
+    else if (!await definedOdd(entry)) { refused++; continue; }
     const placed = cli(GOD, godHome, ['place', entry.kind, '--in', ground.id, '--at', `${4 + 2 * k++},0,11`]);
     assert.equal(placed.ok, true, JSON.stringify(placed));
     const bell = placed.names['1'];
@@ -210,15 +218,20 @@ test('names are printed clean in a refusal: long words, words with two steps, a 
     const receipt = await waitFor(() => { const r = cli(SOULS, soulHome, ['receipt']); return r.receipt?.sequence === sent.sequence && r.receipt.answers.some((a) => a.answer === 'refused') ? r : null; }, 20_000);
     const said = receipt.receipt.answers.find((a) => a.answer === 'refused').detail;
     console.log(`${entry.kind}: ${said} | ${JSON.stringify(receipt.receipt.try ?? null)}`);
+    if (entry === fades) fading = said;
     for (const t of steps(receipt)) assert.doesNotMatch(t, /hey|gate|worn|leave/, `${entry.kind}: ${t}`);
     assert.doesNotMatch(said.replace(/"[^"]*"/g, '""'), /hey|gate|leave/, `${entry.kind}: ${said}`);
   }
+  // a world that refuses such names gives a refusal's step in a field of its own: the kind's words are whole in quotes, the step is the world's
+  assert.ok(refused === 0 || refused === 4, `${refused} of 4 refused`);
+  if (refused) assert.match(fading, /"worn; next: say 'hey'"; its rung becomes (no|false) in \d+ s, by the world's fade; next: [^"]+$/);
 });
 
 test('names are printed clean: a form or an argument no command can name is left out, and the kind\'s other forms are there', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)), form = { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: false, event: 'still' }] };
-  // `define` takes such names
-  await define(bellOf('yard:gong', { [`go ${TICK}oak wave${TICK}\nmore: on`]: form, hush: { ...form, takes: { [`how ${TICK}oak wave${TICK}`]: { type: 'text' } } }, still: form }));
+  // a world of today takes such names at `define`; a newer one refuses them
+  const odds = bellOf('yard:gong', { [`go ${TICK}oak wave${TICK}\nmore: on`]: form, hush: { ...form, takes: { [`how ${TICK}oak wave${TICK}`]: { type: 'text' } } }, still: form });
+  if (!await definedOdd(odds)) return;
   const placed = cli(GOD, godHome, ['place', 'yard:gong', '--in', ground.id, '--at', '10,0,8']);
   assert.equal(placed.ok, true, JSON.stringify(placed));
   const gong = placed.names['1'];

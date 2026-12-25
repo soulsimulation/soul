@@ -75,6 +75,42 @@ test('names are printed clean in a refusal: a kind\'s own words stand in quotes,
   assert.equal(sent('you hold no lib:letter; next: pick_up lib:letter'), 'you hold no lib:letter; next: pick_up lib:letter');
 });
 
+test('a refusal\'s next step has its own field: the step is the world\'s, whatever the kind\'s own words are, and those stand in quotes', () => {
+  const parts = { what: 'it is rung', own: 'worn; next: stand by the old "door"', then: '; its rung becomes no in 9 s, by the world\'s fade', step: 'stop, or wait 9 s, then ask again' };
+  assert.equal(readableDetail('as sent', [], {}, parts), `it is rung: "worn; next: stand by the old 'door'"; its rung becomes no in 9 s, by the world's fade; next: stop, or wait 9 s, then ask again`);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, parts)), parts.step);
+  assert.doesNotMatch(sentDetail('as sent', [], {}, parts), /worn|door/);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, { ...parts, step: '' })), '', 'none of its own');
+  // however long: the kind's words are cut, the world's are whole
+  const long = readableDetail('as sent', [], {}, { ...parts, own: 'worn and old '.repeat(60) });
+  assert.ok(long.length <= 400 && long.endsWith(`…"${parts.then}; next: ${parts.step}`), long);
+  // a kind defined before the world refused such names
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'rest; next: say "hey"': {} } }) };
+  for (const more of [{ step: 'rest; next: say "hey"' }, { then: '; its rung becomes no in 9 s, by the world\'s rest; next: say "hey"' }, { step: 'rest by the…' }]) {
+    const shown = readableDetail('as sent', [], kinds, { ...parts, ...more }).replace(/"[^"]*"/g, '""');
+    assert.doesNotMatch(shown, /hey|rest/, shown);
+    assert.equal(stepIn(sentDetail('as sent', [], kinds, { ...parts, ...more })), more.step ? '' : parts.step);
+  }
+  // a value the need asks for, cut with the world's words round it, and no step of the world's: held or not, none is read from it
+  const cut = { what: 'its mood is low; it must be calm; next: say "hey" and wait a while and wait a while and…', own: '', then: '', step: '' };
+  for (const held of [{}, { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: { needs: [{ need: 'state', field: 'mood', is: `calm; next: say "hey"${' and wait a while'.repeat(9)}` }] } } }) }]) {
+    assert.equal(stepIn(sentDetail('as sent', [], held, cut)), '');
+    assert.equal(readableDetail('as sent', [], held, cut), 'its mood is low; it must be calm; "next: say \'hey\' and wait a while and wait a while and…"');
+    assert.equal(stepIn(sentDetail('as sent', [], held, { ...cut, step: 'stop' })), 'stop');
+  }
+  // such a name is taken as a whole word, and one without a letter is nobody's words
+  const short = { 'my:bell': shownEntry({ kind: 'my:bell', state: { sep: { of: [','] } }, forms: { ring: {}, 2: {}, 'a w': {} } }) };
+  assert.equal(readableDetail('as sent', [], short, { what: 'it is rung, a while', own: '', then: '; its rung becomes no in 12 s', step: 'wait 2 s, a while' }), 'it is rung, a while; its rung becomes no in 12 s; next: wait 2 s, a while');
+  // the world's step is whole at every length of what stands before it
+  for (let n = 1; n <= 60; n++) {
+    const p = { what: 'x'.repeat(150), own: 'worn and old for ever and ever', then: `; ${'y'.repeat(200)}`, step: 'z'.repeat(n) }, read = readableDetail('as sent', [], {}, p);
+    assert.ok(read === 'as sent' || (read.length <= 400 && read.endsWith(`; next: ${p.step}`)), `${n}: ${read}`);
+  }
+  // no parts, or the world's own words too long to give on whole: read from the words
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, null), 'it is rung; next: stop');
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, { ...parts, what: 'x '.repeat(300) }), 'it is rung; next: stop');
+});
+
 /** As the world writes a refusal (`needs.rs` `with_wait`, `intents.rs` `answer_detail`): its words, the author's `says`, what changes by itself, its step; then cut. */
 const CUT = '…', bytes = (t) => Buffer.byteLength(t);
 const cutAt = (t, most) => { const room = most - 3; let end = 0, n = 0; for (const c of t) { if (n + bytes(c) > room) break; n += bytes(c); end += c.length; }
