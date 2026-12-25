@@ -16,9 +16,19 @@ jobs:
       matrix:
         include:
           - { job: box, on: ubuntu-24.04 }
+          - { job: 'linux-crowd', on: ubuntu-24.04 }
+          - { job: 'linux-asleep', on: ubuntu-24.04 }
+          - { job: 'linux-killed', on: ubuntu-24.04 }
+          - { job: 'linux-number', on: ubuntu-24.04 }
+          - { job: 'fat', on: ubuntu-24.04 }
+          - { job: 'clock', on: ubuntu-24.04 }
+          - { job: 'macos-crowd,asleep', on: macos-15 }
+          - { job: 'macos-killed,clock', on: macos-15 }
+          - { job: 'quiet', on: ubuntu-24.04 }
+          - { job: 'quiet-windows', on: windows-2025 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - run: git fetch -q origin "$S697" "$S698" "$S699"; bash .github/trial/job.sh ${{ matrix.job }}
+      - run: git fetch -q origin "$S697" "$S698" "$S699"; bash .github/trial/job.sh '${{ matrix.job }}'
