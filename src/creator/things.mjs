@@ -14,6 +14,7 @@
 // as a move must keep them (`replica::wasm` `spot_of`). A clone is an import (`genesis.mjs` `importOf`) of a file that
 // holds the copies under new ids, beside the nodes they name: placed parents first, a level an edit, then the links.
 
+import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
 
@@ -163,6 +164,7 @@ export function cloneFile(nodes, ref, { at, count = 1, step, yaw, ground, lift, 
   const src = byId.get(String(ref ?? ''));
   if (!src) return no('clone.where', `clone <id>: no ${ref} in this world`);
   if (src.parent === null || !src.pose) return no('clone.where', `${ref} is not a thing to copy`);
+  for (let n = nodes.find((x) => x.fields?.[25] !== undefined); n; n = byId.get(n.parent)) if (n === src) return no('clone.where', `${ref} is the open ground, or holds it: not a thing to copy`);
   if (!(Number.isInteger(count) && count >= 1 && count <= CLONES_MOST)) return no('clone.count', `--count is 1 to ${CLONES_MOST}`);
   const ids = subtree(kidsOf(nodes), src.id), inside = new Set(ids);
   const s = step ?? [Math.max(2, ((width ?? 0) / 1000) * 1.5), 0];
@@ -281,6 +283,24 @@ const inside = (p, ring) => {
   }
   return yes;
 };
+/** Whether rings `a` and `b` lie over each other or within 0.25 m: a corner in the other or at its edge, or edges that cross. */
+function touch(a, b) {
+  const edges = (r) => r.map((p, i) => [p, r[(i + 1) % r.length]]), side = ([p, q], x) => Math.sign((q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]));
+  const off = (x, [p, q]) => { const d = [q[0] - p[0], q[1] - p[1]], t = Math.max(0, Math.min(1, ((x[0] - p[0]) * d[0] + (x[1] - p[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))); return Math.hypot(x[0] - p[0] - t * d[0], x[1] - p[1] - t * d[1]); };
+  const near = (r, s) => r.some((x) => inside(x, s) || edges(s).some((e) => off(x, e) <= 0.25));
+  return near(a, b) || near(b, a) || edges(a).some((e) => edges(b).some((f) => side(e, f[0]) !== side(e, f[1]) && side(f, e[0]) !== side(f, e[1])));
+}
+/** The middles ([x, z] m) of the groups of `rings` that touch no other group: one for a region drawn by several nodes, more for places that only share a name. */
+function groupsOf(rings) {
+  const left = [...rings], out = [];
+  while (left.length) {
+    const group = [left.shift()];
+    for (let k = 0; k < group.length; k++) for (let i = left.length - 1; i >= 0; i--) if (touch(group[k], left[i])) group.push(...left.splice(i, 1));
+    const all = group.flat(), mid = (n) => (Math.min(...all.map((p) => p[n])) + Math.max(...all.map((p) => p[n]))) / 2;
+    out.push([mid(0), mid(1)].map((v) => Math.round(v * 10) / 10));
+  }
+  return out;
+}
 
 /**
  * The named areas on `nodes` (an export of the copy): each node with an outline (field 11, [[x, z] mm] in its own
@@ -301,7 +321,8 @@ export function areasOf(nodes, names) {
 /**
  * `select --in <area name>`: the named area `asked` names on `nodes`, by its name or one of its other names (any case;
  * a hyphen reads as a space). One area may be drawn by more than one node of the same name (a region's zone and its
- * area): each counts. Gives { ok: true, name, ids, rings }; an unknown name is refused `select.area-unknown`, a name two
+ * area): each counts, and `apart` holds the middles when some of them don't touch (two places of one name, for the
+ * answer to say). Gives { ok: true, name, ids, rings, apart? }; an unknown name is refused `select.area-unknown`, a name two
  * areas answer to `select.area-ambiguous`, each with `choices` (area names, nearest first, at most AREA_CHOICES_MOST),
  * every one of which works as the next `--in`.
  */
@@ -310,7 +331,10 @@ export function areaNamed(nodes, names, asked) {
   const hit = areas.filter((a) => a.names.includes(want)), titles = [...new Set(hit.map((a) => a.name))];
   const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in "${choices[0]}" ...; the areas: ${choices.join(', ')}` } : {}) });
   if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
-  if (titles.length === 1) return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings: hit.map((a) => a.ring) };
+  if (titles.length === 1) {
+    const rings = hit.map((a) => a.ring), apart = groupsOf(rings);
+    return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings, ...(apart.length > 1 ? { apart } : {}) };
+  }
   // nearest first: a name that holds the words or is held by them, then by edits to the nearest of its names
   const score = new Map();
   for (const a of areas) {
@@ -331,6 +355,8 @@ export function selectIn(nodes, names, words) {
   return within.ok === false ? within : { within };
 }
 
+/** Rooms, floors and named places: never selected, and not counted as things in one. */
+const NO_THING = /^eden:(room|floor|place|extent)$/;
 /**
  * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name),
  * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
@@ -344,7 +370,7 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
   const out = [];
   for (const n of nodes) {
     const k = String(n.kind).split('@')[0];
-    if (n.parent === null || n.fields?.[25] !== undefined || /^eden:(room|floor|place|extent)$/.test(k)) continue;
+    if (n.parent === null || n.fields?.[25] !== undefined || NO_THING.test(k)) continue;
     // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
     // any kind whose name holds it
     if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
@@ -379,18 +405,37 @@ export function selectRefusal(w) {
   return null;
 }
 
-/** A change of more things than this says how many it means (`--expect <n>`), so nobody changes many things unread. */
+/** A change of more things than this, those in them counted, waits for a yes (`--expect <n>-<mark>`), so nobody changes many things unread. */
 export const SELECT_LARGE = 20;
+/** What stands in `ids`: `{ ids, things }`, all of it, and how many of it are things (no room, floor or named place). */
+export function underOf(nodes, ids) {
+  const chosen = new Set(ids), kids = kidsOf(nodes), kind = new Map(nodes.map((n) => [n.id, String(n.kind).split('@')[0]])), under = new Set(ids.flatMap((id) => subtree(kids, id)).filter((id) => !chosen.has(id)));
+  return { ids: [...under], things: [...under].filter((id) => !NO_THING.test(kind.get(id))).length };
+}
+/** The mark of a change: of every thing it takes in (`ids`, in any order) and of what `w`'s words do to them, so that a yes to it is a yes to nothing else. */
+export const markOf = (ids, w) => createHash('sha256').update(JSON.stringify([[...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]])])).digest('hex').slice(0, 8);
+const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'];
 /**
- * Why a change of `count` things is not made yet, or null: many, with nobody having said how many; or another number
- * than the one said (something came or went since it was counted). `under` more go with them.
+ * Why a change of `count` things is not made yet, or null. Many, `under` more in them counted, need the yes this gives
+ * as `expect` (`<count>-<mark>`): it holds for these things and this change, not for as many others that came since. A
+ * bare number in `expect` is only how many there should be, and does for a small change. `where`: words on where they stand.
  */
-export function countRefusal(count, expect, { under = 0, kinds = [] } = {}) {
-  if (expect === undefined && count <= SELECT_LARGE) return null;
-  if (Number(expect) === count) return null;
-  const what = `${count} thing${count === 1 ? '' : 's'}${kinds.length ? ` (${kinds.join(', ')})` : ''}${under ? `, and ${under} in them` : ''}`;
-  return expect === undefined ? { ...no('select.how-many', `this would change ${what}. Nothing changed yet`), count }
-    : { ...no('select.count-changed', `--expect ${expect}, and it is ${what}. Nothing changed`), count };
+export function countRefusal(count, expect, { under = 0, kinds = [], mark = '', where = '' } = {}) {
+  const yes = `${count}-${mark}`, bare = /^\d+$/.test(String(expect ?? '')), large = count + under > SELECT_LARGE;
+  if (expect === yes || (!large && (expect === undefined || (bare && Number(expect) === count)))) return null;
+  const what = `${count} thing${count === 1 ? '' : 's'}${kinds.length ? ` (${kinds.join(', ')})` : ''}${under ? `, and ${under} in ${count === 1 ? 'it' : 'them'}` : ''}${where}`;
+  const also = { count, ...(under ? { in_them: under } : {}), expect: yes };
+  if (expect === undefined || (bare && Number(expect) === count)) return { ...no('select.how-many', `this would change ${what}. Nothing changed yet`), ...also };
+  return { ...no('select.count-changed', `${bare ? `--expect ${expect}, and it is ${what}` : `not the things, or not the change, that --expect ${expect} stands for: now it is ${what}`}. Nothing changed`), ...also };
+}
+/** Where `ids` stand when it is not one room, or all of it outside: ` in 2 rooms and outside: Kitchen 8, Hall 10, outside 6`.
+ *  `roomOf` gives the room (or the building) a thing is in, `{ id, name }`, null outside. */
+export function roomsSaid(ids, roomOf) {
+  const by = new Map(), name = new Map();
+  for (const id of ids) { const r = roomOf(id), k = r?.id ?? null; name.set(k, r?.name); by.set(k, (by.get(k) ?? 0) + 1); }
+  if (by.size < 2) return '';
+  const out = by.get(null), rooms = [...by].filter(([id]) => id !== null).sort((a, b) => b[1] - a[1]), n = rooms.length;
+  return ` in ${n} room${n === 1 ? '' : 's'}${out ? ' and outside' : ''}: ${rooms.slice(0, 4).map(([id, c]) => `${name.get(id) ?? id} ${c}`).join(', ')}${n > 4 ? `, ${n - 4} more rooms` : ''}${out ? `, outside ${out}` : ''}`;
 }
 
 /**

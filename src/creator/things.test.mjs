@@ -53,6 +53,9 @@ test('clone copies a thing and all in it, with its doorway, one step away, as an
   assert.equal(cloneFile(nodes, 'b', { at: [1, 2] }).file.nodes.find((n) => n.id === 'clone-0-b').pose.at[0], 1_000_000);
   assert.equal(cloneFile(nodes, 'b', { count: 101 }).code, 'clone.count');
   assert.equal(cloneFile(nodes, 'w').code, 'clone.where');
+  const ground = { id: 'gr', kind: 'eden:field@1', parent: 'w', fields: { 24: 64000, 25: [] }, pose: nodes.find((n) => n.id === 'b').pose }, isle = { ...ground, id: 'isle', kind: 'eden:place@1', fields: {} };
+  assert.match(cloneFile([...nodes, ground], 'gr').detail, /^gr is the open ground, or holds it: not a thing to copy$/);
+  assert.equal(cloneFile([...nodes, isle, { ...ground, parent: 'isle' }], 'isle').code, 'clone.where', 'nor what holds the ground');
 });
 
 test('select by kind, name, parent, area and distance; a removal leaves out what goes with its parent', async () => {

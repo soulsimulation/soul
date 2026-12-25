@@ -17,9 +17,10 @@ thing can't be changed, none is, and the answer names it (`thing`, `detail`).
 
 - Which: `--kind` (`eden:bench` is that kind only; `bench` any kind with that in its name), `--name <words>`, `--in <id
   or area name>`, `--area x0,z0,x1,z1`, `--near x,z --radius m`; together, all of them hold. With nothing to do, it lists.
-- `check select ...` with the same words changes nothing, and says how many it would.
-- Over 20 things: the first answer is `select.how-many`, with the count. Say the number to the person if they
-  didn't; then send the same words with `--expect <count>`. At most 128.
+- `check select ...` with the same words changes nothing, and says what it would (`expect` too).
+- Over 20 things, those in them counted: the first answer is `select.how-many`, with what would change and
+  `expect`. Tell the person; on their yes send the same words with `--expect <expect>`. It holds for those things and
+  that change only. At most 128.
 - A Soul's own things (`own`) are left as they are, and the answer names them; `--owned` takes them too, when the person
   said so.
 - `--line-up`: onto the straight line that fits them; `--spread [--gap m]`: the same distance apart; both together, a

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arrangeOps, straightened, wayOf } from './arrange.mjs';
-import { countRefusal, nodeOfOp, replaceOps, SELECT_LARGE, soulsOf, spotsOf } from './things.mjs';
+import { countRefusal, markOf, nodeOfOp, replaceOps, roomsSaid, SELECT_LARGE, soulsOf, spotsOf } from './things.mjs';
 import { requestOf, withFix } from './souls-god.mjs';
 
 const turned = (yaw) => [Math.round(Math.cos(yaw / 2) * 2 ** 30), 0, Math.round(Math.sin(yaw / 2) * 2 ** 30), 0];
@@ -80,14 +80,37 @@ test('the line that fits: its way, and laid straight within five degrees only', 
   assert.equal(straightened(0.2, 0), 0.2);
 });
 
-test('many things change only once their number is said, and only that number', () => {
+test('many things change only once a yes to these things is given, and a bare number is no such yes', () => {
   assert.equal(countRefusal(SELECT_LARGE), null);
-  const first = countRefusal(57, undefined, { kinds: ['eden:bench'], under: 3 });
+  const mark = 'ab12cd34', first = countRefusal(57, undefined, { kinds: ['eden:bench'], under: 3, mark });
   assert.deepEqual([first.code, first.count, first.detail], ['select.how-many', 57, 'this would change 57 things (eden:bench), and 3 in them. Nothing changed yet']);
-  assert.match(withFix(first).fix, /--expect 57,/);
-  assert.equal(countRefusal(57, '57'), null);
-  assert.equal(countRefusal(58, '57').code, 'select.count-changed');
-  assert.equal(countRefusal(3, '4').code, 'select.count-changed', 'a count that was said binds a small change too');
+  assert.deepEqual([first.expect, first.in_them], ['57-ab12cd34', 3]);
+  assert.match(withFix(first).fix, /--expect 57-ab12cd34,/);
+  assert.equal(countRefusal(57, '57-ab12cd34', { mark }), null);
+  assert.equal(countRefusal(57, '57', { mark }).code, 'select.how-many', 'as many, and nobody said which');
+  const others = countRefusal(57, '57-ab12cd34', { mark: 'ffffffff', kinds: ['56 eden:bench', '1 eden:chair'] });
+  assert.deepEqual([others.code, others.expect], ['select.count-changed', '57-ffffffff']);
+  assert.match(others.detail, /^not the things, or not the change, that --expect 57-ab12cd34 stands for: now it is 57 things \(56 eden:bench, 1 eden:chair\)\. Nothing changed$/);
+  assert.equal(countRefusal(3, '4').code, 'select.count-changed', 'a number that was said binds a small change too');
+  assert.equal(countRefusal(3, '3'), null);
+  assert.equal(countRefusal(1, undefined, { under: 20, mark }).detail, 'this would change 1 thing, and 20 in it. Nothing changed yet', 'what is in it is counted');
+  assert.equal(countRefusal(1, undefined, { under: 19, mark }), null);
+});
+
+test('the mark is of the things in any order, and of what is done to them', () => {
+  const m = markOf(['a', 'b'], { remove: true, kind: 'eden:stool' });
+  assert.match(m, /^[0-9a-f]{8}$/);
+  assert.equal(markOf(['b', 'a'], { remove: true, name: 'stool', expect: '2' }), m, 'however they were chosen');
+  const set = (v) => markOf(['a'], { set: { 28: v } });
+  for (const [x, y] of [[markOf(['a', 'c'], { remove: true }), m], [markOf(['a'], { remove: true }), m], [markOf(['a', 'b'], { recolor: '#ff0000' }), m], [set(1), set(2)],
+    [markOf(['a'], { replace: 'eden:log' }), markOf(['a'], { replace: 'eden:log', dropContents: true })]]) assert.notEqual(x, y);
+});
+
+test('where they stand is said when it is more than one room', () => {
+  const at = { a: { id: 'k', name: 'Kitchen' }, b: { id: 'k', name: 'Kitchen' }, c: { id: 'h', name: 'Hall' }, d: null };
+  assert.equal(roomsSaid(['a', 'b'], (id) => at[id]), '');
+  assert.equal(roomsSaid(['d'], (id) => at[id]), '');
+  assert.equal(roomsSaid(['a', 'b', 'c', 'd'], (id) => at[id]), ' in 2 rooms and outside: Kitchen 2, Hall 1, outside 1');
 });
 
 test('a Soul\'s own things: by their own mark, by the house they stand in, and by what is in them', () => {
@@ -107,7 +130,7 @@ test('a refusal\'s operation number is the thing it was for, a replaced one too'
 test('the words of select that arrange, count and take a Soul\'s own', () => {
   const w = (...words) => requestOf(['select', '--kind', 'eden:bench', ...words]).req.world;
   assert.deepEqual(w('--line-up', '--spread', '--gap', '2'), { verb: 'select', lineUp: true, spread: true, kind: 'eden:bench', gap: '2' });
-  assert.deepEqual(w('--remove', '--expect', '57', '--owned'), { verb: 'select', remove: true, owned: true, kind: 'eden:bench', expect: '57' });
+  assert.deepEqual(w('--remove', '--expect', '57-ab12cd34', '--owned'), { verb: 'select', remove: true, owned: true, kind: 'eden:bench', expect: '57-ab12cd34' });
   for (const bad of [['--gap', '2'], ['--between', '0,0,1,1', '--gap', '2'], ['--face', '0,0', '--yaw', '1'], ['--remove', '--expect', 'many'], ['--yaw', '1']]) assert.throws(() => w(...bad), (e) => e.code === 'usage', bad.join(' '));
   assert.throws(() => requestOf(['select', '--line-up']), /select --line-up needs a filter/);
 });
