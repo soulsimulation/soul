@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
-import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
+import { blocking, clearOf, copySpace, freeOf, freeSpots, gatherSpace, inside, overlap, parseSpace, PROBE_MM, relationSpots, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
 // a lamp with no solids at 4,0; a Soul at 1,1.
@@ -122,6 +122,9 @@ test('free and clear test each footprint only against what its box meets, with t
   const free = freeOf(input, [8, 8]);
   assert.ok(free.at, 'a free 8 x 8');
   assert.deepEqual(all(free.at, [8, 8]), [], 'free by every fill');
+  const spots = [...freeSpots(input, [8, 8], 30)].map((x) => x.p.join()), at = [];
+  for (let x = -30; x <= 30; x++) for (let z = -30; z <= 30; z++) if (Math.hypot(x, z) <= 30 && !all([x, z], [8, 8]).length) at.push([x, z].join());
+  assert.deepEqual([...spots].sort(), at.sort(), 'every free spot, and no other');
 });
 
 test('read through the page, answered as JSON', async () => {
