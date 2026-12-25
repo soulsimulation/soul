@@ -75,10 +75,13 @@ Within a character budget the line says less of why and how, and never leaves ou
 not listened for.
 
 Any turn starts with `turn`, for one Soul or ten, taken by the chat itself or by a helper that knows nothing else: its
-answer holds the owner's open messages and wishes, first and never cut; the `steps` of a turn; and in `items` what `next`
-printed for that Soul in a run for several. Those lines are kept in the Soul's runtime folder until a `turn` has shown
-them, for an hour at most: a line counts as taken once it is printed, and the turn it was printed for is often another
-agent's. A turn shows the newest that fit a fifth of it; the older ones wait for the next `turn`, and it says how many.
+answer holds the `steps` of a turn; in `items` what `next` printed for that Soul in a run for several; and last, never
+cut, the owner's wishes and open messages: an app that shows only the end of an output shows them too. Where they alone
+take the answer over its size, a last line `over` says how many characters the owner wrote and that `pending` has them
+whole. What `next` printed is kept in the Soul's runtime folder until a `turn` has shown it, for an hour at most: a
+line counts as taken once it is printed, and the turn it was printed for is often another agent's. A turn without room
+for all shows the newest that fit a fifth of it; the older ones wait for the next `turn`. It says how many wait, and
+how many were let go unseen.
 
 Exit codes tell a harness what to do without reading the lines:
 

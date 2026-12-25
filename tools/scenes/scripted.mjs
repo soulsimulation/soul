@@ -196,7 +196,7 @@ export async function play({ name, world, h, titles, log }) {
     if (wrong) { used.add(wrong); for (const words of wrong.says) await turns((await director('scene', 'change', words)).turns); await look(); }
     await loop();
   }
-  await look(true);
+  for (let k = 0; k < 20 && so.includes(false); k++) { if (k) await sleep(WAIT_MS); await look(true); } // who was told to sit is still walking there
   const came = so.flatMap((ok, k) => (ok ? [k + 1] : []));
   const end = await director('scene', 'end', '--good', came.length === so.length ? 'all' : came.join(',') || 'none');
   log(`\n${(end.say ?? []).join('\n')}\nMEASURE ${JSON.stringify(end.measure)}`);
