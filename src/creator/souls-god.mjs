@@ -339,7 +339,7 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { needsKinds, reparentOps, stateOps } from './state.mjs';
+import { needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
@@ -1100,8 +1100,9 @@ export function announceAt(id, nodes) {
  * entries by plain name. Places without `joins` are left for the world, which joins a part placed into a bay's slot
  * as a Soul's put into it does.
  */
-export function withJoins(ops, entries) {
+export function withJoins(ops, kinds) {
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'place' && o.joins !== undefined)) return ops;
+  const entries = typeof kinds === 'function' ? kinds() : kinds;
   let next = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0)));
   const out = [], links = [];
   for (const o of ops) {
@@ -2174,6 +2175,10 @@ if (isMain(import.meta.url)) {
     // souls#6581: with no --creator, the god's seat, never a helper's
     if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
     const creators = godSeats(home), creator = seatNow();
+    // The home's kinds are hundreds of files: read once, and only by a command that needs them (a place read them three
+    // times). None yet (a home's first command): read again when asked again.
+    let kindsRead = {};
+    const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
       if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
@@ -2250,7 +2255,7 @@ if (isMain(import.meta.url)) {
       const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space', ...now }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
-      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) } : {}) });
+      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsHere() } : {}) });
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
@@ -2265,7 +2270,7 @@ if (isMain(import.meta.url)) {
     let moved = null;
     if (req?.ops) {
       try {
-        const entries = kindsIn(join(home, 'kinds')), sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
+        const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
         const mv = req.ops.length === 1 && req.ops[0]?.op === 'move' && req.ops[0].in !== undefined ? req.ops[0] : null;
         if (mv) {
           const tmp = mkdtempSync(join(tmpdir(), 'souls-move-'));
@@ -2278,19 +2283,19 @@ if (isMain(import.meta.url)) {
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
               // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
-              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
+              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries: kindsHere() });
               ({ in: into = self.parent, at, on_ground } = r.ops[0]);
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }
-          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, entries);
+          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, kindsHere());
           req = { ...req, ops };
           moved = String(mv.node);
           if (not_carried.length) asked.say = { ...asked.say, not_carried };
         }
         let kindOf;
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
-        req = { ...req, ops: stateOps(req.ops, entries, kindOf) };
+        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, kindsHere(), kindOf) };
       } catch (e) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
         process.exit(1);
@@ -2302,7 +2307,7 @@ if (isMain(import.meta.url)) {
     }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
-      try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
+      try { req = { ...req, ops: withJoins(req.ops, kindsHere) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
@@ -2390,7 +2395,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')), answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
