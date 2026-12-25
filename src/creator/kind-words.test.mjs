@@ -9,9 +9,11 @@ import { find, keptWorldWords, withWorldWords } from '../find/find.mjs';
 test('kind-words: the request its words make, and a ninth word on a kind refused with the limit (A4)', () => {
   assert.deepEqual(requestOf(['kind-words', 'eden:bench', '--alias', 'pew', '--alias', ' settle ']).kindWords, { kind: 'eden:bench', words: ['pew', 'settle'] });
   assert.deepEqual(requestOf(['kind-words', 'eden:bench', '--clear']).kindWords, { kind: 'eden:bench', words: [] });
-  for (const bad of [['eden:bench'], ['bench', '--alias', 'pew'], ['eden:bench', '--clear', '--alias', 'pew'], ['eden:bench', '--alias', 'pew, settle']]) {
+  for (const bad of [['eden:bench'], ['bench', '--alias', 'pew'], ['eden:bench', '--clear', '--alias', 'pew'], ['eden:bench', '--alias', 'pew, settle'], ['eden:bench', '--alias', 'pew\u2028settle'], ['eden:bench', '--alias', 'x'.repeat(41)]]) {
     assert.throws(() => kindWordsOf(bad), (e) => e.code === 'usage', bad.join(' '));
   }
+  assert.deepEqual(kindWordsOf(['eden:bench', '--alias', 'banc d\'église']).words, ['banc d\'église'], 'letters of any script');
+  assert.throws(() => kindWordsOf(['eden:bench', '--alias', 'x'.repeat(41)]), /at most 40 characters, not 41/);
   const nine = Array.from({ length: KIND_WORDS_MOST + 1 }, (_, i) => ['--alias', `word ${i}`]).flat();
   assert.throws(() => kindWordsOf(['eden:bench', ...nine]), (e) => e.code === 'kind-words.too-many' && e.message.includes(`at most ${KIND_WORDS_MOST}`));
   assert.equal(kindWordsOf(['eden:bench', ...nine.slice(2)]).words.length, KIND_WORDS_MOST);
@@ -36,6 +38,10 @@ test('kind-words: reads the root, sends one set of field 110 with the whole text
   assert.deepEqual(sent.pop().ops[0].value, false, 'the last line gone clears the field');
   const unknown = await runKindWords({ kind: 'eden:pew', words: ['bench'] }, ask(null), { 'eden:bench': {} });
   assert.equal(unknown.code, 'kind-words.kind-unknown');
+  assert.match(unknown.detail, /place one first/);
+  const none = async (req) => { assert.notEqual(req.op, 'context', 'a clear does not ask whether the kind stands'); return ask('eden:pew = bench')(req); };
+  assert.equal((await runKindWords({ kind: 'eden:pew', words: [] }, none, { 'eden:bench': {} })).ok, true);
+  assert.deepEqual(sent.pop().ops[0].value, false, 'the words of a kind that is gone can be cleared');
 });
 
 test('kind-words: a kind only a thing here has, as `find` prints it, is taken; the second page is read too; one no thing has is refused', async () => {

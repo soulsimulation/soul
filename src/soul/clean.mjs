@@ -22,6 +22,11 @@ export function cleanName(v, most = NAME_SHOWN) {
   return line.length <= most ? line : [...line].slice(0, most).join('').trim();
 }
 
+/** Another name a creator gives a kind (`kind-words`, `adopt --alias`): letters of any script, digits, spaces and ' - & . */
+export const OTHER_NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}' .&-]*$/u;
+/** Why `said` is no such name, or null: one rule and one length for both commands. */
+export const otherNameWrong = (said) => (!OTHER_NAME.test(said) ? "another name is letters, digits, spaces and ' - & . only, a letter or digit first"
+  : [...said].length > NAME_IN_WORDS ? `another name is at most ${NAME_IN_WORDS} characters, not ${[...said].length}` : null);
 /** A name for a place that cleans the rest itself (`quoted.mjs`): only its backticks are taken. */
 export const unticked = (v) => String(v ?? '').replace(/[`\u1FEF\uFF40]/g, ' ');
 

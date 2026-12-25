@@ -338,7 +338,7 @@ import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
-import { answersTo, cleanLine, cleanName } from '../soul/clean.mjs';
+import { answersTo, cleanLine, cleanName, otherNameWrong } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -436,7 +436,7 @@ export const ENTRY_FORMAT = 'https://github.com/soulsimulation/soulsimulation/bl
 export const FIX = {
   'kind-words.too-many': 'give a kind at most 8 words: its best other names',
   'kind-words.too-long': 'fewer or shorter words, or clear a kind you no longer need: kind-words <kind> --clear',
-  'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
+  'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench); one that stands nowhere yet: place one first, or give its names as you adopt its model (adopt <file.glb> --name <kind> --alias <other name>)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'name a kind the world pins, as find <words> gives it (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
   'kind.invalid': `a souls-entry/1 record: god help acts has a whole one to copy, and ${ENTRY_FORMAT} every section; whole numbers only`,
@@ -2015,7 +2015,7 @@ export function kindWordsOf(words) {
   if (clear >= 0) args.splice(clear, 1);
   const alias = takeAll(args, '--alias').map((a) => String(a).trim());
   if (args.length !== 1 || !KIND_NAME.test(args[0]) || (clear >= 0) === (alias.length > 0)) throw usage(how);
-  if (alias.some((a) => !a || /[,=\r\n]/.test(a))) throw usage('a kind\'s word is words on one line, with no comma or =');
+  for (const a of alias) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const list = [...new Set(alias)];
   if (list.length > KIND_WORDS_MOST) throw Object.assign(new Error(`at most ${KIND_WORDS_MOST} words a kind, not ${list.length}`), { code: 'kind-words.too-many' });
   return { kind: args[0], words: list };
@@ -2037,7 +2037,7 @@ async function stands(kind, ask) {
 }
 /** Sets one kind's line of the root's field 110 in one edit, the whole field at once; refused past the field's limit. */
 export async function runKindWords(k, ask, known) {
-  if (known && Object.keys(known).length && !(k.kind in known) && k.words.length && !(await stands(k.kind, ask))) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library, and no thing here is of that kind` };
+  if (known && Object.keys(known).length && !(k.kind in known) && k.words.length && !(await stands(k.kind, ask))) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library, and no thing here is of that kind: place one first` };
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
   const text = kindWordsText(root.words?.[F_KIND_WORDS] ?? '', k.kind, k.words), bytes = Buffer.byteLength(text);

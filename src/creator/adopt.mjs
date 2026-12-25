@@ -22,6 +22,7 @@
 //   `define` again (a new revision); then defined as `define` does, then placed when asked (`--at` on the open ground,
 //   or `--near`, souls#6463).
 
+import { otherNameWrong } from '../soul/clean.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
@@ -43,7 +44,7 @@ export function adoptOf(words) {
   const args = [...words];
   const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), aliases = [];
   for (let a; (a = takeOpt(args, '--alias')) !== undefined;) aliases.push(a.trim().toLowerCase());
-  if (aliases.some((a) => !/^[a-z0-9][a-z0-9' -]{0,39}$/.test(a))) throw usage("--alias is another name for the thing, at most 40 letters: --alias 'deck chair'");
+  for (const a of aliases) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
   if (args.length !== 1 || !/\.glb$/i.test(args[0]) || !kind) throw usage(HOW);
@@ -255,7 +256,13 @@ export function fitRecord({ kind, facts, like = null, model = 'upload:pending' }
 /** `record` with other names for its kind, which every Soul's `find` reads: each a word of the card, its text beside it. */
 export function withAliases(record, aliases = []) {
   if (!aliases.length) return record;
-  const named = Object.fromEntries(aliases.map((a) => [`also_${a.replace(/[^a-z0-9]+/g, '_')}`, a]));
+  const named = {}, taken = record.text ?? {};
+  for (const a of new Set(aliases)) {
+    const plain = a.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '_'), key = `also_${plain}`;
+    let k = key;
+    for (let n = 2; (named[k] ?? taken[k] ?? a) !== a; n++) k = `${key}_${n}`; // "deck chair" and "deck-chair" are two names
+    named[k] = a;
+  }
   return { ...record, text: { ...record.text, ...named }, card: { ...record.card, synonyms: [...new Set([...(record.card?.synonyms ?? []), ...Object.keys(named)])] } };
 }
 

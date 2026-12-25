@@ -111,10 +111,10 @@ after(async () => {
 });
 
 /** Adopts the boxes as `kind` like `like`, placed at `x,z`: the placed thing's id. */
-function adopt(name, boxes, kind, like, at) {
+function adopt(name, boxes, kind, like, at, ...more) {
   const model = join(dir, `${name}.glb`);
   writeFileSync(model, boxesGlb(boxes));
-  const said = cli(GOD, godHome, ['adopt', model, '--name', kind, '--like', like, '--place', '--at', at]);
+  const said = cli(GOD, godHome, ['adopt', model, '--name', kind, '--like', like, '--place', '--at', at, ...more]);
   assert.equal(said.ok, true, JSON.stringify(said));
   assert.equal(said.record.looks.model, `upload:${said.hash}`);
   assert.ok(existsSync(join(godHome, said.saved)), 'the record kept in the god\'s home');
@@ -154,7 +154,9 @@ test('A1, the table: adopted like eden:table, the Soul sets a cup down on its to
 });
 
 test('A1, the lamp: adopted like eden:floor_lamp, the Soul switches it on', async () => {
-  const lamp = adopt('lamp', LAMP, 'mine:lamp', 'eden:floor_lamp', '3,5');
+  const lamp = adopt('lamp', LAMP, 'mine:lamp', 'eden:floor_lamp', '3,5', '--alias', 'Café beacon');
+  const found = await waitFor(() => { const f = cli(SOULS, soulHome, ['find', 'café beacon']); return f.found?.length ? f.found : null; }, 20_000).catch(() => []);
+  assert.equal(found[0]?.id, lamp.id, 'the Soul finds it by its other name');
   const on = cli(SOULS, soulHome, ['act', `switch_on:${lamp.id}`, '--wait']);
   assert.notEqual(on.ok, false, JSON.stringify(on));
   await waitFor(() => { const f = node(lamp.id).fields ?? {}; return f['28'] === 3 || f.level === 3; }, 20_000)

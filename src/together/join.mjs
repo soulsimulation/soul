@@ -1067,7 +1067,7 @@ export function thingName(rows, r, entry = null) {
   let said = null;
   for (const x of rows.values()) if (x.parent === null && x.kindWords) { said = x.kindWords; break; }
   const common = entry?.card?.name, named = typeof entry?.text?.[common] === 'string' ? entry.text[common].trim() : '';
-  return said?.get(plainKind(r?.kind))?.[0] ?? said?.get(k)?.[0] ?? (named || k.replace(/_/g, ' '));
+  return cleanName(said?.get(plainKind(r?.kind))?.[0] ?? said?.get(k)?.[0] ?? (named || k.replace(/_/g, ' ')), NAME_IN_WORDS);
 }
 
 /** souls#7912: those things as one phrase: `here to use: Baking bread: \`act vote:<id>\`, …`; null with none. */
