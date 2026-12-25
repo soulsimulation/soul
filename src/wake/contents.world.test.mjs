@@ -114,13 +114,15 @@ test('souls#7157: a rule on what a crate holds wakes the Soul when it is emptied
   // what a crate holds is told to whoever opened it
   const opened = cli(SOULS, soulHome, ['act', `open:${crate}`, '--wait']);
   assert.equal(opened.ok, true, JSON.stringify(opened));
+  const openedAt = Date.now();
   const rule = (contents) => cli(SOULS, soulHome, ['wake', 'add', JSON.stringify({ when: { thing: { find: 'apple crate' }, contents }, why: `the crate: ${contents}`, every: '0s' })]);
   const added = ['empty', 'full', 'changed'].map(rule);
   assert.ok(added.every((a) => a.ok), JSON.stringify(added));
   assert.deepEqual(added[0].rules[0].when.thing, [crate]);
   const [empty, full, changed] = added.map((a) => a.added);
   cli(SOULS, soulHome, ['wake', 'budget', 'lively']);
-  await sleep(1500);
+  // A change to a thing within 5 s of the Soul's own act on it counts as its own and wakes nobody (daemon.mjs, OWN_MS).
+  await sleep(Math.max(1500, openedAt + 6500 - Date.now()));
   assert.deepEqual(await handed(1000), [], 'nothing yet: it starts full, its entry\'s default');
   // The creator sets its count of apples: none, three, then six of six.
   const step = async (n, want) => {
