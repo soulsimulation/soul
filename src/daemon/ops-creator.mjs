@@ -675,7 +675,7 @@ async function selectBatch(w) {
   const spots = spotsOf(nodes), told = rowsOf(copy), called = (id) => { const r = told.get(id); return byId.has(id) ? calledOf(byId.get(id), spots.get(id), r?.titled ? r.name : undefined) : String(id); };
   // A Soul's own things are changed only by words that say so: else they stay, and the answer names them.
   const theirs = w.owned ? new Map() : soulsOf(nodes, rows.map((r) => r.id), { inside: !!w.remove || w.replace !== undefined });
-  const soulName = (id) => [...told.values()].find((r) => r.soul === id)?.name ?? `the Soul ${id}`;
+  const soulName = (id) => nameSaid([...told.values()].find((r) => r.soul === id)?.name, `the Soul ${id}`);
   const left = [...theirs].slice(0, 3).map(([id, who]) => `${called(id)}, ${soulName(who)}'s`).join('; ') + (theirs.size > 3 ? `; and ${theirs.size - 3} more` : '');
   rows = rows.filter((r) => !theirs.has(r.id));
   if (!rows.length) return { ok: false, code: 'select.owned', count: theirs.size, detail: `all ${theirs.size} are a Soul's own: ${left}. Nothing changed` };

@@ -21,7 +21,7 @@
 import { takeOpt, usage } from './flags.mjs';
 import { shapeOf, shapeOps } from './shapes.mjs';
 import { roomOnFloor } from '../brief/brief.mjs';
-import { cleanName } from '../soul/clean.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
 export const PLACE_VERBS = ['name-place', 'reshape'];
@@ -159,7 +159,7 @@ export function roomFor(want, rows) {
     const under = byId.get(r.parent), room = under && /:floor$/.test(plain(under.kind)) ? roomOnFloor(byId, under, r) : null;
     if (room) return room;
   }
-  return no('place.in-no-room', `${it.name ?? it.id} is in no room of a building: name the place round it, with --around ${it.id} or --rect`);
+  return no('place.in-no-room', `${nameSaid(it.name, it.id)} is in no room of a building: name the place round it, with --around ${it.id} or --rect`);
 }
 
 /** A name of `row` as it was written (`called`), where it is printed otherwise: what is kept in the world is never the printed one. */
@@ -211,7 +211,7 @@ const said = (v) => `${v.size[0]} x ${v.size[1]} m round ${v.middle[0]}, ${v.mid
 /** A room as `pointed` gives a place: its outline in metres in the world's frame, its building and storey. */
 function roomAt(room, nodes) {
   const byId = new Map(nodes.map((n) => [n.id, n])), n = byId.get(room.id), floor = byId.get(n?.parent);
-  if (!n || !(room.outline?.length >= 3)) return no('place.in-no-room', `${room.name ?? room.id} has no outline of its own: name the place round what is in it, with --around`);
+  if (!n || !(room.outline?.length >= 3)) return no('place.in-no-room', `${nameSaid(room.name, room.id)} has no outline of its own: name the place round what is in it, with --around`);
   const f = framesOf(nodes)(n), area = room.outline.map(([x, z]) => { const p = put(f, Number(x) / 1000, Number(z) / 1000); return [p.x, p.z]; });
   return { area, ...(floor && isFloor(floor) ? { in: floor.parent, level: Number(floor.fields?.[F.LEVEL] ?? 0) } : {}) };
 }
@@ -252,7 +252,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
     const view = { id: room.id, ...(was ? { was } : {}), ...viewOf(at, { nodes, rows }) };
     return {
       ops: [set(F.NAME, { words: name }), ...(names.length ? [set(F.ALIASES, { words: names.join('\n') })] : []), ...(what ? [set(F.WHAT, { words: what })] : []), ...(uses.length ? [set(F.USES, { words: usesWords(uses) })] : [])],
-      says: `the room ${was ? `called ${was} ` : ''}is now called ${name}: ${said(view)}`, place: view,
+      says: `the room ${was ? `called ${nameSaid(was)} ` : ''}is now called ${nameSaid(name)}: ${said(view)}`, place: view,
     };
   }
   // The open ground: the node holding the tiles, else the one of kind `*:ground` (a flat ground holds none).
@@ -268,7 +268,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   const s = shapeOps(kind, { area: JSON.stringify(at.area), fields }, under);
   if (s.ok === false) return s;
   const view = viewOf(at, { nodes, rows });
-  return { ops: s.ops, says: `named ${name}: ${said(view)}`, place: view };
+  return { ops: s.ops, says: `named ${nameSaid(name)}: ${said(view)}`, place: view };
 }
 
 /**

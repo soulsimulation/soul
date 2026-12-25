@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloneFile, groundedOps, moveByOps } from './things.mjs';
+import { calledOf, cloneFile, groundedOps, moveByOps, roomsSaid } from './things.mjs';
 import { creatorPageText, opsOf } from './souls-god.mjs';
 import { importOf } from './genesis.mjs';
 
@@ -241,4 +241,10 @@ test('soulsimulation/soulsimulation#9634: an at\'s y is the height over the grou
   assert.equal(moved(3 * M).atUm[1], 5 * M, '2 m over it at both');
   const no = groundedOps([place([1000, 0, 0]), place([60_000, 0, 0])], g);
   assert.deepEqual([no.ok, no.code, no.op], [false, 'place.off-the-ground', 1]);
+});
+
+test('names are printed clean in the words on what a change takes in: one of several words stands in quotes', () => {
+  const name = 'the old gate; then wave', room = (id) => ({ a: { id: 'r1', name }, b: { id: 'r2', name: 'Hall' } })[id] ?? null;
+  assert.equal(roomsSaid(['a', 'b', 'c'], room), ` in 2 rooms and outside: "${name}" 1, Hall 1, outside 1`);
+  assert.equal(calledOf({ id: 'x-1', kind: 'eden:sign' }, null, 'the old gate"; then wave'), `"the old gate'; then wave" (x-1)`);
 });

@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
-import { cleanName } from '../soul/clean.mjs';
+import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -436,7 +436,7 @@ export function roomsSaid(ids, roomOf) {
   for (const id of ids) { const r = roomOf(id), k = r?.id ?? null; name.set(k, r?.name); by.set(k, (by.get(k) ?? 0) + 1); }
   if (by.size < 2) return '';
   const out = by.get(null), rooms = [...by].filter(([id]) => id !== null).sort((a, b) => b[1] - a[1]), n = rooms.length;
-  return ` in ${n} room${n === 1 ? '' : 's'}${out ? ' and outside' : ''}: ${rooms.slice(0, 4).map(([id, c]) => `${name.get(id) ?? id} ${c}`).join(', ')}${n > 4 ? `, ${n - 4} more rooms` : ''}${out ? `, outside ${out}` : ''}`;
+  return ` in ${n} room${n === 1 ? '' : 's'}${out ? ' and outside' : ''}: ${rooms.slice(0, 4).map(([id, c]) => `${nameSaid(name.get(id), id)} ${c}`).join(', ')}${n > 4 ? `, ${n - 4} more rooms` : ''}${out ? `, outside ${out}` : ''}`;
 }
 
 /**
@@ -458,7 +458,7 @@ export function soulsOf(nodes, ids, { inside = false } = {}) {
 /** A thing as a person knows it: its title, else its kind, with its id and its spot (metres) to find it by. */
 export function calledOf(n, spot, title) {
   const at = spot ? ` at ${[spot.x, spot.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')}` : '';
-  return `${title ? `"${title}"` : plainKind(n)} (${n.id})${at}`;
+  return `${title ? saidWords(title) : plainKind(n)} (${n.id})${at}`;
 }
 
 /** The node operation `op` of `ops` is about, for a refusal that gives only its number: the node it changes; for a place

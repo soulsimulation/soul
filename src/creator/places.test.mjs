@@ -205,7 +205,7 @@ test('"that room is Chiba\'s kitchen": the building\'s own room takes the words,
   // the words go with it; what it was called stays another name, a name it only had as "room 42" doesn't
   const twice = named(id(42), { aliases: ['the kitchen'], uses: ['cook'], what: 'Chiba cooks here.' }, { ...H, rows: rowsIn({ 42: { name: 'Pantry', titled: true, aliases: ['larder', 'the kitchen'] } }) });
   assert.deepEqual(twice.ops.map((o) => [o.field, o.value.words]), [[F.NAME, "Chiba's kitchen"], [F.ALIASES, 'the kitchen\nlarder\nPantry'], [F.WHAT, 'Chiba cooks here.'], [F.USES, 'cook']]);
-  assert.match(twice.says, /the room called Pantry is now called Chiba's kitchen/);
+  assert.match(twice.says, /the room called Pantry is now called "Chiba's kitchen"/);
   // a name that is printed otherwise than it was written is kept as written: the longer one still finds the room
   const long = `The ${'long '.repeat(30)}pantry`, odd = 'lar\u200bder', plain = { name: cleanName(long), titled: true, aliases: [cleanName(odd), 'store'] };
   const rows = rowsIn({ 42: plain });
