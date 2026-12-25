@@ -120,11 +120,13 @@
 //   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state, use) and its quota
 //                                                (files, bytes, most_files, most_bytes; over it an upload is
 //                                                upload.quota); use: now, past (only the recorded past shows it: it
-//                                                takes no place), unused, unknown
+//                                                takes no place), maybe (a picture: a frame may show it by
+//                                                its address), unused, unknown
 //   souls-god.mjs uploads clear                  removes the unused, and says how many it keeps for the past (uploads.mjs)
 //   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
 //                                                copies already served may stay in caches for up to a year; one only
-//                                                the past shows is upload.in-past: --lose-past removes it all the same
+//                                                the past shows is upload.in-past, a picture upload.maybe-used:
+//                                                --anyway removes it all the same
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -468,7 +470,8 @@ export const FIX = {
   'adopt.name': 'name the kind in your own namespace: --name mine:<name>',
   'upload.quota': 'the world holds its most uploads: clear those nothing uses (souls-god uploads clear), or list them (souls-god uploads) and remove one (souls-god uploads remove <hash>)',
   'upload.in-use': 'a kind names it as its model: define that kind again without it, or keep the file',
-  'upload.in-past': 'keep it, so that replays still show its thing; uploads remove <hash> --lose-past removes it all the same, and replays then draw that thing without its model',
+  'upload.in-past': 'keep it, so that replays still show its thing; uploads remove <hash> --anyway removes it all the same, and replays then draw that thing without its model',
+  'upload.maybe-used': 'look whether a frame, a mural or a screen shows it by its address; if none does, uploads remove <hash> --anyway removes it',
   'uploads.use-unknown': 'list them (souls-god uploads) and remove one no kind uses (souls-god uploads remove <hash>)',
   'upload.unknown': 'no upload by that hash: souls-god uploads lists the hashes this world holds',
   'upload.unchecked': 'the world did not say yet what uses it: try again in a minute',

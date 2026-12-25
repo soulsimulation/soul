@@ -21,7 +21,8 @@ When: your own models and pictures, tints.
 - Upload only what you may share: anyone in the world may see an allowed file.
 - A world holds at most 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
   `uploads clear` removes those nothing uses; what only the world's recorded past shows stays for replays and takes no
-  place. `uploads remove <hash>` frees one (`upload.in-use` names the kind); served copies may stay in caches.
+  place, and pictures stay, since a frame may show one by its address. `uploads remove <hash>` frees one
+  (`upload.in-use` names the kind; `--anyway` for a picture); served copies may stay in caches.
 - Then `node ~/.souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
   over 0.44 m: `walk.top-too-high`).
 - `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part; `undo`

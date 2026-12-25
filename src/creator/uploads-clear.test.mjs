@@ -24,10 +24,10 @@ test('uploads: its words', () => {
   assert.deepEqual(uploadsOf([]), { req: { op: 'uploads' } });
   assert.deepEqual(uploadsOf(['clear']), { clear: true });
   assert.deepEqual(uploadsOf(['remove', at]), { req: { op: 'uploads', remove: at } });
-  assert.deepEqual(uploadsOf(['remove', at, '--lose-past']), { req: { op: 'uploads', remove: at, losePast: true } });
+  assert.deepEqual(uploadsOf(['remove', at, '--anyway']), { req: { op: 'uploads', remove: at, anyway: true } });
   assert.deepEqual(requestOf(['uploads', 'clear']).uploads, { clear: true });
   assert.deepEqual(requestOf(['uploads']).req, { op: 'uploads' });
-  for (const bad of [['extra'], ['clear', 'all'], ['remove'], ['remove', 'abc'], ['remove', at, 'x'], ['remove', at, '--lose-past', 'x']]) assert.throws(() => uploadsOf(bad), { code: 'usage' }, bad.join(' '));
+  for (const bad of [['extra'], ['clear', 'all'], ['remove'], ['remove', 'abc'], ['remove', at, 'x'], ['remove', at, '--anyway', 'x']]) assert.throws(() => uploadsOf(bad), { code: 'usage' }, bad.join(' '));
 });
 
 test('uploads clear removes only the unused, and says how many it keeps for the past and how big they are', async () => {
@@ -39,6 +39,12 @@ test('uploads clear removes only the unused, and says how many it keeps for the 
 test('uploads clear leaves what the world has not told yet, and what came into use meanwhile', async () => {
   const s = server([file('aa', 'unknown', 1e6), file('bb', 'unused', 1e6), file('cc', 'unused', 1e6), file('dd', 'unused', 1e6)], { [hash('bb')]: 'upload.in-use', [hash('cc')]: 'upload.in-past' });
   assert.deepEqual(await runClear(s.ask), { ok: true, removed: { files: 1, megabytes: 1 }, kept_for_the_past: { files: 1, megabytes: 1 }, not_known_yet: { files: 1, megabytes: 1 } });
+});
+
+test('uploads clear never removes a picture, which a frame may show by its address, and says so', async () => {
+  const s = server([file('aa', 'maybe', 500_000), file('bb', 'unused', 1e6), file('cc', 'unused', 250_000)], { [hash('cc')]: 'upload.maybe-used' });
+  assert.deepEqual(await runClear(s.ask), { ok: true, removed: { files: 1, megabytes: 1 }, kept_for_the_past: { files: 0, megabytes: 0 }, pictures_kept: { files: 2, megabytes: 0.75 } });
+  assert.deepEqual(s.asked, [hash('bb'), hash('cc')]);
 });
 
 test('uploads clear ends at a refusal of another kind, with what it had removed; an older server removes nothing', async () => {

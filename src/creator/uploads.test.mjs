@@ -18,7 +18,7 @@ test('uploads and uploads remove <hash> are read here; a wrong form is usage', (
 });
 
 test('the gateway\'s upload refusals each carry a fix', () => {
-  for (const code of ['upload.quota', 'upload.in-use', 'upload.unknown', 'upload.unchecked', 'upload.in-past', 'uploads.use-unknown']) {
+  for (const code of ['upload.quota', 'upload.in-use', 'upload.unknown', 'upload.unchecked', 'upload.in-past', 'upload.maybe-used', 'uploads.use-unknown']) {
     assert.ok(FIX[code], code);
     assert.equal(withFix({ ok: false, code }).fix, FIX[code]);
   }
