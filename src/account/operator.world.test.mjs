@@ -91,7 +91,7 @@ before(async () => {
   cleo = (await page('/v1/account/test-sign-in', { name: 'Cleo' })).principal.replace(':', '-');
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
-  for (const rel of ['body/humanoid.json', 'kitchen/cup.json', 'seating/chair.json', 'furniture/table.json']) writeFileSync(join(entries, rel.replace('/', '-')), readFileSync(join(KINDS, rel)));
+  for (const rel of ['body/humanoid.json', 'kitchen/cup.json', 'seating/chair.json', 'furniture/table.json', 'storage/chest.json']) writeFileSync(join(entries, rel.replace('/', '-')), readFileSync(join(KINDS, rel)));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '0', '--at', '5,5', '--entries', entries, '--creator', cleo]);
   assert.equal(seeded.code, 0, seeded.out);
   const token = `creator-${cleo}.${randomBytes(32).toString('hex')}`;
@@ -151,11 +151,19 @@ test('an operator edits a world by its name, says so at every step, and ends wit
   assert.deepEqual([placed.ok, /as an operator/.test(placed.acting)], [true, true], JSON.stringify(placed));
   const own = await cli(creatorHome, 'god', 'place', 'eden:chair', '--in', ground, '--at', '9,5');
   assert.deepEqual([own.ok, own.acting], [true, undefined], JSON.stringify(own));
+  // What the creator keeps in a chest is not in the operator's copy, so not in its export either.
+  const chest = Object.values((await cli(creatorHome, 'god', 'place', 'eden:chest', '--in', ground, '--at', '11,5')).names)[0];
+  const kept = Object.values((await cli(creatorHome, 'god', 'place', 'eden:cup', '--in', chest, '--slot', '1')).names)[0];
   const batch = JSON.stringify([3, 4].map((z) => ({ op: 'place', kind: 'eden:cup', in: ground, at: [3, 0, z] })));
   assert.equal((await cli(home, 'god', 'batch', batch, ...as)).ok, true);
   const file = join(dir, 'eden.souls.json');
   assert.equal((await cli(home, 'god', 'export', file, ...as)).ok, true);
+  const whole = join(dir, 'whole.souls.json');
+  assert.equal((await cli(creatorHome, 'god', 'export', whole)).ok, true);
+  const cups = (f) => readFileSync(f, 'utf8').match(/"eden:cup/g).length;
   assert.match(readFileSync(file, 'utf8'), /eden:table/);
+  assert.ok(cups(whole) > cups(file), `${cups(whole)} and ${cups(file)}`);
+  assert.deepEqual([(await cli(creatorHome, 'god', 'describe', kept)).ok, (await cli(home, 'god', 'describe', kept, ...as)).ok], [true, false]);
 
   // Undone: its own last, not the creator's chair. The creator can take back what the operator placed by name.
   const kinds = async (h, ...more) => (await cli(h, 'god', 'describe', ...more)).nodes.map((n) => n.kind);
