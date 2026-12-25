@@ -4,6 +4,7 @@
 
 import { rolesOf } from '../together/join.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
+import { nameArg } from '../cli/command-names.mjs';
 import { moveFormOf } from './ranked.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -91,8 +92,7 @@ export function crewTry(r, { rows, mine }) {
   const other = said && row.members.find((m) => (said[2] ? String(m.role).replace(/^.*:/, '') === said[2] : m.body === (said[1] ?? said[3])));
   const who = other && !mine.includes(other.body) && !mine.includes(other.soul) ? rows.get(other.body) : null;
   if (!who?.name) return null;
-  const to = /\s/.test(who.name) ? JSON.stringify(who.name) : who.name;
-  return { command: `say --to ${to} "Please walk ${Number(said[4]) / 1000},${Number(said[5]) / 1000}: your place is there"`, name: 'say', checked: 'unknown',
+  return { command: `say --to ${nameArg(who.name, other.body)} "Please walk ${Number(said[4]) / 1000},${Number(said[5]) / 1000}: your place is there"`, name: 'say', checked: 'unknown',
     why: `${who.name} has to stand there, not you: tell ${who.name}, and once ${who.name} is there send yours again` };
 }
 

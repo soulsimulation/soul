@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
+import { quotedWords } from '../cli/command-names.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
 import { arrivingNow, joinsNow, metresNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
@@ -72,7 +73,7 @@ export async function calendar(req) {
   if (!held && !board) return closing({ ok: false, code: 'calendar.no-board', detail: 'no notice board in this Soul\'s copy: nowhere to take a blank notice from' }, null, { now: true });
   const first = held ? null : await answer({ op: 'act', acts: [`${board.form}:${board.id}`], ...served });
   if (first && first.ok !== true) return first;
-  const quoted = (w) => JSON.stringify(String(w).replace(/\s+/g, ' '));
+  const quoted = (w) => quotedWords(String(w).replace(/\s+/g, ' '));
   // the same command for later: what is left of the minutes until its start, never before now
   const again = () => `calendar add ${quoted(title)} --place ${place} --in ${Math.max(0, Math.round(inMin - (Date.now() - nowMs) / 60_000))} --for ${forMin}${req.description ? ` ${quoted(req.description)}` : ''}`;
   const failed = (e) => note({ kind: 'calendar', what: 'failed', step: e?.step ?? 'put-up', detail: String(e?.message ?? e).slice(0, 200), title, again: again(),

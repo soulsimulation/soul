@@ -93,6 +93,21 @@ export function spotOf(rows, id, memo = new Map()) {
   // The outline itself (x, z µm, the world's frame), so "by" measures to its nearest edge (`find.mjs` `fromSpot`)
   return Object.defineProperty(at, 'ring', { value: pts });
 }
+/**
+ * soulsimulation/soulsimulation#4932: where a drive to row `id` goes, metres: `{ at: [x, z], ring }`, a region of any kind (a zone as well as a named
+ * place) at its outline's middle with the outline as `ring`; null for a row the copy gives no place of its own: it
+ * stands at its parent's origin, which is the middle of the map and nowhere near it.
+ */
+export function groundOf(rows, id) {
+  const r = rows.get(id), f = r ? placeOf(rows, id) : null, own = r?.outline ?? r?.fields?.get?.(11) ?? r?.fields?.get?.(11n);
+  if (!f) return null;
+  if (Array.isArray(own) && own.length > 2) {
+    const ring = own.map(([x, z]) => { const p = turn(f.rot, [Number(x) * 1000, 0, Number(z) * 1000]); return [(p[0] + f.pos[0]) / 1e6, (p[2] + f.pos[2]) / 1e6]; });
+    return { at: middleOf(ring), ring };
+  }
+  const m = measuredAt(r, f);
+  return m.posed ? { at: [m.pos[0] / 1e6, m.pos[2] / 1e6], ring: null } : null;
+}
 /** The place row `r`'s distance is measured to, from what `placeOf` gave (`f`): a thing laid on an outline (a court) at its outline's middle
  *  (`laid.mjs` `middleOn`), any other as it is. */
 const measuredAt = (r, f) => {

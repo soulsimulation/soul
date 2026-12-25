@@ -24,9 +24,9 @@ import { fetchFresh } from '../home/fetch.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, verdicts, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, verdicts, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon } = d);
 }
 
 /** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
@@ -296,7 +296,7 @@ export function thingOf(id) {
   const ways = waysOf(rows, row, entry, undefined, kinds);
   // souls#7462: the forms the world says no body reaches are not offers; each is named with the world's reason and words
   const unreached = unreachedNow?.(), gone = [...unreachedForms(unreached, row.id)].map((form) => ({ form, ...noReachOf(unreached, row.id, form) }));
-  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreached, row.id) }), ...climbOffers(ways)],
+  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreached, row.id), drives: drivesHere?.() ?? true }), ...climbOffers(ways)],
     ...(gone.length ? { not_reached: gone } : {}), fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
@@ -327,7 +327,7 @@ export async function inspect(req) {
     ...(ways?.ways.length ? { ways_up: ways.ways.map((w) => ({ name: w.name, to: w.to })) } : {}), offers,
     ...(not_reached ? { not_reached } : {}), // souls#7462: the world's no-reach fact, by its reason and words
     related: related(rowsWithPlaces(namedRows(rows), heldKinds()), row.id), // K11
-    ...(entry || activity ? {} : { note: 'its kind\'s entry is not on this machine: walking to it is all that is known here' }),
+    ...(entry || activity ? {} : { note: `its kind's entry is not on this machine: act walk:${row.id} walks to it, act drive:${row.id} drives there from a car's wheel` }),
   }, null, { age });
 }
 

@@ -52,7 +52,7 @@ Serve each (`pending`, `owner` in answers) first, one call:
 ## Help pages
 
 - `help find`: `find` is not enough: kinds, named places.
-- `help acts`: an act with parts: a seat, held things, a boat, a dance.
+- `help acts`: an act with parts: a seat, held things, a car, a dance.
 - `help talk`: you speak, are spoken to, or in a conversation.
 - `help together`: `to_join`, offers, a load for two, others wanted in, follow.
 - `help time`: later, a deadline, what is on.
