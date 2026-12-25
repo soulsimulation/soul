@@ -80,7 +80,8 @@ test('a hand takes what is carried: no "take a look" of a Soul called so, and no
   const say = world({ 'eden:floor_lamp': 5, 'eden:cup': 7 }, { Ada: true, names: { 2: 'hall light', 800: 'Mark Light' } });
   for (const words of ['take a light', 'take a look', 'take Mark Light']) assert.ok(say(words) instanceof Error, `${words}: ${say(words)}`);
   assert.match(say('look at the light').message, /^look_at:the light names 2 things, so nothing was sent/);
-  assert.equal(say('look at Mark'), 'look_at me Mark Light'); assert.equal(say('look at Mark Light'), 'look_at me Mark Light'); assert.equal(say('take a cup'), 'take cup');
+  assert.equal(say('look at Mark'), 'look_at me Mark Light'); assert.equal(say('look at Mark Light'), 'look_at me Mark Light'); assert.equal(say('take a cup'), 'take cup'); assert.equal(say('grab a cup'), 'pick_up me cup');
+  assert.equal(world({ 'eden:cup': 5, 'eden:campfire': 7 }, { names: { 2: 'red cup', 3: 'red cup' } })('pick up the red cup'), 'pick_up me cup');
 });
 
 test('an act said without quotes is one phrase; words that are acts by turns stay a list', () => {

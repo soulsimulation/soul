@@ -86,7 +86,10 @@ function actsOnFound(verb, words, ctx, only = false) {
  */
 export function oneMatch(verb, words, ctx) {
   const { findOne, me } = ctx, form = snakeOf(verb), onAny = form !== 'walk' && onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length, any = form === 'walk' || onAny;
-  const a = String(words ?? '').trim() ? findOne?.(words, any ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
+  const a = String(words ?? '').trim() ? findOne?.(words, any ? null : form) : null;
+  // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture)
+  const able = onAny && a?.tied && a.tied <= a.found.length ? a.found.slice(0, a.tied).filter((r) => canBeDone(form, r, ctx)) : [];
+  const row = form === 'walk' ? nearestOf(a) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   // "look at the light" is no Soul called Mark Light, where a thing fits too
@@ -209,7 +212,7 @@ export function phraseAct(words, ctx, { together = null } = {}) {
     const offers = found.some((r) => !r.why || r.why.some((l) => !l.startsWith('does:'))) && (found.some((r) => isNamed(r, said)) || !some(said));
     // "go to the pond" is a walk, though a body has an act of that name
     // (nor is "take a look" or "take a break" the hand's `take`)
-    if (!offers && (going || !onAnyThing(form, ctx) || (ctx.hands?.[form] && /^an?$/i.test(rest[0])) || (PARTICLES.has(low(rest[0])) && !passed(rest[0])) || !actsOnFound(form, said, ctx).length)) continue;
+    if (!offers && (going || !onAnyThing(form, ctx) || (form === 'take' && /^an?$/i.test(rest[0])) || (PARTICLES.has(low(rest[0])) && !passed(rest[0])) || !actsOnFound(form, said, ctx).length)) continue;
     const named = WHICH.has(low(rest[0])) || all ? [] : ctx.findOne?.(t.join(' '), null)?.found ?? [];
     if (named.some((r) => isNamed(r, t.join(' ')) || form.split('_').every((w) => parts(r.name).includes(w)))) break;
     if (!alone && !form.includes('_') && !(all && together === 'list')) break;
