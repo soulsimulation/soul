@@ -39,7 +39,16 @@ export function bodyActOn(verb, { kinds, me, hands = {} }) {
  *  (`bodyActOn`) that none of them offers: a Soul that holds a lamp offers its own `look_at`, and is not the lamp. */
 function meantBy(verb, words, ctx) {
   const form = String(verb).replace(/-/g, '_'), a = ctx.findOne?.(words, form === 'walk' ? null : form) ?? null;
-  return form !== 'walk' && bodyActOn(verb, ctx) && (a?.found ?? []).every((r) => r.soul !== undefined) ? ctx.findOne?.(words, null) ?? null : a;
+  return amongAll(verb, a, ctx) ? ctx.findOne?.(words, null) ?? null : a;
+}
+const amongAll = (verb, a, ctx) => verb !== 'walk' && Boolean(bodyActOn(verb, ctx)) && (a?.found ?? []).every((r) => r.soul !== undefined);
+
+/** The things `words` name for an act of the body's own, by the same rule (`meantBy`), each with that act on its id: the
+ *  choices of its refusal. Null when a thing's own kind offers the act, or none is named. */
+export function bodyChoices(verb, words, ctx) {
+  if (!amongAll(verb, ctx.findOne?.(words, String(verb).replace(/-/g, '_')), ctx)) return null;
+  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id);
+  return rows.length ? rows.map(({ id, name, metres, dir, in: at }) => ({ id, name, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(at ? { in: at } : {}), act: `${verb}:${id}` })) : null;
 }
 
 /** A refusal by name, with the first of `acts` ({act, name}) as its `try` and the rest as `choices`. `reason`: the

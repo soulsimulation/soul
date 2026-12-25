@@ -15,7 +15,7 @@ import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs
 import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
-import { bodyActOn, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
+import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -318,7 +318,7 @@ export function actsOf(words, { resolve = false } = {}) {
       if (act) { list.splice(i, 1, act); i--; continue; }
       // souls#7175, souls#7288: the things meant, ready, each with its act (`meant`'s shape), when the copy names any;
       // the refusal names each as the act on its id, in one line
-      const ready = said ? readyChoices?.(verb, said) ?? [] : [];
+      const ready = said ? bodyChoices(verb, said, wrongCtx()) ?? readyChoices?.(verb, said) ?? [] : [];
       const e = needsAnId(verb, said, wrongCtx(), ready);
       if (ready.length) e.choices = ready;
       throw said ? resolvable(e) : e;
@@ -432,16 +432,23 @@ function unreadArg(w, acts) {
 
 /**
  * souls#7288: how many of the words after `list[i]` (`<verb>:<name>`) go on its name: plain words, up to the next act,
- * id, argument (`<name>=<value>`) or flag. `act walk:tea house` comes as `walk:tea` and `house`.
+ * id, argument (`<name>=<value>`) or flag. `act walk:tea house` comes as `walk:tea` and `house`. A thing's own name may
+ * hold an act's word or a sign (`candle stand`, `salt & pepper`): then the longest run that names one with those words in its name.
  */
 function nameGoesOn(list, i) {
-  let n = 0;
-  for (const w of list.slice(i + 1)) {
-    if (!/^[\p{L}\p{N}'’.-]+$/u.test(w) || w.startsWith('-') || ID.test(w) || isActWord(w, wrongCtx())) break;
-    n++;
+  const rest = list.slice(i + 1), ctx = wrongCtx(), until = (stop) => { const n = rest.findIndex(stop); return n < 0 ? rest.length : n; };
+  const plain = until((w) => !/^[\p{L}\p{N}'’.-]+$/u.test(w) || w.startsWith('-') || ID.test(w) || isActWord(w, ctx));
+  const most = Math.min(NAME_MOST, until((w) => /[:=]/.test(w) || w.startsWith('-') || ID.test(w) || pointOf(w)));
+  const colon = list[i].indexOf(':'), said = colon < 0 || ID.test(list[i].slice(list[i].lastIndexOf(':') + 1)) ? [] : [list[i].slice(colon + 1)];
+  const letters = (w) => String(w ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  for (let n = most; n > plain; n--) {
+    const a = findOne?.([...said, ...rest.slice(0, n)].join(' '), null), name = letters(a?.found?.[0]?.name);
+    if (name.length && !a.unmatched?.length && rest.slice(plain, n).every((w) => letters(w).every((x) => name.includes(x)))) return n;
   }
-  return n;
+  return plain;
 }
+/** The most words after an act that are tried as one name with an act's word in it. */
+const NAME_MOST = 8;
 /** The world's own verbs on a Soul's life (`life:join`, `life:leave`, `life:look`, `life:wave`): no kind names them. */
 const LIFE = 'life';
 /**

@@ -247,13 +247,13 @@ test('soulsimulation#9535: an act of the Soul\'s own body on a thing takes the t
   const scope = Buffer.from('names'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
   const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
   const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
-  const kinds = Object.fromEntries(['body/humanoid', 'marks/clay_vase', 'music/bass_guitar', 'garden/watering_can', 'lights/floor_lamp', 'lights/crank_lamp'].map((p) => kind(p)).map((k) => [k.kind, k]));
+  const kinds = Object.fromEntries(['body/humanoid', 'marks/clay_vase', 'music/bass_guitar', 'garden/watering_can', 'lights/floor_lamp', 'lights/crank_lamp', 'music/guitar', 'music/guitar_stand'].map((p) => kind(p)).map((k) => [k.kind, k]));
   const node = (n, is, x) => put([[1, ref(n)], [2, is], [3, ref(9)], [7, new Map([[2, [x * 1e6, 0, 0]]])], [9, []], [10, []]]);
   const soul = (n, x, holds = []) => put([[1, ref(n)], [2, 'eden:humanoid'], [3, ref(9)], [7, new Map([[2, [x * 1e6, 0, 0]]])], [9, [[1, new Map([[1, 'souls:body-of'], [2, [ref(n), ref(n + 100)]]])]]], [10, holds]]);
   const [ME_, ADA, VASE, BASS, CAN, LAMP, CRANK] = [1, 2, 3, 4, 5, 6, 8];
-  const world = (more = []) => {
-    const room = put([[1, ref(9)], [2, 'eden:room'], [9, []], [10, [soul(ME_, 0), soul(ADA, 3, [put([[1, ref(CRANK)], [2, 'eden:crank_lamp'], [3, ref(ADA)], [9, []], [10, []]])]), node(VASE, 'eden:clay_vase', 1), node(BASS, 'eden:bass_guitar', 2), node(CAN, 'eden:watering_can', 4), node(LAMP, 'eden:floor_lamp', 5), ...more]]]);
-    const copy = { roots: () => JSON.stringify({ 0: room.toString('hex') }), record: (h) => held.get(h) }, at = { [VASE]: 1, [BASS]: 2, [ADA]: 3, [CAN]: 4, [LAMP]: 5, 7: 6, [CRANK]: 3 };
+  const world = (more = [], adas = []) => {
+    const room = put([[1, ref(9)], [2, 'eden:room'], [9, []], [10, [soul(ME_, 0), soul(ADA, 3, [put([[1, ref(CRANK)], [2, 'eden:crank_lamp'], [3, ref(ADA)], [9, []], [10, []]]), ...adas]), node(VASE, 'eden:clay_vase', 1), node(BASS, 'eden:bass_guitar', 2), node(CAN, 'eden:watering_can', 4), node(LAMP, 'eden:floor_lamp', 5), ...more]]]);
+    const copy = { roots: () => JSON.stringify({ 0: room.toString('hex') }), record: (h) => held.get(h) }, at = { [VASE]: 1, [BASS]: 2, [ADA]: 3, [CAN]: 4, [LAMP]: 5, 7: 6, [CRANK]: 3, 10: 7, 11: 8, 12: 3 };
     const rows = new Map([...rowsOf(copy)].map(([k, r]) => [k, k === id(ADA) ? { ...r, name: 'Ada' } : r])); // a Soul's name is words of the world's text store
     const look = (words, verb) => find(rows, words, { verb, kinds, self: id(ME_ + 100), metres: (n) => at[String(n.id ?? n).split('-')[1]] });
     bind({ NS: 'eden', ME: id(ME_ + 100), heldKinds: () => kinds, copy, findOne: look, findRows: (w, v) => look(w, v).found ?? [], readyChoices: () => [] });
@@ -276,6 +276,24 @@ test('soulsimulation#9535: an act of the Soul\'s own body on a thing takes the t
   assert.match(read('switch_on:clay vase'), /^act-needs-an-id/);
   world([node(7, 'eden:clay_vase', 6)]);
   assert.match(read('pick_up:clay vase'), new RegExp(`^act-needs-an-id: pick_up:clay vase names 2 things, so nothing was sent; send one: pick_up:${id(VASE)} `));
+  // two of a name and Ada holds one: the refusal names both, each with the act, not Ada
+  world([], [node(12, 'eden:clay_vase', 0)]);
+  assert.match(read('pick_up:clay vase'), new RegExp(`names 2 things, so nothing was sent; send one: pick_up:${id(VASE)} \\(clay_vase 3, 1 m\\); pick_up:${id(12)} \\(clay_vase 12, 3 m\\)$`));
+  // a name with an act's word in it, as words of their own: the whole name, whether or not a thing of the shorter name is here
+  const [GUITAR, STAND] = [10, 11], both = [node(GUITAR, 'eden:guitar', 7), node(STAND, 'eden:guitar_stand', 8)];
+  for (const [here, more] of [['both here', both], ['only the longer', both.slice(1)]]) {
+    world(more);
+    for (const words of [['pick_up', 'guitar', 'stand'], ['pick_up', 'the', 'guitar', 'stand'], ['pick_up:guitar', 'stand'], ['pick_up guitar stand']]) assert.deepEqual(read(...words), hand(STAND), `${here}: ${words.join(' | ')}`);
+    assert.deepEqual(read('take', 'guitar', 'stand'), [['eden:take', id(STAND), undefined]], `${here}: its own take`);
+    assert.deepEqual(read('pick_up', 'guitar', 'stand', 'wave'), [...hand(STAND), ['eden:wave', id(ME_), undefined]], `${here}: and a second act behind it`);
+    assert.deepEqual(read('look_at', 'crank', 'lamp'), [['eden:look_at', id(ME_), { target: id(CRANK) }]], here);
+  }
+  world(both.slice(0, 1));
+  assert.deepEqual(read('pick_up', 'bass', 'guitar', 'stand'), [...hand(BASS), ['eden:stand', id(ME_), undefined]], 'no stand here: the guitar, then to stand up');
+  world(both);
+  assert.deepEqual(read('pick_up', 'bass', 'guitar', 'wave'), [...hand(BASS), ['eden:wave', id(ME_), undefined]], 'a real second act');
+  assert.deepEqual(read('pick_up', 'bass', 'guitar', 'play').map?.(([v, t]) => [v, t]), [['eden:pick_up', id(ME_)], ['eden:play', undefined]], 'one the guitar itself offers: find reads it as what the guitar is for, and it is no part of its name');
+  assert.deepEqual(read('walk:floor lamp', 'the clay vase').map?.(([v, t]) => [v, t]), [['eden:walk', id(LAMP)], ['eden:walk', id(VASE)]], 'two alternatives stay two');
   // the first pass, before the copy is brought current, looks nothing up
   assert.throws(() => actsOf(['pick_up:clay vase']), (e) => e.resolvable === true);
   assert.throws(() => actsOf(['pick_up', 'clay', 'vase']), (e) => e.resolvable === true);
