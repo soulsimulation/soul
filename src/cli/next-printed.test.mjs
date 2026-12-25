@@ -46,7 +46,7 @@ async function withHome(n, body, { wakes = 1 } = {}) {
         wake: { queue: Array.from({ length: wakes }, (_, k) => ({ rule: k ? `w${k}` : 'plan', wakeId: `wake-${k + 1}`, why: `plan p${k + 1}: refused`, count: 1, at })), nextWake: wakes + 1 } }));
     }
     await Promise.all(ids.map(up));
-    await body({ ids, next, ask, left, up, home });
+    await body({ ids, next, ask, left, up, home, env });
   } finally {
     for (const id of ids) await request(sock(id), { op: 'stop' }, 3000).catch(() => {});
     for (const pid of pids) killIfRunning(pid);
@@ -178,6 +178,15 @@ test('a `turn` where the home cannot be written (a helper\'s sandbox) has all th
   const turns = [];
   for (let k = 0; k < 2; k++) turns.push((await next('Mira', 'turn')).lines[0].items.length);
   assert.deepEqual(turns, [3, 0], 'shown once more, now that it can be noted, and then taken');
+}));
+
+test('a `turn` whose reader is gone says so in one line, and what `next` printed is in the next one', { skip: process.platform === 'win32' }, async () => withHome(2, async ({ next, home, env }) => {
+  await next('next', '--now');
+  const p = spawn(process.execPath, [CLI, 'Mira', 'turn'], { cwd: dirname(home), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  p.stdout.destroy();
+  let err = ''; p.stderr.on('data', (b) => { err += b; });
+  assert.deepEqual([await new Promise((ok) => p.on('close', ok)), err], [1, 'turn: its answer could not be printed\n']);
+  assert.equal((await next('Mira', 'turn')).lines[0].items.length, 3);
 }));
 
 test('what cannot be read in the Soul\'s folder stops its `turn` before its client gives anything up', async () => withHome(1, async ({ ids: [id], next, home }) => {
