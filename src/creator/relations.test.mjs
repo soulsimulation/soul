@@ -444,7 +444,7 @@ test('indoors: against a room is against one of its walls, its back to it, and n
 
 /** What a sentence sends in a world of these nodes, with the batch's own frame: { op, at, plan }. */
 const said = (nodes, ...words) => {
-  const r = requestOf(words), world = { ...WORLD, nodes: nodes.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => Math.round(c / 1000)) } : {}) })), space: nodes };
+  const entries = typeof words.at(-1) === 'object' ? words.pop() : WORLD.entries, r = requestOf(words), world = { ...WORLD, entries, nodes: nodes.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => Math.round(c / 1000)) } : {}) })), space: nodes };
   const [op] = resolve(r.req, r.relation, world).ops, home = String(op.in ?? nodes.find((n) => n.id === op.node).parent);
   return { op, home, at: copySpace(nodes).pointOf(home, op.at) };
 };
@@ -463,10 +463,18 @@ test('indoors: a thing moved beside something in another room goes into that roo
   assert.deepEqual([out.in, out.on_ground, out.at[1]], ['i-1', true, 0], 'from the hall out to the post: on the ground');
   // a chair faces a table of its own storey, not the one over it in the loft (4 m wide, so that it is nearer)
   assert.equal(said([...inn.nodes({ id: 'i-48', name: 'long table', kind: 'eden:table@1', parent: 'i-7', ...put(3, 0.9), solids: [[0, 0, 2000, 385, 0]] })], 'place', 'eden:chair', '--near', 'i-9').op.yaw, 0);
-  // a table whose own record says 0.4 m: in another parent it is made anew, 1.17 by 0.77 m as its kind is, and is judged so; in its own room it stays as it is
-  const small = [...nodes, { id: 'i-49', name: 'small table', kind: 'eden:table@1', parent: 'i-5', ...put(-1, 1), solids: [[0, 0, 200, 200, 0]] }], [wide, own] = ['i-6', 'i-5'].map((r) => said(small, 'move', 'i-49', '--against', r).op);
-  const wall = (op, h) => { const [x0, z0, x1, z1] = [-3, -3, 3, 3], c = corners(op, h); return Math.min(...c.flatMap(([x, z]) => [x - x0, x1 - x, z - z0, z1 - z])); };
-  assert.ok(Math.abs(wall(wide, [0.585, 0.385]) - 0.05) < 0.003 && Math.abs(wall(own, [0.2, 0.2]) - 0.05) < 0.003, JSON.stringify([wide, own]));
+  // an armchair whose record holds its back only, 0.3 m behind its middle: to another room it goes as large as it is made there, 0.9 by 0.8 m, and in its own room it is that large too
+  const arm = [...nodes, { id: 'i-49', name: 'armchair', kind: 'eden:armchair@1', parent: 'i-5', ...put(-1, 1), solids: [[0, -300, 385, 75, 0]] }], entries = { ...WORLD.entries, 'eden:armchair': { kind: 'eden:armchair', geometry: { bounds_mm: [900, 880, 800] } } };
+  const gap = (op, h) => Math.min(...corners(op, h).flatMap((p) => p.map((v) => 3 - Math.abs(v))));
+  for (const [room, facing] of [['i-6'], ['i-5'], ['i-5', 'n'], ['i-5', 'e'], ['i-5', 's'], ['i-5', 'w']]) {
+    const op = said(arm, 'move', 'i-49', '--against', room, ...(facing ? ['--facing', facing] : []), entries).op;
+    assert.ok(Math.abs(gap(op, [0.45, 0.4]) - 0.05) < 0.003, `${room} ${facing}: ${JSON.stringify(op)}`);
+  }
+  // its record's boxes where they reach further than the entry says; with none in the record, the entry's size
+  const post = (solids) => [...nodes, { id: 'i-49', name: 'post', kind: 'eden:lamp_post@1', parent: 'i-5', ...put(-1, 1), ...(solids ? { solids } : {}) }];
+  assert.ok(Math.abs(gap(said(post([[0, 500, 150, 100, 0]]), 'move', 'i-49', '--against', 'i-5', '--facing', 's').op, [0.15, 0.6]) - 0.05) < 0.003);
+  assert.ok(Math.abs(gap(said(post(null), 'move', 'i-49', '--against', 'i-5').op, [0.15, 0.15]) - 0.05) < 0.003);
+  assert.ok(Math.abs(gap(said(post([[0, 500, 150, 100, 0]]), 'move', 'i-49', '--against', 'i-6').op, [0.15, 0.15]) - 0.05) < 0.003, 'made anew');
   // from outdoors into the loft
   assert.equal(said([...nodes, seat('i-45', 'i-1', 100, 0)], 'move', 'i-45', '--near', 'i-42').op.in, 'i-7');
 });
