@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#9535: where a place said by a side ("2 m left of the bench", `../view/where.mjs`) is on the copy as
 // it is: a point for a walk or a carry, and the same place in compass words, for the asker to pass on.
 
+import { inRing } from '../brief/inside.mjs';
 import { boxesOf, turn } from '../carry/carry.mjs';
 import { placeWords, pointOfPlace } from '../view/where.mjs';
 import { placeOf, spotOf } from './reads.mjs';
@@ -32,6 +33,28 @@ function roomBy(rows, r, [x, , z]) {
   return [...rows.values()].filter(on).map((n) => ({ n, d: Math.hypot(at(n)[0] - x, at(n)[2] - z) })).sort((a, b) => a.d - b.d)[0]?.n ?? null;
 }
 
+// A point names no height. Of the ground, floors and decks at it the world takes the one nearest the walker's own height (its
+// `level_under`), so a place beside a thing is reached by a point only where the thing's own level is that one.
+/** Two levels this far apart are never one step, µm: under half a storey, over a table or a raised floor. */
+const APART = 1_200_000;
+const floorUnder = (rows, r) => { let at = r; for (let n = 0; at && n < 64 && !/:floor$/.test(String(at.kind)); n++) at = rows.get(at.parent); return at ?? null; };
+/** The heights a floor or deck is walked at, µm, each with its outline on the plan. */
+const topsOf = (rows, f) => { const { pos, rot } = placeOf(rows, f.id); return (f.surfaces ?? []).map(([y, ring]) => ({ on: f.id, y: pos[1] + y * 1000, ring: ring.map(([x, z]) => { const v = turn(rot, [x * 1000, 0, z * 1000]); return [v[0] + pos[0], v[2] + pos[2]]; }) })); };
+/** What row `r` stands on (a floor's or deck's id, null for the open ground), that level's height (the top under it, else its own),
+ *  and the height `base` its house or deck stands at. */
+function levelOf(rows, r) {
+  const f = floorUnder(rows, r), y = (x) => placeOf(rows, x.id).pos[1], own = y(r), tops = f ? topsOf(rows, f).map((t) => t.y) : [], under = tops.filter((v) => v <= own + 300_000);
+  let top = r; for (let up = rows.get(r.parent), n = 0; up && !/:ground$/.test(String(up.kind)) && n < 64; up = rows.get(up.parent), n++) top = up;
+  return { on: f?.id ?? null, y: under.length ? Math.max(...under) : tops.length ? Math.min(...tops) : own, base: tops.length ? y(top) : null };
+}
+/** Why a walk from `mine` to the bare `point` [x, z] µm may end on another level than `its` (both `levelOf`'s): 'edge', where its
+ *  raised floor does not reach that far, 'level', where another is nearer the walker's height, or null. */
+function missed(rows, mine, its, [x, z]) {
+  const there = [...rows.values()].filter((f) => /:floor$/.test(String(f.kind))).flatMap((f) => topsOf(rows, f)).filter((t) => inRing(t.ring, x, z)), gap = Math.abs(its.y - mine.y), apart = (t) => Math.abs(t.y - its.y) > APART;
+  if (its.base !== null && Math.abs(its.y - its.base) > APART && there.every(apart)) return 'edge';
+  return (gap > APART && its.on !== null && its.on !== mine.on) || there.some((t) => apart(t) && Math.abs(t.y - mine.y) < gap) ? 'level' : null;
+}
+
 /**
  * The point `p` (`saidPlace`'s) is, by the thing's row `r` (null for `me`): `{ point: [x, z] µm, place }`, or a refusal
  * `{ code, detail }`. The thing's size and front are its boxes', as the world reads them: one with none, or the same
@@ -42,13 +65,21 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   if (!mine) return { code: 'place-no-body', detail: 'this Soul\'s body is not in the copy yet: look first' };
   const spot = r ? spotOf(rows, r.id) : mine.pos;
   if (!spot) return { code: 'place-unseen', detail: `your copy does not say where ${of.name} (${of.id}) is` };
-  // a point names no floor: the world takes the one there nearest the Soul's own level (its `level_under`)
-  const floor = (x) => (x?.within ? x.within.level ?? floor(me) : x?.level ?? 0), named = (n) => (n ? `on floor ${n}` : 'on the ground floor');
-  if (r && floor(r) !== floor(me)) { const room = roomBy(rows, r, spot); return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${named(floor(r))} and you are ${named(floor(me))}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` }; }
   const entry = kinds[r?.entry ?? r?.kind], boxes = r && !isBody(r) ? boxesOf(placeOf(rows, r.id), Array.isArray(r.solids) ? { geometry: { solids_mm: r.solids } } : entry) : [];
   const corners = boxes.flatMap((b) => [-1, 1].flatMap((i) => [-1, 1].map((k) => { const q = b.inv, v = turn([q[0], -q[1], -q[2], -q[3]], [i * b.half[0], 0, k * b.half[1]]); return [m(b.c[0] + v[0]), m(b.c[1] + v[2])]; })));
   const own = boxes.some((b) => Math.hypot(b.c[0] - spot[0], b.c[1] - spot[2]) > 1000 || Math.abs(b.half[0] - b.half[1]) > 1000);
   const at = pointOfPlace({ ...p, of: r ? 'it' : 'me' }, { at: [m(spot[0]), m(spot[2])], edge: spot.ring ? spot.ring.map(([x, z]) => [m(x), m(z)]) : corners, front: own ? frontOf(rows, r) : null, me: [m(mine.pos[0]), m(mine.pos[2])] });
   if (!at) return { code: 'place-no-side', detail: `which side that is can't be told ${r ? 'from where you stand' : 'of yourself'}: say N, E, S or W${r ? ` of ${of.name}` : ''}` };
-  return { point: at.point.map((v) => Math.round(v * 1e6)), place: `${at.said} of ${r ? `${of.name} (${of.id})` : 'where you stood'}` };
+  const point = at.point.map((v) => Math.round(v * 1e6)), room = r ? roomBy(rows, r, spot) : null;
+  if (r) {
+    const num = (x) => { const n = floorUnder(rows, x)?.level; return Number.isFinite(n) ? n : 0; }, named = (n) => (n ? `on floor ${n}` : 'on the ground floor'), body = rows.get(me.id);
+    const its = levelOf(rows, room ?? r), own = { ...levelOf(rows, body), y: mine.pos[1] }, there = r.within ? r.within.level ?? num(body) : num(r), here = num(body);
+    const why = r.within && !room ? there !== here && 'level' : missed(rows, own, its, point);
+    if (why === 'edge') return { code: 'place-off-floor', detail: `${at.said} of ${of.name} (${of.id}) is off the edge of the floor it stands on: say a place on that floor` };
+    if (why) {
+      const far = Math.abs(its.y - own.y) / 1e6, how = there === here ? `${Math.round(far * 10) / 10} m ${its.y > own.y ? 'higher' : 'lower'} than you` : `${named(there)} and you are ${named(here)}`;
+      return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
+    }
+  }
+  return { point, place: `${at.said} of ${r ? `${of.name} (${of.id})` : 'where you stood'}` };
 }
