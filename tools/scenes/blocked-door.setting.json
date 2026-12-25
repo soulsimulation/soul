@@ -1,0 +1,21 @@
+{
+  "schema": "souls-scene/1",
+  "name": "blocked-door",
+  "what": "A garden closed by a hedge, a sawhorse standing in its one doorway, and a bench outside it.",
+  "about": "A garden closed all round by hedges; the doorway in the front is the only way in, and a sawhorse stands in it. A bench for two carriers stands outside, in line with the doorway; the grass in the middle of the garden is free for it.",
+  "footprint_m": [11, 15],
+  "ops": [
+    {"op": "place", "name": "sawhorse", "kind": "eden:sawhorse", "in": "spot", "at": [0, 0, 0], "title": "Sawhorse"},
+    {"op": "place", "name": "hedge-front-left", "kind": "eden:hedge", "in": "spot", "at": [-2.85, 0, 0], "title": "Hedge"},
+    {"op": "place", "name": "hedge-front-right", "kind": "eden:hedge", "in": "spot", "at": [2.85, 0, 0], "title": "Hedge"},
+    {"op": "place", "name": "hedge-left-1", "kind": "eden:hedge", "in": "spot", "at": [-4.8, 0, -1.1], "title": "Hedge", "yaw": 1.5708},
+    {"op": "place", "name": "hedge-left-2", "kind": "eden:hedge", "in": "spot", "at": [-4.8, 0, -4.15], "title": "Hedge", "yaw": 1.5708},
+    {"op": "place", "name": "hedge-right-1", "kind": "eden:hedge", "in": "spot", "at": [4.8, 0, -1.1], "title": "Hedge", "yaw": 1.5708},
+    {"op": "place", "name": "hedge-right-2", "kind": "eden:hedge", "in": "spot", "at": [4.8, 0, -4.15], "title": "Hedge", "yaw": 1.5708},
+    {"op": "place", "name": "hedge-back-left", "kind": "eden:hedge", "in": "spot", "at": [-2.85, 0, -6.1], "title": "Hedge"},
+    {"op": "place", "name": "hedge-back-right", "kind": "eden:hedge", "in": "spot", "at": [2.85, 0, -6.1], "title": "Hedge"},
+    {"op": "place", "name": "hedge-back-middle", "kind": "eden:hedge", "in": "spot", "at": [0, 0, -6.95], "title": "Hedge"},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [-3.2, 0, -5.0], "title": "Potted plant"},
+    {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [0, 0, 4.5], "title": "Garden bench", "yaw": 1.5708}
+  ]
+}
