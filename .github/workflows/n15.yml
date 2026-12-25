@@ -61,7 +61,7 @@ jobs:
           for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done; tail -8 none.txt
           kill -INT $p; wait $p; echo "ended with $?"; ! pgrep -f 'worldd|gatewayd|directoryd'
   gate:
-    strategy: { fail-fast: false, matrix: { way: [horse-yaw, horse-turn, horse-wide] } }
+    strategy: { fail-fast: false, matrix: { way: [horse, horse-line] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: { BRAIN_MODE: fake }

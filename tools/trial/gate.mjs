@@ -13,7 +13,7 @@ if (which === 'horse-wide') { for (const o of setting.ops) if (/hedge-front/.tes
 const file = join(tmpdir(), 'setting.json'); writeFileSync(file, JSON.stringify(setting));
 const set = await world.god('scene', 'place', file, '--at', '0,-14');
 console.log(cut(set, 400));
-const id = (k) => String(set.names[k]), gate = id(1), blanket = id(11), bench = id(13);
+const id = (k) => String(set.names[k]), gate = id(1), blanket = '0,-16.6', bench = id(12);
 const h = await makeHome(world, join(S, 'blocked-door.cast.json'));
 const cmd = async (...w) => { const r = await h.souls(w, { ms: 90_000 }); const a = r.lines.at(-1) ?? { ok: false, raw: (r.out + r.err).slice(-300) }; console.log(`${w.join(' ')}\n   ${a.ok === false ? 'REFUSED ' : ''}${cut(a.ok === false ? { code: a.code, detail: a.detail } : a, 500)}`); return a; };
 const see = async (what, i) => { const d = await world.god('describe', i); console.log(`SEE ${what}: ${cut(d, 900)}`); return d; };
@@ -24,7 +24,9 @@ for (let k = 0; k < 10; k++) { if ((await cmd('Cass', 'carry', 'accept', 'Bo')).
 let crew = null;
 for (let k = 0; k < 10 && (crew?.with?.length ?? 0) < 2; k++) { await sleep(1000); crew = (await cmd('Bo', 'carry', 'list')).crews?.[0]; }
 await cmd('Bo', 'carry', 'lift', crew.id, bench);
-const go = async (label, to) => { const a = await cmd('Bo', 'carry', 'to', crew.id, to); await sleep(12_000); const d = await world.god('describe'); const n = (i) => d.nodes?.find((x) => String(x.id) === String(i)); console.log(`TRY ${label} -> ${to}: ${a.ok === false ? a.code : 'accepted'}; bench ${cut(n(bench), 300)}`); return a.ok !== false; };
+const go = async (label, to) => {
+  const seen = async () => { const ns = (await world.god('describe')).nodes ?? []; console.log('WHERE', cut(ns.filter((n) => /^souls:body|crew|activity|carry/.test(`${n.kind} ${n.name}`)).map((n) => [n.kind, n.name, n.at, String(n.parent).slice(-3)]), 900)); };
+  setTimeout(() => void seen().catch(() => {}), 11_000); const a = await cmd('Bo', 'carry', 'to', crew.id, to); await sleep(12_000); const d = await world.god('describe'); const n = (i) => d.nodes?.find((x) => String(x.id) === String(i)); console.log(`TRY ${label} -> ${to}: ${a.ok === false ? a.code : 'accepted'}; bench ${cut(n(bench), 300)}`); return a.ok !== false; };
 await go('shut', blanket);
 await go('back, in line', '0,-7.5');
 if (which.startsWith('horse')) {
@@ -36,7 +38,7 @@ if (which.startsWith('horse')) {
 }
 await see('after Dov', gate);
 if (which === 'horse-turn') { for (const deg of ['90']) { const a = await cmd('Bo', 'carry', 'turn', crew.id, deg); await sleep(9000); console.log('TURN', cut(a, 500)); } }
-if (which !== 'horse') { await go('in line, before the way in', '0,-10.5'); await go('through', '0,-16.4'); }
+if (which !== 'horse') { await go('in line, before the way in', '0,-10.5'); await go('through', '0,-15.5'); }
 await go('to the blanket', blanket);
 await cmd('Bo', 'carry', 'list');
 await cmd('Bo', 'carry', 'set-down', crew.id);
