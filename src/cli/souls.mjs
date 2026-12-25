@@ -442,8 +442,8 @@ function directCommand(home, words) {
   const ids = a.who === 'all' ? rows.map((s) => s.id) : severalSouls(a.who, rows)?.ids ?? [chooseSoul(home, a.who)];
   if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
   const answer = direct(a, ids.map((id) => { const name = rows.find((r) => r.id === id)?.name ?? null; return { id, name, front: frontOf({ id, name }, rows), dir: soulDirOf(home, id) }; }));
-  if (a.words !== undefined) sceneDirected(home);
-  return answer;
+  // the wish stands either way; a scene's measure that missed it says so here, not later
+  return a.words !== undefined && !sceneDirected(home) ? { ...answer, scene: 'not counted in the scene\'s measure: another command was writing it' } : answer;
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */

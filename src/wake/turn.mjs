@@ -115,6 +115,7 @@ export function turnOf({ home, soul, name = null, front, answer, woken = [], lat
     leftOut.push({ part, show: SHOW[part] });
   }
   while (size() > most && shown > 1) { shown--; out.items = itemsNow(); }
+  if (scene && size() > most) out.scene = shortPart(scene);
   // Still over: the items' and wakes' words are cut (their ids stay); `pending` shows them whole.
   for (let at = 400; size() > most && at >= 40; at = Math.floor(at / 2)) {
     for (const k of ['items', 'wakes']) out[k] &&= out[k].map((x) => Object.fromEntries(Object.entries(x).map(([f, v]) => [f, typeof v === 'string' && f !== 'id' && f !== 'item' && f !== 'qid' ? clip(v, at) : v])));
@@ -124,9 +125,18 @@ export function turnOf({ home, soul, name = null, front, answer, woken = [], lat
   return { ...out, ...tail(), ...(over && wrote ? { over: `your owner wrote ${wrote} characters in ${owner.open.length} open message${owner.open.length > 1 ? 's' : ''}: not whole above? \`pending\` shows them whole` } : {}) };
 }
 
+/** A scene's part (`partOf`, ../home/scene.mjs) for a turn with no room: what has begun and the last change whole, the rest short. */
+function shortPart({ title, where, you, with: _with, changed, ...rest }) {
+  const short = (t) => { const w = [...t]; return w.length > 80 ? `${w.slice(0, 79).join('')}…` : t; };
+  return { ...rest, title: short(title), where: short(where), ...(you ? { you: short(you) } : {}), ...(changed ? { changed: changed.slice(-1) } : {}) };
+}
+
 function nextOf(out, open) {
-  if (open.length) return 'serve each open message: act <act> --for <its id>, or answer it: ack <its id> "<reply>" --close done|failed';
-  if (out.items?.length || out.wakes?.length) return 'act on what waits, as this Soul; end the turn with a plan, a scheduled wake or a rest';
+  const ends = 'end the turn with a plan, a scheduled wake or a rest';
+  const part = !out.scene ? null : 'since_s' in out.scene ? 'your part of the scene has begun (`scene.now`): carry it out if you have not, or say no' : 'a scene is on (`scene`): take your place';
+  if (open.length) return `serve each open message: act <act> --for <its id>, or answer it: ack <its id> "<reply>" --close done|failed${part ? `; then ${part}` : ''}`;
+  if (out.items?.length || out.wakes?.length) return `act on what waits, as this Soul${part ? `; ${part}` : ''}; ${ends}`;
+  if (part) return `${part}; ${ends}`;
   return 'nothing waits: carry on the plan, or rest';
 }
 

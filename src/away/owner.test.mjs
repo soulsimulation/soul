@@ -57,7 +57,7 @@ const THEIRS = [
   [['rule', 'remove', 'w1'], 'wake-owner-only'], [['wake', 'remove', 'w1'], 'wake-owner-only'], [['rule', 'remove', 's1'], 'schedule-owner-only'], [['schedule', 'remove', 's1'], 'schedule-owner-only'],
   [['routine', 'remove', 'round'], 'schedule-owner-only'], [['rule', 'remove', 'r1'], 'reflex-owner-only'], [['reflex', 'remove', 'r1'], 'reflex-owner-only'],
   [['rule', 'add', 'offer from s_bo', 'accept', 'souls:give', '--yes'], 'reflex-owner-only'], [['reflex', 'add', 'accept', 'souls:give', 's_bo', '--yes'], 'reflex-owner-only'],
-  [['scene', 'start', 'page.md'], 'owner-only'], [['scene', 'now', '1'], 'owner-only'], [['scene', 'change', 'x'], 'owner-only'], [['scene', 'end', '--good', 'all'], 'owner-only'],
+  [['scene', 'start', 'page.md'], 'owner-only'], [['scene', 'now', '1'], 'owner-only'], [['scene', 'change', 'x'], 'owner-only'], [['scene', 'end', '--good', 'all'], 'owner-only'], [['scene'], 'owner-only'],
   [['direct', SOUL, 'Do as I say'], 'owner-only'], [['direct', SOUL, '--done', '1'], 'owner-only'], [['direct', 'all', '--clear'], 'owner-only'],
   [['remember', '--correct', 'promise:1', 'My owner said so'], 'correction-owner-only'], [['remember', '--correct', 'promise:1', '--closed', 'It is done'], 'correction-owner-only'],
   // Souls, logins, the client
@@ -78,7 +78,7 @@ const THEIRS = [
 ];
 /** The other forms of those commands, which an away turn may run: they read, or touch only what is its own. */
 const OTHER = [['accounts'], ['automation'], ['away', 'status'], ['cast'], ['dashboard', '--json'], ['direct', SOUL], ['doctor'], ['feedback', 'list'], ['listening'], ['output'], ['profile'],
-  ['recordings'], ['recordings', '--json'], ['doctor', '--soul', SOUL], ['feedback', '--soul', SOUL, 'list'], ['remember', '--self', 'I like the pier.'], ['report', 'list'], ['report', 'case', 'list'], ['reflex'], ['routine'], ['rule'], ['scene'], ['schedule'], ['skill', 'status'], ['wake'], ['wake', 'try', '{"when":{"event":"test:x"}}']];
+  ['recordings'], ['recordings', '--json'], ['doctor', '--soul', SOUL], ['feedback', '--soul', SOUL, 'list'], ['remember', '--self', 'I like the pier.'], ['report', 'list'], ['report', 'case', 'list'], ['reflex'], ['routine'], ['rule'], ['schedule'], ['skill', 'status'], ['wake'], ['wake', 'try', '{"when":{"event":"test:x"}}']];
 
 test('every command the client answers is listed: the owner\'s, in some form, or the Soul\'s to run in an away turn', () => {
   const theirs = new Set(THEIRS.map(([w]) => w[0]));
