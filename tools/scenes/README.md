@@ -5,7 +5,7 @@ Three soft scripts for up to four Souls, each with something in the way on purpo
 | Scene | What happens | What is in the way |
 |---|---|---|
 | `late-guest` | three neighbours sit down to supper, a fourth comes late | the table has three chairs |
-| `blocked-door` | two carry a bench through the only gate in a hedge | the gate is shut, and both have their hands full |
+| `blocked-door` | two carry a bench through the only doorway in a hedge | a sawhorse stands in it, and both have their hands full |
 | `small-performance` | one sings, one plays the guitar, two listen | there is no guitar, only a drum kit |
 
 One command starts a scene in a world of its own on this computer:

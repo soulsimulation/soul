@@ -1,6 +1,6 @@
-# The blocked door
+# The blocked doorway
 
-Where: the garden gate, the only way through the hedge
+Where: the gap in the hedge, the garden's only doorway
 
 Who:
 - Bo, who carries the front of the bench
@@ -9,14 +9,14 @@ Who:
 
 What happens:
 - Bo and Cass each take an end of the garden bench and lift it together.
-- When the bench is off the ground: Bo and Cass carry it through the gate to the blanket inside.
-- When the bench stands on the blanket: Bo and Cass sit down on it, and Dov says how it looks.
+- When the bench is off the ground: Bo and Cass carry it through the doorway and set it down on the grass in the middle of the garden.
+- When the bench stands in the garden: Bo and Cass sit down on it, and Dov says how it looks.
 
 Good when:
 - the bench stands inside the garden
 - the two carriers sit on it
-- Dov had a part in it
+- Dov cleared the way
 
 If it goes wrong:
-- the gate is shut and both carriers have their hands full: they step back with the bench, and Dov opens it
-- something stands in the way: Dov moves it, the carriers wait
+- something stands in the doorway and both carriers have their hands full: they step back with the bench, and Dov clears it
+- Dov is looking at the clouds: a carrier calls out
