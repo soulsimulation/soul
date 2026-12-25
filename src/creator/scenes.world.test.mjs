@@ -374,7 +374,7 @@ test('many in one sentence: beside a thing in a room is in that room; a wood ove
   await there(god('name-place', 'Birch Hill', '--rect', `${x},${z},40,40`));
 
   const shown = god('check', 'place', 'eden:pine', '--scatter', '16', '--in', 'Birch Hill');
-  assert.match(shown.would, /^placed eden:pine x 16 in Birch Hill/, JSON.stringify(shown));
+  assert.match(shown.would, /^placed eden:pine x 16 in "Birch Hill"/, JSON.stringify(shown));
   const wood = god('place', 'eden:pine', '--scatter', '16', '--in', 'Birch Hill'), pines = await there(wood);
   assert.equal(pines.length, 16);
   for (const [i, p] of pines.entries()) {

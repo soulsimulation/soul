@@ -761,7 +761,7 @@ async function manyBatch(w, claim, checking) {
   if (under === undefined) return { ok: false, code: 'place.no-area', detail: 'this world has no open ground' };
   const rows = rowsOf(copy), space = copySpace(planRows([...rows.values()])), entries = heldKinds(), ground = String(under);
   const entryOf = (k) => kindFacts(k, {}, entries).entry, avoid = Array.isArray(w.avoid) ? w.avoid : [];
-  const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, [r.name, ...(r.aliases ?? [])]])), words);
+  const inside = (words) => selectIn(nodes, new Map([...rows.values()].map((r) => [r.id, writtenOf(r)])), words);
   const claims = (nodes.find((n) => n.parent === null && Array.isArray(n.fields?.[F_CLAIMS]))?.fields[F_CLAIMS] ?? []).map(([id, , ...area]) => ({ id, area: area.slice(0, 4).map((v) => Number(v) / 1000) }));
   const guardIn = (within) => guardOf({
     space, nodes, claims, claim, within, coverOf: (k) => !!entryOf(k)?.ground, souls: [...rows.values()].filter((r) => r.soul).map((r) => space.planOf(r.id)?.centre).filter(Boolean),
