@@ -141,15 +141,30 @@ export function legsOf(from, line, most = LEG_MOST) {
   return out;
 }
 
+/** How far from a road a place may lie and still be stopped at on that road, before it, m. */
+export const BEFORE_MOST = 80;
+
 /**
- * The legs of a drive from `from` to `to`, metres, the last one's end the place itself, or beside it on its road when that
- * is a road within `near` metres: over the roads where they join the two, else straight on.
+ * Where a car stops for a place at `p` (metres): the point of the nearest road before it, when one is near, since a goal
+ * on a road is stood at beside it and a house's own middle is no place for a car; else the place itself. `marked`: the
+ * world says which ways are roads and keeps to the right by itself, so the point is the road's middle; else it is in the
+ * right-hand lane as the car comes from `from`.
  */
+export function stopBefore(roads, p, from, { marked = false } = {}) {
+  const on = nearestOn(roads, p);
+  if (!on || on.off > BEFORE_MOST) return { at: p, road: false };
+  if (marked || roads[on.road].wide < LANES) return { at: on.at, road: true };
+  const way = alongRoads(roads, from, on.at), line = way ? inLane(way) : null;
+  return { at: line?.length > 1 && far(line.at(-1), on.at) <= LANE * 2 ? line.at(-1) : on.at, road: true };
+}
+
+/** The legs of a drive from `from` to `to`, metres, the last one's end the goal itself: over the roads where they join the
+ *  two, else straight on. */
 export function routeOf(roads, from, to, { most = LEG_MOST } = {}) {
   const way = roads.length ? alongRoads(roads, from, to) : null;
   if (!way || way.metres > 3 * far(from, to) + 500) return { legs: legsOf(from, [to], most), roads: false };
   const line = inLane(way);
-  // Off the road's end it goes on to the place itself; where it stands on the road, the lane beside the place is the end.
-  const goal = way.off > (roads[nearestOn(roads, to).road]?.wide ?? 0) / 2 ? [...line, to] : line;
-  return { legs: legsOf(from, far(from, goal[0]) < 8 ? goal.slice(1) : goal, most), roads: true };
+  // The line's own end is the goal's place on the road: the goal itself stands for it when it is that near, else follows it.
+  const goal = far(line.at(-1), to) <= LANE * 2 ? [...line.slice(0, -1), to] : [...line, to];
+  return { legs: legsOf(from, goal.length > 1 && far(from, goal[0]) < 8 ? goal.slice(1) : goal, most), roads: true };
 }

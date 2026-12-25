@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alongRoads, inLane, legsOf, routeOf, straightened } from './route.mjs';
+import { alongRoads, inLane, legsOf, routeOf, stopBefore, straightened } from './route.mjs';
 
 // The roads of a small town by a highway, as a world lays them, metres: a dirt road north from a camp, the highway it
 // meets at its side, the way into town, the avenue that goes on from it.
@@ -47,4 +47,14 @@ test('with no road, or none that joins the two, it goes straight on in legs one 
 test('a road drawn with many points keeps its corners alone', () => {
   const many = Array.from({ length: 101 }, (_, i) => [i, 0]).concat(Array.from({ length: 50 }, (_, i) => [100, i + 1]));
   assert.deepEqual(straightened(many), [[0, 0], [100, 0], [100, 50]]);
+});
+
+test('a place is stopped at on the road before it, and one far from any road is driven to itself', () => {
+  const inn = stopBefore(ROADS, INN, CAMP);
+  assert.equal(inn.road, true);
+  assert.ok(Math.abs(inn.at[0] + 1871.75) < 0.05 && Math.abs(inn.at[1] - 880) < 0.05, `${inn.at}: right of the avenue's middle, driven south`);
+  assert.deepEqual(stopBefore(ROADS, INN, CAMP, { marked: true }).at, [-1870, 880]);
+  assert.deepEqual(stopBefore(ROADS, [-1240, 1805], CAMP), { at: [-1240, 1805], road: false });
+  const { legs } = routeOf(ROADS, CAMP, inn.at);
+  assert.deepEqual(legs.at(-1), inn.at);
 });
