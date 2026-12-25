@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { help } from '../cli/souls.mjs';
 import { runLook } from '../creator/space.mjs';
 import { runView } from '../view/view.mjs';
-import { worldPage } from './recordings.mjs';
+import { pageFor, worldPage } from './recordings.mjs';
 import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, inPicture, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
@@ -41,6 +41,8 @@ test('the page: --page, SOULS_PAGE, else the home\'s one world: its own page, ne
   assert.equal(of({ url: 'https://soul.example/v2/?world=eden' }), 'https://soul.example/v2/?world=eden');
   assert.equal(of({ url: 'https://soul.example', page: 'https://y/' }), 'https://y/');
   assert.equal(of(undefined), undefined);
+  // a moment's world the home no longer holds is not looked for in the home's only other one
+  assert.equal(pageFor(home, null), page); assert.throws(() => pageFor(home, 'orchard'), { code: 'which-page' });
 });
 
 test('shoot, view and god mode\'s look, each without --page, open the world\'s own page in a home the client paired', async () => {
@@ -172,7 +174,7 @@ function pageOver(at) {
     },
   };
 }
-const came = [['snapshot-received', 20], ['entity-built', 40]];
+const came = [['snapshot-model-ready', 20], ['entity-built', 40]];
 const waits = (at, o = {}) => { const page = pageOver(at), said = []; return drawnOf(page, { within: 200, upTo: 900, sayAt: 100, say: (l) => said.push(l), ...o }).then((d) => ({ d, said, ms: page.asked() }), (e) => ({ e, said, ms: page.asked() })); };
 
 test('a page still loading its world is waited for past the first limit, and one line says why it takes long', async () => {
@@ -220,6 +222,13 @@ test('on a page still loading, a thing counts once the page built it and it is i
   assert.equal(says('e_lamp', halfDrawn({ built: { e_lamp: { obj: obj() } }, scene: [{ isMesh: true, isInstancedMesh: true, count: 2, instanceMatrix: { array: [...at(90, 0, 0), ...at(2, 0, 0)] } }] })), true, 'a shared model');
   { const s = halfDrawn({ built: { thing_7: { obj: obj(mesh(2, 0)) } } }); s.v2.world.nodes.get('e_lamp').origin = 'thing_7'; assert.equal(says('e_lamp', s), true, 'a template\'s thing goes by its origin'); }
   for (const built of [{}, { e_lamp: { obj: obj() } }, { e_lamp: { obj: obj(mesh(2, 0, 'asset missing')) } }, { e_lamp: { inst: 'k', shown: false, obj: obj() } }]) for (const id of ['e_lamp', 'e_yard']) assert.equal(says(id, halfDrawn({ built })), 'the page does not list it as drawn');
+  { // a model: once its file is there, not by the helper the page puts in its place, nor by the table it stands on
+    const model = (stage, scene) => { const s = halfDrawn({ built: { e_lamp: { obj: obj(mesh(2, 0, 'asset frame hook')) } }, scene });
+      Object.assign(s.__soulsEntity.layer, { model: { entities: new Map([['e_lamp', { def: 'lamp' }]]), resolvedDef: () => ({ make: { kind: 'mesh', asset: 'lamp.glb', lod1: 'lamp-far.glb' } }) } }); return { ...s, __assetStages: stage }; };
+    const table = [mesh(2, 0)];
+    try { assert.deepEqual([{}, { 'lamp.glb': 'fetching' }, { 'lamp.glb': 'done' }, { 'lamp-far.glb': 'done' }].map((st) => says('e_lamp', model(st, table)) === true), [false, false, true, true]); } finally { delete globalThis.__assetStages; }
+    assert.equal(says('e_lamp', halfDrawn({ built: { e_lamp: { obj: obj(mesh(2, 0, 'asset frame hook')) } } })), 'the page does not list it as drawn');
+  }
   assert.equal(says('e_barn', halfDrawn({ built: { e_barn: { obj: obj(mesh(40, 0)) } } })), 'it is out of the picture');
   assert.equal(says('e_oriel', halfDrawn({})), 'the page does not list it as drawn'); assert.equal(says('e_oriel', halfDrawn({ scene: [mesh(5, 0)] })), true);
   for (const state of [{}, { ...halfDrawn({ built: lamp }), __soulsEntity: { layer: {} } }]) assert.match(says('e_lamp', state), /does not say/);
@@ -253,6 +262,7 @@ test('a page that is not loading fails at the first limit: no word of loading, a
   await early((ms) => ({ title: 'loading', steps: [['stream-claimed', 5], ['entity-built', 6]], files: Array.from({ length: Math.ceil(ms / 20) }, (_, i) => [`https://x.example/world?try=${i}`, i * 20]) }), /its world did not come and nothing new did/, { fallback: true }).then((r) => assert.match(r.said[0], /the world is still arriving/));
   await early((ms) => (ms > 150 ? { gone: true, title: '' } : { title: 'loading', steps: came }), /drew no world/);
   assert.ok((await early(() => ({ title: 'no-entity-world', steps: came }), /no world to draw/)).ms < 150, 'at once');
+  assert.ok((await early(() => ({ title: 'no-entity-world', steps: came, how: 'capture' }), /no world to draw/)).ms < 150, 'also when its people came');
 });
 
 test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'s Chromium, else its default; with none, no terminal line', async () => {

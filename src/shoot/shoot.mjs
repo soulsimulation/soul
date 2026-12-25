@@ -67,7 +67,7 @@ const LOADING_MS = 90_000;
 /** After this long a shot says, once, why it is still waiting, ms. */
 const SAY_MS = 10_000;
 
-const fail = (code, detail) => Object.assign(new Error(detail), { code });
+const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 
 /** The arguments as a shot, or `picture`'s upload. Throws the usage on anything it does not know. */
 export function parseShoot(args) {
@@ -178,7 +178,8 @@ async function launch(pw, profile, size) {
     }
   }
   // The driver's own line names a terminal command when no browser is there; the answer says only what is missing.
-  const why = /lock|in use|SingletonLock/i.test(last ?? '') ? 'the shot profile is in use by another shot' : /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '') ? 'no Chrome, Edge or Chromium found' : last;
+  if (/lock|in use|SingletonLock/i.test(last ?? '')) throw fail('no-browser', `another picture is being drawn on this computer, and one is drawn at a time. ${SOON}`);
+  const why = /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '') ? 'no Chrome, Edge or Chromium found' : last;
   throw fail('no-browser', `${NO_BROWSER} (${why})`);
 }
 
@@ -196,18 +197,20 @@ export function inPicture(id) {
   const near = ([x, y, z]) => { // a mesh, or one of many drawn as one, that stands here
     let hit = false;
     const here = (m, k = 0) => Math.hypot(m[k + 12] - x, m[k + 14] - z) < 1 && Math.abs(m[k + 13] - y) < 2.5;
-    e.scene.traverseVisible((o) => { if (hit || !o.isMesh) return; if (!o.isInstancedMesh) hit = here(o.matrixWorld.elements); else for (let i = 0; i < o.count && !hit; i++) hit = here(o.instanceMatrix.array, i * 16); });
+    e.scene.traverseVisible((o) => { if (hit || !o.isMesh || o.name === 'asset frame hook') return; if (!o.isInstancedMesh) hit = here(o.matrixWorld.elements); else for (let i = 0; i < o.count && !hit; i++) hit = here(o.instanceMatrix.array, i * 16); });
     return hit;
   };
   // the page's own name for a node: a template's thing by its `origin`, else made from its id (apps/web/src/v2-engine/entity-id.ts)
   const own = (n) => { if (/^[eh]_[a-z0-9]{4,12}$/.test(n)) return n; let h = 2166136261; for (let i = 0; i < n.length; i++) h = Math.imul(h ^ n.charCodeAt(i), 16777619); let g = h ^ 0x9e3779b9; for (let i = n.length - 1; i >= 0; i--) g = Math.imul(g ^ n.charCodeAt(i), 16777619); return `e_v${((h >>> 0).toString(36) + (g >>> 0).toString(36)).slice(0, 11)}`; };
   const drawn = (n) => {
-    const node = world.nodes.get(n), d = built.get(node.origin) ?? built.get(own(n));
+    const node = world.nodes.get(n), key = built.has(node.origin) ? node.origin : own(n), d = built.get(key);
     if (node.soul || /:(humanoid|body)(@.*)?$/.test(node.kind)) return near(at(n));
     if (!d || d.shown === false) return false;
     if (d.inst) return true;
+    const model = e.layer.model, thing = model?.entities?.get?.(key), make = thing && model.resolvedDef?.(thing.def)?.make, stage = globalThis.__assetStages;
+    if (make?.kind === 'mesh' && stage) return [make.asset, make.lod1].some((f) => f && stage[f] === 'done');
     let some = false, none = false;
-    d.obj.traverse((o) => { if (o.isMesh) { if (o.name === 'asset missing') none = true; else some = true; } });
+    d.obj.traverse((o) => { if (o.isMesh && o.name !== 'asset frame hook') { if (o.name === 'asset missing') none = true; else some = true; } });
     return !none && (some || near(at(n)));
   };
   c.updateMatrixWorld();
@@ -243,7 +246,7 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     await settle(page);
     const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
-    if (there !== true) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`);
+    if (there !== true) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
     const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
     const at = await picture(page, out, clip);
     const mode = o.eyes ? 'eyes' : 'aimed';
@@ -268,9 +271,9 @@ export async function picture(page, out, clip = null) {
 /** In the page: how it shows it has drawn the world, or that it has none; false while neither. */
 const DRAWN = () => {
   const g = globalThis;
+  if (g.document?.title === 'no-entity-world') return 'no-world';
   if (g.v2?.capture?.ready()) return 'capture';
-  if (g.__shotReady && !g.v2?.capture) return 'shot-ready';
-  return g.document?.title === 'no-entity-world' ? 'no-world' : false;
+  return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
 };
 /** What to do after a refusal: every one of them ends with a next step. */
 const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Ask again once: what the page fetched is kept. ${ONCE}`, SOON = `Ask again in a minute. ${ONCE}`;
@@ -281,7 +284,7 @@ const ONCE = 'If it is refused again, go on without the picture and tell your ow
 const LOADING = () => {
   const files = new Map(), steps = performance.getEntriesByType('mark').filter((m) => m.name.startsWith('sim:'));
   for (const f of performance.getEntriesByType('resource')) { const name = f.name.split(/[?#]/)[0]; if (!files.has(name)) files.set(name, f.responseEnd); }
-  return { loading: ['loading', 'ready'].includes(document.title), here: steps.some((m) => m.name === 'sim:snapshot-received'),
+  return { loading: ['loading', 'ready'].includes(document.title), here: steps.some((m) => m.name === 'sim:snapshot-model-ready'),
     seen: steps.some((m) => m.name === 'sim:card-done') && !!globalThis.v2?.capture,
     quiet: performance.now() - Math.max(0, ...files.values(), ...steps.map((m) => m.startTime)) };
 };
