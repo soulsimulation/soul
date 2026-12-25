@@ -146,13 +146,14 @@ test('soulsimulation#9535: a place beside one upstairs is refused from the groun
   assert.ok(nook?.id, 'a place of one metre in the middle of that room');
   await waitFor(() => cli(SOULS, soulHome, ['find', 'reading nook']).found?.some((r) => r.id === nook.id), 20_000);
   const walk = (...to) => cli(SOULS, soulHome, ['walk', ...to, '--wait']), sent = () => cli(SOULS, soulHome, ['status']).sequence, before = sent();
-  for (const thing of ['the reading nook', room.id]) {
+  let first; for (const thing of [room.id, 'the reading nook']) {
     const no = walk('1', 'm', 'N', 'of', thing);
     assert.equal(no.code, 'place-other-floor', JSON.stringify(no));
-    assert.match(no.detail, /is on floor 1 and you are on the ground floor: go to it first \(walk [0-9a-f]{32}-\d+\), then say the place again/);
+    assert.match(no.detail, /is on floor 1 and you are on the ground floor: go to (it|that floor) first \(walk [0-9a-f]{32}-\d+\), then say the place again/);
+    first = /\(walk (\S+)\)/.exec(no.detail)[1];
   }
   assert.equal(sent(), before, 'nothing was sent');
-  assert.equal(walk(nook.id).ok, true, 'it goes up to the nook');
+  assert.equal(walk(first).ok, true, 'it does what it was told to do first');
   const beside = walk('0.2 m N of the reading nook');
   assert.equal(beside.ok, true, JSON.stringify(beside));
   assert.match(beside.resolved.place, /^0\.\d m N of Reading nook \(/);

@@ -25,6 +25,13 @@ export function byOwnName(a, words) {
   return r && ID.test(String(r.id)) && bare(r.name) === bare(words) ? r.id : undefined;
 }
 
+/** For a named place inside a building (`within`), the room of its storey nearest it, where a walk that names the place itself
+ *  ends on the floor below; null for anything else. */
+function roomBy(rows, r, [x, , z]) {
+  const at = (n) => spotOf(rows, n.id), on = (n) => { const f = rows.get(n.parent); return r.within && /:room\b/.test(n.kind) && f?.parent === r.within.in && f.level === r.within.level && at(n); };
+  return [...rows.values()].filter(on).map((n) => ({ n, d: Math.hypot(at(n)[0] - x, at(n)[2] - z) })).sort((a, b) => a.d - b.d)[0]?.n ?? null;
+}
+
 /**
  * The point `p` (`saidPlace`'s) is, by the thing's row `r` (null for `me`): `{ point: [x, z] µm, place }`, or a refusal
  * `{ code, detail }`. The thing's size and front are its boxes', as the world reads them: one with none, or the same
@@ -37,7 +44,7 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   if (!spot) return { code: 'place-unseen', detail: `your copy does not say where ${of.name} (${of.id}) is` };
   // a point names no floor: the world takes the one there nearest the Soul's own level (its `level_under`)
   const floor = (x) => (x?.within ? x.within.level ?? floor(me) : x?.level ?? 0), named = (n) => (n ? `on floor ${n}` : 'on the ground floor');
-  if (r && floor(r) !== floor(me)) return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${named(floor(r))} and you are ${named(floor(me))}: go to it first (walk ${of.id}), then say the place again` };
+  if (r && floor(r) !== floor(me)) { const room = roomBy(rows, r, spot); return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${named(floor(r))} and you are ${named(floor(me))}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` }; }
   const entry = kinds[r?.entry ?? r?.kind], boxes = r && !isBody(r) ? boxesOf(placeOf(rows, r.id), Array.isArray(r.solids) ? { geometry: { solids_mm: r.solids } } : entry) : [];
   const corners = boxes.flatMap((b) => [-1, 1].flatMap((i) => [-1, 1].map((k) => { const q = b.inv, v = turn([q[0], -q[1], -q[2], -q[3]], [i * b.half[0], 0, k * b.half[1]]); return [m(b.c[0] + v[0]), m(b.c[1] + v[2])]; })));
   const own = boxes.some((b) => Math.hypot(b.c[0] - spot[0], b.c[1] - spot[2]) > 1000 || Math.abs(b.half[0] - b.half[1]) > 1000);

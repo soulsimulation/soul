@@ -6,7 +6,7 @@ import { encode } from 'cborg';
 import { requestOf } from '../cli/request.mjs';
 import { publicWordsOf } from '../brief/copy.mjs';
 import { actsOf, bind } from './intents.mjs';
-import { byOwnName } from './said-place.mjs';
+import { byOwnName, pointSaid } from './said-place.mjs';
 import { bind as bindCarry, carry } from './ops-carry.mjs';
 
 let floors = 0;
@@ -93,6 +93,15 @@ test('a place beside a thing on another floor is refused with both floors named:
   assert.equal((await carry({ op: 'carry', kind: 'carry', do: 'to', crew: id(7), where: '2 m N of the blue cup', plan: true })).code, 'place-other-floor');
   assert.throws(() => house([10, 14, 1], [2, 'eden:cup', 'Blue cup', 10, 10])('2 m N of the blue cup'), (e) => /is on the ground floor and you are on floor 1/.test(e.message));
   assert.deepEqual(house([10, 14, 1], [2, 'eden:cup', 'Blue cup', 10, 10, 1])('2 m N of the blue cup')[2], [10, 8]);
+});
+
+test('for a named place on another floor the refusal names the nearest room of that floor: a walk to the place itself ends below it', () => {
+  const row = (n, kind, parent, x, more = {}) => [id(n), { id: id(n), name: `n${n}`, kind, parent: parent && id(parent), pos: [x * 1e6, 0, 0], rot: [2 ** 30, 0, 0, 0], ...more }];
+  const nook = (within) => new Map([row(9, 'eden:ground', null, 0), row(1, 'eden:humanoid', 9, 3), row(20, 'x:house', 9, 0), row(30, 'x:house', 9, 0), row(21, 'eden:floor', 20, 0, { level: 0 }), row(22, 'eden:floor', 20, 0, { level: 1 }), row(32, 'eden:floor', 30, 0, { level: 1 }),
+    row(23, 'eden:room', 21, 5, { level: 0 }), row(24, 'eden:room', 22, 1, { level: 1 }), row(25, 'eden:room', 22, 5.5, { level: 1 }), row(33, 'eden:room', 32, 5, { level: 1 }), row(4, 'eden:place', 9, 5, { name: 'Reading nook', within })]);
+  const said = (rows) => pointSaid({ side: 'n', metres: 1, of: id(4) }, rows.get(id(4)), { rows, kinds: {}, me: rows.get(id(1)) });
+  assert.equal(said(nook({ in: id(20), level: 1 })).detail, `Reading nook (${id(4)}) is on floor 1 and you are on the ground floor: go to that floor first (walk ${id(25)}), then say the place again`);
+  assert.match(said(nook({ in: id(40), level: 1 })).detail, new RegExp(`go to it first \\(walk ${id(4)}\\)`), 'no room of it in the copy');
 });
 
 test('`carry to <crew> 2 m left of the blue cup` plans the same point, and says the place', async () => {
