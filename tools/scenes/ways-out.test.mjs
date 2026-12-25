@@ -2,12 +2,15 @@
 // stays is said. The real command with stand-ins for the engine's `run.sh`, the client and Claude Code; no world, no model.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import '../../test/guard.mjs';
 import { processes } from '../../src/home/daemons.mjs';
 import { lacking } from './play.mjs';
+import { endGroup } from './world.mjs';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-ways-out-'))), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -27,9 +30,9 @@ const where = process.argv[2]; mkdirSync(where, { recursive: true });
 writeFileSync(where + '/god', '#!/bin/sh\\necho \\'{"ok":true,"names":{}}\\'\\n', { mode: 0o755 });
 const s = createServer((_q, a) => a.end(readFileSync(new URL('client.mjs', import.meta.url)))).listen(0, '127.0.0.1', () => console.log('world http://127.0.0.1:' + s.address().port + '/w/x/\\nsoul  ' + where + '/soul look\\nend   Ctrl-C'));
 setTimeout(() => process.exit(), 60000);`;
-const CLIENT = `import { spawn, spawnSync } from 'node:child_process'; import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const CLIENT = `import { spawn, spawnSync } from 'node:child_process'; import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const home = process.env.SOULS_HOME, [a, b, c] = process.argv.slice(2), file = home + '/daemon/daemon.mjs';
-if (a === 'quit') { const p = home + '/souls/' + c + '/pid'; if (existsSync(p)) process.kill(Number(readFileSync(p, 'utf8'))); console.log('{"ok":true}'); process.exit(); }
+if (a === 'quit') { appendFileSync(process.env.HOME + '/../../quits', c + '\\n'); const p = home + '/souls/' + c + '/pid'; if (existsSync(p)) process.kill(Number(readFileSync(p, 'utf8'))); console.log('{"ok":true}'); process.exit(); }
 mkdirSync(home + '/daemon', { recursive: true }); writeFileSync(file, 'setTimeout(() => {}, 60000)');
 const souls = JSON.parse(readFileSync(c, 'utf8')).souls.map((s, k) => ({ name: s.name, id: 's_' + k }));
 for (const s of souls) {
@@ -56,7 +59,8 @@ async function play(name, { minds = 'none', until, then = () => {}, env = {}, ha
   const homes = () => readdirSync(tmp).filter((f) => /^souls-scene-(?!client)/.test(f)).map((f) => join(tmp, f)), started = processes().filter((c) => c.home.startsWith(tmp)).map((c) => c.pid);
   await then({ p, pids: () => readFileSync(pids, 'utf8').trim().split('\n').map(Number), home: homes()[0] });
   const code = await Promise.race([ended, sleep(30_000).then(() => 'never ended')]), of = [...started, ...readFileSync(pids, 'utf8').trim().split('\n').map(Number)];
-  return { code, out, started: started.length, runs: of.filter(alive), clients: processes().filter((c) => c.home.startsWith(tmp)).length, left: readdirSync(tmp) };
+  return { code, out, started: started.length, runs: of.filter(alive), clients: processes().filter((c) => c.home.startsWith(tmp)).length, left: readdirSync(tmp),
+    quits: existsSync(join(own, 'quits')) ? readFileSync(join(own, 'quits'), 'utf8').trim().split('\n').length : 0 };
 }
 const NOTHING = { runs: [], clients: 0, left: [] }, only = ({ runs, clients, left }) => ({ runs, clients, left });
 const OPEN = 'Ctrl-C ends it.', signal = (s) => ({ p }) => p.kill(s);
@@ -79,7 +83,7 @@ test('whichever way a scene ends, its Souls\' clients, its world and its folders
   for (const [name, r, code, started] of came) {
     if (name === 'the world is killed') r.left = r.left.filter((f) => f !== 'copy' || !r.out.includes('its folder stays: ')); // the engine's own guard clears a real one
     assert.deepEqual([r.code, only(r)], [code, NOTHING], `${name}:\n${r.out}`);
-    if (started !== null) assert.equal(r.started, started, `${name}: the Souls' clients did run`);
+    if (started !== null) assert.deepEqual([r.started, r.quits], [started, started], `${name}: the Souls' clients did run, and each was asked to quit`);
   }
 });
 
@@ -104,4 +108,17 @@ test('without caddy one sentence says what is missing and where to get it, and n
   const lacks = (of) => lacking('/e', { platform: 'linux', ...of });
   if (process.platform !== 'win32') assert.deepEqual([lacks({ caddy: join(own, 'mine') }), lacks({ caddy: 'mine', path: own })], [null, null]);
   assert.match(lacks({ caddy: `${own}/not-there` }), /not-there is missing/);
+});
+
+test('a group number that is another program\'s by now is not signalled; what the first program left behind is ended', { skip: process.platform === 'win32' && 'no process groups', timeout: 30_000 }, async () => {
+  const other = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' }), ended = { pid: other.pid, exitCode: 0, signalCode: null }, left = once(other, 'exit');
+  try {
+    assert.equal(await endGroup({ ...ended, left: [] }, 300), true);
+    assert.equal(await endGroup({ ...ended, left: [`${other.pid} Thu Jan 1 00:00:00 1970`] }, 300), true, 'the same number, started at another time');
+    assert.equal(await endGroup({ ...ended, left: null }, 300), false, 'not known: said, not signalled');
+    assert.ok(alive(other.pid));
+    const since = spawnSync('ps', ['-o', 'lstart=', '-p', String(other.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout.trim().replace(/\s+/g, ' ');
+    assert.equal(await endGroup({ ...ended, left: [`${other.pid} ${since}`] }, 5000), true);
+    assert.deepEqual(await left, [null, 'SIGTERM']);
+  } finally { other.kill('SIGKILL'); }
 });

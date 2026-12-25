@@ -4,7 +4,7 @@
 //
 // All of it is put in one book before it is started, and `book.end()` stops exactly that, by its own ids: the programs
 // still at work, the Souls' clients (of this home alone), the world, and the folders made here.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -13,7 +13,6 @@ import { processes } from '../../src/home/daemons.mjs';
 export const CLIENT = resolve(import.meta.dirname, '../..');
 const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]'];
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const folder = (name) => realpathSync(mkdtempSync(join(tmpdir(), name)));
 
 /** What a scene started and how each is stopped. Once it ends nothing more is started. */
 export function openBook() {
@@ -23,6 +22,8 @@ export function openBook() {
     running,
     get over() { return ending !== null; },
     add(stop) { if (ending) throw new Error('the scene is ending'); stops.push(stop); },
+    /** A new folder of the scene's own; none once it ends. */
+    folder(name) { if (ending) throw new Error('the scene is ending'); return realpathSync(mkdtempSync(join(tmpdir(), name))); },
     /** Stops all of it, once, the newest first: the sentences of what stays. */
     end: () => (ending ??= (async () => {
       await Promise.all([...running].map((p) => endGroup(p)));
@@ -34,13 +35,27 @@ export function openBook() {
 }
 
 /** A program in a group of its own: a Ctrl-C or a closed window reaches this command alone, which stops the rest in order. */
-const start = (file, args, options) => spawn(file, args, { ...options, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-/** Ends the group that `p` leads, whoever of it still runs. False: some of it runs on. */
-async function endGroup(p, ms = 60_000, signal = 'SIGTERM') {
-  const send = (s) => { try { process.kill(-p.pid, s); return true; } catch { return false; } };
-  if (!p?.pid || !send(signal)) return true;
-  for (const until = Date.now() + ms; Date.now() < until; await sleep(50)) if (!send(0)) return true;
-  return false;
+const start = (file, args, options) => { const p = spawn(file, args, { ...options, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); p.on('exit', () => { p.left = inGroup(p.pid); }); return p; };
+const signal = (pid, s) => { try { process.kill(pid, s); return true; } catch { return false; } };
+/** Who is in group `g` now, each by its number and the time it started; null when the system does not say. */
+function inGroup(g) {
+  if (!signal(-g, 0)) return [];
+  const ask = (file, args) => execFileSync(file, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n');
+  try { return ask('ps', ['-o', 'pid=,lstart=', '-p', ask('pgrep', ['-g', String(g)]).join(',')]).map((l) => l.trim().replace(/\s+/g, ' ')); } catch { return signal(-g, 0) ? null : []; }
+}
+/** Whether the group `p` led is still the one started here. While `p` runs its number is its own; once it has ended the
+ *  system may give the number to anybody's program, so one of those `p` left behind must still be in it (`p.left`, by
+ *  number and start). `gone`: nobody of ours is; `unknown`: the system does not say. */
+function groupOf(p) {
+  if (p.exitCode === null && p.signalCode === null) return 'ours';
+  const now = inGroup(p.pid);
+  return now === null || (now.length && !p.left) ? 'unknown' : now.some((who) => p.left.includes(who)) ? 'ours' : 'gone';
+}
+/** Ends the group that `p` leads, whoever of it still runs, and signals no other. False: some of it runs on, or may. */
+export async function endGroup(p, ms = 60_000, how = 'SIGTERM') {
+  if (!p?.pid) return true;
+  if (groupOf(p) === 'ours') signal(-p.pid, how);
+  for (const until = Date.now() + ms; ; await sleep(50)) { const is = groupOf(p); if (is !== 'ours' || Date.now() > until) return is === 'gone'; }
 }
 
 /** One program to its end: its exit code, its text and its lines that are JSON objects. With `book` it ends with the scene. */
@@ -59,7 +74,7 @@ export async function run(file, args, { cwd, env = process.env, ms = 120_000, bo
 /** An empty world on the engine checkout `engine`, serving this checkout's client. `page`: drawn as soul.game draws it.
  *  `gone(why)`: the world ended by itself. */
 export async function startWorld({ book, engine, port = 7400, page = false, log = () => {}, gone = () => {} }) {
-  const built = folder('souls-scene-client-'), client = join(built, 'client'), began = Date.now(), waited = () => Math.round((Date.now() - began) / 1000);
+  const built = book.folder('souls-scene-client-'), client = join(built, 'client'), began = Date.now(), waited = () => Math.round((Date.now() - began) / 1000);
   let p = null, said = '', dead = false, up = false;
   const last = () => said.trim().split('\n').at(-1).slice(0, 160);
   book.add(() => { rmSync(built, { recursive: true, force: true }); });
@@ -87,7 +102,7 @@ export async function startWorld({ book, engine, port = 7400, page = false, log 
 /** A home with the Souls of a cast file (`cast up`) and the scene's `page`, on the client the world serves. What was
  *  played stays when it ends: the page, and what the home wrote down of the scene. */
 export async function makeHome(world, castFile, { book, page, owner = 'scene-owner' }) {
-  const dir = folder('souls-scene-'), home = join(dir, '.souls'), env = { PATH: process.env.PATH, HOME: dir, SOULS_HOME: home, BRAIN_MODE: 'fake' };
+  const dir = book.folder('souls-scene-'), home = join(dir, '.souls'), env = { PATH: process.env.PATH, HOME: dir, SOULS_HOME: home, BRAIN_MODE: 'fake' };
   const command = (words, of) => run(process.execPath, [join(home, 'soul.mjs'), ...words], { cwd: dir, env, ...of });
   book.add(async () => {
     const souls = join(home, 'souls'), clients = () => processes().filter((c) => c.home === home);
