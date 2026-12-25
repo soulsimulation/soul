@@ -30,6 +30,9 @@ test('another argument on a kept fallback is refused by name, saying which and w
   assert.equal(r.code, 'act-args-not-first');
   assert.match(r.detail, /for=60 on yoga:me/);
   assert.match(r.detail, /on the first act, or send that act in its own call/);
+  // soulsimulation/soulsimulation#4932: two seats of a car, best first, read `seat=[object Object]`
+  const seats = ['left', 'right'].map((s) => ({ verb: 'eden:board', this: 'car', form: 'board', args: { seat: { node: 'car', slot: `back_${s}` } } }));
+  assert.match(rankedArgs(seats, seats).detail, /seat=car\/back_right on board:car/);
   // A fallback the local check dropped carries nothing to lose; a fallback kept as the first act sends its own.
   assert.deepEqual(rankedArgs(list, [list[1]]), { gait: undefined }, 'the first kept act carries its own arguments');
   assert.deepEqual(rankedArgs(list, [list[0]]), { gait: undefined }, 'a dropped fallback is not sent at all');

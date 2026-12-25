@@ -68,5 +68,5 @@ export function receivedParams(targets, gait, args) {
   };
 }
 
-// A form's words go as `{23: words}` (#3712); said back as the words.
-const shown = (v) => (v && typeof v === 'object' && !Array.isArray(v) && 23 in v ? v[23] : v);
+// A form's words go as `{23: words}` (#3712), a slot of another thing as `{node, slot}`; each is said back as it was given.
+const shown = (v) => (!v || typeof v !== 'object' || Array.isArray(v) ? v : 23 in v ? v[23] : typeof v.node === 'string' ? `${v.node}/${v.slot}` : v);

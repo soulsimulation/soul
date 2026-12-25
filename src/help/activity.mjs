@@ -78,7 +78,8 @@ export function howToOf(e) {
  * then kinds whose name holds every word (`hall lecture`), then kinds whose card names them as a synonym.
  */
 export function entriesNamed(kinds, words) {
-  const asked = wordsOf(words), whole = asked.join('_');
+  // a kind's own id, as `inspect` shows it (`eden:open_car`), is its plain name
+  const asked = wordsOf(/^[a-z0-9_]+:[a-z0-9_]+$/.test(words) ? local(words) : words), whole = asked.join('_');
   if (!asked.length) return [];
   const rank = (e) => {
     const name = local(e.kind);

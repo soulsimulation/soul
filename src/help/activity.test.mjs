@@ -111,6 +111,7 @@ test('K12: help <activity> covers a creator\'s own kinds, from the copy, with th
       note: 'its entry has no how-to text: its card, places and acts are all it says',
     });
     assert.deepEqual(activityHelp(home, 'film', kinds).howto.map((x) => x.kind), ['gene:cinema'], 'by a synonym on its card');
+    assert.equal(activityHelp(home, 'eden:lecture', kinds).howto[0].kind, 'eden:lecture', 'by the kind as inspect shows it');
     assert.equal(activityHelp(home, 'lecture', kinds).howto[0].kind, 'eden:lecture', 'the world\'s kinds are still there');
     assert.equal(activityHelp(home, 'lecture', kinds).howto[0].note, undefined, 'a kind with a how-to has no note');
   } finally { rmSync(home, { recursive: true, force: true }); }

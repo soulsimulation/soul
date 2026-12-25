@@ -327,7 +327,7 @@ export async function inspect(req) {
     ...(ways?.ways.length ? { ways_up: ways.ways.map((w) => ({ name: w.name, to: w.to })) } : {}), offers,
     ...(not_reached ? { not_reached } : {}), // souls#7462: the world's no-reach fact, by its reason and words
     related: related(rowsWithPlaces(namedRows(rows), heldKinds()), row.id), // K11
-    ...(entry || activity ? {} : { note: 'its kind\'s entry is not on this machine: walking to it is all that is known here' }),
+    ...(entry || activity ? {} : { note: `its kind's entry is not on this machine: act walk:${row.id} walks to it, act drive:${row.id} drives there from a car's wheel` }),
   }, null, { age });
 }
 

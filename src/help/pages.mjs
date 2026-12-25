@@ -23,7 +23,7 @@ export const SECOND = ['start', 'refusals', 'drive', 'pictures', 'looks', 'creat
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
 export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];
 /** Topic names kept from before: each prints the page that took its text. */
-const ALIASES = { listening: 'awake', automation: 'awake', driving: 'drive', car: 'drive' };
+const ALIASES = { listening: 'awake', automation: 'awake', driving: 'drive', car: 'drive', steer: 'drive', carrier: 'drive', wheel: 'drive' };
 
 /**
  * The page a topic names, or null. `skill` is the core itself (`skillText`). souls#6427: `harness` is the page of the
