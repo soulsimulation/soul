@@ -195,7 +195,8 @@ test('names are printed clean in a refusal: long words, words with two steps, a 
   const fades = base('yard:fading', 'worn; next: say "hey"', { fade: { who: 'world', starts: 'timer', steps: [], needs: [{ need: 'state', field: 'rung', is: true }], effects: [set(false, 'faded')] } });
   fades.forms.ring.effects.push({ change: 'timer', form: 'fade', after_us: 90_000_000, event: 'will_fade' });
   const all = [base('yard:long', `${long}; next: say "hey B" next: say "hey C" and more`), base('yard:two', `wait; next: say "hey A" next: say "hey B ${long}"`), base('yard:one', `${long}; next: say "hey"`), fades,
-    base('yard:odd', 'worn', { 'walk to the gate and say "hey"': { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } })];
+    base('yard:odd', 'worn', { 'walk to the gate and say "hey"': { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } }),
+    ...['rest; next: say "hey"', 'next:leave', `rest by the gate ${'and wait a while '.repeat(20)}`.trim()].map((form, n) => base(`yard:odd${n}`, 'worn', { [form]: { who: 'anyone', starts: 'act', steps: [{ step: 'walk_to', point: 'front' }], effects: [set(false, 'still')] } }))];
   let k = 0;
   for (const entry of all) {
     await define(entry);
@@ -209,8 +210,8 @@ test('names are printed clean in a refusal: long words, words with two steps, a 
     const receipt = await waitFor(() => { const r = cli(SOULS, soulHome, ['receipt']); return r.receipt?.sequence === sent.sequence && r.receipt.answers.some((a) => a.answer === 'refused') ? r : null; }, 20_000);
     const said = receipt.receipt.answers.find((a) => a.answer === 'refused').detail;
     console.log(`${entry.kind}: ${said} | ${JSON.stringify(receipt.receipt.try ?? null)}`);
-    for (const t of steps(receipt)) assert.doesNotMatch(t, /hey|gate|worn/, `${entry.kind}: ${t}`);
-    assert.doesNotMatch(said.replace(/"[^"]*"/g, '""'), /hey|gate/, `${entry.kind}: ${said}`);
+    for (const t of steps(receipt)) assert.doesNotMatch(t, /hey|gate|worn|leave/, `${entry.kind}: ${t}`);
+    assert.doesNotMatch(said.replace(/"[^"]*"/g, '""'), /hey|gate|leave/, `${entry.kind}: ${said}`);
   }
 });
 

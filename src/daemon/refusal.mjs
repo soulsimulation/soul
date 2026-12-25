@@ -49,11 +49,12 @@ const beginsAs = (step, own) => step === own || (step.startsWith(own) && /^[;,.�
 /**
  * The world's words `text` for a refusal, clean, with each author's words of `kinds` in them as `put` gives them (`''`: out, with the colon before
  * them). The world writes those raw, after its own (`<its words>: <theirs>; next: <its step>`), and cuts what is too long with a mark (replica
- * `answer_detail`): the beginning before the mark is found too. A step that begins as one in an author's words does, or holds a name of theirs that no
+ * `answer_detail`): the beginning before the mark is found too. A step that is cut, begins as one in an author's words does, or holds a name of theirs that no
  * command is written with, is theirs or not to be told from it: then all from the first `next:` on is.
  */
 function worldSaid(text, kinds, put) {
-  let out = cleanName(text, Infinity);
+  const clean = cleanName(text, Infinity);
+  let out = clean;
   const { said, odd } = authoredIn(kinds), kept = [], whole = (s) => s.replace(/\u0000(\d+)\u0000/g, (_, k) => kept[Number(k)]);
   const take = (from, to) => {
     const words = put(out.slice(from, to));
@@ -63,14 +64,19 @@ function worldSaid(text, kinds, put) {
   for (const own of said) {
     for (let at = out.indexOf(`: ${own}`); at >= 0; at = out.indexOf(`: ${own}`, at + 1)) if (/^(?:$|[;,\s])/.test(out.slice(at + 2 + own.length))) take(at + 2, at + 2 + own.length);
   }
+  const by = "world's "; // a form the world starts itself, by its name
+  for (const o of odd) for (let at = out.indexOf(by + o); at >= 0; at = out.indexOf(by + o, at + 1)) take(at + by.length, at + by.length + o.length);
   const cut = out.indexOf('…');
   if (cut >= 0) {
-    for (let at = out.indexOf(': '); at >= 0 && at + 2 < cut; at = out.indexOf(': ', at + 1)) {
-      if (said.some((own) => own.startsWith(out.slice(at + 2, cut)))) { take(at + 2, cut + 1); break; }
+    cut: for (const [lead, own] of [[': ', said], [by, odd]]) for (let at = out.indexOf(lead); at >= 0 && at + lead.length < cut; at = out.indexOf(lead, at + 1)) {
+      if (own.some((o) => o.startsWith(out.slice(at + lead.length, cut)))) { take(at + lead.length, cut + 1); break cut; }
     }
   }
-  const step = out.includes(NEXT) ? out.slice(out.lastIndexOf(NEXT) + NEXT.length).trim() : '';
-  if (step && (odd.some((o) => step.includes(o)) || said.some((own) => own.split(NEXT).slice(1).some((s) => beginsAs(step, s.trim()))))) {
+  // Read with the authors' words taken out and as it came: taking some out can leave a name that is no longer whole. More than one `next:` left is not the
+  // world's alone, which writes one. `, or `: the wait it adds to a step (needs.rs `with_wait`).
+  const lastOf = (t) => t.slice(t.lastIndexOf(NEXT) + NEXT.length).trim();
+  const theirs = (step) => !step || step.endsWith('…') || odd.some((o) => step.includes(o)) || [...said, ...odd].some((own) => own.split(NEXT).slice(1).some((s) => step.split(', or ').some((x) => beginsAs(x, s.trim()))));
+  if (out.includes(NEXT) && (out.indexOf(NEXT) !== out.lastIndexOf(NEXT) || theirs(lastOf(out)) || theirs(lastOf(clean)))) {
     const from = out.indexOf(NEXT), words = put(whole(out.slice(from)));
     out = `${out.slice(0, from).replace(/[;\s]+$/, '')}${words && from > 0 ? '; ' : ''}${words}`;
   }
