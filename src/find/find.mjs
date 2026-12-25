@@ -308,7 +308,8 @@ function withKind(row, kinds, cache, rows = null, around = null) {
   let c = cache.get(k);
   if (!c) { const verbs = verbsOf(e); cache.set(k, (c = { what: kindWordsOf(e), card: cardWordsOf(e), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(e) })); }
   const s = stateOf(row, c.defs, rows, soul ? around : null), states = stateWordsOf(s);
-  const out = { ...own, what: c.what.length ? [...own.what, ...c.what] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((t) => tokensOf(t.word)), states };
+  const said = SAID.get(kinds)?.get(plain(row.kind)) ?? [];
+  const out = { ...own, what: c.what.length || said.length ? [...own.what, ...c.what, ...said] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((t) => tokensOf(t.word)), states };
   if (!soul) return out;
   const named = (r) => [...tokensOf(r.name), ...kindTokens(r.kind)];
   return { ...out, holding: (s.holding ?? []).flatMap(named), on: s.on ? named(s.on) : [], doing: (s.activity ?? []).flatMap((a) => tokensOf(a.word)), soul: s, doingSaid: doingOf(s) };
@@ -334,10 +335,14 @@ export function kindWordsOf(e) {
   const said = (key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
   return [e.card?.category, ...(e.card?.synonyms ?? []).map(said), ...Object.keys(e.forms ?? {})].flatMap(tokensOf);
 }
+/** souls#6449: a world's words for the kinds that have no entry, by the kinds object they came with: a one-off model (Mars's
+ *  folding table) goes by the entry it borrows, and its own kind's words are read beside that entry's. */
+const SAID = new WeakMap(), plain = (k) => String(k ?? '').replace(/@.*$/, '');
 /** #6449: `kinds` with the world's words for a kind (field 110: `eden:bench`, or `bench` for any namespace) added to its
  *  card's synonyms, which `find` reads as the word itself when it is not a key of the entry's text. */
 export function withWorldWords(kinds, said) {
-  const out = { ...kinds };
+  const out = { ...kinds }, own = new Map([...said].filter(([k]) => /:/.test(k) && !kinds[k]).map(([k, words]) => [k, words.flatMap(tokensOf)]));
+  if (own.size) SAID.set(out, own);
   for (const [k, e] of Object.entries(kinds)) {
     const words = said.get(k) ?? said.get(k.replace(/^[^:]*:/, ''));
     if (words?.length && e && typeof e === 'object') out[k] = { ...e, card: { ...(e.card ?? {}), synonyms: [...(e.card?.synonyms ?? []), ...words] } };

@@ -2025,9 +2025,18 @@ export function kindWordsText(text, kind, words) {
   if (words.length) map.set(kind, words); else map.delete(kind);
   return [...map].map(([k, w]) => `${k} = ${w.join(', ')}`).join('\n');
 }
+/** Whether a thing of `kind` stands in the world: a one-off model has a kind of its own, which `find` prints and no library holds. */
+async function stands(kind, ask) {
+  for (let cursor = 0; cursor !== undefined;) {
+    const c = await ask({ op: 'context', words: kind, cursor });
+    if (c.targets?.some((t) => String(t.kind).replace(/@.*$/, '') === kind)) return true;
+    cursor = c.ok === false ? undefined : c.nextCursor;
+  }
+  return false;
+}
 /** Sets one kind's line of the root's field 110 in one edit, the whole field at once; refused past the field's limit. */
 export async function runKindWords(k, ask, known) {
-  if (known && Object.keys(known).length && !(k.kind in known)) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library` };
+  if (known && Object.keys(known).length && !(k.kind in known) && k.words.length && !(await stands(k.kind, ask))) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library, and no thing here is of that kind` };
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
   const text = kindWordsText(root.words?.[F_KIND_WORDS] ?? '', k.kind, k.words), bytes = Buffer.byteLength(text);

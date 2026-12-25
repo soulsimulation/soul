@@ -88,7 +88,7 @@ async function main(argv) {
     await pause(2000);
     out.thing = await travels(() => god('about', other.id, '--alias', 'zebrawood perch'), () => [['zebrawood perch', other.id]]);
     await pause(2000);
-    const kind = things.map((r) => String(r.kind).replace(/@.*$/, '')).find((k) => /^eden:(bench|chair|table|sofa|bed|bench_seat|stool)$/.test(k)), offered = async (word) => (await w.ask({ op: 'find', words: word })).found?.some((f) => String(f.kind).replace(/@.*$/, '') === kind);
+    const kind = things.map((r) => String(r.kind).replace(/@.*$/, '')).find(Boolean), offered = async (word) => (await w.ask({ op: 'find', words: word })).found?.some((f) => String(f.kind).replace(/@.*$/, '') === kind);
     if (kind) { // a world of one-off models (Mars College) has none of these
       const d1 = pipe.seen.down, t1 = performance.now(); await god('kind-words', kind, '--alias', 'quillon'); const t2 = performance.now();
       while (!(await offered('quillon')) && performance.now() - t2 < 10_000) await pause(20);

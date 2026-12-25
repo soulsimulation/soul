@@ -1,7 +1,7 @@
 // souls#6389: two ways a request that names the thing right was answered with nothing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { find } from './find.mjs';
+import { find, withWorldWords } from './find.mjs';
 
 const kinds = { 'eden:quarry': { kind: 'eden:quarry', text: { card: 'A pit where stone was cut.' }, card: { text: 'card', category: 'building' } },
   'eden:old_wagon': { kind: 'eden:old_wagon', text: { card: 'A wagon.' }, card: { text: 'card', category: 'vehicle' } } };
@@ -17,4 +17,12 @@ test('a clause\'s own words count before they are left out', () => {
   const rows = [row('a', 'wagon 1', 'eden:wagon'), row('b', 'wagon 2', 'eden:old_wagon', { what: 'It lost its wheels long ago.' })];
   assert.equal(find(rows, 'the wagon that lost wheels', { kinds }).found[0]?.id, 'b');
   assert.equal(find(rows.slice(0, 1), 'the wagon that lost wheels', { kinds }).found[0]?.id, 'a', 'no row holds them: the words before it');
+});
+test('a world\'s words for a one-off kind find its things, though the kind has no entry of its own', () => {
+  const rows = [row('t', 'workshop table', 'mars:folding_table_3', { entry: 'eden:old_wagon' }), row('o', 'wagon 2', 'eden:old_wagon')];
+  const said = withWorldWords(kinds, new Map([['mars:folding_table_3', ['trestle']]]));
+  const got = find(rows, 'trestle', { kinds: said }).found;
+  assert.deepEqual(got.map((r) => r.id), ['t']);
+  assert.ok(got[0].why.includes('is: trestle'), JSON.stringify(got[0].why));
+  assert.deepEqual(find(new Map(rows.map((r) => [r.id, r])), 'trestle', { kinds: said }).found.map((r) => r.id), ['t'], 'in an indexed copy too');
 });

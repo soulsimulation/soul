@@ -38,6 +38,15 @@ test('kind-words: reads the root, sends one set of field 110 with the whole text
   assert.equal(unknown.code, 'kind-words.kind-unknown');
 });
 
+test('kind-words: a kind only a thing here has, as `find` prints it, is taken; the second page is read too; one no thing has is refused', async () => {
+  const sent = [], pages = [{ ok: true, targets: [{ kind: 'eden:folding_table_30' }], nextCursor: 1 }, { ok: true, targets: [{ kind: 'eden:folding_table_3' }] }];
+  const ask = async (req) => (req.op === 'context' ? pages[req.cursor] : req.op === 'fields' ? { ok: true, id: 'r-1', fields: {} } : (sent.push(req), { ok: true }));
+  assert.equal((await runKindWords({ kind: 'eden:folding_table_3', words: ['trestle'] }, ask, { 'eden:bench': {} })).ok, true);
+  assert.deepEqual(sent.pop().ops[0].value, { words: 'eden:folding_table_3 = trestle' });
+  assert.equal((await runKindWords({ kind: 'eden:folding_table', words: ['trestle'] }, ask, { 'eden:bench': {} })).code, 'kind-words.kind-unknown');
+  assert.equal(sent.length, 0);
+});
+
 test('kind-words: a map that would pass 2,000 bytes is refused with the limit, and nothing is sent (A4)', async () => {
   const lines = Array.from({ length: 54 }, (_, i) => `eden:kind_${i} = a long other name ${i}`).join('\n');
   assert.ok(Buffer.byteLength(lines) < KIND_WORDS_BYTES);
