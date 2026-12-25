@@ -207,9 +207,9 @@ export const placesOf = (spots, { space, ground, kind, heightOf = () => 0 }) => 
 });
 
 /** Which of `spots` the world means by `edit.free-place-blocked`, which gives no operation's number: it says where a Soul stands to take
- *  the seat it would cover or cut off, `stand point (x, z) m on <floor>`; the spot nearest to that, on that floor. Null when it says none. */
+ *  the seat it would cover or cut off, `stand point (x, z) m on <name> (<floor's id>)`; the spot nearest to that, on that floor. Null when it says none. */
 export function spotBlocking(detail, spots, space) {
-  const m = /stand point \((-?[\d.]+), (-?[\d.]+)\) m on ([0-9a-z]+-\d+)/.exec(String(detail ?? '')), floor = m && space.planOf(m[3]);
+  const m = /stand point \((-?[\d.]+), (-?[\d.]+)\) m on (?:.*? \()?([0-9a-z]+-\d+)\b/.exec(String(detail ?? '')), floor = m && space.planOf(m[3]);
   if (!floor) return null;
   const p = space.pointOf(m[3], [m[1] * 1000, 0, m[2] * 1000]), on = (id) => (floor.kind === 'eden:floor' ? space.aboveOf(id, 'eden:floor') === floor.id : space.aboveOf(id, 'eden:floor') === null);
   const near = spots.filter((s) => on(s.in)).map((s) => ({ s, d: Math.hypot(s.at[0] - p[0], s.at[1] - p[1]) })).sort((a, b) => a.d - b.d)[0];
