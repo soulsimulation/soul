@@ -369,8 +369,11 @@ test('words kept over a long time away stay old words: a wake, and `pending`', a
 
 test('words an hour old stay old words when the connection drops once just after the return, before they came', async (t) => {
   const c = await client(t), hour = 3_600_000;
+  /** The world says something (here an empty inbox: the client has now heard it again), then the connection is gone and back. */
   const drop = async () => {
-    const dialled = c.roots.dialled.length;
+    const dialled = c.roots.dialled.length, acks = () => c.roots.told.filter((f) => f.inboxAck).length, before = acks();
+    c.frame([]);
+    await c.until('the world heard again', () => acks() > before);
     c.roots.cut();
     await c.until('back', async () => { const s = await c.ask('status'); return c.roots.dialled.length > dialled && s.connected && !s.syncing; });
   };
