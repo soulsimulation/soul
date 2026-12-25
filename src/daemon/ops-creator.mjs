@@ -37,7 +37,7 @@ let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home
 export function bind(d) {
   ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
-  held = null;
+  held = null; exportedAt = new Map();
 }
 
 // --- souls#6470: edits held until the Souls in the way have moved (`--when-clear`, `held`; creator/held.mjs) --------
@@ -300,7 +300,13 @@ const wholeIn = (op, frame) => (!entriesOf(frame).length && (staysIn(frame).stay
 /** What the undos of a build's steps left, as one: a thing that a later step's undo took away is in it no more. */
 const leftOfBuild = (undone) => leftOf(undone, (a) => goneOf((a[TURNED]?.things ?? []).filter((t) => t.did === 'placed').map((t) => t.id), a.stays));
 
-/** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
+/** The versions of the copy that the last exports were written of, by the number each says (`at`), the newest last. */
+const EXPORTS_MOST = 8;
+let exportedAt = new Map();
+
+/** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). With `at`, which one of the
+ *  last exports said (soulsimulation/soulsimulation#10541), it is an edit of the world as that has it: what it touches or takes away
+ *  with something is another since, or something was put in it since, and the world refuses it whole, `edit.stale`. */
 async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   // An undo or a redo (G4, #3694) carries no batch; a build's step carries its build's and step's names.
@@ -314,6 +320,8 @@ async function editOnce(req) {
   // meets, and to answer it as its commit would; nothing is written. A kit without the check cannot ask it.
   const check = !undo && req.check === true;
   if (check && typeof wire.wireEditCheck !== 'function') return { ok: false, code: 'edit.check-unavailable', sent: false, local: true, detail: 'this client\'s kit cannot ask the world to check an edit: update the client' };
+  const as = undo || req.at === undefined ? null : exportedAt.get(Number(req.at));
+  if (as === undefined) return { ok: false, code: 'edit.at-unknown', sent: false, local: true, detail: 'at is what one of the last exports of this running client said: export again' };
   const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
   const age = await ageAfter();
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
@@ -341,16 +349,17 @@ async function editOnce(req) {
   // `intent.stale-seq` for good. So a creator's edit is numbered by the clock too, and never below the last.
   const before = state.sequence;
   state.sequence = Math.max(state.sequence + 1, Date.now() * 1000);
-  // Planned at the copy's version: its sequence is the version the world checks the batch's nodes against.
+  // Planned at the copy's version, or at the export's: its sequence is the version the world checks the batch's nodes against.
+  const planned = unhex(as ?? daemon.copyVersion);
   let bytes;
   try {
     bytes = check
-      ? wire.wireEditCheck(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), batch)
+      ? wire.wireEditCheck(scope, seat.grant.counter, BigInt(state.sequence), planned, batch)
       : of !== null
-      ? wire.wireTurnOf(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), req.op === 'redo', of)
+      ? wire.wireTurnOf(scope, seat.grant.counter, BigInt(state.sequence), planned, req.op === 'redo', of)
       : undo || step
-      ? wire.wireEditAsked(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), undo ? req.op : 'step', batch ?? '', step?.build ?? '', step?.step ?? '')
-      : wire.wireEdit(scope, seat.grant.counter, true, BigInt(state.sequence), unhex(daemon.copyVersion), batch);
+      ? wire.wireEditAsked(scope, seat.grant.counter, BigInt(state.sequence), planned, undo ? req.op : 'step', batch ?? '', step?.build ?? '', step?.step ?? '')
+      : wire.wireEdit(scope, seat.grant.counter, true, BigInt(state.sequence), planned, batch);
   } catch (e) {
     state.sequence = before;
     return closing({ ok: false, code: 'edit.batch', sent: false, detail: String(e.message ?? e).slice(0, 200) }, null, { age });
@@ -798,6 +807,8 @@ export async function creatorOp(req) {
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
       writeFileSync(file, JSON.stringify(out));
+      exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
+      if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
       return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, at: out.at, ...age };
     }
     case 'import': {

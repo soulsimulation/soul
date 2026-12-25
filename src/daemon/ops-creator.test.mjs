@@ -375,6 +375,26 @@ test('soulsimulation/soulsimulation#10541: an undo that names its edit takes tha
   assert.equal((await creatorOp({ op: 'kept' })).code, 'kept.cannot-say');
 });
 
+test('soulsimulation/soulsimulation#10541: an edit can say which export it was made from, and is planned at that version', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-edit-at-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), planned = [], version = (n) => Buffer.from(encode([0, 0, 0, n])).toString('hex'), daemon = { copyVersion: version(7), signedIn: true };
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => '{}', record: () => null, rows: () => new Uint8Array() }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: (h) => h,
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1 })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { planned.push(a.at(-2)); return new Uint8Array(8); } }, daemon,
+  });
+  const ops = [{ op: 'remove', node: 'a-1' }], write = async () => (await creatorOp({ op: 'export', file: join(home, 'w.json') })).at, at = await write();
+  daemon.copyVersion = version(9); // somebody has put something down since
+  assert.equal((await creatorOp({ op: 'edit', ops, at })).ok, true); assert.equal((await creatorOp({ op: 'edit', ops })).ok, true);
+  assert.deepEqual([planned, at], [[version(7), version(9)], 7]);
+  // one that this running client has not written, or not lately, is never taken for the newest
+  const a = await creatorOp({ op: 'edit', ops, at: 8 }); assert.deepEqual([a.ok, a.code, a.sent, planned.length], [false, 'edit.at-unknown', false, 2]);
+  for (let n = 10; n < 18; n++) { daemon.copyVersion = version(n); await write(); }
+  assert.equal((await creatorOp({ op: 'edit', ops, at })).code, 'edit.at-unknown'); assert.equal((await creatorOp({ op: 'edit', ops, at: 10 })).ok, true);
+});
+
 test('soulsimulation/soulsimulation#10541: a refusal without a sequence is the edit\'s that an older world can\'t read, then the question\'s', () => {
   const q = Object.assign(() => {}, { kept: true }), u = Object.assign(() => {}, { unread: UNNAMED }), e = Object.assign(() => {}, { unread: null });
   assert.deepEqual(unreadEdits(new Map([[1, q], [2, u], [3, e]])), [2]);
