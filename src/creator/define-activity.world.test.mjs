@@ -239,3 +239,47 @@ test('the record in `help acts`, copied as it stands, is defined and placed, and
   assert.equal(wrong.code, 'kind.invalid', JSON.stringify(wrong));
   assert.ok(wrong.fix.includes(ENTRY_FORMAT) && wrong.fix.includes('help acts'), wrong.fix);
 });
+
+test('a world\'s own kinds and the things of them come back from its file, once; a clone of one is one more', async () => {
+  const own = (name, tint) => ({
+    format: 'souls-entry/1', kind: `yard:${name}`, owner: 'thing', geometry: { bounds_mm: [300, 900, 300] },
+    state: { rung: { n: 28, type: 'bool', default: false, audience: { rule: 'everyone' } } },
+    points: { front: { role: 'stand', at_mm: [0, 0, 700], yaw_mdeg: 180000 } },
+    forms: { ring: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'rung', is: false, says: 'busy' }], steps: [{ step: 'walk_to', point: 'front' }], effects: [{ change: 'set', field: 'rung', to: true, event: 'rang' }] } },
+    looks: { shape: { shapes: [{ kind: 'box', at: [0, 450, 0], size: [300, 900, 300], round: 0, tint: 'wood', pitch: 0 }], round: 0, palette: { wood: tint }, tags: ['bell'] } },
+    text: { card: `A small ${name}.`, busy: 'It rang' }, card: { text: 'card', category: 'signs' },
+  });
+  const nodes = () => cli(GOD, godHome, ['describe']).nodes, of = (name) => nodes().filter((n) => n.kind.startsWith(`yard:${name}@`) || n.kind === `yard:${name}`);
+  /** The definitions of the two in the world's file `name`: [full name, record, id]. */
+  const kindsIn = (name) => {
+    const file = join(dir, name);
+    assert.equal(cli(GOD, godHome, ['export', file]).ok, true);
+    return JSON.parse(readFileSync(file, 'utf8')).nodes.filter((n) => n.kind.startsWith('souls:kind') && /^yard:(bell|gong)@/.test(n.fields[1])).map((n) => [n.fields[1], n.fields[2].hex, n.id]).sort();
+  };
+  const ground = nodes().find((n) => /:ground$/.test(n.kind)).id;
+  for (const [name, tint] of [['bell', '#7d5a3a'], ['gong', '#aa7711']]) assert.equal(cli(GOD, godHome, ['define', shortFile(`${name}.json`, own(name, tint))]).ok, true);
+  const were = [placed(cli(GOD, godHome, ['place', 'yard:bell', '--in', ground, '--at', '12,0,8', '--title', 'the old bell'])), placed(cli(GOD, godHome, ['place', 'yard:gong', '--in', ground, '--at', '14,0,8']))];
+  const kinds = kindsIn('own.json');
+  assert.equal(kinds.length, 2);
+  assert.ok(kinds.every(([name]) => name.length > 64), 'the file holds their full names, as every file made before does');
+  for (const id of [...were, ...kinds.map((k) => k[2])]) assert.equal(cli(GOD, godHome, ['remove', id]).ok, true);
+  assert.deepEqual([of('bell'), of('gong'), kindsIn('without.json')], [[], [], []], 'nothing of them is left');
+
+  const first = cli(GOD, godHome, ['import', join(dir, 'own.json')]);
+  assert.deepEqual([first.ok, first.placed], [true, 4], JSON.stringify(first));
+  const [bell] = of('bell');
+  assert.ok(bell && !were.includes(bell.id) && of('gong').length === 1);
+  assert.equal(bell.name, 'the old bell');
+  assert.deepEqual(kindsIn('after.json').map((k) => k.slice(0, 2)), kinds.map((k) => k.slice(0, 2)), 'the same records under the same names: looks, words and acts');
+  const again = cli(GOD, godHome, ['import', join(dir, 'own.json')]);
+  assert.deepEqual([again.ok, again.edits, again.placed], [true, 0, 0], JSON.stringify(again));
+
+  const copy = cli(GOD, godHome, ['clone', bell.id, '--at', '16,4']);
+  assert.equal(copy.ok, true, JSON.stringify(copy));
+  assert.deepEqual(of('bell').map((n) => n.kind), [bell.kind, bell.kind]);
+
+  if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  await waitFor(() => { cli(SOULS, soulHome, ['look']); return cli(SOULS, soulHome, ['inspect', bell.id]).ok; }, 20_000);
+  done(cli(SOULS, soulHome, ['act', `ring:${bell.id}`, '--wait']));
+});

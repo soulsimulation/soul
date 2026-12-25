@@ -130,3 +130,16 @@ test('#5006 row 33: a title and a calendar entry\'s words go over as words; a wo
   assert.deepEqual(batchValue(says('x-1'), new Map(), { 'x-1': 'a b' }), { words: 'a b' });
   assert.equal(batchValue({ map: [[22, { id: 'x-1' }]] }, new Map(), { 'x-1': 'a b' }), null, 'only a words record');
 });
+
+test('the kinds a world defines go in by their records, without the full name; one the other world defines already is that kind', () => {
+  const kind = (id, scope, name) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `yard:${name}@1220${'ab'.repeat(32)}`, 2: { hex: Buffer.from(name).toString('hex') } });
+  const file = world(S, [kind(`${S}-2`, S, 'bell'), kind(`${S}-3`, S, 'lamp'), node(`${S}-4`, `yard:bell@1220${'ab'.repeat(32)}`, `${S}-1`)]);
+  const edits = drain(importOf(file, world(T)));
+  assert.deepEqual(edits[0].filter((o) => o.kind === 'souls:kind@1').map((o) => o.fields), ['bell', 'lamp'].map((n) => ({ 2: { hex: Buffer.from(n).toString('hex') } })));
+  assert.equal(edits.flat().filter((o) => o.op === 'place').length, 3);
+  // both there, in another order, and one more; the thing is the one of its kind
+  const has = world(T, [kind(`${T}-7`, T, 'gate'), kind(`${T}-8`, T, 'lamp'), kind(`${T}-9`, T, 'bell'), node(`${T}-10`, `yard:bell@1220${'ab'.repeat(32)}`, `${T}-1`)]);
+  assert.deepEqual(drain(importOf(file, has)), []);
+  // one kind here and one there, each the only one: not the same, and neither is written over
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(T, [kind(`${T}-7`, T, 'gate')]))).flat().map((o) => o.op), ['place']);
+});
