@@ -3453,9 +3453,15 @@ async function answer(req, conn = null) {
   switch (req.op) {
     // `look --message <id>`: what the owner's message was about, in full, open or closed
     case 'about': {
-      const id = String(req.id ?? ''), said = saidOf.get(id);
-      if (said) return { ok: true, id, about: aboutFor({ said }).about ?? {} };
-      if (mail.has(id) || closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
+      const id = String(req.id ?? ''), said = mail.get(id)?.said ?? saidOf.get(id);
+      if (said) {
+        // the middle of each thing selected, metres over the spot it stands on: where a picture shows it
+        const about = aboutFor({ said }).about ?? {}, rows = rowsOf(copy), kinds = heldKinds();
+        const up = (s) => { const r = rows.get(s.id), tall = kinds[r?.entry ?? r?.kind]?.geometry?.bounds_mm?.[1]; return r?.soul ? 1 : tall > 0 ? tall / 2000 : 0; };
+        return { ok: true, id, about, middle: Object.fromEntries((about.selected ?? []).map((s) => [s.id, up(s)])) };
+      }
+      if (!mail.has(id) && closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} is answered, and what it was about is no longer kept, or it said nothing of it` };
+      if (mail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
       return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
     }
     case 'pending': {

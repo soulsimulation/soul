@@ -157,9 +157,15 @@ test('what a message was about is asked by its id, in full, open or answered (lo
   const c = await client(t, 'creator'), view = { from: [3, 8, 9], to: [3, 0, -2] };
   await c.put('m_1', `make THAT one red\n${line({ selected: [{ id: `${HEX}.2`, at: [3, -2] }], view })}`); await c.put('m_2', 'and now the one beside it');
   const open = await c.ask('about', { id: 'm_1' });
-  assert.deepEqual([open.ok, open.about.view, open.about.selected[0].kind], [true, view, 'eden:lamp']);
+  assert.deepEqual([open.ok, open.about.view, open.about.selected[0].kind, open.middle], [true, view, 'eden:lamp', { [`${HEX}-2`]: 0 }]);
+  // the last fifty are kept past their answer; one still open is never forgotten
+  for (let k = 10; k < 61; k++) await c.put(`m_${k}`, `look here\n${line({ view })}`);
+  assert.deepEqual((await c.ask('about', { id: 'm_1' })).about, open.about);
   assert.equal((await c.ask('ack', { id: 'm_1', reply: 'red', close: 'done' })).ok, true);
-  assert.deepEqual((await c.ask('about', { id: 'm_1' })).about, open.about, 'once answered too');
+  const late = await c.ask('about', { id: 'm_1' });
+  assert.deepEqual([late.code, /no longer kept/.test(late.detail)], ['look.no-view', true]);
+  assert.equal((await c.ask('ack', { id: 'm_60', reply: 'seen', close: 'done' })).ok, true);
+  assert.deepEqual((await c.ask('about', { id: 'm_60' })).about.view, view, 'once answered too');
   assert.deepEqual((await c.ask('about', { id: 'm_2' })).code, 'look.no-view');
   assert.deepEqual((await c.ask('about', { id: 'm_9' })).code, 'look.message-unknown');
 });

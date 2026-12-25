@@ -171,29 +171,29 @@ async function launch(pw, profile, size) {
 
 /**
  * Runs in the page (serialized: it uses nothing from this module): the camera put at `from`, looking at `to` (metres),
- * and where in the picture, px from its top left, each thing of `ids` stands; false for one out of the picture.
+ * by the page's own shot camera (`?shot=1`, LiveWorld `shotCamera`), which holds it there until the picture and brings an
+ * eye under the ground clear of it (`lifted`, `closer` m, `raised` degrees). `things`: `[id, m over its own spot]`, each
+ * answered with where it stands in the picture, px from its top left; else `out of the picture`, or `not on this page`.
+ * null: a page without that camera.
  */
-export function lookFrom([from, to, ids]) {
-  const v = globalThis.v2, c = v.cam.camera, P = c.position.constructor;
-  v.director.free();
-  c.position.set(...from);
-  v.cam.controls.target.set(...to);
-  c.lookAt(...to);
-  v.cam.controls.update();
+export function lookFrom([from, to, things]) {
+  const e = globalThis.__soulsEntity, world = globalThis.v2?.world, c = e?.camera;
+  if (typeof e?.shotCamera !== 'function' || !c || !world) return null;
+  const pin = e.shotCamera(from, to), P = c.position.constructor;
   c.updateMatrixWorld();
-  const spot = (id) => {
+  const spot = ([id, up]) => {
     const key = id.replace(/-(\d+)$/, '.$1');
-    if (!v.world.nodes.has(key)) return false;
-    const e = v.world.frame(key).elements, p = new P(e[12], e[13], e[14]).project(c);
-    return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : false;
+    if (!world.nodes.has(key)) return 'not on this page';
+    const m = world.frame(key).elements, p = new P(m[12], m[13] + up, m[14]).project(c);
+    return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : 'out of the picture';
   };
-  return { eye: c.position.toArray(), target: v.cam.controls.target.toArray(), at: Object.fromEntries(ids.map((id) => [id, spot(id)])) };
+  return { eye: pin.eye, target: pin.at, ...Object.fromEntries(['lifted', 'closer', 'raised'].filter((k) => pin[k] > 0).map((k) => [k, pin[k]])), at: Object.fromEntries(things.map((t) => [t[0], spot(t)])) };
 }
 
 /**
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
  * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given). `o.view` (`{ from, to }`,
- * metres; `look --message`) puts the camera there instead of aiming at a name; `o.ids` are the things found in it.
+ * metres; `look --message`) puts the camera there instead of aiming at a name; `o.things` (as `lookFrom` takes them) are looked for in it.
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]) }) {
   const started = Date.now();
@@ -208,12 +208,12 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
       return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
     }
     if (o.view) {
-      const put = () => page.evaluate(lookFrom, [o.view.from, o.view.to, o.ids ?? []]);
-      await put();
+      const put = () => page.evaluate(lookFrom, [o.view.from, o.view.to, o.things ?? []]);
+      if (!await put()) throw fail('page-not-drawing', 'this page has no camera that can be put where your owner\'s stood');
       await settle(page);
-      const stood = await put(), at = await picture(page, out); // again: what was selected may move
+      const { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
       const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
-      return { ok: true, picture: out, camera: { mode: 'message', is: CAMERAS.message, eye: r1(stood.eye), target: r1(stood.target) }, ...(o.ids?.length ? { in_picture: stood.at } : {}), at, browser: drawn.browser, ms: Date.now() - started };
+      return { ok: true, picture: out, camera: { mode: 'message', is: CAMERAS.message, eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
     }
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);

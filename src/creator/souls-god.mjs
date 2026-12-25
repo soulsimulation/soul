@@ -248,7 +248,8 @@
 //                                                the nearest things, each with its id and metres (space.mjs)
 //   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
 //                                                what the owner saw as they wrote that message (the view it came with), and
-//                                                where in the picture each thing they had selected is (`in_picture`, px)
+//                                                where in the picture each thing they had selected stands (`in_picture`,
+//                                                px), be it behind another
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
