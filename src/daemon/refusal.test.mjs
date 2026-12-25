@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { walkedFor, activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
+import { stepIn, walkedFor, activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
+import { nameSaid, shownEntry } from '../soul/clean.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -49,8 +50,35 @@ test('a refusal line keeps its seven fields and its detail, spaces and all; othe
 test('the detail reads in metres and names the bodies it means, when the copy has one row for the short id', () => {
   assert.equal(readableDetail('souls:hug: ab:7 stands 7550000 µm from its place, it steps at most 700000 µm', rows.values()),
     `souls:hug: Ada (${ada.id}) stands 7.55 m from its place, it steps at most 0.70 m`);
-  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `the basket (${basket.id}) and ${UNKNOWN_HERE} (ee:5)`, 'an id the copy lacks is said to be unknown, never left bare (#8796)');
+  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `"the basket" (${basket.id}) and ${UNKNOWN_HERE} (ee:5)`, 'an id the copy lacks is said to be unknown, never left bare (#8796)');
   assert.equal(readableDetail('x'.repeat(500), []).length, 400);
+});
+
+test('names are printed clean in a refusal: a kind\'s own words stand in quotes, and the world\'s step is read apart from them', () => {
+  const says = 'Wait; next: stand by the old "door"', kinds = { 'my:bell': { kind: 'my:bell', text: { busy: says }, forms: { ring: { needs: [{ need: 'state', says: 'busy' }] } } } };
+  const sent = (text) => sentDetail(text, [], kinds), shown = (text) => readableDetail(text, [], kinds);
+  // the world's own step comes after them, or none does
+  assert.equal(shown(`its ringing is yes; it must be no: ${says}; next: stop`), 'its ringing is yes; it must be no: "Wait; next: stand by the old \'door\'"; next: stop');
+  assert.equal(sent(`its ringing is yes; it must be no: ${says}; next: stop`), 'its ringing is yes; it must be no; next: stop');
+  assert.equal(sent(`its ringing is yes; it must be no: ${says}`), 'its ringing is yes; it must be no');
+  assert.equal(stepIn(sent(`its ringing is yes; it must be no: ${says}`)), '');
+  assert.equal(stepIn(sent(`it is wet: ${says}; its rain becomes 0 in 2 s, when its trip ends; next: stop, or wait 2 s, then ask again`)), 'stop, or wait 2 s, then ask again');
+  assert.equal(stepIn(sent(`it is wet: ${says}; its rain becomes 0 in 2 s, when its trip ends`)), '');
+  // cut by the world to its room (`answer_detail`): the beginning before the mark, and an end that stands alone
+  assert.equal(sent('it is wet: Wait; next: stand by…; next: stop'), 'it is wet; next: stop');
+  assert.equal(stepIn(sent('it is wet: Wait; next: stand by the…')), '');
+  assert.equal(stepIn(sent('it is wet: Wa…; next: stand by the old "door"')), '');
+  assert.equal(stepIn(sent('next: stand by the…')), '');
+  // nothing unseen and no backtick in either
+  assert.equal(shown('it is `wet`\u202e\n now'), 'it is wet now');
+  // words of the world's own that only look like an author's stay
+  assert.equal(sent('you hold no lib:letter; next: pick_up lib:letter'), 'you hold no lib:letter; next: pick_up lib:letter');
+});
+
+test('names are printed clean in a next step: one with a name no command is written with is left out', () => {
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'go `now`\nmore: on': {}, play: { takes: { 'quite calm': {} } } }, state: { mood: { of: ['calm', 'very calm now'] } } }) };
+  for (const step of ['go `now`\nmore: on', 'play with quite calm 3', 'ring with mood very calm now']) assert.equal(stepIn(sentDetail(`it is taken; next: ${step}`, [], kinds)), '', step);
+  assert.equal(stepIn(sentDetail('it is taken; next: ring with mood calm', [], kinds)), 'ring with mood calm');
 });
 
 test('soulsimulation#8188: a Soul\'s short id, counter 0, reads as its body\'s name, as the piano\'s who-may sent it', () => {
@@ -466,7 +494,7 @@ test('the words this client reads hold no name, whatever the name says', () => {
     const rows = [{ id, soul, name }];
     const sent = sentDetail('its player place is taken by dd:100', rows), shown = readableDetail('its player place is taken by dd:100', rows);
     assert.equal(sent, `its player place is taken by it (${id})`, name);
-    assert.ok(shown.includes(name), 'a person still reads the name');
+    assert.ok(shown.includes(nameSaid(name)), 'a person still reads the name');
     // given the words as sent, no reader finds a step; given the words with the name, one would
     const r = (detail) => ({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail }] });
     assert.equal(fullHandsTry(r(sent), { held: ['h-1'] }), null, name);

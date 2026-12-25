@@ -21,7 +21,7 @@ import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwri
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
-import { answersTo } from '../soul/clean.mjs';
+import { answersTo, nameSaid } from '../soul/clean.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -534,7 +534,7 @@ export function relationSpots(rel, what, world) {
   }
 }
 /** A stand kept clear, in words: the thing, and the seat or place it is the way to. */
-const standWords = (b) => `${b.name ? `${b.name} (${b.id})` : b.id}'s ${b.stand.slots.length ? b.stand.slots.join(' and ') : b.stand.point}`;
+const standWords = (b) => `${b.name ? `${nameSaid(b.name)} (${b.id})` : b.id}'s ${b.stand.slots.length ? b.stand.slots.join(' and ') : b.stand.point}`;
 
 /**
  * soulsimulation#8526: where Souls stand to use a thing of a kind, from its entry: each point of role `stand` (a seat's

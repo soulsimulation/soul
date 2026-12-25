@@ -29,7 +29,7 @@ import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
-import { calledOf } from '../soul/clean.mjs';
+import { calledOf, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -86,7 +86,7 @@ async function holdEdit(req) {
   const kept = h.hold(edit, box, souls, within, refused);
   const { n: _, ...shown } = h.shown(kept);
   return closing({ ok: true, sent: false, held: kept.n, ...shown, within, ...(refused ? { refused } : {}),
-    say: `held: sent when ${souls.length ? souls.map((s) => s.name).join(', ') : 'the Soul in the way'} ${souls.length > 1 ? 'have' : 'has'} moved, within ${within} min; \`held\` lists it, \`held cancel ${kept.n}\` drops it, \`listen --follow\` prints a line when it goes` }, null, { now: true });
+    say: `held: sent when ${souls.length ? souls.map((s) => nameSaid(s.name)).join(', ') : 'the Soul in the way'} ${souls.length > 1 ? 'have' : 'has'} moved, within ${within} min; \`held\` lists it, \`held cancel ${kept.n}\` drops it, \`listen --follow\` prints a line when it goes` }, null, { now: true });
 }
 
 // --- G7 (#2796): a creator's edits -------------------------------------------------------------------------------
@@ -612,7 +612,7 @@ async function selectBatch(w) {
   if (inside.ok === false) return inside;
   const { within } = inside;
   const rows = selectOf(nodes, { kind: w.kind, name: w.name, area, near, radius, ...inside });
-  const where = within ? ` in ${within.name}` : '';
+  const where = within ? ` in ${nameSaid(within.name)}` : '';
   if (!acts.length) return { list: rows, ...(within ? { area: within.name } : {}) };
   if (!rows.length) return { ok: false, code: 'select.nothing', detail: `nothing matches${where}; nothing changed` };
   const ids = rows.map((r) => r.id);

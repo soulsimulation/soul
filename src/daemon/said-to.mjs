@@ -4,6 +4,7 @@
 // The copy is matched to the say by the intent that caused it, which the say's receipt names; either can come first.
 // An older world sends no field 5: then nothing is known, and nothing is said of it.
 import { idText } from '../brief/copy.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** The item's field for whether the Soul named heard the line. */
 const HEARD_TO = 5;
@@ -32,7 +33,7 @@ export function toldOf(heard, to) {
 /** soulsimulation#8747: what a say the world refused answers, from its refusal `{reason, detail}`: nobody heard it, the
  *  world's reason and words, and the next step. `name`: who it was said to. */
 export function refusedSay({ reason, detail }, name) {
-  const next = reason === NOT_A_BODY ? `${name} is not there to be spoken to now: \`look\` says who is; without --to, \`say\` reaches whoever is near`
+  const next = reason === NOT_A_BODY ? `${nameSaid(name)} is not there to be spoken to now: \`look\` says who is; without --to, \`say\` reaches whoever is near`
     : `${detail ? 'mend what the detail says' : '`look`'}, then say it again`;
   return { ok: false, phase: 'refused', code: reason ?? 'refused', ...(detail ? { detail } : {}), next: `nobody heard it: ${next}` };
 }

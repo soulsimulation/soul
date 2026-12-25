@@ -8,6 +8,7 @@ import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
 import { bodySizes, SIZE_UNREAD } from '../carry/body-size.mjs';
 import { sendIntent, soulNamed } from './intents.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
@@ -120,7 +121,7 @@ export async function carry(req, newer = false) {
     const holder = rows.get(rows.get(req.load)?.parent), other = isCrew(holder?.kind) ? holder : [...rows.values()].find((r) => r.id !== req.crew && isCrew(r.kind) && r.members?.length && !childrenUnder(r.id)
       && ((r.load ? r.load === req.load : r.goal && crewLoad(rows, r, { at, entryOf: (x) => (x ? kinds[x.entry ?? x.kind] : null) })?.id === req.load) || (r.goal && r.goal.bay === req.into && r.goal.slot === slotNo)));
     if (other) {
-      const whose = `${nameIn(rows, other.members?.[0]?.body, mine)}'s crew (${other.id})`;
+      const whose = `${nameSaid(nameIn(rows, other.members?.[0]?.body, mine))}'s crew (${other.id})`;
       return closing({ ok: false, code: 'carry-load-claimed', detail: other === holder ? `${whose} holds it: \`look\` for another` : `${whose} is for it already`, ...(other === holder ? {} : { next: `join it: \`join ${other.id}\`` }) }, null, { age });
     }
   }

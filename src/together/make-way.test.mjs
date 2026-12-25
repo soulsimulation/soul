@@ -47,7 +47,7 @@ test('soulsimulation#8853: told it stands in the way, an idle Soul steps aside o
   const step = makeWayStep(m, { ...opts, busy: false });
   assert.deepEqual(step.walk, { target: null, points: [[1_000_000, 0, ASIDE_UM], [1_000_000, 0, -ASIDE_UM]] }, 'an older world: toward the thing, on the open ground');
   assert.deepEqual(step.note, { kind: 'make-way', who: adaBody, thing: table, what: 'stepped-aside', to_m: [1, 0.9],
-    say: 'you stand still in the way of Ada, who waits to sit at card table; you step aside, out of the way' });
+    say: 'you stand still in the way of Ada, who waits to sit at "card table"; you step aside, out of the way' });
   done.add(step.key);
   assert.equal(makeWayStep(m, { ...opts, busy: false }), null, 'once per wait');
   const busy = makeWayStep(m, { ...opts, done: new Set(), busy: true });

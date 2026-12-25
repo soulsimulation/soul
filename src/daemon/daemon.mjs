@@ -278,7 +278,7 @@ import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
-import { cleanLine, cleanText } from '../soul/clean.mjs';
+import { cleanLine, cleanText, nameSaid } from '../soul/clean.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -1953,7 +1953,7 @@ function connect() {
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && receipts.get(s).answers.some((x) => x.answer === 'accepted')) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
         // soulsimulation/soulsimulation#4932: a steer of a drive under way: the drive says what comes of it (`drive/drive.mjs`)
         if (Number(c) === 2 && d === 'not-a-carrier' && driving.current()?.asked === s && /moves on no course/.test(said ?? '')) state.noDriving = counts.build;
-        if (driving.answered(s, Number(c), d, said ? sentDetail(said, rowsOf(copy).values()) : '')) { awayControl.received(s, { phase: 'accepted' }); save(); return; }
+        if (driving.answered(s, Number(c), d, said ? sentDetail(said, rowsOf(copy).values(), heldKinds()) : '')) { awayControl.received(s, { phase: 'accepted' }); save(); return; }
         if (movesOf.has(s) && Number(c) !== 3) { state.seated = seatedAfter(movesOf.get(s), Number(c), state.seated ?? null); movesOf.delete(s); }
         if (Number(c) !== 3) servedOver(s, Number(c), d);
       }
@@ -1965,14 +1965,14 @@ function connect() {
       // An act's progress answer (accepted) says how long the world gives it at most, `left_us=<µs>`: a dance's minute;
       // a walk's also how long it is expected to take, ` expected_us=<µs>` (souls#6621).
       const left = progressTimes(c, said);
-      const detail = said && !left ? readableDetail(said, rowsOf(copy).values()) : '';
+      const detail = said && !left ? readableDetail(said, rowsOf(copy).values(), heldKinds()) : '';
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
       const stand = answerStand(c, bytes);
       // soulsimulation/soulsimulation#9480: and its next step (field 10), the same way
       const next = answerNext(c, bytes);
       const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...(next ? { step: next } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
-      if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values()));
+      if (said && !left) sentWords.set(answered, sentDetail(said, rowsOf(copy).values(), heldKinds()));
       note(answered);
       keyAnswered(answered);
       if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
@@ -2242,7 +2242,7 @@ const wayWaitsSeen = [];
 const makeWayCtx = () => {
   const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id;
   return { me: body ?? ME, busy: going.length > 0, at: (id) => placeOf(rows, id)?.pos ?? null, row: (id) => rows.get(id) ?? null,
-    nameOf: (id) => `${rows.get(id)?.name || UNKNOWN_HERE} (${id})` };
+    nameOf: (id) => `${nameSaid(rows.get(id)?.name, UNKNOWN_HERE)} (${id})` };
 };
 const makeWay = makeWayKeeper({
   send(target, point) {
@@ -2397,9 +2397,9 @@ function onEntry(e, raw = null) {
     const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id, mine = [ME, body].filter(Boolean);
     const w = wayWaitsOf(ev, mine);
     if (w) {
-      wayWaitsSeen.push({ sequence: Number(e.sequence), words: readableDetail(w.words, rows.values()) });
+      wayWaitsSeen.push({ sequence: Number(e.sequence), words: readableDetail(w.words, rows.values(), heldKinds()) });
       if (wayWaitsSeen.length > 20) wayWaitsSeen.shift();
-      note({ kind: 'way-waits', say: readableDetail(w.words, rows.values()), sequence: e.sequence });
+      note({ kind: 'way-waits', say: readableDetail(w.words, rows.values(), heldKinds()), sequence: e.sequence });
     }
     const m = makeWayOf(ev, mine);
     if (m) makeWay.told(m, { ...makeWayCtx(), sequence: e.sequence });
@@ -2826,7 +2826,7 @@ const driving = driveKeeper({
   },
   ended: (sequence, { kind, reason, detail, by, there }) => {
     if (by !== undefined && serving.has(sequence)) replacedBy.set(sequence, by);
-    const e = { kind: 'answer', sequence, version: null, answer: kind, reason, ...(there ? { there } : {}), ...(detail ? { detail: readableDetail(detail, rowsOf(copy).values()) } : {}) };
+    const e = { kind: 'answer', sequence, version: null, answer: kind, reason, ...(there ? { there } : {}), ...(detail ? { detail: readableDetail(detail, rowsOf(copy).values(), heldKinds()) } : {}) };
     servedOver(sequence, kind, reason);
     note(e); keyAnswered(e); save();
   },
@@ -2869,12 +2869,12 @@ function meNow(rows) {
   if (!body) return {};
   const r = receipts.get(going.at(-1)), on = body.parent ? rows.get(body.parent) : null;
   const work = crewWork(rows, mineIn(rows), (id) => nameIn(rows, id));
-  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${on.name} (${on.id})` : 'standing';
+  let now = work ? crewWorkText(work) : inBodySlot(rows) && on ? `in ${nameSaid(on.name)} (${on.id})` : 'standing';
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
     const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
     const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
-    now = driving.current()?.sequence === r.sequence ? `driving to ${driving.current().goal.name}${left !== null ? `, about ${left} s left` : ''}` : `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
+    now = driving.current()?.sequence === r.sequence ? `driving to ${nameSaid(driving.current().goal.name)}${left !== null ? `, about ${left} s left` : ''}` : `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${nameSaid(t.name)} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
   // soulsimulation/soulsimulation#10182: aboard a bus, where it is, its next stop and when, and how to get off
   const ride = aboardWords(rideNow(rows), { refused: true });
@@ -2988,7 +2988,7 @@ function toJoinOf(rows, metres) {
     const g = busy.goal, bay = g && rows.get(g.bay);
     const dead = bay && isCrew(busy.kind) && mine.includes(busy.members?.[0]?.body) && ![...rows.values()].some((r) => r.parent === busy.id && !r.soul)
       && [...rows.values()].some((r) => r.parent === g.bay && poses.get(r.id)?.slot === g.slot);
-    if (dead) return [`${bay.name ?? 'the structure'} (${bay.id}) has the slot your crew (${busy.id}) was for filled: nothing is left for this crew to bring: \`leave ${busy.id}\``];
+    if (dead) return [`${nameSaid(bay.name, 'the structure')} (${bay.id}) has the slot your crew (${busy.id}) was for filled: nothing is left for this crew to bring: \`leave ${busy.id}\``];
     // #5377: a crew this Soul leads on the ground that has the hands its load takes and holds nothing yet: its take
     // (again, after a refused one: `part.grip-out-of-reach` walks the carrier to its place first); a load seated in
     // its goal is not to be taken (a frame on its stand sits in the stand's slot and is)
@@ -2996,14 +2996,14 @@ function toJoinOf(rows, metres) {
     const load = loadId && rows.get(loadId);
     if (load && !isCrew(rows.get(load.parent)?.kind) && load.parent !== (g?.bay ?? state.goals?.[busy.id]?.bay) && (busy.members?.length ?? 0) >= crewNeeds(kinds[load.entry ?? load.kind])) {
       // where it goes, when known: the world's goal, else the one this Soul named (`state.goals`)
-      const to = bay ? `${Object.keys(kinds[bay.entry ?? bay.kind]?.slots ?? {})[g.slot - 1] ?? 'a slot'} of ${bay.name ?? 'the structure'}` : state.goals?.[busy.id] && rows.get(state.goals[busy.id].bay) ? `${state.goals[busy.id].slot} of ${rows.get(state.goals[busy.id].bay).name ?? 'the structure'}` : null;
-      return [`your crew (${busy.id})${to ? ` for ${to}` : ''} has the ${busy.members.length} hands ${load.name ?? 'its load'} takes and holds nothing yet: take it: \`part take ${busy.id} ${load.id}\``];
+      const to = bay ? `${Object.keys(kinds[bay.entry ?? bay.kind]?.slots ?? {})[g.slot - 1] ?? 'a slot'} of ${nameSaid(bay.name, 'the structure')}` : state.goals?.[busy.id] && rows.get(state.goals[busy.id].bay) ? `${state.goals[busy.id].slot} of ${nameSaid(rows.get(state.goals[busy.id].bay).name, 'the structure')}` : null;
+      return [`your crew (${busy.id})${to ? ` for ${to}` : ''} has the ${busy.members.length} hands ${nameSaid(load.name, 'its load')} takes and holds nothing yet: take it: \`part take ${busy.id} ${load.id}\``];
     }
     // #5377: a crew that holds a part seated in a structure whose every slot is filled: it is built, and holds nothing up
     const part = isCrew(busy.kind) ? rows.get(busy.parent) : null, site = part && poses.get(part.id)?.slot != null ? rows.get(part.parent) : null;
     const names = Object.keys(kinds[site?.entry ?? site?.kind]?.slots ?? {});
     const filled = site ? new Set([...rows.values()].filter((r) => r.parent === site.id).map((r) => poses.get(r.id)?.slot).filter((n) => n != null)).size : 0;
-    if (names.length && filled >= names.length) return [`${site.name ?? 'the structure'} (${site.id}) is built, every slot filled: ${part.name ?? 'the part'} your crew holds stands in it, so let go: \`leave ${busy.id}\``];
+    if (names.length && filled >= names.length) return [`${nameSaid(site.name, 'the structure')} (${site.id}) is built, every slot filled: ${nameSaid(part.name, 'the part')} your crew holds stands in it, so let go: \`leave ${busy.id}\``];
     // #5377: a seated part that joins on to others (its entry's links name a kind they come `from`: a beam) rests on
     // them and needs no holder; a part others join to (a frame) stands by itself once seated parts join it on the left
     // and the right of the structure (its slots' x), as the rack bay's how-to says. The world refuses a leave it would
@@ -3012,14 +3012,14 @@ function toJoinOf(rows, metres) {
     // #5377: a crew whose goal slot, as this Soul saw it, is filled now that its goal is cleared: its part is seated (a
     // seated beam leaves its crew on the ground), so nothing is left for it
     const done = doneCrew(rows, busy, poses);
-    if (done) return [`${done.name ?? 'the structure'} (${done.id}) has the slot your crew (${busy.id}) was bringing a part to filled; the crew holds nothing now: let go: \`leave ${busy.id}\``];
+    if (done) return [`${nameSaid(done.name, 'the structure')} (${done.id}) has the slot your crew (${busy.id}) was bringing a part to filled; the crew holds nothing now: let go: \`leave ${busy.id}\``];
     // E303: a standing part the world states braced or not (F_BRACED): that fact, not the left-and-right guess below
     const held = holderLines(rows, busy, { slotOf: (id) => poses.get(id)?.slot ?? null, kinds, mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined) });
     if (held) return held;
-    if (names.length && bears(part)) return [`${site.name ?? 'the structure'} (${site.id}): ${part.name ?? 'the part'} your crew holds is seated and rests on what it joins, so nobody needs to hold it: let go: \`leave ${busy.id}\``];
+    if (names.length && bears(part)) return [`${nameSaid(site.name, 'the structure')} (${site.id}): ${nameSaid(part.name, 'the part')} your crew holds is seated and rests on what it joins, so nobody needs to hold it: let go: \`leave ${busy.id}\``];
     const sides = new Set([...rows.values()].filter((r) => r.parent === site?.id && poses.get(r.id)?.slot != null && bears(r))
       .map((r) => Math.sign(entry(site).slots[names[poses.get(r.id).slot - 1]]?.at_mm?.[0] ?? 0)).filter(Boolean));
-    return names.length && sides.size === 2 ? [`${site.name ?? 'the structure'} (${site.id}) has parts seated on its left and its right that join its frames, so ${part.name ?? "the part"} your crew holds stands by itself: let go: \`leave ${busy.id}\``] : [];
+    return names.length && sides.size === 2 ? [`${nameSaid(site.name, 'the structure')} (${site.id}) has parts seated on its left and its right that join its frames, so ${nameSaid(part.name, "the part")} your crew holds stands by itself: let go: \`leave ${busy.id}\``] : [];
   }
   // souls#7462: a thing's entry without the forms the world's no-reach fact lists for it, so no role is opened by one
   const unreached = unreachedNow();
@@ -4259,11 +4259,11 @@ async function answer(req, conn = null) {
       }
       const away = walked ? endOf() : null;
       if (away) got.receipt.away_m = Math.round(away.mm / 100) / 10;
-      if (away?.by != null) { const by = rowsOf(copy).get(away.by); got.receipt.held_off_by = `${by?.name || UNKNOWN_HERE} (${away.by})`; }
+      if (away?.by != null) { const by = rowsOf(copy).get(away.by); got.receipt.held_off_by = `${nameSaid(by?.name, UNKNOWN_HERE)} (${away.by})`; }
       const far = done ? afar() : null;
-      if (far) got.receipt.from_afar = readableDetail(far, rowsOf(copy).values());
+      if (far) got.receipt.from_afar = readableDetail(far, rowsOf(copy).values(), heldKinds());
       const sat = byKind ? satIn() : null;
-      if (sat) got.receipt.sat_in = readableDetail(sat, rowsOf(copy).values());
+      if (sat) got.receipt.sat_in = readableDetail(sat, rowsOf(copy).values(), heldKinds());
       // What this Soul's body holds once the act is done (a book a shelf's `take` put in its hand): its id for the next act.
       const refused = r.answers.at(-1)?.answer === 'refused';
       return closing(got, done || refused ? (rows) => {
@@ -4277,7 +4277,7 @@ async function answer(req, conn = null) {
         const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows })) : null;
         // A dance or a workout with something in hand is refused `hand_not_empty`: name it and how to put it down.
         const held = refused && r.answers.at(-1)?.reason === 'hand_not_empty' ? holdingOf(rows, () => false).holding?.[0] : null;
-        const why = aboard ?? (held ? `holding ${held.name} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
+        const why = aboard ?? (held ? `holding ${nameSaid(held.name)} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
         // #5946: a walk to one place, done or refused, says whether this Soul is in it now, and, not in a raised place,
         // its way up (`try`) or why none (`../view/in-place.mjs`).
         const one = String(r.target ?? '').split(' ').filter(Boolean);
@@ -4325,7 +4325,7 @@ function riseBefore(candidates, { refused = false } = {}) {
   if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict })) return null;
   const c = candidates[0], verb = moveForm(c.verb) ?? String(c.verb).replace(/^.*:/, '');
   return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: verb === 'walk' && c.this ? c.this : `${verb}:${c.this ?? ''}`,
-    why: on ? `${body.name} is in ${on.name}` : `${body?.name ?? 'this Soul'} sits or lies`, from: on?.name ?? null };
+    why: on ? `${nameSaid(body.name)} is in ${nameSaid(on.name)}` : `${nameSaid(body?.name, 'this Soul')} sits or lies`, from: on?.name ?? null };
 }
 
 const groundIn = (rows) => [...rows.values()].find((r) => r.kind?.split('@')[0] === 'eden:ground')?.id ?? null;

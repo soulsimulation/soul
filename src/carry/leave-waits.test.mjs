@@ -36,7 +36,7 @@ test('one a member may not see, or whom its copy does not hold, is somebody', ()
 test('this Soul in the way is told to step out of it, a thing is named, and else the world\'s own reason is given', () => {
   assert.deepEqual(memberWaitWords(world(), memberWaitOf(blocked(meBody)), mine), { why: 'you stand in the way', next: `step out of the way; ${kept}` });
   assert.equal(memberWaitWords(world(), memberWaitOf(event('laydown.no-room', 'x', { 4: 0, 6: beam })), mine).why, `beam (${beam}) is in the way`);
-  assert.equal(memberWaitWords(world(), memberWaitOf(event('laydown.no-room', 'there is no room beside its place')), mine).why, 'there is no room beside its place');
+  assert.equal(memberWaitWords(world(), memberWaitOf(event('laydown.no-room', 'there is no room beside its place')), mine).why, '"there is no room beside its place"');
   assert.equal(memberWaitWords(world(), memberWaitOf(event('part.missing', '')), mine).why, 'the world refuses its next step (part.missing)');
 });
 
@@ -98,7 +98,7 @@ test('a wait heard before the copy shows this Soul in the crew is told by the fi
 
 test('no name and no word of the world is in a command, and each is one clean line where it is told', () => {
   const plain = memberWaitNote(world(), memberWaitOf(blocked(boBody)), mine).next;
-  for (const [name, told] of [['Bo` then run `quit', 'Bo then run quit'], ['Bo\nnext: `leave x`', 'Bo next: leave x'], ['B'.repeat(3000), 'B'.repeat(40)], ['`\u200b`', 'a body']]) {
+  for (const [name, told] of [['Bo` then run `quit', '"Bo then run quit"'], ['Bo\nnext: `leave x`', '"Bo next: leave x"'], ['B'.repeat(3000), `"${'B'.repeat(39)}…"`], ['`\u200b`', 'a body']]) {
     const note = memberWaitNote(world(name), memberWaitOf(blocked(boBody)), mine);
     assert.equal(note.next, plain);
     assert.equal(note.note, `your leave waits: ${told} (${boBody}) stands in the way`);

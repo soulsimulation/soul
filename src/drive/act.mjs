@@ -8,6 +8,7 @@ import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
 import { inRing, placeMeant } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** `drive:<place>`, `drive <place>`, `drive to <place>`: the words after it, or null for another act. */
@@ -57,18 +58,18 @@ export function driveAct(said, ctx) {
   }
   // The car itself: get in at its wheel.
   if (row && drivenOf(ctx.entryOf(row))) {
-    if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${row.name}: name the place to go to, drive:<place>`);
+    if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}: name the place to go to, drive:<place>`);
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
   const to = point ? `${said}` : row.id, name = point ? said : row.name;
   if (ctx.drives === false) throw refuse('drive-not-here', `this world drives nothing on the ground yet: ${at ? 'rise, then walk there' : 'walk there'}`, { act: at ? 'rise' : `walk:${to}` });
   if (!at) {
     const car = nearestFree(ctx);
-    throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${car.name} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
+    throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${nameSaid(car.name)} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
   }
   if (!at.wheel) {
-    if (at.driver) throw refuse('drive-passenger', `${at.driver.name} drives ${at.row.name}; you are a passenger: ask for ${name}, or rise where it stands`, { command: `whisper ${at.driver.id} "please drive to ${nameWords(name, row?.id)}"` });
-    throw refuse('drive-wheel-free', `nobody sits at the wheel of ${at.row.name}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
+    if (at.driver) throw refuse('drive-passenger', `${nameSaid(at.driver.name)} drives ${nameSaid(at.row.name)}; you are a passenger: ask for ${nameSaid(name)}, or rise where it stands`, { command: `whisper ${at.driver.id} "please drive to ${nameWords(name, row?.id)}"` });
+    throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
   let goal;
@@ -80,11 +81,11 @@ export function driveAct(said, ctx) {
     goal = stopBefore(roads, here.off > 10 ? here.at : ends[0], from, roads).at;
   } else {
     const p = ctx.placeAt(row.id);
-    if (!p) throw refuse('drive-no-place', `${name} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
+    if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
     // a region (a town, a beach): the road nearest its middle that runs through it, else the road beside it
     const ring = ctx.ringAt?.(row.id), stop = stopBefore(roads, p, from, { ...roads, marked: roads.marked, most: ring ? Infinity : undefined });
     goal = !ring || inRing(ring, stop.at) || Math.hypot(stop.at[0] - p[0], stop.at[1] - p[1]) <= 300 ? stop.at : p;
   }
-  if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < 4) throw refuse('drive-there', `${at.row.name} stands at ${name} already: rise to get out, or drive:<another place>`, { act: 'rise' });
+  if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < 4) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
   return { car: at.row.id, goal: { name, ...(row ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000) } };
 }

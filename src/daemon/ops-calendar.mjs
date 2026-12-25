@@ -13,6 +13,7 @@ import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf
 import { soulNamed } from './intents.mjs';
 import { newerActOf } from './stream-lines.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, comingWords, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
@@ -128,7 +129,7 @@ async function invite(req, items, view) {
   const to = soulNamed(req.soul, 'invite-names-a-soul', INVITE_USAGE);
   if (to.code) return no(to.code, to.detail);
   const guest = view.rows.get(to.id)?.soul ?? null;
-  if (!guest) return no('invite-names-a-soul', `${to.name} has no Soul in this copy; ${INVITE_USAGE}`);
+  if (!guest) return no('invite-names-a-soul', `${nameSaid(to.name)} has no Soul in this copy; ${INVITE_USAGE}`);
   const now = Date.now(), invites = (state.invites ??= emptyInvites()), bar = mayAsk(invites, item, guest, { me: ME, now, name: to.name, unattended: unattended(), items });
   if (bar) {
     const again = bar.may_ask_at ? new Date(bar.may_ask_at).toISOString() : null;
@@ -138,7 +139,7 @@ async function invite(req, items, view) {
   state.invitesSent = Object.fromEntries([...Object.entries(state.invitesSent ?? {}), [sequence, asked(invites, item, guest, now)]].slice(-INVITES_WAIT));
   save();
   const end = await endWithin(sequence);
-  if (end?.refused) return no(end.reason, `the world refused the invitation to ${to.name}: nothing was sent`);
+  if (end?.refused) return no(end.reason, `the world refused the invitation to ${nameSaid(to.name)}: nothing was sent`);
   return closing({ ok: true, invited: to.name, event: item.id, sequence, next: '`calendar` names each Soul you asked and its answer; nothing is owed you, and no second invitation is sent', ...(end ? {} : { note: `the world has not confirmed it yet: \`receipt ${sequence}\` says` }) }, null, { now: true });
 }
 /** The world's answer to an invitation's whisper, whenever it comes: one it refused (2) is taken back (`takeBack`). */
@@ -173,7 +174,7 @@ async function notComing(item, rows, { coming, served }) {
   const body = host && [...rows.values()].find((r) => r.soul === host), said = { ok: true, event: item.id, not_coming: true, ...(dropped ? { sequence: dropped.sequence } : {}) };
   if (!host) return closing({ ...said, told: true, note: 'its host was told already' }, null, { now: true });
   const end = body ? await endWithin(sendIntent([`${NS}:whisper`], { target: body.id, words: refusalWords(item), basis: shownVersion() }).sequence) : null;
-  if (end && !end.refused) { told(state.invites, item); save(); return closing({ ...said, told: true, note: `${body.name} is told that you are not coming, and nothing more` }, null, { now: true }); }
+  if (end && !end.refused) { told(state.invites, item); save(); return closing({ ...said, told: true, note: `${nameSaid(body.name)} is told that you are not coming, and nothing more` }, null, { now: true }); }
   return closing({ ...said, told: false, note: !body ? 'its host is not in the world now, so was not told' : end ? `the world refused the words to its host (${end.reason}), who was not told` : 'the world has not confirmed yet that its host was told',
     next: `send \`calendar not-coming ${item.id}\` again later; you are asked no more either way` }, null, { now: true });
 }

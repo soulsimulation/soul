@@ -6,6 +6,7 @@ import { rolesOf } from '../together/join.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { nameArg } from '../cli/command-names.mjs';
 import { moveFormOf } from './ranked.mjs';
+import { authoredIn, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 
@@ -27,21 +28,64 @@ export function progressTimes(c, said) {
  *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is. The
  *  short form is not always one thing's: two Souls whose ids begin with the same byte are both `54:0`, so each is named
  *  (soulsimulation/soulsimulation#8796). One no row is, is said to be unknown here, never left as a bare id; a time of
- *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. */
-export function readableDetail(text, rows) { return detailWith(text, rows, (r) => r.name || 'it'); }
+ *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. `kinds`: the kinds
+ *  held, whose own words for a refusal stand in quotes. */
+export function readableDetail(text, rows, kinds = null) { return detailWith(worldSaid(text, kinds, saidWords), rows, (r) => (r.name ? nameSaid(r.name) : 'it')); }
 
 /**
  * soulsimulation/soulsimulation#8122: the same words for this client's own readers: each short id as a full id, and no
  * name. A name is text another person chose, and can hold any phrase a reader looks for (`next:`, `in 5 s`, a place to
  * stand); every reader of the world's words is given these, never the words with names, which are for people and
- * are not read back.
+ * are not read back. A kind's own words for a refusal (its `says`) are another's too: `kinds`' are taken out, and so is
+ * a next step that holds a name of theirs no command is written with.
  */
-export function sentDetail(text, rows) { return detailWith(text, rows, () => 'it'); }
+export function sentDetail(text, rows, kinds = null) {
+  const words = worldSaid(text, kinds, () => '');
+  const at = words.lastIndexOf('next:'), step = at < 0 ? '' : words.slice(at + 5);
+  return detailWith(step && authoredIn(kinds).odd.some((o) => step.includes(o)) ? words.slice(0, at).replace(/[;\s]+$/, '') : words, rows, () => 'it');
+}
+
+const NEXT = 'next:';
+/**
+ * The world's words `text` for a refusal, clean, with each author's words of `kinds` in them as `put` gives them (`''`: out, with the colon before
+ * them). The world writes those raw, after its own (`<its words>: <theirs>; next: <its step>`), and cuts what is too long with a mark (replica
+ * `answer_detail`): the beginning before the mark is found too, and an end that stands alone because it reads as a step.
+ */
+function worldSaid(text, kinds, put) {
+  let out = cleanName(text, Infinity);
+  const { said } = authoredIn(kinds), kept = [];
+  const take = (from, to) => {
+    const words = put(out.slice(from, to));
+    if (words) kept.push(words);
+    out = words ? `${out.slice(0, from)}\u0000${kept.length - 1}\u0000${out.slice(to)}` : `${out.slice(0, from).replace(/:\s*$/, '')}${out.slice(to)}`;
+  };
+  for (const own of said) {
+    for (let at = out.indexOf(`: ${own}`); at >= 0; at = out.indexOf(`: ${own}`, at + 1)) if (/^(?:$|[;,\s])/.test(out.slice(at + 2 + own.length))) take(at + 2, at + 2 + own.length);
+  }
+  const cut = out.indexOf('…');
+  if (cut >= 0) {
+    for (let at = out.indexOf(': '); at >= 0 && at + 2 < cut; at = out.indexOf(': ', at + 1)) {
+      if (said.some((own) => own.startsWith(out.slice(at + 2, cut)))) { take(at + 2, cut + 1); break; }
+    }
+  }
+  for (const own of said) for (let from = own.indexOf(NEXT); from >= 0; from = own.indexOf(NEXT, from + 1)) {
+    const end = own.slice(from), at = out.lastIndexOf(NEXT), last = out.slice(at);
+    if (at >= 0 && (last === end || (last.endsWith('…') && end.startsWith(last.slice(0, -1))))) take(at, out.length);
+  }
+  return out.replace(/\u0000(\d+)\u0000/g, (_, k) => kept[Number(k)]).trim();
+}
+
+/** The next step in `sentDetail`'s words, `''` for none: the last, as the world puts its own (`answer_detail`). Its answer's own field comes first
+ *  where it has one (`next-step.mjs`); a step that is no act (`rise`, `find another like it`) the world gives in words alone. */
+export function stepIn(detail) {
+  const said = String(detail ?? ''), at = said.lastIndexOf(NEXT);
+  return at < 0 ? '' : said.slice(at + NEXT.length).trim();
+}
 
 /** Words a reader took from `sentDetail`'s (a next step it gives on as words), with each thing's name put back. */
 export function namedAgain(text, rows) {
   const by = new Map([...rows].map((r) => [r.id, r]));
-  return String(text).replace(/\bit \(([0-9a-f]{32}-\d+)\)/g, (all, id) => (by.get(id)?.name ? `${by.get(id).name} (${id})` : all));
+  return String(text).replace(/\bit \(([0-9a-f]{32}-\d+)\)/g, (all, id) => (by.get(id)?.name ? `${nameSaid(by.get(id).name)} (${id})` : all));
 }
 
 function detailWith(text, rows, nameOf) {
@@ -92,8 +136,9 @@ export function crewTry(r, { rows, mine }) {
   const other = said && row.members.find((m) => (said[2] ? String(m.role).replace(/^.*:/, '') === said[2] : m.body === (said[1] ?? said[3])));
   const who = other && !mine.includes(other.body) && !mine.includes(other.soul) ? rows.get(other.body) : null;
   if (!who?.name) return null;
+  const called = nameSaid(who.name);
   return { command: `say --to ${nameArg(who.name, other.body)} "Please walk ${Number(said[4]) / 1000},${Number(said[5]) / 1000}: your place is there"`, name: 'say', checked: 'unknown',
-    why: `${who.name} has to stand there, not you: tell ${who.name}, and once ${who.name} is there send yours again` };
+    why: `${called} has to stand there, not you: tell ${called}, and once ${called} is there send yours again` };
 }
 
 /**
@@ -184,8 +229,7 @@ const AMOUNT = new Set(['not_enough', 'no_room']);
  */
 export function amountTry(r, offers) {
   if (!AMOUNT.has(r?.answers?.at(-1)?.reason)) return undefined;
-  const detail = String(r.answers.at(-1)?.detail ?? ''), at = detail.lastIndexOf('next:');
-  const next = at < 0 ? '' : detail.slice(at + 5).trim();
+  const next = stepIn(r.answers.at(-1)?.detail);
   if (!next) return null;
   const target = String(r.target ?? '').split(' ')[0], verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, '');
   const own = (offers ?? []).find((o) => o.name === next && o.act === `${next}:${target}`);
@@ -432,7 +476,7 @@ export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).
 export function joinTry(r, entry) {
   const form = String(r?.verbs?.[0] ?? '').replace(/^.*:/, '');
   if (!form || !rolesOf(entry).some((x) => x.enter === form)) return undefined;
-  const next = /\bnext:\s*(.+)$/s.exec(String(r.answers?.at(-1)?.detail ?? ''))?.[1]?.trim();
+  const next = stepIn(r.answers?.at(-1)?.detail);
   return next ? { next } : null;
 }
 
