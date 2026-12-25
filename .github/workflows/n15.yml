@@ -1,0 +1,31 @@
+# Trial, never merged (soulsimulation/soulsimulation#9535): made-up Souls and scripted turns in a test world this job starts.
+name: trial-where
+on: { push: { branches: [trial/n15-where] } }
+permissions: { contents: read }
+concurrency: { group: "trial-where-${{ github.sha }}" }
+jobs:
+  places:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: The engine's repository at the kit's commit, its programs from the kit
+        run: |
+          ENGINE=$(node -p "require('./kit/kit.json').commit")
+          git clone -q --filter=blob:none --no-checkout https://github.com/soulsimulation/soulsimulation.git "$RUNNER_TEMP/souls"
+          cd "$RUNNER_TEMP/souls" && git sparse-checkout set --cone v2 content worlds tools .github && git checkout -q "$ENGINE" && git log -1 --format='engine %H'
+          bash .github/scripts/install-caddy.sh >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
+          { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
+            echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
+      - run: node tools/trial/where.mjs
