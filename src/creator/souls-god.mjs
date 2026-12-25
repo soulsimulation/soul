@@ -160,19 +160,24 @@
 //                                                (so is --in <id> with no --at or --slot); slots, none free for it:
 //                                                place.no-free-slot, each slot tried (souls#7503)
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
-//   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent
+//   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent; by a
+//                                                thing in a room, on that room's floor: a thing moved goes there
 //   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
-//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it
+//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it;
+//                                                a room's id: against one of its walls, its back to it
 //   place|move ... --between <id> <id>           the middle of the gap between them, facing across it
 //   place <kind> --along <path|id> --count n [--step m]   n beside a path, or along a thing's long side: one batch
 //                                                each is chosen on the copy and sent as one edit; check and the answer
-//                                                print `chose`; no free spot is place.no-room with the nearest one
+//                                                print `chose`; no free spot is place.no-room with the nearest one,
+//                                                or the name of the room that is full; in a room, doorways and stairs
+//                                                are kept free
 //                                                (souls#6463). Unturned, a seat faces the nearest thing with a top
 //   place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x|z]   a row of n, centred on --at (R8a)
 //   place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]      a grid: C along x, R along z; one batch,
 //                                                all or none (at most 64); with --facing n|e|s|w they all face it
 //   place <kind> --each <kind|ids> [--in ..] [--near x,z --radius m] [--area ..] [--not ids] [--dist m]
-//                                                one beside each thing picked; at most 64, one edit (many-places.mjs)
+//                                                one beside each thing picked, in its room; at most 64, one edit
+//                                                (many-places.mjs); over 20 ask first, as select does (--expect)
 //   place <kind>[,<kind>...] --scatter <n> --in <area|id> | --near <x,z|id> --radius m | --area | --rect | --circle
 //                                                n over open ground: off water, roads and doors, room to walk between
 //   a part that stands only seated or held (a frame) placed loose lies flat, front face up, its top along +x; a beam,
@@ -546,6 +551,7 @@ export const FIX = {
   'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
+  'place.no-room-in': 'no free spot there on your copy, so nothing was sent: name another thing or a larger --dist; `--inside <room>` takes any free spot in a room',
   'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
@@ -1614,7 +1620,7 @@ export function resolve(req, relation, world) {
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
       // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
-      const into = op.op === 'move' && relation.inside !== undefined && s.in != null && String(s.in) !== String(self.parent);
+      const into = op.op === 'move' && (relation.inside !== undefined || s.into) && s.in != null && String(s.in) !== String(self.parent);
       const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
       const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
       const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
@@ -1845,6 +1851,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
+  : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
   : out?.ok === false && FIX[out.code] ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);

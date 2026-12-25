@@ -807,6 +807,13 @@ export function shapesOf(copy) {
     for (const [n, k] of [[11, 'outline'], [12, 'solids'], [13, 'slots'], [16, 'line']]) if (Array.isArray(get(n))) s[k] = nums(get(n));
     if (s.line && get(17) !== undefined) s.width = Number(get(17));
     if (get(18) !== undefined) s.water = true;
+    // In the building's frame, mm (sim `ground/scene.rs`): a room's doorways (22), [x, z, turn mdeg, width]; a floor's stairs
+    // (21), [the level they lead to, width, [[x, z], ...]], and its own level (5)
+    if (Array.isArray(get(22))) s.doors = get(22).filter((r) => Array.isArray(r) && r.length > 5).map((r) => nums(r.slice(2, 6)));
+    if (plainKind(m.get(2)) === 'eden:floor') {
+      if (get(5) !== undefined) s.level = Number(get(5));
+      if (Array.isArray(get(21))) s.stairs = get(21).filter((r) => Array.isArray(r) && Array.isArray(r[6]) && r[6].length > 1).map((r) => nums([r[2], r[3], r[6]]));
+    }
     if (get(23) !== undefined) s.scale = Number(get(23));
     out.set(idText(m.get(1)), s);
     todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));

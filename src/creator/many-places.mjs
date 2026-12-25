@@ -6,12 +6,13 @@
 //                                 n of them spread over open ground ("a wood on that hill"), turned at random
 //
 // A scattered thing stands on the ground, never in water, on a road, in a building or a court, on a steep bank, before
-// a door, where a Soul stands to use something, or in another helper's claimed area, and GAP_M from everything else, so
-// that a Soul walks through between them. The same words choose the same spots, so a `check` shows what will be made.
+// a door, where a Soul stands to use something, over the edge of the place asked for, or in another helper's claimed area,
+// and GAP_M from everything else, so that a Soul walks through between them. The same words choose the same spots, so a
+// `check` shows what will be made; fewer of the same are the first of those, so a count said to fit does.
 // The world judges the edit by its own rules as ever: a spot it refuses is passed over and another taken (`chosen`).
 
 import { usage, takeOpt } from './flags.mjs';
-import { blocking, inside, overlap, relationSpots, standsOf, STAND_KEEP_M, THING_M } from './space.mjs';
+import { blocking, inside, NEAR_M, overlap, reachAlong, relationSpots, standsOf, STAND_KEEP_M, THING_M } from './space.mjs';
 
 /** The most things one sentence places. */
 export const MANY_MOST = 64;
@@ -28,8 +29,8 @@ const plain = (k) => String(k ?? '').split('@')[0];
 /** Ground that is drawn over an outline and can be stood on: a named place, a landform, what grows as cover. */
 const OPEN = /:(place|zone|extent|ground|world|hill|mountain|lawn|wildflowers|woodland|[a-z]+_patch)$/;
 const DOOR = /(door|doorway|gate)$/, DECKED = /:(bridge|pier)$/;
-const EACH = 'place <kind> --each <kind, or ids> [--in <area or id>] [--near x,z --radius m] [--area x0,z0,x1,z1] [--not <ids>] [--dist m]';
-const SCATTER = 'place <kind>[,<kind>...] --scatter <n> --in <area or id> | --near <x,z or id> --radius m | --area x0,z0,x1,z1 | --rect cx,cz,w,d | --circle cx,cz,r, [--gap m]';
+const EACH = 'place <kind> --each <kind, or ids> [--in <area or id>] [--near x,z --radius m] [--area x0,z0,x1,z1] [--not <ids>] [--dist m] [--expect <n>-<mark>]';
+const SCATTER = 'place <kind>[,<kind>...] --scatter <n> --in <area or id> | --near <x,z or id> --radius m | --area x0,z0,x1,z1 | --rect cx,cz,w,d | --circle cx,cz,r, [--gap m] [--expect <n>-<mark>]';
 
 /** Whether `place`'s words ask for many. */
 export const asksMany = (words) => words.includes('--each') || words.includes('--scatter');
@@ -37,7 +38,7 @@ export const asksMany = (words) => words.includes('--each') || words.includes('-
 export function manyOf(words) {
   const args = [...words], out = { verb: 'place' }, each = args.includes('--each'), how = each ? EACH : SCATTER;
   if (each && args.includes('--scatter')) throw usage('--each or --scatter, not both');
-  for (const f of each ? ['each', 'in', 'near', 'radius', 'area', 'not', 'dist'] : ['scatter', 'in', 'near', 'radius', 'area', 'rect', 'circle', 'gap']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
+  for (const f of each ? ['each', 'in', 'near', 'radius', 'area', 'not', 'dist', 'expect'] : ['scatter', 'in', 'near', 'radius', 'area', 'rect', 'circle', 'gap', 'expect']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
   if (args.length !== 1 || args[0].startsWith('--')) throw usage(how);
   out.kind = args[0];
   if (each) { if (out.kind.includes(',')) throw usage(`one kind with --each. ${how}`); return out; }
@@ -84,7 +85,8 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
   const waters = space.waters().map((w) => ({ ring: w.poly })), wet = new Set(space.waters().map((w) => w.id)), roads = [], courts = [], doors = [], mine = claims.find((c) => c.id === claim), mm = (v) => Number(v ?? 0) / 1000;
   for (const n of nodes) {
     const kind = plain(n.kind), f = n.fields ?? {};
-    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length >= 7) doors.push(space.pointOf(n.id, [Number(d[2]), 0, Number(d[3])]));
+    // a room's doorways stand in its building's frame
+    if (Array.isArray(f[22])) for (const d of f[22]) if (Array.isArray(d) && d.length > 5) doors.push(space.pointOf(space.planOf(n.parent)?.parent ?? n.parent, [Number(d[2]), 0, Number(d[3])]));
     const plan = f[11] !== undefined || f[16] !== undefined || DOOR.test(kind) ? space.planOf(n.id) : null;
     if (!plan) continue;
     if (DOOR.test(kind)) doors.push(plan.centre);
@@ -95,13 +97,16 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     if (plan.outline && !plan.line && kind !== 'eden:room' && !/:floor$/.test(kind) && !OPEN.test(kind) && !(coverOf(kind) && !/orchard|reedbed/.test(kind)) && !within.includes(String(n.id))) courts.push({ ring: plan.outline });
   }
   const on = (list, p, r, size) => list.some((o) => (o.line ? off(o.line, p) < o.half + r : overlap(rect(p, size), o.ring)));
-  // `from`: the thing a spot is chosen beside. A bench on a square, a stool on a slope: its lamp goes there too.
-  return (p, size, from) => {
+  // `from`: the thing a spot is chosen beside. A bench on a square, a stool on a slope: its lamp goes there too. `indoors`:
+  // that thing is in a room, whose floor and doorways the finder keeps to (`relationSpots`)
+  return (p, size, from, indoors = false) => {
     const r = Math.hypot(...size) / 2;
-    if (on(waters, p, r, size)) return 'water';
-    if (on(roads, p, r, size)) return 'road';
-    if (on(from ? courts.filter((c) => !inside(c.ring, from)) : courts, p, r, size)) return 'court';
-    if (doors.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < DOOR_M + r)) return 'door';
+    if (!indoors) {
+      if (on(waters, p, r, size)) return 'water';
+      if (on(roads, p, r, size)) return 'road';
+      if (on(from ? courts.filter((c) => !inside(c.ring, from)) : courts, p, r, size)) return 'court';
+      if (doors.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < DOOR_M + r)) return 'door';
+    }
     if (souls.some((d) => Math.hypot(d[0] - p[0], d[1] - p[1]) < SOUL_M + r)) return 'soul';
     const q = rect(p, size);
     if (mine ? !q.every((c) => inside(box(...mine.area), c)) : claims.some((c) => overlap(q, box(...c.area)))) return 'claim';
@@ -113,7 +118,10 @@ export function guardOf({ space, nodes, lift, coverOf = () => false, claims = []
     return null;
   };
 }
-const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things' };
+const WHY = { water: 'water', road: 'a road', court: 'a court or a bed', door: 'a door', soul: 'a Soul', claim: 'another helper\'s area', edge: 'the edge of the ground', steep: 'a steep bank', thing: 'other things', over: 'the edge of the place asked for' };
+
+/** How many of `kinds` stand in `rings` already. */
+export const standingIn = (rings, kinds, rows, space) => rows.filter((r) => kinds.some((k) => plain(k) === plain(r.kind)) && ((c) => c && rings.some((g) => inside(g, c)))(space.planOf(r.id)?.centre)).length;
 
 /** A repeatable random number source from `text`. */
 function seeded(text) {
@@ -136,10 +144,10 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
   const reach = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) / 2 + 12, g = space.gather(`${mid[0]},${mid[1]}`, reach);
   const stands = g.things.filter((t) => !t.soul).flatMap((t) => { const e = entryOf(space.planOf(t.id)?.kind); return standsOf(e).map((st) => space.standAt(t.id, e, st)); });
   const input = { ...g, named: null }, rand = seeded(seed), out = [], why = new Map(), said = (k) => why.set(k, (why.get(k) ?? 0) + 1);
-  for (let k = 0; k < n * TRIES && out.length < n; k++) {
+  for (let k = 0; k < MANY_MOST * TRIES && out.length < n; k++) {
     const p = [0, 1].map((i) => Math.round((lo[i] + rand() * (hi[i] - lo[i])) * 100) / 100), yaw = rand() * 2 * Math.PI, kind = kinds[Math.floor(rand() * kinds.length)];
     if (!rings.some((r) => inside(r, p)) || avoid.some((a) => Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.3)) continue;
-    const size = turned(halves.get(kind), yaw), wide = size.map((s) => s + 2 * gap), no = guard(p, size);
+    const size = turned(halves.get(kind), yaw), wide = size.map((s) => s + 2 * gap), plan = rect(p, size), no = rings.some((r) => plan.every((c) => inside(r, c))) ? guard(p, size) : 'over';
     if (no) { said(no); continue; }
     if (blocking(input, p, wide).length || stands.some((s) => Math.hypot(s[0] - p[0], s[1] - p[1]) < STAND_KEEP_M + Math.hypot(...size) / 2)) { said('thing'); continue; }
     if (out.some((o) => overlap(rect(p, wide), rect(o.at, o.size)))) continue;
@@ -154,23 +162,41 @@ export function scatterSpots({ rings, kinds, n, gap = GAP_M, avoid = [], seed = 
 
 /**
  * One of `kind` beside each of `ids`, `[{ of, in, at: [x, z] m, yaw }]`: the nearest free spot by it, east first, clear of
- * what stands there, of where Souls stand to use it and of the ones placed before it. One with no room refuses all, by name.
+ * what stands there, of where Souls stand to use it and of the ones placed before it. One with no room refuses all: each
+ * such thing is named at once, and `without` holds their ids.
  */
 export function eachSpots(ids, kind, { space, entries, ground, dist, guard, called = String }) {
-  const out = [], half = halfOf(kind, entries[plain(kind)], space);
+  const out = [], none = [], half = halfOf(kind, entries[plain(kind)], space);
   for (const [i, id] of ids.entries()) {
+    const { centre: from, parent } = space.planOf(id), indoors = space.aboveOf(parent, 'eden:room') !== null;
     let s;
     try {
-      [s] = relationSpots({ near: id, ...(dist === undefined ? {} : { dist }) }, { kind }, { space, entries, ground, may: (p, size) => guard(p, size, space.planOf(id).centre) === null });
+      [s] = relationSpots({ near: id, ...(dist === undefined ? {} : { dist }) }, { kind }, { space, entries, ground, may: (p, size) => guard(p, size, from, indoors) === null });
     } catch (e) {
       if (e.code === 'usage') throw e;
-      throw fail(e.code ?? 'place.no-room', `${called(id)}: ${e.message}. Nothing placed: leave it out with --not ${id}, or give --dist <m>`);
+      none.push({ id, code: e.code ?? 'place.no-room', message: e.message });
+      continue;
     }
     out.push({ ...s, of: id });
     const [x, z] = space.toLocal(s.in, s.at), a = (s.yaw ?? 0) - (space.planOf(s.in)?.yaw ?? 0);
     space.add({ id: `chosen-${i}`, name: kind, kind, parent: s.in, pos: [x * 1000, 0, z * 1000], rot: [Math.cos(a / 2), 0, Math.sin(a / 2), 0].map((v) => v * 2 ** 30), solids: [[0, 0, half[0] * 1000, half[1] * 1000, 0, 0, 1000]] });
   }
-  return out;
+  if (!none.length) return out;
+  const [first] = none, more = { without: none.map((n) => n.id) };
+  if (none.length === 1) throw fail(first.code, `${called(first.id)}: ${first.message}. Nothing placed: leave it out with --not ${first.id}, or give --dist <m>`, more);
+  throw fail(first.code, `no room beside ${none.length} of the ${ids.length}: ${none.slice(0, 3).map((n) => called(n.id)).join('; ')}${none.length > 3 ? `; and ${none.length - 3} more` : ''}. Nothing placed: for the other ${ids.length - none.length} send the same words with --not and the ids in \`not\`; or give --dist <m>`, more);
+}
+
+/** Which of `ids` have one of `kind` beside them already, within `dist` m, in the same room or on the same ground. */
+export function besideAlready(ids, kind, rows, space, dist = NEAR_M) {
+  const those = rows.filter((r) => plain(r.kind) === plain(kind)).map((r) => space.planOf(r.id)).filter(Boolean);
+  return ids.filter((id) => {
+    const o = space.planOf(id);
+    return those.some((t) => {
+      const v = [t.centre[0] - o.centre[0], t.centre[1] - o.centre[1]], L = Math.hypot(...v);
+      return t.id !== o.id && t.parent === o.parent && (!L || L - reachAlong(o.half, o.yaw, [v[0] / L, v[1] / L]) - reachAlong(t.half, t.yaw, [v[0] / L, v[1] / L]) <= dist + 0.01);
+    });
+  });
 }
 
 /** The batch for `spots`: each `kind` in its parent's frame, on the ground where that is its parent, else as high (mm) as `heightOf`
@@ -179,6 +205,16 @@ export const placesOf = (spots, { space, ground, kind, heightOf = () => 0 }) => 
   const parent = String(s.in ?? ground), [x, z] = space.toLocal(parent, s.at), yaw = Math.round((((s.yaw ?? 0) - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI);
   return { op: 'place', name: i + 1, kind: s.kind ?? kind, in: parent, at: [x, parent === String(ground) || s.of === undefined ? 0 : heightOf(s.of, parent), z], ...(parent === String(ground) ? { on_ground: true } : {}), yaw: ((yaw % 360_000) + 360_000) % 360_000 };
 });
+
+/** Which of `spots` the world means by `edit.free-place-blocked`, which gives no operation's number: it says where a Soul stands to take
+ *  the seat it would cover or cut off, `stand point (x, z) m on <floor>`; the spot nearest to that, on that floor. Null when it says none. */
+export function spotBlocking(detail, spots, space) {
+  const m = /stand point \((-?[\d.]+), (-?[\d.]+)\) m on ([0-9a-z]+-\d+)/.exec(String(detail ?? '')), floor = m && space.planOf(m[3]);
+  if (!floor) return null;
+  const p = space.pointOf(m[3], [m[1] * 1000, 0, m[2] * 1000]), on = (id) => (floor.kind === 'eden:floor' ? space.aboveOf(id, 'eden:floor') === floor.id : space.aboveOf(id, 'eden:floor') === null);
+  const near = spots.filter((s) => on(s.in)).map((s) => ({ s, d: Math.hypot(s.at[0] - p[0], s.at[1] - p[1]) })).sort((a, b) => a.d - b.d)[0];
+  return near ? near.s.at : null;
+}
 
 /** `send(avoid)` until the world takes the spots: one it refuses (`taken(code)`) is passed over, and others are chosen. */
 export async function sendMany(send, taken) {

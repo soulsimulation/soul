@@ -143,9 +143,12 @@ test('a node\'s shape: its slot, outline, solids, slots, line and scale, mm in i
   const cup = put(new Map([[1, [scope, 3]], [2, 'eden:cup'], [3, [scope, 2]], [4, 1], [10, []]]));
   const table = put(new Map([[1, [scope, 2]], [2, 'eden:table'], [3, [scope, 1]], [6, new Map([[12, [[0, 0, 500, 250, 0, 0, 700]]], [13, [[1, 500, 0, 0, 90000, 1]]], [23, 2_000_000]])], [10, [cup]]]));
   const path = put(new Map([[1, [scope, 4]], [2, 'eden:footpath'], [3, [scope, 1]], [6, new Map([[16, [[0, 0], [5000, 0]]]])], [10, []]]));
-  const room = put(new Map([[1, [scope, 1]], [2, 'eden:room'], [6, new Map([[11, [[0, 0], [4000, 0], [4000, 2000]]]])], [10, [table, path]]]));
-  const s = shapesOf({ roots: () => JSON.stringify({ 0: room.toString('hex') }), record: (h) => held.get(h) });
-  assert.deepEqual(s.get('73636f7065-1'), { outline: [[0, 0], [4000, 0], [4000, 2000]] });
+  // a doorway's row and a stair's, as the world writes them: [link, door, x, z, turn, width, height, ...] on the room, [link, kind, level, width, y0, y1, path] on the floor
+  const room = put(new Map([[1, [scope, 1]], [2, 'eden:room'], [6, new Map([[11, [[0, 0], [4000, 0], [4000, 2000]]], [22, [[[scope, 9], 0, 2000, 0, 90000, 900, 2100]]]])], [10, [table, path]]]));
+  const floor = put(new Map([[1, [scope, 5]], [2, 'eden:floor'], [6, new Map([[5, 1], [21, [[[scope, 8], 0, 2, 900, 0, 3000, [[0, 0], [3000, 0]]]]]])], [10, [room]]]));
+  const s = shapesOf({ roots: () => JSON.stringify({ 0: floor.toString('hex') }), record: (h) => held.get(h) });
+  assert.deepEqual(s.get('73636f7065-1'), { outline: [[0, 0], [4000, 0], [4000, 2000]], doors: [[2000, 0, 90000, 900]] });
+  assert.deepEqual(s.get('73636f7065-5'), { level: 1, stairs: [[2, 900, [[0, 0], [3000, 0]]]] });
   assert.deepEqual(s.get('73636f7065-2'), { solids: [[0, 0, 500, 250, 0, 0, 700]], slots: [[1, 500, 0, 0, 90000, 1]], scale: 2_000_000 });
   assert.deepEqual(s.get('73636f7065-3'), { slot: 1 });
   assert.deepEqual(s.get('73636f7065-4'), { line: [[0, 0], [5000, 0]] });
