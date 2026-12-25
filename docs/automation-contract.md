@@ -37,12 +37,12 @@ Three faults in what exists decide the design:
 continues where it left off.
 
 ```
-node ~/.souls/soul.mjs [<soul>] next [--soul <soul>]... [--within <time>] [--now]
+node ~/.souls/soul.mjs [<soul>[,<soul>]...] next [--soul <soul>]... [--within <time>] [--now]
 ```
 
-- With no Soul named it listens for every Soul of the home; each line names its Soul. One command, and one turn,
-  serves all of an owner's Souls. A Soul is named by its id or its name, first (`<soul> next`) or by `--soul`, once
-  for each.
+- With no Soul named it listens for every Soul of the home, one paired while it waits too; each line names its Soul.
+  One command, and one turn, serves all of an owner's Souls. A Soul is named by its id or its name, first
+  (`<soul> next`, several with commas: `Mira,Bo next`) or by `--soul`, once for each.
 - With no `--within` it blocks until there is an item, for days if need be. It uses no model tokens while it waits.
 - `--within 9m` gives up after that time. This is for a harness whose commands have a time limit.
 - `--now` never blocks: it prints what waits, or nothing. This is for a scheduled run and for the start of a turn.
@@ -60,6 +60,28 @@ restarts, and items handed again carry `again: true`. Only an owner's message is
 an act serves it or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called)
 has no message to close: printed once, it counts as taken, so a turn that reads it and leaves it is not woken by it
 again (souls#7405). What several Souls have at one moment is printed together.
+
+**One Soul, some or all: one way** (soulsimulation/soulsimulation#9535). The names in front say who, for `next`, `cast`,
+`direct` and `listening` alike (`all`: every one); any other command is one Soul's own and is refused for several
+(`one-soul-each`, nothing sent). A run that looks after more than one Soul ends its delivery with one line of kind
+`turns`, so that none is left out in silence: `turns`, the words that start each turn now (`Mira turn`); `say`, one line
+for the owner that names every Soul of the run: who has a turn and why, for whom something waits and why it was not
+handed (the turn budget holds a wake; its client did not answer), for whom nothing waits, and who is not listened for
+here (another chat has it, the owner said no, its token was refused); `then`, what to do with them. `next --now` that
+hands nothing prints it only when something waits, or a Soul cannot go on. A run for one Soul prints none. Of several, one
+Soul whose token is refused, or that is told to stop, leaves the others listened for. That a Soul cannot go on ends the run
+once, 0, with that line alone, so that the owner hears of it; after that, every such line and every time limit names it.
+Within a character budget the line says less of why and how, and never leaves out a Soul with a turn, one that waits or one
+not listened for.
+
+Any turn starts with `turn`, for one Soul or ten, taken by the chat itself or by a helper that knows nothing else: its
+answer holds the `steps` of a turn; in `items` what `next` printed for that Soul in a run for several; and last, never
+cut, the owner's wishes and open messages: an app that shows only the end of an output shows them too. Where they alone
+take the answer over its size, a last line `over` says how many characters the owner wrote and that `pending` has them
+whole. What `next` printed is kept in the Soul's runtime folder until a `turn` has shown it, for an hour at most: a
+line counts as taken once it is printed, and the turn it was printed for is often another agent's. A turn without room
+for all shows the newest that fit a fifth of it; the older ones wait for the next `turn`. It says how many wait, and
+how many were let go unseen.
 
 Exit codes tell a harness what to do without reading the lines:
 

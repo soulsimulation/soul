@@ -41,6 +41,7 @@ export function relayOf(name, env = process.env, relays = RELAYS) {
 /** One printed line of `next` as the message carries it: an owner's message whole, and the line that tells of those let go, any other line its kind, Soul and id. */
 export function carried(l) {
   if (l?.kind === 'mail' || l?.kind === 'mail-over') return l;
+  if (l?.kind === 'turns') return { kind: l.kind, turns: l.turns, say: l.say }; // soulsimulation#9535: this home's own Souls by name, nobody's words
   return { kind: l?.kind ?? null, soul: l?.soul ?? null, id: l?.id ?? l?.qid ?? l?.wakeId ?? null };
 }
 

@@ -169,3 +169,7 @@ test('a relay whose time limit passes with nothing waits again by itself, runs n
   await ended(pids);
   if (!pids.some(running)) pids.length = 0; // a freed number is soon another process's
 });
+
+test('soulsimulation#9535: the line that names who has a turn reaches the chat with its Souls and the owner\'s line', () => {
+  assert.deepEqual(carried({ v: 1, kind: 'turns', turns: ['Mira turn'], say: 'Turn now: Mira (your message).', then: 'x', clientNowUtc: 'T' }), { kind: 'turns', turns: ['Mira turn'], say: 'Turn now: Mira (your message).' });
+});
