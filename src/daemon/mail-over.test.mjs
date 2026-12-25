@@ -10,7 +10,7 @@ import { MOST, NextQueue } from './next-queue.mjs';
 import { PROMPT_MOST, hookAnswer } from '../wake/hooks.mjs';
 
 const T0 = 1_766_000_000, GONE = 5_000_000;
-const listOf = (n, text = (k) => `words ${k}`) => Array.from({ length: n }, (_, k) => k).reduce((l, k) => letGo(l, { id: `m_${k}`, text: text(k), at: T0 + k }, GONE + k), []);
+const listOf = (n, text = (k) => `words ${k}`) => Array.from({ length: n }, (_, k) => k).reduce((l, k) => letGo(l, { id: `m_${k}`, text: text(k), at: T0 + k, said: { point: [0, 0, 0] } }, GONE + k), []);
 
 test('the newest three with their words, oldest first, and how many more; the same one is not told twice', () => {
   const l = overLine(letGo(listOf(5), { id: 'm_4', text: 'words 4', at: T0 + 4 }, GONE));
@@ -18,6 +18,12 @@ test('the newest three with their words, oldest first, and how many more; the sa
   assert.equal(l.messages[0].at, new Date((T0 + 2) * 1000).toISOString());
   assert.equal(overLine(listOf(3)).more, undefined);
   assert.ok(!JSON.stringify(listOf(5)).includes('words 0'), 'nor are the words of the others kept');
+});
+
+test('one that something chosen on the page went with says so, since what it was is not kept', () => {
+  const over = (m) => overLine(letGo([], { id: 'm_1', text: 'make THAT one red', at: T0, ...m }, GONE)).messages[0].chose;
+  for (const m of [{ said: { selected: [{ id: 'x' }] } }, { said: { point: [1, 0, 2] } }, { about: { box: '1,2,3,4' } }]) assert.match(over(m), /ask what/);
+  for (const m of [{}, { said: { view: {} } }]) assert.equal(over(m), undefined);
 });
 
 test('long words are cut and say so, no sign in half: the line fits whole into what the prompt hook gives a chat', async () => {

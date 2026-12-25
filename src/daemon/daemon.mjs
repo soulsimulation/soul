@@ -884,7 +884,7 @@ const notedMail = new Set(); // messages an interim `ack` (no --close) answered
 function ownerOf() {
   const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
   if (!open.length) return null;
-  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m) }));
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at, ...aboutFor(m, { again: true }) }));
   return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
 }
 /** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
@@ -4971,11 +4971,13 @@ function meantFor(m) {
     return { ...about, ...(meant.length ? { meant } : {}) };
   } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return about; }
 }
-/** What a creator's message says it is about (`about`, mail-about.mjs), as the copy has it now; none when it says nothing. */
-function aboutFor(m) {
+/** What a creator's message says it is about (`about`, mail-about.mjs), as the copy has it now; none when it says nothing. `how`: `{ again }`, the short form. */
+function aboutFor(m, how) {
   if (!m.said) return {};
-  try { return { about: aboutOf(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), m.said) }; }
-  catch (e) { log(`about: ${String(e.message ?? e).slice(0, 160)}`); return { about: m.said }; }
+  try {
+    const about = aboutOf(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), m.said, how);
+    return Object.keys(about).length ? { about } : {};
+  } catch (e) { log(`about: ${String(e.message ?? e).slice(0, 160)}`); return { about: m.said }; }
 }
 /** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
 const readyChoices = (verb, words) => {

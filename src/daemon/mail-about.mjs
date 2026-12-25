@@ -1,13 +1,14 @@
 // What a creator's message from the page is about: the things selected there, a box drawn, the point clicked on the
 // ground, and where the camera stands and looks. The page writes it as the message's last line,
 //
-//   about: {"selected":[{"id":"…","name":"green bench","kind":"park bench"}],"more":2,"box":[x0,z0,x1,z1],
+//   about: {"selected":[{"id":"…","at":[x,z]}],"more":2,"box":[x0,z0,x1,z1],
 //           "point":[x,y,z],"view":{"from":[x,y,z],"to":[x,y,z]}}
 //
 // (metres, the world's frame; every part may be missing), since the mailbox carries words alone: a client from before
 // this reads the line as words, and a page from before it sends none. Here the line is taken off, so `text` is what the
-// owner typed, and its facts go beside it as `about`. Only ids and numbers are believed: a thing's name, kind and place
-// are the ones this client's own copy has. It belongs to its own message: nothing is carried to the next one.
+// owner typed, and its facts go beside it as `about`. Only ids and numbers are read from it: a thing's name can be
+// anybody's words, so the page sends none, and the name, kind and place told are the ones this client's own copy has. It
+// belongs to its own message: nothing is carried to the next one.
 
 import { inOf, chainOf, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
@@ -22,7 +23,7 @@ export const NEAR_NOTE = 'your owner selected nothing: `near` is only what stand
 
 const ID = /^([0-9a-f]{32})[.-](\d+)$/;
 /** Kinds that are ground or a named area: where they are is their outline, not their own spot (often the world's middle). */
-const GROUND = /:(room|floor|ground|world|extent|place|area|storey|level|terrain|zone|lawn|meadow|path|road|kind)$/;
+const GROUND = /:(room|floor|ground|world|extent|place|area|storey|level|terrain|zone|field|lawn|meadow|path|road|kind)$/;
 const plain = (k) => String(k ?? '').replace(/@.*$/, '');
 const isGround = (r) => r.scale === 'region' || r.scale === 'place' || GROUND.test(plain(r.kind));
 const oneLine = (t) => String(t).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, 120);
@@ -38,7 +39,7 @@ export function splitAbout(text) {
   try { j = JSON.parse(line.slice(7)); } catch { return { text: all }; }
   const selected = (Array.isArray(j.selected) ? j.selected : []).slice(0, SELECTED_MOST).flatMap((s) => {
     const m = ID.exec(s?.id);
-    return m ? [{ id: `${m[1]}-${m[2]}`, ...(typeof s.name === 'string' && oneLine(s.name) ? { name: oneLine(s.name) } : {}) }] : [];
+    return m ? [{ id: `${m[1]}-${m[2]}`, ...(numbers(s.at, 2) ? { at: numbers(s.at, 2).join(',') } : {}) }] : [];
   });
   const box = numbers(j.box, 4), point = numbers(j.point, 3), from = numbers(j.view?.from, 3), to = numbers(j.view?.to, 3);
   const said = { ...(selected.length ? { selected, ...(Number.isSafeInteger(j.more) && j.more > 0 ? { more: j.more } : {}) } : {}),
@@ -48,14 +49,19 @@ export function splitAbout(text) {
 
 /**
  * `said` (from `splitAbout`) as the agent reads it, from the copy `rows` (named as `find` names them): each selected
- * thing by its id, name, kind, place (`at`, as `--at` takes it; none for ground or a named area) and what it is in; one the copy lacks is `gone`, with the
- * name the page had for it. `box` as `--rect` takes it, `point` as `--at` does. With nothing selected, no box and no
+ * thing by its id, name, kind, place (`at`, as `--at` takes it; none for ground or a named area) and what it is in; one
+ * the copy lacks is `gone`, with where the page had it. `box` as `--rect` takes it, `point` as `--at` does. With nothing selected, no box and no
  * point, the things nearest to what the owner looks at are `near`, with NEAR_NOTE. An empty copy says no more than the page did.
+ * `again`: the short form for a message told once already: ids and places, no view and nothing near.
  */
-export function aboutOf(rows, said) {
-  const { selected, more, box, point, view } = said, memo = new Map(), known = rows.size > 0;
+export function aboutOf(rows, said, { again = false } = {}) {
+  const { selected, more, box, point } = said, view = again ? undefined : said.view, memo = new Map(), known = rows.size > 0;
   const at = (r) => { const p = isGround(r) ? null : spotOf(rows, r.id, memo); return p ? { at: `${r2(p[0] / 1e6)},${r2(p[2] / 1e6)}` } : {}; };
-  const facts = (r) => { const place = inOf(r, (chainOf(rows, insideOf(rows), r) ?? upOf(r)).filter((u) => u.id !== r.id && u.name !== r.name)); return { id: r.id, name: r.name, kind: r.soul ? 'soul' : plain(r.kind), ...at(r), ...(place ? { in: place } : {}) }; };
+  const facts = (r) => {
+    if (again) return { id: r.id, ...at(r) };
+    const place = inOf(r, (chainOf(rows, insideOf(rows), r) ?? upOf(r)).filter((u) => u.id !== r.id && u.name !== r.name));
+    return { id: r.id, name: oneLine(r.name), kind: r.soul ? 'soul' : plain(r.kind), ...at(r), ...(place ? { in: place } : {}) };
+  };
   const near = known && view && !selected && !box && !point ? nearest(rows, view.to, memo) : [];
   return { ...(selected ? { selected: selected.map((s) => (rows.has(s.id) ? facts(rows.get(s.id)) : { ...s, ...(known ? { gone: true } : {}) })), ...(more ? { more } : {}) } : {}),
     ...(box ? { box: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box[2] - box[0], box[3] - box[1]].map(r2).join(',') } : {}),
@@ -63,11 +69,12 @@ export function aboutOf(rows, said) {
     ...(near.length ? { near: near.map(({ r, metres }) => ({ ...facts(r), metres })), note: NEAR_NOTE } : {}) };
 }
 
-/** The things of `rows` nearest in plan to `to` ([x, y, z] m), within NEAR_M: no Soul, part, room, place or ground. */
+/** The things of `rows` nearest in plan to `to` ([x, y, z] m), within NEAR_M: no Soul, part, room, place or
+ *  ground, and nothing in another thing or a Soul's hands (what a closed chest holds is not in sight). */
 function nearest(rows, to, memo) {
-  const out = [];
+  const out = [], held = (r) => { for (let p = rows.get(r.parent), n = 0; p && n < 64; p = rows.get(p.parent), n++) if (!isGround(p) && p.scale !== 'building') return true; return false; };
   for (const r of rows.values()) {
-    if (r.soul || r.members || r.scale === 'part' || isGround(r)) continue;
+    if (r.soul || r.members || r.scale === 'part' || isGround(r) || held(r)) continue;
     const p = spotOf(rows, r.id, memo), metres = p ? Math.hypot(p[0] / 1e6 - to[0], p[2] / 1e6 - to[2]) : Infinity;
     if (metres <= NEAR_M) out.push({ r, metres: Math.round(metres * 10) / 10 });
   }

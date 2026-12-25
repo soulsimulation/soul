@@ -6,7 +6,8 @@ When: owner's messages, prayers.
   `ack <message id> "<reply>" [--close done|failed]`: the reply shows on the page, `--close` closes it (`failed` is a no).
 - What a message is about: what your owner had selected or looked at on the page as they wrote it comes beside `text`
   as `about`, from your own copy of the world:
-  - `selected`: each thing's `id`, `name`, `kind`, `at`; "that one" is this one. `gone: true`: not in your copy.
+  - `selected`: each thing's `id`, `name`, `kind`, `at`; "that one" is this one. `gone: true`: not in your copy,
+    and `at` is where the page had it.
   - `box` (as `--rect` takes it) and `point` (as `--at` does): what they drew or clicked; "here" is there.
   - `view`: where the camera stands and looks, metres.
   - `near`, only when they chose nothing: the things closest to where they look. They did not choose these. If the words
