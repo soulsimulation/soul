@@ -5,9 +5,10 @@
 //
 // `ctx` is `{ rows, kinds, me, find, findOne, extra }`: the copy's rows by id, the kind entries held here, this Soul's
 // body row (or null), `find(words, verb)` → found rows as the `find` command gives them (nearest first), `findOne` the
-// same search's whole answer (`found`, `tied`, `unmatched`, `read`), and `extra`, the act words no kind names (the
-// world's moves, the hands' words).
+// same search's whole answer (`found`, `tied`, `unmatched`, `read`), `extra`, the act words no kind names (the
+// world's moves, the hands' words), and `hands`, the act of the own body each hands' word is (`take`: `pick_up`).
 
+import { askable, tokensOf } from '../find/find.mjs';
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { rolesOf } from '../together/join.mjs';
@@ -41,14 +42,26 @@ export function answerOf(e) {
     detail: String(e.message).slice(0, 300), sent: false, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) };
 }
 
+const snakeOf = (w) => String(w).replace(/-/g, '_');
+
+/** soulsimulation#10850: whether `form` is an act of this Soul's own body that takes one thing and nothing else that must
+ *  be said (`pick_up`, `look_at`, `wave_at`; `take`, a hands' word): it is done to any thing named, which offers nothing. */
+function onAnyThing(form, { me, kinds, hands }) {
+  const f = kinds[me?.entry ?? me?.kind]?.forms?.[hands?.[form] ?? form], asked = Object.values(f?.takes ?? {}).filter((t) => !t?.select);
+  return asked.length === 1 && asked[0]?.type === 'thing';
+}
+
+/** The things `words` find that offer `form` themselves; for an act of the own body on any thing, no other Soul's body. */
+const offeringIt = (words, form, ctx) => (ctx.find?.(words, form) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id && !(r.soul !== undefined && onAnyThing(form, ctx)));
+
 /** The acts `<verb>:<id>` on the things `words` find: those offering the verb first (`only`: those alone), never this
- *  Soul's own body. A walk takes any thing; a Soul found where none offers the verb is walked to (souls#6429). */
-function actsOnFound(verb, words, { find, me }, only = false) {
-  const form = String(verb).replace(/-/g, '_');
-  const pick = (v) => (find?.(words, v) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== me?.id);
-  const offering = form === 'walk' ? null : pick(form);
-  const found = !offering ? pick(null) : offering.length || only ? offering : pick(null);
-  const by = (r) => (offering && !offering.length && r.soul !== undefined ? 'walk' : verb);
+ *  Soul's own body. A walk takes any thing, and so does an act of the own body on a thing (`onAnyThing`); a Soul found
+ *  where none offers the verb is walked to (souls#6429). */
+function actsOnFound(verb, words, ctx, only = false) {
+  const form = snakeOf(verb), pick = () => (ctx.find?.(words, null) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id);
+  const offering = form === 'walk' ? null : offeringIt(words, form, ctx);
+  const found = !offering ? pick() : offering.length || only ? offering : pick();
+  const by = (r) => (offering && !offering.length && r.soul !== undefined && !onAnyThing(form, ctx) ? 'walk' : verb);
   return found.slice(0, CHOICES_MOST).map((r) => ({ act: `${by(r)}:${r.id}`, name: r.name }));
 }
 
@@ -56,12 +69,12 @@ function actsOnFound(verb, words, { find, me }, only = false) {
  * souls#6429: `<verb>:<words>` as the one act `find` on the copy gives for them, `{act, resolved}`; null when it finds
  * none, names several or had to drop a word (`unmatched`): never a guess. A walk takes any placed row (one with a
  * distance), and of several the words fit equally, the nearest when each other is elsewhere (`nearestOf`); any other
- * verb takes a row whose kind offers it, and never one of several. `resolved` says what was meant, and how a forgiven
- * word was read (`read`).
+ * verb takes a row whose kind offers it (an act of the own body on any thing: any row), and never one of several.
+ * `resolved` says what was meant, and how a forgiven word was read (`read`).
  */
-export function oneMatch(verb, words, { findOne, me }) {
-  const form = String(verb).replace(/-/g, '_');
-  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
+export function oneMatch(verb, words, ctx) {
+  const { findOne, me } = ctx, form = snakeOf(verb), any = form === 'walk' || (onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length);
+  const a = String(words ?? '').trim() ? findOne?.(words, any ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
@@ -84,17 +97,116 @@ export function nearestOf(a) {
   return rest.every((r) => r.in !== first.in && r.metres > first.metres) ? first : null;
 }
 
+/** The words that only say which thing is meant ("put out the fire", "take your coat off"). */
+const WHICH = new Set(['the', 'a', 'an', 'some', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'this', 'that', 'these', 'those']);
+/** The words before a thing's name that are no part of it, beside those `find` passes over: "drink from your cup". */
+const LEADING = new Set([...WHICH, 'from', 'with']);
+/** The words that begin where to go, beside those `find` passes over ("near the pond"): a phrase that begins so is a place. */
+const WHERE = new Set(['behind', 'under', 'inside', 'outside', 'over', 'past', 'toward', 'towards', 'beyond', 'between', 'opposite', 'up', 'down', 'across', 'along',
+  'through', 'from', 'with', 'beneath', 'below', 'above', 'against', 'next', 'all', 'both', 'only', 'which', 'what', 'who', 'anywhere', 'anything', 'someone', 'anyone']);
+/** The small words that make another act of the word before them: "take off", "put out", "climb down". */
+const PARTICLES = new Set(['out', 'off', 'up', 'down', 'away', 'back', 'over', 'apart', 'round', 'around', 'on', 'in']);
+/** The most words of a phrase read as an act's (the longest act in the kit has seven). */
+const ACT_WORDS_MOST = 8;
+const low = (w) => String(w ?? '').toLowerCase();
+const wordsIn = (s) => String(s).trim().replace(/[.!?]+$/, '').split(/\s+/).filter(Boolean);
+const parts = (s) => low(s).split(/[^\p{L}\p{N}]+/u);
+const passed = (w) => !tokensOf(w).length;
+/** The words that name an act's thing, without those before its name that `find` would look for in it. */
+function thingIn(rest) {
+  let i = 0;
+  while (i < rest.length - 1 && (LEADING.has(low(rest[i])) || passed(rest[i]))) i++;
+  return (rest.slice(0, i).every(passed) ? rest : rest.slice(i)).join(' ');
+}
+/** What `row` is called: the words of its name and kind, and those `find` hit by another name of it, what it is or where
+ *  it stands (its `why`); not its state (a door that is open), its acts' names or what is written of it. */
+const calledBy = (row) => [...parts(row?.name), ...parts(row?.kind), ...(row?.why ?? []).filter((l) => /^(?:alias|is|in|use|with|on|holding):/.test(l)).flatMap((l) => parts(l.slice(l.indexOf(':') + 1)))];
+/** Whether the words `said` are the whole name of `row` (a number after it aside). */
+const isNamed = (row, said) => Boolean(row) && tokensOf(row.name).filter((w) => !/^\d+$/.test(w)).join(' ') === tokensOf(said).join(' ');
+/** Every act's name here. */
+const actsHere = ({ extra, kinds }) => new Set([...extra, ...Object.values(kinds).flatMap((k) => Object.keys(k?.forms ?? {}))]);
+
 /**
- * soulsimulation/soulsimulation#10337: a phrase that begins with an act's word (`take the blue cup`, `ride a bicycle`) as
- * `<verb>:<the rest>`, when something the rest names offers that act: it was read as a name, so the Soul walked to the
- * cup and the answer said done. Null for a thing whose own name has the word in it (`dance floor`), for a word that is
- * no act, and where nothing named offers it: those are read as a name, as before.
+ * soulsimulation#10850: the ways the words `t` may be an act and its thing, `{form, rest}`, in the order they are tried: the
+ * act's words together, the most first ("put out | the fire", "add fuel | to the fire"); its words on both sides of the
+ * thing ("put | the fire | out"); its first word alone ("light | the fire", "sit down | on the bench"); and its words with
+ * the small ones between them passed over ("close the vent" for `close_vent`). `acts`: every act's name.
  */
-export function phraseAct(words, ctx) {
-  const m = /^([a-z][a-z_-]*)\s+(\S[\s\S]*)$/i.exec(String(words).trim()), verb = m?.[1].toLowerCase();
-  if (!m || verb === 'walk' || !isActWord(verb, ctx) || !actsOnFound(verb, m[2], ctx, true).length) return null;
-  const whole = nearestOf(ctx.findOne?.(String(words).trim(), null));
-  return String(whole?.name ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(verb) ? null : `${verb}:${m[2]}`;
+function readings(t, acts) {
+  const n = t.length, most = Math.min(n, ACT_WORDS_MOST), out = [], act = (w) => snakeOf(low(w.join('_'))), one = /[-_]/.test(t[0] ?? '');
+  const add = (form, rest) => { if (acts.has(form) && !(rest.length && rest.every((w) => WHICH.has(low(w))))) out.push({ form, rest }); };
+  for (let k = most; k > (one ? 0 : 1); k--) add(act(t.slice(0, k)), t.slice(k));
+  for (let k = Math.min(n - 1, most); k > 1; k--) for (let j = k - 1; j > 0; j--) if (!PARTICLES.has(low(t[j]))) add(act([...t.slice(0, j), ...t.slice(n - k + j)]), t.slice(j, n - k + j));
+  // "take off the pot" is no `take`, but "sit down on the bench" is a sit, and so is "sit in the chair"
+  const down = n > 2 && /^(?:sit|lie) down$/i.test(`${t[0]} ${t[1]}`);
+  if (n > 1 && !one && (down || !out.some(({ form, rest }) => rest.length && form.split('_').slice(1).some((w) => PARTICLES.has(w) && !passed(w))))) add(act(t.slice(0, 1)), t.slice(down ? 2 : 1));
+  const bare = (w) => w.filter((x) => !WHICH.has(x)).join('_'), short = new Map([...acts].filter((a) => a.includes('_')).map((a) => [bare(a.split('_')), a]));
+  for (let k = most; k > 1; k--) if (!WHICH.has(low(t[k - 1]))) add(short.get(bare(act(t.slice(0, k)).split('_'))), t.slice(k));
+  return out;
+}
+
+/** Whether the own body, or a thing here that is no Soul's body, offers act `form`. */
+function offeredHere(form, { rows, kinds, me }) {
+  const has = (r) => { const f = kinds[r?.entry ?? r?.kind]?.forms; return Boolean(f && Object.hasOwn(f, form) && askable(f[form])); };
+  return has(me) || [...rows.values()].some((r) => r.soul === undefined && r.kind !== me?.kind && has(r));
+}
+
+/**
+ * soulsimulation/soulsimulation#10337: a phrase that says an act (`take the blue cup`, `ride a bicycle`) as `<verb>:<the
+ * rest>`, when something the rest names offers that act: it was read as a name, so the Soul walked to the cup and the
+ * answer said done. soulsimulation#10850: an act of several words too, together or on both sides of its thing
+ * (`readings`), and an act of the own body on the thing named (`pick up the cup`); a phrase that is an act and nothing
+ * more is that act (`look around`). Null for a thing whose own name has the word in it (`dance floor`), unless a small
+ * word after it says which thing is meant (`dance the dance floor`); and where nothing named offers it: `unmetAct`
+ * says so. `together`: no act of one word, for a phrase that begins with a command's word (`look`).
+ */
+export function phraseAct(words, ctx, { together = false } = {}) {
+  const t = wordsIn(words), going = ['go', 'walk'].includes(low(t[0]));
+  const some = (said) => (ctx.findOne?.(said, null)?.found ?? []).some((r) => r.id !== ctx.me?.id && isNamed(r, said));
+  // all the words after the first are a thing's name: "take the wooden blank" is a `take` of it, no `take_blank` of a bench
+  const after = t.slice(t.findIndex((w, i) => i > 0 && !WHICH.has(low(w)))), named = [after[0], after.at(-1)].every((w) => !passed(w) && !PARTICLES.has(low(w))) && some(after.join(' '));
+  for (const { form, rest } of readings(t, actsHere(ctx))) {
+    if (form === 'walk' || (together && !form.includes('_')) || (named && rest.length !== t.length - 1)) continue;
+    if (!rest.length) { if (offeredHere(form, ctx)) return form; continue; }
+    // the thing goes by those words, not its act's ("close the vent" finds what offers `close_vent`), and no other is called just that
+    const said = thingIn(rest), found = offeringIt(said, form, ctx);
+    const offers = found.some((r) => !r.why || r.why.some((l) => !l.startsWith('does:'))) && (found.some((r) => isNamed(r, said)) || !some(said));
+    // "go to the pond" is a walk, though a body has an act of that name
+    if (!offers && (going || !onAnyThing(form, ctx) || (PARTICLES.has(low(rest[0])) && !passed(rest[0])) || !actsOnFound(form, said, ctx).length)) continue;
+    const whole = WHICH.has(low(rest[0])) ? null : nearestOf(ctx.findOne?.(t.join(' '), null)), name = parts(whole?.name);
+    return form.split('_').every((w) => name.includes(w)) ? null : `${form}:${said}`;
+  }
+  return null;
+}
+
+/**
+ * soulsimulation#10850: a phrase that says an act nothing it names offers (`douse the fire`, `turn off the television` of one
+ * that is switched off): refused as that thing's missing act, with what it does offer and the walk to it. It is never read
+ * as a walk there, which was answered done with the fire still lit. Null for a phrase that names a place or a thing. It says
+ * an act when a small word after its first says which thing is meant (`douse the`), or when its first word begins an act's
+ * name and is no part of what the thing found is called.
+ */
+export function unmetAct(words, ctx) {
+  const t = wordsIn(words), first = snakeOf(low(t[0]));
+  if (t.length < 2 || passed(first) || WHERE.has(first)) return null;
+  const acts = actsHere(ctx), whole = nearestOf(ctx.findOne?.(t.join(' '), null)), which = WHICH.has(low(t[1]));
+  const says = which ? !low(whole?.name).includes(`${first} ${low(t[1])}`) : !calledBy(whole).includes(first) && [...acts].some((a) => a === first || a.startsWith(`${first}_`));
+  if (!says) return null;
+  // the act said is one there is, with a thing after it or between its words, else the first word
+  const known = readings(t, acts).filter((r) => r.rest.length);
+  for (const { form, rest } of [...known, { form: first, rest: t.slice(1) }]) {
+    const said = thingIn(rest), a = ctx.findOne?.(said, null), row = nearestOf(a) ?? a?.found?.[0] ?? a?.near?.find((r) => r.why?.some((l) => !l.startsWith('does:')));
+    if (!row || !ctx.rows.get(row.id)) continue;
+    // the thing nearest those words does offer the act: they are not all its name ("put out the fire please")
+    const its = ctx.kinds[row.entry ?? row.kind]?.forms ?? {}, has = known.find((r) => Object.hasOwn(its, r.form));
+    if (has) return helped('act-needs-an-id', `nothing was sent: ${row.name} offers ${has.form}, and "${thingIn(has.rest)}" names it only in part: send ${has.form}:${row.id}`, [{ act: `${has.form}:${row.id}`, name: row.name }], 'intent.not-a-form-on-a-node');
+    if (a.unmatched?.length && form !== first) continue;
+    const e = notOffered(form, row.id, ctx);
+    e.message = `nothing was sent: ${e.message}`;
+    e.choices = [...(e.choices ?? (e.try ? [{ act: e.try.act, name: e.try.name }] : [])), { act: `walk:${row.id}`, name: row.name }];
+    return e;
+  }
+  return needsAnId('walk', t.join(' '), ctx);
 }
 
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
