@@ -337,7 +337,7 @@ export function requestOf(argv, env = process.env) {
   // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres. soulsimulation/soulsimulation#9535:
   // any other words are one place, by its name or by a side of a thing (`walk 2 m left of the bench`).
   if (args[0] === 'walk') {
-    const more = args.findIndex((w, k) => k > 1 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), end = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? '')) ? 2 : more < 0 ? args.length : more;
+    const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), end = /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? '')) ? 2 : more < 0 ? args.length : more;
     if (end < 2) return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
     args.splice(0, end, 'act', `walk:${args.slice(1, end).join(' ')}`);
   }
