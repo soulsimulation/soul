@@ -201,7 +201,7 @@ import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
-import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
+import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -2787,7 +2787,7 @@ function driveCtx() {
   const rows = rowsOf(copy), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => kinds[r.entry ?? r.kind];
   const slotOf = (id) => poses.get(id)?.slot ?? null, me = [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null;
   const wheelFree = (car) => { const e = entryOf(car), n = Object.keys(e.slots).indexOf(drivenOf(e).drive) + 1; return ![...rows.values()].some((r) => r.parent === car.id && r.soul !== undefined && slotOf(r.id) === n); };
-  return { rows, me, entryOf, slotOf, placeAt: (id) => metresAt(rows, id), ringAt: (id) => spotOf(rows, id)?.ring?.map((p) => p.map((v) => v / 1e6)) ?? null, findOne: (words) => findOne(words, null), wheelFree };
+  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree };
 }
 function lookAtDriven(id) {
   const rows = rowsOf(copy), row = rows.get(id);

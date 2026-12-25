@@ -59,7 +59,12 @@ test('one name on several rows of one place is that place; in two places it is a
   put({ id: id(24), name: 'Bombay Beach', kind: 'eden:area', at: [-100, 20] });
   const town = driveAct('Bombay Beach', w).goal;
   assert.deepEqual([[id(23), id(24)].includes(town.id), town.at[1]], [true, -1.75], 'on the road through it');
-  rings.delete(id(24)); w.rows.delete(id(24));
+  // as the town stands in the world: two regions of the one name, each known by its outline, or one with no place at all
+  w.rows.get(id(24)).at = [-115, 90]; rings.set(id(24), [[-190, -100], [-40, -100], [-40, 280], [-190, 280]]);
+  assert.equal(driveAct('Bombay Beach', w).goal.at[1], -1.75, 'two outlines of one town');
+  w.rows.get(id(24)).at = null; rings.delete(id(24));
+  assert.equal(driveAct('Bombay Beach', w).goal.id, id(23), 'the one that has a place');
+  w.rows.delete(id(24));
   assert.deepEqual(driveAct('bombay-beach', w).goal.at, [-120, -1.75], 'a region alone: the road through it, though its middle is 90 m off');
   put({ id: id(25), name: 'The Windmill', kind: 'core:mill', scale: 'building', at: [-150, 10] }); put({ id: id(26), name: 'The Windmill', kind: 'core:mill', scale: 'building', at: [150, 10] });
   const two = refusal(() => driveAct('the windmill', w));
