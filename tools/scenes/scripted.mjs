@@ -11,7 +11,7 @@ const handsOf = (h, name, log) => {
   const me = { name,
     async cmd(...words) {
       const r = await h.souls([name, ...words], { ms: 150_000 }), a = r.lines.at(-1) ?? { ok: false, code: 'unread', detail: (r.out + r.err).slice(-300) };
-      log(`    ${name} ${words.join(' ')}${a.ok === false ? `  REFUSED ${a.code ?? a.reason ?? ''}: ${cut(a.detail ?? a, 500)}` : ''}`);
+      log(`    ${name} ${words.join(' ')}${a.ok === false ? `  REFUSED ${a.code ?? a.reason ?? ''}: ${cut(a.detail ?? a, 500)}` : words[1] === 'to' ? `  ${cut(a, 700)}` : ''}`);
       return a;
     },
     /** The things here by that name, nearest first. */
@@ -75,7 +75,7 @@ export const PLAYS = {
     good: [
       { is: (e) => metres(e.one('loaf'), e.one('supper table')) < 1.5 },
       { last: true, is: (e) => { const seats = [...e.all('supper chair'), ...e.all('garden chair')]; return seats.length === 4 && seats.every((s) => e.on(s.id) === 1 && metres(s, e.one('supper table')) < 2.5); } },
-      { last: true, is: async (e, h) => /All is well, Dov/.test(JSON.stringify((await h.souls(['Dov', 'look'])).lines.at(-1)?.heard ?? '')) }],
+      { last: true, is: (_e, _on, heard) => /All is well, Dov/.test(heard.get('Dov') ?? '') }],
   },
   'small-performance': {
     minds: {
@@ -97,7 +97,7 @@ export const PLAYS = {
     good: [
       { is: async (e) => { const [m, d] = [e.one('microphone'), e.one('drum kit')], [voice, music] = [(await e.fields(m.id)).voice, (await e.fields(d.id)).music]; return Boolean(voice && voice !== 'silent' && music && music !== 'silent'); } },
       { last: true, is: (e) => e.all('front seat').length === 2 && e.all('front seat').every((s) => e.on(s.id) === 1) },
-      { last: true, is: (_e, _h, on) => /Juno: [^,]*.*bow/.test(on) && /Cass: [^,]*.*bow/.test(on) && /(Bo|Mira): clap/.test(on) }],
+      { last: true, is: (_e, on) => /Juno: [^,]*.*bow/.test(on) && /Cass: [^,]*.*bow/.test(on) && /(Bo|Mira): clap/.test(on) }],
   },
   'blocked-door': {
     minds: {
@@ -109,7 +109,7 @@ export const PLAYS = {
           a = await me.cmd('carry', 'set-down', crew.id); await me.cmd('carry', 'leave', crew.id);
           return a.ok !== false ? 'the bench stands on the blanket' : 'the bench is not down yet';
         }],
-        [/opens the garden gate/, async (me) => { await me.say('Dov, the gate, please! Our hands are full.'); return 'I wait and hold my end'; }],
+        [/step back/, async (me, on) => { await me.say('Dov, the gate, please! Our hands are full.'); const crew = await me.crew(); return (await me.cmd('carry', 'to', crew.id, await on.back())).ok !== false ? 'we stand back' : 'we cannot step back'; }],
         [/lift it together/, async (me) => {
           const bench = await me.id('garden bench');
           await me.cmd('carry', 'grip', bench, 'front'); await me.cmd('carry', 'offer', 'Cass');
@@ -125,7 +125,7 @@ export const PLAYS = {
         [/sit down on it/, async (me) => ((await me.sit('garden bench')) ? 'I sit on it' : 'I cannot sit on it')]],
       Cass: [
         [/gate is open/, async (me, on) => { for (let k = 0; k < 30 && !(await on.down()); k++) await sleep(WAIT_MS); const crew = await me.crew(); if (crew) await me.cmd('carry', 'leave', crew.id); return 'I let go'; }],
-        [/opens the garden gate/, async () => 'I hold my end'],
+        [/step back/, async () => 'I hold my end and step back with Bo'],
         [/lift it together/, async (me) => {
           await me.cmd('carry', 'grip', await me.id('garden bench'), 'back');
           for (let k = 0; k < 20; k++) { if ((await me.cmd('carry', 'accept', 'Bo')).ok !== false) return 'I hold the back'; await sleep(WAIT_MS); }
@@ -138,22 +138,23 @@ export const PLAYS = {
         [/says how it looks/, async (me) => { await me.say('As if it had always stood there.'); return 'said'; }],
         [/^not begun/, async () => 'I look at the clouds']],
     },
-    mends: [{ sees: /cannot get through/, says: ['Dov opens the garden gate for Bo and Cass: it is shut and their hands are full', 'the gate is open: Bo and Cass carry the bench on to the blanket'] }],
+    mends: [{ sees: /cannot get through/, says: ['the gate is shut: Bo and Cass step back with the bench', 'Dov opens the garden gate: the carriers have their hands full', 'the gate is open: Bo and Cass carry the bench on to the blanket'] }],
     good: [
       { last: true, is: (e) => metres(e.one('garden bench'), e.one('blanket')) < 1.5 },
       { last: true, is: (e) => e.on(e.one('garden bench')?.id) === 2 },
       { is: async (e) => (await e.fields(e.one('garden gate').id)).open === true }],
-    /** What a carrier sees of its own load, here read from the world. */
-    sees: (world, titles) => ({ there: async () => { const e = await eyesOf(world, titles); return metres(e.one('garden bench'), e.one('blanket')) < 1; }, down: async () => { const e = await eyesOf(world, titles), b = e.one('garden bench'); return metres(b, e.one('blanket')) < 1.5; } }),
+    /** What a carrier sees of its load and the way behind it, here read from the world. */
+    sees: (world, titles) => ({ back: async () => { const { at } = (await eyesOf(world, titles)).one('garden gate'); return `${at[0]},${at[2] + 6}`; }, there: async () => { const e = await eyesOf(world, titles); return metres(e.one('garden bench'), e.one('blanket')) < 1; }, down: async () => { const e = await eyesOf(world, titles), b = e.one('garden bench'); return metres(b, e.one('blanket')) < 1.5; } }),
   },
 };
 
 /** Plays scene `name` in `world` with the Souls of the home `h`. True when it was played to its end, mishap and all. */
 export async function play({ name, world, h, titles, log }) {
-  const { minds, mends, good, sees } = PLAYS[name], reports = new Map(), last = new Map(), used = new Set(), so = good.map(() => false), on = sees?.(world, titles);
+  const { minds, mends, good, sees } = PLAYS[name], reports = new Map(), last = new Map(), used = new Set(), heard = new Map(), so = good.map(() => false), on = sees?.(world, titles);
   const director = async (...words) => { const r = await h.souls(words, { ms: 60_000 }), a = r.lines.at(-1) ?? { ok: r.code === 0, detail: (r.out + r.err).slice(-400) }; log(`$ ${words.join(' ')}\n  ${cut(a, 1500)}`); return a; };
   const turn = async (who) => {
     const me = handsOf(h, who, log), t = await me.cmd('turn'), words = [...(t.scene?.changed ?? []).slice(-1), t.scene?.now ?? ''], key = JSON.stringify([t.scene?.changed ?? [], words.at(-1)]);
+    heard.set(who, `${heard.get(who) ?? ''} ${JSON.stringify(t.items ?? [])}`);
     // a turn for something heard, with no new part: it has read it, and that is all
     const does = last.get(who) === key ? null : newest(minds[who], t.scene, last.get(who));
     last.set(who, key);
@@ -163,7 +164,7 @@ export async function play({ name, world, h, titles, log }) {
   const turns = (list) => Promise.all((list ?? []).map((c) => turn(c.replace(/ turn$/, ''))));
   // the loop beside the scene, as ever: whoever was spoken to gets a turn
   const loop = async () => { await turns((await director('next', '--now')).turns); };
-  const look = async (end = false) => { const now = JSON.stringify((await director('scene')).begun ?? []), e = await eyesOf(world, titles); for (const [k, g] of good.entries()) if (!so[k] && (end || !g.last)) so[k] = Boolean(await g.is(e, h, now)); };
+  const look = async (end = false) => { const now = JSON.stringify((await director('scene')).begun ?? []), e = await eyesOf(world, titles); for (const [k, g] of good.entries()) if (!so[k] && (end || !g.last)) so[k] = Boolean(await g.is(e, now, heard)); };
 
   await director('help', 'scene');
   const start = await director('scene', 'start', `${name}.md`);

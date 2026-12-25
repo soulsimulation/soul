@@ -18,5 +18,5 @@ Good when:
 - Dov had a part in it
 
 If it goes wrong:
-- the gate is shut and both carriers have their hands full: Dov opens it
+- the gate is shut and both carriers have their hands full: they step back with the bench, and Dov opens it
 - something stands in the way: Dov moves it, the carriers wait
