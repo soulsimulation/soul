@@ -362,15 +362,16 @@ const NO_THING = /^eden:(room|floor|place|extent)$/;
  * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
  * ([x, z] metres, within `radius` m, default 10) and `within` (a named area, `areaNamed`'s answer: what stands inside
  * one of its rings, not the area's own nodes). The world's root, the open ground and rooms and floors (a building's
- * own parts) are never selected. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
+ * own parts) are never selected. `ids`: these alone; `not`: all but these. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
  */
-export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within } = {}, most = 1000) {
+export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within, ids, not } = {}, most = 1000) {
+  const only = ids && new Set(ids), but = new Set(not ?? []);
   const byId = new Map(nodes.map((n) => [n.id, n])), spots = spotsOf(nodes);
   const isUnder = (n, id) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p.id === id) return true; return false; };
   const out = [];
   for (const n of nodes) {
     const k = String(n.kind).split('@')[0];
-    if (n.parent === null || n.fields?.[25] !== undefined || NO_THING.test(k)) continue;
+    if (n.parent === null || n.fields?.[25] !== undefined || NO_THING.test(k) || (only && !only.has(n.id)) || but.has(n.id)) continue;
     // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
     // any kind whose name holds it
     if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
@@ -387,8 +388,25 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
   return out;
 }
 
+/**
+ * `--ids` and `--not`, ids with commas between, as lists for `selectOf`: `{ ids, not }`, or the refusal of one that is no
+ * thing on `nodes` (gone, mistyped, or a room), by its id: a change of "these two" never takes one alone.
+ */
+export function idsOf(nodes, { ids, not } = {}) {
+  const out = {}, byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const [flag, words] of [['ids', ids], ['not', not]]) {
+    if (words === undefined) continue;
+    const list = [...new Set(String(words).split(',').map((t) => t.trim()).filter(Boolean))];
+    if (!list.length) return no('select.flag', `--${flag} takes ids with commas between`);
+    const lost = list.find((id) => !byId.has(id) || byId.get(id).parent === null || NO_THING.test(plainKind(byId.get(id))));
+    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here: find lists them. Nothing changed`);
+    out[flag] = list;
+  }
+  return out;
+}
+
 /** What a `select` does with what it picks, and the filters that pick it. */
-export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
 export const ARRANGE_ACTS = ['lineUp', 'spread', 'between', 'face'], ARRANGE_FLAG = { lineUp: 'line-up' };
 /**
@@ -401,7 +419,7 @@ export function selectRefusal(w) {
   if (blank) return `--${blank} has no value`;
   if (given('radius') && !given('near')) return '--radius <m> goes with --near x,z';
   const act = SELECT_ACTS.find(given);
-  if (act && !SELECT_FILTERS.some(given)) return `select --${ARRANGE_FLAG[act] ?? act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
+  if (act && !SELECT_FILTERS.some(given)) return `select --${ARRANGE_FLAG[act] ?? act} needs a filter: --kind, --name, --in, --area, --near or --ids. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
   return null;
 }
 
@@ -412,9 +430,20 @@ export function underOf(nodes, ids) {
   const chosen = new Set(ids), kids = kidsOf(nodes), kind = new Map(nodes.map((n) => [n.id, String(n.kind).split('@')[0]])), under = new Set(ids.flatMap((id) => subtree(kids, id)).filter((id) => !chosen.has(id)));
   return { ids: [...under], things: [...under].filter((id) => !NO_THING.test(kind.get(id))).length };
 }
-/** The mark of a change: of every thing it takes in (`ids`, in any order) and of what `w`'s words do to them, so that a yes to it is a yes to nothing else. */
-export const markOf = (ids, w) => createHash('sha256').update(JSON.stringify([[...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]])])).digest('hex').slice(0, 8);
-const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'];
+/** The mark of a change: of the `world`, of every thing it takes in (`ids`, in any order), of what `w`'s words do to them and, for
+ *  a move, of where they are (`at`), so that `--expect` holds for this change, once. It says what was read, not who said yes. */
+export const markOf = (ids, w, { world = null, at = null } = {}) => createHash('sha256').update(JSON.stringify([world, [...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]]), at])).digest('hex').slice(0, 8);
+const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'], MOVES = ['by', ...ARRANGE_ACTS];
+/**
+ * What `w`'s change of `ids` takes in: `under`, how many things in them go with it (a removal, a replacement), `along`, how
+ * many stay in them (they ride along on a move, and are not recoloured), and its mark. A move is marked by where each of
+ * them is, so the same `--by` sent twice, or from two windows, moves them once.
+ */
+export function changeOf(nodes, ids, w, world) {
+  const takes = !!w.remove || w.replace !== undefined, held = underOf(nodes, ids), byId = new Map(nodes.map((n) => [n.id, n]));
+  const at = MOVES.some((k) => w[k] !== undefined && w[k] !== false) ? [...ids].sort().map((id) => { const { parent, pose } = byId.get(id) ?? {}; return [parent, pose]; }) : null;
+  return { under: takes ? held.things : 0, along: takes ? 0 : held.things, moves: at !== null, mark: markOf(takes ? [...ids, ...held.ids] : ids, w, { world, at }) };
+}
 /**
  * Why a change of `count` things is not made yet, or null. Many, `under` more in them counted, need the yes this gives
  * as `expect` (`<count>-<mark>`): it holds for these things and this change, not for as many others that came since. A

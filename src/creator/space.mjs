@@ -106,6 +106,8 @@ export function gatherSpace([asked, reach]) {
 
 /** Kinds that stand for no ground of their own: the world, its ground and floors, a room's openings. */
 const NOT_THINGS = new Set(['souls:place', 'eden:world', 'eden:ground', 'eden:floor', 'eden:window', 'eden:doorway', 'eden:calendar_entry']);
+/** Kinds that are water, whether or not the world gives one a level (field 18). */
+const WATER = /^eden:(pond|lake|river|channel|sea|angling_pool)$/;
 const plainKind = (k) => String(k).split('@')[0];
 const UNIT = 2 ** 30;
 const qmul = ([a0, a1, a2, a3], [b0, b1, b2, b3]) => [
@@ -131,6 +133,7 @@ const ROOT = { p: [0, 0, 0], q: [1, 0, 0, 0] };
  */
 export function copySpace(nodes) {
   const byId = new Map(nodes.map((n) => [String(n.id), n])), frames = new Map(), under = new Map();
+  let waters;
   for (const n of nodes) if (n.parent != null) under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]);
   const frame = (id, k = 0) => {
     if (frames.has(id)) return frames.get(id);
@@ -176,6 +179,8 @@ export function copySpace(nodes) {
   };
   return {
     find,
+    /** One more thing on this plan, as `nodes` hold them: what is chosen next keeps clear of it. */
+    add(n) { nodes.push(n); byId.set(String(n.id), n); under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]); },
     /**
      * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
      * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
@@ -280,6 +285,17 @@ export function copySpace(nodes) {
         } else if (near(p)) fills.push({ id, name: n.name, disc: p });
       }
       return { t: null, point, named, fills, rooms, areas, things };
+    },
+    /** The waters on the plan, `[{ id, name, water, poly }]`, as `gather`'s `fills`: a pond by its outline, a river by its line
+     *  and width. They are no fills of their own accord: a duck is put on a pond, and a bridge goes over a river. */
+    waters() {
+      return waters ??= nodes.filter((n) => n.water || WATER.test(plainKind(n.kind))).flatMap((n) => {
+        const one = (poly) => ({ id: String(n.id), name: n.name, water: true, poly }), ring = outlineOf(n), line = lineOf(n) ?? [], half = Number(n.width ?? 0) / 2000;
+        return [...(ring ? [one(ring)] : []), ...line.slice(1).flatMap((b, i) => {
+          const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          return L > 0 && half > 0 ? [one([[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])]))] : [];
+        })];
+      });
     },
     /** What is in `id` (at any depth, through floors and rooms), nearest its centre first: the first `most`. */
     holds(id, most = HOLDS_MOST) {
@@ -516,7 +532,7 @@ export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hyp
  *
  * soulsimulation#8526: no spot chosen stands within STAND_KEEP_M of a stand point of a thing there (`standsOf`, read
  * from its kind's entry), so every seat stays reachable. Free spots only on stand points are `place.blocks-stand`,
- * naming each seat or place the nearest would block (`blocks`).
+ * naming each seat or place the nearest would block (`blocks`). `may(p, size)`: a caller's own word on a spot.
  *
  * Facing, unless `--facing` is given: `--against` faces the other when the kind has a seat, else turns its back to it;
  * `--between` faces across the gap; otherwise a kind with a seat faces the nearest thing with a top within TOP_M, and
@@ -549,7 +565,7 @@ export function standsOf(entry) {
   return out;
 }
 
-function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, keep) {
+function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, may = () => true }, keep) {
   const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
   const self = what.node !== undefined ? known(what.node) : null;
   const facts = kindFacts(self ? self.kind : what.kind, kinds, entries), bounds = facts.entry?.geometry?.bounds_mm;
@@ -568,7 +584,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
   });
   const around = (p) => { const g = space.gather(`${p[0]},${p[1]}`, GATHER_M), fills = g.fills.filter((f) => !moving.has(String(f.id))); return { ...g, named: null, fills: [...fills, ...standFills([...g.things, ...space.outlinedNear(p, GATHER_M)])] }; };
   const turn = (yaw) => yaw ?? self?.yaw ?? 0;
-  const free = (input, p, yaw) => !blocking(input, p, sizeOf(half, turn(yaw))).filter((b) => keep || !b.stand).length;
+  const free = (input, p, yaw) => !blocking(input, p, sizeOf(half, turn(yaw))).filter((b) => keep || !b.stand).length && may(p, sizeOf(half, turn(yaw)));
   const nearest = (input, p) => { const r = freeOf({ ...input, point: p }, sizeOf(half, turn(null))); return r.at ? { at: r.at, distance: r.distance } : null; };
   const full = () => `a ${sizeOf(half, turn(null)).map(r1).join(' by ')} m thing`;
   /** The default yaw at `p`: a seat faces the nearest thing with a top within TOP_M; else 0 (a thing moved keeps its own). */

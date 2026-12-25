@@ -279,7 +279,7 @@ const unevenFields = (mm) => ({ ...(mm === Infinity ? {} : { uneven_m: Math.roun
 async function flatOr(ask, plans, space, spot, footprint) {
   const mm = (await unevenOf(ask, plans, [spot]))?.[0];
   if (mm === undefined || mm <= UNEVEN_MOST_MM) return;
-  const size = turnedSize(footprint, spot.worldYaw), input = { ...space.gather(`${spot.world[0]},${spot.world[1]}`, GATHER_M), point: spot.world };
+  const size = turnedSize(footprint, spot.worldYaw), around = space.gather(`${spot.world[0]},${spot.world[1]}`, GATHER_M), input = { ...around, fills: [...around.fills, ...space.waters()], point: spot.world };
   let nearest = null, batch = [];
   const look = async () => {
     const uneven = await unevenOf(ask, plans, batch.map((s) => ({ centre: space.toLocal(spot.parent, s.p), yaw: spot.yaw })));
@@ -509,13 +509,13 @@ export function spotOf(space, nodes, asked, footprint) {
   worldYaw ??= 0;
   const size = turnedSize(footprint, worldYaw), input = space.gather(`${world[0]},${world[1]}`, GATHER_M);
   // In a room, the room itself is the floor: the footprint lies within its outline, clear of what stands in it
-  const here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent) } : input;
+  const dry = { ...input, fills: [...input.fills, ...space.waters()] }, here = holder ? { ...input, rooms: input.rooms.filter((r) => String(r.id) !== parent) } : dry;
   const half = size.map((v) => v / 2), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [world[0] + a * half[0], world[1] + b * half[1]]);
   const outside = holder && !corners.every((c) => inside(holder, c));
   const blocked = blocking(here, world, size);
   if (outside || blocked.length) {
-    const free = freeOf({ ...input, point: world }, size);
-    throw refused('scene.no-room', `its ${size.join(' by ')} m footprint is not free at ${world.map(r2).join(',')}${outside ? ': it does not fit inside the room' : ''}${blocked.length ? `: ${blocked.slice(0, 6).map((b) => b.name ?? b.id).join(', ')} stand there` : ''}`,
+    const free = freeOf({ ...dry, point: world }, size), wet = new Set(holder ? [] : space.waters().map((w) => w.id.replace(/\.(\d+)$/, '-$1'))), on = blocked.filter((b) => !wet.has(b.id)), into = blocked.filter((b) => wet.has(b.id));
+    throw refused('scene.no-room', `its ${size.join(' by ')} m footprint is not free at ${world.map(r2).join(',')}${outside ? ': it does not fit inside the room' : ''}${on.length ? `: ${on.slice(0, 6).map((b) => b.name ?? b.id).join(', ')} stand there` : ''}${into.length ? `: it would stand in the water of ${into.map((b) => b.name ?? b.id).join(', ')}` : ''}`,
       { nearest: free.at ? { at: free.at, distance: free.distance } : null, footprint_m: size, blocked_by: blocked.slice(0, 12) });
   }
   return { parent, open: parent === String(ground?.id), centre: space.toLocal(parent, world), yaw: worldYaw - parentYaw, world, worldYaw };

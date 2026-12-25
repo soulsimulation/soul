@@ -470,6 +470,23 @@ test('many things in one sentence: lined up as one edit; a refusal names the thi
   assert.equal((await select({ kind: 'eden:house', remove: true })).code, 'select.owned');
   assert.equal((await select({ kind: 'eden:house', remove: true, owned: true, expect: house.expect })).code, 'select.count-changed', 'something else is in it');
   root = was;
+  // a hall nobody named is a room all the same; what is in a thing moved goes along, and the answer says so
+  const floorOf = (more) => put(new Map([[1, id(81)], [2, 'eden:floor@1220ff'], [3, id(80)], [10, more]]));
+  const cup = put(new Map([[1, id(83)], [2, 'eden:cup@1220dd'], [3, id(82)], [7, pose(0, 0)]]));
+  const chest = (cups) => put(new Map([[1, id(82)], [2, 'eden:chest@1220dd'], [3, id(81)], [7, pose(0, 0)], ...(cups.length ? [[10, cups]] : [])]));
+  const hall = (cups) => put(new Map([[1, id(80)], [2, 'eden:barn@1220ee'], [3, id(2)], [7, pose(30, 30)], [10, [floorOf([chest(cups)])]]]));
+  root = rootOf([hall([cup]), thing(84, 'eden:chest@1220dd', 40, 40)]);
+  const moved = await select({ kind: 'eden:chest', by: '1,0' }, 'check');
+  assert.match(moved.would, /: 2 selected; they stand in 1 room and outside: barn \d+ 1, outside 1; 1 thing in them goes along$/, JSON.stringify(moved));
+  assert.match((await select({ ids: text(82), recolor: '#ff0000' }, 'check')).would, /; 1 thing in it stays as it is/);
+  root = was;
+  // the same --by twice, by its mark: the second finds them moved
+  const all = await select({ kind: 'stool', by: '0.4,0' });
+  assert.equal(all.code, 'select.how-many');
+  root = rootOf(Array.from({ length: 24 }, (_, k) => thing(20 + k, 'eden:stool@1220bb', k + 0.4, 9)));
+  assert.equal((await select({ kind: 'stool', by: '0.4,0', expect: all.expect })).code, 'select.count-changed');
+  root = was;
+  assert.equal((await select({ kind: 'stool', by: '0.4,0', expect: all.expect })).ok, true);
   // a Soul's own, when nothing else was meant; and said so
   const theirs = await select({ near: '5,0', radius: '0.5', remove: true });
   assert.deepEqual([theirs.ok, theirs.code, theirs.count], [false, 'select.owned', 1]);

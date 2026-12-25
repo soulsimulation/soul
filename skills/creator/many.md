@@ -1,5 +1,5 @@
 # god help many
-When: swap, line up, spread many.
+When: swap, line up, place many.
 
 `select <which> <what to do>` changes everything it picks as one edit: one `undo` takes all of it back, and if one
 thing can't be changed, none is, and the answer names it (`thing`, `detail`).
@@ -16,7 +16,8 @@ thing can't be changed, none is, and the answer names it (`thing`, `detail`).
     node ~/.souls/soul.mjs god select --kind eden:bench --in park --replace eden:log
 
 - Which: `--kind` (`eden:bench` is that kind only; `bench` any kind with that in its name), `--name <words>`, `--in <id
-  or area name>`, `--area x0,z0,x1,z1`, `--near x,z --radius m`; together, all of them hold. With nothing to do, it lists.
+  or area name>`, `--area x0,z0,x1,z1`, `--near x,z --radius m`, `--ids a,b`; together, all of them hold.
+  `--not a,b` leaves those out. With nothing to do, it lists.
 - `check select ...` with the same words changes nothing, and says what it would (`expect` too).
 - Over 20 things, those in them counted: the first answer is `select.how-many`, with what would change and
   `expect`. Tell the person; on their yes send the same words with `--expect <expect>`. It holds for those things and
@@ -29,3 +30,9 @@ thing can't be changed, none is, and the answer names it (`thing`, `detail`).
   or make one (`help kinds`).
 - `--by dx,dz [--yaw r]`: all of them that far over. `--set <state>=<v>`: `god select --kind eden:candle --set lit=true`.
   `--recolor '#rrggbb' [--part p]`.
+
+New ones, at most 64, each spot chosen:
+
+- a lamp at each bench: `god place eden:lamp_post --each eden:bench --in park`
+- a wood on that hill: `god place eden:tree,eden:pine --scatter 30 --in 'Birch Hill'` (or `--circle x,z,r`): off
+  water, roads and doors, room to walk.
