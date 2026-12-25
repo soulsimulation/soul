@@ -3,6 +3,7 @@
 
 import { inRing } from '../brief/inside.mjs';
 import { boxesOf, turn } from '../carry/carry.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { placeWords, pointOfPlace } from '../view/where.mjs';
 import { placeOf, spotOf } from './reads.mjs';
 
@@ -64,21 +65,21 @@ export function pointSaid(p, r, { rows, kinds, me }) {
   const m = (v) => v / 1e6, mine = me && rows.get(me.id) ? placeOf(rows, me.id) : null, of = r ?? me;
   if (!mine) return { code: 'place-no-body', detail: 'this Soul\'s body is not in the copy yet: look first' };
   const spot = r ? spotOf(rows, r.id) : mine.pos;
-  if (!spot) return { code: 'place-unseen', detail: `your copy does not say where ${of.name} (${of.id}) is` };
+  if (!spot) return { code: 'place-unseen', detail: `your copy does not say where ${nameSaid(of.name, of.id)} (${of.id}) is` };
   const entry = kinds[r?.entry ?? r?.kind], boxes = r && !isBody(r) ? boxesOf(placeOf(rows, r.id), Array.isArray(r.solids) ? { geometry: { solids_mm: r.solids } } : entry) : [];
   const corners = boxes.flatMap((b) => [-1, 1].flatMap((i) => [-1, 1].map((k) => { const q = b.inv, v = turn([q[0], -q[1], -q[2], -q[3]], [i * b.half[0], 0, k * b.half[1]]); return [m(b.c[0] + v[0]), m(b.c[1] + v[2])]; })));
   const own = boxes.some((b) => Math.hypot(b.c[0] - spot[0], b.c[1] - spot[2]) > 1000 || Math.abs(b.half[0] - b.half[1]) > 1000);
   const at = pointOfPlace({ ...p, of: r ? 'it' : 'me' }, { at: [m(spot[0]), m(spot[2])], edge: spot.ring ? spot.ring.map(([x, z]) => [m(x), m(z)]) : corners, front: own ? frontOf(rows, r) : null, me: [m(mine.pos[0]), m(mine.pos[2])] });
-  if (!at) return { code: 'place-no-side', detail: `which side that is can't be told ${r ? 'from where you stand' : 'of yourself'}: say N, E, S or W${r ? ` of ${of.name}` : ''}` };
+  if (!at) return { code: 'place-no-side', detail: `which side that is can't be told ${r ? 'from where you stand' : 'of yourself'}: say N, E, S or W${r ? ` of ${nameSaid(of.name, of.id)}` : ''}` };
   const point = at.point.map((v) => Math.round(v * 1e6)), room = r ? roomBy(rows, r, spot) : null;
   if (r) {
     const num = (x) => { const n = floorUnder(rows, x)?.level; return Number.isFinite(n) ? n : 0; }, named = (n) => (n ? `on floor ${n}` : 'on the ground floor'), body = rows.get(me.id);
     const its = levelOf(rows, room ?? r), own = { ...levelOf(rows, body), y: mine.pos[1] }, there = r.within ? r.within.level ?? num(body) : num(r), here = num(body);
     const why = r.within && !room ? there !== here && 'level' : missed(rows, own, its, point);
-    if (why === 'edge') return { code: 'place-off-floor', detail: `${at.said} of ${of.name} (${of.id}) is off the edge of the floor it stands on: say a place on that floor` };
+    if (why === 'edge') return { code: 'place-off-floor', detail: `${at.said} of ${nameSaid(of.name, of.id)} (${of.id}) is off the edge of the floor it stands on: say a place on that floor` };
     if (why) {
       const far = Math.abs(its.y - own.y) / 1e6, how = there === here ? `${Math.round(far * 10) / 10} m ${its.y > own.y ? 'higher' : 'lower'} than you` : `${named(there)} and you are ${named(here)}`;
-      return { code: 'place-other-floor', detail: `${of.name} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
+      return { code: 'place-other-floor', detail: `${nameSaid(of.name, of.id)} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
     }
   }
   return { point, place: `${at.said} of ${r ? `${of.name} (${of.id})` : 'where you stood'}` };
