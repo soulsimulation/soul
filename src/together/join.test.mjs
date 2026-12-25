@@ -653,7 +653,7 @@ test('souls#7912: told once how to stay awake, with its app\'s listen command, o
 test('souls#7903: the talk line names a few, counts the rest, and quotes a name with a space', () => {
   assert.equal(talkText([]), null);
   assert.equal(talkText(['Ivy']), 'Ivy is here with you, to talk to: `converse start Ivy "<words>"`');
-  assert.equal(talkText(['Old Tom', 'Ivy']), 'Old Tom and Ivy are here with you, to talk to: `converse start "Old Tom" "<words>"`');
+  assert.equal(talkText(['Old Tom', 'Ivy']), '"Old Tom" and Ivy are here with you, to talk to: `converse start "Old Tom" "<words>"`');
   assert.match(talkText(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8']), /^A1, A2, A3, A4, A5, A6 and 2 more are here with you/);
 });
 

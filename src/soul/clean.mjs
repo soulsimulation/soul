@@ -32,9 +32,9 @@ export function cleanName(v, most = NAME_SHOWN) {
 export const UNKNOWN_HERE = 'one your copy does not name';
 const ONE_WORD = /^[\p{L}\p{M}\p{N}_'’-]+(?: \d+)?$/u;
 /** A name inside a sentence of this client's own, so that it is plain where the name ends: one word (`Bo`, `bench 66`) as it is, any other in
- *  quotes, at most `NAME_IN_WORDS` characters; `or` for no name. */
-export function nameSaid(v, or = '') {
-  const name = cleanName(v, NAME_IN_WORDS);
+ *  quotes, at most `most` characters; `or` for no name. `NAME_SHOWN` where nothing beside it says which thing it is. */
+export function nameSaid(v, or = '', most = NAME_IN_WORDS) {
+  const name = cleanName(v, most);
   if (!name) return or;
   return name === UNKNOWN_HERE || ONE_WORD.test(name) ? name : `"${name.replace(/["\u201C-\u201F\u2033\u2036\uFF02]/g, "'")}"`;
 }

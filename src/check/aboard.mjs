@@ -84,7 +84,7 @@ function onLine(on, said, { here, first, secs, rows, stop }) {
   const stations = on.course.get(1), name = (id) => (id && rows?.get(id)?.name) || null;
   const stands = (s, k) => { const p = stations?.[said.calls[k]?.station]?.[0]?.map(Number); return Boolean(s?.still && p && Math.hypot(...s.p.map((v, i) => v - p[i])) <= AT_STOP_UM); };
   const k = said.calls.findIndex((_, i) => stands(here, i)), atStop = k >= 0 && said.at !== null;
-  const waits = said.waits ? { for: name(said.waits.who) ?? (atStop || said.waits.somebody ? 'somebody' : 'something in its way'), ...(said.waits.until === null ? {} : { upToS: secs(said.waits.until) }) } : null;
+  const waits = said.waits ? { for: nameSaid(name(said.waits.who), atStop || said.waits.somebody ? 'somebody' : 'something in its way'), ...(said.waits.until === null ? {} : { upToS: secs(said.waits.until) }) } : null;
   const next = said.next === null ? null : { stop: name(said.calls[said.next].stop), inS: null };
   const out = { id: on.id, name: on.name, line: true, atStop, mayLeave: atStop, ...(waits ? { waits } : {}), ...(next ? { next } : {}) };
   // Asked for one stop of its round (`nextReturn`): when it next comes to stand there.
@@ -168,11 +168,11 @@ export function aboardWords(a, { refused = false } = {}) {
 
 /** `aboardWords` of a line: where it stands or which stop is next and in how long, and where this Soul can get off. */
 function lineWords(a, refused) {
-  const next = a.next?.stop ? `next stop ${a.next.stop}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
+  const next = a.next?.stop ? `next stop ${nameSaid(a.next.stop)}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
   const say = (...parts) => parts.filter(Boolean).join('; ');
   if (a.atStop) {
     const stays = a.waits ? `it waits for ${a.waits.for}${a.waits.upToS === undefined ? '' : `, ${a.waits.upToS} s at most`}` : a.takesOffInS == null ? null : `it leaves in ${a.takesOffInS} s`;
-    return say(`aboard ${nameSaid(a.name)}, at ${a.stop ?? 'a stop'}${refused ? ': rise to get off' : ''}`, stays, next);
+    return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, stays, next);
   }
   if (a.between) {
     const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
@@ -187,10 +187,10 @@ function lineWords(a, refused) {
  */
 export function offWords(a) {
   if (!a) return null;
-  const to = a.next?.stop ? ` to ${a.next.stop}` : '';
+  const to = a.next?.stop ? ` to ${nameSaid(a.next.stop)}` : '';
   if (a.between) return `off ${nameSaid(a.name)}, on the ground between two stops; it goes on${to} once its way is free`;
   if (!a.atStop) return `off ${nameSaid(a.name)}, on the ground; it has gone on${to}`;
-  const on = `off ${nameSaid(a.name)}, on the ground at ${a.line ? a.stop ?? 'its stop' : 'its stop'}`;
+  const on = `off ${nameSaid(a.name)}, on the ground at ${a.line ? nameSaid(a.stop, 'its stop') : 'its stop'}`;
   if (a.waits) return `${on}; it waits for ${a.waits.for}, then goes on${to}`;
   return a.takesOffInS == null ? on : `${on}; it goes on${to} in ${a.takesOffInS} s`;
 }

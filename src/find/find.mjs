@@ -90,6 +90,7 @@ import { roomOnFloor } from '../brief/brief.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { activityWord } from '../together/members.mjs';
 import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
+import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 /** souls#6800: the words that say near: taken out as "near" is ("someone by the pond" is someone at the pond). */
@@ -836,7 +837,7 @@ function search(rows, asked, opts = {}) {
         out = close.sort((x, y) => x.d - y.d || y.s - x.s);
         used = a;
         unmatched = tokensOf(m[1]).filter((w) => !a.includes(w));
-        read = [`near ${[...new Set(out.slice(0, limit).map((o) => o.n.row.name))].join(', ')}`];
+        read = [`near ${[...new Set(out.slice(0, limit).map((o) => nameSaid(o.n.row.name)))].join(', ')}`];
       }
     }
   }
@@ -877,7 +878,7 @@ function search(rows, asked, opts = {}) {
   if (offPath) {
     const near = missed.out.sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.row.name), String(b.row.name))).slice(0, 3).map(shown);
     const failed = before[missed.k], at = missed.k ? ` under "${clip(before.slice(0, missed.k).join(' / '), ECHO)}"` : '';
-    return { found, note: `Nothing at "${clip(asked, ECHO)}": no "${clip(words, ECHO)}" is in anything called "${clip(failed, ECHO)}"${at}. Nearest: ${near.map((r) => r.path).join('; ')}.`,
+    return { found, note: `Nothing at "${clip(asked, ECHO)}": no "${clip(words, ECHO)}" is in anything called "${clip(failed, ECHO)}"${at}. Nearest: ${near.map((r) => nameSaid(r.path, '', Infinity)).join('; ')}.`,
       unmatched: [failed], near, ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   if (!found.length && q.length) {
@@ -899,7 +900,7 @@ function search(rows, asked, opts = {}) {
     const nearest = near.out.slice(0, 3).map(shown);
     // #6350: the words echoed at most ECHO characters in all
     const called = clip(q.join(' '), ECHO), rest = ECHO - called.length, lacks = clip(missing.map((w) => `"${w}"`).join(', '), rest);
-    return { found, note: `Nothing here is called "${called}"${missing.length && rest >= 8 ? `; no name holds ${lacks}` : ''}.${nearest.length ? ` Nearest: ${nearest.map((r) => r.name).join(', ')}.` : ''}`,
+    return { found, note: `Nothing here is called "${called}"${missing.length && rest >= 8 ? `; no name holds ${lacks}` : ''}.${nearest.length ? ` Nearest: ${nearest.map((r) => nameSaid(r.name)).join(', ')}.` : ''}`,
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
@@ -1247,12 +1248,14 @@ function whyOf(q, w, up, inside, does, is) {
     if (!by.has(key)) by.set(key, []);
     if (!by.get(key).includes(said)) by.get(key).push(said);
   }
-  const out = [...by].map(([k, v]) => `${k}: ${v.join(k === 'in' || k === 'state' ? '; ' : ' ')}`);
-  if (inside) out.push(`in: ${up.find((u) => u.id === inside)?.name ?? inside} (--in)`);
+  const out = [...by].map(([k, v]) => `${k}: ${(NAMES_IN.has(k) ? v.map((x) => nameSaid(x, '', NAME_SHOWN)) : v).join(k === 'in' || k === 'state' ? '; ' : ' ')}`);
+  if (inside) out.push(`in: ${nameSaid(up.find((u) => u.id === inside)?.name ?? inside)} (--in)`);
   if (does) out.push(`does: ${does} (--verb)`);
   if (is) out.push(`state: ${(w.states ?? []).find((s) => s.word === is)?.said ?? is} (--state)`);
   return out;
 }
+/** The lines of `why` that may join several names, or a name and words. */
+const NAMES_IN = new Set(['in', 'holding', 'on', 'with']);
 const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', holding: 'holding', on: 'on', doing: 'doing', member: 'with', verb: 'does', what: 'is', card: 'card' };
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */

@@ -171,7 +171,7 @@ test('K09a: find matches on what a row is in and on what it offers, and says why
     const cook = find(rows, 'something to cook on', { kinds: entries });
     assert.deepEqual(cook.found.map((x) => [x.id, x.why]), [['s1', ['does: cook']]]);
     assert.deepEqual(find(rows, 'piano in eden house 3', { kinds: entries }).found.map((x) => x.id), ['p1', 'h'], 'the piano before the house that holds it');
-    assert.deepEqual(find(rows, 'stove in the blue house', { kinds: entries }).found[0].why, ['name: stove', 'in: Eden House 3'], 'by an alias of what it is in');
+    assert.deepEqual(find(rows, 'stove in the blue house', { kinds: entries }).found[0].why, ['name: stove', 'in: "Eden House 3"'], 'by an alias of what it is in');
     if (rows instanceof Map) await built(rows.size);
   }
 });
@@ -311,7 +311,7 @@ test('K10: a query that matches nothing says so and offers the nearest names; no
     assert.deepEqual(skate.found, [], 'a word no row holds is never left out of what is found');
     assert.deepEqual(skate.unmatched, ['skate']);
     assert.deepEqual(skate.near.map((x) => x.id), ['pk']);
-    assert.match(skate.note, /^Nothing here is called "skate park"; no name holds "skate"\. Nearest: Village Park\.$/);
+    assert.match(skate.note, /^Nothing here is called "skate park"; no name holds "skate"\. Nearest: "Village Park"\.$/);
     const none = find(rows, 'xylophone');
     assert.deepEqual([none.found, none.unmatched], [[], ['xylophone']]);
     assert.deepEqual(find(rows, 'eden house 3').found, [], 'K17: a kind\'s namespace and a description\'s word are not a name');
@@ -566,7 +566,7 @@ test('#6456 A2: someone by where they are, and by what they hold, with what they
   }
   assert.equal(ask(rows, 'basket').found[0].id, 'basket', 'without a person word the basket itself is first');
   const bo = ask(rows, 'someone on the bench').found;
-  assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: north bench']]]);
+  assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: "north bench"']]]);
   assert.equal(bo[0].doing, 'sitting on "north bench"; in a conversation with Cy');
   assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
   // #6457: asked for by what it is, the conversation itself comes first, then its members
