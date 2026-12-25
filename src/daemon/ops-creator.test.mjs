@@ -332,6 +332,15 @@ test('soulsimulation/soulsimulation#10541: an undo that names its edit takes tha
   a = await creatorOp({ op: 'undo', of: 2 }); // sent twice, as after an answer that never came
   assert.deepEqual([a.ok, a.code, w.undos, w.stands()], [false, 'undo.not-kept', 2, ['wall', 'bench']]);
   assert.deepEqual((await list())[0], [4, 'undone', 'town']);
+  // as `undo --list` tells it: what stands, newest first, each by its number and in words, and what a redo can bring back
+  w.page.place('lamp');
+  const told = await creatorOp({ op: 'kept', told: 2 });
+  assert.deepEqual([told.edits.map((e) => [e.edit, e.did, e.build]), told.undone, told.older], [[[5, 'placed lamp', undefined], [3, 'placed bench', undefined]], undefined, 1], JSON.stringify(told));
+  assert.equal((await creatorOp({ op: 'undo', of: 3 })).ok, true);
+  const after = await creatorOp({ op: 'kept', told: 20 });
+  assert.deepEqual([after.edits.map((e) => [e.edit, e.did, e.step, e.things]), after.undone.map((e) => [e.edit, e.did, typeof e.undone])], [[[5, 'placed lamp', undefined, [`${'1a'.repeat(16)}-5`]], [1, 'placed wall', 'a', [`${'1a'.repeat(16)}-1`]]], [[6, 'placed bench', 'string']]], JSON.stringify(after));
+  w.page.undo(); w.page.undo(); w.undone = [];
+  assert.match((await creatorOp({ op: 'kept', told: 20 })).note, /from its last start on/);
   for (const of of ['', '-1', '1.5', 'x', null, {}]) assert.equal((await creatorOp({ op: 'undo', of })).code, 'undo.of-form', String(of));
   assert.equal((await creatorOp({ op: 'kept', before: 'x' })).code, 'kept.before-form');
   // a build goes by name, whatever else was made between its steps, after them, or between the question and the undo

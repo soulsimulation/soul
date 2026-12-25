@@ -28,7 +28,7 @@ import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
-import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
+import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -266,6 +266,23 @@ export async function keptEdits(from = 0) {
     before = last.first;
   }
   return out;
+}
+/** `undo --list`: the edits of this creator that stand, newest first and at most `most`, and those undone that a redo can bring
+ *  back, each by its number, in words (`toldEdit`); `{ kept: null, ... }` as `askKept` when nobody can say. */
+async function toldEdits(most) {
+  const all = [];
+  let older = 0;
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
+    const a = await askKept(before);
+    if (!a.kept) { if (k) break; return a; }
+    all.push(...a.kept.edits);
+    older = a.kept.older;
+    const last = a.kept.edits.at(-1);
+    if (!older || !last || all.filter((e) => e.state !== 'undone').length > most) break;
+    before = last.first;
+  }
+  const rows = rowsOf(copy), now = worldNowOrReal(), tell = (e) => toldEdit(e, rows, now), stand = all.filter((e) => e.state !== 'undone'), undone = all.filter((e) => e.state === 'undone');
+  return { kept: { edits: stand.slice(0, most).map(tell), ...(undone.length ? { undone: undone.slice(0, most).map(tell) } : {}), older: older + Math.max(0, stand.length - most), ...(all.length ? {} : { note: 'no edit of yours is kept: the world keeps them from its last start on, and history lists what was changed before' }) } };
 }
 /** A `first` as the wire carries it, or null: a whole number, 0 among them. */
 const firstOf = (v) => (/^\d{1,19}$/.test(String(v)) ? BigInt(v) : null);
@@ -877,8 +894,8 @@ export async function creatorOp(req) {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       const before = req.before === undefined ? undefined : firstOf(req.before);
       if (before === null) return { ok: false, code: 'kept.before-form', detail: 'before is the number `first` of a kept edit' };
-      const a = await askKept(before);
-      if (a.kept) return closing({ ok: true, edits: a.kept.edits, older: a.kept.older }, null, { now: true });
+      const a = req.told === undefined ? await askKept(before) : await toldEdits(Number(req.told));
+      if (a.kept) return closing({ ok: true, ...a.kept }, null, { now: true });
       return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
         : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
     }

@@ -546,6 +546,25 @@ test('#9881: a thing placed on the page after a build is not undone with it, nor
   assert.deepEqual(await stand(well, bench), [true, false]);
 });
 
+test('undo --list tells the edits by number, and undo --edit takes the one that is meant, whatever came after it', async () => {
+  const { room, placed, stand, well } = await besideThePage(146);
+  const crates = await god('place', 'souls:item', '--in', room, '--at', '1,0,2', '--row', '4', '--gap', '0.5');
+  assert.equal(crates.ok, true, JSON.stringify(crates));
+  const ids = Object.values(crates.names), lamp = await placed(page, 'r2:lamp', 3);
+  const list = await god('undo', '--list', '3');
+  assert.deepEqual([list.edits.length, list.edits[0].things, list.edits[1].things.sort(), list.edits[1].when], [3, [lamp], [...ids].sort(), 'just now'], JSON.stringify(list));
+  assert.match(list.edits[1].did, /^placed 4 item in /);
+  const n = String(list.edits[1].edit), gone = await god('undo', '--edit', n);
+  assert.deepEqual([gone.ok, gone.undone, gone.what], [true, true, list.edits[1].did], JSON.stringify(gone));
+  assert.deepEqual(await stand(well, lamp, ...ids), [true, true, false, false, false, false]);
+  const twice = await god('undo', '--edit', n);
+  assert.deepEqual([twice.ok, twice.code], [false, 'undo.not-kept'], JSON.stringify(twice));
+  assert.match(twice.fix, /undo --list/);
+  const back = (await god('undo', '--list')).undone[0];
+  assert.equal((await god('redo', '--edit', String(back.edit))).ok, true);
+  assert.deepEqual(await stand(lamp, ...ids), [true, true, true, true, true]);
+});
+
 test('#9881: Undo pressed on the page takes a step of a build, and the edit from before the build stays', async () => {
   const { step, stand, well } = await besideThePage(151);
   const walls = await step('souls:item', 0.5, 'shed', 'walls'), roof = await step('souls:item', 1, 'shed', 'roof');
