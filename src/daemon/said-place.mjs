@@ -12,7 +12,7 @@ const ONE = 2 ** 30, ID = /^[0-9a-f]{32}-\d+$/, isBody = (r) => r?.soul !== unde
 const frontOf = (rows, r) => { const v = turn(placeOf(rows, r.id).rot, [0, 0, ONE]); return [v[0], v[2]]; };
 
 /** What `words` say, unless a thing here has them for its own name ("East of Eden"): `placeWords`'s, or null. `of` is the id
- *  where the thing is written as an answer writes it (`Bench (<id>)`, `Bench (<id>, 2.3 m NE)`); any other brackets are its name. */
+ *  where the thing is written as an answer writes it (`bench (<id>)`, `"old bench" (<id>, 2.3 m NE)`); any other brackets are its name. */
 export function saidPlace(words, rows) {
   const p = placeWords(words), low = String(words).trim().toLowerCase();
   if (!p || [...rows.values()].some((r) => String(r.name ?? '').toLowerCase() === low)) return null;
@@ -82,5 +82,5 @@ export function pointSaid(p, r, { rows, kinds, me }) {
       return { code: 'place-other-floor', detail: `${nameSaid(of.name, of.id)} (${of.id}) is ${how}: go ${room ? 'to that floor' : 'to it'} first (walk ${room?.id ?? of.id}), then say the place again` };
     }
   }
-  return { point, place: `${at.said} of ${r ? `${of.name} (${of.id})` : 'where you stood'}` };
+  return { point, place: `${at.said} of ${r ? `${nameSaid(of.name, of.id)} (${of.id})` : 'where you stood'}` };
 }
