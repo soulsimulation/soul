@@ -61,6 +61,7 @@ jobs:
           for i in $(seq 90); do grep -q 'Ctrl-C ends it' none.txt && break; sleep 1; done; tail -8 none.txt
           kill -INT $p; wait $p; echo "ended with $?"; ! pgrep -f 'worldd|gatewayd|directoryd'
   gate:
+    strategy: { fail-fast: false, matrix: { way: [garden, field, horse] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env: { BRAIN_MODE: fake }
@@ -84,4 +85,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web" && echo '<!doctype html><title>no page</title>' > "$RUNNER_TEMP/web/index.html"
           { echo "SOULS_CHECKOUT=$RUNNER_TEMP/souls"; echo "V2_WEB=$RUNNER_TEMP/web"
             echo "V2_BIN=$GITHUB_WORKSPACE/kit/bin/linux-x64"; echo "V2_REPLICA_PKG=$GITHUB_WORKSPACE/kit/lib"; } >> "$GITHUB_ENV"
-      - run: node tools/trial/gate.mjs
+      - run: node tools/trial/gate.mjs ${{ matrix.way }}
