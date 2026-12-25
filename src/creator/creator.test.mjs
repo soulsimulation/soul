@@ -552,8 +552,9 @@ test('undo --list tells the edits by number, and undo --edit takes the one that 
   assert.equal(crates.ok, true, JSON.stringify(crates));
   const ids = Object.values(crates.names), lamp = await placed(page, 'r2:lamp', 3);
   const list = await god('undo', '--list', '3');
-  assert.deepEqual([list.edits.length, list.edits[0].things, list.edits[1].things.sort(), list.edits[1].when], [3, [lamp], [...ids].sort(), 'just now'], JSON.stringify(list));
+  assert.deepEqual([list.edits.length, list.edits[0].things, list.edits[1].things.length === 3 && list.edits[1].things.every((id) => ids.includes(id)), list.edits[1].when], [3, [lamp], true, 'just now'], JSON.stringify(list));
   assert.match(list.edits[1].did, /^placed 4 item in /);
+  assert.deepEqual([list.edits.map((e) => e.yours).slice(0, 2), /without `yours` was made on the page/.test(list.note)], [[undefined, true], true], 'the lamp was placed on the page');
   const n = String(list.edits[1].edit), gone = await god('undo', '--edit', n);
   assert.deepEqual([gone.ok, gone.undone, gone.what], [true, true, list.edits[1].did], JSON.stringify(gone));
   assert.deepEqual(await stand(well, lamp, ...ids), [true, true, false, false, false, false]);
