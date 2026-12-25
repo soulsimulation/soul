@@ -762,7 +762,7 @@ async function manyBatch(w, claim, checking) {
       const at = regionOf(w, space, inside), kinds = String(w.kind).split(',').map((k) => k.trim()).filter(Boolean), { avoid: _a, scatter: _n, expect: _e, ...said } = w; // the count is no part of the seed: fewer are the first of as many
       spots = scatterSpots({ rings: at.rings, kinds, n: Number(w.scatter), avoid, seed: JSON.stringify(said), ...(w.gap === undefined ? {} : { gap: Number(w.gap) }) }, { space, entryOf, guard: guardIn(at.ids ?? []) });
       const have = standingIn(at.rings, kinds, [...rows.values()], space), [a, b] = [0, 1].map((k) => at.rings.flat().map((p) => p[k])), [x0, z0, x1, z1] = [Math.min(...a), Math.min(...b), Math.max(...a), Math.max(...b)].map(Math.round);
-      const what = `${kindsCounted(spots).join(', ')}${kinds.length > 1 ? '' : ` x ${spots.length}`} in ${at.name ?? `x ${x0} to ${x1}, z ${z0} to ${z1}`}${have ? `; ${have} already stand${have === 1 ? 's' : ''} there` : ''}`;
+      const what = `${kindsCounted(spots).join(', ')}${kinds.length > 1 ? '' : ` x ${spots.length}`} in ${nameSaid(at.name, `x ${x0} to ${x1}, z ${z0} to ${z1}`)}${have ? `; ${have} already stand${have === 1 ? 's' : ''} there` : ''}`;
       const no = large(spots.length, what, markOf([], w, { world: seat.world, at: ['scatter', w.scatter, have, said] }));
       if (no) return no;
       says = `placed ${what}`;
@@ -783,7 +783,7 @@ async function manyBatch(w, claim, checking) {
       const called = (id) => calledOf(byId.get(id), told.get(id), rows.get(id)?.titled ? rows.get(id).name : undefined);
       const rooms = roomsWords(ids, rows), have = besideAlready(ids, plainKindOf, [...rows.values()], space, w.dist === undefined ? undefined : Number(w.dist)).length; // before the new ones are put on this copy
       spots = eachSpots(ids, String(w.kind), { space, entries, ground, dist: w.dist, called, kept: w.kept, guard: (p, ...on) => (avoid.some((a) => Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.3) ? 'thing' : guard(p, ...on)) });
-      const what = `${spots.length} ${plainKindOf}, one at each of ${kindsCounted(picked).join(', ')}${where.within ? ` in ${where.within.name}` : ''}${rooms ? `, they stand${rooms}` : ''}${have ? `; ${have} of them ${have === 1 ? 'has' : 'have'} one there already` : ''}${left ? `; ${left} more in or on other things left out` : ''}`;
+      const what = `${spots.length} ${plainKindOf}, one at each of ${kindsCounted(picked).join(', ')}${where.within ? ` in ${nameSaid(where.within.name)}` : ''}${rooms ? `, they stand${rooms}` : ''}${have ? `; ${have} of them ${have === 1 ? 'has' : 'have'} one there already` : ''}${left ? `; ${left} more in or on other things left out` : ''}`;
       const no = large(picked.length, what, markOf(ids, w, { world: seat.world, at: ['each', plainKindOf, w.dist ?? null, have] }));
       if (no) return no;
       says = `placed ${what}`;

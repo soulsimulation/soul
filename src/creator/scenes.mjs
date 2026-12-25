@@ -67,6 +67,7 @@ import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
@@ -515,7 +516,7 @@ export function spotOf(space, nodes, asked, footprint) {
   const blocked = blocking(here, world, size);
   if (outside || blocked.length) {
     const free = freeOf({ ...dry, point: world }, size), wet = new Set(holder ? [] : space.waters().map((w) => w.id.replace(/\.(\d+)$/, '-$1'))), on = blocked.filter((b) => !wet.has(b.id)), into = blocked.filter((b) => wet.has(b.id));
-    throw refused('scene.no-room', `its ${size.join(' by ')} m footprint is not free at ${world.map(r2).join(',')}${outside ? ': it does not fit inside the room' : ''}${on.length ? `: ${on.slice(0, 6).map((b) => b.name ?? b.id).join(', ')} stand there` : ''}${into.length ? `: it would stand in the water of ${into.map((b) => b.name ?? b.id).join(', ')}` : ''}`,
+    throw refused('scene.no-room', `its ${size.join(' by ')} m footprint is not free at ${world.map(r2).join(',')}${outside ? ': it does not fit inside the room' : ''}${on.length ? `: ${on.slice(0, 6).map((b) => nameSaid(b.name, b.id)).join(', ')} stand there` : ''}${into.length ? `: it would stand in the water of ${into.map((b) => nameSaid(b.name, b.id)).join(', ')}` : ''}`,
       { nearest: free.at ? { at: free.at, distance: free.distance } : null, footprint_m: size, blocked_by: blocked.slice(0, 12) });
   }
   return { parent, open: parent === String(ground?.id), centre: space.toLocal(parent, world), yaw: worldYaw - parentYaw, world, worldYaw };

@@ -203,7 +203,7 @@ test('a scene is never set in a pond or a river: refused, by the water\'s name, 
   const nodes = [...copied(), { id: 's-20', name: 'Mill Pond', kind: 'eden:pond@x', parent: 's-0', outline: [[30000, 30000], [50000, 30000], [50000, 50000], [30000, 50000]] },
     { id: 's-21', name: 'river', kind: 'eden:river@x', parent: 's-0', line: [[30000, -40000], [30000, -20000], [50000, -20000]], width: 4000 }], space = copySpace(nodes);
   const no = (at) => { try { spotOf(space, nodes, { at }, [8, 8]); } catch (e) { return e; } assert.fail('refused'); };
-  for (const [at, water] of [[[40, 40], 'Mill Pond'], [[27, 40], 'Mill Pond'], [[34, -30], 'river'], [[31, -19], 'river']]) {
+  for (const [at, water] of [[[40, 40], '"Mill Pond"'], [[27, 40], '"Mill Pond"'], [[34, -30], 'river'], [[31, -19], 'river']]) {
     const e = no(at);
     assert.equal(e.code, 'scene.no-room');
     assert.match(e.message, new RegExp(`: it would stand in the water of ${water}$`));

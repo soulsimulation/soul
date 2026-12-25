@@ -646,7 +646,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null, ma
   const free = (input, p, yaw) => (!input.room || lies(plan(p, yaw), input.room.outline)) && !blockingPlan(input, plan(p, yaw)).filter((b) => keep || !b.stand).length && may(p, sizeOf(half, turn(yaw)));
   /** The nearest free spot out of doors; of a room nothing: it would be one outside it. */
   const nearest = (input, p) => { if (input.room) return {}; const r = freeOf({ ...input, point: p }, sizeOf(half, turn(null))); return { nearest: r.at ? { at: r.at, distance: r.distance } : null }; };
-  const words = (n) => (n.name && n.name !== n.id ? `${n.name} (${n.id})` : n.id), within = (input) => (input.room ? ` in ${words(input.room)}` : '');
+  const words = (n) => (n.name && n.name !== n.id ? `${nameSaid(n.name)} (${n.id})` : n.id), within = (input) => (input.room ? ` in ${words(input.room)}` : '');
   // souls#6804: a building's storeys stand over each other in plan, so a room, and what is in it, is judged only
   // against its own floor's rooms and things: the floor each is on (null for none, as the open ground's).
   const floorOf = (id) => space.aboveOf(id, 'eden:floor'), floors = new Map(), onFloor = (id) => { if (!floors.has(id)) floors.set(id, floorOf(id)); return floors.get(id); };
