@@ -44,7 +44,7 @@ import { modelsNamed, OPS_MOST } from './genesis.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { byPiece, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
-import { checkScene, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
+import { checkScene, leftOf, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
 import { copySpace } from './space.mjs';
 import { bringModels, uploadHash } from './uploads.mjs';
 
@@ -80,6 +80,7 @@ export const PACK_FIX = {
   'pack.not-yours': 'leave those things out, or have what owns them, or keeps them private, changed first (own, access)',
   'pack.kind-unknown': 'pack list <words> names the kinds of your own that each of your worlds has',
   'pack.library-kind': 'every world has the kinds of the library: place it there by its name (find <words>)',
+  'pack.kind-from-start': 'save it in the world they were made in; or open the same file again with an engine after 0.200, where its kinds come along; or save without those things',
   'pack.kind-missing': 'this world has not the kinds named, and they are the library\'s: they come with its next release, or save the pack without those things',
   'pack.kind-left-out': 'nothing was changed: save the pack again where it comes from, with this client, which takes kinds of the creator\'s own along; if they are kinds of a newer library, `upgrade` first',
   'pack.model': 'nothing was changed: save the pack again where it comes from, with this client; for a model over a limit, make it smaller there first',
@@ -234,6 +235,12 @@ export const markOf = (p) => createHash('sha256').update(JSON.stringify([p.name,
 /** An answer, or its refusal thrown as it is. */
 const sure = (a) => { if (a?.ok === false) throw refused(a.code, a.detail ?? a.code, { answer: a }); return a; };
 
+/** The namespaces of the library's kinds, which every world has. */
+const SHIPPED = new Set(['eden', 'mars', 'souls']);
+/** A world opened from a file by an engine up to 0.200 has the file's own kinds from its start: no definition of theirs can be
+ *  read there, and a pack without them goes into no other world. */
+const fromFile = (kinds) => refused('pack.kind-from-start', `${kinds.slice(0, 8).map(said).join(', ')}${kinds.length > 8 ? ` and ${kinds.length - 8} more` : ''}: this world has ${kinds.length > 1 ? 'these kinds' : 'this kind'} from its start, as one opened from a file has them, and does not give ${kinds.length > 1 ? 'their definitions' : 'its definition'}. Nothing was written`, { kinds: kinds.slice(0, 24) });
+
 /** The full name `asked` means among a creator's own (`made`): full, with a piece of its hash, or plain, the newest. */
 export function ownKind(asked, made, d) {
   const names = [...made.keys()], s = String(asked);
@@ -245,6 +252,8 @@ export function ownKind(asked, made, d) {
     if (newest) return newest;
     throw refused('pack.kind-unknown', `${cleanName(s)} is one of several here`, { choices: hits.slice(0, 8) });
   }
+  const begun = Object.keys(d.kinds ?? {}).map(plainOf).find((n) => (n === plainOf(s) || n.split(':')[1] === s) && !SHIPPED.has(n.split(':')[0]));
+  if (begun) throw fromFile([begun]);
   if (Object.keys(d.kinds ?? {}).some((n) => plainOf(n) === plainOf(s) || plainOf(n).split(':')[1] === s)) throw refused('pack.library-kind', `${cleanName(s)} is a kind of the library, not one of your own`);
   throw refused('pack.kind-unknown', `no kind of your own called ${cleanName(s)} in this world`);
 }
@@ -309,13 +318,15 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
   const d = sure(await ask({ op: 'describe' })), made = await madeIn(ask, d), wanted = new Set(a.kinds.map((k) => ownKind(k, made, d)));
   let scene, left = {};
   if (a.around.length) {
-    const nodes = sure(await ask({ op: 'space', over: true })).nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around);
+    const nodes = sure(await ask({ op: 'space', over: true, written: true })).nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around);
     const marks = new Map(d.nodes.map((n) => [String(n.id), n])), theirs = things.map((t) => marks.get(String(t.node.id))).filter((n) => n && notYours(n));
     if (theirs.length) throw refused('pack.not-yours', `${theirs.slice(0, 5).map((n) => `${said(n.name ?? n.kind)} (${n.id})`).join(', ')}: marked as a Soul's or a group's own, or private`);
     const own = ownThings(d, made), told = sure(await toldOf(ask, nodes, a.around, own));
     scene = saveScene(nodes, a.around, { name: a.name, what: a.what, full: own, ...told });
     for (const { node } of things) if (own.has(String(node.id))) wanted.add(own.get(String(node.id)));
-    left = sizesLeft(told, nodes);
+    const file = [...new Set(things.map((t) => plainOf(t.node.kind)).filter((k, i) => !own.has(String(things[i].node.id)) && !SHIPPED.has(k.split(':')[0])))];
+    if (file.length) throw fromFile(file);
+    left = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) };
   }
   const kinds = definitionsOf(made, wanted);
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
