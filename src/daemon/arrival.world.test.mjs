@@ -11,7 +11,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -89,7 +89,7 @@ async function lost(name) {
   called(s, name);
   const said = await cli(s, 'act', 'life:join');
   assert.deepEqual([said.ok, said.sequence, said.arriving], [true, 1, true], JSON.stringify(said));
-  const { arrived, arrival, sequence, unanswered } = kept(s);
+  const { arrived, arrival, sequence, unanswered } = await until('its state on disk', () => (kept(s).sequence ? kept(s) : null));
   assert.deepEqual({ arrived, arrival, sequence, unanswered }, { arrived: true, arrival: 1, sequence: 1, unanswered: [1] }, 'as it is written down');
   return s;
 }
@@ -107,6 +107,7 @@ before(async () => {
   sees = newSoul(gateway, 'Birch');
   assert.equal((await cli(sees, 'act', 'life:join', '--wait')).phase, 'done');
 });
+afterEach(() => { proxy.swallow = false; });
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
   proxy?.close();
