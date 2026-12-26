@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#10889 on a real local world with fake minds: a copy of a small village that keeps its
 // past (`v2/tools/dev/run.sh --copy … --page --dir …`, as a player starts one). Its creator puts a picnic table there, two
-// Souls sit down at it and wave to each other. Then that moment is filmed again from three places with this checkout's
-// `recordings clip`, by a home that has no Soul in it: the three films show the same world time to a tenth of a second,
+// Souls sit down at it and wave to each other. Then that moment is filmed again from four places with this checkout's
+// `recordings clip`, by a home that has no Soul in it: the four films show the same world time to a tenth of a second,
 // each from where it was asked. A time before the world began is refused in one line.
 //
 // SOULS_CHECKOUT names a souls checkout with its packages, media and engine build (V2_BIN, V2_REPLICA_PKG when they are
@@ -62,7 +62,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });   // the test's own temporary folder
 });
 
-test('two Souls at a table, one moment from three places, in a home with no Soul: the same world time', { skip, timeout: 15 * 60_000 }, async () => {
+test('two Souls at a table, one moment from four places, in a home with no Soul: the same world time', { skip, timeout: 15 * 60_000 }, async () => {
   const put = god('place', 'eden:picnic_table', '--at', TABLE.join(), '--in', god('describe').nodes.find((n) => n.kind === 'eden:ground').id, '--title', 'Picnic table');
   assert.ok(put.ok, JSON.stringify(put));
   const [wren, bo] = souls;
@@ -76,7 +76,7 @@ test('two Souls at a table, one moment from three places, in a home with no Soul
   assert.ok(waved.ok !== false, JSON.stringify(waved));
   await wait(20_000);
 
-  // The first by how long ago: asked again until its minute is saved, as its refusal says. The next two by the first's time.
+  // The first by how long ago: asked again until its minute is saved, as its refusal says. The others by the first's time.
   let one;
   for (const end = Date.now() + 4 * 60_000; ; await wait(10_000)) {
     one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 3}s`, '--from', '-7.6,1.5,-7.4', '--look', 'Picnic table', '--out', 'front.webm');
@@ -86,8 +86,9 @@ test('two Souls at a table, one moment from three places, in a home with no Soul
   }
   assert.equal(one.ok, true, JSON.stringify(one));
   const above = film('--time', one.time.from, '--from', '-4.2,4.6,-6.6', '--look', 'Picnic table', '--out', 'above.webm');
+  const close = film('--time', one.time.from, '--from', '-4.4,1.35,-5.6', '--look', '-6.1,0.95,-3.5', '--out', 'close.webm');
   const eyes = film('--time', one.time.from, '--from', 'Bo', '--look', 'Wren', '--out', 'eyes.webm');
-  for (const [r, from] of [[one, [-7.6, 1.5, -7.4]], [above, [-4.2, 4.6, -6.6]], [eyes, null]]) {
+  for (const [r, from] of [[one, [-7.6, 1.5, -7.4]], [above, [-4.2, 4.6, -6.6]], [close, [-4.4, 1.35, -5.6]], [eyes, null]]) {
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(Math.abs(r.time.fromUs - one.time.fromUs) <= 100_000, `the same world time: ${r.time.from} and ${one.time.from}`);
     assert.ok(Math.abs(r.time.toUs - r.time.fromUs - 10e6) < 1e6, `ten seconds of the world: ${JSON.stringify(r.time)}`);
