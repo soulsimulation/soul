@@ -136,3 +136,18 @@ for (const [what, things] of [['cars', ['red car', 'blue car']], ['bicycles', ['
     assert.deepEqual(wrong, []);
   });
 }
+
+test('#4932: a drive to a point beside a thing ends on that point, also from right beside the thing', { timeout: 300_000 }, async () => {
+  const [who] = souls, [x, z] = HUTS[2][1].map((v) => v / 1000), car = await idOf(who, 'red car');
+  for (const word of [`ride:${car}`, 'drive:the far hut']) { const r = await act(who, word); assert.ok(r.done, r.words); }
+  for (const [side, at] of [['7 m N', [x, z - 7]], ['9.5 m E', [x + 9.5, z]]]) {
+    const r = await act(who, `drive:${side} of the far hut`), stood = /It stands at (-?[\d.]+),(-?[\d.]+)/.exec(r.words)?.slice(1).map(Number);
+    assert.ok(r.done && r.words.includes(`at "${side} of 'the far hut'"`), r.words);
+    assert.ok(stood && Math.hypot(stood[0] - at[0], stood[1] - at[1]) <= 0.5, `${r.words}: not ${at}`);
+    // And as the world has it, by another way than the drive's own words.
+    const { metres } = await soul(who, 'inspect', await idOf(who, 'the far hut')), { at_m } = await soul(who, 'look');
+    assert.ok(Math.abs(metres - Number.parseFloat(side)) <= 1, `${metres} m from it, in its seat`);
+    assert.ok(Math.hypot(at_m[0] - at[0], at_m[1] - at[1]) <= 1.5, `look says ${at_m}`);
+  }
+  assert.ok((await act(who, 'rise')).done);
+});

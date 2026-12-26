@@ -2968,6 +2968,8 @@ function beginDrive(sequence, c) {
   driving.begin({ sequence, car: c.this, goal: c.drive });
   return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
 }
+/** Where this Soul stands, `{ at_m: [x, z] }` in metres: the point `walk:<x>,<z>` and `drive:<x>,<z>` take; nothing with no body here. */
+const standAt = () => { const rows = rowsOf(copy), b = driveCtx().me, at = b && metresAt(rows, b.id); return at ? { at_m: at.map((v) => Math.round(v * 10) / 10) } : {}; };
 /** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
 function driveSaid(c) {
   const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
@@ -3738,7 +3740,7 @@ async function answer(req, conn = null) {
       const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
-    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
+    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld(), ...standAt() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
