@@ -36,7 +36,7 @@ import { Refused } from '../match/match.mjs';
 import { stoppedWords } from '../check/words.mjs';
 
 /** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
-const HELD = ['resource-held', 'place-already-held'];
+export const HELD = ['resource-held', 'place-already-held'];
 /**
  * souls#7441: how long a step whose name was not looked up because the copy was not yet current waits for the copy,
  * checked again at each beat. The beat confirms a connected copy every 3 to 5 s, so this is several chances.

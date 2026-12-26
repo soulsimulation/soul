@@ -1,7 +1,7 @@
 // A creator's edits (G7, #2796; part of the resident daemon, daemon.mjs, moved here by #6098): one edit and its
 // answer, a bulk edit's upload, and the world batches (furnish, move, select, clone, shapes) as plans of edits.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf, sequenceOf, shapesOf } from '../brief/copy.mjs';
 import { courseSpot } from '../check/aboard.mjs';
@@ -13,7 +13,9 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { checkFile, exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
+import { foundIn, highest, recordOf, rowsAsked, setsAsked } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
@@ -37,7 +39,7 @@ import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
-import { calledOf as writtenOf, cleanName, nameSaid } from '../soul/clean.mjs';
+import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -207,14 +209,24 @@ function modelsOf(ops) {
   }
   return { hashes };
 }
-/** Whether the gateway serves the upload (an allowed one; a held or unknown one is not served), or the refusal. */
-async function modelAllowed(hash) {
+/** Where the world serves an upload, by its hash. */
+function uploadUrl(hash) {
   const u = new URL(seat.gateway);
   u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads/${hash}`;
   u.search = ''; u.hash = '';
+  return u;
+}
+/** An upload's bytes, as the world serves them (soulsimulation/soulsimulation#10891). */
+async function uploadBytes(hash) {
+  const r = await fetchFresh(uploadUrl(hash), { signal: AbortSignal.timeout(30_000) });
+  if (r.status !== 200) throw new Error(`${r.status}`);
+  return r.arrayBuffer();
+}
+/** Whether the gateway serves the upload (an allowed one; a held or unknown one is not served), or the refusal. */
+async function modelAllowed(hash) {
   try {
-    const r = await fetchFresh(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+    const r = await fetchFresh(uploadUrl(hash), { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
     return r.status === 200 ? null : { code: 'kind.model-unknown', detail: `${hash} is not an allowed upload of this world` };
   } catch {
     return { code: 'upload.unreachable', detail: 'the gateway did not answer' };
@@ -406,25 +418,41 @@ async function editOnce(req) {
   }
   save();
   const sequence = state.sequence;
+  // soulsimulation/soulsimulation#10986: an import writes down what it asks before it goes, or it does not go
+  if (req.going) {
+    const why = daemon.signedIn ? req.going(sequence) : { code: 'edit.no-connection', detail: UNREACHED };
+    if (why) return closing({ ok: false, ...why, sequence, sent: false }, null, { age });
+  }
   // A bulk edit (#3695, a landform: the open ground rebuilt off the clock for its walkers) is answered in under a
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
+  let asked = false; // the upload's own answer was lost, and the world was asked what became of the edit
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
     // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
     const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
-    editsWaiting.set(sequence, Object.assign((a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
+    editsWaiting.set(sequence, Object.assign((a, f) => { if (asked && a?.reason === 'intent.seq-in-use') return; /* it is under way: its own answer comes */ clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
-    if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
+    // soulsimulation/soulsimulation#10986: refused by the gateway, it never went on; but an upload whose answer was lost (a
+    // timeout, a cut line, a proxy's page) may have reached the world, which is asked before anybody sends it again
+    if (r && !r.startsWith('edit.bulk-')) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
+    if (r) {
+      for (const end = performance.now() + REACHED_WITHIN; !daemon.signedIn && editsWaiting.has(sequence) && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250));
+      if (!daemon.signedIn) editsWaiting.get(sequence)?.(null);
+      else if (editsWaiting.has(sequence)) { asked = true; askAgain(sequence); }
+      const a = await got;
+      if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
+    }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
-  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  // the gateway says these by itself while the world is away or silent, so they tell nothing of an edit that went out
+  if (!a || (asked && ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) || (!check && a.answer !== 1 && LATE.includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
@@ -560,12 +588,14 @@ function batchOf(ops, claim, meant) {
   return JSON.stringify(claim === undefined ? list : { claim: String(claim), ops: list });
 }
 
+/** The fields not brought, by the kind they are of: the names are the file's. */
+const fieldsSaid = (by) => Object.fromEntries([...[...by].slice(0, KINDS_SAID).map(([k, n]) => { const at = k.lastIndexOf(' '); return [`${cleanName(k.slice(0, at), 64)}${k.slice(at)}`, n]; }), ...(by.size > KINDS_SAID ? [['more fields', by.size - KINDS_SAID]] : [])]);
 /** How far an import got: its edits, what it placed and set, and what it did not bring over. */
 const summary = (plan, edits, started) => ({
   edits, placed: plan.counts.placed, set: plan.counts.set, matched: plan.counts.matched, seconds: Math.round((performance.now() - started) / 100) / 10,
   linked: plan.counts.linked,
   ...(plan.counts.links ? { links_not_brought: plan.counts.links } : {}),
-  ...(plan.counts.dropped ? { fields_not_brought: Object.fromEntries(plan.counts.droppedFields) } : {}),
+  ...(plan.counts.dropped ? { fields_not_brought: fieldsSaid(plan.counts.droppedFields) } : {}),
 });
 
 /** World time now: the copy's clock mapping (E7b), else the machine's clock, as a world without a mapping runs on it
@@ -593,30 +623,137 @@ function kindsRefused(nodes) {
     const record = n.fields?.[2]?.hex;
     if (String(n.kind).split('@')[0] !== own || typeof record !== 'string') continue;
     const d = JSON.parse(wire.defineName(Buffer.from(record, 'hex').toString('utf8')));
-    if (!d.ok) out.push({ kind: kindOfRecord(record) || n.id, id: n.id, code: d.code, detail: d.detail ?? d.code });
+    if (!d.ok) out.push({ kind: kindOfRecord(record) || n.id, id: n.id, code: d.code, detail: wordsSaid(d.detail ?? d.code) });
   }
   return out;
 }
+/** A rule's or the world's own words about something of a file: they may name parts of it as they are written there, which whoever
+ *  made the file chose. Quoted and cut, so none of it reads as said by this client. */
+const wordsSaid = (v) => saidWords(cleanName(v, 300));
 const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind)} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
 
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
  *  any edit does (#3701, #3694). */
-async function runPlan(plan, under = {}) {
+async function runPlan(plan, under = {}, record = null) {
   const named = Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]]));
   const started = performance.now();
   let edits = 0;
   const made = []; // their answers, for what the world says beside its receipts
+  let seen = record?.seen;
+  const asks = (ops) => (sequence) => {
+    try { record.asks({ sequence, actor: actorHere(), seen, rows: rowsAsked(ops, plan.names()), sets: setsAsked(ops) }); return null; } catch (e) { return { code: e.code ?? 'import.record', detail: e.message }; }
+  };
   for (let ops; (ops = plan.next());) {
-    const a = await answer({ op: 'edit', ops, ...named });
+    const a = await answer({ op: 'edit', ops, ...named, ...(record ? { going: asks(ops) } : {}) });
+    if (record && a.code !== 'edit.unanswered') {
+      // not written down, it is asked again of the world when the import goes on: nothing is lost by it
+      try { record.took(a.ok ? Object.fromEntries([...plan.names()].map(([name, src]) => [src, a.names?.[name]]).filter(([, id]) => id)) : null); } catch { /* as said */ }
+      if (a.ok) { seen = highest(Object.values(a.names ?? {}), seen); record.edits = edits + 1; }
+    }
     // a definition refused by a rule this client's kit lacks: its kind is named
     const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
-    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
+    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
     plan.took(a.names);
     made.push(a);
     edits++;
   }
   return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made) };
+}
+
+/** The most of an export an import reads, as the copy at home does (`v2/tools/dev/export-file.mjs`). */
+const IMPORT_MOST = 400 << 20;
+const inMB = (bytes) => `${Math.ceil(bytes / (1 << 20))} MB`;
+/** Who this world numbers these edits for: another login's numbers are others. */
+const actorHere = () => `${Buffer.from(scope).toString('hex')}-${seat.grant.counter}`;
+const KINDS_SAID = 50; // the most kinds of a file an answer lists
+const kindsSaid = (by) => { const all = Object.entries(by); return Object.fromEntries([...all.slice(0, KINDS_SAID).map(([kind, n]) => [cleanName(kind, 64), n.length ?? n]), ...(all.length > KINDS_SAID ? [['more kinds', all.length - KINDS_SAID]] : [])]); };
+const REACHED_WITHIN = 20_000;
+const UNREACHED = 'this world is not reached now';
+let importing = null; // the record of the import under way
+/** What a gateway answers by itself (engine `gatewayd/src/world_link.rs`), late: the edit went out, and may be made yet. */
+const LATE = ['act.timed-out', 'intent.expired'];
+const NOT_ITS_WORD = [...LATE, 'world.restarting', 'agent.slow-down'];
+const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
+/** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
+function askAgain(sequence) {
+  const bytes = wire.wireEdit(scope, seat.grant.counter, true, BigInt(sequence), unhex(daemon.copyVersion), JSON.stringify([{ op: 'remove', node: NOWHERE }]));
+  state.unanswered = state.unanswered.filter((s) => s !== sequence);
+  send(bytes, sequence, 1);
+}
+/** What became of an edit sent as `sequence` and not answered here: something that changes nothing is sent under the same
+ *  number, and the world answers a number once. So this is that edit's own answer, now or when it is done, or, when it
+ *  never came, the refusal of this one, and it can never come any more. → its `names`, null when it was not made, `{ old: true }`
+ *  when the world keeps that answer no longer, `{ why }` when nobody can say now. */
+async function outcomeOf(sequence, again = false) {
+  if (!daemon.signedIn || !daemon.copyVersion) return { why: UNREACHED };
+  const got = new Promise((ok) => {
+    const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, EDIT_BULK_WITHIN);
+    editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
+  });
+  askAgain(sequence);
+  const a = await got;
+  // a world can keep `act.timed-out` as its own last word for a number: said twice, what stands is looked at instead
+  if (a && a.answer !== 1 && LATE.includes(a.reason)) return again ? { old: true } : outcomeOf(sequence, true);
+  if (!a || ['intent.seq-in-use', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) return { why: 'the world did not say yet whether the last edit of this import was made' };
+  return a.answer === 1 ? { names: a.names ?? {} } : a.reason === 'intent.stale-seq' ? { old: true } : null;
+}
+/** Settles the edit an earlier run asked and had no answer for; why it cannot be, or null. */
+async function settled(record) {
+  const ask = record.asked();
+  if (!ask) return null;
+  const was = ask.actor === actorHere() ? await outcomeOf(ask.sequence) : { old: true };
+  if (was?.why) return was.why;
+  // its answer names what it made by the edit's own names, which count from 1 in the order of its rows
+  if (was?.names) record.took(Object.fromEntries(ask.rows.map(([src], k) => [src, was.names[k + 1]]).filter(([, id]) => id)));
+  else { if (was && (await ageAfter({ newer: true })).stale) return UNREACHED; record.took(was ? foundIn(ask, exportOf(copy, { tiles: false }).nodes) : null); }
+  return null;
+}
+/** #3728, soulsimulation/soulsimulation#10986: a file's nodes into this world, one edit at a time (each answered before the
+ *  next is planned, so a level's places name the nodes the level above became). What this world cannot take is said before
+ *  the first; stopped for any reason, the same command goes on. */
+async function importFile(req) {
+  const from = String(req.file ?? '');
+  let bytes, file, plan, record;
+  try {
+    const { size } = statSync(from);
+    if (size > IMPORT_MOST) return { ok: false, code: 'import.too-large', sent: false, detail: `the file is ${inMB(size)}, and an import takes at most ${inMB(IMPORT_MOST)}. Nothing changed` };
+    bytes = readFileSync(from);
+    file = checkFile(JSON.parse(bytes.toString('utf8')));
+  } catch (e) { return { ok: false, code: e.code === 'import.format' ? e.code : 'import.file', sent: false, detail: e instanceof SyntaxError ? 'the file is not JSON' : String(e.message ?? e).slice(0, 200) }; }
+  // a client started by this command, as after one that ended, has the world a moment later
+  for (const end = performance.now() + REACHED_WITHIN; (await ageAfter()).stale && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250));
+  if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
+  const again = (more) => `the same command goes on from there${more ? `, and ${more}` : ''}`;
+  try {
+    record = importing = recordOf(home, seat.world, bytes);
+    // begun before: what stands of it is read in the copy, so the copy is the world's as it is now
+    const why = await settled(record) ?? (record.begun() && (await ageAfter({ newer: true })).stale ? UNREACHED : null);
+    if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
+    const target = exportOf(copy);
+    plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, had: record });
+    record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
+  } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
+  if (plan.missing.length && !plan.said.left_out) {
+    const { missing } = plan, many = missing.reduce((n, m) => n + m.things, 0), some = missing.slice(0, 5).map((m) => `${nameSaid(m.kind)} (${m.things})`).join(', ');
+    return { ok: false, code: 'import.kind-missing', sent: false, kinds: missing.slice(0, KINDS_SAID).map((m) => ({ kind: cleanName(m.kind, 64), things: m.things })), ...(missing.length > KINDS_SAID ? { more_kinds: missing.length - KINDS_SAID } : {}),
+      detail: `this world does not have ${missing.length === 1 ? 'a kind' : `${missing.length} kinds`} that ${many === 1 ? 'a thing' : `${many} things`} of the file ${many === 1 ? 'is' : 'are'} of: ${some}${missing.length > 5 ? ', and more in `kinds`' : ''}. Nothing changed` };
+  }
+  const refused = kindsRefused(plan.placing());
+  if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
+  const models = await modelsSent(plan.placing(), file.models, modelAllowed, answer);
+  if (models.ok === false) return models;
+  try { record.matches(plan.matched()); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
+  const made = await runPlan(plan, req, record), { now, of, stood } = plan.stands();
+  const { left_out, loads_left, ...rest } = plan.said;
+  const said = { ...(stood ? { stood } : {}), ...rest, ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
+  if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
+  const unanswered = made.code === 'edit.unanswered';
+  // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
+  const left = made.edits === 0 && !unanswered ? await models.back() : models.sent.length ? { models: models.sent.length } : {};
+  if (made.edits === 0 && !stood && !unanswered) { record.end(); return { ...made, ...said, detail: `Nothing was built. ${made.detail}`, ...left }; }
+  const goes = made.code === 'import.unplaced' ? '' : `, and ${again(unanswered && 'first asks the world whether the last edit was made')}`;
+  return { ...made, ...said, ...(IN_THE_WAY.has(made.code) ? { fix: 'the same command, once whoever stands there has moved' } : {}), detail: `${now} of the file's ${of} things stand in this world now${goes}. ${made.detail}`, ...left };
 }
 
 /** #3728: the open ground's id and its height under a point (µm), for a thing moved or copied on it; a refusal when
@@ -1009,23 +1146,17 @@ export async function creatorOp(req) {
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
-      writeFileSync(file, JSON.stringify(out));
+      const { models, without } = await modelsTaken(out.nodes, uploadBytes);
+      writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
       if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
-      return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, at: out.at, ...age };
+      return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, ...(models.length ? { models: models.length } : {}), at: out.at,
+        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}), ...age };
     }
     case 'import': {
-      // #3728: a file's nodes into this world, one edit at a time (each answered before the next is planned, so a
-      // level's places name the nodes the level above became). The first refusal stops it, and says how far it got.
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
-      let file, plan;
-      try { file = JSON.parse(readFileSync(String(req.file ?? ''), 'utf8')); } catch (e) { return { ok: false, code: 'import.file', detail: String(e.message ?? e).slice(0, 200) }; }
-      await ageAfter();
-      if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
-      try { plan = importOf(file, exportOf(copy)); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
-      const refused = kindsRefused(plan.placing());
-      if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
-      return runPlan(plan, req);
+      if (importing) return { ok: false, code: 'import.running', sent: false, detail: `an import is under way, ${importing.edits ?? 0} edits so far` };
+      try { importing = { edits: 0 }; return await importFile(req); } finally { importing = null; }
     }
     case 'check': {
       // On the copy as it is: no sync, no frame to the world (A4). A world verb (#3695) is made into its sets first.
@@ -1050,7 +1181,8 @@ export async function creatorOp(req) {
         const all = [...rows.values()], roots = all.filter((r) => r.parent === null);
         const row = req.node !== undefined ? rows.get(String(req.node)) : roots.length === 1 ? roots[0] : undefined;
         if (!row) return { ok: false, code: req.node !== undefined ? 'edit.node-missing' : 'which-root', detail: req.node !== undefined ? `${req.node} is not in the copy` : `${roots.length} roots: name one with node` };
-        const pairs = ownFields(row);
+        // `apart`: and those held in records of their own, as a large record of a creator's kind is (soulsimulation/soulsimulation#10890)
+        const pairs = ownFields(req.apart === true ? { fields: row.fields } : row);
         // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
         return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
       }, { now: true });

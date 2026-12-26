@@ -310,9 +310,9 @@ export function listed({ entries, bad }, marks = {}, now) {
     entries: entries.map((e) => {
       const m = markOf(e, marks);
       // An act that never went says why: `failed` by its error's name (E14b), `stopped` by the local check's reasons.
-      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
+      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
-        ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}),
+        ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}), ...(m?.refused ? { refused: m.refused } : {}),
         ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
         ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),

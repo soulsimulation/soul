@@ -10,7 +10,7 @@ import { help } from '../cli/souls.mjs';
 import { runLook } from '../creator/space.mjs';
 import { runView } from '../view/view.mjs';
 import { pageFor, worldPage } from './recordings.mjs';
-import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, inPicture, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
+import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, inPicture, lookFrom, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
   const o = parseShoot(['the', 'west', 'chair', '--out', 'c.jpg', '--size', '640x360']);
@@ -182,8 +182,8 @@ test('a page still loading its world is waited for past the first limit, and one
   const card = await waits(slow), none = await waits(slow, { noCard: true });
   assert.deepEqual([card.d, none.d], [{ capture: true, ready: 'capture' }, { capture: true, ready: 'capture' }]);
   assert.equal(card.said.length, 1); assert.equal(none.said.length, 1);
-  assert.match(card.said[0], /^Still waiting for the picture: the world is there, .* longest the first time; this can take up to 1 s\.$/);
-  assert.match(none.said[0], /without a graphics card, so one can take up to 3 minutes\.$/);
+  assert.match(card.said[0], /^Still waiting for the picture: the world is there, .* longest the first time; this can take up to 1 s\. If this command is cut off before it answers, give it once more, with more time\.$/);
+  assert.match(none.said[0], /without a graphics card, so one can take up to 3 minutes\. If this command is cut off/);
   assert.deepEqual((await waits((ms) => ({ title: 'loading', steps: came, how: ms > 50 ? 'capture' : null }))).said, [], 'a quick one says nothing');
   const busy = await waits((ms) => ({ title: 'loading', steps: came, busy: ms > 60 && ms < 400, how: ms >= 400 ? 'capture' : null }));
   assert.equal(busy.d?.ready, 'capture', 'a page too busy to answer is still at it');
@@ -194,7 +194,7 @@ test('a page whose world is slow to come is waited for while something new comes
   const coming = await waits((ms) => ({ title: 'loading', files: files(Math.min(ms, 600)), how: ms > 600 ? 'capture' : null }));
   assert.equal(coming.d?.ready, 'capture'); assert.match(coming.said[0], /the world is still arriving/);
   const never = await waits(() => ({ title: 'loading', steps: came }), { fallback: true });
-  assert.equal(never.e.code, 'page-not-drawing'); assert.match(never.e.message, /still loading the world after 1 s\. Ask again once: .* go on without the picture/);
+  assert.equal(never.e.code, 'page-not-drawing'); assert.match(never.e.message, /still loading the world after 1 s\. Give the same command once more: .* go on without the picture/);
   assert.ok(never.ms >= 900 && never.ms < 1_900, `${never.ms} ms`);
   // its world on screen and some thing still missing: aimed at and said so, for a shot; a film or a measure waits for all of it or is refused
   const most = () => ({ title: 'loading', steps: [...came, ['card-done', 60]] });
@@ -261,7 +261,7 @@ test('a shot of a page still loading at the upper end names what it was aimed at
   assert.deepEqual([unsure.e?.message, unsure.shots.at(-1)], [undefined, out]); assert.match(unsure.r.note, /something may be missing in the picture.*; whether lamp is drawn yet the page does not say$/);
   const not = await late({});
   assert.equal(not.e?.code, 'page-not-drawing'); assert.deepEqual(not.shots, []);
-  assert.match(not.e.message, /^the page was still loading after \d s, and lamp cannot be shown: the page does not list it as drawn\. Ask again once: /);
+  assert.match(not.e.message, /^the page was still loading after \d s, and lamp cannot be shown: the page does not list it as drawn\. Give the same command once more: /);
 });
 
 test('a page that is not loading fails at the first limit: no word of loading, a world that stays away, a page gone; one with no world at once', async () => {
@@ -283,7 +283,7 @@ test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'
   assert.equal(await drew(['chrome', 'msedge', 'chromium']), 'default', 'only the headless shell: Playwright\'s default drew it');
   await assert.rejects(drew(['chrome', 'msedge', 'chromium', 'default']), (e) => e.code === 'no-browser' && e.message === `${NO_BROWSER} (no Chrome, Edge or Chromium found)`);
   const says = (line) => shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: { chromium: { launchPersistentContext: async () => { throw new Error(line); } } } }).then(() => null, (e) => e.message);
-  assert.match(await says('Failed to create a ProcessSingleton: the profile is already in use'), /^another picture is being drawn on this computer.* Ask again in a minute\./);
+  assert.match(await says('Failed to create a ProcessSingleton: the profile is already in use'), /^another picture is being drawn on this computer.* Give the same command again in a minute\./);
   assert.equal(await says("Executable doesn't exist at /home/lockwood/.cache/chrome"), `${NO_BROWSER} (no Chrome, Edge or Chromium found)`, 'a folder called so is no lock');
   assert.equal(NO_BROWSER, 'Pictures are not set up on this computer. `recordings setup` says what is missing.');
   assert.doesNotMatch(NO_BROWSER, /\bnp[mx]\b/);
@@ -320,4 +320,26 @@ test('--face: a Soul\'s head and shoulders, drawn large and cut to its face band
   assert.deepEqual([framed.face.framed, framedShots.at(-1).clip], ['page', undefined], 'a page that frames the face is taken whole');
   await assert.rejects(shoot(parseShoot(['lamp', '--face']), { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) }), { code: 'face-is-a-souls' });
   await assert.rejects(shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'shot-ready' }) }), { code: 'face-needs-capture' });
+});
+
+test('look --message: the page\'s own shot camera is put where the owner\'s stood, and a thing is found where it is drawn', async () => {
+  // the page worlds serve: `v2` has `capture`, `world` and `director.t` alone (apps/web/src/v2-engine/capture.ts); the camera is `__soulsEntity`'s
+  const was = [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight], put = [];
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } project() { return new P(this.x / 10, this.y / 10, 0.5); } }
+  const camera = { position: new P(), updateMatrixWorld: () => put.push('drawn') }, at = { 's.1': [5, 4, 0], 's.2': [20, 0, 0] };
+  const v2 = { capture: { ready: () => true, aim: () => null, where: () => [] }, director: { t: 7 }, world: { nodes: new Map(Object.keys(at).map((k) => [k, {}])), frame: (k) => ({ elements: [...Array(12).fill(0), ...at[k], 1] }) } };
+  const shotCamera = (eye, to) => { put.push([eye, to]); return { eye, at: to, lifted: 0, closer: 1.25, raised: 0 }; };
+  Object.assign(globalThis, { innerWidth: 1000, innerHeight: 500, v2, __soulsEntity: { camera, shotCamera } });
+  try {
+    assert.deepEqual(lookFrom([[1, 2, 3], [4, 5, 6], [['s-1', 1], ['s-2', 0], ['s-9', 0]]]), { eye: [1, 2, 3], target: [4, 5, 6], closer: 1.25, at: { 's-1': [750, 125], 's-2': 'out of the picture', 's-9': 'not on this page' } });
+    assert.deepEqual(put, [[[1, 2, 3], [4, 5, 6]], 'drawn']);
+    // the whole shot on that page; and one whose camera cannot be put anywhere is refused, for words
+    const home = mkdtempSync(join(tmpdir(), 'g10-')), page = { goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('requestAnimationFrame') ? undefined : fn()) };
+    const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+    const o = { ...parseShoot(['message']), view: { from: [1, 2, 3], to: [4, 5, 6] }, things: [['s-1', 1]] }, how = { page: 'https://soul.example/w/local', out: join(home, 'm.png'), profile: join(home, 'p'), pw };
+    const seen = await shoot(o, how);
+    assert.deepEqual([seen.ok, seen.camera.eye, seen.camera.closer, seen.in_picture, seen.at], [true, [1, 2, 3], 1.25, { 's-1': [750, 125] }, 7]);
+    delete globalThis.__soulsEntity.shotCamera;
+    await assert.rejects(shoot(o, how), { code: 'page-not-drawing' });
+  } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
 });
