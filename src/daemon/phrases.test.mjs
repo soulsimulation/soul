@@ -89,6 +89,10 @@ test('an act said without quotes is one phrase; words that are acts by turns sta
   for (const words of ['put out the fire', 'put the fire out', 'put_out the fire', 'add fuel to the fire']) assert.equal(say(...words.split(' ')), say(words), words);
   assert.equal(say('put', 'the', 'fire', 'out'), 'put_out campfire'); assert.equal(say('look', 'around'), 'look_around me');
   assert.equal(say('wave', 'clap'), 'wave me +eden:clap');
+  // a last word that is an act too: part of the pond's name here, though eight tables go before it in a search; of no thing's name there
+  const park = world({ 'eden:pond': 90, 'eden:picnic_table': [4, 5, 6, 7, 8, 9, 10, 11] }, { names: { 2: 'land-park-pond', ...Object.fromEntries([3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, `park table ${n}`])) } });
+  assert.equal(park('walk', 'around', 'the', 'park'), 'walk_around pond');
+  assert.equal(world({ 'eden:guitar': 4 })('take', 'the', 'guitar', 'play'), 'take guitar +eden:play');
 });
 
 test('one thing goes before several and the nearer before the farther; a small word after an act of one word makes it one phrase; what is called so is walked to', () => {

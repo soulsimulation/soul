@@ -244,7 +244,7 @@ export function phraseAct(words, ctx, { together = null } = {}) {
     const act = `${form}:${said}`, it = oneMatch(form, said, ctx)?.resolved;
     // `pick_up bass guitar play` is two acts: `play` is what the guitar is for, and no part of what it is called
     const last = low(rest.at(-1));
-    if (together === 'list' && rest.length > 1 && it && isActWord(last, ctx) && !calledBy(ctx.findOne?.(said, null)?.found?.find((r) => r.id === it.id)).includes(last)) continue;
+    if (together === 'list' && rest.length > 1 && it && isActWord(last, ctx) && !calledBy([...found, ...(ctx.findOne?.(said, null)?.found ?? [])].find((r) => r.id === it.id)).includes(last)) continue;
     if (!it) { if (!all || !ctx.findOne?.(said, null)?.unmatched?.length) part ??= act; continue; }
     // "sit by the fire" beside a camp fire is no `sit_by` of the hearth in a far house: of the two acts, the one nearer
     if (one) { if (form === one.first && it.id !== one.it.id && it.metres < one.it.metres) return act; continue; }
