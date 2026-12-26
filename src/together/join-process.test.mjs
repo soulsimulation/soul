@@ -76,7 +76,7 @@ test('souls#6498 A2: joining an activity the world runs, with no member yet, sen
   const answer = await f.run(['join', build]);
   assert.equal(answer.ok, true, JSON.stringify(answer));
   assert.equal(answer.joined, build);
-  assert.match(answer.next, /hold `wait`/);
+  assert.match(answer.next, /end your turn; `next` wakes you/);
   assert.deepEqual(sent(f.seen), [{ op: 'join', step: 'take', activity: build, role: ANY }]);
 });
 

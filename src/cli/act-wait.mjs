@@ -23,6 +23,9 @@ export const FOLLOW_LONGEST_MS = 100_000;
 /** souls#7289: an act still getting there (its body nearer its target, or moving where the target has no distance) is
  *  followed past its wait until it ends, or until this long passes with no progress. */
 export const STALL_MS = 30_000;
+/** soulsimulation/soulsimulation#4932: how near its place an act that ends once this Soul sits is waited for although a
+ *  listener is open: some 20 s of walking. From farther off it answers at once, and says that the Soul is not in it yet. */
+export const SEAT_NEAR_M = 25;
 /** soulsimulation/soulsimulation#9559: how long a leave the world keeps is waited for before the command answers that it
  *  waits. Most leaves are done within a few seconds, a load put down included; one held up may take as long as somebody
  *  stands in the way. */
@@ -64,7 +67,11 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends (one the world gives no length
  * for, once it has gone on that long); the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
- * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
+ * waited on as before. soulsimulation/soulsimulation#4932: not an act that is over once this Soul sits (`places`, the
+ * daemon's: a car's `board`): the world gives it no length, only a limit, and "running" was read as "in it", so a car
+ * drove off without its riders. It is waited for to its end, some seconds, unless its place is over SEAT_NEAR_M off;
+ * an answer that leaves it running has `seated: false` and says first that this Soul is not in it yet.
+ * souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  * soulsimulation/soulsimulation#8853 (`waits`, `join`'s sit): a sit the world holds while a body stands still in its way
  * answers at once, running, with the world's words (`waits`), so `join` can try another free seat; the sit goes on.
  */
@@ -122,18 +129,20 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const secondsTo = (by) => Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000));
     const limit_s = last?.ends_by ? secondsTo(last.ends_by) : last?.left_s;
     const own_s = last?.expected_by ? secondsTo(last.expected_by) : sent.lasts_s !== undefined ? Math.min(sent.lasts_s, limit_s ?? Infinity) : undefined;
-    // A limit is no length: an act the world gives none for (a take, a put, a sit) is most often done in seconds, so it is
+    const sits = Boolean(polled?.places) && own_s === undefined, notIn = sits ? { seated: false } : {};
+    // A limit is no length: an act the world gives none for (a take, a put) is most often done in seconds, so it is
     // waited for that long first, and only one still going then is left to the listener. Answered at once, each such act
-    // was a turn of its own.
-    const long = own_s !== undefined ? own_s > EARLY_OVER_S : limit_s > EARLY_OVER_S && now() - started >= EARLY_OVER_S * 1000;
+    // was a turn of its own. A sit goes by how far its place is (#4932, above).
+    const long = own_s !== undefined ? own_s > EARLY_OVER_S : limit_s > EARLY_OVER_S && (sits ? polled.near_m > SEAT_NEAR_M : now() - started >= EARLY_OVER_S * 1000);
     if (early && last?.answer === 'accepted' && long && polled.listener === true) {
       early = false;   // asked once: refused (an older daemon) or ended meanwhile, the wait goes on as before
       const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
       if (marked?.ok === true && !marked.ended) {
         const end = `your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\``;
-        return { ...sent, phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
+        return { ...sent, phase: 'running', stillRunning: true, ...notIn, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
           ...(last.expected_by ? { expected_by: last.expected_by } : {}), ...(own_s !== undefined ? { left_s: own_s } : { limit_s }), end: 'comes as an act-end line',
           detail: own_s !== undefined ? `on its way, about ${own_s} s left: ${end}`
+            : sits ? `you are not in it yet: on your way to it, ${polled.near_m} m from it: ${end}`
             : `under way; the world gives no length for it, only that it ends by ${last.ends_by ?? `${limit_s} s from now`} at the latest: ${end}` };
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
@@ -209,8 +218,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(phase === 'refused' && (r?.receipt?.stand ?? end.stand) ? { stand: r?.receipt?.stand ?? end.stand } : {}) };
       }
       if (message) {
-        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, message: { id: message.id, text: String(message.text), at: message.at },
-          detail: `a new message from your owner came while this act runs: the act goes on unless your next act replaces it or \`stop ${sent.sequence}\` ends it; serve the message with \`act <act> --for ${message.id}\`` };
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...notIn, ...line, message: { id: message.id, text: String(message.text), at: message.at },
+          detail: `${sits ? 'you are not in it yet: ' : ''}a new message from your owner came while this act runs: the act goes on unless your next act replaces it or \`stop ${sent.sequence}\` ends it; serve the message with \`act <act> --for ${message.id}\`` };
       }
       if (outlasts) {
         const held = sent.lasts_s >= FOR_MOST_S;
@@ -224,9 +233,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       }
       // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
       const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;
-      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true, ...line, ...(moving ? { arrived: false } : {}),
-        detail: moving ? `not arrived yet: don't report this done. ${stalled ? `It got no nearer in the last ${Math.round(STALL_MS / 1000)} s` : `Still on its way after ${Math.round((now() - started) / 1000)} s`}${near !== null ? ` (${near} m from it)` : ''}; ${again}`
-          : `still running after ${Math.round(ms / 1000)} s, not done yet: don't report this done; ${again}` };
+      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true, ...notIn, ...line, ...(moving ? { arrived: false } : {}),
+        detail: moving ? `${sits ? 'you are not in it yet' : 'not arrived yet'}: don't report this done. ${stalled ? `It got no nearer in the last ${Math.round(STALL_MS / 1000)} s` : `Still on its way after ${Math.round((now() - started) / 1000)} s`}${near !== null ? ` (${near} m from it)` : ''}; ${again}`
+          : `${sits ? 'you are not in it yet: ' : ''}still running after ${Math.round(ms / 1000)} s, not done yet: don't report this done; ${again}` };
     }
     await sleep(every);
   }

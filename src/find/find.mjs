@@ -85,6 +85,8 @@
 // comes after the rows that carry the same words in their names (`placesFirst`). Whether a row is a way is its kind's
 // entry's category, `path`; a named place's, the kind the world says it is of (`wayWordsOf`). "The promenade" is still the
 // way called that: no place ends on the word as it does.
+// Otherwise the best name comes first. Tried and left out, 26 Dec 2026: a thing whose type is the word asked for before one whose own name has it.
+// With the 418 questions of tools/client-eval/search it put the right thing first in 255 instead of 258 of 273 (held back: 125 instead of 126).
 
 import { roomOnFloor } from '../brief/brief.mjs';
 import { insideOf } from '../brief/inside.mjs';
