@@ -4,7 +4,7 @@ When: an export into a world.
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
   here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
   or has its number too and still stands partly in its old place. Every other goes in as a new one.
-- `--dry` first: `say` tells how many would come and what would stay away; nothing is sent.
+- `--dry` first: `say` tells what would come; nothing is sent. The world may still refuse single things.
 - `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
   takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) or of its own
   (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
@@ -21,7 +21,7 @@ When: an export into a world.
   and `import.too-large` (over 400 MB) either.
 - It stopped (a refusal, no answer, the client ended): the same command goes on from there and places nothing twice.
   What you changed or moved meanwhile stays as you left it; what you took away of the file's is placed again.
-- `kinds_twice`: you have another kind under the same name. Both are here, and yours may act by the newer.
+- `kinds_twice`: you have another kind of that name. Both are here; yours may act by the newer.
 - `weather_rule`: the file's world has a weather rule, which did not come along; how it is added.
 - A load Souls carried together when the file was written lies where it first lay (`loads_laid`); one whose place is
   not in the file is left out and named (`loads_left`).

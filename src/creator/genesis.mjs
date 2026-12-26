@@ -138,7 +138,7 @@ export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld 
 export function cameSaid(plan, dry = false) {
   const { stood } = plan.stands(), here = plan.here_already;
   return [`${things(plan.counts.placed)} of the file ${dry ? 'would come' : 'came'} in${stood ? `, after ${stood} before it stopped` : ''}${here ? `; ${here} ${here === 1 ? 'was' : 'were'} here already` : ''}.`,
-    awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(dry ? ['Nothing was sent. What the world then finds no room for stays away too, and is named.'] : [])].join(' ');
+    awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(dry ? ['Nothing was sent. That is this client\'s count: the world may still refuse single things, which then stay away too and are named.'] : [])].join(' ');
 }
 /** The kinds a file defines of which this world has another under the same plain name: both are there after an import. */
 export function kindsTwice(placing, target) {
