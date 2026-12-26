@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { after, before, test } from 'node:test';
 import { DAY, LOOK_BACK_MOST, history, when } from './history.mjs';
-import { getter, objects, script, serve, soulId } from './day.mjs';
+import { encode, getter, objects, script, serve, soulId } from './day.mjs';
 
 const MOST_BYTES = 600, MOST_MS = 2000;
 // The daemon adds `at` and `age` (with a gap, when stale) to the answer: counted in, at their longest.
@@ -130,4 +130,10 @@ test('souls#8801: an edit that makes things in a place is told by the things, no
   // An index written before souls#8801 has the edit's rows alone: they are told as they were.
   const before = await ofActs(placed.filter((x) => x.kind !== 'souls:made'), { by: 'place', id: s.room });
   assert.deepEqual(before.kinds, { placed: 2 });
+});
+
+test('the objects\' encoder takes a long run of bytes and long words', () => {
+  const n = 2 ** 20;
+  assert.equal(encode(new Uint8Array(n)).length, n + 5);
+  assert.equal(encode('a'.repeat(n)).length, n + 5);
 });
