@@ -17,12 +17,10 @@ When: a world runs here already: stop it, see it, film it, more Souls, a second 
   owner's yes `<f>/soul recordings setup --yes`. Then `<f>/soul shoot <name> --page <a> --out <file.png>`.
 - **A film of what happened:** `<f>/soul recordings on`; `<f>/soul moments` lists moments, each with its id `m...`;
   `<f>/soul recordings clip <id> --page <a>`: 10 s, `--seconds 30` at most; again with `--camera wide` or `follow` for another
-  camera. `path` is the file: copy it out, the folder keeps only the newest 20 MB. A side of your own choice has no command
-  yet: in the page your owner goes back to that moment and turns the camera.
+  camera. `path` is the file: copy it out, the folder keeps only the newest 20 MB.
 - **What went on:** `<f>/god history --thing <id>`, or `--soul <name>`; `<f>/logs/worldd.log`.
 - **A second world beside it:** `run.sh --copy pond-village --dir <other> --port 7500`.
 - **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
-  made on soul.game. Uploaded models are not in it, and one with an activity of its own does not open yet: hand on the
-  files (`develop guide own`).
+  made on soul.game; its line `from` says what was left out.
 
 Give files by full path: the commands run in `<f>`. Trouble: `develop guide tips`.
