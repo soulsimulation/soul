@@ -4,6 +4,7 @@
 // cannot draw it the answer is one sentence of what is missing and the moment's link. A stand-in for Playwright plays
 // the page here; the real page is the world test's (clip.world.test.mjs).
 process.env.TZ = 'UTC';
+import { pairedHome, worldsOf } from '../../test/paired-home.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,8 @@ import { recordingsCommand } from './recall.mjs';
 import { CAMERAS, CHUNK_PATH, FPS_LEAST, SECONDS, TICK_US, TRACK_PATH, bitrateFor, cameraUsed, clipSeconds, rangeTrack, shotCameraOf } from './clip.mjs';
 import { LIMIT_LEAST, clipFileOf, fileOf, readRecordings, recordingsDir, summaryOf, writeRecordings } from './recordings.mjs';
 
-const SOUL = 's_mira', PAGE = 'https://soul.example/w/garden';
+// the settings as the client's own pairing writes them, once for all these homes
+const SOUL = 's_mira', PAIRED = await pairedHome({ world: 'garden' }), PAGE = PAIRED.page;
 const ev = (id, hhmm, value) => ({ version: 'eden-memory-folder/1', kind: 'event', value: { id, at: `2026-12-04T${hhmm}:00.000Z`, world: 'garden', ...value } });
 const LOG = [ev('arrival:garden:9:hall', '09:00', { type: 'arrival', placeId: 'garden-7', seen: { 'garden-7': 'Music hall' } })];
 const RECORD = 'arrival:garden:9:hall', AT_US = Date.parse('2026-12-04T09:00:00.000Z') * 1000;
@@ -23,7 +25,7 @@ function homeWith() {
   const home = mkdtempSync(join(tmpdir(), 'k57-')), file = join(home, 'souls', SOUL, 'memory', 'log', 'memory-events.jsonl');
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, LOG.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { garden: { page: PAGE } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: worldsOf(PAIRED) }));
   return home;
 }
 const soulDir = (home) => join(home, 'souls', SOUL);

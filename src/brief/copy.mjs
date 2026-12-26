@@ -738,6 +738,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
     if (Array.isArray(num(14))) Object.defineProperty(row, 'surfaces', { value: nums(num(14)) });
   }
   if (m.has(4)) Object.defineProperty(row, 'slot', { value: Number(m.get(4)) });
+  // soulsimulation/soulsimulation#9535: the way it goes while it walks (its motion's 6, in its parent's frame)
+  const pace = m.get(8) instanceof Map ? m.get(8).get(6) : null;
+  if (Array.isArray(pace) && pace.some(Number)) Object.defineProperty(row, 'pace', { value: nums(pace) });
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });
