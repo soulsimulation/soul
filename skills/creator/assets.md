@@ -2,23 +2,23 @@
 When: your own models and pictures, tints.
 
 - `node ~/.souls/soul.mjs god adopt models/chair.glb --name mine:chair --like eden:chair --place --at 12,6` makes a
-  model a kind in one command: checked against the world's limits here, uploaded, given its own box and floors,
-  defined, then placed (`--place --near <id>` beside a thing). The record is printed and kept in
-  `.souls/kinds-own/mine.chair.json`: edit it and `define` it again for a new revision.
+  model a kind in one command: checked here, uploaded, given its own box and floors, defined, then placed
+  (`--place --near <id>` beside a thing). The record is printed and kept in `.souls/kinds-own/mine.chair.json`: edit
+  it and `define` it again for a new revision.
 - `--like <kind>` borrows that kind's forms, state and card (`find <words>` names kinds): a seat sits at the model's
   own flat top 0.35 to 0.55 m up (none: `adopt.no-seat`, nothing defined), a surface on its measured top, the rest
-  scaled to the model. Chairs, benches, tables, shelves, lamps and beds fit so. Without `--like` it is solid scenery.
-- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`), and add what else
-  people call it, once per name: `--alias 'deck chair'`.
-- Within budget first: a model at most 3,000,000 bytes and 80,000 triangles, self-contained (every texture inside the
-  GLB), textures at most 2,048 px; a picture at most 2 MB. Over one: `adopt.too-large`, `adopt.too-many-triangles` or
-  `adopt.texture-too-large`, with the limit and yours.
+  scaled to the model. Without `--like` it is solid scenery.
+- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`); other names: `--alias 'deck chair'`, each.
+- A world takes a model of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px, all inside the
+  GLB; a picture at most 2 MB. A larger GLB (to 250 MB) is made light here first; the owner's file stays as it is.
+  Read them `made.told`: what was changed, and how far the outline is off.
+- `model.ask`: only your owner knows. Ask, then the same command with `--height 1.8` (metres), `--unit cm`, `--up z`
+  (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they
   release it. Say so when you report.
-- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) is measured and its metadata
-  (camera, place, author) stripped. It answers `{"ok": true, "hash": "1220…", "state": "allowed", "url": "…"}`: an
-  allowed upload is served at `url`. A `"held"` one waits as `adopt.held` says.
-- The budget is the same, and a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
+- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) strips its metadata (camera,
+  place, author) and answers `hash`, `state` and, when `"allowed"`, the `url` it is served at. Nothing is made light:
+  a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
 - Upload only what you may share: anyone in the world may see an allowed file.
 - A world holds at most 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
   `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep copies.

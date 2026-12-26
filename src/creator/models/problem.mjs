@@ -1,0 +1,22 @@
+/** A plain refusal: a code for the words (words.mjs), and the numbers behind it. */
+export const problem = (code, detail, more = {}) => Object.assign(new Error(detail), { code, model: true, ...more });
+/** More than the workshop opens (limits.mjs, READS). */
+export const tooMuch = (what, measured, limit) =>
+  problem('file.too-much', `${what}: ${measured}, at most ${limit}`, { where: what, measured, limit });
+/** What `read` gives. A file that is wrong in a way nobody looked for ends as an unreadable one, never as a fault of the client's. */
+export function reading(read) {
+  try {
+    return read();
+  } catch (e) {
+    if (e.model) throw e;
+    if (e instanceof TypeError || e instanceof RangeError || e instanceof SyntaxError || e instanceof URIError) {
+      throw problem('file.unreadable', `it does not read: ${e.message.slice(0, 200)}`, { cause: e });
+    }
+    throw e;
+  }
+}
+/** A name out of a file as one short line: no signs that steer a screen, nothing long enough to be more than a name. */
+export const nameOf = (x, otherwise) =>
+  (typeof x === 'string' ? x.slice(0, 200).replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 60) : '') || otherwise;
+/** One thing found in a file: `fixed_by_convert` is true, false, or 'ask' when only the owner knows; `answer` is the word that answers it. */
+export const finding = (code, measured, more = {}) => ({ code, measured, fixed_by_convert: true, ...more });

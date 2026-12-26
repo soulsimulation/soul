@@ -1,0 +1,196 @@
+// soulsimulation/soulsimulation#10670: heavy files made light. Every model here is made in the test: shapes by a rule, pictures by our own writers.
+import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { ball, shapeGlb } from '../../../test/shape-glb.mjs';
+import { glbFacts, overLimit, runAdopt } from '../adopt.mjs';
+import { convert } from './convert.mjs';
+import { openGlb } from './glb.mjs';
+import { readJpeg, writeJpeg } from './jpeg.mjs';
+import { LIGHT, LIMITS, RICH } from './limits.mjs';
+import { boxOf } from './model.mjs';
+import { readPng, writePng } from './png.mjs';
+import { modelOf } from './read-gltf.mjs';
+import { takeAnswers } from './index.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-10670-make-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+const HERE = new URL('.', import.meta.url).pathname;
+const picture = (W, H, at) => {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...at(x, y), 255], (y * W + x) * 4);
+  return { width: W, height: H, data };
+};
+const glb = (name, ...model) => {
+  const path = join(dir, name);
+  writeFileSync(path, shapeGlb(...model));
+  return path;
+};
+const paint = (r, g, b, more = {}) => ({
+  name: `paint ${r}`,
+  pbrMetallicRoughness: { baseColorFactor: [r, g, b, 1], metallicFactor: 0, roughnessFactor: 0.7 },
+  ...more,
+});
+const back = (bytes) => {
+  const { json, bin } = openGlb(bytes);
+  return { json, model: modelOf(json, bin) };
+};
+
+test('the reducer is the one that was looked at: its bytes are the known ones', () => {
+  assert.equal(
+    createHash('sha256').update(readFileSync(join(HERE, 'vendor/meshopt-simplifier.mjs'))).digest('hex'),
+    'c3098ee4cb4fc242b84f064c88898e76e44bf58b0e1f693507f323c08cdbb5ed',
+  );
+});
+
+test('it is loaded when a model needs it, never when the client starts', () => {
+  // Every file that starting `god` loads: what each imports outright, and so on. `await import(...)` is not one of these.
+  const seen = new Set(),
+    walk = (url) => {
+      if (seen.has(url.pathname)) return;
+      seen.add(url.pathname);
+      for (const m of readFileSync(url, 'utf8').matchAll(/^(?:import|export)\b[^;]*?from '(\.[^']+)'/gm)) walk(new URL(m[1], url));
+    };
+  walk(new URL('../souls-god.mjs', import.meta.url));
+  const models = [...seen].filter((f) => f.includes('/creator/models/')).map((f) => f.split('/creator/models/')[1]).sort();
+  assert.ok(seen.size > 20, `${seen.size} files`);
+  assert.deepEqual(models, ['index.mjs', 'limits.mjs', 'problem.mjs', 'words.mjs']);
+});
+
+test('a heavy shape becomes a rich and a light file within the limits, and the same file gives the same bytes', async () => {
+  const path = glb('ball.glb', [ball(240)], [paint(0.6, 0.2, 0.1)]), a = await convert(path), b = await convert(path);
+  assert.ok(a.report.source.triangles > LIMITS.triangles);
+  assert.ok(a.rich.equals(b.rich) && a.light.equals(b.light));
+  for (const [bytes, target, r] of [[a.rich, RICH, a.report.rich], [a.light, LIGHT, a.report.light]]) {
+    const f = glbFacts(bytes);
+    assert.equal(overLimit(f), null);
+    assert.ok(f.measured, 'its tops can still be measured');
+    assert.ok(f.triangles <= target.triangles && bytes.length <= target.bytes);
+    assert.equal(f.triangles, r.triangles);
+    assert.ok(r.outline.nearly_all_mm < 1000 * target.shift * 2, `${target.name}: ${r.outline.nearly_all_mm} mm`);
+  }
+  const box = boxOf(back(a.rich).model.pieces);
+  assert.ok(Math.abs(box[0][1]) < 1e-3, 'it stands on the ground');
+  assert.ok(Math.abs(box[0][0] + box[1][0]) < 0.01, 'its middle is at 0');
+});
+
+test('where two materials meet nothing is torn, and no part is stretched from one end to the other', async () => {
+  // A picture on the one and glass on the other: they stay two materials, and share the ring where they meet.
+  const skin = writeJpeg(picture(64, 64, (x) => [200, x * 3, 40]), 85),
+    path = glb('two.glb', [{ ...ball(260, { to: 0.5, across: true }), material: 0 }, { ...ball(260, { from: 0.5 }), material: 1 }], [{
+      name: 'skin',
+      pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 },
+    }, {
+      ...paint(0.2, 0.6, 0.6, { alphaMode: 'BLEND' }),
+      pbrMetallicRoughness: { baseColorFactor: [0.2, 0.6, 0.6, 0.3], metallicFactor: 0, roughnessFactor: 0.1 },
+    }], [skin]);
+  const { rich, light } = await convert(path);
+  for (const bytes of [rich, light]) {
+    const { json, model } = back(bytes);
+    assert.equal(json.meshes[0].primitives.length, 2);
+    for (const p of model.pieces) {
+      assert.equal(p.index.length % 3, 0);
+      let longest = 0;
+      for (let i = 0; i < p.index.length; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = p.index[i + k] * 3, b = p.index[i + (k + 1) % 3] * 3;
+          longest = Math.max(longest, Math.hypot(p.at[a] - p.at[b], p.at[a + 1] - p.at[b + 1], p.at[a + 2] - p.at[b + 2]));
+        }
+      }
+      assert.ok(longest < 0.35, `an edge of ${longest.toFixed(2)} m`);
+    }
+    const top = (glass) => boxOf(model.pieces.filter((p) => (model.materials[p.material].see === 'through') === glass));
+    assert.ok(top(true)[0][1] > 0.5 && top(false)[1][1] < 0.62, 'each keeps to its half');
+  }
+});
+
+test('twenty paints are drawn in one part, and six small pictures from one sheet with their own colours', async () => {
+  const box = (i) => {
+    const x = i * 1.2, at = [], u = [], index = [];
+    for (const [k, s] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]]) {
+      const o = at.length / 3;
+      for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const p = [0, 0, 0];
+        p[k] = s > 0 ? 1 : 0;
+        p[(k + 1) % 3] = a;
+        p[(k + 2) % 3] = b;
+        at.push(p[0] + x, p[1], p[2]);
+        u.push(a, b);
+      }
+      index.push(...(s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((v) => v + o));
+    }
+    return { at, across: u, index, material: i };
+  };
+  const twenty = await convert(
+    glb('paints.glb', [...Array(20)].map((_, i) => box(i)), [...Array(20)].map((_, i) => paint(0.04 * (i + 1), 0.3, 0.5))),
+  );
+  assert.equal(twenty.report.source.draws, 20);
+  assert.equal(twenty.report.rich.draws, 1);
+  assert.equal(twenty.report.rich.triangles, 240, 'nothing had to go');
+  assert.equal(twenty.light, null, 'light as it is: no second file');
+  const colours = [[210, 40, 40], [40, 200, 60], [50, 60, 210], [220, 210, 40], [30, 200, 200], [200, 40, 200]];
+  const six = await convert(
+    glb(
+      'six.glb',
+      colours.map((_, i) => box(i)),
+      colours.map((_, i) => ({
+        name: `cloth ${i}`,
+        pbrMetallicRoughness: { baseColorTexture: { index: i }, metallicFactor: 0, roughnessFactor: 0.8 },
+      })),
+      colours.map((c) => writePng(picture(40, 40, () => c))),
+    ),
+  );
+  assert.equal(six.report.rich.draws, 1);
+  const { model } = back(six.rich), [p] = model.pieces, sheet = readJpeg(model.pictures[0].bytes);
+  for (let v = 0; v < p.at.length / 3; v++) {
+    const i = Math.round((p.at[v * 3] + 3.5 - 0.5) / 1.2),
+      x = Math.min(Math.floor(p.across[v * 2] * sheet.width), sheet.width - 1),
+      y = Math.min(Math.floor(p.across[v * 2 + 1] * sheet.height), sheet.height - 1),
+      got = [...sheet.data.subarray((y * sheet.width + x) * 4, (y * sheet.width + x) * 4 + 3)],
+      want = colours[Math.min(Math.max(i, 0), 5)];
+    assert.ok(got.every((c, k) => Math.abs(c - want[k]) < 14), `box ${i}: ${got} for ${want}`);
+  }
+});
+
+test('pictures: our own JPEG and PNG come back as they were', () => {
+  const p = picture(96, 72, (x, y) => [x * 2, y * 3, 128 + 60 * Math.sin(x / 9)]), png = readPng(writePng(p)), jpeg = readJpeg(writeJpeg(p, 92));
+  assert.deepEqual(png.data, p.data);
+  let off = 0;
+  for (let i = 0; i < p.data.length; i++) off += Math.abs(p.data[i] - jpeg.data[i]);
+  assert.ok(off / p.data.length < 2, `${off / p.data.length}`);
+});
+
+test('adopt makes a heavy file light first, and stops at a question with nothing sent', async () => {
+  const sent = [],
+    io = {
+      home: join(dir, 'home'),
+      library: [],
+      keepUpload: () => ({}),
+      withTops: () => ({ record: {}, written: 0, too_high: [] }),
+      ask: async (r) => {
+        sent.push(r);
+        return r.op === 'upload' ? { ok: true, state: 'allowed', hash: `1220${'a'.repeat(64)}` } : { ok: true };
+      },
+    };
+  const said = await runAdopt({ file: glb('heavy.glb', [ball(240)], [paint(0.6, 0.2, 0.1)]), kind: 'mine:ball' }, io);
+  assert.equal(said.ok, true, JSON.stringify(said).slice(0, 300));
+  assert.equal(overLimit(glbFacts(readFileSync(sent[0].path))), null);
+  assert.match(sent[0].path, /models-made.*rich\.glb$/);
+  assert.ok(said.made.changed.length && said.made.true_to);
+  sent.length = 0;
+  const wide = ball(240);
+  wide.at = wide.at.map((x) => x * 1000);
+  const asked = await runAdopt({ file: glb('mm.glb', [wide], [paint(0.5, 0.5, 0.5)]), kind: 'mine:mm' }, io);
+  assert.deepEqual([asked.ok, asked.code, sent.length], [false, 'model.ask', 0]);
+  assert.match(JSON.stringify(asked.found), /--height/);
+});
+
+test("the owner's answers, as adopt takes them", () => {
+  assert.deepEqual(takeAnswers(['--height', '1.8', '--up', 'z', '--still']), { height: 1.8, up: 'z', still: true });
+  for (const w of [['--height', '0'], ['--unit', 'yard'], ['--height', '1', '--unit', 'cm'], ['--up', 'down']]) {
+    assert.throws(() => takeAnswers(w), { code: 'usage' }, w.join(' '));
+  }
+});

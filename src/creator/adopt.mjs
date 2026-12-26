@@ -1,11 +1,14 @@
 // soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
 //   god adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]
+//       [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]
 //
-// - **Checked here first.** The file is read in this client (the GLB's JSON chunk and, for the tops, its own
-//   triangles; no mesh library): its bytes, triangles and texture sides against the world's limits (the gateway's
-//   `assets::check::Limits`), refused before anything is sent (`adopt.too-large`, `adopt.too-many-triangles`,
-//   `adopt.texture-too-large`), each with the limit and the file's own number.
+// - **Checked here first, and made light when it is too heavy.** The file is read in this client and held against the
+//   world's limits (the gateway's `assets::check::Limits`): its bytes, triangles, pictures. One within them goes as it is.
+//   A larger one is made to fit here, on the owner's computer (models/, soulsimulation/soulsimulation#10670): `made.told`
+//   says in one line what was changed and by how many millimetres the outline is off, and the light file is kept in
+//   `<home>/models-made/<namespace>.<name>/`. What only the owner knows stops it (`model.ask`: its size, a movement that
+//   can't be kept, a picture that can't be read), and the last five words answer. The owner's file is never changed.
 // - **Uploaded**, as `upload` does; a held upload is `adopt.held` (kept, nothing defined: the world's host releases it).
 // - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
 //   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
@@ -24,11 +27,13 @@
 
 import { otherNameWrong } from '../soul/clean.mjs';
 import { takeOpt, usage } from './flags.mjs';
+import { madeForWorld, takeAnswers } from './models/index.mjs';
+import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
-/** The world's limits on a model (souls, v2/crates/assets/src/check.rs `Limits::default`). */
-export const LIMITS = { bytes: 3_000_000, triangles: 80_000, side: 2_048 };
+/** The world's limits on a model (models/limits.mjs). */
+export const LIMITS = { bytes: WORLD.bytes, triangles: WORLD.triangles, side: WORLD.side };
 /** A seat's height band, mm, and how far a stand point is from it. */
 export const SEAT_MM = [350, 550], STAND_MM = 450;
 /** The smallest flat top this measures, mm² (a stool's seat is about 0.1 m²). */
@@ -37,12 +42,12 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]";
+const HOW = "adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
 /** `adopt`'s words: `{ file, kind, like?, place? }`. */
 export function adoptOf(words) {
   const args = [...words];
-  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), aliases = [];
+  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), aliases = [], answers = takeAnswers(args);
   for (let a; (a = takeOpt(args, '--alias')) !== undefined;) aliases.push(a.trim().toLowerCase());
   for (const a of aliases) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const p = args.indexOf('--place');
@@ -59,7 +64,7 @@ export function adoptOf(words) {
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
-  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}) };
+  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}), ...(Object.keys(answers).length ? { answers } : {}) };
 }
 
 // ---------------------------------------------------------------- the model, read here
@@ -111,7 +116,7 @@ export function glbFacts(buf) {
   const viewBytes = (i) => { const v = views[i]; return v && bin ? bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength) : null; };
   const textures = (json.images ?? []).map((im) => (im.bufferView !== undefined ? imageSize(viewBytes(im.bufferView) ?? Buffer.alloc(0)) : null)).filter(Boolean);
 
-  const packed = (json.extensionsRequired ?? []).some((e) => /meshopt|draco|quantization/i.test(e));
+  const packed = (json.extensionsRequired ?? []).some((e) => /meshopt|draco/i.test(e));
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const grow = (p) => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } };
   const ups = new Map();
@@ -126,9 +131,11 @@ export function glbFacts(buf) {
     if (!get || start + stride * (a.count - 1) + size * parts > bin.length) return null;
     return (i, k = 0) => get(start + i * stride + k * size);
   };
+  const seen = new Set();   // a node stands once: branches that meet again would be walked without end
   const visit = (i, parent, depth) => {
     const n = json.nodes?.[i];
-    if (!n || depth > 64) return;
+    if (!n || depth > 64 || seen.has(i)) return;
+    seen.add(i);
     const m = mul(parent, local(n));
     for (const p of json.meshes?.[n.mesh]?.primitives ?? []) {
       const pa = acc[p.attributes?.POSITION];
@@ -271,6 +278,16 @@ export const ownRecord = (home, kind) => join(home, 'kinds-own', `${kind.replace
 
 // ---------------------------------------------------------------- the verb
 
+/** Does a world take this file as it is? Only a GLB with nothing packed, every picture a PNG or JPEG inside it, and no more of them, or points in them, than allowed, and of a size a thing has. */
+function fits(buf) {
+  let facts;
+  // A file this short look can't measure may still be one that can be made light; if not, that says what is wrong with it.
+  try { facts = glbFacts(buf); } catch (e) { if (e.code === 'adopt.not-a-model' && buf.toString('latin1', 0, 4) !== 'glTF') throw e; return false; }
+  const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8')), images = json.images ?? [];
+  return !overLimit(facts) && !(json.extensionsRequired ?? []).some((e) => /meshopt|draco|texture/i.test(e)) && images.every((i) => /^image\/(png|jpeg)$/.test(i.mimeType ?? ''))
+    && facts.bounds_mm.some((v) => v >= LIKELY[0] * 1000) && facts.bounds_mm.every((v) => v <= LIKELY[1] * 1000) && images.length <= WORLD.pictures && facts.textures.reduce((s, [w, h]) => s + w * h, 0) <= WORLD.points;
+}
+
 /**
  * `adopt`, in order: the file read and held to the limits; `--like`'s kind found and fitted (adopt.no-seat stops here,
  * nothing sent); uploaded; the record's tops and model written; saved; defined; placed when asked. `io`: `ask` (the
@@ -279,17 +296,24 @@ export const ownRecord = (home, kind) => join(home, 'kinds-own', `${kind.replace
  */
 export async function runAdopt(a, { home, ask, library, keepUpload, withTops, place }) {
   if (!existsSync(a.file) || !statSync(a.file).isFile()) throw refused('adopt.no-file', `${a.file} is not a file here`);
-  const facts = glbFacts(readFileSync(a.file));
-  const over = overLimit(facts);
-  if (over) throw over;
   let like = null;
   if (a.like) {
     like = library.find((e) => e.kind === a.like || e.kind.split('@')[0] === a.like || e.kind.split(':').pop() === a.like) ?? null;
     if (!like) throw refused('adopt.unknown-kind', `no kind ${a.like} in this home's library: \`find <words>\` names one`);
   }
+  // A GLB the world takes goes as it is; anything else, or one with the owner's answers, is made light here first.
+  let file = a.file, made = null;
+  if (a.answers || statSync(a.file).size > READS.file || !fits(readFileSync(a.file))) {
+    const done = await madeForWorld(a.file, join(home, 'models-made', a.kind.replace(':', '.')), a.answers ?? {}, a.kind.split(':')[1]);
+    if (done.stop) return done.stop;
+    ({ file, made } = done);
+  }
+  const facts = glbFacts(readFileSync(file));
+  const over = overLimit(facts);
+  if (over) throw over;
   const { record: fit, fitted } = fitRecord({ kind: a.kind, facts, like }), record = withAliases(fit, a.aliases);
 
-  const up = await ask({ op: 'upload', path: a.file }, 120_000);
+  const up = await ask({ op: 'upload', path: file }, 120_000);
   if (up?.ok === false) return up;
   const kept = keepUpload(home, up);
   if (up.state === 'held') {
@@ -303,11 +327,11 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     floors = { floors_written: t.written, ...(t.too_high.length ? { not_written: t.too_high } : {}) };
   } catch (e) { floors = { floors_written: 0, tops: e.code ?? 'not measured' }; }
 
-  const file = ownRecord(home, a.kind);
+  const recordFile = ownRecord(home, a.kind);
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
-  writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
+  writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
-  const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
+  const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(made ? { made } : {}), ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
     ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, the same command with --alias '<other name>'` }) };
