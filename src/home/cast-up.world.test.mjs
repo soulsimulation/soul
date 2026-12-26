@@ -9,7 +9,8 @@
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createServer as createSite } from 'node:http';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -41,6 +42,19 @@ function run(path, args, ready) {
   });
 }
 const freePort = () => new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+/** The world's front, as a site has it: the catalogue beside the gateway, everything else the gateway's. Its port. */
+const site = createSite((req, res) => { const has = req.url === '/v2/bodies/bodies.json'; res.writeHead(has ? 200 : 404).end(has ? readFileSync(join(dir, 'bodies.json')) : ''); });
+const siteOf = (gateway) => new Promise((ok) => {
+  site.on('upgrade', (req, from, head) => {
+    const to = connect(gateway, '127.0.0.1', () => {
+      to.write(`${req.method} ${req.url} HTTP/1.1\r\n${req.rawHeaders.reduce((a, v, k) => a + (k % 2 ? `: ${v}\r\n` : v), '')}\r\n`);
+      to.write(head);
+      from.pipe(to).pipe(from);
+    });
+    for (const s of [from, to]) s.on('error', () => { from.destroy(); to.destroy(); });
+  });
+  site.listen(0, '127.0.0.1', () => ok(site.address().port));
+});
 const cli = (...args) => new Promise((ok) => {
   const t0 = Date.now();
   execFile(process.execPath, [SOULS, ...args], { cwd: folder, timeout: 600_000, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' } },
@@ -62,13 +76,15 @@ before(async () => {
     '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const { m } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1', '--store', join(dir, 'accounts.sqlite'),
     '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(world, 'tokens')], /listening on (\S+)\n/);
-  url = `http://${m[1]}/local?gateway=ws://127.0.0.1:${gw}/v2/ws`;
+  url = `http://${m[1]}/local?gateway=ws://127.0.0.1:${await siteOf(gw)}/v2/ws`;
   mkdirSync(folder, { recursive: true });
 });
 
 after(async () => {
   for (const id of Object.keys((() => { try { return config().souls ?? {}; } catch { return {}; } })())) await request(runtimeOf(home, id).socket, { op: 'stop' }, 2000).catch(() => {});
   for (const p of procs) if (p.exitCode === null) p.kill('SIGTERM');
+  site.close();
+  site.closeAllConnections();
   await sleep(500);
   rmSync(dir, { recursive: true, force: true }); // this test's own temporary folder
 });
@@ -106,13 +122,21 @@ test('the second run keeps every Soul and every file, pairs nothing and is quick
   assert.equal(statSync(join(dir, 'world', 'tokens')).size, before.tokens, 'no new token in the world');
 });
 
-test('a body the world does not have is named as refused; a name from this computer is refused before any pairing', async () => {
+test('a body the world does not have is refused, the ones it has are listed, and the words given dress the Soul; a name from this computer is refused before any pairing', async () => {
   const file = join(dir, 'odd.json');
   writeFileSync(file, JSON.stringify({ world: url, owner: 'castowner', souls: [{ name: 'Quill', character: 'Quill hums.', body: 'no-such-body' }] }));
   const odd = await cli('cast', 'up', file);
   assert.equal(odd.code, 1);
   assert.equal(odd.answer.souls[0].joined, true);
-  assert.ok(odd.answer.souls[0].dressed?.refused, JSON.stringify(odd.answer.souls[0]));
+  console.log(`a body the world does not have: ${JSON.stringify(odd.answer)}`);
+  assert.deepEqual(odd.answer.souls[0].dressed, { refused: 'body-unknown' });
+  assert.deepEqual(odd.answer.bodies, EXAMPLES.picnic.souls.map((s) => s.body));
+  assert.match(odd.answer.say, /This world's bodies: pip, kweku, verdelis, ada, nyx\. Dress Quill with `Quill wear <body>`/);
+  const worn = await cli('Quill', 'wear', 'ada');
+  assert.equal(worn.code, 0, JSON.stringify(worn.answer));
+  const { id } = odd.answer.souls[0], { socket } = runtimeOf(home, id), { body } = await request(socket, { op: 'status' }, 10_000);
+  const wears = async () => JSON.stringify(await request(socket, { op: 'fields', node: body }, 10_000)).includes('04'.repeat(32)); // ada's hash
+  for (const until = Date.now() + 10_000; !(await wears());) { assert.ok(Date.now() < until, 'Quill wears ada'); await sleep(100); }
   const taken = join(dir, 'taken.json');
   const user = (await import('node:os')).userInfo().username;
   writeFileSync(taken, JSON.stringify({ world: url, souls: [{ name: user, character: 'x', body: 'pip' }] }));

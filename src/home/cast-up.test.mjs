@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine } from './cast-up.mjs';
+import { EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine, worldBodies } from './cast-up.mjs';
 
 const LOCAL = 'http://127.0.0.1:7401/local?gateway=ws://127.0.0.1:7402/v2/ws';
 const REMOTE = 'https://soul.game/w/eden/';
@@ -71,6 +71,7 @@ function rig({ account = false, approved = false } = {}) {
     pairAccount: async ({ name }) => { calls.push(['pairAccount', name]); return paired({ world: 'eden' }, name); },
     ask: async (soul, req) => { calls.push(['ask', soul, req.op]); return { ok: true, body: `body-${soul}` }; },
     dress: async (soul, req) => { calls.push(['dress', soul, req.op, req.body ?? req.params]); return { ok: true, phase: 'done' }; },
+    bodies: async (gateway) => { calls.push(['bodies', gateway]); return ['pip', 'ada']; },
   };
   return { home, io, calls };
 }
@@ -167,4 +168,37 @@ test('#8396 a sent change of look needs confirmation before the Soul is ready', 
   assert.equal(a.ok, false);
   assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { pending: true, sequence: 8 });
   assert.match(a.say, /4 of 5 Souls ready.*Bo .*receipt 8 --wait/);
+});
+
+test('a body the world does not have: its bodies are listed once, with the words that dress each Soul left without one', async () => {
+  const cast = readCast('picnic', { world: LOCAL });
+  const up = async (change) => {
+    const { home, io, calls } = rig();
+    io.dress = async (soul, req) => (['kweku', 'nyx'].includes(req.body) ? { ok: false, code: 'body-unknown' } : { ok: true });
+    Object.assign(io, change);
+    return { calls, a: await castUp({ home, cast, names: NAMES, io, every: 1 }) };
+  };
+  const { a, calls } = await up({});
+  assert.equal(a.exit, 1);
+  assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { refused: 'body-unknown' });
+  assert.deepEqual(a.bodies, ['pip', 'ada']);
+  assert.deepEqual(calls.filter((c) => c[0] === 'bodies'), [['bodies', 'ws://x/v2/ws']], 'read once');
+  assert.match(a.say, /not ready: Bo \(body-unknown\), Eli \(body-unknown\)\. This world's bodies: pip, ada\. Dress Bo with `Bo wear <body>`, Eli with `Eli wear <body>`: cast up again changes no body\. /);
+  // The list cannot be read: the refusal stands as it is, with the way to dress them.
+  const { a: b } = await up({ bodies: async () => [] });
+  assert.equal('bodies' in b, false);
+  assert.match(b.say, /Eli \(body-unknown\)\. Dress Bo with/);
+  // Nothing refused, or refused for something else: no list is asked for.
+  const other = await up({ dress: async () => ({ ok: false, code: 'not-permitted' }) });
+  assert.deepEqual([other.calls.some((c) => c[0] === 'bodies'), 'bodies' in other.a, /wear </.test(other.a.say)], [false, false, false]);
+});
+
+test('the world\'s bodies: read beside its gateway, older releases left out; none when the list cannot be read', async () => {
+  const asked = [], says = (body, ok = true) => async (url) => { asked.push(url); return { ok, json: async () => body }; };
+  const list = (...presets) => ({ format: 'souls/bodies/1', bodies: presets.map((preset) => ({ preset })) });
+  assert.deepEqual(await worldBodies('wss://soul.game/w/eden/v2/ws', says(list('pip', 'pip@1', 'ada', 'old@2', 'two words', 7))), ['pip', 'ada', 'old@2']);
+  assert.deepEqual(asked, ['https://soul.game/w/eden/v2/bodies/bodies.json']);
+  for (const get of [says(list('pip'), false), says({ format: 'souls/bodies/2', bodies: [{ preset: 'pip' }] }), says(null), says({ format: 'souls/bodies/1', bodies: [null] }), async () => { throw new Error('no network'); }]) {
+    assert.deepEqual(await worldBodies('ws://127.0.0.1:1/v2/ws', get), []);
+  }
 });
