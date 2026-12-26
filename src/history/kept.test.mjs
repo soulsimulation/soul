@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { DAY, history } from './history.mjs';
-import { CLOSED_NOTE, entriesOf, keptWords, toldEdit, turnedBy } from './kept.mjs';
+import { CLOSED_NOTE, countOf, entriesOf, keptWords, toldEdit, turnedBy } from './kept.mjs';
 
 const S = '1a'.repeat(16), ME = `${'c0'.repeat(16)}-3`, MUG = `${S}-7`, CHEST = `${S}-4`, ROOM = `${S}-2`;
 const mug = { did: 'placed', id: MUG, kind: 'eden:coffee_mug', in: CHEST, in_kind: 'eden:chest', closed: true };
@@ -12,11 +12,34 @@ const rows = new Map([[ROOM, { id: ROOM, name: 'hall', parent: null }], [CHEST, 
 test('an edit is said by its things\' names, one that is gone by its kind', () => {
   assert.equal(keptWords({ things: [mug, bench] }, rows), 'placed coffee mug in "sea chest"; moved park bench to hall');
   const pine = (n) => ({ did: 'placed', id: `p-${n}`, kind: 'eden:pine@1', in: 'g', in_kind: 'eden:ground@1' });
-  assert.equal(keptWords({ things: [bench, ...[1, 2, 3, 4].map(pine)], more: 11 }, rows), 'placed 4 pine; moved park bench to hall and 11 more', 'the most first, and the open ground goes unsaid');
+  assert.equal(keptWords({ things: [bench, ...[1, 2, 3, 4].map(pine)], more: 11 }, rows), 'placed 4 pines; moved park bench to hall and 11 more things', 'the most first, and the open ground goes unsaid');
   assert.deepEqual(toldEdit({ first: 9, at: 0, state: 'redone', turned: 7200e6, build: 'wood', step: 'pines', things: [pine(1)] }, rows, 7500e6), { edit: 9, did: 'placed pine', when: '2 h ago', redone: '5 min ago', build: 'wood', step: 'pines', things: ['p-1'] });
   const theirs = (by, yours) => { const { yours: y, by: b } = toldEdit({ first: 9, at: 0, state: 'made', by, things: [pine(1)] }, rows, 60e6, yours); return [y, b]; };
   assert.deepEqual([theirs(`${S}-${2n ** 45n + 3n}`), theirs(`${S}-${2n ** 45n + 3n}`, true), theirs(`${S}-1`)], [[undefined, 'an operator of the site'], [true, undefined], [undefined, undefined]]);
-  assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed 4 coffee mug in chest and 2 more');
+  assert.equal(keptWords({ things: [1, 2, 3, 4].map((n) => ({ ...mug, id: `m-${n}` })), more: 1 }), 'placed 4 coffee mugs in chest and 1 more thing');
+});
+
+test('soulsimulation/soulsimulation#11173: things of one kind are said by their number and plural, and those the world only counts stay a count', () => {
+  const of = (kind, n, did = 'changed') => Array.from({ length: n }, (_, i) => ({ did, id: `${kind}-${i}`, kind: `eden:${kind}@1`, in: 'g', in_kind: 'eden:ground@1' }));
+  const said = (things, more, names = new Map()) => keptWords({ things, ...(more ? { more } : {}) }, names);
+  assert.deepEqual([1, 2, 3, 8].map((n) => said(of('chair', n))), ['changed chair', 'changed 2 chairs', 'changed 3 chairs', 'changed 8 chairs'], 'an edit of one kind');
+  assert.equal(said([...of('bench', 1), ...of('chair', 5)]), 'changed 5 chairs; changed bench', 'of several kinds, the most first');
+  assert.equal(said([...of('chair', 4), ...of('bench', 2), ...of('bookshelf', 1), ...of('lamp', 1)], 3), 'changed 4 chairs; changed 2 benches; changed bookshelf and 4 more things');
+  // the world names eight things of an edit and gives the number of the others: they may be of any kind
+  assert.equal(said(of('chair', 8), 4), 'changed 8 chairs and 4 more things');
+  const named = new Map([['chair-0', { id: 'chair-0', name: 'Rose' }], ['chair-1', { id: 'chair-1', name: 'Rose' }]]);
+  assert.equal(said(of('chair', 3), 0, named), 'changed Rose; changed Rose; changed chair', 'a few are told by the names they have');
+  const twice = of('chair', 1);
+  assert.equal(said([...twice, ...twice]), 'changed chair', 'one thing written twice is one');
+});
+
+test('the plural of a kind\'s name', () => {
+  const plural = (name) => countOf(2, name).slice(2);
+  for (const [one, many] of Object.entries({
+    chair: 'chairs', 'park bench': 'park benches', box: 'boxes', bus: 'buses', glass: 'glasses', library: 'libraries', tray: 'trays', bookshelf: 'bookshelves', loaf: 'loaves', roof: 'roofs', knife: 'knives', piano: 'pianos',
+    snowman: 'snowmen', ottoman: 'ottomans', sheep: 'sheep', stairs: 'stairs', wildflowers: 'wildflowers', 'cup of coffee': 'cups of coffee', 'beam 6m': 'beam 6m', constructor: 'constructors',
+  })) assert.equal(plural(one), many);
+  assert.equal(countOf(1, 'chair'), 'chair');
 });
 
 test('an undo is named by its receipt\'s own entries alone: one the creator\'s page turned meanwhile is never named for it', () => {
