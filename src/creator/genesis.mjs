@@ -106,6 +106,26 @@ const seenOf = byRoots((copy) => exportOf(copy, { tiles: false, made: madeOf(cop
  *  with no change of the world, so they are read each time. */
 export function viewOf(copy) { const { nodes, refs } = seenOf(copy); return { nodes, words: saidOf(copy, refs) }; }
 
+const YOURS_SAID = 10;
+/** What an import leaves as the world has it, for its answer: `kept`, what both have and the file has otherwise; `land_kept`; and
+ *  `twins`, what goes in beside a thing with its number and kind that is at another place. `again(flag)`: the command that takes the file's. */
+export function keptSaid(plan, file, target, again) {
+  const name = (n, words) => { const v = n.fields?.[4]; return cleanName(typeof v === 'string' ? v : words?.[v?.map?.[0]?.[1]?.id] ?? file.names?.[v?.hex] ?? '', 64); };
+  const at = (n) => (n.pose ? [0, 2].map((k) => Math.round(Number(n.pose.at[k]) / 1e4) / 100).join() : undefined), more = (key, list) => (list.length > YOURS_SAID ? { [`more_${key}`]: list.length - YOURS_SAID } : {});
+  const both = (s, t) => { const [yours, theirs] = [name(t, target.words), name(s, file.words)]; return { ...(yours ? { yours } : {}), ...(theirs && theirs !== yours ? { theirs } : {}) }; };
+  return {
+    ...(plan.kept.length ? { yours_kept: plan.kept.slice(0, YOURS_SAID).map(({ file: s, here: t, stays }) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), differs: stays.map((k) => (k === 4 ? 'name' : k === 'turn' ? k : `field ${k}`)) })), ...more('yours_kept', plan.kept), ...(plan.kept.some((k) => k.stays.some((f) => f !== 'turn')) ? { take_theirs: again('--over-mine') } : {}) } : {}),
+    ...(plan.land_kept.length ? { land_kept: plan.land_kept } : {}),
+    ...(plan.land_kept.length || plan.said.with_the_land ? { take_land: plan.land_fits ? again('--with-land') : 'only into a world where nothing stands: here the file\'s land would change the ground under what you have' } : {}),
+    ...(plan.twins.length ? { twins: plan.twins.slice(0, YOURS_SAID).map(([s, t, inside]) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), at: at(t), new: plan.ids.get(s.id), new_at: at(s), ...(inside ? { with_in_it: inside } : {}) })), ...more('twins', plan.twins) } : {}),
+  };
+}
+/** The kinds a file defines of which this world has another under the same plain name: both are there after an import. */
+export function kindsTwice(placing, target) {
+  const here = Map.groupBy(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]), (n) => plainKind(n.fields[1]));
+  return [...new Set(placing.filter((n) => definesKind(n) && here.has(plainKind(n.fields?.[1] ?? ''))).map((n) => cleanName(plainKind(n.fields[1]), 64)))];
+}
+
 /** The uploads the kinds defined among `nodes` are drawn by (`looks.model`, "upload:<hash>"): each hash, and those kinds. */
 export function modelsNamed(nodes) {
   const out = new Map();
@@ -193,6 +213,16 @@ export function weatherRuleOf(nodes) {
 }
 /** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
 const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
+/** Whether a node is the open ground. */
+const isGround = (n) => plainKind(n.kind).endsWith(':ground');
+/** The only one of `nodes` that is such, or undefined. */
+const theOne = (nodes, such) => { const all = (nodes ?? []).filter(such); return all.length === 1 ? all[0] : undefined; };
+/** The world's and its ground's fields that are the land's, in words. */
+const LAND_SAID = { 24: 'land', 25: 'land', 89: 'sky', 103: 'ground cover' };
+/** The outline and the line a thing is drawn on, in its parent's frame. */
+const DRAWN_ON = [11, 16];
+/** The most the ground under a building may differ from what it stood on, µm: more, and it hangs or sinks. */
+const UNEVEN = 500_000;
 /** Whether the engine wrote a definition itself, by the name alone: a kind of the library that a release gave a running
  *  world, or what Souls do together by an entry (`<kind>_activity`), which the entry's own definition brings anew. */
 const byEngine = (n) => n.fields?.[2]?.hex === '';
@@ -205,6 +235,12 @@ function firstPose(v) {
   if (typeof frame?.id !== 'string' || m.get(2)?.length !== 3 || m.get(3)?.length !== 4 || s.get(1) === undefined) return null;
   return { frame: frame.id, ...(slot === undefined ? {} : { slot: Number(asInt(slot)) }), at: m.get(2).map(asInt), orientation: m.get(3).map(asInt),
     support: { which: Number(asInt(s.get(1))), ...(s.has(2) ? { node: s.get(2)?.id } : {}), ...(s.has(3) ? { height: asInt(s.get(3)) } : {}) } };
+}
+/** Nodes with each after the one it is in, as an export writes them; a file changed by hand may not be so. */
+function parentsFirst(nodes) {
+  const of = new Map(nodes.map((n) => [n.id, n])), seen = new Set(), out = [];
+  for (const n of nodes) { const up = []; for (let x = n; x && !seen.has(x.id); x = of.get(x.parent)) { seen.add(x.id); up.push(x); } out.push(...up.reverse()); }
+  return out;
 }
 /** The ids `from` of `nodes`, and of all that stands in or on them. */
 function andAllIn(nodes, from) {
@@ -263,9 +299,12 @@ function withLooks(own, given, other) {
 /**
  * The import of `file` (an export) into the world `target` (an export of the copy it goes into), step by step: each
  * `next()` is one edit's operations, and `took(answer)` records the ids its places became. The file's root is the
- * target's root; a node whose id the target holds with the same kind, or the one node of its kind under a node both
- * share (the open ground), is that node, and only its fields that differ are set; a kind the target defines too, by its
- * full name, is that kind; every other node is placed, parents
+ * target's root and its open ground the target's. Any other node is one the target holds only when it is of the same kind at the
+ * same place in the same thing, each of the target's once: two copies of one template number new things alike, and two strangers
+ * have one campfire each, so neither a number nor being the only one says it. What the world has stays as it is: its things'
+ * names and other fields unless `over`, its land, sky and ground cover unless `land` (or nothing stands on it yet); `kept`
+ * says what of it the file has otherwise. A copy made in this world (`copy`) names what stays by its number alone.
+ * A kind the target defines too, by its full name, is that kind; every other node is placed, parents
  * first (a child rests on its parent, which an edit names by id, so a level's places follow the level above's answer).
  * Then each link the target lacks (a doorway, a stair), once its ends and its door are there: one `link` operation
  * makes it with its row in its owner's field and the door naming it, so a world's rows never name a link it does not
@@ -274,24 +313,34 @@ function withLooks(own, given, other) {
  * it, when that is another than the file's: the two worlds are of different releases. The kinds the target lacks, and the
  * file does not define, are `missing`, each with how many things are of it; `without` leaves those things out, with all that
  * stands in or on them (`left_out`).
+ * `heights`: `{ here, there }`, the ground's height under a point in the world and in the file (`named.mjs` liftOf), so that
+ * a thing that stood on the file's ground stands on this one, with all that is in and on it; what cannot is in `nowhere`.
+ * `half`: half the width and depth of a kind (µm), or null.
  * `had`: what an import of this file into this world that stopped had come to (`import-record.mjs`): `placed` and `matched`,
- * the file's id to the world's, and `set`, the world's fields it had set. What was placed and still stands is that node, and
+ * the file's id to the world's, `land`, whether the file's came with it, and `set`, the world's fields it had set. What was placed and still stands is that node, and
  * is not touched again; nor is a field that was set. What the world held was found by the first run: what has come since is
  * somebody's own, though it be the only one of its kind there.
  */
-export function importOf(file, target, { pinned = [], without = false, had = {} } = {}) {
+export function importOf(file, target, { pinned = [], without = false, had = {}, ...how } = {}) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const known = new Set([...pinned, ...file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) && n.fields?.[1] ? [n.fields[1]] : [])])].map(plainKind));
-  const rest = atRest(file.nodes, known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
-  const plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had), looks = plan.looks_kept;
+  const rest = atRest(parentsFirst(file.nodes), known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
+  let plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had, how);
+  if (plan.landOnly.length) { // what is of the file's land stays away with it, and what is in or on that
+    const of = andAllIn(rest.nodes, plan.landOnly.map((n) => n.id));
+    Object.assign(said, { with_the_land: Object.groupBy(plan.landOnly, (n) => plainKind(n.kind)), ...(of.size > plan.landOnly.length ? { with_the_land_in_them: of.size - plan.landOnly.length } : {}) });
+    rest.nodes = rest.nodes.filter((n) => !of.has(n.id));
+    plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had, how);
+  }
+  const looks = plan.looks_kept;
   if (looks.length) Object.assign(said, { looks_kept: looks.slice(0, LOOKS_SAID), ...(looks.length > LOOKS_SAID ? { more_looks_kept: looks.length - LOOKS_SAID } : {}) });
   if (!without || !plan.missing.length) return Object.assign(plan, { said });
   const gone = andAllIn(rest.nodes, plan.lacks), left_out = Object.fromEntries(plan.missing.map((m) => [m.kind, m.things]));
-  return Object.assign(planOf({ ...file, nodes: rest.nodes.filter((n) => !gone.has(n.id)) }, target, pinned, had),
+  return Object.assign(planOf({ ...file, nodes: rest.nodes.filter((n) => !gone.has(n.id)) }, target, pinned, had, how),
     { said: { ...said, left_out, ...(gone.size > plan.lacks.length ? { left_out_with_them: gone.size - plan.lacks.length } : {}) } });
 }
 
-function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set() }) {
+function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null }) {
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
@@ -301,9 +350,43 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
   const own = new Set(file.nodes.filter((n) => definesKind(n) && !byEngine(n)).map((n) => n.fields?.[1]));
   /** A kind of the file as the target has it. */
   const here = (kind) => { const some = has.has(kind) || own.has(kind) ? [] : revisions.get(plainKind(kind)) ?? []; return some.length === 1 ? some[0] : kind; };
+  const linkIds = new Set(file.nodes.flatMap((n) => (n.links ?? []).map((l) => l.id)));
+  const namesLink = (v) => JSON.stringify(v ?? null).match(/"id":"[^"]+"/g)?.some((m) => linkIds.has(m.slice(6, -1))) ?? false;
   const matched = [], before = new Set(hadPlaced.values()), goesOn = hadMatched.size > 0;
   let stood = 0;
-  const match = (s, t) => { ids.set(s.id, t.id); matched.push([s, t]); };
+  const inFile = new Map(file.nodes.map((n) => [n.id, n])), taken = new Set(), twins = [], anew = new Set(), landOnly = [];
+  // of two drawn at the ground's origin under other numbers, only the same to the letter are one
+  const alike = (n, t) => Object.keys({ ...n.fields, ...t.fields }).every((k) => same(batchValue(n.fields?.[k] ?? null, { get: (id) => ids.get(id) ?? id }, file.words ?? {}), batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {})));
+  const match = (s, t) => { ids.set(s.id, t.id); taken.add(t.id); matched.push([s, t]); };
+  // The land: the file's comes with its things into a world where nothing stands, else when the creator says so.
+  const lies = theOne(srcKids.get(root.id), isGround), ground = there.get(hadMatched.get(lies?.id)) ?? theOne(dstKids.get(troot.id), isGround);
+  const bare = !!ground && !dstKids.get(ground.id)?.length, withLand = land || bare || hadLand, { here: high, there: wasHigh } = heights;
+  // What is drawn on the ground by an outline or a line of its own, from the ground's own origin: a lake, a street, a named area
+  const drawn = (n) => DRAWN_ON.some((f) => n.fields?.[f] !== undefined) && !n.pose?.at.some(Number), isLand = (n) => !!lies && n.parent === lies.id && drawn(n);
+  // The file's land goes under what stands here only where every such thing keeps the height it has: the world refuses it else.
+  const fits = () => !!high && !!wasHigh && (dstKids.get(ground?.id) ?? []).every((t) => !t.pose || drawn(t) || [[0, 0], ...corners(t)].every(([a, b]) => { const [x, , z] = t.pose.at.map(Number); return high(x + a, z + b) === wasHigh(x + a, z + b); }));
+  // the corners and the middles of the sides of what a thing covers, from its own point as it is turned
+  const corners = (n) => { const [hx, hz] = half(n.kind) ?? [0, 0], [w, , y] = n.pose.orientation.map((v) => Number(v) / 2 ** 30), [c, s] = [1 - 2 * y * y, 2 * w * y]; return [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].map(([a, b]) => [a * hx * c + b * hz * s, b * hz * c - a * hx * s]); };
+  // How much a thing on the ground is raised or lowered, with all in and on it: 0 where the land is the file's; null where it cannot stand
+  const rises = new Map();
+  const riseOf = (n) => {
+    if (withLand || !high || !wasHigh || n.parent !== lies?.id || !n.pose || isLand(n)) return 0;
+    if (rises.has(n.id)) return rises.get(n.id);
+    rises.set(n.id, 0); // two that rest on each other end here
+    const on = inFile.get(n.pose.support.node), [x, , z] = n.pose.at.map(Number), was = wasHigh(x, z), now = high(x, z);
+    const rise = on && on !== lies && on.parent === lies.id ? riseOf(on) : was === null ? 0 : now === null ? null : now - was;
+    rises.set(n.id, rise);
+    if (rise !== null && on === lies && (srcKids.get(n.id) ?? []).some((c) => plainKind(c.kind).endsWith(':floor'))) { // a building: level ground, as it had
+      for (const [a, b] of corners(n)) {
+        const p = high(x + a, z + b), q = wasHigh(x + a, z + b);
+        if (p === null || (q !== null && Math.abs(p - q - rise) > UNEVEN)) { rises.set(n.id, null); break; }
+      }
+    }
+    return rises.get(n.id);
+  };
+  const atOf = (n) => n.pose?.at.map((v, k) => Number(v) + (k === 1 ? riseOf(n) ?? 0 : 0));
+  // where a thing stands: a lawn, a street or a named place all have their origin at one point, and are where their outline or line is
+  const spotOf = (parent, kind, at, n) => JSON.stringify([parent, kind, at, n.pose?.slot, ...DRAWN_ON.map((f) => n.fields?.[f])]), atSpot = Map.groupBy(target.nodes, (t) => spotOf(t.parent, t.kind, t.pose?.at.map(Number), t));
   match(root, troot);
   const depth = new Map([[root.id, 0]]);
   const placed = [];
@@ -318,27 +401,37 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       continue;
     }
     const same_ = there.get(n.id), kind = here(n.kind);
-    if (same_ && same_.kind === kind) { match(n, same_); continue; }
-    const tp = ids.get(n.parent);
-    const sibs = (srcKids.get(n.parent) ?? []).filter((x) => x.kind === n.kind);
-    const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === kind && !before.has(x.id)) : [];
-    if (!goesOn && sibs.length === 1 && theirs.length === 1 && !ids.has(n.id)) { match(n, theirs[0]); continue; }
+    if (copy) { if (same_?.kind === kind) match(n, same_); else placed.push(n); continue; }
+    if (n === lies && ground?.kind === kind) { match(n, ground); continue; }
+    // its own number first, then any: of two alike at one place each is one; never what this import placed for another
+    const spot = anew.has(n.parent) ? null : spotOf(ids.get(n.parent), kind, atOf(n), n), free = (goesOn || !spot ? [] : atSpot.get(spot) ?? []).filter((t) => !taken.has(t.id) && !before.has(t.id));
+    const like = free.find((t) => t === same_) ?? free.find((t) => !(inFile.get(t.id)?.kind === n.kind && spot === spotOf(ids.get(inFile.get(t.id).parent), kind, atOf(inFile.get(t.id)), inFile.get(t.id))));
+    if (like && (like === same_ || !isLand(n) || alike(n, like))) { match(n, like); continue; }
+    if (!withLand && isLand(n)) landOnly.push(n);
+    if (same_?.kind === kind && !before.has(same_.id) && !anew.has(n.parent)) twins.push([n, same_]);
+    anew.add(n.id);
     placed.push(n);
   }
   // Nobody can tell what a world has whose kinds were not read.
   const lacks = has.size ? placed.filter((n) => !definesKind(n) && !has.has(here(n.kind)) && !own.has(n.kind)) : [];
   const missing = [...Map.groupBy(lacks, (n) => plainKind(n.kind))].map(([kind, of]) => ({ kind, things: of.length })).sort((a, b) => b.things - a.things);
   // The links: each with its row (in a field of its owner end: `[{ id: link }, ...]`) and the door naming it.
-  const byId = new Map(file.nodes.map((n) => [n.id, n]));
-  const theirLinks = new Set(target.nodes.flatMap((n) => (n.links ?? []).map((l) => l.id)));
-  const linkIds = new Set(file.nodes.flatMap((n) => (n.links ?? []).map((l) => l.id)));
+  const byId = inFile;
+  // A link is one the world holds when it is of the same type between the same ends, each of the world's once: its own number first.
+  const theirs = target.nodes.flatMap((n) => n.links ?? []), theirLinks = new Set(theirs.map((l) => l.id)), held = new Set(), ours = new Set();
+  const between = (type, ends) => `${type} ${ends.join(' ')}`, byEnds = Map.groupBy(theirs, (l) => between(l.type, l.ends));
+  const known = file.nodes.flatMap((n) => n.links ?? []).filter((l) => Array.isArray(l.ends) && l.ends.every((e) => ids.has(e)));
+  for (const byNumber of [true, false]) for (const l of known) {
+    const t = ours.has(l.id) ? null : byEnds.get(between(l.type, l.ends.map((e) => ids.get(e))))?.find((x) => !held.has(x.id) && !before.has(x.id) && (!byNumber || x.id === l.id));
+    if (t) { held.add(t.id); ours.add(l.id); }
+  }
   const doors = new Map();
   for (const n of file.nodes) { const v = n.fields?.[7]; if (v?.id && linkIds.has(v.id)) doors.set(v.id, n.id); }
   const pending = [];
   let unlinked = 0;
   for (const n of file.nodes) {
     for (const l of n.links ?? []) {
-      if (theirLinks.has(l.id) || theirLinks.has(hadPlaced.get(l.id))) continue;
+      if (ours.has(l.id) || theirLinks.has(hadPlaced.get(l.id))) continue;
       const at = byId.get(l.ends[l.owner]);
       let found = null;
       for (const [k, v] of Object.entries(at?.fields ?? {})) {
@@ -349,7 +442,6 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       pending.push({ ...l, ...found, door: doors.get(l.id) });
     }
   }
-  const namesLink = (v) => JSON.stringify(v ?? null).match(/"id":"[^"]+"/g)?.some((m) => linkIds.has(m.slice(6, -1))) ?? false;
   const counts = { placed: 0, set: 0, matched: matched.length, linked: 0, links: unlinked, dropped: 0, droppedFields: new Map() };
   const drop = (n, k) => { counts.dropped++; const key = `${n.kind.replace(/@.*/, '')} ${k}`; counts.droppedFields.set(key, (counts.droppedFields.get(key) ?? 0) + 1); };
   const fieldsOf = (n) => {
@@ -363,13 +455,19 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     }
     return out;
   };
-  // The matched nodes' fields that differ, one set each (the open ground's tiles are one large set).
-  const sets = [], looks_kept = [];
+  // The fields that differ of what both have: one set each where the file's is to be taken (the open ground's tiles are one
+  // large set), else what stays, `kept`. A look is added to the world's, and one of the same name stays.
+  const sets = [], looks_kept = [], kept = [], landKept = new Set();
   for (const [s, t] of matched) {
+    const land_ = s === root || s === lies, takes = copy || (land_ ? withLand : over && !definesKind(s)), stays = [];
     for (const [k, given] of Object.entries(fieldsOf(s))) {
       const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, given, looks_kept) : given;
-      if (!hadSet.has(`${t.id} ${k}`) && !same(own, v)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+      if (hadSet.has(`${t.id} ${k}`) || same(own, v)) continue;
+      if (takes || (land_ && Number(k) === F_LOOKS)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+      else if (land_) landKept.add(LAND_SAID[k] ?? `field ${k}`); else if (!definesKind(s)) stays.push(Number(k));
     }
+    if (!takes && !land_ && s.pose && !same(s.pose.orientation.map(Number), t.pose?.orientation.map(Number))) stays.push('turn');
+    if (stays.length) kept.push({ file: s, here: t, stays });
   }
   // Places by level: a level goes once every node above it is answered.
   const levels = [];
@@ -381,10 +479,10 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     const p = n.pose;
     if (!p) return {};
     const sup = p.support.which === 2 ? null : { which: p.support.which, ...(p.support.node ? { node: ids.get(p.support.node) } : {}), ...(p.support.height !== undefined ? { height: Number(p.support.height) } : {}) };
-    return { atUm: p.at.map(Number), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
+    return { atUm: atOf(n), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
   };
   return {
-    counts, missing, looks_kept, lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
+    counts, missing, looks_kept, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, andAllIn(file.nodes, [x[0].id]).size - 1]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
     /** How many of the file's things stand in the world now, of how many. */
     stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.length, stood }),
     /** The batch `next` gave, not answered yet: name -> the file's id. */

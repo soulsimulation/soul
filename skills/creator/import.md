@@ -1,12 +1,17 @@
 # god help import
 When: an export into a world.
 
-- `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What the
-  world holds already (the same id and kind, the world and its open ground) keeps its id, only its changed fields are
-  set; everything else is placed, so import into another world, not back into the one a copy came from. Then the
-  doorways and stairs it lacks are linked. The answer counts and names what was not brought. A larger ground is set
-  first, so the world grows. The file's land replaces yours. It is the import's first
-  edit: `undo` as often as `edits` says brings yours back.
+- `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
+  here stays as it is. A thing of the file is one you have only when it is of the same kind at the same place in the same
+  thing; every other goes in as a new one, then the doorways and stairs it lacks are linked.
+- `yours_kept`: what you both have and the file has otherwise (name, turn, a value). Yours stays; `take_theirs` is the
+  command that takes the file's. `twins`: what went in beside a thing of yours with its number that stands elsewhere: if it
+  is a double, `remove` one (`thing` is yours, `new` the file's).
+- `land_kept`: your land, sky and ground cover stay. `with_the_land`: the file's lakes, hills, streets and named areas,
+  which stayed away with its land; its things stand on your ground, a house as a whole. `take_land` says whether
+  `--with-land` can take them. Where nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
+  ground too uneven for a house; nothing changed.
+- `take_back` says how often to `undo` to have the world as it was, before anything else is edited.
 - The looks of its things that no library has are added to the world's. Where the world has another look under the same
   name, the world's stays and the file's things are drawn by it (`looks_kept`).
 - `import.kind-missing`: things of kinds this world does not have, each kind with how many; nothing changed.
@@ -15,8 +20,7 @@ When: an export into a world.
 - It stopped (a refusal, no answer, the client ended): the answer says how many of the file's things stand. The same
   command with the same file goes on from there and places nothing twice. What you changed, moved or put there
   meanwhile stays as you left it; what you took away of the file's is placed again.
-- A file exported again or changed is another import and places everything again: `undo` the edits of the first one
-  before.
+- `kinds_twice`: kinds of which you have another under the same name. Both are here now, and yours may act by the newer.
 - `weather_rule`: the file's world has a weather rule, which did not come along; how it is added.
 - A load Souls carried together when the file was written lies where it first lay (`loads_laid`); one whose place is
   not in the file is left out and named (`loads_left`).
