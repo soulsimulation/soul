@@ -6,7 +6,9 @@ import { metresFrom } from './reads.mjs';
 import { sightRange } from '../view/sight.mjs';
 import { nameWords, quotedWords } from '../cli/command-names.mjs';
 import { moveForm } from './moves.mjs';
-import { otherSlot } from '../check/other-slot.mjs';
+import { otherSlot, wireArgs } from '../check/other-slot.mjs';
+import { placeAt } from '../view/ways.mjs';
+import { rankedArgs } from './ranked.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
@@ -16,6 +18,7 @@ import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
+import { nearFor } from '../drive/drive.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
@@ -35,13 +38,43 @@ const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
 
 /** The parameters of a rider's act on what it is aboard (`carrier:steer|stop|land`, #3603): its point, x and z in metres, as
- *  parameter 1, [x, z] in µm; `{ bad }`, why, for a point half given. */
+ *  parameter 1, [x, z] in µm, and how far from it another place will do (`near`, m, #4932) as parameter 2, µm; `{ bad }`,
+ *  why, for a point half given. */
 export function carrierParams(c, params) {
   const { x, z, ...rest } = c.args ?? {}, extra = Object.keys(rest);
   if ((x === undefined) !== (z === undefined) || [x, z].some((v) => v !== undefined && typeof v !== 'number') || extra.length) {
     return { bad: `${c.verb} takes x=<m> z=<m>, in the world's metres${extra.length ? `, not ${extra.join(', ')}` : ''}` };
   }
-  return { params: x === undefined ? params : { ...(params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] } };
+  return { params: x === undefined ? params : { ...(params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)], ...(c.near === undefined ? {} : { 2: Math.round(c.near * 1e6) }) } };
+}
+
+/**
+ * The arguments a checked list goes to the world with, for an act sent now, a plan's step and a rule alike: `{args,
+ * params, gait}`, or a refusal by name. An intent has one set of parameters, its first kept act's; the pace of the whole
+ * list is whichever walk's names it, also one the local check dropped (`listed`: the list as it was read, #5919).
+ */
+export function intentArgs(keep, { listed = keep, params } = {}) {
+  const ranked = rankedArgs(listed, keep);
+  if (ranked.code) throw Object.assign(new Error(ranked.detail), { code: ranked.code });
+  const first = keep[0];
+  if (first.carrier) {
+    const result = carrierParams(first, params);
+    if (result.bad) throw Object.assign(new Error(result.bad), { code: 'steer-needs-a-point' });
+    return result;
+  }
+  if (keep.slice(1).some((c) => c.point)) {
+    throw Object.assign(new Error('walk:<x>,<z> goes first: a fallback walks to a thing (an id), not a point'), { code: 'act-walk-point-first' });
+  }
+  // A walk to a point goes as parameter 1, [x, 0, z] µm on the open ground; its gait as parameter 2, `gait:<name>`.
+  if (first.point) params = { ...params, 1: [first.point[0], 0, first.point[1]] };
+  const gait = /:walk$/.test(first.verb) ? ranked.gait : undefined;
+  if (gait !== undefined) params = { ...params, 2: `gait:${gait}` };
+  const rows = rowsOf(copy), kinds = heldKinds();
+  // A part's place (`../view/ways.mjs`): the walk goes to its floor node with the place's own point, as the engine's
+  // climb test sends it.
+  const place = keep.length === 1 && first.verb === `${NS}:walk` && !first.form && params?.[1] === undefined ? placeAt(rows, kinds, first.this) : null;
+  if (place) params = { ...params, 1: place.point };
+  return { ...wireArgs(first.args, kinds, rows, params), gait };
 }
 
 /** Whether `acts` can be read only on the copy: a bare word (`wave`) is an act of the body it is. An act that names its
@@ -190,9 +223,9 @@ export function notACommand(w) {
  * souls#6429, with `resolve` (the act op, its copy brought current first): `<verb>:<words>`, and a bare name (`library`,
  * `notice board`) as `walk:<name>`, are the one act `find` gives on the copy (`oneMatch`), read on as that
  * `<verb>:<id>`, the candidate carrying `resolved`; several at the top or a word dropped are refused as before. Without
- * it, such a refusal is marked `resolvable`.
+ * it, such a refusal is marked `resolvable`. `bound`, a list, is given the words as they were read, when any was a name.
  */
-export function actsOf(words, { resolve = false } = {}) {
+export function actsOf(words, { resolve = false, bound } = {}) {
   const out = [], wrong = searchedOnce();
   let kinds = null, rows = null, body = null;
   // soulsimulation#8277: a bare word several things offer, beside other acts: kept for the list to go on without it
@@ -264,11 +297,11 @@ export function actsOf(words, { resolve = false } = {}) {
     if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
-      const said = driveWords(w), ctx = driveCtx();
+      const said = driveWords(w), ctx = { ...driveCtx(), beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
-      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, drive: a.goal });
+      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal });
       continue;
     }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)
@@ -326,6 +359,7 @@ export function actsOf(words, { resolve = false } = {}) {
       if (at.code || !ground) throw Object.assign(new Error(at.detail ?? 'no open ground in the copy yet: look first'), { code: at.code ?? 'walk-no-ground' });
       meant = { at: out.length, resolved: { ...(meant?.resolved ?? {}), words: w.slice(5), place: at.place } };
       out.push({ verb: `${NS}:walk`, this: ground, point: at.point });
+      if (bound) list[i] = `walk:${at.point.map((v) => v / 1e6).join(',')}`; // the side is as this Soul sees it now
     }
     // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it
     else if (/^sit:/.test(w) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
@@ -420,6 +454,8 @@ export function actsOf(words, { resolve = false } = {}) {
     }
   }
   attach();
+  // for a rule: the same words, each name as its thing's id
+  if (bound && out.some((c) => c.resolved)) bound.push(...list);
   // soulsimulation#9749: only acts of a body the Soul does not have yet, with whatever goes with them: not sent, and said
   // how to come in. A list with an act on a thing goes on to that act.
   const away = out.length && out.every((c) => c.bodiless) ? arrivalNow?.() : null;

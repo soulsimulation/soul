@@ -173,7 +173,9 @@ test('a clip is made only on request: the home commands reach the recorder, and 
   const using = (re) => files.filter((f) => re.test(readFileSync(f, 'utf8'))).map((f) => relative(src, f).split('\\').join('/')).sort();
   assert.deepEqual(using(/\bclipMoment\(/), ['shoot/clip.mjs', 'shoot/recall.mjs']);
   // souls#6440: the dashboard's data reads the one sentence for a machine that cannot draw (`cannotDraw`), and makes nothing.
-  assert.deepEqual(using(/['/]clip\.mjs'/), ['home/dashboard-data.mjs', 'shoot/recall.mjs']);
+  // soulsimulation/soulsimulation#10889: any past moment from any place (`filmAgain`), reached by the home commands alone.
+  assert.deepEqual(using(/['/]clip\.mjs'/), ['home/dashboard-data.mjs', 'shoot/again.mjs', 'shoot/recall.mjs']);
+  assert.deepEqual(using(/\bfilmAgain\(/), ['home/commands.mjs', 'shoot/again.mjs']);
 });
 
 const clipAs = (home, args, pw) => recordingsCommand(home, SOUL, ['clip', ...args], { pw, now: () => '2026-12-05T10:00:00.000Z' });
