@@ -933,9 +933,11 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const rest = await intoLamp(lampFile);
   assert.deepEqual([rest.ok, rest.placed, rest.stood, rest.new_kinds], [true, 5, 4, undefined], JSON.stringify(rest));
   assert.deepEqual([...lampW.things.values()].filter((x) => /lamp|kind/.test(x.kind)).map((x) => x.fields?.[1] ?? x.kind), [LAMP, LAMP, LAMP], 'the kind once, by the world\'s own name, and a thing of it twice');
-  // asked by who holds a part of the world alone: that defines nothing
+  // asked by who holds a part of the world alone: a plain no before anything is sent, looked at or not
   const [heldW, intoHeldW] = await knowing('knows-claim'), by = await intoHeldW(lampFile, { claim: 'c1' });
-  assert.deepEqual([by.ok, by.code === undefined, heldW.sent.length], [false, false, 0], JSON.stringify(by));
+  assert.deepEqual([by.ok, by.code, by.sent, heldW.sent.length], [false, 'import.under-claim', false, 0], JSON.stringify(by));
+  assert.match(by.detail, /^only the world's own creator imports a file.* Nothing changed$/);
+  assert.equal((await intoHeldW(lampFile, { claim: 'c1', dry: true })).code, 'import.under-claim');
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;

@@ -764,6 +764,8 @@ function halves(nodes) {
  *  next is planned, so a level's places name the nodes the level above became). What this world cannot take is said before
  *  the first; stopped for any reason, the same command goes on. */
 async function importFile(req) {
+  // land, looks and kinds are the world's own and in no claim's area, so no part of a file is begun on under one
+  if (req.claim !== undefined) return { ok: false, code: 'import.under-claim', sent: false, detail: 'only the world\'s own creator imports a file, from their own seat and under no claim: its land, looks and kinds belong to the whole world. Nothing changed' };
   const from = String(req.file ?? '');
   let bytes, file, plan, record, says, ruleLeft, ruleHere; // the weather rules of the file's world, where this one has not the same, and of this one
   try {
@@ -785,8 +787,7 @@ async function importFile(req) {
     const { liftOf: heightsOf } = await import('../creator/named.mjs'), kinds = pinned(), apart = ownNames(file, target, { pinned: Object.keys(kinds), nameOf: (entry) => { try { return definedKind({ entry }); } catch { return null; } } });
     file = apart.file;
     const half = halves(file.nodes), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
-    // a helper under a claim defines no kind
-    const known = req.claim === undefined ? knownHeld() : new Map(), slots = new Map([...slotsIn(knownHere(known, [...known.values()].map((k) => k.full))), ...slotsIn(kinds)]);
+    const known = knownHeld(), slots = new Map([...slotsIn(knownHere(known, [...known.values()].map((k) => k.full))), ...slotsIn(kinds)]);
     plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, known, definition: wire.definitionKind?.(), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     const renamed = Object.entries(apart.renamed);
