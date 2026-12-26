@@ -579,7 +579,8 @@ function search(rows, asked, opts = {}) {
   // K09a: `--in <place>` keeps the rows inside that place (its id, or its name or an alias exactly), `--verb <v>` the
   // rows whose kind offers that act word exactly; either alone lists them.
   const inside = String(place ?? '').trim(), does = String(verb ?? '').trim().toLowerCase(), filters = [];
-  if (inside) { const lp = fold(inside); filters.push((row, w, up) => up.some((u) => u.id === inside || fold(u.name) === lp || (u.aliases ?? []).some((a) => fold(a) === lp))); }
+  const isPlace = (u) => u.id === inside || fold(u.name) === fold(inside) || (u.aliases ?? []).some((a) => fold(a) === fold(inside));
+  if (inside) filters.push((row, w, up) => up.some(isPlace));
   if (does) filters.push((row, w) => (w.verbs ?? []).includes(does));
   // K09b: `--state <word>` the rows whose state reads that word exactly ("free", "lit", "quiet_piano")
   const is = String(state ?? '').trim().toLowerCase().replace(/\s+/g, '_');
@@ -854,11 +855,13 @@ function search(rows, asked, opts = {}) {
       }
     }
   }
-  const shown = (r) => {
+  // `asked` false: a row shown as the nearest there is, though it passed none of the filters: its `why` claims none of them
+  const shownAs = (r, asked) => {
     if (r.part) return partShown(r);
-    const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
+    const { row, w, up, m } = r, at = inOf(row, up), why = asked ? whyOf(used, w, up, inside, does, is) : whyOf(used, w, up);
     return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m), ...dirOfRow(row, w) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(w.act ? activityOf(row, w.act, joins) : {}), ...(why.length ? { why } : {}) };
   };
+  const shown = (r) => shownAs(r, true), nearShown = (r) => shownAs(r, false);
   /** souls#6451: a part as `find` shows it: its id `<thing id>/<slot or point>`, its name, its thing (`of`) and that
    *  thing's slot or point apart (an id with "/" is no row's: `inspect` takes the thing's), where it is (in its thing),
    *  a slot's state and who is in it, and the act that uses it. */
@@ -910,10 +913,14 @@ function search(rows, asked, opts = {}) {
       if (!o.length) for (const w of missing) for (const t of spelt(w, nameWords(), true, 2)) o.push(...rank([t]).slice(0, 1));
       near = { out: o };
     }
-    const nearest = near.out.slice(0, 3).map(shown);
+    const nearest = near.out.slice(0, 3).map(nearShown);
+    // Every word is here, but not in the place asked for: the note says so, and the names are of what is elsewhere
+    const placed = inside && !missing.length ? [...each()].find(isPlace) : undefined;
+    const where = !inside || missing.length ? 'here' : placed ? `in ${nameSaid(placed.name, '', NAME_SHOWN)}` : null;
+    if (where === null) return { found, note: `Nothing here is called "${clip(inside, ECHO)}", so nothing is in it.`, unmatched: [clip(inside, ECHO)] };
     // #6350: the words echoed at most ECHO characters in all
     const called = clip(q.join(' '), ECHO), rest = ECHO - called.length, lacks = clip(missing.map((w) => `"${w}"`).join(', '), rest);
-    return { found, note: `Nothing here is called "${called}"${missing.length && rest >= 8 ? `; no name holds ${lacks}` : ''}.${nearest.length ? ` Nearest: ${nearest.map((r) => nameSaid(r.name)).join(', ')}.` : ''}`,
+    return { found, note: `Nothing ${where} is called "${called}"${missing.length && rest >= 8 ? `; no name holds ${lacks}` : ''}.${nearest.length ? ` ${placed ? 'Elsewhere' : 'Nearest'}: ${nearest.map((r) => nameSaid(r.name)).join(', ')}.` : ''}`,
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
