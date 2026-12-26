@@ -25,7 +25,7 @@ export function dueActs(deps) {
     marks[key] = as === 'failed' ? { at: mark.at, failed: reason } : { ...mark, refused: reason };
     under.delete(key);
     deps.save();
-    deps.log(`schedule: ${e?.id ?? key} did not happen (${reason})`);
+    deps.log(`schedule: ${e?.id ?? key} ${as === 'failed' ? 'not sent' : 'did not happen'} (${reason})`);
     deps.tell(key, e, reason, detail);
   };
   const sent = (key, acts, listed, as) => {
