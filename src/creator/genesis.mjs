@@ -121,14 +121,15 @@ export function keptSaid(plan, file, target, again) {
     ...(plan.land_kept.length || plan.said.with_the_land ? { take_land: plan.land_fits ? again('--with-land') : 'only into a world where nothing stands: here the file\'s land would change the ground under what you have' } : {}),
     ...(plan.no_room.length ? { no_room: plan.no_room.slice(0, YOURS_SAID).map(({ node, inside, yours, beside }) => { const t = target.nodes.find((n) => n.id === yours), own = t && name(t, target.words); return { ...stayed(node, inside), ...(beside ? { stands_in_its_own: name(beside, file.words) || plainKind(beside.kind) } : { thing: yours, ...(own ? { yours: own } : {}) }) }; }), ...more('no_room', plan.no_room) } : {}),
     ...(plan.off_land.length ? { off_land: plan.off_land.slice(0, YOURS_SAID).map(({ node, inside }) => stayed(node, inside)), ...more('off_land', plan.off_land) } : {}),
+    ...(plan.not_held.length ? { not_held: plan.not_held.slice(0, YOURS_SAID).map(({ node, inside }) => stayed(node, inside)), ...more('not_held', plan.not_held) } : {}),
     ...(twins.length ? { twins: twins.slice(0, YOURS_SAID).map(([s, t, inside]) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), at: at(t), new: plan.ids.get(s.id), new_at: at(s), ...(inside ? { with_in_it: inside } : {}) })), ...more('twins', twins) } : {}),
   };
 }
 const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
 /** How many of the file's things stayed away from the world and why, in a sentence, each reason with the answer's list of them; '' for none. */
-export function awaySaid({ said, no_room: room, off_land: off }, would = 'stayed') {
+export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld }, would = 'stayed') {
   const sum = (by) => Object.values(by ?? {}).reduce((n, v) => n + (v.length ?? v), 0), all = (list) => list.reduce((n, x) => n + 1 + x.inside, 0);
-  const why = [[all(room.filter((x) => !x.beside)), 'where something of yours stands', 'no_room'], [all(room.filter((x) => x.beside)), 'through another of the file\'s', 'no_room'], [all(off), 'past the edge of the land', 'off_land'],
+  const why = [[all(room.filter((x) => !x.beside)), 'where something of yours stands', 'no_room'], [all(room.filter((x) => x.beside)), 'through another of the file\'s', 'no_room'], [all(off), 'past the edge of the land', 'off_land'], [all(unheld), 'in what does not hold it in this world', 'not_held'],
     [sum(said.with_the_land) + (said.with_the_land_in_them ?? 0), 'of the file\'s land', 'with_the_land'], [sum(said.left_out) + (said.left_out_with_them ?? 0), 'of or in kinds this world does not have', 'left_out'],
     [said.loads_left?.length ?? 0, 'carried, with no place to lie', 'loads_left']].filter(([n]) => n);
   return why.length ? `${things(why.reduce((n, [k]) => n + k, 0))} ${would} away: ${why.map(([n, w, key]) => `${n} ${w} (\`${key}\`)`).join(', ')}.` : '';
@@ -270,6 +271,21 @@ function andAllIn(nodes, from) {
   while (go.length) for (const id of by.get(go.pop()) ?? []) if (!out.has(id)) { out.add(id); go.push(id); }
   return out;
 }
+const F_SLOTS = 13;
+/** A file's nodes as a world has room for them whose own list of a kind's slots (`slots(kind)`, null for a kind it has not) lacks one that a
+ *  thing of the file is in, as a world has none of a kind that no thing of its beginning was of: the thing stands on the other at the slot's
+ *  point, at the very same place. */
+function withSlotsOf(nodes, slots) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return nodes.map((n) => {
+    const slot = n.pose?.slot, on = slot === undefined ? null : byId.get(n.parent), has = on && slots(plainKind(on.kind));
+    const row = has && !has.has(Number(slot)) && !n.links?.length ? on.fields?.[F_SLOTS]?.find?.((r) => Number(r?.[0]) === Number(slot)) : null;
+    if (!row) return n;
+    const [, sx, sy, sz, yaw] = row.map(Number), [x, y, z] = n.pose.at.map(Number), half = (yaw || 0) / 1000 * Math.PI / 360, [c, s] = [Math.cos(half), Math.sin(half)], [cos, sin] = [c * c - s * s, 2 * s * c];
+    const [qw, qx, qy, qz] = n.pose.orientation.map(Number), turned = [c * qw - s * qy, c * qx + s * qz, c * qy + s * qw, c * qz - s * qx].map(Math.round), { slot: _, ...pose } = n.pose;
+    return { ...n, pose: { ...pose, at: [sx * 1000 + cos * x + sin * z, sy * 1000 + y, sz * 1000 - sin * x + cos * z].map(Math.round), orientation: turned, support: { which: 1, node: on.id, height: 0 } } };
+  });
+}
 /** A file's nodes with nothing under way (soulsimulation/soulsimulation#10986): what Souls were doing together
  *  (`<kind>_activity` of a kind that is `known`, or what a Soul is a member of) does not go over without them, and a load they carried in it lies where it
  *  first lay, as in a copy at home (`run.sh --copy`). One whose place is not in the file, or is taken, is left out. */
@@ -304,9 +320,25 @@ function atRest(nodes, known) {
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
 /** The open ground's list of the looks no library has, `[name, look]` each (the engine's import-eden, `F_DEF_BODIES`). */
-const F_LOOKS = 102, LOOKS_SAID = 20;
+const F_LOOKS = 102, F_TILE_SIZE = 24, LOOKS_SAID = 20;
+/** The most bytes of tiles that one edit brings (an intent holds 8 MB). */
+const EDIT_BYTES = 6_000_000;
 /** The most runs of what stands here that an edit names (the engine's `STOOD_MOST`). */
 const STOOD_MOST = 4096;
+/** The edits that make a ground's tiles `given`: one, or for a land too large for one, rows of so many bytes that each is taken, of the tiles
+ *  that are other than its `own`. */
+function tilesIn(node, own, given) {
+  const size = (row) => JSON.stringify(row).length / 2, all = given.reduce((n, row) => n + size(row), 0); // bytes are written as hex
+  if (all <= EDIT_BYTES || !Array.isArray(own)) return [{ op: 'set', node, field: F_TILES, value: given }];
+  const has = new Map(own.map((row) => [`${row[0]},${row[1]}`, row])), out = [];
+  let room = 0;
+  for (const row of given) {
+    if (same(has.get(`${row[0]},${row[1]}`), row)) continue;
+    if (size(row) > room) { out.push({ op: 'rows', node, field: F_TILES, rows: [] }); room = EDIT_BYTES; }
+    out.at(-1).rows.push(row); room -= size(row);
+  }
+  return out;
+}
 /** A world's looks with a file's added: its own stay, for its own things are drawn by them, and none is there twice. `other`:
  *  the names under which the file has another look than the world, whose own is the one that stays. */
 function withLooks(own, given, other) {
@@ -344,10 +376,11 @@ function withLooks(own, given, other) {
  * is not touched again; nor is a field that was set. What the world held was found by the first run: what has come since is
  * somebody's own, though it be the only one of its kind there.
  */
-export function importOf(file, target, { pinned = [], without = false, had = {}, ...how } = {}) {
+export function importOf(file, target, { pinned = [], without = false, had = {}, slots, ...how } = {}) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const known = new Set([...pinned, ...file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) && n.fields?.[1] ? [n.fields[1]] : [])])].map(plainKind));
   const rest = atRest(parentsFirst(file.nodes), known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
+  if (slots) rest.nodes = withSlotsOf(rest.nodes, slots);
   let plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had, how);
   if (plan.landOnly.length) { // what is of the file's land stays away with it, and what is in or on that
     const of = andAllIn(rest.nodes, plan.landOnly.map((n) => n.id));
@@ -522,7 +555,8 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, given, looks_kept) : given;
       if (hadSet.has(`${t.id} ${k}`) || same(own, v)) continue;
       if (Number(k) === F_LOOKS) looksNew += v.length - (Array.isArray(own) ? own.length : 0);
-      if (takes || (land_ && Number(k) === F_LOOKS) || (drawn_ && over && Number(k) === 4)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+      if (takes && s === lies && Number(k) === F_TILES && same(s.fields[F_TILE_SIZE], t.fields?.[F_TILE_SIZE])) sets.push(...tilesIn(t.id, own, v));
+      else if (takes || (land_ && Number(k) === F_LOOKS) || (drawn_ && over && Number(k) === 4)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
       else if (land_) landKept.add(LAND_SAID[k] ?? `field ${k}`); else if (!definesKind(s)) stays.push(Number(k));
     }
     if (!takes && !land_ && s.pose && !same(s.pose.orientation.map(Number), t.pose?.orientation.map(Number))) stays.push('turn');
@@ -536,7 +570,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
   const todo = levels.filter(Boolean).flat().sort((a, b) => definesKind(b) - definesKind(a));
   const both = new Set(matched.map(([s]) => s.id)), stayedAway = new Set(), comesWith = (of) => [...of].filter((id) => !both.has(id) && !stayedAway.has(id)).length - 1; // but the thing itself, what the world has already and what stayed away before it
   const noRoom = [], byThis = new Set(before); // `byThis`: what this import placed, now and in earlier runs
-  const offLand = [], offer = (without = new Set()) => { // the batch not answered yet, but what is `without`
+  const offLand = [], notHeld = [], offer = (without = new Set()) => { // the batch not answered yet, but what is `without`
     const back = [...waiting.values()].map((id) => byId.get(id)).filter(Boolean);
     todo.splice(0, todo.length, ...[...back, ...todo].filter((n) => !without.has(n.id)));
     pending.splice(0, pending.length, ...pending.filter((l) => !l.ends.some((e) => without.has(e)) && !without.has(l.door)));
@@ -561,7 +595,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     next() {
       if (sets.length) {
         // A large set (the ground's tiles) goes alone; small ones together.
-        const big = sets.findIndex((o) => JSON.stringify(o.value).length > 64 << 10);
+        const big = sets.findIndex((o) => JSON.stringify(o.value ?? o.rows).length > 64 << 10);
         const batch = big >= 0 ? sets.splice(big, 1) : sets.splice(0, OPS_MOST);
         [waiting, sent] = [new Map(), { set: batch.length }];
         return batch;
@@ -605,9 +639,11 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       for (const [k, n] of Object.entries(sent)) counts[k] += n; // a refused one counts nothing
       waiting = null;
     },
+    no_room: noRoom, off_land: offLand, not_held: notHeld,
+    /** One of the batch `next` gave is of a kind that what it is in does not hold here: it stays away (`not_held`). */
+    unheld(name) { const src = byId.get(waiting?.get(name)); return !!src && away(src, notHeld, {}); },
     /** One of the batch `next` gave has no room, as `other` stands there (a thing by its id, or another of the batch by its name): it stays
      *  away with all in and on it (`no_room`), and the rest is offered again. False when it is no such thing. */
-    no_room: noRoom, off_land: offLand,
     leave(name, other) {
       const src = byId.get(waiting?.get(name)), own = typeof other === 'number' ? byId.get(waiting?.get(other)) : byThis.has(other) ? byId.get([...ids].find(([, t]) => t === other)?.[0]) : null;
       return !!src && (!!own || there.has(other)) && away(src, noRoom, own ? { beside: own } : { yours: other });

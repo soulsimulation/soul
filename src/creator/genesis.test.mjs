@@ -134,6 +134,24 @@ test('#3728: a file whose ground is larger grows the world first: its tiles are 
   assert.deepEqual(edits[1].map((o) => [o.op, o.kind, o.fields?.[20]]), [['place', 'eden:place@1', 'eden:extent'], ['place', 'eden:bench@1', undefined]]);
 });
 
+test('a land too large for one edit goes over in several, each within what an edit holds, and only the tiles that are other', () => {
+  const file = world(S), target = world(T), tile = (x, c) => [x, 0, { hex: c.repeat(4_000_000) }, { hex: '01' }];
+  file.nodes[1].fields[25] = [tile(0, 'a'), tile(1, 'b'), tile(2, 'c'), tile(3, 'd'), tile(4, 'e')];
+  target.nodes[1].fields[25] = [tile(1, 'b'), tile(0, 'f')];
+  const edits = drain(importOf(file, target)).flat();
+  assert.deepEqual(edits.map((o) => [o.op, o.node, o.field, o.rows.map((r) => r[0])]), [['rows', `${T}-1`, 25, [0, 2]], ['rows', `${T}-1`, 25, [3, 4]]]);
+});
+
+test('a thing in a slot that this world\'s own list of the kind has not stands at the very same place on the thing; one the list has stays in its slot', () => {
+  const desk = node(`${S}-2`, 'eden:desk@1', `${S}-1`, { 13: [[1, 100, 760, -200, 90000, 4]] }), pot = node(`${S}-3`, 'eden:pot@1', `${S}-2`);
+  pot.pose = { frame: `${S}-2`, slot: 1, at: [-150000, 0, -300000], orientation: [1073741824, 0, 0, 0], support: { which: 2 } };
+  const placed = (has) => drain(importOf(world(S, [desk, pot]), world(T), { slots: (k) => (k === 'eden:desk' ? new Set(has) : null) })).flat().find((o) => o.kind === 'eden:pot@1');
+  assert.deepEqual([placed([1]).slot, placed([1]).atUm, placed([1]).support], [1, [-150000, 0, -300000], undefined]);
+  const on = placed([]), half = Math.round(1073741824 * Math.SQRT1_2);
+  // the slot's point, then the pot's own place turned a quarter with the slot: +x to -z
+  assert.deepEqual([on.slot, on.atUm, on.orientation, on.support], [undefined, [-200000, 760000, -50000], [half, 0, half, 0], { which: 1, node: `${T}-101`, height: 0 }]);
+});
+
 test('#5006 row 33: a title and a calendar entry\'s words go over as words; a words record the file lacks is still not brought', () => {
   const W = 'a'.repeat(32), says = (id) => ({ map: [[21, { id }]] });
   const file = world(S, [

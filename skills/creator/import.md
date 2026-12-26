@@ -4,23 +4,24 @@ When: an export into a world.
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
   here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
   or has its number too and still stands partly in its old place. Every other goes in as a new one.
+- `--dry` first: `say` tells how many would come and what would stay away; nothing is sent.
 - `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
-  takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) stands there. `twins`: what
-  went in beside a thing of yours with its number farther off: if it is a double, `remove` one (`new` is the file's).
+  takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) or of its own
+  (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
+- `twins`: went in beside a thing of yours with its number: if it is a double, `remove` one (`new` is the file's).
 - `land_kept`: your land, sky and ground cover stay. `with_the_land`: the file's lakes, hills, streets and named areas,
-  which stayed away with its land; its things stand on your ground, a house as a whole. `take_land` says whether
-  `--with-land` can take them. Where nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
+  which stayed away; its things stand on your ground. `take_land` says whether `--with-land` can take them. Where
+  nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
   ground too uneven for a house; nothing changed.
 - `undo_all` takes the whole import back and leaves what was edited since, until the world restarts.
 - The looks of its things that no library has are added to the world's. Where the world has another look under the same
   name, the world's stays and the file's things are drawn by it (`looks_kept`).
 - `import.kind-missing`: things of kinds this world does not have, each kind with how many; nothing changed.
-  `--without-them` brings the rest: `left_out`, and `left_out_with_them` for what stood in or on those things. At
-  `import.kind`, `import.model` and `import.too-large` (over 400 MB) nothing changed either.
-- It stopped (a refusal, no answer, the client ended): the answer says how many of the file's things stand. The same
-  command with the same file goes on from there and places nothing twice. What you changed, moved or put there
-  meanwhile stays as you left it; what you took away of the file's is placed again.
-- `kinds_twice`: kinds of which you have another under the same name. Both are here now, and yours may act by the newer.
+  `--without-them` brings the rest: `left_out`, `left_out_with_them`. Nothing changed at `import.kind`, `import.model`
+  and `import.too-large` (over 400 MB) either.
+- It stopped (a refusal, no answer, the client ended): the same command goes on from there and places nothing twice.
+  What you changed or moved meanwhile stays as you left it; what you took away of the file's is placed again.
+- `kinds_twice`: you have another kind under the same name. Both are here, and yours may act by the newer.
 - `weather_rule`: the file's world has a weather rule, which did not come along; how it is added.
 - A load Souls carried together when the file was written lies where it first lay (`loads_laid`); one whose place is
   not in the file is left out and named (`loads_left`).

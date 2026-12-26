@@ -89,8 +89,9 @@ export function undone(home, name, back) {
       const path = join(dir, f), text = readFileSync(path, 'utf8'), whole = text.slice(0, text.lastIndexOf('\n') + 1); // half a line was never written
       const lines = whole.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
       if (!lines.some((r) => r.build === name)) continue;
-      const gone = new Set([...lines.flatMap((r) => r.back ?? []), ...back]), made = lines.filter((r) => r.took).length;
-      if (gone.size >= made && !lines.at(-1).ask) rmSync(path, { force: true }); else writeFileSync(path, `${whole}${JSON.stringify({ back })}\n`);
+      const gone = new Set([...lines.flatMap((r) => r.back ?? []), ...back]), asked = lines.findLastIndex((r) => r.ask) > lines.findLastIndex((r) => r.took !== undefined); // not answered yet: it may have gone in
+      const made = lines.filter((r) => r.took).length + asked;
+      if (gone.size >= made) rmSync(path, { force: true }); else { if (whole !== text) writeFileSync(path, whole); appendFileSync(path, `${JSON.stringify({ back })}\n`); }
     }
   } catch { /* none is kept */ }
 }

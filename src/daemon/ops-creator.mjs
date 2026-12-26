@@ -675,6 +675,7 @@ async function runPlan(plan, under = {}, record = null, ask = answer) {
     const inWay = record && a.code === 'edit.overlaps-thing' ? THROUGH.exec(String(a.detail)) : null;
     if (inWay && plan.leave(Number(inWay[1]), inWay[2] ? Number(inWay[2]) : inWay[3])) continue;
     if (record && a.code === 'edit.off-ground' && plan.narrow()) continue;
+    if (record && a.code === 'edit.child-not-admitted' && plan.unheld(ops[a.op]?.name)) continue;
     // only the world's own creator may: a helper's import goes in as any edit does
     if (stood.stood && a.code === 'edit.not-as-it-stood') { asItStood = false; plan.offer(); continue; }
     // a definition refused by a rule this client's kit lacks: its kind is named
@@ -771,7 +772,8 @@ async function importFile(req) {
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
     const { liftOf: heightsOf } = await import('../creator/named.mjs'), half = halves(file.nodes);
-    plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
+    const kinds = pinned(), slots = new Map(Object.entries(kinds).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]));
+    plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     twice = kindsTwice(plan.placing(), target);
     says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);

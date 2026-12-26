@@ -854,7 +854,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
             if (ops[0].op === 'remove') answers.set(sequence, { answer: 2, reason: 'edit.node-unknown' });
             else if (++w.edits === w.refuse) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0 });
             else if (w.through?.(ops)) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: w.through(ops) });
-            else if ((w.no = w.not?.(ops))) answers.set(sequence, { answer: 2, reason: w.no });
+            else if ((w.no = w.not?.(ops))) answers.set(sequence, { answer: 2, reason: w.no, op: w.at?.(ops) });
             else { const names = {}; for (const o of ops) { if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
             if (w.lose && w.edits === w.lose) { w.lose = 0; w.lost?.(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
           }
@@ -902,6 +902,12 @@ test('an import that stopped goes on by the same command, after a refusal and af
   edge.not = (ops) => (two(ops) || (ops.some((o) => short(o.kind) === 'eden:bench') && far++ === 0) ? 'edit.off-ground' : null);
   const over = await intoEdge();
   assert.deepEqual([over.ok, over.placed, over.off_land, over.no_room], [true, 3, [{ kind: 'eden:bench', at: '0,0', with_in_it: 2 }], undefined], JSON.stringify(over));
+  // one is of a kind that what it is in does not hold in this world: it stays away by name, and the rest comes
+  const held = worldIn('held'), intoHeld = await held.client('');
+  held.at = (ops) => ops.findIndex((o) => short(o.kind) === 'eden:cup'); held.not = (ops) => (held.at(ops) >= 0 ? 'edit.child-not-admitted' : null);
+  const bare = await intoHeld();
+  assert.deepEqual([bare.ok, bare.placed, bare.not_held], [true, 2, [{ kind: 'eden:cup', at: '0,0', with_in_it: 1 }, { kind: 'eden:cup', at: '0,0', with_in_it: 1 }]], JSON.stringify(bare));
+  assert.match(bare.say, /4 in what does not hold it in this world \(`not_held`\)/);
   // a world that takes things as they stood is told what of the file stands there; one that says no to it gets them as any edit
   for (const says of [true, false]) {
     const w = worldIn(`stood-${says}`), into = await w.client('');
