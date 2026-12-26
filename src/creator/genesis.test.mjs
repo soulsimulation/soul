@@ -411,3 +411,43 @@ test('a kind with the plain name of one here and another record is named', () =>
   const kind = (id, scope, h) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `mine:chair@1220${h}`, 2: { hex: h } }), mine = world(T, [kind(`${T}-7`, T, 'aa')]);
   assert.deepEqual([['aa'], ['bb']].map(([h]) => kindsTwice(importOf(world(S, [kind(`${S}-8`, S, h)]), mine).placing(), mine)), [[], ['mine:chair']]);
 });
+
+test('what a friend pushed a little, or made wider, is the owner\'s, and stays; two close together are never taken for each other', () => {
+  const half = () => [250_000, 250_000, 900_000], at = (x, z) => [x, 0, z], own = world(T, [put(`${T}-20`, 'chair', G, at(5, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]);
+  const differ = (p) => p.kept.map((k) => [k.here.id.slice(-2), k.stays.join()]);
+  const pushed = importOf(world(T, [put(`${T}-20`, 'chair', G, at(4.7, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(pushed)), differ(pushed)], [[], [['20', 'place']]]);
+  assert.deepEqual(keptSaid(pushed, own, own, (f) => f), { yours_kept: [{ thing: `${T}-20`, kind: 'eden:chair', yours: 'North', differs: ['place'], at: '5,5', theirs_at: '4.7,5' }] });
+  // the friend gave each the other's place: each of the owner's is the one that stands there
+  const swapped = importOf(world(T, [put(`${T}-20`, 'chair', G, at(5.6, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(swapped)), differ(swapped)], [[], [['21', '4'], ['20', '4']]]);
+  // the north one put where it meets the south one, which the friend has too: not the south one, and no longer where the owner's stands
+  const near = importOf(world(T, [put(`${T}-20`, 'chair', G, at(5.6, 5.45), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(near)), near.twins.length], [['chair North in ff-1 at 5.6,0,5.45'], 1]);
+  // a cup of the same number on the shelf above
+  const cup = (y) => world(T, [put(`${T}-20`, 'cup', G, [5, y, 5])]);
+  assert.equal(brought(importOf(cup(1), cup(0), { half: () => [50_000, 50_000, 100_000] })).length, 1);
+  const kitchen = (w) => world(T, [put(`${T}-20`, 'hall', G, at(9, 9)), put(`${T}-21`, 'floor', `${T}-20`, at(0, 0)), put(`${T}-22`, 'room', `${T}-21`, at(0, 1), { 11: [[0, 0], [w, 0], [w, 4000], [0, 4000]] }), put(`${T}-23`, 'stove', `${T}-22`, at(1, 1))]);
+  const wider = importOf(kitchen(5000), kitchen(4000), { half: () => null });
+  assert.deepEqual([said(brought(wider)), differ(wider)], [[], [['22', '11']]]);
+});
+
+test('of several at one spot, those that say most alike are one, whatever their numbers', () => {
+  const floors = (a, b) => world(T, [put(`${T}-20`, 'hall', G, [9, 0, 9]), put(`${T}-${a}`, 'floor', `${T}-20`, [0, 0, 0], { 5: 0, 14: 'ground' }), put(`${T}-${b}`, 'floor', `${T}-20`, [0, 0, 0], { 5: 1, 14: 'upper' }), put(`${T}-30`, 'lamp', `${T}-${b}`, [1, 0, 1])]);
+  const plan = importOf(floors(21, 22), floors(22, 21));
+  assert.deepEqual([brought(plan), plan.kept, plan.ids.get(`${T}-21`)], [[], [], `${T}-22`]);
+});
+
+test('what has no room beside a thing of the owner\'s stays away with all in and on it, named; the rest comes', () => {
+  const file = world(S, [put(`${S}-20`, 'table', GS, [5, 0, 5], { 4: 'Friend\'s table' }), put(`${S}-21`, 'cup', `${S}-20`, [0, 1, 0]), put(`${S}-22`, 'bench', GS, [20, 0, 20])]), mine = world(T, [put(`${T}-20`, 'piano', G, [5, 0, 5], { 4: 'My piano' })]);
+  const plan = importOf(file, mine), first = plan.next(), name = first.find((o) => /:table/.test(o.kind)).name;
+  assert.equal(plan.leave(name, `${T}-999`), false, 'nothing of the world\'s by that number');
+  assert.equal(plan.leave(name, `${T}-20`), true);
+  assert.deepEqual(said(brought(plan)), ['bench  in ff-1 at 20,0,20']);
+  assert.deepEqual([plan.left(), keptSaid(plan, file, mine, (f) => f)], [0, { no_room: [{ kind: 'eden:table', theirs: 'Friend\'s table', at: '5,5', thing: `${T}-20`, yours: 'My piano', with_in_it: 1 }] }]);
+});
+
+test('--over-mine takes the name of a lake, not its level, while the land is the owner\'s', () => {
+  const lake = (name, level) => world(T, [put(`${T}-30`, 'place', G, [0, 0, 0], { 4: name, 11: [[0, 0], [9, 0], [0, 9]], 18: level }), put(`${T}-20`, 'bench', G, [9, 0, 9])]), sets = (how) => importOf(lake('Lake', -1200), lake('My lake', -200), { over: true, ...how }).next().map((o) => o.field);
+  assert.deepEqual([sets({}), sets({ land: true })], [[4], [4, 18]]);
+});

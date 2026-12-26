@@ -632,6 +632,8 @@ function kindsRefused(nodes) {
 const wordsSaid = (v) => saidWords(cleanName(v, 300));
 const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind)} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
 
+/** What the world says of a thing the edit places where another stands: which place, and the other's id (never read from a name). */
+const THROUGH = /^the edit's place (\d+) would stand through .*\(([0-9a-f]{32}-\d+)\) at \([^()]*\) m(?:;|$)/;
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
  *  any edit does (#3701, #3694). */
@@ -651,6 +653,8 @@ async function runPlan(plan, under = {}, record = null) {
       try { record.took(a.ok ? Object.fromEntries([...plan.names()].map(([name, src]) => [src, a.names?.[name]]).filter(([, id]) => id)) : null); } catch { /* as said */ }
       if (a.ok) { seen = highest(Object.values(a.names ?? {}), seen); record.edits = edits + 1; }
     }
+    const inWay = record && a.code === 'edit.overlaps-thing' ? THROUGH.exec(String(a.detail)) : null;
+    if (inWay && plan.leave(Number(inWay[1]), inWay[2])) continue;
     // a definition refused by a rule this client's kit lacks: its kind is named
     const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
     if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
@@ -713,13 +717,13 @@ async function settled(record) {
   else { if (was && (await ageAfter({ newer: true })).stale) return UNREACHED; record.took(was ? foundIn(ask, exportOf(copy, { tiles: false }).nodes) : null); }
   return null;
 }
-/** Half the width and depth of a kind, µm, by its entry in this home or the file's own definition of it; null when neither says. */
+/** Half the width and depth of a kind and its height, µm, by its entry in this home or the file's own definition of it; null when neither says. */
 function halves(nodes) {
   const held = kindsIn(join(home, 'kinds')), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
   return (kind) => {
     let b = held[String(kind).split('@')[0]]?.geometry?.bounds_mm;
     if (made.has(kind)) try { b = JSON.parse(Buffer.from(made.get(kind), 'hex').toString('utf8')).geometry?.bounds_mm; } catch { /* no record of its own */ }
-    return Array.isArray(b) && b.length === 3 && b.every(Number.isFinite) ? [b[0] * 500, b[2] * 500] : null;
+    return Array.isArray(b) && b.length === 3 && b.every(Number.isFinite) ? [b[0] * 500, b[2] * 500, b[1] * 1000] : null;
   };
 }
 /** #3728, soulsimulation/soulsimulation#10986: a file's nodes into this world, one edit at a time (each answered before the

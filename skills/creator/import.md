@@ -2,11 +2,11 @@
 When: an export into a world.
 
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
-  here stays as it is. A thing of the file is one you have only when it is of the same kind at the same place in the same
-  thing; every other goes in as a new one, then the doorways and stairs it lacks are linked.
-- `yours_kept`: what you both have and the file has otherwise (name, turn, a value). Yours stays; `take_theirs` is the
-  command that takes the file's. `twins`: what went in beside a thing of yours with its number that stands elsewhere: if it
-  is a double, `remove` one (`thing` is yours, `new` the file's).
+  here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
+  or has its number too and still stands partly in its old place. Every other goes in as a new one.
+- `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
+  takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) stands there. `twins`: what
+  went in beside a thing of yours with its number farther off: if it is a double, `remove` one (`new` is the file's).
 - `land_kept`: your land, sky and ground cover stay. `with_the_land`: the file's lakes, hills, streets and named areas,
   which stayed away with its land; its things stand on your ground, a house as a whole. `take_land` says whether
   `--with-land` can take them. Where nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
