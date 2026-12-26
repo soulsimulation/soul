@@ -412,7 +412,7 @@ test('#10034: four real clients wait in one build: as its last place is filled e
   const inBuild = (c, want) => c.until('look', async () => (await c.ask({ op: 'look', fresh: true })).in?.some((l) => want.test(l)));
   const ends = (lines) => lines.filter((l) => l.activity === BUILD).map((l) => [l.kind, l.what, l.try]), told = [['member', 'over', `you are free to go: \`leave ${BUILD}\``]];
   const next = async (c) => ends((await c.ask({ op: 'next', listener: 'one', now: true })).lines);
-  await Promise.all(seats.map((c) => inBuild(c, /1 of 2 places filled.*hold `wait`/)));
+  await Promise.all(seats.map((c) => inBuild(c, /1 of 2 places filled.*end your turn; `next` wakes you/)));
   assert.deepEqual(await Promise.all(seats.map(next)), [[], [], [], []], 'a place is empty: nothing');
   // two hold a `next`, two a stream, as the last part goes in
   const waits = seats.map((c, k) => (k < 2 ? c.ask({ op: 'next', listener: 'one', seconds: 12 }) : c.ask({ op: 'stream', stream: 'two', since: 0, kinds: ['member'], turns: true, seconds: 12 })));
