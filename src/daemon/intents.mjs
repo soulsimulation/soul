@@ -14,6 +14,7 @@ import { deckForm, deckRead } from '../check/deck.mjs';
 import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
+import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
@@ -374,7 +375,7 @@ export function actsOf(words, { resolve = false } = {}) {
       // soulsimulation/soulsimulation#9535: a body's act on a thing, the thing's name after it as words of their own (`pick_up clay vase`): one
       // act, not a `pick_up` of nothing and then a walk to the vase
       const goesOn = own().id && bodyActOn(w, { kinds, me: own().row, hands: HANDS }) ? nameGoesOn(list, i) || (/^[^:=]*\s[^:=]*$/.test(list[i + 1] ?? '') ? 1 : 0) : 0;
-      if (goesOn) { list.splice(i, 1 + goesOn, `${w}:${list.slice(i + 1, i + 1 + goesOn).join(' ')}`); i--; continue; }
+      if (goesOn && tokensOf(list.slice(i + 1, i + 1 + goesOn).join(' ')).length) { list.splice(i, 1 + goesOn, `${w}:${list.slice(i + 1, i + 1 + goesOn).join(' ')}`); i--; continue; }
       if (/^[a-z][a-z_]*$/.test(f) && own().id && own().forms[f]) out.push({ verb: `${NS}:${f}`, this: own().id, form: f });
       else if (BARE.test(w)) {
         // A bare word the body does not offer (`rise`, a thing's `exercise`): the one act here by that word, read in

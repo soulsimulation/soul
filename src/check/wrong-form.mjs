@@ -110,7 +110,7 @@ function actsOnFound(verb, words, ctx, only = false) {
  */
 export function oneMatch(verb, words, ctx) {
   const { findOne, me } = ctx, form = snakeOf(verb), onAny = form !== 'walk' && onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length, any = form === 'walk' || onAny;
-  const a = String(words ?? '').trim() ? findOne?.(words, any ? null : form) : null;
+  const a = tokensOf(String(words ?? '')).length ? findOne?.(words, any ? null : form) : null;
   // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture)
   const able = onAny && a?.tied && a.tied <= a.found.length ? a.found.slice(0, a.tied).filter((r) => canBeDone(form, r, ctx)) : [];
   const row = form === 'walk' ? nearestOf(a) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0];
@@ -244,7 +244,7 @@ export function phraseAct(words, ctx, { together = null } = {}) {
     const act = `${form}:${said}`, it = oneMatch(form, said, ctx)?.resolved;
     // `pick_up bass guitar play` is two acts: `play` is what the guitar is for, and no part of what it is called
     const last = low(rest.at(-1));
-    if (together === 'list' && rest.length > 1 && it && isActWord(last, ctx) && !calledBy([...found, ...(ctx.findOne?.(said, null)?.found ?? [])].find((r) => r.id === it.id)).includes(last)) continue;
+    if (together === 'list' && rest.length > 1 && it && isActWord(last, ctx) && !calledBy([...found, ...(ctx.findOne?.(said, null)?.found ?? [])].find((r) => r.id === it.id)).includes(last) && oneMatch(form, thingIn(rest.slice(0, -1)), ctx)?.resolved.id === it.id) continue;
     if (!it) { if (!all || !ctx.findOne?.(said, null)?.unmatched?.length) part ??= act; continue; }
     // "sit by the fire" beside a camp fire is no `sit_by` of the hearth in a far house: of the two acts, the one nearer
     if (one) { if (form === one.first && it.id !== one.it.id && it.metres < one.it.metres) return act; continue; }

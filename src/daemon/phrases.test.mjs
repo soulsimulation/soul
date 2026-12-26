@@ -93,6 +93,9 @@ test('an act said without quotes is one phrase; words that are acts by turns sta
   const park = world({ 'eden:pond': 90, 'eden:picnic_table': [4, 5, 6, 7, 8, 9, 10, 11] }, { names: { 2: 'land-park-pond', ...Object.fromEntries([3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, `park table ${n}`])) } });
   assert.equal(park('walk', 'around', 'the', 'park'), 'walk_around pond');
   assert.equal(world({ 'eden:guitar': 4 })('take', 'the', 'guitar', 'play'), 'take guitar +eden:play');
+  // "the" alone names nothing, though one thing here can be taken; and "sit on the swing" at one called "swings" is one act
+  for (const words of [['take', 'the', 'toast'], ['take:the']]) assert.ok(world({ 'eden:guitar': 9 })(...words) instanceof Error, words.join(' | '));
+  assert.equal(world({ 'eden:swings': 5 })('sit', 'on', 'the', 'swing'), 'sit swings');
 });
 
 test('one thing goes before several and the nearer before the farther; a small word after an act of one word makes it one phrase; what is called so is walked to', () => {
