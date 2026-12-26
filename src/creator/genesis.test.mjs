@@ -444,10 +444,17 @@ test('what has no room beside a thing of the owner\'s stays away with all in and
   assert.equal(plan.leave(name, `${T}-999`), false, 'nothing of the world\'s by that number');
   assert.equal(plan.leave(name, `${T}-20`), true);
   assert.deepEqual(said(brought(plan)), ['bench  in ff-1 at 20,0,20']);
+  // what rests on it there and is the owner's here is no thing that stayed away
+  const G0 = `${T}-1`, on = (id, node) => put(id, 'lamp', G0, [9, 1, 9], {}, { pose: { frame: G0, at: [9e6, 1e6, 9e6], orientation: [1073741824, 0, 0, 0], support: { which: 1, node } } });
+  const rests = importOf(world(T, [put(`${T}-30`, 'table', G0, [9, 0, 9]), on(`${T}-31`, `${T}-30`)]), world(T, [put(`${T}-40`, 'desk', G0, [9, 0, 9]), on(`${T}-31`, `${T}-40`)]));
+  rests.leave(rests.next()[0].name, `${T}-40`);
+  assert.equal(rests.no_room[0].inside, 0);
   assert.deepEqual([plan.left(), keptSaid(plan, file, mine, (f) => f)], [0, { no_room: [{ kind: 'eden:table', theirs: 'Friend\'s table', at: '5,5', thing: `${T}-20`, yours: 'My piano', with_in_it: 1 }] }]);
 });
 
 test('--over-mine takes the name of a lake, not its level, while the land is the owner\'s', () => {
   const lake = (name, level) => world(T, [put(`${T}-30`, 'place', G, [0, 0, 0], { 4: name, 11: [[0, 0], [9, 0], [0, 9]], 18: level }), put(`${T}-20`, 'bench', G, [9, 0, 9])]), sets = (how) => importOf(lake('Lake', -1200), lake('My lake', -200), { over: true, ...how }).next().map((o) => o.field);
   assert.deepEqual([sets({}), sets({ land: true })], [[4], [4, 18]]);
+  const level = importOf(lake('My lake', -1200), lake('My lake', -200)), says = keptSaid(level, world(S), world(T), (f) => f);
+  assert.deepEqual([says.yours_kept[0].differs, says.take_theirs], [['field 18'], undefined], 'what the word does not take, it is not offered for');
 });
