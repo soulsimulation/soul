@@ -15,6 +15,11 @@ jobs:
         with: { node-version: 22 }
       - if: runner.os == 'macOS'
         run: for a in "Google Chrome" "Microsoft Edge"; do [ ! -d "/Applications/$a.app" ] || sudo mv "/Applications/$a.app" "$RUNNER_TEMP/"; done
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($r in $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) { foreach ($e in 'Google\Chrome\Application\chrome.exe', 'Microsoft\Edge\Application\msedge.exe') {
+            $f = Join-Path $r $e; if (Test-Path $f) { Rename-Item $f "$(Split-Path $f -Leaf).away"; "hidden: $e" } } }
       - run: node tools/trial/first-film.mjs out
         shell: bash
       - if: always()

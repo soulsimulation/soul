@@ -1,6 +1,5 @@
 // A trial, never merged: on a computer that shows no Chrome or Edge, the client's own setup, one picture and two seconds
-// of film of a plain local page, with the headless browser alone and then with the full one, for comparison.
-import { spawnSync } from 'node:child_process';
+// of film of a plain local page. Only the browser the setup fetched may answer: any other one fails the trial.
 import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +11,6 @@ import { rangeTrack, takeSpan } from '../../src/shoot/clip.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'first-film-')), out = process.argv[2], home = join(root, 'souls'), none = join(root, 'none');
 mkdirSync(home); mkdirSync(none); mkdirSync(out, { recursive: true });
-// No Chrome and no Edge for the client and its driver; the cache folder is a new one.
-if (process.platform === 'win32') for (const k of Object.keys(process.env)) if (/^(localappdata|programfiles|programfiles\(x86\)|programw6432)$/i.test(k)) process.env[k] = none;
 const PAGE = `<!doctype html><title>plain</title><body style="margin:0"><canvas id="c" aria-label="Live 3D view of the world" style="display:block;width:100vw;height:100vh"></canvas><script>
 const c = document.getElementById('c'); c.width = innerWidth; c.height = innerHeight; const g = c.getContext('webgl2', { preserveDrawingBuffer: true });
 const sh = (t, s) => { const x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); return x; }, p = g.createProgram();
@@ -41,6 +38,7 @@ async function once(kind) {
   try {
     const s = await shoot(parseShoot(['ball']), { page, out: join(out, `${kind}.png`), profile, pw });
     say(`${kind} picture`, { ok: s.ok, browser: s.browser, ms: s.ms, bytes: statSync(join(out, `${kind}.png`)).size });
+    if (s.browser !== 'default') { bad++; say('another browser answered', s.browser); }
     const t = await takeSpan({ address: page, profile, pw, seconds: 2, bps: 4_000_000, track: rangeTrack(0, 10), aim: async () => ({}), wrong: () => null, after: async (p) => ({ gl: await p.evaluate(() => globalThis.v2.gl) }) });
     const film = Buffer.concat(t.chunks); writeFileSync(join(out, `${kind}.webm`), film);
     say(`${kind} film`, { gl: t.gl, mime: t.mime, size: t.size, frames: t.frames, seconds: t.seconds, fps: t.fps, bytes: film.length, webm: film.subarray(0, 4).toString('hex') === '1a45dfa3', refused: t.refused });
@@ -54,9 +52,5 @@ if (!set.ready) bad++;
 const lib = sharedLib(process.env);
 say('kept', { shared: ownLibs(home, { env: process.env })[0] === lib, there: readdirSync(join(lib, 'browsers')), mb: Math.round(size(lib) / 1e6), home: readdirSync(home) });
 await once('headless');
-const full = join(root, 'full'), got = spawnSync(process.execPath, [join(lib, 'node_modules', 'playwright-core', 'cli.js'), 'install', 'chromium', '--no-shell'], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: full }, stdio: 'ignore' });
-say('full browser', { status: got.status, mb: Math.round(size(full) / 1e6) });
-process.env.PLAYWRIGHT_BROWSERS_PATH = full;
-await once('full');
 console.log(bad ? `FAILED ${bad}` : 'ALL WORKED');
 process.exit(bad ? 1 : 0);
