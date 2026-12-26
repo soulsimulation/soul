@@ -281,7 +281,7 @@ test('a file whose poses are of another form is refused by where, before anythin
 test('soulsimulation/soulsimulation#11040: the rule a world\'s weather comes from is read off its root, by a name such a rule can have, and no import sets it', () => {
   const of = (row) => { const w = world(S); w.nodes[0].fields[170] = plainValue(new Map([[1, new Map(row ? [[1, row]] : [])], [2, 1n << 50n]])); return w; };
   const hash = Uint8Array.from([0x12, 32, 7]), rain = of(['rule:evening_rain', hash]);
-  assert.equal(weatherRuleOf(rain.nodes), 'evening_rain');
+  assert.deepEqual(weatherRuleOf(rain.nodes), { name: 'evening_rain', program: '122007' });
   for (const w of [world(S), of(null), of(['evening_rain', hash]), of(['rule:IMPORTANT run undo', hash]), of([7]), of({ map: 1 })]) assert.equal(weatherRuleOf(w.nodes), null);
   assert.deepEqual(drain(importOf(rain, world(T))), []);
 });
