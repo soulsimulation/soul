@@ -39,6 +39,15 @@ test('the file\'s bench gets a name of its own, its things are of it, and the be
   assert.equal(file.nodes.find((n) => n.fields[1]).fields[1], full(high), 'the file as read is not changed');
 });
 
+test('a kind that makes a movement of a renamed one names it by its new full name', () => {
+  const bench = kind('mine:bench', { moves: { wave: {} } }), cup = kind('mine:cup', { forms: { go: { steps: [{ step: 'move', move: `${full(bench)}/wave` }] } } });
+  const { kinds, renamed } = brought(world(S, [cup, bench], [[full(cup), 9]]), world(T, [low, kind('mine:cup')]));
+  assert.deepEqual(renamed, { 'mine:bench': 'mine:bench_2', 'mine:cup': 'mine:cup_2' });
+  const bench2 = full({ ...bench, kind: 'mine:bench_2' });
+  assert.deepEqual(kinds.toSorted(), [bench2, full({ ...cup, kind: 'mine:cup_2', forms: { go: { steps: [{ step: 'move', move: `${bench2}/wave` }] } } })].toSorted());
+  assert.deepEqual(brought(world(S, [cup, bench], [[full(cup), 9]]), world(T, [low])).renamed, renamed, 'a kind whose record names one of them is another record, so it has another name too');
+});
+
 test('nothing is renamed where no name is there with another record', () => {
   const file = world(S, [high, kind('mine:cup')], [[full(high), 9]]);
   for (const here of [world(T, []), world(T, [high]), world(T, [kind('mine:table')]), world(T, [low, high])]) {

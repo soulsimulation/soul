@@ -25,14 +25,16 @@ export function ownNames(file, target, { pinned = [], nameOf }) {
   const has = new Set([...pinned, ...defined(target.nodes).map((n) => n.fields[1])]), taken = new Set([...has].map(plainKind));
   const own = new Map(defined(file.nodes).filter((n) => !byEngine(n) && !has.has(n.fields[1])).map((n) => [n.fields[1], recordOf(n)]).filter(([, record]) => record));
   const others = new Set([...own.keys()].map(plainKind).filter((k) => taken.has(k)));
-  const isOne = (s) => others.has(s) || (own.has(s) && others.has(plainKind(s)));
+  // a record names another kind by its full name, and a movement of it as `<full name>/<movement>` (the engine's `own_moves::parts`)
+  const fullIn = (s) => [s, s.slice(0, Math.max(0, s.lastIndexOf('/')))].find((k) => own.has(k));
+  const isOne = (s) => others.has(s) || others.has(plainKind(fullIn(s) ?? ''));
   for (let before = 0; before !== others.size;) { before = others.size; for (const [full, record] of own) if (names(record, isOne)) others.add(plainKind(full)); }
   if (!others.size) return { file, renamed: {} };
 
   const inFile = new Set(file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) ? [String(n.fields?.[1])] : [])]).map(plainKind));
   const by = (n) => { // the file's names and records under the number `n`
     const plain = new Map([...others].map((k) => [k, `${k}_${n}`])), full = new Map();
-    const other = (s) => plain.get(s) ?? (own.has(s) && plain.has(plainKind(s)) ? made(s).kind : undefined);
+    const other = (s) => { const k = fullIn(s); return plain.get(s) ?? (k && plain.has(plainKind(k)) ? made(k).kind + s.slice(k.length) : undefined); };
     const made = (s) => { // a record may name another by its full name, which that one's record gives
       if (full.has(s)) return full.get(s);
       full.set(s, { kind: s });
