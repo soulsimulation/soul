@@ -1,5 +1,5 @@
 # develop guide tips
-When: something at home did not go as you thought. What our own agents learned the hard way.
+When: something at home did not go as you thought. Learned the hard way.
 
 **The world does not start**
 - `--plan` with the same line says why. "builds the engine": the sources are not a release's, or a file in `v2/` or `content/` was
@@ -18,7 +18,7 @@ When: something at home did not go as you thought. What our own agents learned t
   the first command wakes another.
 - `form-not-offered`: a kind is no act. `<f>/soul inspect <id>` lists what the thing offers, each with its `act`.
 - "NOT sent ... sends it once it does": wait; do not send it again.
-- A refusal names the way out: `fix`, `try`, `nearest`, "free spot". Do that before anything else.
+- A refusal names the way out: `fix`, `try`, `nearest`, "free spot". Do that first.
 
 **An edit**
 - `edit.overlaps-thing`, or a Soul stands there: another spot, `<f>/god clear <x>,<z> --size 2x2`.
