@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { request } from './client.mjs';
 import { startSlow } from './slow-storage-fixture.mjs';
-import { planFile, readPlan } from '../schedule/plan.mjs';
+import { flushed } from '../home/flushed.mjs';
+import { newPlan, planFile, readPlan, writePlan } from '../schedule/plan.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-plan-on-disk-')), SOUL = 's_slowstorage', WRITE_MS = 1500;
@@ -17,17 +18,19 @@ after(async () => {
   for (const kill of kills) await kill();
   await removeDir(dir);
 });
-const set = (text) => ({ op: 'plan', do: 'set', steps: [`act ${text}`] });
 
-test('a plan is answered only after its flush, other commands meanwhile; killed after the answer, the client still has it', async () => {
-  const home = join(dir, 'slow', '.souls'), d = await startSlow(home, { writeMs: WRITE_MS });
+test('a plan\'s change is answered only after its flush, other commands meanwhile; killed after the answer, the client still has it', async () => {
+  // No world is needed for a plan that waits: it stands from before, and its owner stops it. `set` and `go` answer the same way.
+  const home = join(dir, 'slow', '.souls'), file = planFile(home, SOUL), before = newPlan(['wait 1h'], Date.now());
+  writePlan(file, before);
+  const d = await startSlow(home, { writeMs: WRITE_MS });
   kills.push(d.kill);
   const flushes = () => d.records().filter((r) => r.k === 'call' && r.call === 'sync (promise)' && r.file === 'plan.json').length;
-  const asked = performance.now();
   let answeredAt = null;
-  const answer = request(d.rt.socket, set('walk:3,4'), 60_000).then((a) => { answeredAt = performance.now(); return a; });
-  // Once the plan's file stands, its flush is held for WRITE_MS more: `log` is answered in that time, the plan is not.
-  while (!readPlan(planFile(home, SOUL)) && answeredAt === null) await new Promise((ok) => setTimeout(ok, 20));
+  const answer = request(d.rt.socket, { op: 'plan', do: 'stop' }, 60_000).then((a) => { answeredAt = performance.now(); return a; });
+  // Once the plan's file says so, its flush is held for WRITE_MS more: `log` is answered in that time, the plan is not.
+  while (readPlan(file)?.status === 'running' && answeredAt === null) await new Promise((ok) => setTimeout(ok, 20));
+  const written = performance.now();
   assert.equal((await request(d.rt.socket, { op: 'log' }, 30_000)).ok, true);
   assert.equal(answeredAt, null, 'not answered while its flush is held');
   assert.equal(flushes(), 0);
@@ -35,23 +38,18 @@ test('a plan is answered only after its flush, other commands meanwhile; killed 
   assert.equal(said.ok, true, JSON.stringify(said));
   assert.equal(said.unsaved, undefined);
   assert.equal(flushes(), 1, 'flushed before the answer');
+  assert.ok(answeredAt - written >= WRITE_MS - 100, `held ${Math.round(answeredAt - written)} ms`);
   await d.kill();
-  const kept = readPlan(planFile(home, SOUL));
-  assert.equal(kept.id, said.plan.id);
-  const again = await startSlow(home, { out: join(dir, 'slow', 'again.jsonl') });
-  kills.push(again.kill);
-  assert.equal((await request(again.rt.socket, { op: 'plan', do: 'list' }, 30_000)).plan.id, said.plan.id);
-  console.log(`# held ${WRITE_MS} ms a write: the plan's answer took ${Math.round(answeredAt - asked)} ms`);
+  assert.deepEqual([readPlan(file).id, readPlan(file).status], [before.id, said.plan.status]);
+  assert.notEqual(said.plan.status, 'running');
 });
 
-test('on an ordinary disk the flush costs an answer little', async () => {
-  const home = join(dir, 'fast', '.souls'), d = await startSlow(home);
-  kills.push(d.kill);
+test('a flush says why it could not be made, and never throws', async () => {
+  const file = join(dir, 'one.json');
+  writePlan(file, newPlan(['wait 1h'], 0));
   const took = [];
-  for (let i = 0; i < 10; i++) {
-    const t = performance.now();
-    assert.equal((await request(d.rt.socket, set(`walk:${i},4`), 30_000)).ok, true);
-    took.push(Math.round(performance.now() - t));
-  }
-  console.log(`# ordinary disk, ten plans, ms: ${took.join(' ')}`);
+  for (let i = 0; i < 20; i++) { writePlan(file, newPlan(['wait 1h'], i)); const t = performance.now(); assert.equal(await flushed(file), null); took.push(performance.now() - t); }
+  took.sort((a, b) => a - b);
+  console.log(`# this disk, 20 flushes: median ${took[10].toFixed(1)} ms, worst ${took[19].toFixed(1)} ms`);
+  assert.equal(await flushed(join(dir, 'none.json')), 'ENOENT');
 });
