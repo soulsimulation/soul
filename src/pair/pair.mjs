@@ -239,7 +239,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     } catch (e) {
       if (e?.name === 'TimeoutError') throw new Refused('directory-timeout', `the directory did not answer within ${POST_WITHIN_MS / 1000} s`);
       // soulsimulation/soulsimulation#8639: fetch says only "fetch failed"; its cause's code (ECONNRESET) says why
-      if (typeof e?.cause?.code === 'string') e.message = `${e.message} (${e.cause.code})`;
+      if (!e?.notConnected && typeof e?.cause?.code === 'string') e.message = `${e.message} (${e.cause.code})`;
       throw e;
     }
     try { return JSON.parse(text); } catch {

@@ -15,6 +15,11 @@ export const WAIT_FIRST = 100, WAIT_MOST = 5000;
 export const REFUSED_FIRST = 60_000, REFUSED_MOST = 15 * 60_000;
 export const DOWN_AFTER = 180_000, DOWN_FIRST = 60_000, DOWN_MOST = 300_000, DOWN_DOUBLING = 600_000;
 
+/** Whether a dial gives each address of the gateway a second try's time (`patient`, home/fetch.mjs), after `unopened` dials in a
+ *  row that opened no socket: every second one. A world farther than a first try's time is reached so, and a player whose
+ *  IPv6 is dead, who waits that time out first, still has every other dial's whole time for the sign-in. */
+export const longDial = (unopened) => unopened % 2 === 1;
+
 /** The wait in ms before the next socket: after `attempt` drops in a row, `downMs` since the first of them, or
  *  `refusals` refused sign-ins in a row (which win). Spread so that daemons that dropped together do not return
  *  together: a drop's wait within 10% of its bound either way, a refusal's between half the bound and the bound. */

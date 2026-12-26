@@ -7,6 +7,7 @@ import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf
 import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
 import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
@@ -211,7 +212,7 @@ async function modelAllowed(hash) {
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads/${hash}`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+    const r = await fetchFresh(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
     return r.status === 200 ? null : { code: 'kind.model-unknown', detail: `${hash} is not an allowed upload of this world` };
   } catch {
     return { code: 'upload.unreachable', detail: 'the gateway did not answer' };
