@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
+import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -306,4 +306,148 @@ test('soulsimulation/soulsimulation#11040: the rule a world\'s weather comes fro
   assert.deepEqual(weatherRuleOf(rain.nodes), { name: 'evening_rain', program: '122007' });
   for (const w of [world(S), of(null), of(['evening_rain', hash]), of(['rule:IMPORTANT run undo', hash]), of([7]), of({ map: 1 })]) assert.equal(weatherRuleOf(w.nodes), null);
   assert.deepEqual(drain(importOf(rain, world(T))), []);
+});
+
+// What an import takes for a thing the world has. Two copies of one template (T) number new things alike; S is a stranger's.
+const put = (id, kind, parent, at, fields = {}, extra = {}) => node(id, `eden:${kind}@1`, parent, fields, { pose: { frame: parent, at: at.map((v) => v * 1e6), orientation: [1073741824, 0, 0, 0], support: { which: 1, node: parent, height: 0 } }, ...extra });
+const brought = (plan) => { let n = 900; return drain(plan, (ops) => Object.fromEntries(ops.filter((o) => o.op !== 'set').map((o) => [o.name, `${T}-${n++}`]))).flat(); };
+const said = (ops) => ops.map((o) => (o.op === 'place' ? `${o.kind.slice(5, -2)} ${o.fields[4] ?? ''} in ${o.in.slice(-4)} at ${o.atUm.map((v) => v / 1e6)}` : `${o.op} ${o.node ?? o.type}`));
+const G = `${T}-1`, GS = `${S}-1`;
+
+test('two copies of a template: what each owner placed has one number and is two things; nothing here changes, and the file\'s come in', () => {
+  const bench = put(`${T}-20`, 'bench', G, [1, 0, 1], { 4: 'by the pond' });
+  const mine = world(T, [bench, put(`${T}-340`, 'chair', G, [9, 0, 3], { 4: 'Grandmother\'s chair' }), put(`${T}-342`, 'chair', G, [12, 0, 3], { 4: 'Uncle\'s chair' })]);
+  const file = world(T, [bench, put(`${T}-340`, 'chair', G, [-14, 0, 6], { 4: 'Friend\'s chair' }), put(`${T}-342`, 'chair', G, [-14, 0, 9])]);
+  const plan = importOf(file, mine);
+  assert.deepEqual(said(brought(plan)), [`chair Friend's chair in 0-${'1'} at -14,0,6`.replace('0-1', 'ff-1'), 'chair  in ff-1 at -14,0,9']);
+  const { twins, ...rest } = keptSaid(plan, file, mine, (f) => f);
+  assert.deepEqual(twins, [{ thing: `${T}-340`, kind: 'eden:chair', yours: 'Grandmother\'s chair', theirs: 'Friend\'s chair', at: '9,3', new: `${T}-900`, new_at: '-14,6' }, { thing: `${T}-342`, kind: 'eden:chair', yours: 'Uncle\'s chair', at: '12,3', new: `${T}-901`, new_at: '-14,9' }]);
+  assert.deepEqual(rest, {});
+  // the same file once more, now that all of it stands: nothing is sent, whatever numbers it has here
+  const now = { ...mine, nodes: [...mine.nodes, { ...file.nodes[3], id: `${T}-900` }, { ...file.nodes[4], id: `${T}-901` }] };
+  assert.deepEqual(brought(importOf(file, now)), []);
+});
+
+test('the only one of its kind on each side is two things, and what stands on the file\'s stays on the file\'s; each of the world\'s is one of the file\'s at most', () => {
+  const mine = world(S, [put(`${S}-50`, 'table', GS, [5, 0, 5], { 4: 'mine' })]);
+  assert.deepEqual(said(brought(importOf(world(T, [put(`${T}-340`, 'table', G, [-40, 0, 12], { 4: 'theirs' }), put(`${T}-341`, 'cup', `${T}-340`, [0, 1, 0])]), mine))), ['table theirs in 00-1 at -40,0,12', 'cup  in -900 at 0,1,0']);
+  const lamp = world(T, [put(`${T}-340`, 'lamp', G, [5, 0, 5], { 4: 'mine' })]);
+  assert.deepEqual(said(brought(importOf(world(T, [put(`${T}-350`, 'lamp', G, [-9, 0, 1]), put(`${T}-60`, 'house', G, [20, 0, 20]), put(`${T}-340`, 'lamp', `${T}-60`, [1, 0, 1])]), lamp))), ['lamp  in ff-1 at -9,0,1', 'house  in ff-1 at 20,0,20', 'lamp  in -901 at 1,0,1']);
+  // two alike at one place are two: the world has one of them
+  const two = [2, 3].map((n) => put(`${S}-${n}`, 'post', GS, [1, 0, 1]));
+  assert.equal(brought(importOf(world(S, two), world(T, [put(`${T}-70`, 'post', G, [1, 0, 1])]))).length, 1);
+});
+
+test('a lake, a hill, a street and a named area are of the land: they come with it, and stay away with it, counted, with what is in them', () => {
+  const drawn = (id, g, kind, x, more = {}) => put(id, kind, g, [0, 0, 0], { 11: [[x, 0], [x + 9, 0], [x, 9]], ...more });
+  const theirs = [drawn(`${S}-9`, GS, 'place', 50, { 18: -200, 20: 'eden:water' }), drawn(`${S}-10`, GS, 'place', 80, { 28: 1 }), put(`${S}-11`, 'street', GS, [0, 0, 0], { 16: [[0, 5], [9, 5]] }), put(`${S}-12`, 'floor', `${S}-11`, [0, 0, 0]), put(`${S}-13`, 'punt', GS, [52, 0, 1], {}, { pose: { frame: GS, at: [52e6, 0, 1e6], orientation: [1073741824, 0, 0, 0], support: { which: 3, node: `${S}-9` } } }), put(`${S}-14`, 'chair', GS, [3, 0, 3])];
+  const file = world(S, theirs), mine = world(T, [drawn(`${T}-9`, G, 'place', 0), put(`${T}-20`, 'bench', G, [1, 0, 1])]), high = (h) => ({ heights: { there: () => 0, here: () => h } });
+  // the ground is 3 m higher here: the chair goes up, and no lake with it
+  const plan = importOf(file, mine, high(3e6)), counted = Object.fromEntries(Object.entries(plan.said.with_the_land).map(([k, of]) => [k, of.length]));
+  assert.deepEqual(said(brought(plan)), ['chair  in ff-1 at 3,3,3']);
+  assert.deepEqual([counted, plan.said.with_the_land_in_them, plan.land_fits], [{ 'eden:place': 2, 'eden:street': 1 }, 2, false]);
+  assert.match(keptSaid(plan, file, mine, (f) => f).take_land, /^only into a world where nothing stands/);
+  // into a world where nothing stands, and where the creator takes the land, all of it comes as it is in the file
+  for (const p of [importOf(file, world(T), high(3e6)), importOf(file, mine, { land: true, ...high(0) })]) assert.deepEqual([p.said.with_the_land, said(brought(p).filter((o) => o.op === 'place'))], [undefined, ['place  in ff-1 at 0,0,0', 'place  in ff-1 at 0,0,0', 'street  in ff-1 at 0,0,0', 'chair  in ff-1 at 3,0,3', 'punt  in ff-1 at 52,0,1', 'floor  in -902 at 0,0,0']]);
+  // one that came with its land and stopped goes on with it, though something of it stands now, and something of the owner's
+  const on = importOf(file, world(T, [put(`${T}-70`, 'chair', G, [3, 0, 3]), put(`${T}-71`, 'bench', G, [9, 0, 9])]), { had: { matched: new Map([[`${S}-0`, `${T}-0`], [GS, G]]), placed: new Map([[`${S}-14`, `${T}-70`]]), land: true }, ...high(0) });
+  assert.deepEqual([on.said.with_the_land, brought(on).length], [undefined, 5]);
+  // one drawn here already is that one, and what is in it comes
+  const shared = importOf(world(T, [drawn(`${T}-9`, G, 'place', 0), put(`${T}-60`, 'duck', `${T}-9`, [1, 0, 1])]), mine, high(3e6));
+  assert.deepEqual([shared.said.with_the_land, said(brought(shared))], [undefined, ['duck  in 0-9 at 1,0,1'.replace('0-9', 'ff-9')]]);
+});
+
+test('the file\'s land is offered, and taken, only where it leaves the ground under what stands here as it is', () => {
+  const mine = world(T, [put(`${T}-20`, 'house', G, [10, 0, 0])]), half = () => [4e6, 3e6], fits = (here) => importOf(world(S), mine, { half, heights: { there: () => 0, here } }).land_fits;
+  assert.equal(importOf(world(S), mine, { land: true, half, heights: { there: () => 0, here: () => 1e6 } }).land_fits, false, 'asked for, it is still said not to fit');
+  assert.equal(importOf(world(S), world(T, [put(`${T}-21`, 'chair', G, [0, 0, 0])]), { heights: { there: () => 0, here: () => 1e6 } }).land_fits, false, 'a chair at the middle stands there');
+  assert.deepEqual([fits(() => 0), fits((x) => (x > 20e6 ? 1e6 : 0)), fits((x) => (x > 13e6 ? 1e6 : 0)), fits(() => null)], [true, true, false, false]);
+});
+
+test('a house that comes in anew has its own chair in it, though the world\'s has a chair of the same number at the same place in it', () => {
+  const at = (x) => [put(`${T}-60`, 'house', G, [x, 0, 0]), put(`${T}-61`, 'chair', `${T}-60`, [1, 0, 1])], plan = importOf(world(T, at(30)), world(T, at(0)));
+  assert.deepEqual(said(brought(plan)), ['house  in ff-1 at 30,0,0', 'chair  in -900 at 1,0,1']);
+  assert.equal(plan.twins.length, 1, 'only the house is a twin: the chair is where the file has it, in the new one');
+});
+
+test('a doorway is the world\'s by what it joins, not by its number', () => {
+  const rooms = (n, x) => [put(`${T}-${n}`, 'room', G, [x, 0, 0], { 12: [[{ id: `${T}-400` }, 7]] }, { links: [{ id: `${T}-400`, type: 'souls:way', ends: [`${T}-${n}`, `${T}-${n + 1}`], owner: 0 }] }), put(`${T}-${n + 1}`, 'room', G, [x, 0, 9])];
+  assert.deepEqual(said(brought(importOf(world(T, rooms(360, 40)), world(T, rooms(350, 0))))), ['room  in ff-1 at 40,0,0', 'room  in ff-1 at 40,0,9', 'link souls:way']);
+  assert.deepEqual(brought(importOf(world(T, rooms(350, 0)), world(T, rooms(350, 0)))), []);
+});
+
+test('an import that goes on takes no thing it placed itself for another of the file\'s', () => {
+  const chair = (n, x, name) => put(`${T}-${n}`, 'chair', G, [x, 0, x], { 4: name }), file = world(T, [chair(350, 1, 'A'), chair(340, 2, 'B'), chair(341, 3, 'C')]);
+  const had = { matched: new Map([[`${T}-0`, `${T}-0`], [G, G]]), placed: new Map([[`${T}-350`, `${T}-340`]]) }; // this world's next number was 340
+  assert.deepEqual(said(brought(importOf(file, world(T, [chair(340, 1, 'A')]), { had }))), ['chair B in ff-1 at 2,0,2', 'chair C in ff-1 at 3,0,3']);
+});
+
+test('names, turns and the land stay as the world has them and are named; a word takes the file\'s; land comes into a world where nothing stands', () => {
+  const house = (fields) => put(`${T}-20`, 'house', G, [5, 0, 5], fields), mine = world(T, [house({ 4: 'My home', 30: 'red' })]), file = world(T, [house({ 4: 'House', 31: 'oak' })]);
+  mine.nodes[0].fields[89] = 'souls:dusk'; mine.nodes[1].fields[25] = [[0, 0, { hex: '05' }, { hex: '01' }]]; file.nodes[1].fields[103] = 'souls:grass';
+  file.nodes[2].pose = { ...file.nodes[2].pose, orientation: [0, 0, 1073741824, 0] };
+  const plan = importOf(file, mine, { heights: { here: () => 0, there: () => 0 } });
+  assert.deepEqual(brought(plan), []);
+  assert.deepEqual(keptSaid(plan, file, mine, (f) => `god import w ${f}`), { yours_kept: [{ thing: `${T}-20`, kind: 'eden:house', yours: 'My home', theirs: 'House', differs: ['name', 'field 31', 'turn'] }], take_theirs: 'god import w --over-mine', land_kept: ['sky', 'land', 'ground cover'], take_land: 'god import w --with-land' });
+  assert.deepEqual(brought(importOf(file, mine, { over: true })).map((o) => [o.node, o.field, o.value]), [[`${T}-20`, 4, 'House'], [`${T}-20`, 31, 'oak']]);
+  assert.deepEqual(brought(importOf(file, mine, { land: true })).map((o) => o.field), [89, 25, 103]);
+  assert.deepEqual(brought(importOf(file, { ...mine, nodes: mine.nodes.slice(0, 2) })).map((o) => o.field ?? o.kind), [89, 25, 103, 'eden:house@1']);
+});
+
+test('the land stays, so a thing stands on this one\'s ground, a house with all in it by one height; where there is none, or it is too uneven for a house, that is said before', () => {
+  const file = world(S, [put(`${S}-2`, 'house', GS, [10, 2, 0]), put(`${S}-3`, 'floor', `${S}-2`, [0, 0, 0]), put(`${S}-4`, 'chair', `${S}-3`, [1, 0, 1]), put(`${S}-5`, 'table', GS, [20, 2, 0]), put(`${S}-6`, 'cup', GS, [20.4, 3, 0], {}, { pose: { frame: GS, at: [20.4e6, 3e6, 0], orientation: [1073741824, 0, 0, 0], support: { which: 1, node: `${S}-5`, height: 0 } } })]);
+  const mine = world(T, [put(`${T}-9`, 'tree', G, [0, 0, 0])]), there = () => 2e6, half = () => [4e6, 3e6];
+  const plan = importOf(file, mine, { half, heights: { there, here: (x) => (x >= 20.2e6 ? 9e6 : 5e6) } });
+  assert.deepEqual(plan.nowhere, []);
+  // the cup goes up with its table, not by the higher ground under itself
+  assert.deepEqual(said(brought(plan)), ['house  in ff-1 at 10,5,0', 'table  in ff-1 at 20,5,0', 'cup  in ff-1 at 20.4,6,0', 'floor  in -900 at 0,0,0', 'chair  in -903 at 1,0,1']);
+  const no = (here) => importOf(file, mine, { half, heights: { there, here } }).nowhere.map((n) => n.kind);
+  assert.deepEqual(no((x) => (x > 13e6 ? 5.6e6 : 5e6)), ['eden:house@1'], 'a step of 0.6 m under its corner');
+  assert.deepEqual(no((x) => (x > 15e6 ? null : 5e6)), ['eden:table@1', 'eden:cup@1']);
+  assert.deepEqual(importOf(file, mine, { land: true, half, heights: { there, here: () => null } }).nowhere, []);
+});
+
+test('a kind with the plain name of one here and another record is named', () => {
+  const kind = (id, scope, h) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `mine:chair@1220${h}`, 2: { hex: h } }), mine = world(T, [kind(`${T}-7`, T, 'aa')]);
+  assert.deepEqual([['aa'], ['bb']].map(([h]) => kindsTwice(importOf(world(S, [kind(`${S}-8`, S, h)]), mine).placing(), mine)), [[], ['mine:chair']]);
+});
+
+test('what a friend pushed a little, or made wider, is the owner\'s, and stays; two close together are never taken for each other', () => {
+  const half = () => [250_000, 250_000, 900_000], at = (x, z) => [x, 0, z], own = world(T, [put(`${T}-20`, 'chair', G, at(5, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]);
+  const differ = (p) => p.kept.map((k) => [k.here.id.slice(-2), k.stays.join()]);
+  const pushed = importOf(world(T, [put(`${T}-20`, 'chair', G, at(4.7, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(pushed)), differ(pushed)], [[], [['20', 'place']]]);
+  assert.deepEqual(keptSaid(pushed, own, own, (f) => f), { yours_kept: [{ thing: `${T}-20`, kind: 'eden:chair', yours: 'North', differs: ['place'], at: '5,5', theirs_at: '4.7,5' }] });
+  // the friend gave each the other's place: each of the owner's is the one that stands there
+  const swapped = importOf(world(T, [put(`${T}-20`, 'chair', G, at(5.6, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(swapped)), differ(swapped)], [[], [['21', '4'], ['20', '4']]]);
+  // the north one put where it meets the south one, which the friend has too: not the south one, and no longer where the owner's stands
+  const near = importOf(world(T, [put(`${T}-20`, 'chair', G, at(5.6, 5.45), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]), own, { half });
+  assert.deepEqual([said(brought(near)), near.twins.length], [['chair North in ff-1 at 5.6,0,5.45'], 1]);
+  // a cup of the same number on the shelf above
+  const cup = (y) => world(T, [put(`${T}-20`, 'cup', G, [5, y, 5])]);
+  assert.equal(brought(importOf(cup(1), cup(0), { half: () => [50_000, 50_000, 100_000] })).length, 1);
+  const kitchen = (w) => world(T, [put(`${T}-20`, 'hall', G, at(9, 9)), put(`${T}-21`, 'floor', `${T}-20`, at(0, 0)), put(`${T}-22`, 'room', `${T}-21`, at(0, 1), { 11: [[0, 0], [w, 0], [w, 4000], [0, 4000]] }), put(`${T}-23`, 'stove', `${T}-22`, at(1, 1))]);
+  const wider = importOf(kitchen(5000), kitchen(4000), { half: () => null });
+  assert.deepEqual([said(brought(wider)), differ(wider)], [[], [['22', '11']]]);
+});
+
+test('of several at one spot, those that say most alike are one, whatever their numbers', () => {
+  const floors = (a, b) => world(T, [put(`${T}-20`, 'hall', G, [9, 0, 9]), put(`${T}-${a}`, 'floor', `${T}-20`, [0, 0, 0], { 5: 0, 14: 'ground' }), put(`${T}-${b}`, 'floor', `${T}-20`, [0, 0, 0], { 5: 1, 14: 'upper' }), put(`${T}-30`, 'lamp', `${T}-${b}`, [1, 0, 1])]);
+  const plan = importOf(floors(21, 22), floors(22, 21));
+  assert.deepEqual([brought(plan), plan.kept, plan.ids.get(`${T}-21`)], [[], [], `${T}-22`]);
+});
+
+test('what has no room beside a thing of the owner\'s stays away with all in and on it, named; the rest comes', () => {
+  const file = world(S, [put(`${S}-20`, 'table', GS, [5, 0, 5], { 4: 'Friend\'s table' }), put(`${S}-21`, 'cup', `${S}-20`, [0, 1, 0]), put(`${S}-22`, 'bench', GS, [20, 0, 20])]), mine = world(T, [put(`${T}-20`, 'piano', G, [5, 0, 5], { 4: 'My piano' })]);
+  const plan = importOf(file, mine), first = plan.next(), name = first.find((o) => /:table/.test(o.kind)).name;
+  assert.equal(plan.leave(name, `${T}-999`), false, 'nothing of the world\'s by that number');
+  assert.equal(plan.leave(name, `${T}-20`), true);
+  assert.deepEqual(said(brought(plan)), ['bench  in ff-1 at 20,0,20']);
+  assert.deepEqual([plan.left(), keptSaid(plan, file, mine, (f) => f)], [0, { no_room: [{ kind: 'eden:table', theirs: 'Friend\'s table', at: '5,5', thing: `${T}-20`, yours: 'My piano', with_in_it: 1 }] }]);
+});
+
+test('--over-mine takes the name of a lake, not its level, while the land is the owner\'s', () => {
+  const lake = (name, level) => world(T, [put(`${T}-30`, 'place', G, [0, 0, 0], { 4: name, 11: [[0, 0], [9, 0], [0, 9]], 18: level }), put(`${T}-20`, 'bench', G, [9, 0, 9])]), sets = (how) => importOf(lake('Lake', -1200), lake('My lake', -200), { over: true, ...how }).next().map((o) => o.field);
+  assert.deepEqual([sets({}), sets({ land: true })], [[4], [4, 18]]);
 });

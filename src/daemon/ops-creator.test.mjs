@@ -807,6 +807,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
     writeFileSync(join(home, 'kinds', `${name}.kinds`), 'x');
     const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0 };
     let next = 3, records = new Map();
+    w.next = (n) => { next = n; };
     const make = (n) => {
       const { kind, up, at, fields } = things.get(n), kids = [...things].filter(([, x]) => x.up === n).map(([k]) => make(k));
       const b = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(up ? [[3, [SCOPE, up]]] : []), ...(fields ? [[6, new Map(Object.entries(fields).map(([k, v]) => [Number(k), v]))]] : []), ...(at ? [[7, new Map([[1, [[SCOPE, up]]], [2, at], [3, [1, 0, 0, 0]], [4, new Map([[1, 1], [2, [SCOPE, up]], [3, 0]])]])]] : []), [10, kids]]));
@@ -839,6 +840,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
             sent.push(ops);
             if (ops[0].op === 'remove') answers.set(sequence, { answer: 2, reason: 'edit.node-unknown' });
             else if (++w.edits === w.refuse) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0 });
+            else if (w.through?.(ops)) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: w.through(ops) });
             else { const names = {}; for (const o of ops) { if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
             if (w.lose && w.edits === w.lose) { w.lose = 0; w.lost?.(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
           }
@@ -862,6 +864,17 @@ test('an import that stopped goes on by the same command, after a refusal and af
     put(2, PINS[2], 1, [5, 0, 5]), put(3, PINS[2], 1, [5, 0, 5]), put(4, PINS[3], 2, [1, 0, 0]), put(5, PINS[3], 3, [1, 0, 0]), put(6, PINS[3], 4, [0, 1, 0]), put(7, PINS[3], 5, [0, 1, 0])] }));
   const stands = (w) => [...w.things.values()].map((x) => `${short(x.kind)} ${short(w.things.get(x.up)?.kind)} ${x.at ?? ''}`).sort();
   const whole = ['eden:bench eden:ground 5,0,5', 'eden:bench eden:ground 5,0,5', 'eden:cup eden:bench 1,0,0', 'eden:cup eden:bench 1,0,0', 'eden:cup eden:cup 0,1,0', 'eden:cup eden:cup 0,1,0', 'eden:ground souls:place ', 'souls:place  '];
+
+  // a cup of the owner's stands where the file's first bench would: that bench stays away with its cups, and the rest comes
+  const full = worldIn('full'), intoFull = await full.client('');
+  full.things.set(3, { kind: PINS[3], up: 2, at: [5, 0, 5] }); full.next(4);
+  full.through = (ops) => (ops.length > 1 && short(ops[0].kind) === 'eden:bench' ? `the edit's place ${ops[0].name} would stand through "a (${W}-1) at (0.00, 0.00, 0.00) m" (${W}-3) at (5.00, 0.00, 5.00) m; no free spot within 5 m` : null);
+  const some = await intoFull();
+  assert.deepEqual([some.ok, some.edits, some.placed, some.no_room], [true, 3, 3, [{ kind: 'eden:bench', at: '0,0', thing: `${W}-3`, with_in_it: 2 }]], JSON.stringify(some));
+  // two of the file's own through each other: nothing stands there, so it stops, and says so
+  const own = worldIn('own'), intoOwn = await own.client('');
+  own.through = () => 'the edit\'s place 1 would stand through the edit\'s place 2 at (5.00, 0.00, 5.00) m; no free spot within 5 m';
+  assert.deepEqual([(await intoOwn()).code, own.sent.length], ['edit.overlaps-thing', 1]);
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;

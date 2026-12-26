@@ -141,10 +141,12 @@
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
 //                                                with the models its own kinds are drawn by
-//   souls-god.mjs import <file> [--without-them] such a file's nodes into this world, as edits, parents first; before
-//                                                them the models it lacks. Things of a kind this world does not have are
-//                                                named and nothing is sent; --without-them leaves them out. One that
-//                                                stopped goes on by the same command, and places nothing twice
+//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine]   such a file's nodes into this world, as
+//                                                edits, parents first; before them the models it lacks. What stands here
+//                                                stays as it is, land and names too, unless --with-land, --over-mine.
+//                                                Things of a kind this world does not have are named and nothing is
+//                                                sent; --without-them leaves them out. One that stopped goes on by the
+//                                                same command, and places nothing twice
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -641,6 +643,8 @@ export const FIX = {
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
   'import.kind-missing': 'the same command with --without-them brings the rest, without those things and what stands in or on them; or make the kinds here first (`define`)',
+  'import.no-ground': 'make land there first (`land extend`, `land flatten`), or import into a world where nothing stands: the file\'s land goes in with its things there',
+  'import.land-under-things': 'the same command without --with-land brings the things and leaves your land; or import into a world where nothing stands',
   'import.too-large': 'export a smaller part of the world, or its kinds alone',
   'import.running': 'wait for its answer: one import at a time',
   'import.unsettled': 'send the same command again in a minute',
@@ -1499,9 +1503,9 @@ export function requestOf(argv) {
     return { named: { file: absolute(files[0]), dry: rest.includes('--dry-run'), ...(terrain ? { terrain: absolute(terrain) } : {}) }, creator };
   }
   if (verb === 'export' || verb === 'import') {
-    const words = verb === 'import' ? rest.filter((w) => w !== '--without-them') : rest;
-    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them]' : '[file]'}`);
-    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(words.length < rest.length ? { without: true } : {}) }, creator };
+    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
+    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine]' : '[file]'}`);
+    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'make' || (verb === 'check' && rest[0] === 'make')) return { make: verb === 'make' ? makeOf(rest) : { ...makeOf(rest.slice(1)), dry: true }, creator };
