@@ -192,7 +192,7 @@ test('an import that went on after the world started anew is taken back as far a
     for (let k = 1; k <= 6; k++) { if (k === 5) w.done = []; await w.step(`house${k}`, 'import-a', `import ${k}`); }
     const a = await undo();
     assert.deepEqual([a.ok, a.steps, a.edits_before], [true, 2, 4], JSON.stringify(a));
-    assert.match(a.note, /the first 4 edits of this import are not among those the world can undo/);
+    assert.match(a.note, /the first 4 edits of this import are no longer among those the world can undo: taken back before, or made before/);
     for (let k = 1; k <= 2; k++) await w.step(`house${k}`, 'import-b', `import ${k}`);
     const b = await creatorOp({ op: 'undo', build: 'import-b' });
     assert.deepEqual([b.ok, b.steps, b.edits_before, b.note], [true, 2, undefined, undefined]);

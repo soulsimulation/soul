@@ -476,6 +476,8 @@ async function editOnce(req) {
   return closing(undo ? out : namingThing(withChoices(out, w.ops), w));
 }
 
+/** On the answer of `undoBuild`: of an import, the numbers of the edits it took back (null for a step that is none of an import's). */
+const BACK = Symbol('back');
 /** A whole build undone, step by step (#3694); with `to`, a rewind (#3727): only its edits after the last of that step.
  *  soulsimulation/soulsimulation#9881: the world has one list of a creator's edits, the page's among them, and an undo
  *  takes the newest that stands. So the world is asked before each step, and each undo names the edit it means
@@ -487,8 +489,9 @@ async function undoBuild(build, to, dry) {
   const its = (e) => e.build === build && !(to !== null && e.step === to), isTo = (e) => e.build === build && e.step === to;
   const what = [];
   let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null, first = null; // `first`: of an import, the number of the first edit undone
+  const back = []; // and of all that were
   const undone = [], whole = new Set(); // the answers of the steps undone: what each left is said, not the last one's alone; and the steps of which all stays
-  const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(whole.size ? { steps_left: whole.size } : {}), ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
+  const sum = () => ({ [BACK]: back, build, ...(to !== null ? { to } : {}), steps, ...(whole.size ? { steps_left: whole.size } : {}), ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
   const stop = (code, detail, more = {}) => closing({ ok: false, code, sent: last !== null, ...sum(), ...more, detail }, null, { now: true });
   const sofar = () => (steps ? `${steps} of its steps ${steps === 1 ? 'was' : 'were'} undone before that` : 'nothing was undone');
@@ -512,7 +515,7 @@ async function undoBuild(build, to, dry) {
     if (a.never && !last) return undoBuildOwn(build, to, dry);
     if (!a.edits) return unread(a);
     // the last undo did not say what it took, and the edit it meant still stands
-    if (meant !== null && a.edits.some((e) => e.first === meant)) { steps--; return another(null); }
+    if (meant !== null && a.edits.some((e) => e.first === meant)) { steps--; back.pop(); return another(null); }
     if (to !== null && !a.edits.some(isTo)) return noStep(); // undone on the page since: a rewind to it would go too far
     if (byName && !top) {
       if (last || to !== null) break;
@@ -540,10 +543,11 @@ async function undoBuild(build, to, dry) {
     meant = went ? null : top.first;
     if (last.what) what.push(last.what);
     steps++;
+    back.push(editOf(top.step));
   }
   const { stands: _, ...end } = last ?? {};
-  // the world keeps for undo what was made since its last start: of an import that stopped before it and went on after, the first edits stay
-  const before = to === null && first > 1 ? { edits_before: first - 1, note: [end.note, `the first ${first === 2 ? 'edit of this import is' : `${first - 1} edits of this import are`} not among those the world can undo, which are none from before its last start: what they brought and still stands stays`].filter(Boolean).join('; ') } : {};
+  // the world keeps for undo what was made since its last start, which an import may have stopped before and gone on after
+  const before = to === null && first > 1 ? { edits_before: first - 1, note: [end.note, `the first ${first === 2 ? 'edit of this import is' : `${first - 1} edits of this import are`} no longer among those the world can undo: taken back before, or made before its last start, and then what ${first === 2 ? 'it' : 'they'} brought stands`].filter(Boolean).join('; ') } : {};
   return last ? { ...end, ...(whole.size ? { undone: steps > 0 } : {}), ...sum(), ...before } : closing({ ok: true, ...sum() }, null, { now: true });
 }
 /** `undoBuild` in a world that cannot say which edits stand: by the edits this daemon sent. The answer says so. */
@@ -563,16 +567,18 @@ async function undoBuildOwn(build, to, dry) {
     return closing(own({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }), null, { now: true });
   }
   let steps = 0, last = null;
-  const what = [], undone = [];
+  const what = [], undone = [], back = [];
   while (newest()?.build === build && !(to !== null && newest().step === to)) {
+    const step = newest().step;
     last = await editOnce({ op: 'undo' });
     if (!last.ok) break;
     undone.push(last);
     if (last.what) what.push(last.what);
     steps++;
+    back.push(editOf(step));
   }
   if (!last) return closing(own({ ok: true, build, to, steps: 0 }), null, { now: true });
-  return own({ ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}) });
+  return own({ ...last, [BACK]: back, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone), ...(to !== null ? { to } : {}) });
 }
 
 /** `stood`: an import's, what stands here already of its file (`plan.stoodHere`). */
@@ -1272,7 +1278,7 @@ export async function creatorOp(req) {
     case 'undo': {
       if (req.build === undefined) return editOnce(req);
       const a = await undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);
-      if (a.ok && !a.steps_left && req.to === undefined && !req.dry) importUndone(home, String(req.build), a.edits_before);
+      if (!req.dry) importUndone(home, String(req.build), (a[BACK] ?? []).filter((n) => n !== null));
       return a;
     }
   }

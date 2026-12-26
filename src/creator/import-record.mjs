@@ -9,7 +9,7 @@
 //                                                           without this rule took things alike by number alone: it is found anew
 //   { "ask": { sequence, actor, seen, rows, sets } }     an edit, before it is sent: what it makes, in the order of its operations
 //   { "took": { <the file's id>: <the world's> } }       its answer; null for one that was not made
-//   { "made": 4 }                                         its later edits were taken back: only so many of its edits stand
+//   { "back": [5, 6] }                                   the numbers of its edits that were taken back: what they set is to be set again
 //
 // An edit asked and not answered here is settled before anything else is sent: by the world's own answer to its number, or, when
 // the world keeps that no longer, by what stands (`foundIn`).
@@ -31,9 +31,9 @@ export function highest(ids, seen = {}) {
  *  written, and a record that cannot be read otherwise is refused: going on without it would place things twice. */
 export function recordOf(home, world, bytes) {
   const name = createHash('sha256').update(String(world)).update('\0').update(createHash('sha256').update(bytes).digest()).digest('hex').slice(0, 32);
-  const path = join(home, 'imports', `${name}.jsonl`), placed = new Map(), matched = new Map(), set = new Set();
-  const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); for (const f of ask?.sets ?? []) set.add(f); made++; } ask = null; };
-  let ask = null, text = null, land = false, build = null, made = 0;
+  const path = join(home, 'imports', `${name}.jsonl`), placed = new Map(), matched = new Map(), set = new Set(), sets = [], back = new Set(); // `sets`: by edit; `back`: the numbers of those taken back
+  const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); const its = back.has(sets.length + 1) ? [] : ask?.sets ?? []; for (const f of its) set.add(f); sets.push(its); } ask = null; };
+  let ask = null, text = null, land = false, build = null;
   try { text = readFileSync(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw refused(e.message, UNREAD); }
   const lines = text === null ? [] : text.split('\n'), torn = lines.pop();
   try {
@@ -45,7 +45,7 @@ export function recordOf(home, world, bytes) {
       if (typeof r.build === 'string') build = r.build;
       if (r.ask) { ask = r.ask; if (!Number.isSafeInteger(ask.sequence) || !Array.isArray(ask.rows) || !ask.seen) throw new Error('an edit that is no edit'); }
       if (r.took !== undefined) tookIt(r.took);
-      if (Number.isSafeInteger(r.made)) made = r.made;
+      if (Array.isArray(r.back)) { for (const n of r.back) { back.add(n); if (sets[n - 1]) sets[n - 1] = []; } set.clear(); for (const f of sets.flat()) set.add(f); }
     });
   } catch (e) { throw refused(`${path}: ${e.message}`, UNREAD); }
   if (torn) writeFileSync(path, lines.map((l) => `${l}\n`).join(''));
@@ -61,7 +61,7 @@ export function recordOf(home, world, bytes) {
   return {
     placed, matched, set, begun: () => begun, asked: () => ask, build: () => build,
     /** The step of its build the next edit is: they are numbered from the import's first, whatever stopped it between. */
-    step: () => `import ${made + 1}`,
+    step: () => `import ${sets.length + 1}`,
     get land() { return land; },
     /** The first line of a record. `called`: the build every edit of this import is a step of; one begun without it gets none. */
     matches(pairs, withLand = false, called = null) {
@@ -80,14 +80,17 @@ export function recordOf(home, world, bytes) {
 }
 /** The number of an import's edit by its step (`step` above), or null. */
 export const editOf = (step) => { const n = /^import (\d{1,9})$/.exec(String(step))?.[1]; return n ? Number(n) : null; };
-/** The import whose edits were the build `name` was taken back, but for its first `stand` edits: whole, it has come no way at all. */
-export function undone(home, name, stand = 0) {
+/** Of the import whose edits were the build `name`, those numbered `back` were taken back. When that is all of them, it has come no way at all. */
+export function undone(home, name, back) {
   const dir = join(home, 'imports');
+  if (!back.length) return;
   try {
     for (const f of readdirSync(dir)) {
-      const path = join(dir, f);
-      if (!readFileSync(path, 'utf8').split('\n').some((l) => { try { return JSON.parse(l).build === name; } catch { return false; } })) continue;
-      if (stand) appendFileSync(path, `${JSON.stringify({ made: stand })}\n`); else rmSync(path, { force: true });
+      const path = join(dir, f), text = readFileSync(path, 'utf8'), whole = text.slice(0, text.lastIndexOf('\n') + 1); // half a line was never written
+      const lines = whole.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+      if (!lines.some((r) => r.build === name)) continue;
+      const gone = new Set([...lines.flatMap((r) => r.back ?? []), ...back]), made = lines.filter((r) => r.took).length;
+      if (gone.size >= made && !lines.at(-1).ask) rmSync(path, { force: true }); else writeFileSync(path, `${whole}${JSON.stringify({ back })}\n`);
     }
   } catch { /* none is kept */ }
 }
