@@ -85,6 +85,12 @@ export function waitLine(rows, row, mine, word = 'build') {
   return `this ${word} is waiting: ${w.waits}; ${w.clears} (${w.why})`;
 }
 
+/** What this Soul does where it is itself in the way of the work `row`; null where it is not. */
+export function ownWay(rows, row, mine) {
+  const wait = waitOn(rows, row, mine);
+  return wait?.tested === 'body' && mine.includes(wait.body) && joinedBuild(row, mine) ? tryOf({ activity: row.id, who: 'you' }) : null;
+}
+
 /** What a member of a build that is over does next: in `events`, in `wait` and in a stream's line, whichever part it helped with. */
 const toGo = (id) => `you are free to go: \`leave ${id}\``;
 /** What says why the build `row` waits, or that it is over, as a note; `act`: there is something to try. */
@@ -101,6 +107,10 @@ export const GONE_MS = 5000;
 export const CALL_AGAIN_MS = 600_000;
 /** #8834: one build calls at most once in this time, whatever its causes do. What was left out is in the words of the next call, or in `look`. */
 export const CALL_EVERY_MS = 60_000;
+/** What a build lacks, by the world's name for it: no one in it can clear it, so it calls once in a build, and only
+ *  after it has stood this long: between two parts the world can say so for a moment. */
+const LACKS = new Set(['member.crew-missing', 'member.part-missing']);
+export const LACKS_MS = 60_000;
 /** #8834: at most this many causes of one build's wait are said in `events` in a minute; a further one once there is room, if it still stands. */
 export const SAID_A_MINUTE = 3;
 
@@ -114,7 +124,7 @@ function partOf(rows, id) {
 /**
  * The waits of the builds this Soul is in: what was said of each, and what called a listener and when. The calls alone decide the next one
  * (#8834), not the wait: another cause, or another part, calls within the same wait too. A call counts when its line is handed over, and only a
- * wait where the world states what is in the way calls; one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
+ * wait where the world states what is in the way calls, or, once, one that lacks Souls or parts (`LACKS`); one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
  */
 export class BuildWaits {
   /** `word`: a row's work as a member calls it (`build`, `take-down`). `full(rows, row)`: whether every place of the build is filled and this
@@ -155,6 +165,7 @@ export class BuildWaits {
       if (!w) w = { said: new Map(), gone: null, part: null };
       this.now.set(row.id, w);
       Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part, over: isOver(row.wait) });
+      if (w.name !== row.wait.name) Object.assign(w, { name: row.wait.name, since: now });
       if (w.said.has(cause) || (!w.over && [...w.said.values()].filter((at) => now - at < 60_000).length >= SAID_A_MINUTE)) continue;
       w.said.set(cause, now);
       if (w.over && this.#endTold(row.id)) continue; // before a restart
@@ -167,8 +178,9 @@ export class BuildWaits {
   calls(rows, mine, now) {
     return [...this.now].flatMap(([id, w]) => {
       const row = this.#row(rows, rows.get(id), mine);
-      const over = isOver(row?.wait);
-      if ((row?.wait?.tested === undefined && !over) || !joinedBuild(row, mine)) return [];
+      const over = isOver(row?.wait), lacks = LACKS.has(row?.wait?.name);
+      if ((row?.wait?.tested === undefined && !over && !lacks) || !joinedBuild(row, mine)) return [];
+      if (lacks && (w.name !== row.wait.name || now - w.since < LACKS_MS || this.told.some((t) => t.build === id && t.lacks === w.name))) return []; // once
       // its end is told once, at once, whatever else called before it
       const quiet = over ? this.#endTold(id) : this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now);
       return quiet ? [] : [buildLine(waitNote(rows, row, mine, true, this.word(row)))];
@@ -180,7 +192,7 @@ export class BuildWaits {
     const at = (id) => this.#row(rows, rows.get(id), mine)?.wait;
     const waits = lines.filter((l) => l.kind === 'member' && (l.what === 'waiting' || l.what === 'over') && this.now.has(l.activity) && at(l.activity));
     for (const { activity: id } of waits) {
-      this.told.push({ build: id, cause: causeOf(at(id)), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(isOver(at(id)) ? { over: true } : {}) });
+      this.told.push({ build: id, cause: causeOf(at(id)), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(isOver(at(id)) ? { over: true } : {}), ...(LACKS.has(at(id).name) ? { lacks: at(id).name } : {}) });
     }
     return waits.length > 0;
   }
@@ -191,9 +203,9 @@ export class BuildWaits {
       || (now - t.at < CALL_AGAIN_MS && t.cause === cause && (t.part === null || part === null || t.part === part))));
   }
 
-  /** What a restart needs: the calls of the last ten minutes, and the ends told, so that nothing is told twice. */
+  /** What a restart needs: the calls of the last ten minutes, what was lacking and the ends told, so that nothing is told twice. */
   kept(now) {
-    this.told = this.told.filter((t) => t.over || (now >= t.at && now - t.at < CALL_AGAIN_MS)).slice(-64);
+    this.told = this.told.filter((t) => t.over || t.lacks || (now >= t.at && now - t.at < CALL_AGAIN_MS)).slice(-64);
     return { told: this.told };
   }
 }

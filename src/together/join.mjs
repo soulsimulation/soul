@@ -1888,7 +1888,7 @@ export function memberNext(rows, id, what, { mine, opened = () => null, entryOf,
 
 /** What a member of an activity the world runs does next: nothing, for the world walks it to its place and runs its
  *  steps. A member told to hold `wait` called it 359 times in an hour, a turn each time; what needs it comes by `next`. */
-export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way, and when it is over';
+export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way or missing, and when it is over';
 
 /**
  * soulsimulation/soulsimulation#9233: a join of what the world runs, sent (`take`) and refused as too far with the

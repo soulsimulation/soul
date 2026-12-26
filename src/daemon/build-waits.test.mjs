@@ -230,6 +230,22 @@ test('#8834: a cause that changes every second for an hour costs at most a turn 
   assert.deepEqual([calls, two.events], [2, ['waiting', 'waiting']]);
 });
 
+test('a build that lacks Souls or parts calls once, after it has stood for a minute, also in a client begun again', () => {
+  const few = (more) => ({ name: 'member.crew-missing', more }), c = client().see(few(2));
+  assert.deepEqual([c.next(), c.see(few(1), undefined, 59).next(), c.see(few(1), undefined, 1).next(), c.next()], [[], [], ['unnamed'], []], 'one who comes does not begin the minute anew');
+  assert.deepEqual([c.see(few(2), undefined, 3600).next(), c.again().see(few(1)).see(few(1), undefined, 61).next()], [[], []], 'nor does it call again');
+  assert.deepEqual(c.see({ name: 'member.part-missing' }).see({ name: 'member.part-missing' }, undefined, 60).next(), ['unnamed'], 'what else it lacks: once too');
+  assert.deepEqual(c.see(body, 1, 1).next(), [], 'no two calls of a build in a minute');
+  assert.deepEqual([c.see(body, 1, 59).next(), client().see(bare).see(bare, undefined, 600).next()], [[BO], []]);
+  const flicker = client();
+  for (let k = 0; k < 40; k++) assert.deepEqual(flicker.see(few(1), 1, 3).over().next(), [], 'said for a moment between two parts');
+  const says = new BuildWaits(), rows = rowsWith(few(1));
+  says.notes(rows, mine, 0);
+  const [line] = says.calls(rows, mine, 60_000);
+  assert.match(line.note, /it needs 1 more Soul for its next step/);
+  assert.match(line.try, /^tell your owner what it waits for, or end the turn/);
+});
+
 test('a client that begins again: nothing is told twice, and the minute and the ten minutes hold', () => {
   const c = client().see(body, 1);
   c.next();
@@ -371,6 +387,29 @@ test('the real client: look and events carry the reason while the build waits, a
 });
 
 // soulsimulation#10469: the line of messages let go wakes nobody, so a build's call has it beside it; a turn has every line already.
+test('a `wait` by hand says how to stop only when it ran out with nothing to tell, and why the build waits if it does', async (t) => {
+  const { wire, carry, plan, entries } = await wired(), roots = { now: building(1, undefined, entries) }, port = await gateway(t, wire, roots);
+  const { ask, until } = clientOf(t, port, { carry, rack_bay: plan });
+  const joined = (want) => until('the build', async () => { const l = (await ask({ op: 'look', fresh: true })).in ?? []; return want(l) ? l : null; });
+  await joined((l) => l.length === 1);
+  const wait = (seconds) => ask({ op: 'wait', seconds });
+  await wait(0);
+  const held = wait(20);
+  roots.now = building(2, [[2, Buffer.from('part.way-blocked')], [4, 1], [5, [SCOPE, 4]]], entries);
+  const told = await held;
+  assert.deepEqual([told.timedOut, told.next, told.events.filter((e) => e.kind === 'build').map((e) => e.who)], [undefined, undefined, ['you']], JSON.stringify(told));
+  assert.match((await wait(0.2)).next, new RegExp(`^this build is waiting: you stand in the way; .*: \`leave ${BUILD}\`, walk out of the way, then \`join ${BUILD}\` again$`));
+  roots.now = building(3, [[2, Buffer.from('member.crew-missing')]], entries);
+  await joined((l) => l[1]?.includes('crew-missing'));
+  await wait(0);
+  const few = await wait(0.2);
+  assert.equal(few.timedOut, true);
+  assert.match(few.next, /^this build is waiting: it has too few free members .*: end your turn, with no more `wait`; .* wakes you for what is in the way or missing/);
+  roots.now = building(4, undefined, entries, { left: true });
+  await joined((l) => l.length === 0);
+  await until('in anything else, from the third', async () => (/^\d+ waits in a row, each a turn of yours: end your turn; .* wakes you for what needs you$/.test((await wait(0.2)).next) ? true : null));
+});
+
 test('#10469: a turn that is given the line of messages let go and a build\'s call has each once', async (t) => {
   const { wire, carry, plan, entries } = await wired(), rest = [[2, Buffer.from('part.way-blocked')], [4, 0]], roots = { now: building(1, rest, entries) }, port = await gateway(t, wire, roots);
   const { rt, ask, start, stop, until } = clientOf(t, port, { carry, rack_bay: plan });
