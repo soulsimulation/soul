@@ -258,7 +258,7 @@ import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
-import { fetchFresh } from '../home/fetch.mjs';
+import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, carrierParams, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1828,6 +1828,7 @@ function connect() {
   const free = replacedAt !== null;
   // souls#6544: the client says its version, so a gateway can refuse one under its world's floor by name.
   const version = saidVersion();
+  patient(attempt > 0); // after a dial that failed, each address of a far world is given longer
   const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway, version ? { headers: { 'souls-client': `soul/${version}` } } : undefined);
   sock.binaryType = 'arraybuffer';
   ws = sock;
@@ -1846,7 +1847,7 @@ function connect() {
     closed(1006);
     try { sock.close(); } catch { /* ignored from here */ }
   };
-  sock.onopen = () => { if (ended) sock.close(); else sock.send(wire.wireHello()); };
+  sock.onopen = () => { patient(false); if (ended) sock.close(); else sock.send(wire.wireHello()); };
   sock.heardAt = performance.now();
   sock.onmessage = (m) => busy.time(typeof m.data === 'string' ? 'text' : 'frame', () => {
     if (signedIn && sock === ws) state.heardAt = Date.now(); // saved with the next save: at the latest a beat's

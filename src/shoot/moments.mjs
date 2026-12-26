@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { momentAddress, pageFor, placeOfRecord, readRecordings } from './recordings.mjs';
 import { DAY, keys } from '../history/history.mjs';
@@ -135,7 +136,7 @@ function historyBase(home, world) {
 }
 
 /** Whether a world still serves a day of its history: a HEAD of that day's public event index. yes, no or unknown. */
-export async function servedDay(base, day, { fetchFn = fetch, ms = ASK_MS } = {}) {
+export async function servedDay(base, day, { fetchFn = fetchFresh, ms = ASK_MS } = {}) {
   if (!base) return 'unknown';
   try {
     const r = await fetchFn(new URL(keys.events(day), base), { method: 'HEAD', signal: AbortSignal.timeout(ms) });

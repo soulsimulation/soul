@@ -10,8 +10,10 @@
 // So this goes through node:http, which has neither: each request has a connection of its own, closed with its answer,
 // and the answer is read whole before it is handed over. Only `keep` leaves connections open for the next `keep`: for
 // many small files read at once, where one each would cost more than the read.
-// No request is sent twice. The daemon's own socket needs none of this: it is opened again by itself (`daemon/reconnect.mjs`).
+// No request is sent twice. Only one that never connected, so that nothing of it left this computer, is asked once more.
+// The daemon's own socket needs none of this but `patient`: it is opened again by itself (`daemon/reconnect.mjs`).
 
+import net from 'node:net';
 import { delimiter, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -19,6 +21,18 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]), HOPS_MOST = 20, NO_BODY = 
 /** With no signal of the caller's, a request ends after this long, as fetch's did. */
 const WITHIN_MS = 300_000;
 const kept = new Map();
+
+// A name with several addresses (IPv4 and IPv6) is tried one address after the other, and Node 22 gives each but the last
+// only 250 ms: a site farther away than that, asked from a computer without IPv6, failed though it was there. A first
+// try gives each address 500 ms (as Node 26 does: an IPv6 that is set up and dead costs that much for each
+// connection), a second try 2.5 s. An owner's own longer limit (NODE_OPTIONS) stands.
+const FIRST_MS = Math.max(500, net.getDefaultAutoSelectFamilyAttemptTimeout()), SECOND_MS = Math.max(2500, FIRST_MS);
+let far = false; // an address took longer than a first try gives, and was reached: for the rest of this run each try gives it that long
+/** Every connection of this process from now on, `fetch` and `WebSocket` too, gives each address a second try's time (`on`), or a first one's. */
+export const patient = (on) => net.setDefaultAutoSelectFamilyAttemptTimeout(on || far ? SECOND_MS : FIRST_MS);
+patient(false);
+/** Whether a request failed before it was connected to anything: its error, or each address's own, is of the connect. */
+const notConnected = (e) => (e?.errors ?? [e]).every((one) => one?.syscall === 'connect');
 
 const PROXY = ['NODE_USE_ENV_PROXY', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'NODE_USE_SYSTEM_CA'];
 // Where a proxy that signs for the sites itself has its certificate. Some builds of Node read SSL_CERT_FILE and SSL_CERT_DIR unasked, the others with NODE_USE_SYSTEM_CA.
@@ -34,11 +48,11 @@ function agentOf(lib, keep) {
   return kept.get(lib);
 }
 
-/** One request and its whole answer, or its first `most` bytes and one more. Rejects with the socket's own error. */
-async function ask(url, { method, headers, body, signal, keep, most }) {
+/** One request and its whole answer, or its first `most` bytes and one more. Rejects with the socket's own error. `again`: the second try. */
+async function ask(url, { method, headers, body, signal, keep, most }, again = false) {
   const { default: lib } = await import(url.protocol === 'https:' ? 'node:https' : 'node:http');
   return new Promise((ok, fail) => {
-    const req = lib.request(url, { method, headers, signal, agent: agentOf(lib, keep) }, (res) => {
+    const req = lib.request(url, { method, headers, signal, agent: agentOf(lib, keep), ...(again ? { autoSelectFamilyAttemptTimeout: SECOND_MS } : {}) }, (res) => {
       const parts = []; let had = 0;
       const done = () => ok({ status: res.statusCode, statusText: res.statusMessage, headers: res.headersDistinct, body: Buffer.concat(parts) });
       res.on('data', (d) => {
@@ -49,6 +63,11 @@ async function ask(url, { method, headers, body, signal, keep, most }) {
       res.on('end', done);
     });
     req.on('error', fail);
+    if (again) req.on('socket', (s) => {
+      let began;
+      s.on('connectionAttempt', () => { began = performance.now(); });
+      s.once('connect', () => { if (performance.now() - began > FIRST_MS) { far = true; patient(true); } });
+    });
     req.end(body);
   });
 }
@@ -66,7 +85,8 @@ async function unpacked(bytes, encoding, most) {
 /**
  * `fetch(url, options)` for this client: `method`, `headers`, `body` (text or bytes), `signal` and `redirect` mean what
  * they mean there, and so do its answer (a `Response`) and its failures (`fetch failed` with the `cause`, or the
- * signal's own reason: a time limit covers the whole answer). `most`: an answer longer than this is asked for as it is
+ * signal's own reason: a time limit covers the whole answer). One that could not connect, twice, says so in words for
+ * the player, with `notConnected: true`. `most`: an answer longer than this is asked for as it is
  * (not packed) and cut one byte past it, for the caller to refuse; one packed all the same fails when it unpacks to more.
  */
 export async function fetchFresh(url, options = {}, { keep = false, most = Infinity } = {}) {
@@ -80,7 +100,8 @@ export async function fetchFresh(url, options = {}, { keep = false, most = Infin
     for (let hops = 0; ; hops++) {
       signal.throwIfAborted();
       if (at.username || at.password) throw new Error('an address with a name or a password in it'); // refused as fetch does
-      const r = await ask(at, { method, headers: Object.fromEntries(headers), body, signal, keep, most });
+      const asked = { method, headers: Object.fromEntries(headers), body, signal, keep, most };
+      const r = await ask(at, asked).catch((e) => { if (signal.aborted || !notConnected(e)) throw e; return ask(at, asked, true); });
       const said = new Headers(Object.entries(r.headers).flatMap(([name, values]) => values.map((v) => [name, v]))), to = said.get('location');
       if (!REDIRECTS.has(r.status) || to === null || redirect === 'manual') {
         const whole = NO_BODY.has(r.status) || method === 'HEAD' ? null : await unpacked(r.body, said.get('content-encoding'), most);
@@ -100,6 +121,7 @@ export async function fetchFresh(url, options = {}, { keep = false, most = Infin
     }
   } catch (e) {
     if (signal.aborted) throw signal.reason;
+    if (notConnected(e)) throw Object.assign(new TypeError(`no connection to ${at.host} after two tries (${e.code}); check your connection, then run it again`, { cause: e }), { notConnected: true });
     throw new TypeError('fetch failed', { cause: e });
   }
 }

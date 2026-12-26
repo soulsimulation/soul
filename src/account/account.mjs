@@ -49,7 +49,7 @@ async function post(address, path, body, token, send = fetchFresh) {
     return b;
   } catch (e) {
     if (e instanceof Refused) throw e;
-    fail('account-unavailable', 'account directory is unavailable; credentials are unchanged');
+    fail('account-unavailable', e?.notConnected ? e.message : 'account directory is unavailable; credentials are unchanged');
   }
 }
 function aliasOf(config, explicit) {
