@@ -40,5 +40,6 @@ A record or a short file may bring movements in `moves`, by name; its own steps 
   phases add up to its length: half a second to a minute.
 - `"uses_held": true` makes it with the thing in the hand; without it the hand it needs must be empty (`hands-full`).
 - It moves one body where it stands: no steps, no turn, and no other body. A step names no point for it (`at`).
-- A Soul finds it as any act of the thing: `look <id>`, then `act salute:<id>`. Another kind names it in full,
-  `<the kind's full name>/salute`; the kind cannot be removed while one does. A refusal names the value and its limit.
+- One hand drawn is made with that hand when it is empty, else with the other.
+- A Soul finds it as any act of the thing: `object <id>` lists them, `act salute:<id>` does it. Another kind names it in
+  full, `<the kind's full name>/salute`; the kind cannot be removed while one does. A refusal names the value and limit.
