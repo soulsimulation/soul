@@ -240,7 +240,7 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     if (existsSync(self)) row.soul_md = 'kept';
     else {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      try { writeFileSync(self, row.paired === 'kept' ? words.replace('\n', '\n\n') : words, { flag: 'wx' }); row.soul_md = 'written'; } catch { row.soul_md = 'kept'; }
+      try { writeFileSync(self, row.paired === 'kept' ? `# ${s.name}\n\n${s.character}\n` : words, { flag: 'wx' }); row.soul_md = 'written'; } catch { row.soul_md = 'kept'; }
     }
     // Joins: its client starts and its first join births the body (born named: the name went with the pairing).
     let body = null;
