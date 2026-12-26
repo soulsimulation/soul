@@ -156,10 +156,17 @@ test('soulsimulation#10932: whoever is asked sees what an activity does, in orde
 
 test('soulsimulation#10932: a creator\'s names stay names in what an activity does, and a long one is cut with its touch said', () => {
   const own = (n) => ({ move: `mine:greet@1220ab/${n}` }), served = (roles) => ({ activities: [{ kind: 'mine:greet', name: pin('mine:greet'), word: 'greet', offerer: 'mine:one', roles }] });
-  const say = (...roles) => doesAsked(served(roles), pin('mine:greet'));
+  const say = (...roles) => doesAsked(served(roles), pin('mine:greet'), 'mine:one');
   assert.equal(say({ role: 'mine:one', moves: [{ move: 'wave' }, own('second_salute')] }, { role: 'mine:Other.side', moves: [own('Big: salute'), {}] }), 'one (who asks): wave, then "second_salute"; role 2: a movement, then a movement');
   const many = Array.from({ length: 300 }, (_, i) => ({ role: `mine:r${i}`, moves: Array.from({ length: 8 }, (_x, k) => (i === 299 && k === 7 ? { move: 'hug', touches: true } : own(`a_name_that_is_long_${i}_${k}`))) }));
   const line = say(...many);
   assert.ok(line.length < 1100, `${line.length} letters`);
   assert.match(line, /; \d+ more roles, with movements that touch the other: `together kinds` has all of it$/);
+});
+
+test('soulsimulation#10932: who asks is named by the role the offer was made in, and not at all where the copy has not got it', () => {
+  const served = { activities: [{ kind: 'mine:thanks', name: pin('mine:thanks'), word: 'thanks', offerer: 'mine:one', roles: [{ role: 'mine:one', moves: [{ move: 'bow' }] }, { role: 'mine:other', moves: [{ move: 'clap' }] }] }] };
+  assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:one'), 'one (who asks): bow; other: clap');
+  assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:other'), 'one: bow; other (who asks): clap');
+  assert.equal(doesAsked(served, pin('mine:thanks'), undefined), 'one: bow; other: clap');
 });

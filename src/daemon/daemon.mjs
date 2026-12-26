@@ -2576,7 +2576,7 @@ function onEntry(e, raw = null) {
       // and the offer's word from the offer it was told of (its node may never have been in this Soul's copy).
       const was = n?.from ? logged.findLast((x) => (x.what === 'offered' ? x.offer : x.what === 'invited' ? x.conversation : null) === n.conversation) : null;
       // soulsimulation#10932: one asked sees what its members do, in order, before it says yes
-      const does = n?.kind === 'together' && n.what === 'offered' ? doesAsked(activitiesServed(home, seat.world), ev.fields?.[2]) : null;
+      const does = n?.kind === 'together' && n.what === 'offered' ? doesAsked(activitiesServed(home, seat.world), ev.fields?.[2], rows.get(n.offer)?.members?.find((m) => m.body === n.from)?.role) : null;
       if (n) note({ ...n, ...(does ? { does } : {}), ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
     // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended

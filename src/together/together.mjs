@@ -74,15 +74,16 @@ const moveSaid = (m) => {
  * movements (`moves`: each by its name, `touches` when it is made at a point of another's body); roles that do not make
  * the same are said one by one, with the one who asks named. `kind` is the served row, or the full name an offer carries:
  * a yes is for that very list, so only the row of that name counts, and one that is not here is said to be missing where
- * the world serves such lists. Null: it serves none. `most`: a longer text is cut at a role, and says so.
+ * the world serves such lists. Null: it serves none. `most`: a longer text is cut at a role, and says so. `asker`: the
+ * role of the one who asks, the served `offerer` where none is given; null where it is not known, and nobody is named.
  */
-export function doesIn(served, kind, most = Infinity) {
+export function doesIn(served, kind, { most = Infinity, asker } = {}) {
   const rows = Array.isArray(served?.activities) ? served.activities : [], listed = (r) => Array.isArray(r?.moves) && r.moves.length > 0;
   const row = typeof kind === 'string' ? rows.find((a) => a?.name === kind) : kind;
   if (!row) return rows.some((a) => Array.isArray(a?.roles) && a.roles.some(listed)) ? 'what it does, and whether it touches, is not in the list this client has: look at `together kinds` before you say yes' : null;
   const lists = (Array.isArray(row.roles) ? row.roles : []).filter(listed).map((r, i) => {
     const role = String(r.role ?? '').replace(/^.*:/, '');
-    return { role: `${SPELLED.test(role) ? role : `role ${i + 1}`}${role && r.role === row.offerer ? ' (who asks)' : ''}`, does: r.moves.map(moveSaid).join(', then '), touches: r.moves.some((m) => m?.touches === true) };
+    return { role: `${SPELLED.test(role) ? role : `role ${i + 1}`}${role && r.role === (asker === undefined ? row.offerer : asker) ? ' (who asks)' : ''}`, does: r.moves.map(moveSaid).join(', then '), touches: r.moves.some((m) => m?.touches === true) };
   });
   if (!lists.length) return null;
   const said = lists.length === row.roles.length && lists.every((l) => l.does === lists[0].does) ? [lists[0].does] : lists.map((l) => `${l.role}: ${l.does}`);
@@ -91,8 +92,8 @@ export function doesIn(served, kind, most = Infinity) {
   const rest = lists.slice(n);
   return n === said.length ? said.join('; ') : [...said.slice(0, n), `${rest.length} more ${rest.length === 1 ? 'role' : 'roles'}${rest.some((l) => l.touches) ? ', with movements that touch the other' : ''}: \`together kinds\` has all of it`].join('; ');
 }
-/** The same for an invitation's line. */
-export const doesAsked = (served, name) => doesIn(served, name, DOES_MOST);
+/** The same for an invitation's line. `asker`: the role its offer was made in (another client may offer in any), as the copy has it. */
+export const doesAsked = (served, name, asker) => doesIn(served, name, { most: DOES_MOST, asker: asker ?? null });
 
 /** Every activity the world serves, for `together kinds`: those `together offer` takes (`activitiesIn`), and the rest
  *  with how each is played instead: the carry crew by `carry offer`, one with no offerer at its thing (a frisbee game:
