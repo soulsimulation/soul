@@ -43,6 +43,12 @@ export function browserOf(home, { env = process.env, platform = process.platform
 /** The version of the client's own driver pictures would use, the shared one or the home's, or null. */
 export const ownDriver = (home, { env = process.env, platform = process.platform, exists = existsSync } = {}) => driverIn(ownLibs(home, { env, platform, exists })[0]);
 
+/** Whether the pinned driver is there, and a browser it can draw with: the pinned one's own, for a computer without Chrome or Edge. */
+function pinned(home, { env, platform, exists, pin }) {
+  const libs = ownLibs(home, { env, platform, exists });
+  return { driver: libs.some((l) => driverIn(l) === pin.version), browser: browserAt(browserFolders(libs, env, platform), pin.chromium) !== null };
+}
+
 /** Where the missing piece goes: the folder all of this person's worlds share, else, where that cannot be written, the home's. */
 function placeOf(home, { env, platform }) {
   const shared = sharedLib(env, platform);
@@ -59,7 +65,10 @@ export function state(home, { env = process.env, cwd = process.cwd(), platform =
   const browser = browserOf(home, { env, platform, exists, pin }), ready = driver === 'found' && browser !== 'none';
   // souls#6931: `prefix` names the client in the command (`node ~/.souls/soul.mjs`), for an answer read outside `recordings`.
   const setup = `${prefix ? `${prefix} ` : ''}recordings setup --yes`;
-  const next = ready ? (mine && mine !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run ${setup}.` : 'Pictures are set up.')
+  // An older helper goes on drawing; the newer one needs its own browser too where the computer has none.
+  const there = pinned(home, { env, platform, exists, pin }), alone = browser === 'chromium' && !there.browser;
+  const newer = alone ? `"${there.driver ? askBrowserOnly(platform) : askBrowser(platform)}", and on yes run ${setup} --browser` : `"${ASK}", and on yes run ${setup}`;
+  const next = ready ? (mine && mine !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner ${newer}.` : 'Pictures are set up.')
     : browser === 'none'
       ? `Pictures need their own browser, about ${sizeOf(platform)}, as this computer has no Chrome or Edge. Ask your owner "${driver === 'missing' ? askBrowser(platform) : askBrowserOnly(platform)}" On yes: ${setup} --browser.`
       : `Ask your owner "${ASK}" On yes: ${setup}.`;
@@ -183,8 +192,8 @@ export async function setupCommand(home, args = [], { env = process.env, cwd = p
   const installed = [];
   try {
     // The browser is fetched by the client's own driver, so --browser installs it even where another driver was found.
-    const mine = ownDriver(home, { env, platform, exists }), browser = args.includes('--browser') && was.browser === 'none';
-    if (mine ? mine !== pin.version : (was.driver === 'missing' || browser)) installed.push(await installDriver(home, { pin, get, env, platform }));
+    const there = pinned(home, { env, platform, exists, pin }), browser = args.includes('--browser') && !there.browser;
+    if (!there.driver && (ownDriver(home, { env, platform, exists }) || was.driver === 'missing' || browser)) installed.push(await installDriver(home, { pin, get, env, platform }));
     if (browser) installed.push(installBrowser(home, { run, env, platform, pin }));
   } catch (e) {
     if (!e.code) throw e;

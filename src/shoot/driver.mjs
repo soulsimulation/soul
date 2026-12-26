@@ -4,7 +4,7 @@
 // home's `bin/lib` is used as long as it is there; nothing of it is moved or removed. The shared folder is one per
 // driver version and laid out as `bin/lib` is: `node_modules/playwright-core` and `browsers/`. Reads only.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /**
  * The driver this client installs: its version, the registry's sha512 of its archive (base64), the archive's size, and
@@ -68,13 +68,21 @@ export function browserAt(folders, revision = PIN.chromium) {
 }
 
 /**
- * The two folders in the order they are used: one whose driver has a browser to draw with first (the computer's own
- * Chrome or Edge, or a whole one of the driver's), then one with a driver only; the shared one before the home's.
+ * The folders in the order they are used: one whose driver has a browser to draw with first (the computer's own
+ * Chrome or Edge, or a whole one of the driver's), then one with a driver only; of two alike the pinned version, then
+ * the shared one before the home's.
  */
 export function ownLibs(home, { env = {}, platform = process.platform, exists = existsSync } = {}) {
-  const libs = [...new Set([sharedLib(env, platform), home && homeLib(home)].filter(Boolean))];
+  const shared = sharedLib(env, platform);
+  // What a client with another pin put there goes on drawing until the owner says yes to this one's.
+  let others = [];
+  try {
+    others = readdirSync(dirname(shared)).filter((v) => /^\d+\.\d+\.\d+$/.test(v) && v !== PIN.version)
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true })).map((v) => join(dirname(shared), v));
+  } catch { /* none yet */ }
+  const libs = [...new Set([shared, ...others, home && homeLib(home)].filter(Boolean))];
   const paths = channelPaths(platform, env), system = [...paths.chrome, ...paths.edge].some((p) => exists(p));
   const folders = browserFolders(libs, env, platform);
   const rank = (lib) => (driverIn(lib) === null ? 2 : system || browserAt(folders, revisionIn(join(lib, 'node_modules', PIN.name)) ?? undefined) ? 0 : 1);
-  return libs.map((lib) => ({ lib, rank: rank(lib) })).sort((a, b) => a.rank - b.rank).map((l) => l.lib);
+  return libs.map((lib) => ({ lib, rank: rank(lib), other: Number(driverIn(lib) !== PIN.version) })).sort((a, b) => a.rank - b.rank || a.other - b.other).map((l) => l.lib);
 }

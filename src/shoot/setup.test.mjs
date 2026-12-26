@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { ownLibs } from './driver.mjs';
 import { playwrightFor } from './recall.mjs';
 import { ASK, PIN, askBrowser, installBrowser, readPackage, setupCommand, state } from './setup.mjs';
 
@@ -164,6 +165,47 @@ test('#11120: what an earlier client put into a world\'s own folder is used and 
     assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, join(own, 'browsers'), 'a named folder without a browser does not hide it');
   } finally { if (kept === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH; else process.env.PLAYWRIGHT_BROWSERS_PATH = kept; }
   assert.deepEqual(files(home), before);
+});
+
+/** A driver as `recordings setup` leaves one, of a version that drives Chromium `revision`. */
+function wholeDriver(lib, version, revision) {
+  const dir = join(lib, 'node_modules', 'playwright-core');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'playwright-core', version, main: 'index.js' }));
+  writeFileSync(join(dir, 'browsers.json'), JSON.stringify({ browsers: [{ name: 'chromium', revision }] }));
+  writeFileSync(join(dir, 'index.js'), `module.exports = { chromium: 'of ${version}' };`);
+}
+const playwrightWith = (home, opts, shared, named) => {
+  const kept = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (named) process.env.PLAYWRIGHT_BROWSERS_PATH = named; else delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+  try { return [playwrightFor(home, { SOULS_PICTURES: dirname(shared) }, opts.cwd).chromium, process.env.PLAYWRIGHT_BROWSERS_PATH]; } finally { if (kept === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH; else process.env.PLAYWRIGHT_BROWSERS_PATH = kept; }
+};
+
+test('#11120: when the pin moves, the pair of the version before goes on drawing; one yes brings the new pair, and nothing is asked again', async () => {
+  const { home, shared, opts } = computer(null), before = join(dirname(shared), '1.9.0');
+  wholeDriver(before, '1.9.0', '900');
+  wholeBrowser(join(before, 'browsers'), 'chromium_headless_shell-900');
+  const was = state(home, opts);
+  assert.deepEqual([was.driver, was.browser, was.ready], ['found', 'chromium', true]);
+  assert.ok(was.next.startsWith('Pictures are set up. A newer helper is pinned') && was.next.includes(askBrowser('win32')) && was.next.endsWith('recordings setup --yes --browser.'), was.next);
+  assert.deepEqual(playwrightWith(home, opts, shared), ['of 1.9.0', join(before, 'browsers')]);
+  // The helper alone, as `--yes` without `--browser` brings it: the pair before still draws, and only the browser is asked for.
+  wholeDriver(shared, PIN.version, PIN.chromium);
+  assert.equal(ownLibs(home, opts)[0], before);
+  assert.match(state(home, opts).next, /A newer helper is pinned: ask your owner "Pictures need their own browser/);
+  const r = await setupCommand(home, ['--yes', '--browser'], { ...opts, get: () => assert.fail('the helper again'), run: () => { wholeBrowser(join(shared, 'browsers')); return { status: 0 }; } });
+  assert.deepEqual([r.ok, r.installed, r.next], [true, [{ browser: 'chromium' }], 'Pictures are set up.']);
+  assert.deepEqual(playwrightWith(home, opts, shared), [`of ${PIN.version}`, join(shared, 'browsers')]);
+  assert.ok(existsSync(join(before, 'browsers', 'chromium_headless_shell-900')), 'the one before is left: another world may use it');
+});
+
+test('#11120: a person\'s own Playwright that does not say which browser it drives keeps the folder the environment names', () => {
+  const { home, shared, opts } = computer(null), dir = join(opts.cwd, 'node_modules', 'playwright'), named = join(opts.cwd, 'their-browsers');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'playwright', version: '1.50.0', main: 'index.js' }));
+  writeFileSync(join(dir, 'index.js'), "module.exports = { chromium: 'theirs' };");
+  wholeBrowser(join(shared, 'browsers'));
+  assert.deepEqual(playwrightWith(home, opts, shared, named), ['theirs', named]);
 });
 
 test('#11120: a load that broke off is not counted as a browser, and the same command loads it again', async () => {

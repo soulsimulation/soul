@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
-import { browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
+import { PIN, browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -140,7 +140,8 @@ export function findPlaywright(roots) {
     try { req.resolve(name); } catch { continue; }
     let revision = null;
     try { revision = revisionIn(dirname(req.resolve(`${name}/package.json`))); } catch { /* a package that hides it */ }
-    const at = browserAt(browserFolders(all, process.env), revision ?? undefined);
+    // `playwright` and `@playwright/test` do not say here which browser they drive: what the environment names stays
+    const at = (revision || name === PIN.name) && browserAt(browserFolders(all, process.env), revision ?? undefined);
     if (at) process.env.PLAYWRIGHT_BROWSERS_PATH = at;
     try { return req(name); } catch { /* not loadable here */ }
   }
