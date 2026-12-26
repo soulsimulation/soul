@@ -512,11 +512,11 @@ export class Wakes {
   /** souls#7405: wakes `next` handed (by `wakeId`) are taken as they are handed: a wake has no message to close, so
    *  a turn that reads one and leaves it is not handed it again. The words of a kept-inbox wake stay in `pending` until
    *  they are shown (`inboxShown`). Returns how many. */
-  taken(ids) {
+  taken(ids, { told = true } = {}) { // `told` false: let go with no word that it was printed, so no one is known to have read it
     const gone = this.held.flatMap((g) => g.wakes).filter((w) => ids.includes(w.wakeId));
     for (const g of this.held) g.wakes = g.wakes.filter((w) => !ids.includes(w.wakeId));
     this.held = this.held.filter((g) => g.wakes.length);
-    if (gone.length) this.took(gone.map((w) => w.rule));
+    if (told && gone.length) this.took(gone.map((w) => w.rule));
     return gone.length;
   }
 

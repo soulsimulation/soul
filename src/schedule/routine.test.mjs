@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
-import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, rung, runOver, runsOver, shown } from './schedule.mjs';
+import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown } from './schedule.mjs';
 import { Wakes } from '../wake/wake.mjs';
 import { planRunner } from './plan-run.mjs';
 import { occurrenceBlock } from './plan.mjs';
@@ -200,6 +200,24 @@ test('a wake that rang is over once a turn has taken it: not while it waits, nor
   w.confirm();
   assert.deepEqual([said(), open()], [[['rung', undefined], ['sent', 'rung'], ['missed', undefined], ['sent', undefined]], ['s2', 's4']], 'taken; one that repeats comes again, and an act has its own end');
   assert.equal(rung(marks, Object.keys(marks)), false, 'once');
+});
+
+test('a wake nobody is known to have read stays open: dropped as one too many, with an Away turn at a start, or handed and never said to be printed', () => {
+  const mark = () => ({ s1: { at: T0, wake: true }, s2: { at: T0, wake: true } }), entry = (rule, at = T0) => ({ rule, why: 'x', count: 1, at });
+  const full = { marks: mark() }, w = new Wakes('s_me', { took: (keys) => rung(full.marks, keys) });
+  w.merge([entry('s1')]); for (let n = 0; n < 60; n++) w.merge([entry(`often#${n}`, T0 + n)]);
+  assert.ok(w.discarded && !w.queue.some((x) => x.rule === 's1'), 's1 was dropped');
+  assert.deepEqual([rungBefore(full, w), full.marks.s1.over, full.marks.s2.over], [true, undefined, undefined], 'after a drop none can be told');
+  assert.equal(rungBefore(full, new Wakes('s_me')), false, 'once for a home, so never at a later start');
+  assert.equal(full.marks.s1.over, undefined);
+  const away = { marks: mark() };
+  rungBefore(away, new Wakes('s_me'), { t1: { wakes: [entry('s1')] } });
+  assert.deepEqual([away.marks.s1.over, away.marks.s2.over], [undefined, 'rung'], 'what an Away turn holds still waits; the other was taken');
+  const silent = { marks: mark() }, q = new Wakes('s_me', { took: (keys) => rung(silent.marks, keys) });
+  q.merge([entry('s1'), entry('s2')]);
+  const [a, b] = q.deliver(T0, { delivery: 'd1' });
+  assert.deepEqual([q.taken([a.wakeId], { told: false }), q.taken([b.wakeId]), q.held.length], [1, 1, 0], 'both are let go');
+  assert.deepEqual([silent.marks[a.rule].over, silent.marks[b.rule].over], [undefined, 'rung']);
 });
 
 test('an errand planned once says how it ended, and is nothing still to do; one that repeats says how its last time went', async () => {

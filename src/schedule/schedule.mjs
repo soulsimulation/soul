@@ -326,6 +326,15 @@ export function rung(marks, keys) {
   for (const k of keys) { const m = marks[k]; if ((m?.wake || m?.missed) && m.over === undefined) { m.over = 'rung'; any = true; } }
   return any;
 }
+/** Once for a home, at a start: the wakes an older client rang, which marked none as taken. One that waits no more, in the queue, with a reader or with
+ *  an Away turn (`claims`), was taken. Where wakes were ever dropped unread, those cannot be told from the taken, so all stay open. Whether `schedule` changed. */
+export function rungBefore(schedule, wakes, claims = {}) {
+  if (schedule.rungKnown) return false;
+  const waits = new Set([...wakes.queue, ...[...wakes.held, ...Object.values(claims)].flatMap((g) => g.wakes)].map((w) => w.rule));
+  if (!wakes.discarded) rung(schedule.marks, Object.keys(schedule.marks).filter((k) => !waits.has(k)));
+  schedule.rungKnown = true;
+  return true;
+}
 /** The lines of the entries that came once and are over, which are nothing still to do. */
 export const overLines = (entries, marks) => new Set(entries.filter((e) => !e.every && !e.interval && marks[e.key]?.over).map((e) => e.line));
 

@@ -249,7 +249,7 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
-import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -860,7 +860,7 @@ function printedOf(listener, at, { again = at === null } = {}) {
     wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
     for (const l of back) u.untell.get(l)?.();
   }
-  wakes.taken(of(shown, 'wakeId')); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
+  wakes.taken(of(shown, 'wakeId'), { told: at !== null }); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
   if (shown.length) {
     for (const l of shown) if (l.kind === 'mail') handMail(l.id);
     if (!of(shown, 'wakeId').length) listDelivery(shown.filter((l) => !u.untell.has(l)));
@@ -5080,10 +5080,7 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
   log,
 });
 if (runsOver(state.schedule.marks, plans.plan)) save(); // what ended as the client went down, or under an older one
-{ // the same for a wake an older client rang: one that waits no more was taken
-  const waits = new Set([...wakes.queue, ...wakes.held.flatMap((g) => g.wakes)].map((w) => w.rule));
-  if (rung(state.schedule.marks, Object.keys(state.schedule.marks).filter((k) => !waits.has(k)))) save();
-}
+if (rungBefore(state.schedule, wakes, awayControl.data.claims)) save(); // the same for a wake an older client rang
 plans.resume();
 
 /** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */
