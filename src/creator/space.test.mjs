@@ -1,6 +1,7 @@
 // A creator's where, clear and free (#3699 follow-on), read from the page's drawn world, and (#5006 finding 5) from the
 // creator's copy with no browser, as `look` in words is. The browser is a stand-in here: its page runs `gatherSpace`
 // against a small drawn world in this process.
+import { pairedHome } from '../../test/paired-home.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -215,8 +216,7 @@ test('where, clear and free from the copy need no browser and no page', async ()
 });
 
 test('look with no picture answers in words from the copy: what, where, what is in it, what is around', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'look-')), { ask } = asking();
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
+  const { home } = await pairedHome({ world: 'local', creator: true }), { ask } = asking();
   const l = await runLook(['cottage 1'], { home, ask, pw: null, cwd: home });
   assert.deepEqual([l.ok, l.picture, l.name], [true, null, 'cottage 1']);
   assert.match(l.why, /^no-browser: /);
@@ -279,8 +279,7 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
   const root = mkdtempSync(join(tmpdir(), 'look-setup-')), home = join(root, 'souls'), apps = join(root, 'apps');
   mkdirSync(join(apps, 'Google', 'Chrome', 'Application'), { recursive: true });
   writeFileSync(join(apps, 'Google', 'Chrome', 'Application', 'chrome.exe'), '');
-  mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
+  await pairedHome({ world: 'local', creator: true, home });
   const computer = { env: { LOCALAPPDATA: apps }, cwd: root, platform: 'win32', find: () => null };
   const { ask } = asking(), kept = process.env.SOULS_COMMAND;
   process.env.SOULS_COMMAND = 'node ~/.souls/soul.mjs';
