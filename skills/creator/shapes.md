@@ -5,7 +5,7 @@ First: is there one nearly like it? `help make` changes its size, colour and par
 
 A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): metres and radians. In a record
 (`looks.shape.shapes`, `help acts`): whole mm and millidegrees, `scale` and `glow` in thousandths.
-`y` 0 is the ground, `+z` the front. `at` is the middle, but for the last three.
+`y` 0 is the ground, `+z` the front. `at` is the middle, but for the last three; a kit's `sweep` needs none.
 
 | Shape | Its fields |
 |---|---|

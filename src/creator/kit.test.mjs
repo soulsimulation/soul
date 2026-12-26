@@ -45,6 +45,7 @@ test('soulsimulation/soulsimulation#10091: a shape no page draws is refused befo
   assert.match(record({ kind: 'extrude', polygon: [[0, 0], [9, 0], [0, 9]], holes: [] }), /a page draws no holes/);
   assert.match(record({ kind: 'sweep', path: [[0, 0, 0], [0, 9, 0]], profile: [[0, 0], [1, 0], [0, 1]] }), /a page draws a sweep round/);
   assert.match(record({ kind: 'loft' }), /"loft" is not one of/);
+  assert.deepEqual(part({ kind: 'sweep', path: [[0, 0, 0], [0, 1, 0]], r: 0.1 }, 0).at, [0, 0, 0], 'a path says where it is');
   assert.match(record({ at: null }), /at is \[x, y, z\]/);
 });
 

@@ -56,6 +56,7 @@ export function part(s, i) {
   if (program.length || s.kind === 'arch.pointed' || JSON.stringify(s).includes('"$')) {
     throw refuse('kit.program', `${where}: ${program.join(', ') || 'a $param'}: write each shape out (a program is not carried)`);
   }
+  if (s.kind === 'sweep' && s.at === undefined && Array.isArray(s.path)) s = { ...s, at: [0, 0, 0] }; // its path says where it is
   if (!Array.isArray(s.at) && !(Array.isArray(s.from) && Array.isArray(s.to))) throw refuse('kit.invalid', `${where} needs at:[x,y,z] (or from and to)`);
   const out = {};
   for (const [k, v] of Object.entries(s)) {
