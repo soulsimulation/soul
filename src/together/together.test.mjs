@@ -5,7 +5,7 @@ import { offerNote, offerPlace } from '../converse/converse.mjs';
 import { giveIntents } from '../give/give.mjs';
 import { requestOf } from '../cli/souls.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
-import { activitiesIn, activityNamed, doesIn, kindsListed, touchOf, togetherIntents } from './together.mjs';
+import { activitiesIn, activityNamed, doesAsked, doesIn, kindsListed, touchOf, togetherIntents } from './together.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const pin = (k) => `${k}_activity@1220${'0f'.repeat(32)}`;
@@ -140,15 +140,26 @@ test('an offer goes on the open ground, never under the seat this Soul sits on',
 test('soulsimulation#10932: whoever is asked sees what an activity does, in order, and what touches, before it says yes', () => {
   const greet = [{ move: 'wave' }, { move: 'mine:welcome@1220ab/salute' }, { move: 'hug', touches: true }];
   const row = (kind, one, other) => ({ kind, name: pin(kind), word: kind.replace(/^.*:/, '').replace(/_/g, '-'), card: '', offerer: 'mine:one', asks: 1,
-    roles: [{ role: 'one', most: 1, ...(one ? { moves: one } : {}) }, { role: 'other', most: 1, ...(other ? { moves: other } : {}) }] });
+    roles: [{ role: 'mine:one', most: 1, ...(one ? { moves: one } : {}) }, { role: 'mine:other', most: 1, ...(other ? { moves: other } : {}) }] });
   const served = { activities: [row('mine:welcome', greet, greet), row('mine:thanks', [{ move: 'bow' }], [{ move: 'wave' }, { move: 'clap' }]), row('eden:follow')] };
-  assert.equal(doesIn(served, pin('mine:welcome')), 'wave, then salute, then hug (touches the other)');
-  assert.equal(doesIn(served, pin('mine:thanks')), 'one: bow; other: wave, then clap');
+  assert.equal(doesIn(served, pin('mine:welcome')), 'wave, then "salute", then hug (touches the other)');
+  assert.equal(doesIn(served, pin('mine:thanks')), 'one (who asks): bow; other: wave, then clap');
   assert.equal(doesIn(served, pin('eden:follow')), null, 'it names no movement');
-  assert.equal(doesIn(served, 'mine:welcome_activity@1220ffff'), null, 'another version is another list');
+  assert.match(doesIn(served, 'mine:welcome_activity@1220ffff'), /^what it does, and whether it touches, is not in the list/, 'another version is another list, and its lack is said');
+  assert.equal(doesIn({ activities: [row('eden:follow')] }, 'mine:welcome_activity@1220ffff'), null, 'not where the world serves no such lists');
   assert.equal(doesIn(null, pin('mine:welcome')), null);
   const rows = kindsListed(served);
-  assert.deepEqual(rows.map((r) => r.does), [undefined, 'one: bow; other: wave, then clap', 'wave, then salute, then hug (touches the other)']);
+  assert.deepEqual(rows.map((r) => r.does), [undefined, 'one (who asks): bow; other: wave, then clap', 'wave, then "salute", then hug (touches the other)']);
   const line = lineOf({ kind: 'together', what: 'offered', touch: 'welcome', does: rows[2].does, offer: id(9), from: id(2) });
   assert.equal(line.does, rows[2].does, 'the line a listening agent reads says it too');
+});
+
+test('soulsimulation#10932: a creator\'s names stay names in what an activity does, and a long one is cut with its touch said', () => {
+  const own = (n) => ({ move: `mine:greet@1220ab/${n}` }), served = (roles) => ({ activities: [{ kind: 'mine:greet', name: pin('mine:greet'), word: 'greet', offerer: 'mine:one', roles }] });
+  const say = (...roles) => doesAsked(served(roles), pin('mine:greet'));
+  assert.equal(say({ role: 'mine:one', moves: [{ move: 'wave' }, own('second_salute')] }, { role: 'mine:Other.side', moves: [own('Big: salute'), {}] }), 'one (who asks): wave, then "second_salute"; role 2: a movement, then a movement');
+  const many = Array.from({ length: 300 }, (_, i) => ({ role: `mine:r${i}`, moves: Array.from({ length: 8 }, (_x, k) => (i === 299 && k === 7 ? { move: 'hug', touches: true } : own(`a_name_that_is_long_${i}_${k}`))) }));
+  const line = say(...many);
+  assert.ok(line.length < 1100, `${line.length} letters`);
+  assert.match(line, /; \d+ more roles, with movements that touch the other: `together kinds` has all of it$/);
 });
