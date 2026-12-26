@@ -74,6 +74,14 @@ export function fieldTaking(entries, kind, name, value) {
   return n;
 }
 
+/** A value as the world keeps it: an enum's word is a name in its kind's namespace, so a plain one (`fruiting`) gets it. */
+export function valueFor(entries, kind, name, value) {
+  const e = isNumber(name) ? null : entryFor(entries, kind), s = e?.state?.[name];
+  // words for a text (a board's `Coffee, tea, cake`) are kept as words; a name of the world's (`souls:none`) stays one
+  if (s?.type === 'text' && typeof value === 'string' && !/^[a-z][a-z0-9-]*:[a-z0-9_]+$/.test(value)) return { words: value };
+  return s?.type === 'enum' && typeof value === 'string' && !value.includes(':') ? `${e.kind.split(':')[0]}:${value}` : value;
+}
+
 /** Each count field the kind's `stock` section names, `{ name, n, max }`; refused `place.no-stock` when it has none. */
 export function stockFields(entries, kind) {
   const e = entryOrRefuse(entries, kind), counts = Object.values(e.stock ?? {}).map((s) => s?.count).filter((c) => typeof c === 'string');
@@ -109,10 +117,10 @@ export function stateOps(ops, entries, kindOf = () => null) {
   return ops.flatMap((o) => {
     if (o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))) {
       const { stocked: count, ...rest } = o, fields = {};
-      for (const [k, v] of Object.entries(o.fields ?? {})) fields[fieldTaking(entries, o.kind, k, v)] = v;
+      for (const [k, v] of Object.entries(o.fields ?? {})) fields[fieldTaking(entries, o.kind, k, v)] = valueFor(entries, o.kind, k, v);
       return [{ ...rest, fields: { ...fields, ...(count !== undefined ? stocked(entries, o.kind, count) : {}) } }];
     }
-    if (o?.op === 'set' && !isNumber(o.field)) return [{ ...o, field: fieldTaking(entries, kind(o.node), o.field, o.value) }];
+    if (o?.op === 'set' && !isNumber(o.field)) return [{ ...o, field: fieldTaking(entries, kind(o.node), o.field, o.value), value: valueFor(entries, kind(o.node), o.field, o.value) }];
     if (o?.op === 'stock') return Object.entries(stocked(entries, kind(o.node), o.count ?? true)).map(([n, value]) => ({ op: 'set', node: o.node, field: Number(n), value }));
     return [o];
   });
@@ -165,13 +173,13 @@ function keptTurn(nodes, n, into, entry) {
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
  * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried }`: the
- * field numbers whose values have no batch form.
+ * field numbers whose values have no batch form. `as`: another kind to be there instead, where it stands (make.mjs).
  */
-export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entries = {}) {
+export function reparentOps({ node: id, into, at, yaw, on_ground, as }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
-  if (String(into) === n.parent) throw refused('usage', `${id} is in ${into} already: move <id> --at x,y,z moves it there`);
+  if (as === undefined && String(into) === n.parent) throw refused('usage', `${id} is in ${into} already: move <id> --at x,y,z moves it there`);
   const inside = nodes.filter((x) => x.parent === n.id);
   if (inside.length) throw refused('move.has-contents', `${id} holds ${inside.map((x) => `${x.id} (${plainOf(x.kind)})`).join(', ')}: move or remove them first`, { holds: inside.map((x) => x.id) });
   const state = Object.values(entryFor(entries, n.kind)?.state ?? {}), states = new Set(state.map((s) => s?.n));
@@ -184,6 +192,7 @@ export function reparentOps({ node: id, into, at, yaw, on_ground }, world, entri
     const b = batchValue(v, SAME, world.words ?? {});
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
-  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
+  const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
+  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
 }

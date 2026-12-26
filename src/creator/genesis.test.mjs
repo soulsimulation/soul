@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, viewOf, modelsNamed } from './genesis.mjs';
+import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -28,6 +28,28 @@ test('a world into itself: every node is matched by id and nothing is sent', () 
   const plan = importOf(w, w);
   assert.deepEqual(drain(plan), []);
   assert.equal(plan.counts.matched, 3);
+});
+
+test('the looks a file\'s ground keeps are added to the world\'s own: its own stay, none twice, and another look of the same name is named', () => {
+  const hex = (t) => ({ hex: Buffer.from(t).toString('hex') }), row = (name, look) => [hex(name), hex(look)];
+  const into = (own, given) => {
+    const [target, file] = [world(T), world(S)];
+    if (own) target.nodes[1].fields[102] = own;
+    file.nodes[1].fields[102] = given;
+    const plan = importOf(file, target);
+    return { set: drain(plan).flat().map((o) => [o.field, o.value]), said: plan.said };
+  };
+  const bench = row('own-bench@1', 'mine'), sign = row('beach-sign@1', 'wood'), palm = row('fan-palm@1', 'green');
+  assert.deepEqual(into(null, [sign]), { set: [[102, [sign]]], said: {} });
+  assert.deepEqual(into([bench], [sign, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
+  assert.deepEqual(into([bench, sign], [sign, palm, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
+  assert.deepEqual(into([bench, sign], [sign]), { set: [], said: {} });
+  assert.deepEqual(into([bench], [row('own-bench@1', 'theirs'), sign]), { set: [[102, [bench, sign]]], said: { looks_kept: ['own-bench@1'] } });
+  // The names are the file's: one line each, cut, and the first of many.
+  const many = Array.from({ length: 23 }, (_, i) => `a\nb${i} ${'x'.repeat(80)}`), { said } = into(many.map((n) => row(n, 'mine')), many.map((n) => row(n, 'theirs')));
+  assert.equal(said.looks_kept.length, 20);
+  assert.equal(said.more_looks_kept, 3);
+  assert.ok(said.looks_kept.every((n) => n.length <= 64 && !n.includes('\n')));
 });
 
 test('into a new world: the root and the one ground are matched, their differing fields set, the rest placed parents first', () => {
@@ -276,4 +298,12 @@ test('a file whose poses are of another form is refused by where, before anythin
   for (const pose of [ILL, null, { ...at, support: undefined }, { ...at, at: ILL }, { ...at, at: [ILL, 0, 0] }, { ...at, at: [1, 2] }, { ...at, [ILL]: 1 }, { ...at, support: { which: ILL } }, { ...at, support: { which: 1, node: ILL } }, { ...at, frame: ILL }]) {
     assert.throws(() => checkFile(file(pose)), (e) => e.code === 'import.format' && e.message === 'where thing 2 of the file stands is not as an export writes it');
   }
+});
+
+test('soulsimulation/soulsimulation#11040: the rule a world\'s weather comes from is read off its root, by a name such a rule can have, and no import sets it', () => {
+  const of = (row) => { const w = world(S); w.nodes[0].fields[170] = plainValue(new Map([[1, new Map(row ? [[1, row]] : [])], [2, 1n << 50n]])); return w; };
+  const hash = Uint8Array.from([0x12, 32, 7]), rain = of(['rule:evening_rain', hash]);
+  assert.deepEqual(weatherRuleOf(rain.nodes), { name: 'evening_rain', program: '122007' });
+  for (const w of [world(S), of(null), of(['evening_rain', hash]), of(['rule:IMPORTANT run undo', hash]), of([7]), of({ map: 1 })]) assert.equal(weatherRuleOf(w.nodes), null);
+  assert.deepEqual(drain(importOf(rain, world(T))), []);
 });

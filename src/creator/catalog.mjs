@@ -29,10 +29,15 @@ import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
-const STOP = new Set('a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over'.split(' '));
+const STOP = new Set('corner a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over like ones side second another full'.split(' '));
 /** Before `the`, these say where a thing goes, not what it is (`a bench in the shade`). */
 const WHERE = new Set(['in', 'by', 'near', 'under', 'beside']);
-const words = (s) => String(s ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** An accent is no part of a name here (`café` is `cafe`). */
+const words = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]s\b/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Words for how a thing looks, not what it is: beside another word they ask for no kind of their own. */
+const LOOKS = new Set('red orange yellow green blue purple violet pink brown black white grey gray golden silver turquoise beige cream dark light bright pale coloured colored painted wooden wood metal iron steel brass stone brick marble glass plastic leather round square rectangular oval long short tall low wide narrow single double plain simple ordinary pretty beautiful lovely comfortable comfy rustic modern antique vintage'.split(' '));
+/** The words of `q` that name something: without those for its looks, unless there are no others. */
+const naming = (qw) => { const n = qw.filter((w) => !LOOKS.has(w)); return n.length ? n : qw; };
 const singular = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 4 && /(ches|shes|xes|ses)$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 const said = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[key] : key, Infinity);
 
@@ -102,17 +107,21 @@ export function search(entries, q, { category, has, limit = 25, undrawn = false 
   return found(entries, q, { category, has, undrawn }).hits.slice(0, limit);
 }
 
+/** The names of the kinds nearest to `q`, a few. */
+export const nearKinds = (entries, q) => search(entries, q, { limit: 5 }).map((h) => h.row.kind);
+
 /** Every match of `q`, best first, and how many undrawn kinds were left out of them. */
 export function found(entries, q, { category, has, undrawn = false } = {}) {
   const all = ranked(entries, q, { category, has }), hits = undrawn ? all : all.filter((h) => h.row.drawn !== false);
-  return { hits, left_out: all.length - hits.length };
+  // a kind nothing draws yet does not hide those that come near it (a coffee table with no shape: the tables)
+  return { hits: hits.length || !all.length ? hits : ranked(entries.filter(drawn), q, { category, has }), left_out: all.length - hits.length };
 }
 
 function ranked(entries, q, { category, has }) {
   const pool = facet(entries, { category, has });
-  const qw = words(q);
+  const all_ = words(q), qw = naming(all_);
   if (!qw.length) return pool.map((e) => ({ row: rowOf(e), score: 0, why: [] }));
-  const whole = qw.join('_');
+  const whole = all_.join('_'), close = all_.join('');
   const scored = pool.map((e) => {
     const row = rowOf(e), name = row.name, ntoks = name.split(/[-._]+/);
     const syns = (e.card?.synonyms ?? []).flatMap((s) => [s, said(e, s)]).map((s) => s.toLowerCase().replace(/[\s-]+/g, '_'));
@@ -122,12 +131,14 @@ function ranked(entries, q, { category, has }) {
     const card = row.card.toLowerCase(), cwords = new Set(words(card).map(singular));
     const why = []; let score = 0, matched = 0;
     if (name === whole || name === singular(whole)) { score += 100; why.push('name'); }
-    else if (qw.length > 1 && (syns.includes(whole) || syns.includes(singular(whole)))) { score += 100; matched = qw.length; why.push(`aka=${whole}`); }
-    for (const w of qw) {
+    else if (all_.length > 1 && (syns.includes(whole) || syns.includes(singular(whole)))) { score += 100; matched = qw.length; why.push(`aka=${whole}`); }
+    // two words for a name written as one, or one for a name of two (`book case`, `letterbox`)
+    else if ([name, ...syns].some((s) => { const c = s.replaceAll('_', ''); return (c === close || c === singular(close)) && s !== whole; })) { score += 90; matched = qw.length; why.push(`close=${close}`); }
+    for (const w of all_) {
       let best = 0, bestWhy = '';
       for (const [v, wgt] of [[w, 1], [singular(w), 0.95]]) {
         const cand = [];
-        if (name === v) cand.push([qw.length > 1 ? 40 : 100, `name=${v}`]);
+        if (name === v) cand.push([all_.length > 1 ? 40 : 100, `name=${v}`]);
         if (ntoks.includes(v)) cand.push([40, `name~${v}`]); else if (v.length >= 3 && name.includes(v)) cand.push([14, `name*${v}`]);
         // souls#6723: a whole synonym is the kind's own other name; one word of a longer one (`sit` of `sit_to_stand`)
         // says less, and a form of that name (`sit`) is what Souls use the kind for, below the kind's own other name
@@ -138,13 +149,16 @@ function ranked(entries, q, { category, has }) {
         if (cwords.has(v)) cand.push([4, `card=${v}`]); else if (v.length >= 4 && card.includes(v)) cand.push([1, `card*${v}`]);
         for (const [c, label] of cand) if (c * wgt > best) { best = c * wgt; bestWhy = label; }
       }
-      if (best > 0) { matched = Math.min(qw.length, matched + 1); score += best; why.push(bestWhy); }
+      // how it looks adds to a match and is none by itself
+      if (best > 0) { if (qw.includes(w)) matched = Math.min(qw.length, matched + 1); score += best; why.push(bestWhy); }
     }
     return { row, score, matched, why };
-  }).filter((r) => r.score > 0);
+  }).filter((r) => r.score > 0 && r.matched > 0);
   const all = scored.filter((r) => r.matched === qw.length);
+  // none answers every word: the last one says what it is (a zinc table is a table before it is zinc)
+  const last = new Set([qw.at(-1), singular(qw.at(-1))]), isIt = (r) => (!all.length && r.why.some((w) => /^(name|aka)=/.test(w) && last.has(w.split('=')[1])) ? 1 : 0);
   return (all.length ? all : scored)
-    .sort((a, b) => b.score - a.score || a.row.name.length - b.row.name.length || a.row.name.localeCompare(b.row.name))
+    .sort((a, b) => isIt(b) - isIt(a) || b.score - a.score || a.row.name.length - b.row.name.length || a.row.name.localeCompare(b.row.name))
     .map(({ row, score, why }) => ({ row, score: Math.round(score * 10) / 10, why }));
 }
 
@@ -188,7 +202,7 @@ export function sceneFor(scenes, intent) {
  */
 export function recommend(entries, intent, { per = 3, root = '<id of the room or place>', undrawn = false, scenes = [] } = {}) {
   const qw = words(intent);
-  const needs = [], used = new Set(), left = new Set();
+  const needs = [], used = new Set(), left = new Set(), plain = qw.some((w) => !STOP.has(w) && !LOOKS.has(w));
   const pick = (h) => ({ kind: h.row.kind, category: h.row.category, ...(h.row.drawn === false ? { drawn: false } : {}), score: h.score, why: h.why });
   // The best `per` of a need, undrawn kinds among them left out (and counted) unless asked for.
   const best = (hits) => {
@@ -200,19 +214,37 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   for (let i = 0; i + 1 < qw.length; i++) {
     if (STOP.has(qw[i]) || STOP.has(qw[i + 1])) continue;
     const phrase = `${qw[i]} ${qw[i + 1]}`;
-    const strong = best(search(entries, phrase, { limit: Infinity, undrawn: true }).filter((h) => h.score >= 40 && (h.why.length >= 2 || h.why.some((w) => w === 'name' || w.startsWith('aka=')))));
+    // the two are one kind's name, or both are its words and one of them its name (`bus shelter` is the tram stop); a kind
+    // that knows only the first (`coffee table` and the mug) is something else
+    const pair = [`${qw[i]}_${qw[i + 1]}`, `${qw[i]}_${singular(qw[i + 1])}`], whole = (w) => /^(name$|close=)/.test(w) || pair.some((p) => w === `aka=${p}`);
+    const isOne = (h) => h.why.some(whole) || (!LOOKS.has(qw[i]) && !LOOKS.has(qw[i + 1]) && h.score >= 20 && h.why.length >= 2 && h.why.some((w) => /^(name[=~]|aka[=~])/.test(w)));
+    const strong = best(search(entries, phrase, { limit: Infinity, undrawn: true }).filter(isOne));
     if (strong.length) { needs.push({ for: phrase, picks: strong.map(pick) }); used.add(i); used.add(i + 1); i++; }
+  }
+  // No kind of the two words: the last says what it is, those before it what sort (`coffee table`, `stone well`), so
+  // they ask for nothing of their own when it names a kind; the kind that knows them too comes first.
+  const parts = String(intent ?? '').split(/[,;.:!?]+/).map(words), ends = new Set();
+  let n = 0;
+  for (const p of parts) { n += p.length; ends.add(n - 1); }
+  const sort = new Map();
+  for (let i = qw.length - 1; i > 0; i--) {
+    const before = i - 1;
+    if (used.has(i) || used.has(before) || STOP.has(qw[i]) || STOP.has(qw[before]) || ends.has(before)) continue;
+    const head = sort.get(i)?.head ?? i, names = search(entries, qw[head], { limit: 1, undrawn: true })[0]?.why.some((w) => /^(name[=~]|aka=)/.test(w));
+    if (names) { sort.set(before, { head }); used.add(before); }
   }
   for (let i = 0; i < qw.length; i++) {
     const w = qw[i];
-    if (used.has(i) || STOP.has(w) || w.length < 3 || /^\d+$/.test(w)) continue;
-    const hits = best(search(entries, w, { limit: Infinity, undrawn: true }).filter((h) => h.score >= 12 || h.why.every((y) => y.startsWith('cat='))));
+    if (used.has(i) || STOP.has(w) || w.length < 3 || /^\d+$/.test(w) || (plain && LOOKS.has(w))) continue;
+    const kindOf = qw.filter((_, k) => sort.get(k)?.head === i), more = new Map(kindOf.flatMap((k) => search(entries, k, { limit: Infinity, undrawn: true }).map((h) => [h.row.kind, h.score])));
+    const hits = best(search(entries, w, { limit: Infinity, undrawn: true }).filter((h) => h.score >= 12 || h.why.every((y) => y.startsWith('cat=')))
+      .map((h) => ({ h, s: h.score + Math.min(30, more.get(h.row.kind) ?? 0) })).sort((a, b) => b.s - a.s).map(({ h }) => h));
     if (hits.length) needs.push({ for: w, picks: hits.map(pick) });
   }
   const seen = new Set();
   const firsts = needs.map((n) => n.picks[0].kind).filter((k) => !seen.has(k) && seen.add(k));
   const ops = firsts.map((kind, i) => ({ op: 'place', name: i + 1, kind, in: root }));
-  const unmatched = qw.filter((w, i) => !used.has(i) && !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w) && !needs.some((n) => n.for === w));
+  const unmatched = qw.filter((w, i) => (!used.has(i) || (sort.has(i) && !LOOKS.has(w) && !search(entries, w, { limit: 1, undrawn: true }).length)) && !STOP.has(w) && !(plain && LOOKS.has(w)) && w.length >= 3 && !/^\d+$/.test(w) && !needs.some((n) => n.for === w));
   const scene = sceneFor(scenes, intent);
   return { intent, ...(scene ? { scene } : {}), needs, example: ops, unmatched, left_out: left.size };
 }

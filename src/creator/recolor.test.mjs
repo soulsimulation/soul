@@ -1,7 +1,7 @@
 // R4 (0.134): `souls-god recolor` reads the thing's tint from the copy, sets the one row and sends the whole field.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { F_TINT, WHOLE, recolorOf, runRecolor, tintRows } from './recolor.mjs';
+import { F_TINT, WHOLE, recolorOf, runRecolor, tintRows, wholeRows } from './recolor.mjs';
 import { requestOf } from './souls-god.mjs';
 
 test('R4: recolor words make a node, a colour and a part', () => {
@@ -26,4 +26,17 @@ test('R4: the recolour is one set of the whole field, read from the copy first',
   assert.deepEqual(got, { ok: true, sequence: 7, tint: { '*': '#ff0000', seat: '#0000ff' } });
   const refused = await runRecolor({ node: 'aa-1', rgb: 1, part: WHOLE }, async (r) => (r.op === 'fields' ? { ok: true, fields: {} } : { ok: false, code: 'edit.not-the-creator' }));
   assert.equal(refused.code, 'edit.not-the-creator');
+});
+
+test('soulsimulation/soulsimulation#10091: a whole colour is sent as one for each part, where the record has them all', async () => {
+  const table = { kind: 'eden:table', looks: { shape: { palette: { top: '#8a5a33', legs: '#4a2f1a' }, shapes: [{ kind: 'box', at: [0, 700, 0], size: [1200, 40, 800], tint: 'top' }, { kind: 'box', at: [500, 350, 0], size: [60, 700, 60], tint: 'legs' }] } } };
+  const rows = wholeRows(table, ['legs', 'top'], 0x2f6fb5);
+  assert.deepEqual(rows.map(([p]) => p), ['part:legs', 'part:top']);
+  assert.equal(rows[1][1], 0x2f6fb5);
+  assert.notEqual(rows[0][1], rows[1][1], 'the legs stay darker');
+  assert.equal(wholeRows(table, ['legs', 'top', 'cloth'], 1), null, 'a part the page paints and the record does not name');
+  assert.equal(wholeRows(null, ['legs'], 1), null);
+  const sent = [], ask = async (r) => { sent.push(r); return r.op === 'fields' ? { ok: true, fields: { [F_TINT]: [[WHOLE, 0xff0000]] } } : r.op === 'describe' ? { ok: true, nodes: [{ id: 'aa-1', kind: 'eden:table@1220' }] } : { ok: true }; };
+  await runRecolor({ node: 'aa-1', rgb: 0x2f6fb5, part: WHOLE }, ask, () => rows);
+  assert.deepEqual(sent.at(-1).ops[0].value, rows, 'and the old colour of the whole is gone');
 });
