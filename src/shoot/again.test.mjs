@@ -2,6 +2,7 @@
 // any place. The time and the camera as typed, the three films of one moment, and what is refused in one line. The
 // client's own functions that run in the page run here on a small stand-in of it; the real page is the world test's.
 process.env.TZ = 'UTC';
+import '../../test/guard.mjs';
 import { pairedHome, worldsOf } from '../../test/paired-home.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -163,9 +164,8 @@ test('when a past begins: a world on its own clock, and one on the wall clock\'s
 });
 
 test('through the home\'s command: no Soul is chosen, and none of its recordings\' yes is asked', async () => {
-  const home = homeWith(), cwd = process.cwd(), dir = folder(), real = globalThis.fetch;
-  globalThis.fetch = files();
+  const home = homeWith(), cwd = process.cwd(), dir = folder();
   process.chdir(dir);
-  try { assert.equal((await homeCommand(home, 'recordings', ['clip', '--time', String(T), ...THERE], { pw: fakePw() })).ok, true); } finally { process.chdir(cwd); globalThis.fetch = real; }
+  try { assert.equal((await homeCommand(home, 'recordings', ['clip', '--time', String(T), ...THERE], { pw: fakePw() })).ok, true); } finally { process.chdir(cwd); }
   assert.equal(readdirSync(dir).length, 1);
 });

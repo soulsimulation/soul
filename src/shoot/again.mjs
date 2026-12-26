@@ -13,6 +13,9 @@
 import { existsSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { DAY, YEAR_DAYS, decodeFast, keys } from '../history/history.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
+import { advertisedHistory } from '../pair/address.mjs';
+import { cleanName } from '../soul/clean.mjs';
 import { BPS_MOST, FPS_LEAST, MISSING, TICK_US, cannotDraw, clipSeconds, missingOf, rangeTrack, takeSpan } from './clip.mjs';
 import { pageFor } from './recordings.mjs';
 import { inPicture } from './shoot.mjs';
@@ -28,6 +31,8 @@ export const EYE_UP = 1.6;
 const DRAWN_MS = 15_000;
 /** The past is kept by the minute, and what happens is saved within this, µs (a running world writes it every 5 s). */
 const MINUTE = 60e6, SAVED_BY = 45e6;
+/** How long one file of the past is waited for, ms. */
+const ASK_MS = 6000;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 const pad = (n) => String(n).padStart(2, '0');
@@ -130,13 +135,11 @@ export function pastIn(get, wallUs = Date.now() * 1000) {
 
 /** The past of the world of `page`, found as a visitor's page finds it: `views/world.json` beside it names the history.
  *  Null when it cannot be read: then only the page is asked. */
-async function pastAt(page, fetchFn) {
+async function pastAt(page, get) {
   try {
-    const read = (url) => fetchFn(url, { signal: AbortSignal.timeout(6000) }), at = new URL('views/world.json', page), r = await read(at);
-    const history = r.ok ? (await r.json())?.history : null;
-    if (typeof history !== 'string') return null;
-    const base = new URL(history, new URL('../', at));
-    const past = pastIn(async (key) => { const f = await read(new URL(key, base)); return f.ok ? new Uint8Array(await f.arrayBuffer()) : null; });
+    const base = await advertisedHistory(new URL('views/world.json', page), { get, within: ASK_MS });
+    if (!base) return null;
+    const past = pastIn(async (key) => { const f = await get(new URL(key, base), { signal: AbortSignal.timeout(ASK_MS) }); return f.ok ? new Uint8Array(await f.arrayBuffer()) : null; });
     return { ...past, first: await past.begins() };
   } catch { return null; }
 }
@@ -172,7 +175,7 @@ function freeFile(cwd, us) {
 
 /** `recordings clip --time|--ago …`: one film, or a refusal that keeps nothing. `world` is the config.json key of the
  *  world whose page is filmed when `--page` names none (a home with one world needs neither). */
-export async function filmAgain({ home, args, world = null, env = {}, cwd = process.cwd(), pw, fetchFn = fetch }) {
+export async function filmAgain({ home, args, world = null, env = {}, cwd = process.cwd(), pw, fetchFn = fetchFresh }) {
   const o = parseAgain(args), page = pageFor(home, world, { page: o.page, env });
   try { momentPage(page, null); } catch { throw fail('page-not-a-url', 'the world page is not an address'); }
   if (o.out && !existsSync(dirname(resolve(cwd, o.out)))) throw fail('no-such-folder', `there is no folder ${dirname(o.out)} for the film`);
@@ -218,10 +221,10 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
         if (off(drawn)) return null; // `wrong` says so
         const put = await p.evaluate(stand, { from: o.from, look: o.look, up: EYE_UP });
         if (put.cannot) return { refused: ['page-cannot-aim', 'this world\'s page is older than cameras put at a place: nothing was filmed'] };
-        if (put.unknown) return { refused: ['nothing-by-that-name', `no Soul, place or thing was called "${put.unknown}" at ${timeWord(us)}; some there: ${put.there.join(', ')}`] };
+        if (put.unknown) return { refused: ['nothing-by-that-name', `no Soul, place or thing was called "${put.unknown}" at ${timeWord(us)}; some there: ${put.there.map((n) => cleanName(n)).join(', ')}`] };
         if (put.same) return { refused: ['usage', '--from and --look are the same point: the camera looks at nothing'] };
         const there = put.seen ? await waitDrawn(p, put.seen.id) : true;
-        return { put, ...(there === true ? {} : { unsure: `${put.seen.name}: ${there}` }) };
+        return { put, ...(there === true ? {} : { unsure: `${cleanName(put.seen.name)}: ${there}` }) };
       },
       wrong: (drawnUs) => (off(drawnUs) ? ['moment-not-kept', `the world's past does not hold ${timeWord(us)}${Number.isFinite(drawnUs) ? `: the page showed ${timeWord(drawnUs)} in its place` : ''}. Nothing was filmed`] : null),
     });
@@ -247,7 +250,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   return {
     ok: true, path, bytes: statSync(path).size, seconds: take.seconds, fps: take.fps, size: take.size,
     time: { from: timeWord(take.worldFrom), to: timeWord(take.worldTo), fromUs: take.worldFrom, toUs: take.worldTo },
-    camera: { from: round(put.eye), look: round(put.at), ...(put.seen ? { at: put.seen.name } : {}) },
+    camera: { from: round(put.eye), look: round(put.at), ...(put.seen ? { at: cleanName(put.seen.name) } : {}) },
     again: `recordings clip --time "${timeWord(us)}" --seconds ${o.seconds} --from ${typed(o.from)} --look ${typed(o.look)}`,
     ...(notes.length ? { note: notes.join(' ') } : {}), link: link(), cost,
   };
