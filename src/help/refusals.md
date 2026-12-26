@@ -15,7 +15,7 @@ Each line: what it means, the one thing to do.
 - `mail-not-found`: no open message with that id; `pending` lists them.
 - `receipt-not-found`: no act with that sequence here.
 - `daemon-not-started`: the client did not start; `start` tries again. `daemon-not-answering`: maybe done; see `try`.
-- `token-refused`: your owner disconnected this computer from the Soul, moved it to another, or retired it. Tell them; `try` is the command that asks them again. Its notes are kept.
+- `token-refused`: your owner disconnected this computer from the Soul, moved it to another, or retired it. Tell them; `try` asks them again. Notes are kept.
 - `listening-off`: your owner said no or stop to live listening; `listening yes` only when they ask.
 
 See also: `help acts`, `help together`
