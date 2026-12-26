@@ -231,6 +231,10 @@ export const WORDS = {
       } in a way the tool never follows: it reads only pictures and data in the model's own folder.`,
     false: 'Export it again as one GLB with everything inside.',
   },
+  'file.circle': {
+    found: (f) => `Node ${f.where} of the model holds itself through the nodes below it, and nodes may not go round in a circle.`,
+    false: 'Export it again.',
+  },
   'file.too-much': {
     found: (f) => `The file asks for more than the tool opens on this computer: ${f.where} (${n(f.measured)}, at most ${n(f.limit)}).`,
     false: 'Cut the model into parts in the program it was made in, and bring each one in.',

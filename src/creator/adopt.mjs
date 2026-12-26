@@ -30,6 +30,7 @@ import { otherNameWrong } from '../soul/clean.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
+import { circleIn } from './models/problem.mjs';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -100,7 +101,9 @@ export function imageSize(b) {
  * counted as the world counts them (each primitive once: a list's count / 3, a strip's or fan's count - 2). Bounds are
  * the model's box in its scene, mm. `tops` are its upward flat faces (`{top_mm, size_mm, at_mm, area_mm2}`, the model
  * base-centred as the world fits it: x and z about the box's middle, y from its base), read from its float positions;
- * `measured` is false for a model packed so they cannot be read here (then `tops` is empty).
+ * `measured` is false for a model packed so they cannot be read here (then `tops` is empty). The file may be a stranger's:
+ * nodes that hold each other in a circle are refused (`adopt.circle`), and so is a model whose parts, each counted in every
+ * place it stands in, are more than READS allows (`adopt.too-many-places`): a small file can name one part a million times.
  */
 export function glbFacts(buf) {
   if (buf.length < 20 || buf.toString('latin1', 0, 4) !== 'glTF' || buf.toString('latin1', 16, 20) !== 'JSON') throw refused('adopt.not-a-model', 'not a GLB (binary glTF 2.0) file');
@@ -132,6 +135,13 @@ export function glbFacts(buf) {
     if (!get || start + stride * (a.count - 1) + size * parts > bin.length) return null;
     return (i, k = 0) => get(start + i * stride + k * size);
   };
+  const circle = circleIn(json.nodes ?? []);
+  if (circle >= 0) throw refused('adopt.circle', `node ${circle} of the model holds itself through the nodes below it; nodes may not go round in a circle: export the model again`);
+  const looks = (json.meshes ?? []).map((m) => (m.primitives ?? []).reduce((s, p) => s + Math.max(Math.floor((acc[p.indices ?? p.attributes?.POSITION]?.count ?? 0) / 3), 1), 0));
+  const placed = (json.nodes ?? []).reduce((s, n) => s + (looks[n.mesh] ?? 0), 0);
+  if (placed > READS.triangles) {
+    throw refused('adopt.too-many-places', `the model's parts, counted in every place they stand in, come to ${placed.toLocaleString('en')} triangles; at most ${READS.triangles.toLocaleString('en')} are looked at: bring it in as smaller models`, { limit: READS.triangles, yours: placed });
+  }
   const seen = new Set();   // a node stands once: branches that meet again would be walked without end
   const visit = (i, parent, depth) => {
     const n = json.nodes?.[i];
