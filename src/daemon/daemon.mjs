@@ -181,7 +181,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
@@ -2950,8 +2950,8 @@ const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
   // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
-  steer: (car, to) => {
-    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true });
+  steer: (car, to, near) => {
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true });
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
@@ -2981,6 +2981,8 @@ function beginDrive(sequence, c) {
   driving.begin({ sequence, car: c.this, goal: c.drive });
   return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
 }
+/** Where this Soul stands, `{ at_m: [x, z] }` in metres: the point `walk:<x>,<z>` and `drive:<x>,<z>` take; nothing with no body here. */
+const standAt = () => { const rows = rowsOf(copy), b = driveCtx().me, at = b && metresAt(rows, b.id); return at ? { at_m: at.map((v) => Math.round(v * 10) / 10) } : {}; };
 /** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
 function driveSaid(c) {
   const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
@@ -3769,7 +3771,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.

@@ -34,6 +34,7 @@ const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']
 export const AWAY = {
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'served/climb.test.mjs': 'its deck bay and kinds are soul\'s own now (test/fixtures/structure), and the frames go in; then its first beam walk is refused goal-unreachable: each beam end\'s spot is within 0.2 m of the Soul holding that frame, which the world keeps a body\'s distance from, so its places need redoing (soulsimulation/soulsimulation#8449)',
+  'src/drive/two.world.test.mjs': 'needs a world that takes how near a steer may end (carrier:steer\'s parameter 2, soulsimulation/soulsimulation#4932), which the pinned kit\'s does not yet; it comes back with the kit that does',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
 };
 

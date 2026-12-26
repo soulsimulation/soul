@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
 import { driveAct, driveWords } from './act.mjs';
-import { drivenAt, drivenWords, driveKeeper, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
+import { THERE_M, drivenAt, drivenWords, driveKeeper, nearFor, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
 const CAR = { slots: { driver: { admits: 'body', posture: 'sit' }, front: { admits: 'body', posture: 'sit' }, back: { admits: 'body', posture: 'sit' } }, vehicle: { drive: 'driver', steer: 'steer', ground: 'level', speed_mm_s: 9000 },
@@ -33,6 +33,46 @@ test('a place by name is stopped at on the road before it, in the right-hand lan
   assert.equal(a.goal.name, 'The Inn');
   assert.deepEqual(a.goal.at, [100, 1.75]);
   assert.deepEqual(driveAct('12.5,-40', world({ 11: 1 })).goal, { name: '12.5,-40', at: [12.5, -40] });
+});
+
+test('a point beside a thing is the goal itself, as a walk goes to it, also where the car stands by the thing already', () => {
+  // `saidPlace` and `pointSaid` as they read it, for a thing with no size: so far to that side of its middle.
+  const beside = (words) => { const m = /^(\d+(?:\.\d+)?) m (N|S) of (?:the )?(.+)$/.exec(words); return m && { by: Number(m[1]), side: m[2], of: m[3] }; };
+  const pointBeside = (p, row) => (row.kind === 'core:cliff' ? { code: 'place-off-floor', detail: 'off the edge' } : { point: [row.at[0] * 1e6, (row.at[1] + (p.side === 'N' ? -p.by : p.by)) * 1e6], place: `${p.by} m ${p.side} of "${row.name}" (${row.id})` });
+  const w = Object.assign(world({ 11: 1 }, { at: [98, 31] }), { beside, pointBeside });
+  const { goal } = driveAct('5.5 m N of the inn', w);
+  assert.deepEqual(goal, { name: '5.5 m N of "The Inn"', at: [100, 24.5] }, 'no stop on the road before it, and no id: that point alone');
+  assert.equal(nearFor(goal), undefined);
+  assert.deepEqual(driveAct(`5.5 m N of ${id(2)}`, w).goal.at, [100, 24.5]);
+  // Two metres off is another place than where it stands; the place it stands on is not.
+  assert.deepEqual(driveAct('1 m S of the inn', w).goal.at, [100, 31]);
+  w.rows.get(id(3)).at = [100, 31.2];
+  assert.equal(refusal(() => driveAct('1 m S of the inn', w)).code, 'drive-there');
+  // Beside another car is no word to get in; what is not here, or stands in two places, is said with the side kept.
+  w.rows.set(id(4), { id: id(4), name: 'Blue Car', kind: 'eden:open_car', titled: true, at: [50, 10] });
+  assert.deepEqual(driveAct('3 m S of blue car', w).goal.at, [50, 13]);
+  assert.match(refusal(() => driveAct('3 m S of the moon', w)).message, /goes by "moon": .* drive:3 m S of the <its id>/);
+  for (const [n, x] of [[25, -150], [26, 150]]) w.rows.set(id(n), { id: id(n), name: 'The Windmill', kind: 'core:mill', scale: 'building', titled: true, at: [x, 10] });
+  const two = refusal(() => driveAct('4 m N of windmill', w));
+  assert.deepEqual([two.code, two.choices.map((c) => c.act)], ['drive-which', [`drive:4 m N of ${id(25)}`, `drive:4 m N of ${id(26)}`]]);
+  w.rows.set(id(27), { id: id(27), name: 'The Cliff', kind: 'core:cliff', titled: true, at: [0, 40] });
+  assert.equal(refusal(() => driveAct('9 m N of the cliff', w)).code, 'place-off-floor');
+  // Ahead of the Soul itself: no thing to look up.
+  const mine = { beside: (words) => (words === '20 m ahead' ? { by: 20, side: 'front', of: 'me' } : null), pointBeside: (p, row) => { assert.equal(row, null); return { point: [120e6, 31e6], place: '20 m E of where you stood' }; } };
+  assert.deepEqual(driveAct('20 m ahead', Object.assign(world({ 11: 1 }), mine)).goal, { name: '20 m E of where you stood', at: [120, 31] });
+  assert.match(refusal(() => driveAct('20 m ahead', Object.assign(world(), mine))).try.command, /'act drive:20 m ahead'$/);
+  // Who sits in nothing yet is told the whole of it.
+  const on = Object.assign(world({}, { at: [98, 31] }), { beside, pointBeside });
+  assert.match(refusal(() => driveAct('5.5 m N of the inn', on)).try.command, new RegExp(`'act drive:5.5 m N of the ${id(2)}'$`));
+});
+
+test('the end says where the car stands: its point, and its way from the place itself', () => {
+  const at = (goal, spot, steer = null) => { const d = drive({ goal }); d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: spot, steer }); d.tick(); return d.said.at(-1).slice(1); };
+  const inn = driveAct('the inn', world({ 11: 1 })).goal;
+  assert.deepEqual([inn.at, inn.place], [[100, 1.75], [100, 30]]);
+  assert.deepEqual(at(inn, [100, 1.75]), ['completed', 'at "The Inn". It stands at 100,1.8, 28 m N of "The Inn". Next: act rise to get out, or act drive:<the next place>'], 'on the road before it');
+  assert.match(at({ name: '12.5,-40', at: [12.5, -40] }, [12.5, -40])[1], /^at "12\.5,-40"\. It stands at 12\.5,-40\. Next/);
+  assert.match(at(inn, [60, 1.75], { does: 'short' })[1], /^it stands 40 m short of "The Inn": .*\. It stands at 60,1\.8, 49 m NW of "The Inn"\. Next: act drive:/);
 });
 
 test('each way of not being the driver is refused with the next command', () => {
@@ -95,14 +135,14 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 });
 
 /** A keeper on a thing the test moves: `sent` its steers, `said` what the act was told. */
-function drive({ legs = (a, b) => [b] } = {}) {
+function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] } } = {}) {
   let kept = null, t = 0, n = 1;
-  const sent = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
+  const sent = [], nears = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
   const braked = [], inIt = new Map(), logged = [];
-  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
     going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
-  k.begin({ sequence: 1, car: 'car', goal: { name: 'the inn', at: [100, 0] } });
-  return { k, v, sent, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
+  k.begin({ sequence: 1, car: 'car', goal });
+  return { k, v, sent, nears, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
 
 test('a drive ends when the thing is put down at its goal, not when it sets off', () => {
@@ -144,6 +184,34 @@ test('no room at the goal: it goes to the nearest place the world names, and say
   d.k.answered(d.last(), 1, '-', '');
   d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [80, 0] }); d.tick();
   assert.match(d.said.at(-1)[2], /20 m from "the inn", as near as it has room for/);
+});
+
+test('a place by its name is come to where there is room by it, a point in metres and the end of a leg are that point', () => {
+  const inn = { name: 'the inn', id: id(2), at: [100, 0] }, far = 'more than 1200 m';
+  assert.deepEqual([nearFor(inn), nearFor({ name: '100,0', at: [100, 0] })], [THERE_M, undefined]);
+  for (const [goal, last] of [[inn, THERE_M], [{ name: '100,0', at: [100, 0] }, undefined]]) {
+    const d = drive({ goal, legs: () => [[40, 0], [100, 0]] });
+    d.k.answered(1, 2, 'out-of-bounds', far); d.k.answered(d.last(), 1, '-', '');
+    Object.assign(d.v, { moving: true, endsInS: 7, steer: { does: 'goes' } }); d.tick();
+    assert.deepEqual([d.sent, d.nears], [[[40, 0], [100, 0]], [undefined, last]], goal.name);
+    // Asked again after a moment it is the same steer.
+    d.k.answered(d.last(), 2, 'somebody-getting-on', 'wait'); Object.assign(d.v, { moving: false, at: [40, 0], steer: null }); d.tick(3000);
+    assert.deepEqual([d.sent.at(-1), d.nears.at(-1)], [[100, 0], last]);
+  }
+  // Another stood nearer: it is there all the same, and says how far off it stands.
+  const d = drive({ goal: inn });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [96, 0] }); d.tick();
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
+  assert.match(d.said.at(-1)[2], /^at "the inn", as near as it has room for\. It stands at 96,0, 4 m W of "the inn"\. Next: act rise/);
+});
+
+test('others came there first: it goes to the nearest place with room the world names, or the drive is refused as the world says it', () => {
+  const inn = { name: 'the inn', id: id(2), at: [100, 0] }, d = drive({ goal: inn });
+  d.k.answered(1, 2, 'place-taken', 'others come to stand there; next: carrier:steer to the nearest place farther off, if it can come to (90.0, 3.0) m');
+  assert.deepEqual([d.sent, d.nears], [[[90, 3]], [THERE_M]], 'near that one too: another may be told the same');
+  const e = drive({ goal: inn });
+  e.k.answered(1, 2, 'place-taken', 'others come to stand there; next: carrier:steer to another place');
+  assert.deepEqual([e.sent, e.said], [[], [[1, 'place-taken', 'others come to stand there; next: carrier:steer to another place']]]);
 });
 
 test('a refusal that no nearer place mends is the act\'s own, and one that passes is asked again', () => {
@@ -242,7 +310,7 @@ test('who got out while it stood between two legs is not driven away from, and t
   const d = between(); d.inIt.set('Bo', false); d.tick();
   assert.deepEqual(d.sent, [[40, 0]], 'the next leg is not sent');
   assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'stopped-short']);
-  assert.match(d.said.at(-1)[2], /60 m short of "the inn": Bo got out on the way, so it did not go on\. Next: ask Bo by name to get in again, then act drive:100,0; or, if Bo stays here, act drive:100,0 now/);
+  assert.match(d.said.at(-1)[2], /60 m short of "the inn": Bo got out on the way, so it did not go on\. It stands at 40,0, 60 m W of "the inn"\. Next: ask Bo by name to get in again, then act drive:100,0; or, if Bo stays here, act drive:100,0 now/);
   assert.equal(d.k.current(), null);
   // out while the world looks for the next leg's way: that steer is called back, and what is answered to it is nobody's news
   const e = between(); e.tick(); assert.equal(e.sent.length, 2);
