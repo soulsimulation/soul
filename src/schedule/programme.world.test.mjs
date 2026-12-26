@@ -177,7 +177,7 @@ test('souls#8136: an event two minutes off at a chess table gives its join as th
   assert.equal(joined.ok, true, JSON.stringify(joined));
   const after = await waitFor(() => { const r = cli(SOULS, soulHome, ['whatson']).on.find((x) => x.title === 'A short game'); return r?.joined ? r : null; }, 20_000);
   assert.deepEqual([after.phase, after.join], ['soon', undefined], 'joined before it starts; its row gives no second join');
-  assert.match(cli(SOULS, soulHome, ['whatson']).next, /^`look` \(you are at East table already; to go: `leave /);
+  assert.match(cli(SOULS, soulHome, ['whatson']).next, /^`look` \(you are at "East table" already; to go: `leave /);
 });
 
 test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its start, through the wake queue', async () => {
@@ -218,7 +218,7 @@ test('soulsimulation/soulsimulation#8452: pending names a talk starting soon at 
   const coming = cli(SOULS, soulHome, ['calendar', 'interest', item.id]);
   assert.equal(coming.ok, true, JSON.stringify(coming));
   const woke = await waitFor(async () => (await request(daemons[0].socket, { op: 'wait', seconds: 2 }, 5000)).wakes?.find((w) => /"The evening talk" starts now/.test(w.why)), 90_000);
-  assert.match(woke.why, new RegExp(`at West lectern, which you said you will come to; its join: \`join ${west}\``));
+  assert.match(woke.why, new RegExp(`at "West lectern", which you said you will come to; its join: \`join ${west}\``));
   const { worldUs: at } = await request(daemons[0].socket, { op: 'status' });
   assert.ok(at >= start && at - start < 15_000_000, `woken at world ${at}, its start ${start}`);
 });
@@ -329,7 +329,7 @@ test('#8450: interest said on a programme wakes the Soul of an away owner at its
   const coming = cli(SOULS, soulHome, ['calendar', 'interest', programme.id]);
   assert.equal(coming.ok, true, JSON.stringify(coming));
   // No session holds the owner's presence: Away serves what the wake budget holds, and the part's start is there.
-  const said = /"The band plays" starts now at Band lectern, part of "Music tonight", which you said you will come to/;
+  const said = /"The band plays" starts now at "Band lectern", part of "Music tonight", which you said you will come to/;
   const snap = await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'away', do: 'snapshot' }); return s.pending?.some((w) => said.test(w.reason ?? '')) ? s : null; }, 120_000);
   assert.equal(snap.ownerPresent, false);
   const woke = snap.pending.filter((w) => said.test(w.reason ?? ''));
@@ -383,7 +383,7 @@ test('soulsimulation#9215: a Soul walking to its place as the event begins is to
   const lines = [], until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { const r = await read(cursor, 5); cursor = r.cursor; lines.push(...(r.lines ?? [])); const l = lines.find(is); if (l) return l; } throw new Error(`not told: ${JSON.stringify(lines).slice(0, 2000)}`); };
   const joining = run(process.execPath, [SOULS, 'join', stand, 'leader'], null, { SOULS_HOME: soulHome, SOULS_REPLICA_PKG: PKG });
   const began = await until((l) => l.what === 'event-started', 90_000);
-  assert.equal(began.note, 'it has begun at Band stand; you are on your way to your place there: your join goes on, send nothing for it');
+  assert.equal(began.note, 'it has begun at "Band stand"; you are on your way to your place there: your join goes on, send nothing for it');
   assert.equal(began.try, undefined, 'news, with no command');
   const joined = JSON.parse((await joining).out.trim().split('\n').at(-1));
   assert.equal(joined.ok, true, JSON.stringify(joined));

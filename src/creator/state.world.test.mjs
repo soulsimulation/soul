@@ -34,7 +34,7 @@ const dir = mkdtempSync(join(tmpdir(), 'souls-6464-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
 const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['lights-candle.json', 'lights/candle.json'], ['signage-postbox.json', 'signage/postbox.json'],
-  ['signage-letter.json', 'signage/letter.json'], ['furniture-table.json', 'furniture/table.json'], ['construction-rack_upright.json', 'construction/rack_upright.json']];
+  ['signage-letter.json', 'signage/letter.json'], ['furniture-table.json', 'furniture/table.json'], ['construction-rack_upright.json', 'construction/rack_upright.json'], ['camp-campfire.json', 'camp/campfire.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -125,10 +125,36 @@ test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it ou
   assert.equal(cli(GOD, godHome, ['stock', candle]).code, 'place.no-stock');
 });
 
+/** The seeded Soul's body: it joins the first time this is asked. */
+let own = null;
+async function joined() {
+  if (own) return own;
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  return (own = typeof body === 'string' ? body : body.id);
+}
+
+test('soulsimulation/soulsimulation#10850: a camp fire is put out and lit in plain words, and a word it has no act for sends nothing', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  await joined();
+  const fire = placed(cli(GOD, godHome, ['place', 'eden:campfire', '--in', ground.id, '--at', '9,0,9', '--state', 'lit=true']));
+  await fieldsOf(fire, (f) => yes(f.lit));
+  await waitFor(() => (cli(SOULS, soulHome, ['find', 'fire']).found ?? []).find((r) => r.id === fire), 20_000);
+  // refused, with the acts the fire does have: before, this was a walk to it, answered done
+  const douse = cli(SOULS, soulHome, ['act', 'douse the fire', '--wait']);
+  assert.deepEqual([douse.ok, douse.sent], [false, false], JSON.stringify(douse));
+  assert.ok(JSON.stringify(douse).includes(`put_out:${fire}`) || /put_out/.test(douse.detail), JSON.stringify(douse));
+  // in quotes, without them, and with the thing between the two words: each is the act, and the fire is as it says
+  for (const [words, lit] of [[['put out the fire'], no], [['light', 'the', 'fire'], yes], [['put the fire out'], no], [['light the fire'], yes], [['put', 'out', 'the', 'fire'], no]]) {
+    const did = cli(SOULS, soulHome, ['act', ...words, '--wait']);
+    assert.deepEqual([did.ok, did.phase, did.resolved?.id], [true, 'done', fire], `${words.join(' | ')}: ${JSON.stringify(did)}`);
+    await fieldsOf(fire, (f) => lit(f.lit));
+  }
+});
+
 test('A2: a postbox placed --stocked holds letters, and the seeded Soul collects one from it', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
-  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
-  const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000), bodyId = typeof body === 'string' ? body : body.id;
+  const bodyId = await joined();
   const box = placed(cli(GOD, godHome, ['place', 'eden:postbox', '--in', ground.id, '--at', '12,0,8', '--state', 'locked=false', '--stocked']));
   const f = await fieldsOf(box, (x) => x.letters === 200);
   assert.ok(no(f.locked), 'unlocked, by name');

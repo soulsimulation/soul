@@ -9,6 +9,7 @@
 // (a 404, no network, a world with no listing), nothing changes.
 
 import { fetchFresh } from '../home/fetch.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 const PAGES_MOST = 10; // 100 places a page
 const AGAIN_MS = 10 * 60_000;
@@ -34,7 +35,7 @@ export async function readPageNames(gateway, get = fetchFresh) {
     if (!r.ok) throw new Error(`world context ${r.status}`);
     const b = await r.json();
     if (!Array.isArray(b?.targets)) throw new Error('world context: no targets');
-    for (const t of b.targets) if (typeof t?.ref === 'string' && typeof t.title === 'string' && t.title.trim()) names.set(t.ref, t.title.trim().slice(0, 120));
+    for (const t of b.targets) if (typeof t?.ref === 'string' && typeof t.title === 'string' && cleanName(t.title)) names.set(t.ref, cleanName(t.title));
     cursor = typeof b.nextCursor === 'string' ? b.nextCursor : null;
     if (!cursor) break;
   }

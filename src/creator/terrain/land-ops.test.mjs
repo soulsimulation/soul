@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { encode } from '../../history/day.mjs';
-import { groundOf, landOps } from './land.mjs';
+import { groundOf, heightsOn, landOps } from './land.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -113,4 +113,15 @@ test('#8466: groundOf reads only the ground\'s children: 150 things in chunks, t
   assert.deepEqual([...g.waters], [['4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93', { level: -400 }]]);
   assert.equal(g.extent.id, '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-94');
   assert.equal(g.placeKind, 'eden:place@1220dd');
+});
+
+test('heightsOn: the ground\'s id and heights as groundOf has them, its tiles read once while they stay as they are', () => {
+  const copy = world(), g = groundOf(copy), read = [];
+  const seen = { roots: () => copy.roots(), record: (h) => { const b = copy.record(h); read.push(b?.length ?? 0); return b; } };
+  const first = heightsOn(seen), most = Math.max(...read);
+  assert.deepEqual(first, { id: g.id, tileMm: g.tileMm, tiles: g.tiles });
+  read.length = 0;
+  const again = heightsOn(seen);
+  assert.deepEqual([again.id, again.tileMm, again.tiles === first.tiles], [g.id, g.tileMm, true]);
+  assert.ok(read.every((n) => n < most), 'the tiles\' record is not read again');
 });

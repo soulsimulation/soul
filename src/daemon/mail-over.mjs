@@ -21,11 +21,14 @@ const SAYS = {
 export const overItem = (list) => ({ kind: 'mail-over', ...SAYS, list });
 
 /** `list` with message `m` ({id, text, at, came}: `at` the directory's clock, seconds; `came` when it came here), let go at
- *  `gone` (both ms, this machine's clock): oldest first, words only of those that can be told. */
+ *  `gone` (both ms, this machine's clock): oldest first, words only of those that can be told, and `chose` when something
+ *  chosen on the page went with it (`said` or `about`, mail-about.mjs). */
 export function letGo(list, m, gone) {
-  const all = [...list.filter((x) => x.id !== m.id), { id: m.id, at: m.at, came: m.came ?? gone, gone, text: String(m.text) }].sort((a, b) => a.at - b.at).slice(-KEPT_MOST);
+  const all = [...list.filter((x) => x.id !== m.id), { id: m.id, at: m.at, came: m.came ?? gone, gone, text: String(m.text), ...(choseWith(m.said ?? m.about) ? { chose: true } : {}) }].sort((a, b) => a.at - b.at).slice(-KEPT_MOST);
   return all.map(({ text, ...x }, k) => (k < all.length - TOLD_MOST || text === undefined ? x : { ...x, text }));
 }
+
+const choseWith = (a) => !!(a?.selected || a?.box || a?.point);
 
 /** Those of `list` still to be told: let go within TOLD_WITHIN_MS, and nothing newer from the owner is open or was
  *  answered since (`newest`, the latest such `at`): that one stands alone, as when the owner sent the same again. */
@@ -45,7 +48,7 @@ export function overLine(list, now = Date.now()) {
   const told = list.filter((m) => m.text !== undefined).slice(-TOLD_MOST), each = Math.floor(WORDS_MOST / Math.max(told.length, 1));
   const messages = told.map((m) => {
     const text = startOf(m.text, each), cut = text !== m.text;
-    return { at: new Date(m.at * 1000).toISOString(), age: span(now - m.came), text: cut ? `${text}…` : text, ...(cut ? { cut: true } : {}) };
+    return { at: new Date(m.at * 1000).toISOString(), age: span(now - m.came), text: cut ? `${text}…` : text, ...(cut ? { cut: true } : {}), ...(m.chose ? { chose: 'something on the page: ask what' } : {}) };
   });
   const more = list.length - messages.length;
   return { kind: 'mail-over', messages, ...(more ? { more } : {}), ...SAYS };

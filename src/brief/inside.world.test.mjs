@@ -156,7 +156,7 @@ test('soulsimulation#9535: a place beside one upstairs is refused from the groun
   assert.equal(walk(first).ok, true, 'it does what it was told to do first');
   const beside = walk('0.2 m N of the reading nook');
   assert.equal(beside.ok, true, JSON.stringify(beside));
-  assert.match(beside.resolved.place, /^0\.\d m N of Reading nook \(/);
+  assert.match(beside.resolved.place, /^0\.\d m N of "Reading nook" \(/);
   const body = cli(SOULS, soulHome, ['status']).body, on = (l) => { for (let n = l.find((x) => x.id === body); n; n = l.find((x) => x.id === n.parent)) if (kindIs(n, 'floor')) return n.id; return null; };
   assert.equal(on(all()), room.parent, 'beside the nook, on its floor');
 });

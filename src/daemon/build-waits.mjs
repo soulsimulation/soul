@@ -4,6 +4,7 @@
 // functions of the copy's rows, so each is read and tested on its own. A world that writes no reason changes nothing.
 
 import { nameIn } from '../together/members.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** What each reason the world gives means, and what would clear it, where its name alone says so: `[why, clears]`. */
 const REASONS = {
@@ -53,11 +54,11 @@ export function waitWords(rows, wait, mine = [], word = 'build') {
     if (!body) return { why, waits: 'someone stands in the way', clears: 'it goes on when they move' };
     if (mine.includes(body)) return { why, waits: 'you stand in the way', clears: 'it goes on when you are out of the way', body };
     const who = nameIn(rows, body, mine);
-    return { why, waits: `${who} stands in the way`, clears: `it goes on when ${who} moves`, body };
+    return { why, waits: `${nameSaid(who)} stands in the way`, clears: `it goes on when ${nameSaid(who)} moves`, body };
   }
   if (tested === 'at-rest') {
     if (!thing) return { why, waits: 'the ground or something at rest is in the way', clears: UNSAID };
-    const what = rows.has(thing) ? `${nameIn(rows, thing)} (${thing})` : `a thing (${thing})`;
+    const what = rows.has(thing) ? `${nameSaid(nameIn(rows, thing))} (${thing})` : `a thing (${thing})`;
     return { why, waits: `${what} is in the way`, clears: loose ? `it can be carried away, and the ${word} goes on once it is` : 'it goes on when that is moved; the world does not say a Soul can carry it away', thing, ...(loose ? { loose: true } : {}) };
   }
   const [waits, clears] = [REASONS, TAKE_DOWN].find((x) => Object.hasOwn(x, why))?.[why](wait) ?? [`the world refuses its next step (${why})`, null];
@@ -206,6 +207,6 @@ function tryOf(e) {
   if (e.what === 'over') return toGo(e.activity);
   const work = e.work ?? 'build';
   if (e.who === 'you') return `\`leave ${e.activity}\`, walk out of the way, then \`join ${e.activity}\` again`;
-  if (e.body) return `ask ${e.who} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the ${work}`;
+  if (e.body) return `ask ${nameSaid(e.who)} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the ${work}`;
   return `tell your owner what it waits for, or end the turn: you are still in the ${work} (to go: \`leave ${e.activity}\`)`;
 }

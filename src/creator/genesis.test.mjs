@@ -3,7 +3,11 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
-import { FORMAT, OPS_MOST, batchValue, depthOf, importOf } from './genesis.mjs';
+import { createHash } from 'node:crypto';
+import { encode } from '../history/day.mjs';
+import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf } from './genesis.mjs';
+import { rowsOf } from '../brief/copy.mjs';
+import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
 const S = '0'.repeat(32), T = 'f'.repeat(32);
@@ -129,4 +133,70 @@ test('#5006 row 33: a title and a calendar entry\'s words go over as words; a wo
   assert.deepEqual(drain(same), []);
   assert.deepEqual(batchValue(says('x-1'), new Map(), { 'x-1': 'a b' }), { words: 'a b' });
   assert.equal(batchValue({ map: [[22, { id: 'x-1' }]] }, new Map(), { 'x-1': 'a b' }), null, 'only a words record');
+});
+
+test('viewOf: an export\'s nodes for an edit, read again only when the world changed, the ground\'s tiles left out; no reader changes a record', () => {
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const tiles = put(new Map([[6, new Map([[25, [[0, 0, new Uint8Array([1, 2]), new Uint8Array([3])]]]])]]));
+  const rootWith = (x) => {
+    const bench = put(new Map([[1, id(3)], [2, 'eden:bench@1220aa'], [3, id(2)], [6, new Map([[28, 1]])], [7, new Map([[2, [x, 0, 0]], [3, [1 << 30, 0, 0, 0]]])]]));
+    const ground = put(new Map([[0, [[25, tiles]]], [1, id(2)], [2, 'eden:field@1220bb'], [3, id(1)], [6, new Map([[24, 64000]])], [10, [bench]]]));
+    return Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [ground]]]))).toString('hex');
+  };
+  let root = rootWith(1e6), reads = 0;
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => { reads++; return records.get(h) ?? null; } };
+  const whole = exportOf(copy).nodes, seen = viewOf(copy).nodes, ground = seen.find((n) => n.fields[24]);
+  assert.deepEqual(whole.find((n) => n.fields[24]).fields[25], [[0, 0, { hex: '0102' }, { hex: '03' }]], 'an export has the tiles');
+  assert.deepEqual(ground.fields, { 24: 64000, 25: [] }, 'an edit sees only that they are there');
+  assert.deepEqual(seen.filter((n) => n !== ground), whole.filter((n) => !n.fields[24]));
+  const before = reads;
+  assert.equal(viewOf(copy).nodes, seen);
+  assert.equal(reads, before, 'nothing is read again');
+  worldOf(copy);
+  assert.deepEqual(exportOf(copy).nodes, whole, 'the world\'s own read left the records as they were');
+  root = rootWith(2e6);
+  const moved = viewOf(copy).nodes;
+  assert.deepEqual(moved.at(-1).pose.at, [2e6, 0, 0], 'the world changed');
+  assert.deepEqual(moved.filter((n) => !n.fields[24]), exportOf(copy).nodes.filter((n) => !n.fields[24]));
+});
+
+test('viewOf after a change: what did not change is taken as it was made, a field that had not come yet is read when it has', () => {
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), id = (n) => [SCOPE, n];
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const text = put(new Map([[6, new Map([[106, 'a long text']])]])), late = Buffer.from(text).toString('hex'), held = records.get(late);
+  const thing = (n, x, more = []) => put(new Map([...more, [1, id(n)], [2, 'eden:bench@1220aa'], [3, id(2)], [6, new Map([[28, 1]])], [7, new Map([[2, [x, 0, 0]], [3, [1 << 30, 0, 0, 0]]])]]));
+  const rootWith = (x) => {
+    const house = put(new Map([[1, id(2)], [2, 'eden:hall@1220bb'], [3, id(1)], [10, [thing(3, x), thing(4, 5, [[0, [[106, text]]]]), thing(5, 9)]]]));
+    return Buffer.from(put(new Map([[1, id(1)], [2, 'souls:place@1220dd'], [10, [house]]]))).toString('hex');
+  };
+  let root = rootWith(1);
+  const copy = { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null };
+  records.delete(late);
+  rowsOf(copy);
+  const first = viewOf(copy).nodes;
+  assert.deepEqual(first.map((n) => n.fields[106] ?? null), [null, null, null, null, null]);
+  records.set(late, held);
+  root = rootWith(2);
+  rowsOf(copy);
+  const next = viewOf(copy).nodes;
+  assert.deepEqual(next, exportOf(copy).nodes);
+  assert.equal(next[3].fields[106], 'a long text');
+  assert.equal(next[4], first[4], 'the bench nobody touched');
+});
+
+test('the kinds a world defines go in by their records, without the full name; one the other world defines already is that kind', () => {
+  const kind = (id, scope, name) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `yard:${name}@1220${'ab'.repeat(32)}`, 2: { hex: Buffer.from(name).toString('hex') } });
+  const file = world(S, [kind(`${S}-2`, S, 'bell'), kind(`${S}-3`, S, 'lamp'), node(`${S}-4`, `yard:bell@1220${'ab'.repeat(32)}`, `${S}-1`)]);
+  const edits = drain(importOf(file, world(T)));
+  assert.deepEqual(edits[0].filter((o) => o.kind === 'souls:kind@1').map((o) => o.fields), ['bell', 'lamp'].map((n) => ({ 2: { hex: Buffer.from(n).toString('hex') } })));
+  assert.equal(edits.flat().filter((o) => o.op === 'place').length, 3);
+  // both there, in another order, and one more; the thing is the one of its kind
+  const has = world(T, [kind(`${T}-7`, T, 'gate'), kind(`${T}-8`, T, 'lamp'), kind(`${T}-9`, T, 'bell'), node(`${T}-10`, `yard:bell@1220${'ab'.repeat(32)}`, `${T}-1`)]);
+  assert.deepEqual(drain(importOf(file, has)), []);
+  // two worlds of one start: another kind under the same id is another kind, and the same one under another id is the same
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(S, [kind(`${S}-2`, S, 'gate')]))).flat().map((o) => [o.op, o.kind]), [['place', 'souls:kind@1']]);
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(S, [kind(`${S}-2`, S, 'gate'), kind(`${S}-3`, S, 'bell')]))), []);
+  // one kind here and one there, each the only one: not the same, and neither is written over
+  assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(T, [kind(`${T}-7`, T, 'gate')]))).flat().map((o) => o.op), ['place']);
 });

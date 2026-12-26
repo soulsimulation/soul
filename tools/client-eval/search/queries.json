@@ -6,7 +6,7 @@
   "mars": {"template": "worlds/templates/mars-two.json", "map": "content/worlds/mars/map.json", "factsSha256": "66a6bea566c058c004230b27c5cb6e05ad0394c54580f197c0bc7eb27be3aa5c", "rows": 210, "scope": "cd5ce79e0e0cf90b312c5ba60b941f58", "batches": ["tools/client-eval/search/uses/mars.json"], "pass": "tools/client-eval/search/passes/mars.json", "regions": [], "labels": {"script": "worlds/patches/mars-labels-20261205/labels.mjs", "gives": ["K14", "K15", "K16", "K19"]}, "cast": [
    {"name": "Ivy", "act": "hold", "thing": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-20", "name": "ceramic-mug"}},
    {"name": "Jo", "act": "sit", "on": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-40", "name": "tea-stool-9"}},
-   {"name": "Kai", "act": "stand", "at": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-217", "name": "water-tank"}, "in": "Garden and water tank"},
+   {"name": "Kai", "act": "stand", "at": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-217", "name": "water-tank"}, "in": "camp-tracks"},
    {"name": "Lu", "act": "offer", "activity": "hold-hands", "with": ["Mo"], "full": true, "at": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-227", "name": "race-track-tracks"}},
    {"name": "Mo", "act": "accept", "from": "Lu", "at": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-227", "name": "race-track-tracks"}},
    {"name": "Ned", "act": "offer", "activity": "dance-together", "with": ["Oz", "Pia"], "at": {"id": "cd5ce79e0e0cf90b312c5ba60b941f58-25", "name": "tire-ring"}, "in": "race-track-tracks"},

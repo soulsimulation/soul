@@ -1,12 +1,13 @@
 // Private, bounded replay cache at the edge. A gateway acknowledgment follows the durable write, never receipt.
 import { createHash } from 'node:crypto';
+import { cleanText } from '../soul/clean.mjs';
 
 const DAY = 86_400_000, COUNT = 64, BYTES = 65_536, SEEN = 4096, TOLD = 512;
 /**
  * soulsimulation/soulsimulation#9773: words said to this Soul come live and in this inbox. Both copies have the same speaker, moment
  * (`at`, ms) and words, and no id in common; this is what tells them as one. The words themselves are not in it.
  */
-export const lineKey = (speaker, at, words) => createHash('sha256').update(JSON.stringify([speaker.replace('.', '-'), at, words])).digest('base64url').slice(0, 22);
+export const lineKey = (speaker, at, words) => createHash('sha256').update(JSON.stringify([speaker.replace('.', '-'), at, cleanText(words)])).digest('base64url').slice(0, 22);
 const keyOf = i => (typeof i.words === 'string' ? lineKey(i.speaker, i.saidAt, i.words) : null);
 const text = (v, n) => typeof v === 'string' && v.length > 0 && Buffer.byteLength(v) <= n;
 const count = v => Number.isSafeInteger(v) && v >= 0;
@@ -14,7 +15,7 @@ const validItem = i => i && text(i.id, 200) && text(i.speaker, 200) && count(i.s
   && (['whisper', 'named'].includes(i.kind) ? typeof i.words === 'string' && Buffer.byteLength(i.words) <= 4096
     : i.kind === 'invitation' && i.words === null && i.invitation && text(i.invitation.activity, 200)
       && text(i.invitation.kind, 200) && count(i.invitation.expiresAt));
-const stored = i => ({ id: i.id, kind: i.kind, speaker: i.speaker, words: i.words, saidAt: i.saidAt, untrusted: true,
+const stored = i => ({ id: i.id, kind: i.kind, speaker: i.speaker, words: i.words === null ? null : cleanText(i.words), saidAt: i.saidAt, untrusted: true,
   ...(i.kind === 'invitation' ? { invitation: { activity: i.invitation.activity, kind: i.invitation.kind, expiresAt: i.invitation.expiresAt } } : {}) });
 
 export class KeptInbox {
@@ -24,7 +25,8 @@ export class KeptInbox {
     Object.assign(this, { state, save, wake, taken, now });
     state.inbox ??= { items: [], seen: [], lossIds: [], losses: { overflow: 0, expired: 0 }, localLosses: { overflow: 0, expired: 0 }, coverage: { complete: false } };
     this.data = state.inbox; this.data.lossReports ??= [];
-    this.data.told ??= []; // #9773: lines handed to the agent, each until its other copy came; `by`: which copy was handed
+    for (const i of this.data.items) if (typeof i?.words === 'string') i.words = cleanText(i.words); // kept by a client that did not
+    this.data.told ??= []; // #9773: lines handed to the agent, each until its other copy came; `by`: which copy was handed ('stood-in': the kept one, told as if heard live)
   }
   prune() {
     const d = this.data, cutoff = this.now() - DAY;

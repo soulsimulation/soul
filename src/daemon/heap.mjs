@@ -45,15 +45,16 @@ export const ANSWER_MS = 5000;
  * `during(op, run)` runs a command. `look()` is called as each beat ends, so the whole time to the next one is free.
  * `inUse()`: whether the Soul is in the middle of something a held loop could make late; then another `quietMs` pass
  * first. A command that reached the socket in the same moment goes first too (`setImmediate` runs once the sockets are
- * read); one that comes while the loop is held waits for its end. `count(name, ms)` is told how long it took.
+ * read); one that comes while the loop is held waits for its end. `count(name, ms)` is told how long it took. `now`: the clock
+ * of the quiet time.
  */
-export function givesBack({ inUse = () => false, count = () => {}, log = () => {}, quietMs = QUIET_MS, answerMs = ANSWER_MS, mostMs = HELD_MOST_MS, collect = collector(), room = roomNow } = {}) {
-  let commands = 0, last = performance.now(), done = false, off = false;
+export function givesBack({ inUse = () => false, count = () => {}, log = () => {}, quietMs = QUIET_MS, answerMs = ANSWER_MS, mostMs = HELD_MOST_MS, collect = collector(), room = roomNow, now = () => performance.now() } = {}) {
+  let commands = 0, last = now(), done = false, off = false;
   const never = (why) => { off = true; log(`memory: ${why}; this client keeps its garbage until it is started anew`); };
   const quiet = () => {
-    if (off || done || commands > 0 || performance.now() - last < quietMs) return false;
+    if (off || done || commands > 0 || now() - last < quietMs) return false;
     if (!inUse()) return true;
-    last = performance.now();
+    last = now();
     return false;
   };
   const goBack = async () => {
@@ -75,7 +76,7 @@ export function givesBack({ inUse = () => false, count = () => {}, log = () => {
     async during(op, run) {
       if (WAITING.has(op)) return run();
       commands++;
-      try { return await run(); } finally { commands--; last = performance.now(); done = false; }
+      try { return await run(); } finally { commands--; last = now(); done = false; }
     },
     look() { if (quiet()) setImmediate(goBack); },
   };

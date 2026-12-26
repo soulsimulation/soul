@@ -4,11 +4,13 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
-import { accessSync, appendFileSync, chmodSync, closeSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { holdFile } from "../home/lock.mjs";
+import { accessSync, appendFileSync, chmodSync, constants as fsConstants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { commandPrefix } from "../cli/help-text.mjs";
+import { cleanName } from "./clean.mjs";
 
 export const HOME_NAME = ".souls", LEGACY_STATE = ".eden-agent.json", STATE_FILE = "state.json", CREDENTIALS = "credentials.json";
 export const RUNTIME_LOCKS = [".listen.lock", ".eden-serve.lock"];
@@ -209,7 +211,7 @@ export function newsOf(cfg, version) {
 }
 /** A world's name for a Soul or itself, as this home keeps it: one plain line. It reaches the guide an agent reads, and a
  *  world may be hostile, so no line breaks, control or invisible characters, and a cap well above any name a world allows. */
-export const plainName = (v, max = 64) => String(v ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+export const plainName = (v, max = 64) => cleanName(v, max);
 /** The name a person can type for a Soul: "Old Mira" answers to old-mira. */
 export const norm = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
 
@@ -295,15 +297,8 @@ export function openHome(root, { reserved = new Set(), sleepMs = (ms) => Atomics
 
   // Two chats in one home can finish a pairing at the same moment; a config or credentials change is one short exclusive step.
   function locked(fn) {
-    const lock = at(".lock");
-    for (let i = 0; ; i++) {
-      try { closeSync(openSync(lock, "wx", 0o600)); break; }
-      catch (e) {
-        if (e.code !== "EEXIST") throw e;
-        if (i >= 100) { try { unlinkSync(lock); } catch { /* the holder released it */ } } else sleepMs(20);
-      }
-    }
-    try { return fn(); } finally { try { unlinkSync(lock); } catch { /* taken over */ } }
+    const release = holdFile(at(".lock"), { sleepMs });
+    try { return fn(); } finally { release(); }
   }
   const updateConfig = (fn) => locked(() => { const c = config(), r = fn(c); writeJson(at("config.json"), c); return r; });
   // Most saves change no secret (a cursor moved): they neither lock nor write. `fn` must be safe to apply twice.

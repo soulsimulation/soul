@@ -8,7 +8,9 @@ When: a world to a file and back; a reviewed batch; a naming pass.
   first. What the world already holds (the same id and kind, the world itself and its open ground) keeps its id and
   only its changed fields are set; everything else is placed, and then each doorway and stair it lacks is linked again
   (the `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
-  placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
+  placed, set and linked, and anything not brought over. A refusal stops it and says how far it got; at
+  `import.kind` nothing changed: the file has kinds made before a rule of this world, `kinds` names them, `fix` says
+  how to mend them where the file comes from. When the file's
   ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
 - `node ~/.souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
   things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved

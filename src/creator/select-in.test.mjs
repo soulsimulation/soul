@@ -58,3 +58,13 @@ test('#8368: an unknown area is refused with the nearest area names, each of whi
   assert.deepEqual([none.code, none.choices], ['select.area-unknown', []]);
   assert.match(none.detail, /names no area/);
 });
+
+test('two places of one name: what is in both is chosen, and where they lie is said; a region drawn twice is one', () => {
+  const square = (id, x, z, w, name = 'Yard') => ({ id, kind: 'eden:zone@1', parent: 'g', fields: { 1: name, 11: [[x, z], [x + w, z], [x + w, z + w], [x, z + w]].map((p) => p.map((v) => v * 1000)) }, pose: { at: [0, 0, 0], orientation: [1 << 30, 0, 0, 0] } });
+  const seen = (...zones) => areaNamed([{ id: 'g', kind: 'eden:field@1', parent: null, fields: {} }, ...zones], new Map(zones.map((z) => [z.id, ['Yard']])), 'yard');
+  assert.deepEqual(seen(square('a', 0, 0, 10), square('b', 40, 20, 4)).apart, [[5, 5], [42, 22]]);
+  for (const [why, ...zones] of [['one', square('a', 0, 0, 10)], ['one in the other', square('a', 0, 0, 10), square('b', 2, 2, 3)], ['side by side', square('a', 0, 0, 10), square('b', 10.1, 0, 10)],
+    ['in a chain', square('a', 0, 0, 10), square('b', 18, 0, 10), square('c', 9, 0, 10)]]) assert.equal(seen(...zones).apart, undefined, why);
+  const bar = (id, x0, z0, x1, z1) => ({ ...square(id, 0, 0, 1), fields: { 1: 'Yard', 11: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map((p) => p.map((v) => v * 1000)) } });
+  assert.equal(seen(bar('a', 0, 4, 10, 6), bar('b', 4, 0, 6, 10)).apart, undefined, 'a cross, no corner of one in the other');
+});

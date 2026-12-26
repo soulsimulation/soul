@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { isOpen, replacedBy } from "./promises.mjs";
 import { OWNER_LABEL, quoted } from "./quoted.mjs";
 import { saysName } from "./says-name.mjs";
+import { cleanName } from "./clean.mjs";
 
 const BELIEFS = 8, WHAT_BYTES = 60, LINE_BYTES = 200, NAME_BYTES = 100, ONCE_BYTES = 2048, RECORD_BYTES = 8192, OPEN_MAX = 8, CLAIMS_SHOWN = 4;
 /** A record bounds itself: fewer rows of each list until the file fits. */
@@ -50,8 +51,8 @@ export function createPeople({ world = null, me = null } = {}) {
   function person(id, name, e) {
     const home = e.world ?? world, key = at(home, id), said = own(e.travellers, id);
     let row = rows.get(key);
-    if (!row) { row = { key, id, world: home, name: name ?? id, claims: null, first: null, last: null, met: 0, episodes: [], beliefs: [], words: [], told: [], commitments: new Map() }; rows.set(key, row); }
-    if (name) row.name = name;
+    if (!row) { row = { key, id, world: home, name: cleanName(name) || id, claims: null, first: null, last: null, met: 0, episodes: [], beliefs: [], words: [], told: [], commitments: new Map() }; rows.set(key, row); }
+    if (name && cleanName(name)) row.name = cleanName(name);
     if (said !== undefined && (said === key ? null : said) !== row.claims) { dirty.add(groupOf(row)); row.claims = said === key ? null : said; }
     dirty.add(groupOf(row));
     return row;

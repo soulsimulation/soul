@@ -658,10 +658,16 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   let t = 0;
   const clock = { now: () => t, sleep: async (ms) => { t += ms; } };
 
-  // 100 s left, a listener: one read, the mark, and the answer: running, when it ends, how its end comes.
+  // At most 100 s, no length given, a listener: waited for 20 s, then the mark, and the answer: running, when it ends, how
+  // its end comes.
   const long = daemon({ answers: () => [{ answer: 'accepted', left_s: 100, ends_by }] });
   const at = await actEnd(long.ask, sent, { ms: 60_000, early: true, ...clock });
-  assert.deepEqual(long.asked, ['read', 'act-end-line']);
+  assert.deepEqual([long.asked.filter((a) => a !== 'read'), t], [['act-end-line'], 20_000]);
+
+  // A take, limit half an hour, done after 3 s: its end is the answer, with a listener too, and no line of its own.
+  t = 0;
+  const take = daemon({ answers: () => (t < 3_000 ? walking(1800) : [...walking(1800), { answer: 'receipt' }]) });
+  assert.deepEqual([(await actEnd(take.ask, sent, { ms: 60_000, early: true, ...clock })).phase, take.asked.includes('act-end-line')], ['done', false]);
   assert.deepEqual([at.ok, at.phase, at.stillRunning, at.ends_by, at.end], [true, 'running', true, ends_by, 'comes as an act-end line']);
   assert.ok(at.left_s === undefined && Math.abs(at.limit_s - 100) <= 1, `#8261: a deadline is only a limit: ${JSON.stringify(at)}`);
   assert.match(at.detail, /act-end line \(sequence 7\).*`stop 7`/);
@@ -708,7 +714,8 @@ test('souls#6621: answered at once, the time left is the walk\'s expected end wh
   const walk = await actEnd(ask({ left_s: 25, ends_by: at(54), expected_by: at(25) }), sent, { early: true, sleep: async () => {} });
   assert.deepEqual([walk.phase, walk.ends_by !== undefined, walk.expected_by !== undefined], ['running', true, true]);
   assert.ok(Math.abs(walk.left_s - 25) <= 1, `the expected end: ${walk.left_s}`);
-  const older = await actEnd(ask({ left_s: 54, ends_by: at(54) }), sent, { early: true, sleep: async () => {} });
+  let went = Date.now();
+  const older = await actEnd(ask({ left_s: 54, ends_by: at(54) }), sent, { early: true, now: () => went, sleep: async (ms) => { went += ms; } });
   assert.deepEqual([older.phase, older.expected_by], ['running', undefined]);
   assert.ok(older.left_s === undefined && Math.abs(older.limit_s - 54) <= 1, `a world with no estimate: the deadline only as a limit, ${JSON.stringify(older)}`);
 });

@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { DAY, history } from './history.mjs';
-import { CLOSED_NOTE, entriesOf, keptWords, turnedBy } from './kept.mjs';
+import { CLOSED_NOTE, entriesOf, keptWords, toldEdit, turnedBy } from './kept.mjs';
 
 const S = '1a'.repeat(16), ME = `${'c0'.repeat(16)}-3`, MUG = `${S}-7`, CHEST = `${S}-4`, ROOM = `${S}-2`;
 const mug = { did: 'placed', id: MUG, kind: 'eden:coffee_mug', in: CHEST, in_kind: 'eden:chest', closed: true };
@@ -10,8 +10,11 @@ const bench = { did: 'moved', id: `${S}-9`, kind: 'eden:park_bench', in: ROOM, i
 const rows = new Map([[ROOM, { id: ROOM, name: 'hall', parent: null }], [CHEST, { id: CHEST, name: 'sea chest', parent: ROOM }]]);
 
 test('an edit is said by its things\' names, one that is gone by its kind', () => {
-  assert.equal(keptWords({ things: [mug, bench] }, rows), 'placed coffee mug in sea chest; moved park bench to hall');
-  assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed coffee mug in chest; placed coffee mug in chest; placed coffee mug in chest and 3 more');
+  assert.equal(keptWords({ things: [mug, bench] }, rows), 'placed coffee mug in "sea chest"; moved park bench to hall');
+  const pine = (n) => ({ did: 'placed', id: `p-${n}`, kind: 'eden:pine@1', in: 'g', in_kind: 'eden:ground@1' });
+  assert.equal(keptWords({ things: [bench, ...[1, 2, 3, 4].map(pine)], more: 11 }, rows), 'placed 4 pine; moved park bench to hall and 11 more', 'the most first, and the open ground goes unsaid');
+  assert.deepEqual(toldEdit({ first: 9, at: 0, state: 'redone', turned: 7200e6, build: 'wood', step: 'pines', things: [pine(1)] }, rows, 7500e6), { edit: 9, did: 'placed pine', when: '2 h ago', redone: '5 min ago', build: 'wood', step: 'pines', things: ['p-1'] });
+  assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed 4 coffee mug in chest and 2 more');
 });
 
 test('an undo is named by its receipt\'s own entries alone: one the creator\'s page turned meanwhile is never named for it', () => {
@@ -26,21 +29,21 @@ test('an undo is named by its receipt\'s own entries alone: one the creator\'s p
 test('after a hand-over the creator before\'s edits are told as theirs, never as mine', async () => {
   const edits = [{ first: 9, at: DAY + 60e6, state: 'undone', turned: DAY + 120e6, by: `${'c1'.repeat(16)}-1`, turned_by: ME, things: [mug] }];
   const ask = async (q) => (await history(q, { get: async () => null, rows, me: ME, kept: async () => edits })).lines.map((l) => l.slice(9));
-  assert.deepEqual(await ask({ by: 'thing', id: MUG }), ['me undid: placed in sea chest (closed)', 'the creator placed in sea chest (closed)']);
-  assert.deepEqual(await ask({ by: 'soul', id: ME }), ['undid: placed coffee mug in sea chest (closed)']);
+  assert.deepEqual(await ask({ by: 'thing', id: MUG }), ['me undid: placed in "sea chest" (closed)', 'the creator placed in "sea chest" (closed)']);
+  assert.deepEqual(await ask({ by: 'soul', id: ME }), ['undid: placed coffee mug in "sea chest" (closed)']);
 });
 
 test('history tells the creator of its edits in a closed container, of the thing, the container, its room and its own; anyone else has none to tell', async () => {
   const edits = [{ first: 9, at: DAY + 60e6, state: 'undone', turned: DAY + 120e6, by: ME, turned_by: ME, things: [mug] }, { first: 3, at: DAY + 30e6, state: 'made', by: ME, things: [bench] }];
   const ask = (q, kept = async () => edits) => history(q, { get: async () => null, rows, me: ME, kept });
   const said = async (q) => (await ask(q)).lines.map((l) => l.slice(9));
-  assert.deepEqual(await said({ by: 'thing', id: MUG }), ['me undid: placed in sea chest (closed)', 'me placed in sea chest (closed)']);
+  assert.deepEqual(await said({ by: 'thing', id: MUG }), ['me undid: placed in "sea chest" (closed)', 'me placed in "sea chest" (closed)']);
   assert.deepEqual(await said({ by: 'thing', id: CHEST }), ['me undid: placed coffee mug (closed)', 'me placed coffee mug (closed)']);
   for (const q of [{ by: 'place', id: ROOM }, { by: 'soul', id: ME }]) {
     const own = q.by === 'soul' ? '' : 'me ';
-    assert.deepEqual(await said(q), [`${own}undid: placed coffee mug in sea chest (closed)`, `${own}placed coffee mug in sea chest (closed)`], 'the open bench is the public history\'s to tell');
+    assert.deepEqual(await said(q), [`${own}undid: placed coffee mug in "sea chest" (closed)`, `${own}placed coffee mug in "sea chest" (closed)`], 'the open bench is the public history\'s to tell');
   }
-  assert.deepEqual(await said({ by: 'thing', id: MUG, until: DAY + 90e6 }), ['me placed in sea chest (closed)']);
+  assert.deepEqual(await said({ by: 'thing', id: MUG, until: DAY + 90e6 }), ['me placed in "sea chest" (closed)']);
   const none = await ask({ by: 'thing', id: MUG }, async () => []);
   assert.deepEqual([none.lines, none.closed], [[], CLOSED_NOTE], 'a restart leaves none, and the answer says why');
   const other = await ask({ by: 'thing', id: MUG }, async () => null);

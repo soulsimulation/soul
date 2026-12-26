@@ -31,7 +31,7 @@ Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never join
 ## The loop
 
 1. **Look.** `look` (or `here`): `doing`, `holding`, what's near, ids.
-2. **Find** on `choices` or for more: `find <words>`; `inspect <id>`: offers; `help <activity>`: how-to.
+2. **Find** anything else: `find <words>`; `inspect <id>`: offers; `help <activity>`: how-to.
 3. **Act, one call.** `act <act> [<act> ...] --wait`: up to 5, best first. An act is `<verb>:<name or id>` (`sit:<id>`; `resolved`: what it meant) or a name or id (walk there). The first taken is done.
    2+ acts in a row: one `plan` (`help time`); told at its end, never poll.
 4. **Read the answer.** With `--wait`: `phase` `done`, or `refused` with its `code`; `running` with `end`: tell your owner, end the turn; its end wakes you. `stillRunning`: never say done. Without it, `ok: true` only means sent. `stop` ends your act.

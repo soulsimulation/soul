@@ -1,7 +1,7 @@
 // A refused sign-in is not a drop: the daemon does not sign in again with the same refused token every few seconds.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { DOWN_AFTER, DOWN_FIRST, DOWN_MOST, REFUSED_FIRST, REFUSED_MOST, WAIT_MOST, reconnectWait } from './reconnect.mjs';
+import { DOWN_AFTER, DOWN_FIRST, DOWN_MOST, REFUSED_FIRST, REFUSED_MOST, WAIT_MOST, longDial, reconnectWait } from './reconnect.mjs';
 
 const least = () => 0, most = () => 1;
 
@@ -10,6 +10,14 @@ test('a dropped socket is tried again at once, growing to 5 s', () => {
   assert.equal(reconnectWait(3, 0, most), 880);
   assert.equal(reconnectWait(99, 0, () => 0.5), WAIT_MOST);
   assert.equal(reconnectWait(99, 0, least), WAIT_MOST * 0.9, 'within 10% of the bound either way');
+});
+
+test('a stream that dropped is dialled with a first try\'s time; of the dials that open none, every second has the longer', () => {
+  let unopened = 0;
+  const dial = (opens) => { const long = longDial(unopened++); if (opens) unopened = 0; return long; };
+  assert.deepEqual([true, true, true].map(dial), [false, false, false], 'each way back after a drop');
+  assert.deepEqual([false, false, false, false].map(dial), [false, true, false, true], 'a sign-in that needs its time gets it at the next dial');
+  assert.deepEqual([dial(true), dial(true)], [false, false], 'and after one that opened, from the start');
 });
 
 test('a refused sign-in waits a minute, then longer, to 15 min: a few tries an hour, not hundreds', () => {

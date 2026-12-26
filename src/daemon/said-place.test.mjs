@@ -37,10 +37,10 @@ function ground(me, things, empty = []) {
 const CUP = [2, 'eden:cup', 'Blue cup', 10, 10], BENCH = [3, 'eden:bench', 'Bench', 0, 0, Math.PI / 2];
 
 test('`walk 2 m left of the blue cup` goes to its left as this Soul sees it, and the answer says that place in compass words', () => {
-  assert.deepEqual(ground([10, 14], [CUP])('2 m left of the blue cup'), ['eden:walk', true, [8, 10], `2 m W of Blue cup (${id(2)})`]);
+  assert.deepEqual(ground([10, 14], [CUP])('2 m left of the blue cup'), ['eden:walk', true, [8, 10], `2 m W of "Blue cup" (${id(2)})`]);
   const other = ground([10, 6], [CUP]);
-  assert.deepEqual(other('2 m left of the blue cup'), ['eden:walk', true, [12, 10], `2 m E of Blue cup (${id(2)})`], 'the one across from it means the other side');
-  assert.deepEqual(other(`2 m W of Blue cup (${id(2)})`)[2], [8, 10], 'the place as the first one was told it, word for word');
+  assert.deepEqual(other('2 m left of the blue cup'), ['eden:walk', true, [12, 10], `2 m E of "Blue cup" (${id(2)})`], 'the one across from it means the other side');
+  for (const told of [`2 m W of "Blue cup" (${id(2)})`, `2 m W of Blue cup (${id(2)})`]) assert.deepEqual(other(told)[2], [8, 10], 'the place as the first one was told it, word for word, and with its quotes lost on the way');
   assert.deepEqual(ground([4, 4, 0], [CUP])('2 m N'), ['eden:walk', true, [4, 2], '2 m N of where you stood']);
 });
 
@@ -87,7 +87,7 @@ test('a side of one of two things with one name: the line and the choices give t
 
 test('a side of a named place is found by the place\'s own name, though find gives it no distance and lists a room in it', () => {
   const walk = ground([10, 14], [[4, 'eden:place', 'Reading nook', 10, 10]]);
-  assert.deepEqual(walk('2 m N of the reading nook').slice(2), [[10, 8], `2 m N of Reading nook (${id(4)})`]);
+  assert.deepEqual(walk('2 m N of the reading nook').slice(2), [[10, 8], `2 m N of "Reading nook" (${id(4)})`]);
   assert.equal(byOwnName({ found: [{ id: id(4), name: 'Reading nook' }] }, 'nook'), undefined, 'a likeness is no name');
   assert.equal(byOwnName({ found: [{ id: id(4), name: 'Stage' }, { id: id(5), name: 'Stage' }], tied: 2 }, 'the stage'), undefined, 'nor one of two');
 });
@@ -98,7 +98,7 @@ test('the place an answer says leads whoever is told it to the same point, seen 
     const told = ground([-30, 5], [thing])(place)[2];
     assert.ok(Math.hypot(told[0] - point[0], told[1] - point[1]) <= 0.31, `${far} ${side} from ${me}: ${point}, but "${place}" is ${told}`);
   }
-  assert.equal(ground([20, 16.7], [CUP])('10 m left of the blue cup')[3], `5.6 m W and 8.3 m S of Blue cup (${id(2)})`);
+  assert.equal(ground([20, 16.7], [CUP])('10 m left of the blue cup')[3], `5.6 m W and 8.3 m S of "Blue cup" (${id(2)})`);
 });
 
 test('what stands in brackets is an id only when it is a whole one; else it is part of the name', () => {
@@ -109,7 +109,7 @@ test('what stands in brackets is an id only when it is a whole one; else it is p
 test('a place beside a thing on another floor is refused with both floors named: a point names none, and the world takes the Soul\'s own', async () => {
   const house = (me, thing) => ground([...me.slice(0, 2), 0, me[2]], [[...thing.slice(0, 5), 0, [], [], thing[5]], [7, 'eden:carry_activity', 'Crew', 10, 14, 0, [], [[8, 'eden:bench', 'Garden bench', 0, 0]]]], [[0, 0]]), one = [1, 2.8];
   const up = house([10, 14], [2, 'eden:cup', 'Blue cup', 10, 10, one]);
-  assert.throws(() => up('2 m N of the blue cup'), (e) => e.code === 'place-other-floor' && e.message === `Blue cup (${id(2)}) is on floor 1 and you are on the ground floor: go to it first (walk ${id(2)}), then say the place again`);
+  assert.throws(() => up('2 m N of the blue cup'), (e) => e.code === 'place-other-floor' && e.message === `"Blue cup" (${id(2)}) is on floor 1 and you are on the ground floor: go to it first (walk ${id(2)}), then say the place again`);
   assert.equal((await carry({ op: 'carry', kind: 'carry', do: 'to', crew: id(7), where: '2 m N of the blue cup', plan: true })).code, 'place-other-floor');
   assert.throws(() => house([10, 14, one], [2, 'eden:cup', 'Blue cup', 10, 10, [0, 0]])('2 m N of the blue cup'), (e) => /is on the ground floor and you are on floor 1/.test(e.message));
   assert.deepEqual(house([10, 14, one], [2, 'eden:cup', 'Blue cup', 10, 10, one])('2 m N of the blue cup')[2], [10, 8]);
@@ -124,7 +124,7 @@ test('levels go by their height, as the world\'s do, not by a floor\'s number: a
   assert.equal(from([1, 5], [1, 2.4], [[2, 4.8]]), '2.6 m lower than you', 'floor 1 of a hall and floor 1 of a house');
   assert.deepEqual(from([1, 2.8], undefined, [], [10, -30]), [10, -32], 'a tree in the garden, from upstairs: only the open ground lies there');
   assert.deepEqual(from({ y: 3 }, undefined, []), [10, 8], 'down a slope');
-  assert.throws(() => ground([10, 14, 0, { y: 3 }], [[2, 'eden:cup', 'Blue cup', 10, -14, 0, [], [], [1, 2]]])('2 m N of the blue cup'), (e) => e.code === 'place-off-floor' && e.message === `2 m N of Blue cup (${id(2)}) is off the edge of the floor it stands on: say a place on that floor`, 'a raised top ends before it, though its height is about this Soul\'s');
+  assert.throws(() => ground([10, 14, 0, { y: 3 }], [[2, 'eden:cup', 'Blue cup', 10, -14, 0, [], [], [1, 2]]])('2 m N of the blue cup'), (e) => e.code === 'place-off-floor' && e.message === `2 m N of "Blue cup" (${id(2)}) is off the edge of the floor it stands on: say a place on that floor`, 'a raised top ends before it, though its height is about this Soul\'s');
   assert.deepEqual(ground([10, 14], [[2, 'eden:cup', 'Blue cup', 10, -14, 0, [], [], [0, 0.5]]])('2 m N of the blue cup')[2], [10, -16], 'out of a ground floor\'s door');
   assert.deepEqual([from([1, 2.8], [1, 2.4]), from(undefined, [0, 0.5])], [[10, 8], [10, 8]], 'a storey of about this height in the next house; a raised ground floor');
   assert.equal(from(undefined, { y: 3 }, [[1, 3]]), '3 m higher than you', 'one put on a deck and kept by no floor in the tree');
@@ -149,14 +149,14 @@ test('for a named place on another floor the refusal names the nearest room of t
   const nook = (within) => new Map([row(9, 'eden:ground', null, 0), row(1, 'eden:humanoid', 9, 3), row(20, 'x:house', 9, 0), row(30, 'x:house', 9, 0), row(21, 'eden:floor', 20, 0, { level: 0 }), row(22, 'eden:floor', 20, 0, { level: 1, surfaces: UPPER }), row(32, 'eden:floor', 30, 0, { level: 1, surfaces: UPPER }),
     row(23, 'eden:room', 21, 5, { level: 0 }), row(24, 'eden:room', 22, 1, { level: 1 }), row(25, 'eden:room', 22, 5.5, { level: 1 }), row(33, 'eden:room', 32, 5, { level: 1 }), row(4, 'eden:place', 9, 5, { name: 'Reading nook', within })]);
   const said = (rows) => pointSaid({ side: 'n', metres: 1, of: id(4) }, rows.get(id(4)), { rows, kinds: {}, me: rows.get(id(1)) });
-  assert.equal(said(nook({ in: id(20), level: 1 })).detail, `Reading nook (${id(4)}) is on floor 1 and you are on the ground floor: go to that floor first (walk ${id(25)}), then say the place again`);
+  assert.equal(said(nook({ in: id(20), level: 1 })).detail, `"Reading nook" (${id(4)}) is on floor 1 and you are on the ground floor: go to that floor first (walk ${id(25)}), then say the place again`);
   assert.match(said(nook({ in: id(40), level: 1 })).detail, new RegExp(`go to it first \\(walk ${id(4)}\\)`), 'no room of it in the copy');
 });
 
 test('`carry to <crew> 2 m left of the blue cup` plans the same point, and says the place', async () => {
   ground([10, 14], [CUP, [7, 'eden:carry_activity', 'Crew', 10, 14, 0, [], [[8, 'eden:bench', 'Garden bench', 0, 0]]]]);
   const a = await carry({ op: 'carry', kind: 'carry', do: 'to', crew: id(7), where: '2 m left of the blue cup', plan: true });
-  assert.deepEqual([a.ok, a.place, a.where], [true, `2 m W of Blue cup (${id(2)})`, '8.000,10.000'], JSON.stringify(a));
+  assert.deepEqual([a.ok, a.place, a.where], [true, `2 m W of "Blue cup" (${id(2)})`, '8.000,10.000'], JSON.stringify(a));
   assert.equal((await carry({ op: 'carry', kind: 'carry', do: 'to', crew: id(7), where: '2 m left of the red cup', plan: true })).ok, false);
 });
 
