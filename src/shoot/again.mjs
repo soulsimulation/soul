@@ -26,8 +26,8 @@ export const OFF_US = 100_000;
 export const EYE_UP = 1.6;
 /** How long what the camera looks at is waited for until it is drawn, ms. */
 const DRAWN_MS = 15_000;
-/** A moment this near to now may only not be saved yet, µs. */
-const FRESH_US = 180e6;
+/** The past is kept by the minute; one is saved well within this of its end, µs, unless nothing happened in it. */
+const MINUTE = 60e6, SAVED_BY = 3 * MINUTE;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 const pad = (n) => String(n).padStart(2, '0');
@@ -91,28 +91,53 @@ export function momentPage(page, us) {
 }
 
 /**
- * When a world's public past begins, world µs: the start of the first minute saved, by the counts of its first day; null
- * when its files do not say. `get(key)` gives a history file's bytes or null. A world's time starts at 0, or is the wall
- * clock's (as `history.mjs` recordEnd reads it): so its first year is 0, or one of the last few.
+ * What a world's public past holds, by its own files (soulsimulation: v2/docs/archive.md): a bundle for each minute in
+ * which something happened, named by its day's index. `get(key)` gives a file's bytes or null.
+ *
+ * The page cannot be asked this: past the last bundle it has, it shows the world as that one left it, as after a minute in
+ * which nothing happened. So a minute not saved yet, or one thinned away, would be a film of still bodies with the right
+ * time on it.
  */
-export async function pastBegins(get, wallUs = Date.now() * 1000) {
-  const wall = Math.floor(wallUs / DAY / YEAR_DAYS), years = [0, wall - 3, wall - 2, wall - 1, wall].filter((y, k) => k === 0 || y > 0);
-  const counts = await Promise.all(years.map((y) => get(keys.yearCounts(y)))), k = counts.findIndex(Boolean);
-  if (k < 0) return null;
-  const slots = (decodeFast(counts[k]).get(5) ?? []).map((r) => r[0]);
-  if (!slots.length) return null;
-  const index = await get(`bundles/${String(years[k] * YEAR_DAYS + Math.min(...slots)).padStart(8, '0')}/index`), first = index ? decodeFast(index).get(3)?.[0]?.[0] : null;
-  return Number.isSafeInteger(first) ? first : null;
+export function pastIn(get, wallUs = Date.now() * 1000) {
+  const read = new Map(), day = (d) => read.get(d) ?? read.set(d, get(`bundles/${String(d).padStart(8, '0')}/index`).then((bytes) => {
+    const m = bytes ? decodeFast(bytes) : new Map();
+    return { starts: (m.get(3) ?? []).map((row) => row[0]).filter((us) => us > 0).sort((x, y) => x - y), thinned: m.get(4) ?? 0 };
+  })).get(d);
+  const dayOf = (us) => Math.floor(us / DAY);
+  return {
+    /** When it begins, world µs, or null when its files do not say. A world's own clock starts on day 0; an imported
+     *  world's is the wall's, and its first day is in the counts of one of the last few years. */
+    async begins() {
+      const [own] = (await day(0)).starts;
+      if (own !== undefined) return own;
+      const year = Math.floor(dayOf(wallUs) / YEAR_DAYS), years = [0, year - 3, year - 2, year - 1, year].filter((y, k) => k === 0 || y > 0);
+      const counts = await Promise.all(years.map((y) => get(keys.yearCounts(y))));
+      for (const [k, bytes] of counts.entries()) {
+        const slots = bytes ? (decodeFast(bytes).get(5) ?? []).filter((row) => row[2] > 0).map((row) => row[0]) : [];
+        if (slots.length) return (await day(years[k] * YEAR_DAYS + Math.min(...slots))).starts[0] ?? null;
+      }
+      return null;
+    },
+    /** Whether the minutes at `us` were thinned away: of such an hour only the first minute is kept. */
+    async thinned(us) {
+      const { starts, thinned } = await day(dayOf(us));
+      return us < thinned && !starts.some((at) => at <= us && us < at + MINUTE);
+    },
+    /** Whether all before `us` is saved: a later minute is. */
+    async savedTo(us) { return (await day(dayOf(us))).starts.some((at) => at >= us) || (await day(dayOf(us) + 1)).starts.length > 0; },
+  };
 }
 
-/** The same, asked of the world of `page` as a visitor's page finds it: `views/world.json` beside it names the history. */
-async function beginsAt(page, fetchFn) {
+/** The past of the world of `page`, found as a visitor's page finds it: `views/world.json` beside it names the history.
+ *  Null when it cannot be read: then only the page is asked. */
+async function pastAt(page, fetchFn) {
   try {
-    const read = (url) => fetchFn(url, { signal: AbortSignal.timeout(4000) }), at = new URL('views/world.json', page), r = await read(at);
+    const read = (url) => fetchFn(url, { signal: AbortSignal.timeout(6000) }), at = new URL('views/world.json', page), r = await read(at);
     const history = r.ok ? (await r.json())?.history : null;
     if (typeof history !== 'string') return null;
     const base = new URL(history, new URL('../', at));
-    return await pastBegins(async (key) => { const f = await read(new URL(key, base)); return f.ok ? new Uint8Array(await f.arrayBuffer()) : null; });
+    const past = pastIn(async (key) => { const f = await read(new URL(key, base)); return f.ok ? new Uint8Array(await f.arrayBuffer()) : null; });
+    return { ...past, first: await past.begins() };
   } catch { return null; }
 }
 
@@ -151,31 +176,39 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   const o = parseAgain(args), page = pageFor(home, world, { page: o.page, env });
   try { momentPage(page, null); } catch { throw fail('page-not-a-url', 'the world page is not an address'); }
   if (o.out && !existsSync(dirname(resolve(cwd, o.out)))) throw fail('no-such-folder', `there is no folder ${dirname(o.out)} for the film`);
-  let us = o.timeUs, begins;
+  let us = o.timeUs;
   const link = () => momentPage(page, us), refuse = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
-  // Asked before the browser is opened, so that a time before the world began is refused at once.
-  const early = async () => {
-    begins ??= beginsAt(page, fetchFn);
-    const first = await begins;
-    return first !== null && us < first ? ['before-the-past', `the world's past begins at ${timeWord(first)}, and ${us < 0 ? 'you asked for a time before that' : `${timeWord(us)} is before that`}: nothing was filmed`] : null;
+  const past = await pastAt(page, fetchFn);
+  /** Why the past does not hold the film's span, or null: what can be told before the page is opened, and with the world's
+   *  own time `now` the rest. */
+  const without = async (now = null) => {
+    const end = us + o.seconds * 1e6, asked = timeWord(Math.max(us, 0));
+    if (past?.first != null && us < past.first) return ['before-the-past', `the world's past begins at ${timeWord(past.first)}, and ${us < 0 ? 'you asked for a time before that' : `${asked} is before that`}: nothing was filmed`];
+    if (us < 0) return ['before-the-past', `the world is not that old: it is ${timeWord(now)} there now. Nothing was filmed`];
+    try {
+      if (past && (await past.thinned(us) || await past.thinned(end - 1))) return ['moment-not-kept', `of the hour of ${asked} the world keeps only the first minute by now: nothing was filmed`];
+      if (now === null) return null;
+      if (end > now) return ['moment-not-kept', `${timeWord(end)}, the film's end, has not come yet: it is ${timeWord(now)} there now`];
+      if (now - end < SAVED_BY && !(past && await past.savedTo(end))) return ['moment-not-kept', `${asked} is not saved yet: it is ${timeWord(now)} there now, and the last minutes are saved as they pass. Ask again in a minute`];
+    } catch { /* its files cannot be read just now: the page alone says */ }
+    return null;
   };
-  const tooEarly = us === null ? null : await early();
-  if (tooEarly) return refuse(...tooEarly);
+  const early = us === null ? null : await without();
+  if (early) return refuse(...early);
   if (!pw) return refuse('cannot-draw', cannotDraw(MISSING.browser, link()), { link: link() });
 
   let settle;
-  const track = us === null ? new Promise((r) => { settle = r; }) : rangeTrack(us, o.seconds), cost = {};
+  const track = new Promise((ok) => { settle = ok; }), cost = {};
   let take;
   try {
     take = await takeSpan({
-      address: link(), profile: join(home, 'cache', 'shoot-browser'), pw, seconds: o.seconds, bps: BPS_MOST, track, cost,
-      // So long ago: by the world's own clock, which the page shows once it plays.
+      // The page as it is now, which says what time it is in the world; then the range is known, and it goes there.
+      address: momentPage(page, null), profile: join(home, 'cache', 'shoot-browser'), pw, seconds: o.seconds, bps: BPS_MOST, track, cost,
       ready: async (p) => {
-        if (us !== null) return null;
         const now = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
-        if (!Number.isFinite(now)) return { refused: ['page-cannot-replay', 'this world\'s page does not say what time it is there: give --time'] };
-        us = Math.round((now - o.agoUs) / TICK_US) * TICK_US;
-        const no = us < 0 ? await early() ?? ['before-the-past', `the world is not that old: its time is ${timeWord(now)}`] : await early();
+        if (!Number.isFinite(now)) return { refused: ['page-cannot-replay', 'this world\'s page does not say what time it is there, so no past moment can be filmed'] };
+        us ??= Math.round((now - o.agoUs) / TICK_US) * TICK_US;
+        const no = await without(now);
         if (no) return { refused: no };
         settle(rangeTrack(us, o.seconds));
         return null;
@@ -190,15 +223,14 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
         const there = put.seen ? await waitDrawn(p, put.seen.id) : true;
         return { put, ...(there === true ? {} : { unsure: `${put.seen.name}: ${there}` }) };
       },
-      wrong: (drawnUs) => (off(drawnUs) ? ['moment-not-kept', ''] : null),
+      wrong: (drawnUs) => (off(drawnUs) ? ['moment-not-kept', `the world's past does not hold ${timeWord(us)}${Number.isFinite(drawnUs) ? `: the page showed ${timeWord(drawnUs)} in its place` : ''}. Nothing was filmed`] : null),
     });
   } catch (e) {
     if (e.code === 'no-browser') return refuse('cannot-draw', cannotDraw(missingOf(e.message), link()), { link: link() });
     throw e;
   }
   function off(drawnUs) { return !Number.isFinite(drawnUs) || Math.abs(drawnUs - us) > OFF_US; }
-  if (take.refused?.[0] === 'moment-not-kept') return refuse('moment-not-kept', await whyNotKept({ us, seconds: o.seconds, drawnUs: take.drawnUs ?? null, early }), { link: link() });
-  if (take.refused) return refuse(...take.refused, us === null ? {} : { time: timeWord(us) });
+  if (take.refused) return refuse(...take.refused);
   if (take.error) return refuse('cannot-draw', cannotDraw(take.error === 'no-recorder' ? MISSING.recorder : MISSING.webgl, link()), { link: link() });
   if (take.fps < FPS_LEAST) return refuse('cannot-draw', cannotDraw(`${MISSING.gpu} (it drew ${take.fps} frames a second, under ${FPS_LEAST})`, link()), { link: link() });
   const bytes = take.chunks.reduce((n, b) => n + b.length, 0);
@@ -228,13 +260,4 @@ async function waitDrawn(p, id) {
     if (there === true || Date.now() > end) return there;
     await p.waitForTimeout(500);
   }
-}
-
-/** Why the page did not draw the time asked: before the past, not saved yet, or a hole. */
-async function whyNotKept({ us, seconds, drawnUs, early }) {
-  const before = await early();
-  if (before) return before[1];
-  // The page shows the newest it has in place of a time it has not reached.
-  if (Number.isFinite(drawnUs) && us + seconds * 1e6 > drawnUs - FRESH_US) return `${timeWord(us)} is not saved yet, or has not come: the page is at ${timeWord(drawnUs)}. The last minutes are saved as they pass: ask again in a minute`;
-  return `the world's past does not hold ${timeWord(us)}${Number.isFinite(drawnUs) ? `: the page showed ${timeWord(drawnUs)} in its place` : ''}. Nothing was filmed`;
 }

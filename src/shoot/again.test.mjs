@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { encode } from '../history/day.mjs';
 import { DAY } from '../history/history.mjs';
 import { homeCommand } from '../home/commands.mjs';
-import { EYE_UP, agoOf, filmAgain, parseAgain, pastBegins, spotOf, timeOf, timeWord } from './again.mjs';
+import { EYE_UP, agoOf, filmAgain, parseAgain, pastIn, spotOf, timeOf, timeWord } from './again.mjs';
 import { BPS_MOST, CHUNK_PATH, TICK_US, TRACK_PATH } from './clip.mjs';
 
 const PAIRED = await pairedHome({ world: 'garden' }), PAGE = PAIRED.page;
@@ -22,10 +22,12 @@ const BEGAN = (4 * 3600 + 49 * 60 + 35) * 1e6, T = 3 * DAY + (14 * 3600 + 2 * 60
 const THERE = '--from 12.4,1.6,-3.1 --look table-4'.split(' ');
 
 /** The world's public files, as a visitor's page asks for them. */
+const index = (starts, thinned) => encode(new Map([[3, starts.map((us) => [us, 0, new Uint8Array(4)])], ...(thinned ? [[4, thinned]] : [])]));
 const files = (more = {}) => {
   const all = { 'views/world.json': JSON.stringify({ history: '/s/w/garden/history/' }),
     'history/everyone/counts/year/0000': encode(new Map([[5, [[0, 1, 4], [3, 1, 9]]]])),
-    'bundles/00000000/index': encode(new Map([[3, [[BEGAN, 0, new Uint8Array(4)], [BEGAN + 60e6, 0, new Uint8Array(4)]]]])), ...more };
+    // A record at time 0 is the world as it was made, no moment of it. The newest minute saved began a minute and a half ago.
+    'bundles/00000000/index': index([0, BEGAN, BEGAN + 60e6]), 'bundles/00000003/index': index([T - 11.5e6, NOW - 90e6]), ...more };
   const asked = [];
   return Object.assign(async (url) => {
     const path = new URL(url).pathname, key = Object.keys(all).find((k) => path.endsWith(`/${k}`));
@@ -54,8 +56,7 @@ function fakePw({ shows = (us) => us, fps = 30, aims = true } = {}) {
     route: async (match, handler) => { routes.push([match, handler]); },
     goto: async (url) => {
       seen.urls.push(url);
-      const at = new URLSearchParams(new URL(url).hash.slice(1)).get('t');
-      t = at === null ? NOW : shows(Number(at));
+      t = NOW;
       hit(TRACK_PATH)({ fulfill: async (o) => { track = JSON.parse(o.body); seen.tracks.push(track); } });
     },
     waitForFunction: async () => ({ jsonValue: async () => 'capture' }),
@@ -112,7 +113,6 @@ test('one moment from three places: the same world time in each answer, and the 
 
 test('so long ago is by the world\'s own clock; at a thing the camera stands at eye height, and under the ground it is lifted', async () => {
   const pw = fakePw(), r = await film(['--ago', '5m', '--from', 'table-4', '--look', 'Wren'], { pw });
-  assert.equal(new URL(pw.seen.urls[0]).hash, '', 'the page as it is now says what time it is');
   assert.deepEqual([r.time.from, r.camera.from], [timeWord(NOW - 300e6), [10, EYE_UP, -3]]);
   const low = await film(['--ago', '5m', '--from', '4,-2,0', '--look', 'Wren']);
   assert.deepEqual([low.camera.from, /lifted it/.test(low.note)], [[4, 0.4, 0], true]);
@@ -124,9 +124,16 @@ test('a time before the world\'s past, not saved yet, or in a hole: one line, an
   assert.deepEqual([before.code, before.detail, pw.seen.launches], ['before-the-past', 'the world\'s past begins at d0 04:49:35.00, and d0 04:00:00.00 is before that: nothing was filmed', 0]);
   const old = await none(['--ago', '9d', ...THERE]);
   assert.deepEqual([old.code, old.detail], ['before-the-past', 'the world\'s past begins at d0 04:49:35.00, and you asked for a time before that: nothing was filmed']);
-  // The page shows its newest saved minute in place of one that is not there yet.
-  const soon = await none(['--time', String(NOW - 20e6), ...THERE], { pw: fakePw({ shows: () => NOW - 60e6 }) });
-  assert.deepEqual([soon.code, /not saved yet.*ask again in a minute/.test(soon.detail)], ['moment-not-kept', true]);
+  // The page would draw a minute that is not saved yet as one in which nothing happened, with the right time on it.
+  const soon = await none(['--ago', '99s', ...THERE]);
+  assert.deepEqual([soon.code, soon.detail], ['moment-not-kept', 'd3 14:03:21.00 is not saved yet: it is d3 14:05:00.00 there now, and the last minutes are saved as they pass. Ask again in a minute']);
+  assert.equal((await film(['--ago', '100s', ...THERE])).ok, true, 'it ends where the newest saved minute begins');
+  assert.match((await none(['--time', String(NOW - 5e6), ...THERE])).detail, /d3 14:05:05\.00, the film's end, has not come yet: it is d3 14:05:00\.00 there now/);
+  // Nor can it tell an hour of which only the first minute is kept.
+  const pw2 = fakePw();
+  const thinned = await none(['--time', 'd3 14:02:11.5', ...THERE], { pw: pw2, fetchFn: files({ 'bundles/00000003/index': index([T - 131.5e6, NOW], NOW - 60e6) }) });
+  assert.deepEqual([thinned.detail, pw2.seen.launches], ['of the hour of d3 14:02:11.50 the world keeps only the first minute by now: nothing was filmed', 0]);
+  assert.equal((await film(['--time', 'd3 14:00:10', ...THERE], { fetchFn: files({ 'bundles/00000003/index': index([T - 131.5e6, NOW], NOW - 60e6) }) })).ok, true, 'the first minute is there');
   const hole = await none(['--time', String(T), ...THERE], { pw: fakePw({ shows: (us) => us + 3600e6 }) });
   assert.match(hole.detail, /does not hold d3 14:02:11\.50: the page showed d3 15:02:11\.50 in its place/);
   // A film a third of a second off is not that moment either.
@@ -141,14 +148,17 @@ test('a name nobody has there, an older page, a computer that cannot draw it: sa
   assert.equal((await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) })).code, 'cannot-draw');
   assert.equal((await film([...at, ...THERE], { pw: null })).code, 'cannot-draw');
   // A world whose files say nothing of its beginning is asked through its page alone.
-  assert.equal((await film([...at, ...THERE], { fetchFn: async () => { throw new Error('offline'); } })).ok, true);
+  const offline = async () => { throw new Error('offline'); };
+  assert.equal((await film([...at, '--seconds', '10', ...THERE], { fetchFn: offline })).code, 'moment-not-kept', 'its last minutes are not known to be saved');
+  assert.equal((await film(['--ago', '1h', ...THERE], { fetchFn: offline })).ok, true);
 });
 
 test('when a past begins: a world on its own clock, and one on the wall clock\'s', async () => {
   const wall = 20_812 * DAY, day = 20_781, first = day * DAY + 44 * 60e6;
-  const get = (all) => async (key) => all[key] ?? null;
-  assert.equal(await pastBegins(get({ 'history/everyone/counts/year/0056': encode(new Map([[5, [[day - 56 * 365 + 3, 1, 2], [day - 56 * 365, 1, 7]]]])), [`bundles/000${day}/index`]: encode(new Map([[3, [[first, 0, new Uint8Array(4)]]]])) }), wall), first);
-  assert.equal(await pastBegins(get({}), wall), null);
+  const get = (all) => async (key) => all[key] ?? null, begins = (all) => pastIn(get(all), wall).begins();
+  assert.equal(await begins({ 'history/everyone/counts/year/0056': encode(new Map([[5, [[day - 56 * 365 + 3, 1, 2], [day - 56 * 365, 1, 7]]]])), [`bundles/000${day}/index`]: index([first, first + 60e6]) }), first);
+  assert.equal(await begins({ 'bundles/00000000/index': index([0, BEGAN]) }), BEGAN, 'a young world has no counts yet');
+  assert.equal(await begins({}), null);
 });
 
 test('through the home\'s command: no Soul is chosen, and none of its recordings\' yes is asked', async () => {
