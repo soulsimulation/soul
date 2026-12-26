@@ -130,9 +130,12 @@ function gathered(face, faces, from, to) {
   return [...by.values()];
 }
 
-/** Directions for a piece that has none: smooth where faces meet under `crease` degrees, sharp beyond. Corners are split there. */
-export function directed(p, crease = 40) {
-  const { at, index } = p, n = index.length / 3, face = new Float32Array(index.length), same = new Map(), root = new Uint32Array(at.length / 3);
+/**
+ * How the corners of `index` face by the shape alone: `(i) => [x, y, z]` for the corner at place `i` of the list, from the faces that meet
+ * there under `crease` degrees; large faces count more.
+ */
+export function facing(at, index, crease = 40) {
+  const n = index.length / 3, face = facesOf(at, index), same = new Map(), root = new Uint32Array(at.length / 3);
   for (let v = 0; v < root.length; v++) {
     const k = `${Math.fround(at[v * 3])},${Math.fround(at[v * 3 + 1])},${Math.fround(at[v * 3 + 2])}`;
     const r = same.get(k);
@@ -141,58 +144,71 @@ export function directed(p, crease = 40) {
       root[v] = v;
     } else root[v] = r;
   }
-  for (let t = 0; t < n; t++) {
-    const a = index[t * 3] * 3,
-      b = index[t * 3 + 1] * 3,
-      c = index[t * 3 + 2] * 3,
+  const first = new Uint32Array(root.length + 1);
+  for (const v of index) first[root[v] + 1]++;
+  for (let i = 0; i < root.length; i++) first[i + 1] += first[i];
+  const put = first.slice(), faces = new Uint32Array(n * 3);
+  for (let i = 0; i < index.length; i++) faces[put[root[index[i]]]++] = Math.floor(i / 3);
+  const crowds = new Map(), cos = Math.cos(crease * Math.PI / 180);
+  return (i) => {
+    const t = Math.floor(i / 3), r = root[index[i]], fx = face[t * 3], fy = face[t * 3 + 1], fz = face[t * 3 + 2], fl = Math.hypot(fx, fy, fz) || 1;
+    let x = 0, y = 0, z = 0;
+    const add = (gx, gy, gz, l) => {
+      if (l && gx * fx + gy * fy + gz * fz >= cos * l * fl) {
+        x += gx;
+        y += gy;
+        z += gz;
+      }
+    };
+    if (first[r + 1] - first[r] > FACES_EACH) {
+      let crowd = crowds.get(r);
+      if (!crowd) crowds.set(r, crowd = gathered(face, faces, first[r], first[r + 1]));
+      for (const g of crowd) add(...g);
+      // Its own face always counts, also where the sum of its neighbours leans too far away.
+      if (!x && !y && !z) [x, y, z] = [fx, fy, fz];
+    } else {
+      for (let k = first[r]; k < first[r + 1]; k++) {
+        const g = faces[k] * 3;
+        add(face[g], face[g + 1], face[g + 2], Math.hypot(face[g], face[g + 1], face[g + 2]));
+      }
+    }
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  };
+}
+/** The direction of every triangle, as long as twice its area. */
+export function facesOf(at, index) {
+  const face = new Float32Array(index.length);
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3,
+      b = index[t + 1] * 3,
+      c = index[t + 2] * 3,
       ux = at[b] - at[a],
       uy = at[b + 1] - at[a + 1],
       uz = at[b + 2] - at[a + 2],
       vx = at[c] - at[a],
       vy = at[c + 1] - at[a + 1],
       vz = at[c + 2] - at[a + 2];
-    face[t * 3] = uy * vz - uz * vy;
-    face[t * 3 + 1] = uz * vx - ux * vz;
-    face[t * 3 + 2] = ux * vy - uy * vx;
-  } // length = twice the area: large faces count more
-  const first = new Uint32Array(root.length + 1);
-  for (const v of index) first[root[v] + 1]++;
-  for (let i = 0; i < root.length; i++) first[i + 1] += first[i];
-  const put = first.slice(), faces = new Uint32Array(index.length);
-  for (let i = 0; i < index.length; i++) faces[put[root[index[i]]]++] = Math.floor(i / 3);
-  const crowds = new Map(), cos = Math.cos(crease * Math.PI / 180), outTo = [], outFrom = [], made = new Map(), next = new Uint32Array(index.length);
+    face[t] = uy * vz - uz * vy;
+    face[t + 1] = uz * vx - ux * vz;
+    face[t + 2] = ux * vy - uy * vx;
+  }
+  return face;
+}
+
+/** Directions for a piece that has none: smooth where faces meet under `crease` degrees, sharp beyond. Corners are split there. */
+export function directed(p, crease = 40) {
+  const { at, index } = p, way = facing(at, index, crease), outTo = [], outFrom = [], made = new Map(), next = new Uint32Array(index.length);
   for (let i = 0; i < index.length; i++) {
-    const t = Math.floor(i / 3), r = root[index[i]], fx = face[t * 3], fy = face[t * 3 + 1], fz = face[t * 3 + 2], fl = Math.hypot(fx, fy, fz) || 1;
-    let x = 0, y = 0, z = 0;
-    if (first[r + 1] - first[r] > FACES_EACH) {
-      let crowd = crowds.get(r);
-      if (!crowd) crowds.set(r, crowd = gathered(face, faces, first[r], first[r + 1]));
-      for (const [gx, gy, gz, l] of crowd) {
-        if (l && gx * fx + gy * fy + gz * fz >= cos * l * fl) {
-          x += gx;
-          y += gy;
-          z += gz;
-        }
-      }
-      // Its own face always counts, also where the sum of its neighbours leans too far away.
-      if (!x && !y && !z) [x, y, z] = [fx, fy, fz];
-    } else {for (let k = first[r]; k < first[r + 1]; k++) {
-        const g = faces[k] * 3, l = Math.hypot(face[g], face[g + 1], face[g + 2]);
-        if (l && face[g] * fx + face[g + 1] * fy + face[g + 2] * fz >= cos * l * fl) {
-          x += face[g];
-          y += face[g + 1];
-          z += face[g + 2];
-        }
-      }}
-    const l = Math.hypot(x, y, z) || 1,
-      q = [Math.round(x / l * 511), Math.round(y / l * 511), Math.round(z / l * 511)],
+    const [x, y, z] = way(i),
+      q = [Math.round(x * 511), Math.round(y * 511), Math.round(z * 511)],
       key = index[i] * 2 ** 30 + (q[0] + 512) * 2 ** 20 + (q[1] + 512) * 2 ** 10 + q[2] + 512;
     let v = Number.isSafeInteger(key) ? made.get(key) : undefined;
     if (v === undefined) {
       v = outFrom.length;
       made.set(key, v);
       outFrom.push(index[i]);
-      outTo.push(x / l, y / l, z / l);
+      outTo.push(x, y, z);
     }
     next[i] = v;
   }

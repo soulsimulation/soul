@@ -1,7 +1,7 @@
 // Fewer triangles. All materials are reduced in ONE mesh: where two of them meet, or where the picture is cut, the corners
 // lie on the same place and move together, so no gap opens. The reduction itself is meshoptimizer's (vendor/).
 import { MeshoptSimplifier } from './vendor/meshopt-simplifier.mjs';
-import { directed } from './model.mjs';
+import { directed, facesOf, facing } from './model.mjs';
 import { apart, Shape } from './measure.mjs';
 
 /** One mesh of all pieces, equal corners made one: `{ at, towards, across, tint, skin (material of each corner), index }`. */
@@ -168,6 +168,7 @@ export function tidy(mesh, index) {
     across: pick(mesh.across, 2),
     tint: pick(mesh.tint, 4),
     skin: pick(mesh.skin, 1, Uint32Array),
+    lean: pick(mesh.lean, 1),
     index: next,
     ...(mesh.mixed ? { mixed: mesh.mixed } : {}),
   };
@@ -213,6 +214,7 @@ function oneSkin(mesh, index, places) {
       across: more(mesh.across, 2),
       tint: more(mesh.tint, 4),
       skin: more(skin, 1, Uint32Array),
+      lean: more(mesh.lean, 1),
       index,
       mixed,
     };
@@ -220,6 +222,62 @@ function oneSkin(mesh, index, places) {
     out.skin[n + i] = s;
   });
   return out;
+}
+
+/** The angle in degrees between a corner's direction and the face it belongs to. */
+const between = (towards, v, face, t) => {
+  const [a, b, c] = [towards[v * 3], towards[v * 3 + 1], towards[v * 3 + 2]],
+    l = Math.hypot(a, b, c) * Math.hypot(face[t], face[t + 1], face[t + 2]);
+  return l ? Math.acos(Math.max(Math.min((a * face[t] + b * face[t + 1] + c * face[t + 2]) / l, 1), -1)) * 180 / Math.PI : 0;
+};
+/** How far each corner's direction leans from the faces it belongs to, at most. */
+function leaning({ at, towards, index }) {
+  const face = facesOf(at, index), lean = new Float32Array(at.length / 3);
+  for (let i = 0; i < index.length; i++) lean[index[i]] = Math.max(lean[index[i]], between(towards, index[i], face, i - i % 3));
+  return lean;
+}
+/** A corner was lit flat when it leaned less than this from its faces, in degrees; it may lean as much as `LEAN` afterwards. */
+const FLAT = 1, LEAN = 15;
+/**
+ * The reduction moves faces, not directions: a flat tile that lost its bevel would be lit as if it were bent. Where a corner was lit
+ * flat in the original and leans clearly now, its direction is taken from the faces as they are. A round or rough surface keeps
+ * the directions of the original: they say more than its few large faces do.
+ */
+function relit(mesh) {
+  const { at, towards, index, lean } = mesh, face = facesOf(at, index), n = at.length / 3, from = [], ways = [], made = new Map();
+  let way = null;
+  for (let i = 0; i < index.length; i++) {
+    const v = index[i];
+    if (lean[v] > FLAT || between(towards, v, face, i - i % 3) <= LEAN) continue;
+    way ??= facing(at, index.slice());
+    const [x, y, z] = way(i), key = `${v},${Math.round(x * 511)},${Math.round(y * 511)},${Math.round(z * 511)}`;
+    let to = made.get(key);
+    if (to === undefined) {
+      made.set(key, to = n + from.length);
+      from.push(v);
+      ways.push(x, y, z);
+    }
+    index[i] = to;
+  }
+  if (!from.length) return mesh;
+  const more = (a, k, Kind = Float32Array) => {
+    if (!a) return null;
+    const o = new Kind(a.length + from.length * k);
+    o.set(a);
+    from.forEach((v, i) => o.set(a.subarray(v * k, v * k + k), a.length + i * k));
+    return o;
+  };
+  const all = {
+    ...mesh,
+    at: more(at, 3),
+    towards: more(towards, 3),
+    across: more(mesh.across, 2),
+    tint: more(mesh.tint, 4),
+    skin: more(mesh.skin, 1, Uint32Array),
+    lean: more(lean, 1),
+  };
+  all.towards.set(ways, n * 3);
+  return tidy(all, index);
 }
 
 const P = ['Prune'],
@@ -230,6 +288,7 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
   await MeshoptSimplifier.ready;
   const n = mesh.at.length / 3, { at, index } = mesh;
   if (index.length / 3 <= triangles) return mesh;
+  mesh.lean ??= leaning(mesh);
   const parts = [[mesh.towards, 3, 0.4]];
   if (mesh.tint) parts.push([mesh.tint, 4, 0.6]);
   if (mesh.across) {
@@ -279,9 +338,9 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
   }
   if (best.length > goal) {
     const [next] = MeshoptSimplifier.simplifySloppy(index, at, 3, null, goal, 1);
-    if (next.length) return { ...tidy(oneSkin(mesh, next, places), next), rough: true };
+    if (next.length) return { ...relit(tidy(oneSkin(mesh, next, places), next)), rough: true };
   }
-  return tidy(oneSkin(mesh, best === index ? index.slice() : best, places), best);
+  return relit(tidy(oneSkin(mesh, best === index ? index.slice() : best, places), best));
 }
 
 /**

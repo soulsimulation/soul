@@ -12,7 +12,8 @@ import { convert } from './convert.mjs';
 import { openGlb } from './glb.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
 import { LIGHT, LIMITS, RICH } from './limits.mjs';
-import { boxOf } from './model.mjs';
+import { boxOf, facesOf } from './model.mjs';
+import { joined, reduced } from './reduce.mjs';
 import { readPng, writePng } from './png.mjs';
 import { modelOf } from './read-gltf.mjs';
 import { takeAnswers } from './index.mjs';
@@ -194,4 +195,43 @@ test("the owner's answers, as adopt takes them", () => {
   for (const w of [['--height', '0'], ['--unit', 'yard'], ['--height', '1', '--unit', 'cm'], ['--up', 'down']]) {
     assert.throws(() => takeAnswers(w), { code: 'usage' }, w.join(' '));
   }
+});
+
+test('flat tiles that lose their bevelled edges are still lit flat', async () => {
+  // Boxes with two small faces along each upper edge, every face lit by itself, as a program writes a bevel that is not smooth.
+  const at = [], towards = [], index = [];
+  const face = (corners) => {
+    const [a, b, c] = corners, u = b.map((x, k) => x - a[k]), v = c.map((x, k) => x - a[k]), first = at.length / 3;
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n);
+    for (const p of corners) {
+      at.push(...p);
+      towards.push(...n.map((x) => x / l));
+    }
+    for (let k = 2; k < corners.length; k++) index.push(first, first + k - 1, first + k);
+  };
+  for (let t = 0; t < 100; t++) {
+    const x = t % 10 * 0.16, z = Math.floor(t / 10) * 0.16;
+    // Rings from the ground up: half the width, and the height.
+    const rings = [[0.07, 0], [0.07, 0.014], [0.068, 0.0185], [0.064, 0.02]].map((
+      [w, y],
+    ) => [[x - w, y, z - w], [x - w, y, z + w], [x + w, y, z + w], [x + w, y, z - w]]);
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) face([rings[r][k], rings[r][(k + 1) % 4], rings[r + 1][(k + 1) % 4], rings[r + 1][k]]);
+    face(rings[3]);
+  }
+  const whole = joined([{
+    at: Float32Array.from(at),
+    towards: Float32Array.from(towards),
+    across: null,
+    tint: null,
+    index: Uint32Array.from(index),
+    material: 0,
+  }], 1.6);
+  const few = await reduced(whole, index.length / 3 * 0.4, 1.6), faces = facesOf(few.at, few.index);
+  assert.ok(few.index.length < index.length * 0.45);
+  let most = 0;
+  few.index.forEach((v, i) => {
+    const f = faces.subarray(i - i % 3, i - i % 3 + 3), w = few.towards.subarray(v * 3, v * 3 + 3);
+    most = Math.max(most, Math.acos(Math.min((f[0] * w[0] + f[1] * w[1] + f[2] * w[2]) / Math.hypot(...f) / Math.hypot(...w), 1)) * 180 / Math.PI);
+  });
+  assert.ok(most <= 41, `a corner leans ${most.toFixed(1)} degrees from its face`);
 });
