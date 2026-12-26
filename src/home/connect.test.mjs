@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import dns from 'node:dns';
 import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,6 +100,16 @@ test('a site that is not reached in two tries is told in words, by every command
   const url = 'http://127.0.0.1:1/w/eden/', none = 'no connection to 127.0.0.1:1 after two tries (ECONNREFUSED); check your connection, then run it again';
   await assert.rejects(pairAddress(url), { code: 'pair-world-routing', message: none });
   await assert.rejects(servedBy(siteOf(url)), { code: 'upgrade.unreachable', message: `upgrade.unreachable: /v1/config: ${none}` });
+});
+
+test('no internet is told in the same words; sent on to a site that is not there, a request is not told to run again: it arrived', { skip }, async (t) => {
+  const { fetchFresh } = await fresh();
+  dns.lookup = (host, options, done) => setImmediate(() => done(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', errno: -3008, syscall: 'getaddrinfo', hostname: host })));
+  await assert.rejects(fetchFresh('http://site.test/a'), { message: 'no connection to site.test (ENOTFOUND); check your connection, then run it again', notConnected: true });
+  dns.lookup = lookup;
+  const on = createServer((req, res) => res.writeHead(307, { location: 'http://127.0.0.1:1/b' }).end());
+  await new Promise((ok) => on.listen(0, V4, ok)); t.after(() => on.close());
+  await assert.rejects(fetchFresh(`http://127.0.0.1:${on.address().port}/a`, { method: 'POST', body: '{}' }), { message: 'no connection to 127.0.0.1:1 after two tries (ECONNREFUSED); check your connection' });
 });
 
 test('the stream has the same time for each address, and the second try\'s once a dial has failed', { skip }, async (t) => {

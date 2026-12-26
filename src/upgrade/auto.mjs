@@ -90,7 +90,7 @@ const CAUSES = {
   'upgrade.not-a-world': ['not-a-world', 'the site\'s /v1/config does not describe a client'],
 };
 export function causeOf(e) {
-  const code = e?.code, text = String(e?.message ?? e).replace(/; check your connection, then run it again$/, ''), detail = (text.startsWith(`${code}: `) ? text : `${code ?? 'error'}: ${text}`).slice(0, 240);
+  const code = e?.code, text = String(e?.message ?? e).replace(/; check your connection(, then run it again)?$/, ''), detail = (text.startsWith(`${code}: `) ? text : `${code ?? 'error'}: ${text}`).slice(0, 240);
   if (code === 'upgrade.failed' || (code === 'upgrade.mismatch' && !/ bytes, not /.test(e.message ?? ''))) return { final: true, reason: detail };
   if (code === 'upgrade.mismatch') return { why: 'short', reason: `the site gave a file of the wrong length (${detail})` };
   const [why, said] = CAUSES[code] ?? (typeof code === 'string' ? ['refused', `the install was refused (${code})`] : ['error', 'the installer met an unexpected error']);
