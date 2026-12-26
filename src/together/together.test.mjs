@@ -164,9 +164,9 @@ test('soulsimulation#10932: a creator\'s names stay names in what an activity do
   assert.match(line, /; \d+ more roles, with movements that touch the other: `together kinds` has all of it$/);
 });
 
-test('soulsimulation#10932: who asks is named by the role the offer was made in, and not at all where the copy has not got it', () => {
+test('soulsimulation#10932: who asks is named by the role the offer was made in, the served offerer where its event names none', () => {
   const served = { activities: [{ kind: 'mine:thanks', name: pin('mine:thanks'), word: 'thanks', offerer: 'mine:one', roles: [{ role: 'mine:one', moves: [{ move: 'bow' }] }, { role: 'mine:other', moves: [{ move: 'clap' }] }] }] };
   assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:one'), 'one (who asks): bow; other: clap');
   assert.equal(doesAsked(served, pin('mine:thanks'), 'mine:other'), 'one: bow; other (who asks): clap');
-  assert.equal(doesAsked(served, pin('mine:thanks'), undefined), 'one: bow; other: clap');
+  assert.equal(doesAsked(served, pin('mine:thanks'), undefined), 'one (who asks): bow; other: clap');
 });
