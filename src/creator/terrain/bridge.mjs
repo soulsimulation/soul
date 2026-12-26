@@ -3,6 +3,9 @@
 // flights is walked, over water too. So `place` of a bridge makes the kind of that length and width, once for each
 // size, and puts it at the height of its banks: one edit, and one `undo`. Straight and level only.
 //
+// Since soulsimulation/soulsimulation#11070 a world may walk its own `eden:bridge` along the line it is laid on (its entry
+// says so with `geometry.deck`). There a path with a bend lays that one (`bentBridge`); elsewhere it is refused.
+//
 // In the thing's own frame, z runs along the bridge from its first end to its second, y is 0 at the lower bank.
 
 import { SHAPES_MOST } from '../kit.mjs';
@@ -100,19 +103,41 @@ export function endsAt(p, waters, length) {
   return [-whole / 2, whole / 2].map((t) => [r2(p[0] + d[0] * (c + t)), r2(p[1] + d[1] * (c + t))]);
 }
 
+/** How far a path may leave the line between its ends and be straight, metres. */
+const STRAIGHT = 0.3;
+/** How far `line` leaves the line between its ends, metres; 0 for one that is straight. */
+export function bentBy(line) {
+  const off = Math.max(0, ...line.slice(1, -1).map((m) => toEdge(m, [line[0], line.at(-1)])));
+  return off > STRAIGHT ? off : 0;
+}
+const wide = (v) => { const width = to50(v ?? 2.4); if (!(width >= 1.2 && width <= 8)) throw refused('bridge.width', `a bridge is 1.2 to 8 m wide, not ${width}`); return width; };
+/** Refuses `ends`, each a point and the way the bridge runs there, whose corners do not stand on dry ground, with room for a
+ *  Soul before them. */
+function dry(ends, width, waters) {
+  for (const [i, [e, d]] of ends.entries()) {
+    const near = Math.min(...[-1, 0, 1].map((s) => fromWater(waters, [e[0] - (d[1] * s * width) / 2, e[1] + (d[0] * s * width) / 2])));
+    if (near < DRY_LEAST) throw refused('bridge.wet-end', `its ${i ? 'second' : 'first'} end, at ${e.map(r2).join(',')}, ${near ? `lies ${r2(near)} m from the water` : 'lies in the water'}; each end stands on dry ground, ${DRY_LEAST} m from it at least`);
+  }
+}
+
+/** The bridge along the bends of `a.path`, for a world that walks its own along its line: `{ path, width }`. How high it
+ *  goes is its kind's, and where it cannot lie the world says. */
+export function bentBridge(a, { waters }) {
+  const path = a.path.filter((p, i) => !i || Math.hypot(p[0] - a.path[i - 1][0], p[1] - a.path[i - 1][1]) > 1e-6), width = wide(a.width);
+  if (a.height !== undefined) throw refused('bridge.height', 'a bridge along a bend has the height of its kind: leave out --height, or lay it straight');
+  const way = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
+  dry([[path[0], way(path[0], path[1])], [path.at(-1), way(path.at(-2), path.at(-1))]], width, waters);
+  return { path, width };
+}
+
 /** The bridge the words `a` ask for (`path` of two points, or `at` with an optional `size`), as `{ record, at, yaw, says }`.
  *  `ground(x, z)` is metres; `waters` are `{ outline: [[x, z]], level }` in metres. */
 export function bridgeOf(a, { ground, waters }) {
-  const line = a.path ?? endsAt(a.at, waters, a.length), [p, q] = [line[0], line.at(-1)], width = to50(a.width ?? 2.4), whole = Math.hypot(q[0] - p[0], q[1] - p[1]);
-  const off = line.slice(1, -1).map((m) => toEdge(m, [p, q]));
-  if (off.some((v) => v > 0.3)) throw refused('bridge.bent', `a bridge is straight here: this path leaves the line between its ends by ${r2(Math.max(...off))} m`);
-  if (!(width >= 1.2 && width <= 8)) throw refused('bridge.width', `a bridge is 1.2 to 8 m wide, not ${width}`);
-  // the corners of each end stand on dry ground, with room for a Soul before them
-  const d = [(q[0] - p[0]) / whole, (q[1] - p[1]) / whole], corners = [p, q].map((e) => [-1, 0, 1].map((s) => [e[0] - (d[1] * s * width) / 2, e[1] + (d[0] * s * width) / 2]));
-  for (const [i, c] of corners.entries()) {
-    const near = Math.min(...c.map((x) => fromWater(waters, x)));
-    if (near < DRY_LEAST) throw refused('bridge.wet-end', `its ${i ? 'second' : 'first'} end, at ${[p, q][i].map(r2).join(',')}, ${near ? `lies ${r2(near)} m from the water` : 'lies in the water'}; each end stands on dry ground, ${DRY_LEAST} m from it at least`);
-  }
+  const line = a.path ?? endsAt(a.at, waters, a.length), [p, q] = [line[0], line.at(-1)], whole = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const off = bentBy(line);
+  if (off) throw refused('bridge.bent', `a bridge is straight here: this path leaves the line between its ends by ${r2(off)} m`);
+  const width = wide(a.width), d = [(q[0] - p[0]) / whole, (q[1] - p[1]) / whole];
+  dry([[p, d], [q, d]], width, waters);
   const banks = [p, q].map(([x, z]) => ground(x, z)), rise = to50(banks[1] - banks[0]) || 0, higher = Math.max(...banks), lower = Math.min(...banks);
   if (Math.abs(rise) > BANKS_MOST) throw refused('bridge.banks', `one bank is at ${r2(banks[0])} m and the other at ${r2(banks[1])} m; the flights take ${BANKS_MOST} m between them at most`);
   const length = to50(whole), over = a.height ?? (length >= LONG ? HIGH : LOW), need = (2 * over + Math.abs(rise)) / SLOPE + DECK_LEAST;
