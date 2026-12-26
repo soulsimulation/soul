@@ -69,8 +69,9 @@ test('two Souls at a table, one moment from three places, in a home with no Soul
   let table;
   for (const end = Date.now() + 15_000; !table; await wait(250)) { assert.ok(Date.now() < end, 'the Souls see the table'); table = wren('find', 'Picnic table').found?.find((f) => f.name === 'Picnic table')?.id; }
   for (const say of souls) { const sat = say('act', `sit:${table}`, '--wait'); assert.equal(sat.phase, 'done', JSON.stringify(sat)); }
-  await wait(4000);
+  await wait(10_000);   // both have sat down and hold still before the film begins
   const waved = wren('say', '--gesture', 'wave', 'Hello Bo!'), wavedAt = Date.now();
+  await wait(2500);
   bo('say', '--gesture', 'wave', 'Hello Wren!');
   assert.ok(waved.ok !== false, JSON.stringify(waved));
   await wait(20_000);
@@ -78,7 +79,7 @@ test('two Souls at a table, one moment from three places, in a home with no Soul
   // The first by how long ago: asked again until its minute is saved, as its refusal says. The next two by the first's time.
   let one;
   for (const end = Date.now() + 4 * 60_000; ; await wait(10_000)) {
-    one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 5}s`, '--from', '-7.6,1.5,-7.4', '--look', 'Picnic table', '--out', 'front.webm');
+    one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 3}s`, '--from', '-7.6,1.5,-7.4', '--look', 'Picnic table', '--out', 'front.webm');
     if (one.ok || Date.now() > end) break;
     assert.equal(one.code, 'moment-not-kept', JSON.stringify(one));
     assert.match(one.detail, /Ask again in a minute/);
