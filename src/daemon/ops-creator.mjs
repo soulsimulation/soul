@@ -474,8 +474,9 @@ async function editOnce(req) {
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
-  // soulsimulation/soulsimulation#11070: how what it laid is walked, read once the copy has the planks the world laid
-  const laid = a.answer === 1 && !undo ? [...Object.values(a.names ?? {}), ...w.ops.map((o) => o?.node)] : [];
+  // soulsimulation/soulsimulation#11070: how what it laid is walked, read once the copy has the planks the world laid; an
+  // edit that is only checked lays none
+  const laid = a.answer === 1 && !undo && !check ? [...Object.values(a.names ?? {}), ...w.ops.map((o) => o?.node)] : [];
   return closing(undo ? out : namingThing(withChoices(out, w.ops), w), laid.length ? (rows) => walkedIn(rows, laid) : undefined);
 }
 
