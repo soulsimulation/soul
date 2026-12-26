@@ -84,7 +84,7 @@
 //   souls-god.mjs strike <x,z | id>              lightning at a point (metres on the open ground) or on a place
 //   souls-god.mjs time <HH:MM | live>            the hour the page shows the sky at, for a staged scene; display only:
 //                                                world time, Souls' clocks and calendars never change
-//   souls-god.mjs land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake> [flags]
+//   souls-god.mjs land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel> [flags]
 //   souls-god.mjs land water <id> --level m | --by m      the land and its water, as today's `land` (terrain/land.mjs):
 //                                                one edit; what rests on changed ground moves with it, and a Soul
 //                                                standing there refuses it (edit.terrain-under-soul)
@@ -370,6 +370,7 @@ import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { noPaintedWater, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -624,6 +625,12 @@ export const FIX = {
   'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
+  'place.water': 'send the land command the detail names; Souls go round water that is dug',
+  'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
+  'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
+  'land.over-bank': 'leave out --level, or give one below the lowest bank',
+  'land.course': 'fewer or wider bends, or a smaller --width',
+  'land.in': 'leave out --in',
   'land.nothing': 'shape the land on the world\'s ground',
   'land.smooth': 'use flatten',
   'land.unavailable': 'use Node 22.18 or later, and the client a world serves (it carries the ground model) or a checkout with packages/ground and zod installed',
@@ -849,7 +856,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     // A place's or a move's `at` is metres, as every flag is (#4700).
     const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
     if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
-    return Array.isArray(ops) ? handled(ops).map(titled).map(metresAt) : ops;
+    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map(metresAt) : ops;
   }
   if (verb === 'place') {
     const on = takeOpt(args, '--on');
@@ -1294,7 +1301,7 @@ export function worldVerbOf(verb, words) {
   const args = [...words], out = { verb };
   const flags = {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette', 'area'], strike: ['at'], time: ['speed'],
-    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
+    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
@@ -1302,6 +1309,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
+  if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
@@ -1362,8 +1370,10 @@ export function worldVerbOf(verb, words) {
     out.ref = args.shift();
   }
   if (verb === 'land') {
-    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|water> [flags]');
+    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
     out.land = args.shift();
+    if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
+    if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.land === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
   }
@@ -1542,6 +1552,9 @@ export function requestOf(argv) {
     if ((build !== undefined && of !== undefined) || (of !== undefined && !/^\d{1,19}$/.test(of))) throw usage(how);
     return { req: { op: verb, ...(build !== undefined ? { build } : {}), ...(of !== undefined ? { of } : {}) }, creator };
   }
+  // soulsimulation/soulsimulation#11054: a pond, a lake, a river or a channel is dug, whatever form of `place` asks for it
+  const dug = verb === 'place' ? waterOf(rest) : verb === 'check' && rest[0] === 'place' ? waterOf(rest.slice(1)) : null;
+  if (dug) return { req: { op: verb === 'check' ? 'check' : 'edit', world: dug, ...under, ...clear }, creator };
   // one of a kind beside each thing picked, or so many over open ground (many-places.mjs)
   if (rest.length && (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && asksMany(rest)) {
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');

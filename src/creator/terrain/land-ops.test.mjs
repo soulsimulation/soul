@@ -7,14 +7,15 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { encode } from '../../history/day.mjs';
-import { groundOf, heightsOn, landOps } from './land.mjs';
+import { footprints, groundOf, heightsOn, landOps } from './land.mjs';
+import { waterOf } from './water.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
 /** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
-function world() {
+function world({ dug = true } = {}) {
   const records = new Map();
   const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const id = (c) => [SCOPE, c];
@@ -27,7 +28,7 @@ function world() {
       tiles.push([tx, tz, new Uint8Array(h.buffer), Uint8Array.from({ length: N * N }, (_, k) => (k + tx + 4) % 3)]);
     }
   }
-  const tilesRecord = put(new Map([[6, new Map([[25, tiles]])]]));
+  const tilesRecord = put(new Map([[6, new Map([[25, dug ? tiles : []]])]]));
   const GROUND = 2;
   const pose = (x, y, z, extra = []) => new Map([[2, [x, y, z]], [3, [1_000_000, 0, 0, 0]], ...extra]);
   const children = [];
@@ -55,6 +56,9 @@ function world() {
 /** An answer as text, BigInts and byte arrays spelled out, so equal text is equal ops. */
 const text = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? `${x}n` : ArrayBuffer.isView(x) ? Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('hex') : x instanceof Map ? [...x] : x));
 const digest = (v) => createHash('sha256').update(text(v)).digest('hex').slice(0, 16);
+
+/** An answer without the words #11054 added after the ones it had (what stands under water now). */
+const asBefore = (r) => (r.says ? { ...r, says: r.says.replace(/; under water now, .*$/, '') } : r);
 
 const CASES = [
   { land: 'hill', at: '10,-20', height: '8', radius: '30' },
@@ -97,7 +101,7 @@ test('#8466: the ground and every land verb\'s ops are the ones the client made 
   Date.now = () => 1_797_000_000_000; // a landform's id is from the clock
   try {
     const got = { ground: digest(groundOf(copy)) };
-    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(landOps(copy, a));
+    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(asBefore(landOps(copy, ['pond', 'lake'].includes(a.land) ? { ...a, flood: true } : a)));
     assert.deepEqual(got, BEFORE);
   } finally {
     Date.now = now;
@@ -124,4 +128,57 @@ test('heightsOn: the ground\'s id and heights as groundOf has them, its tiles re
   const again = heightsOn(seen);
   assert.deepEqual([again.id, again.tileMm, again.tiles === first.tiles], [g.id, g.tileMm, true]);
   assert.ok(read.every((n) => n < most), 'the tiles\' record is not read again');
+});
+
+test('#11054: a water is refused where a thing stands, with free ground named; --flood digs it and says what sank', () => {
+  const copy = world(), g = groundOf(copy), [x, , z] = g.things[0].position.map((v) => Number(v) / 1e6);
+  for (const a of [{ land: 'pond', circle: `${x},${z},6`, title: 'Duck pond' }, waterOf(['eden:pond', '--at', `${x},${z}`]), waterOf(['eden:river', '--path', `[[${x - 9},${z}],[${x + 9},${z}]]`])]) {
+    const no = landOps(copy, a); assert.equal(no.code, 'land.things-there', JSON.stringify(no));
+    assert.match(no.detail, new RegExp(`${g.things[0].id}, \\d[\\d.]* m from its middle`));
+    assert.match(no.detail, /--flood digs it here/);
+    // the command it gives is one that goes
+    const free = /Free ground: (place|land) (.+?)\. (?:Or first|--flood)/.exec(no.detail); assert.ok(free, no.detail);
+    const words = free[2].match(/'[^']*'|\S+/g).map((w) => w.replace(/^'|'$/g, ''));
+    const again = free[1] === 'place' ? waterOf(words) : { land: words[0], circle: words[2], title: words[4] }, made = landOps(copy, again);
+    assert.ok(made.ops, `${free[0]}: ${JSON.stringify(made)}`);
+    const sunk = landOps(copy, { ...a, flood: true });
+    assert.match(sunk.says, new RegExp(`under water now, or standing in it: .*${g.things[0].id}`));
+    assert.deepEqual(sunk.ops[0].fields[4], a.title && { words: a.title });
+  }
+  const at = { land: 'pond', circle: `${x},${z},6`, flood: true };
+  assert.equal(landOps(copy, { ...at, in: g.id }).ops.length, landOps(copy, at).ops.length);
+  assert.equal(landOps(copy, { ...at, in: '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-3' }).code, 'land.in');
+});
+
+test('#11054: where the ground cannot be dug, a pond asked for by its kind is laid as before, and the answer says it is no water', () => {
+  const copy = world({ dug: false }), a = waterOf(['eden:pond', '--circle', '0,0,7', '--in', 'g-1']), made = landOps(copy, a);
+  assert.deepEqual([made.ops.length, made.ops[0].kind, made.ops[0].in], [1, 'eden:pond', 'g-1']);
+  assert.match(made.says, /a mark on the ground and no water/);
+  assert.equal(landOps(copy, { land: 'pond', circle: '0,0,7' }).code, 'land.no-ground');
+});
+
+test('#11054: a thing counts by the ground it takes as it is turned, not by its middle', () => {
+  const plan = (o) => ({ centre: [0, 0], half: [5, 1], yaw: 0, solid: true, outline: null, line: null, off: 0, ...o }), round = (r) => r.map((ring) => ring.map((p) => p.map((v) => Math.round(v * 10) / 10 + 0)));
+  assert.deepEqual(round(footprints(plan({}))), [[[-5, -1], [5, -1], [5, 1], [-5, 1]]]);
+  const turned = round(footprints(plan({ yaw: Math.PI / 2 })))[0]; assert.deepEqual([Math.max(...turned.map((p) => p[0])), Math.max(...turned.map((p) => p[1]))], [1, 5]);
+  assert.deepEqual(round(footprints(plan({ solid: false }), { geometry: { bounds_mm: [8000, 3000, 6000] } })), [[[-4, -3], [4, -3], [4, 3], [-4, 3]]]);
+  assert.equal(footprints(plan({ line: [[0, 0], [9, 0], [9, 9]], off: 0.3 })).length, 2, 'a fence, piece by piece');
+  assert.deepEqual([footprints(plan({ solid: false, line: [[0, 0], [9, 0]] })), footprints(plan({ solid: false, outline: [[0, 0], [9, 0], [9, 9]] }))], [[], []], 'a road, a meadow');
+});
+
+test('#11054: a house whose middle is on the bank and whose wall is in the water; free ground is clear of houses, roads and older waters', () => {
+  const copy = world(), g = groundOf(copy), [t, r] = g.things, [x, , z] = t.position.map((v) => Number(v) / 1e6), far = { centre: [500, 500], half: [0.2, 0.2], yaw: 0, solid: true, outline: null, line: null, off: 0 };
+  const plans = (half, flat = {}) => () => ({ space: { planOf: (id) => (id === t.id ? { ...far, centre: [x, z], half } : id === r.id ? { ...far, ...flat } : far) }, entries: {} });
+  const a = { land: 'pond', circle: `${x + 9},${z},6`, edge: 3 }, free = (no) => /Free ground: land pond --circle ([-\d.]+),([-\d.]+),6 --edge 3/.exec(no.detail)?.slice(1).map(Number);
+  assert.ok(landOps(copy, a, plans([0.5, 0.5])).ops, 'a small thing there is beside it');
+  const house = landOps(copy, a, plans([5, 5])); assert.equal(house.code, 'land.things-there', JSON.stringify(house));
+  const [cx, cz] = free(house); assert.ok(Math.hypot(Math.max(0, Math.abs(cx - x) - 5), Math.max(0, Math.abs(cz - z) - 5)) >= 6, `${cx},${cz} is free of a house 10 m wide at ${x},${z}`);
+  // a river keeps a metre from a wall along its whole length, not at its ends alone
+  const river = landOps(copy, { land: 'river', path: JSON.stringify([[x - 30, z + 7], [x + 30, z + 7]]), width: 6 }, plans([12, 5])), way = JSON.parse(/--path '(.*?)'/.exec(river.detail)[1]);
+  assert.ok(Math.abs(way[0][1] - z) >= 5 + 3 + 1, `${way[0][1]} keeps a metre from a wall at ${z + 5}`);
+  // the same with a street, or a lake that is a thing, over that free ground
+  for (const flat of [{ solid: false, line: [[cx - 60, cz], [cx + 60, cz]] }, { solid: false, outline: [[cx - 20, cz - 8], [cx + 20, cz - 8], [cx + 20, cz + 8], [cx - 20, cz + 8]] }]) {
+    const no = landOps(copy, a, plans([5, 5], flat)), [ex, ez] = free(no) ?? [];
+    assert.ok(ez !== undefined && Math.abs(ez - cz) >= 7 || Math.abs(ex - cx) >= 26, `${ex},${ez} is clear of what is laid at ${cx},${cz}`);
+  }
 });

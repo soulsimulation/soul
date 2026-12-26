@@ -7,8 +7,9 @@ Think of it before you build: "the chair from my other world", or a common thing
    creator's worlds here has, by name, synonym and card; `one` is a thing of that kind, where it stands.
 2. `node ~/.souls/soul.mjs god pack save <name> --around <id> [<id> ...] --what '<one line>' --world <where it is>`:
    one file, `packs/<name>.pack.json`, with the place those things make and all they need: their kinds, their models,
-   their colours and names, and the kinds their records name. `without_size`: things of the creator's kinds that come at
-   their kind's own size. `--kind <kind>` (again for more) saves a kind without a place. It changes nothing there.
+   their colours and names, and the kinds their records name. When something stays behind, the answer begins with it
+   (`say`): tell the creator; `left_out` and `without_size` name the things. `--kind <kind>` (again for more) saves a
+   kind without a place. It changes nothing there.
 3. `node ~/.souls/soul.mjs god pack add <name or file> --at x,z --world <where it is wanted>` (or `--in <room or named
    place>`, `--yaw r`): says what would come, how large it is and what this world refuses, and changes nothing. The same
    with `--yes <mark>`, the `mark` of that answer, brings it; without it nothing goes in. Without `--at` or `--in` its
