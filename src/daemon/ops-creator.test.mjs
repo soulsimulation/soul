@@ -743,7 +743,7 @@ test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s 
       const frame = new Map([[2, new Map([[3, no ? 2 : 1], ...(typeof said === 'string' ? [[8, new TextEncoder().encode(said)], [11, ['souls:state-value']]] : [])])]]);
       editsWaiting.get(sequence)({ kind: 'answer', sequence, ...(no ? { answer: 2, reason: no, detail: said.detail } : { answer: 1, names }) }, frame);
     }),
-    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEdit: () => new Uint8Array(8) },
+    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEdit: () => new Uint8Array(8), wireEditAsked: () => new Uint8Array(8) },
     daemon: { copyVersion: '00', signedIn: true },
   });
   const ops = [{ op: 'set', node: `${S}-1`, field: 29, value: 99 }];
@@ -779,7 +779,7 @@ test('an import says which kinds of the file this world would not take, by name,
       const frame = new Map([[2, new Map([[3, world ? 2 : 1]])]]);
       editsWaiting.get(sequence)({ kind: 'answer', sequence, ...(world ? { answer: 2, ...world } : { answer: 1, names: Object.fromEntries([1, 2, 3].map((k) => [k, `${'4d'.repeat(16)}-${10 + k}`])) }) }, frame);
     }),
-    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEdit: (...a) => { sent.push(JSON.parse(a.at(-1))); return new Uint8Array(8); }, definitionKind: () => 'souls:kind@1220ee',
+    wire: { editCheck: () => '{"ok":true}', editKinds: () => '{}', definedKinds: () => '{}', wireEditAsked: (...a) => { sent.push(JSON.parse(a[5])); return new Uint8Array(8); }, definitionKind: () => 'souls:kind@1220ee',
       defineName: (text) => { const odd = Object.keys(JSON.parse(text).forms).find((f) => /[^a-z0-9_]/.test(f)); return JSON.stringify(odd ? { ok: false, code: 'kind.invalid', detail: `the form "${odd}" is no name` } : { ok: true, kind: 'x' }); } },
     daemon: { copyVersion: '00', signedIn: true },
   });
@@ -805,7 +805,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const worldIn = (name) => {
     mkdirSync(join(home, 'kinds'), { recursive: true });
     writeFileSync(join(home, 'kinds', `${name}.kinds`), 'x');
-    const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0 };
+    const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0, builds: [] };
     let next = 3, records = new Map();
     w.next = (n) => { next = n; };
     const make = (n) => {
@@ -819,7 +819,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
       bound({
         ageAfter: async () => ({}), answer: op, closing: (a) => a, copy: { roots: () => { records = new Map(); return JSON.stringify({ local: Buffer.from(make(1)).toString('hex') }); }, record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home,
         INTENT_MOST: w.most, note() {}, queued: [], save() {}, scope: SCOPE, seat: { world: name, grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0, unanswered: [] }, unhex: () => new Uint8Array(),
-        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => 'souls:kind@1220ee', wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }) },
+        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => 'souls:kind@1220ee', wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }), wireEditAsked: (...a) => { w.builds.push(a[6]); return { length: 8, ops: JSON.parse(a[5]) }; } },
         daemon: { copyVersion: '00', signedIn: true },
         // the upload's own answer: null when it was taken; `cut` is lost with the world having it, `never` before it got there
         sendBulk: async (bytes, sequence) => {
@@ -854,7 +854,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
         const names = {}; for (const o of ops) { if (o.op === 'set') continue; things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; }
         return answers.set(sequence, { answer: 1, names });
       };
-      return (of = file) => op({ op: 'import', file: of });
+      return (of = file, more = {}) => op({ op: 'import', file: of, ...more });
     };
     return w;
   };
@@ -872,9 +872,9 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const some = await intoFull();
   assert.deepEqual([some.ok, some.edits, some.placed, some.no_room], [true, 3, 3, [{ kind: 'eden:bench', at: '0,0', thing: `${W}-3`, with_in_it: 2 }]], JSON.stringify(some));
   // two of the file's own through each other: nothing stands there, so it stops, and says so
-  const own = worldIn('own'), intoOwn = await own.client('');
-  own.through = () => 'the edit\'s place 1 would stand through the edit\'s place 2 at (5.00, 0.00, 5.00) m; no free spot within 5 m';
-  assert.deepEqual([(await intoOwn()).code, own.sent.length], ['edit.overlaps-thing', 1]);
+  const itself = worldIn('own'), intoOwn = await itself.client('');
+  itself.through = () => 'the edit\'s place 1 would stand through the edit\'s place 2 at (5.00, 0.00, 5.00) m; no free spot within 5 m';
+  assert.deepEqual([(await intoOwn()).code, itself.sent.length], ['edit.overlaps-thing', 1]);
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;
@@ -894,6 +894,11 @@ test('an import that stopped goes on by the same command, after a refusal and af
   assert.equal(b.things.size, 6);
   const next = await (await b.client('again'))();
   assert.deepEqual([next.ok, next.placed, next.stood], [true, 2, 4], JSON.stringify(next));
+  // soulsimulation/soulsimulation#11065: before the client ended and after it, every edit is a step of one build, which the answer names
+  assert.deepEqual([new Set(b.builds).size, next.undo_all], [1, `god undo --build ${b.builds[0]}`]);
+  assert.match(b.builds[0], /^import-[0-9a-z]+$/);
+  const mineToo = worldIn('in-a-build'), own = await (await mineToo.client(''))(file, { build: 'plaza', step: 'houses' });
+  assert.deepEqual([own.ok, own.undo_all, new Set(mineToo.builds)], [true, undefined, new Set(['plaza'])], 'in a build of the creator\'s own it is a step of that');
   assert.deepEqual(stands(b), whole);
   b.end();
   const gone = await cut;

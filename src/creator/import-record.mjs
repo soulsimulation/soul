@@ -3,8 +3,9 @@
 // belongs to one file (by its bytes) and one world; it goes when the import is whole.
 //
 //   { "format": "souls-import/1" }
-//   { "matched": { <the file's id>: <the world's> }, "rule": 2, "land"?: true }    what the world held already, as the first
-//                                                           run found it, and whether the file's land comes too. One
+//   { "matched": { <the file's id>: <the world's> }, "rule": 2, "land"?: true, "build"?: <name> }    what the world held already,
+//                                                           as the first run found it, whether the file's land comes too, and the
+//                                                           build all its edits are steps of, if it has its own. One
 //                                                           without this rule took things alike by number alone: it is found anew
 //   { "ask": { sequence, actor, seen, rows, sets } }     an edit, before it is sent: what it makes, in the order of its operations
 //   { "took": { <the file's id>: <the world's> } }       its answer; null for one that was not made
@@ -13,7 +14,7 @@
 // the world keeps that no longer, by what stands (`foundIn`).
 
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const FORMAT = 'souls-import/1', RULE = 2;
@@ -31,7 +32,7 @@ export function recordOf(home, world, bytes) {
   const name = createHash('sha256').update(String(world)).update('\0').update(createHash('sha256').update(bytes).digest()).digest('hex').slice(0, 32);
   const path = join(home, 'imports', `${name}.jsonl`), placed = new Map(), matched = new Map(), set = new Set();
   const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); for (const f of ask?.sets ?? []) set.add(f); } ask = null; };
-  let ask = null, text = null, land = false;
+  let ask = null, text = null, land = false, build = null;
   try { text = readFileSync(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw refused(e.message, UNREAD); }
   const lines = text === null ? [] : text.split('\n'), torn = lines.pop();
   try {
@@ -40,6 +41,7 @@ export function recordOf(home, world, bytes) {
       if (k === 0 && r.format !== FORMAT) throw new Error('another format');
       if (r.rule === RULE && r.land) land = true;
       if (r.rule === RULE) for (const [s, t] of Object.entries(r.matched ?? {})) matched.set(s, t);
+      if (typeof r.build === 'string') build = r.build;
       if (r.ask) { ask = r.ask; if (!Number.isSafeInteger(ask.sequence) || !Array.isArray(ask.rows) || !ask.seen) throw new Error('an edit that is no edit'); }
       if (r.took !== undefined) tookIt(r.took);
     });
@@ -55,15 +57,29 @@ export function recordOf(home, world, bytes) {
     } catch (e) { throw stopped = refused(e.message); }
   };
   return {
-    placed, matched, set, begun: () => begun, asked: () => ask,
+    placed, matched, set, begun: () => begun, asked: () => ask, build: () => build,
     get land() { return land; },
-    matches(pairs, withLand = false) { if (matched.size) return; land = withLand; for (const [s, t] of pairs) matched.set(s, t); write({ matched: Object.fromEntries(pairs), rule: RULE, ...(land ? { land } : {}) }); },
+    /** The first line of a record. `called`: the build every edit of this import is a step of; one begun without it gets none. */
+    matches(pairs, withLand = false, called = null) {
+      if (matched.size) return;
+      land = withLand;
+      if (!begun) build = called;
+      for (const [s, t] of pairs) matched.set(s, t);
+      write({ matched: Object.fromEntries(pairs), rule: RULE, ...(land ? { land } : {}), ...(build ? { build } : {}) });
+    },
     asks(a) { if (stopped) throw stopped; ask = a; write({ ask: a }); },
     /** The asked edit's outcome: what of the file became what, or null for one that was not made. */
     took(ids) { tookIt(ids); if (!stopped) write({ took: ids ?? null }); },
     /** The import is whole. A record that stays by mistake places nothing twice. */
     end() { try { rmSync(path, { force: true }); begun = false; } catch { /* as said */ } },
   };
+}
+/** The import whose edits were the build `name` was taken back whole: how far it had come is so no longer. */
+export function undone(home, name) {
+  const dir = join(home, 'imports');
+  try {
+    for (const f of readdirSync(dir)) if (readFileSync(join(dir, f), 'utf8').split('\n').some((l) => { try { return JSON.parse(l).build === name; } catch { return false; } })) rmSync(join(dir, f), { force: true });
+  } catch { /* none is kept */ }
 }
 const UNREAD = 'import.record-unread';
 const refused = (why, code = 'import.record') => Object.assign(new Error(String(why).slice(0, 300)), { code });

@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { foundIn, highest, recordOf, rowsAsked } from './import-record.mjs';
+import { foundIn, highest, recordOf, rowsAsked, undone } from './import-record.mjs';
 
 const W = 'a'.repeat(32), F = 'b'.repeat(32);
 const folder = (t) => { const home = mkdtempSync(join(tmpdir(), 'souls-import-')); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
@@ -37,6 +37,17 @@ test('a line the client did not finish writing was never written; a record that 
   assert.equal(recordOf(home, 'w1', Buffer.from('file')).placed.size, 2);
   writeFileSync(path, readFileSync(path, 'utf8').replace('{"took"', '{"to'));
   assert.throws(() => recordOf(home, 'w1', Buffer.from('file')), { code: 'import.record-unread' });
+});
+
+test('the build of an import is in its record\'s first line only; taken back whole, its record goes and no other\'s', (t) => {
+  const home = folder(t), pair = [[`${F}-0`, `${W}-0`]], of = (name) => recordOf(home, 'w1', Buffer.from(name));
+  undone(home, 'import-a'); // no folder yet
+  of('file').matches(pair, false, 'import-a'); of('other').matches(pair, false, 'import-b');
+  // begun by a client that named none: part of it is in no build, so none is said
+  of('old').asks({ sequence: 5, actor: 'x', seen: {}, rows: [] }); of('old').matches(pair, false, 'import-c');
+  assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).build()), ['import-a', 'import-b', null]);
+  undone(home, 'import-a');
+  assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).begun()), [false, true, true]);
 });
 
 test('after a write that failed this run writes nothing more, and the next reads what stood before it', (t) => {
