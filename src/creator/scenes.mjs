@@ -445,6 +445,8 @@ export function saveScene(nodes, ids, { name, what, words = new Map(), fields = 
       ...(Object.keys(looks).length ? { fields: looks } : {}),
     };
   });
+  const sizes = ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length;
+  if (ops.length + sizes > OPS_MOST) throw refused('scene.around', `${ops.length} things, ${sizes} of them with a size of their own, which counts as one more: a scene places at most ${OPS_MOST}`);
   const kinds = [...new Set(ops.map((o) => plainKind(o.kind)))].sort();
   return checkScene({ schema: SCENE_SCHEMA, name, what: what.trim(), about: `${what.trim()} Saved by its god with scene save: ${ops.length} things (${kinds.join(', ')}), as placed, with no Soul's state.`, footprint_m: footprint, ops }, name);
 }

@@ -2423,7 +2423,7 @@ if (isMain(import.meta.url)) {
       // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
       withScenes();
       const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
-      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
         worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
