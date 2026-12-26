@@ -260,8 +260,8 @@ import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
-import { reconnectWait } from './reconnect.mjs';
-import { fetchFresh } from '../home/fetch.mjs';
+import { longDial, reconnectWait } from './reconnect.mjs';
+import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
 import { actsOf, carrierParams, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1115,6 +1115,7 @@ const joinsOf = new Set(); // own join sequences: only a successful receipt requ
 // --- The socket to the gateway ------------------------------------------------------------------------------------
 let ws = null, signedIn = false, attempt = 0, refusals = 0, stopping = false, since = Date.now(), signedInAt = 0;
 let replacedAt = null; // when another client of this Soul took it, while this daemon waits for its next command
+let unopened = 0; // dials since the last that opened a socket
 let retryTimer = null, gaveUpAt = -Infinity; // the next sign-in (or ask whether the Soul is free); a sign-in given up
 let lostAt = null; // #4977: when a signed-in socket was lost, until the next is current
 // souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
@@ -1844,6 +1845,7 @@ function connect() {
   const free = replacedAt !== null;
   // souls#6544: the client says its version, so a gateway can refuse one under its world's floor by name.
   const version = saidVersion();
+  patient(longDial(unopened++));
   const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway, version ? { headers: { 'souls-client': `soul/${version}` } } : undefined);
   sock.binaryType = 'arraybuffer';
   ws = sock;
@@ -1862,7 +1864,11 @@ function connect() {
     closed(1006);
     try { sock.close(); } catch { /* ignored from here */ }
   };
-  sock.onopen = () => { if (ended) sock.close(); else sock.send(wire.wireHello()); };
+  sock.onopen = () => {
+    if (ended) { sock.close(); return; }
+    unopened = 0; patient(false);
+    sock.send(wire.wireHello());
+  };
   sock.heardAt = performance.now();
   sock.onmessage = (m) => busy.time(typeof m.data === 'string' ? 'text' : 'frame', () => {
     if (signedIn && sock === ws) state.heardAt = Date.now(); // saved with the next save: at the latest a beat's

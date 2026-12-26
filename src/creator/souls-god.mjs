@@ -191,6 +191,10 @@
 //     mars:plywood_sheet      lies along x, 1.83 by 1.22 m   --row 4 --along z --gap 1.5 | --grid 2x2 --gap 2.2,1.5
 //   any edit verb --build <name> --step <name>  a build's step (#3694): one batch the world keeps under that name
 //   souls-god.mjs undo [--build <name>] | redo   the newest edit undone (a whole build, step by step), or redone;
+//   souls-god.mjs undo --list [n] | undo --edit <n> | redo --edit <n>   the edits that stand, newest first, each by its
+//                                                number (a new one once undone or redone), the page's among them
+//                                                (`yours`: sent from here); that one alone undone or redone, whatever
+//                                                came after it;
 //                                                `what` names what it took back or brought back
 //   souls-god.mjs build start <name> --steps a,b,c [--brief '<words>']   a build session (R8e): until `build done`,
 //                                                every edit carries its name and current step (see --build --step)
@@ -204,7 +208,8 @@
 //   souls-god.mjs build claims | build release <claim>    the live claims (ids c:k<8 hex>); a claim released
 //   souls-god.mjs own <id> <soul id|god|group:<name>|none> [--private|--public]   who owns a thing or a place (#3700)
 //   souls-god.mjs access <id> private|public|none   a private thing is its owner's alone; what is inside takes its mark
-//   souls-god.mjs recolor <id> '#rrggbb' [--part <part>]   a tint on a thing, or on one named part of it (R4); the
+//   souls-god.mjs recolor <id> '#rrggbb' [--part <part>]   a tint on a thing, or on one named part of it (R4; `walls`: a
+//                                                building's storeys; a part nobody would see is refused); the
 //                                                page multiplies its picture by it; undo takes it back
 //   souls-god.mjs zone <name> <use> --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]'   a land-use zone (metres)
 //   souls-god.mjs zone-suggest <use> | layers | secret   what suits a use; zones and marks; secret places (off)
@@ -347,6 +352,7 @@ import { askInSession, sessionAct } from './session.mjs';
 import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
+import { F_SCALE, NO_SIZE } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
@@ -522,10 +528,12 @@ export const FIX = {
   'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another (history lists the edits that stand), or it is from before the world\'s last start: then it stands, and its things are removed by id',
   'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
-  'undo.cannot-name': 'nothing was taken back: undo alone takes back the newest edit that stands, and history lists those',
-  'undo.of-form': 'give the number `first` of an edit that stands, or leave it out for the newest',
   'edit.at-unknown': 'export again and make the change in that file: the world may have changed since the old one',
-  'undo.not-kept': 'nothing was taken back: that edit was undone already, or it is from before the world\'s last start. History lists the edits that stand; what its undo said stays is changed by hand',
+  'undo.of-form': '`undo --list` gives each edit\'s number',
+  'undo.cannot-name': 'change its things back by hand, or update the client when `detail` says so; plain undo takes the newest edit, whoever made it, so undoing down to that one would take later work with it, your owner\'s perhaps',
+  'kept.cannot-say': 'history lists what was changed; plain undo takes back the newest edit',
+  'kept.unread': 'send it again in a moment',
+  'undo.not-kept': 'nothing was undone or redone: no edit has that number now. One undone or redone since has a new one, and those from before the world\'s last start are not kept: `undo --list` gives those that stand and, under `undone`, those a redo brings back; what its undo said stays is changed by hand',
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
@@ -646,6 +654,8 @@ export const FIX = {
   'district.plot': 'build district <id> lists its plots',
   'claim.unknown': 'build claims lists the live claims',
   'edit.owner-malformed': 'own <id> <soul id|god|group:<name>|none>; access <id> private|public|none',
+  'recolor.no-part': '`names` are the parts of it that take a colour (`walls` is every storey of a building); without --part, the whole of it',
+  'set.size': 'another size is a kind of its own: `define` it (help kinds), then `remove` this one and `place` the new kind where it stood (`describe <id>` says where). `remove` takes what stands on it or in it too: move that away first',
   'edit.tint-malformed': "recolor <id> '#rrggbb' [--part <part>]: one colour per part, at most 16",
   'edit.zone-malformed': `zone <name> <${'residential|commercial|park|farm|civic|industrial|wild'}> with an outline of 3 to 64 points`,
   'zone.unknown': 'layers lists the zones',
@@ -793,6 +803,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
     const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
+    if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
     if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
     noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
@@ -1423,9 +1434,9 @@ export function requestOf(argv) {
   // R8d: the world at a glance, read from the copy (map.mjs)
   if (verb === 'map') { if (rest.length) throw usage('map'); return { map: true, creator }; }
   // `quit` ends the daemon, as souls.mjs's `quit` does a Soul's (#4700); `stop` is kept, a creator having no act to stop
-  if (['quit', 'stop', 'redo'].includes(verb)) noMore(rest, 0, `${verb} takes no words`);
+  if (['quit', 'stop'].includes(verb)) noMore(rest, 0, `${verb} takes no words`);
   if (verb === 'quit') return { req: { op: 'stop' }, creator };
-  if (verb === 'status' || verb === 'stop' || verb === 'describe' || verb === 'redo') return { req: { op: verb }, creator };
+  if (verb === 'status' || verb === 'stop' || verb === 'describe') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
   if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
   if (verb === 'apply-batch') {
@@ -1460,7 +1471,18 @@ export function requestOf(argv) {
   if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
-  if (verb === 'undo') { const build = takeOpt(rest, '--build'); noMore(rest, 0, 'undo takes back the last edit; undo --build <name>, a build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
+  if (verb === 'undo' || verb === 'redo') {
+    const words = [...rest], how = verb === 'undo' ? 'undo takes back the last edit; undo --edit <n>, the one of that number in undo --list; undo --build <name>, a build' : 'redo brings back what the last undo took; redo --edit <n>, the one of that number in undo --list';
+    if (verb === 'undo' && words[0] === '--list') {
+      const most = words[1] === undefined ? 20 : Number(words[1]);
+      if (words.length > 2 || !Number.isInteger(most) || most < 1 || most > 200) throw usage('undo --list [<how many, 1 to 200>]');
+      return { req: { op: 'kept', told: most }, creator };
+    }
+    const build = verb === 'undo' ? takeOpt(words, '--build') : undefined, of = takeOpt(words, '--edit');
+    noMore(words, 0, how);
+    if ((build !== undefined && of !== undefined) || (of !== undefined && !/^\d{1,19}$/.test(of))) throw usage(how);
+    return { req: { op: verb, ...(build !== undefined ? { build } : {}), ...(of !== undefined ? { of } : {}) }, creator };
+  }
   // one of a kind beside each thing picked, or so many over open ground (many-places.mjs)
   if (rest.length && (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && asksMany(rest)) {
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');

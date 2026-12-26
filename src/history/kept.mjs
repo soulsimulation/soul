@@ -10,15 +10,30 @@ export const CLOSED_NOTE = 'edits in closed containers: told to you alone, while
 const short = (kind) => String(kind).replace(/@.*$/, '').replace(/^.*:/, '').replace(/[_-]/g, ' ');
 const nameIn = (rows) => (id, kind) => nameSaid(rows.get(id)?.name, short(kind), NAME_SHOWN);
 
-/** What an edit did, its things by name: `placed coffee mug in chest; moved bench`. One that is gone goes by its kind. */
+/** What an edit did, its things by name: `placed coffee mug in chest; moved bench`. One that is gone goes by its kind. More than
+ *  three are counted, those of one kind in one place together: `placed 16 pine; changed 2 bench and 5 more`. */
 export function keptWords(e, rows = new Map()) {
-  const name = nameIn(rows), all = e.things.map((t) => {
-    const where = t.did === 'changed' || !t.in ? '' : ` ${t.did === 'removed' ? 'from' : t.did === 'moved' ? 'to' : 'in'} ${name(t.in, t.in_kind)}`;
-    return `${t.did} ${name(t.id, t.kind)}${where}`;
-  });
-  const rest = all.length - 3 + (e.more ?? 0);
-  return `${all.slice(0, 3).join('; ')}${rest > 0 ? ` and ${rest} more` : ''}` || 'edited';
+  const name = nameIn(rows), where = (t) => (t.did === 'changed' || !t.in || /:ground(@|$)/.test(t.in_kind ?? '') ? '' : ` ${t.did === 'removed' ? 'from' : t.did === 'moved' ? 'to' : 'in'} ${name(t.in, t.in_kind)}`);
+  let all = e.things.map((t) => ({ words: `${t.did} ${name(t.id, t.kind)}${where(t)}`, n: 1 }));
+  if (all.length > 3) {
+    const by = new Map();
+    for (const t of e.things) { const k = JSON.stringify([t.did, t.kind, t.in ?? null]); by.set(k, [...(by.get(k) ?? []), t]); }
+    all = [...by.values()].sort((a, b) => b.length - a.length).map((g) => ({ words: g.length === 1 ? `${g[0].did} ${name(g[0].id, g[0].kind)}${where(g[0])}` : `${g[0].did} ${g.length} ${short(g[0].kind)}${where(g[0])}`, n: g.length }));
+  }
+  const rest = all.slice(3).reduce((s, g) => s + g.n, 0) + (e.more ?? 0);
+  return `${all.slice(0, 3).map((g) => g.words).join('; ')}${rest > 0 ? ` and ${rest} more` : ''}` || 'edited';
 }
+
+/** How long before `now` (µs of world time, as an edit's `at`): `4 min ago`. */
+const agoOf = (at, now) => { const m = Math.floor((now - at) / 60e6); return !(m >= 1) ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} days ago`; };
+/** The most things a told edit names by id, for a creator to look at before it is taken back. */
+const IDS_MOST = 3;
+/** An edit as `undo --list` tells it: its number (`undo --edit <n>`), what it did and when, its build's step, and ids of its
+ *  things; `yours` when this client sent it. An undone one is told with when it was undone, and its number is for `redo --edit`. */
+export const toldEdit = (e, rows, now, yours = false) => ({
+  edit: e.first, ...(yours ? { yours: true } : {}), did: keptWords(e, rows), when: agoOf(e.at, now), ...(e.state === 'made' ? {} : { [e.state]: agoOf(e.turned, now) }), ...(e.build === undefined ? {} : { build: e.build, step: e.step }),
+  things: [...new Set(e.things.map((t) => t.id))].slice(0, IDS_MOST),
+});
 
 /** The log entries a receipt's frame lists (its field 5); a world before this lists none for an undo or a redo. */
 export const entriesOf = (frame) => { const e = frame.get(2)?.get?.(5); return Array.isArray(e) ? e.map(Number) : []; };

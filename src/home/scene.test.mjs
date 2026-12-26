@@ -164,14 +164,20 @@ test('commands side by side: none loses what another wrote, and each answer is t
 test('a Soul\'s turn says the scene is the director\'s, that its owner goes first and that it may say no; a part that has begun waits for it', () => {
   const { home, page, run } = fresh(); run(0, 'start', page);
   const turn = (soul, answer = { ok: true }) => turnOf({ home, soul, scene: partOf(home, soul, T + 11_000), answer });
-  assert.match(turn('s_mira').next, /^a scene is on .*take your place/);
-  run(10, 'now', '1'); run(10, 'change', 'Mira gives the bread to Bo at once');
+  assert.match(turn('s_mira').next, /^a scene is on .*not begun: stand ready, take no seat and no thing yet unless `scene\.you` says so/);
+  const began = run(10, 'now', '1'); run(10, 'change', 'Mira gives the bread to Bo at once');
+  assert.match(began.then, /end your call if your app wakes you, else wait for your helpers; then `scene`.*No `sleep` and no loop/);
   const t = turn('s_mira');
   assert.equal(t.scene.from, 'the director of this scene'); assert.doesNotMatch(JSON.stringify(t.scene), /from your owner|"your owner"/);
   assert.match(t.scene.how, /owner's own messages and wishes go first.*you may say no/);
-  assert.match(t.next, /^your part of the scene has begun/);
+  assert.match(t.next, /^your part of the scene has begun.*not what has happened\. What it has not done yet, do in this turn by its own acts.*`find <word>`.*nothing twice/);
   assert.match(turn('s_mira', { ok: true, open: [{ id: 'm1', text: 'come home' }] }).next, /^serve each open message.*; then your part of the scene/);
   assert.match(turn('s_mira', { ok: true, items: [{ kind: 'called', qid: 'c1' }] }).next, /^act on what waits.*your part of the scene/);
+  // A later turn of the same part, others' parts begun since: what was done is not asked for a second time.
+  run(12, 'now', '2'); run(13, 'now', '3');
+  const later = turnOf({ home, soul: 's_mira', scene: partOf(home, 's_mira', T + 90_000), answer: { ok: true, items: [{ kind: 'called', qid: 'c2' }] } });
+  assert.deepEqual([later.scene.now, later.scene.since_s], ['Mira puts the bread on the table.', 80]);
+  assert.match(later.next, /What it has not done yet, do in this turn/); assert.doesNotMatch(later.next, /is yours to do|no report/);
   // No room: what has begun and the last change stay whole.
   const small = turnOf({ home, soul: 's_mira', scene: { ...partOf(home, 's_mira', T + 11_000), where: 'w'.repeat(300), you: 'y'.repeat(300) }, answer: { ok: true }, most: 1500 });
   assert.deepEqual([small.scene.now, small.scene.changed, [...small.scene.where].length, [...small.scene.you].length], ['Mira puts the bread on the table.', ['Mira gives the bread to Bo at once'], 80, 80]);

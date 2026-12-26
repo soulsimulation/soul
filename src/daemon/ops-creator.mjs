@@ -7,6 +7,7 @@ import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf
 import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
 import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
@@ -30,10 +31,12 @@ import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
+import { paintedOps } from '../creator/painted.mjs';
+import { F_TINT } from '../creator/recolor.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
-import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
+import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
@@ -43,7 +46,7 @@ let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home
 export function bind(d) {
   ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
-  held = null; exportedAt = new Map();
+  held = null; exportedAt = new Map(); own.clear();
 }
 
 // --- souls#6470: edits held until the Souls in the way have moved (`--when-clear`, `held`; creator/held.mjs) --------
@@ -56,7 +59,7 @@ function heldEdits() {
     ready: () => Boolean(daemon.signedIn && daemon.copyVersion),
     entries: () => kindsIn(join(home, 'kinds')),
     // The client's own check on the copy, as `check` runs it; then the ordinary edit path, brought current first.
-    check: async (req) => { const w = await worldBatch(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
+    check: async (req) => { const w = await batchFor(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
     send: (req) => editOnce(req),
     note: (e) => note?.(e),
     keep: (k) => { state.held = k; save(); },
@@ -74,7 +77,7 @@ async function holdEdit(req) {
   if (within === null) return { ok: false, code: 'held.within', sent: false, detail: '--within is whole minutes, 1 to 60' };
   const age = await ageAfter();
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
-  const w = await worldBatch(edit);
+  const w = await batchFor(edit);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select alone changes nothing, so there is nothing to hold' }, null, { age });
   const v = checkOn(w.ops, edit.claim);
@@ -211,7 +214,7 @@ async function modelAllowed(hash) {
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads/${hash}`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+    const r = await fetchFresh(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
     return r.status === 200 ? null : { code: 'kind.model-unknown', detail: `${hash} is not an allowed upload of this world` };
   } catch {
     return { code: 'upload.unreachable', detail: 'the gateway did not answer' };
@@ -273,6 +276,37 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
+/** The numbers of the edits this client itself sent since it started (their receipts' entries), each with the world's time of its
+ *  receipt: the world has one list of a creator's edits, the page's and the other helpers' among them, and does not say which
+ *  came from where. A world put back from an older copy gives its numbers again, to anybody's edits: a number says whose an
+ *  edit is only with its time, and all are let go once a receipt gives one that was passed before. */
+const own = new Map(), OWN_MOST = 20_000, OWN_WITHIN = 180e6;
+const isOwn = (e) => own.has(e.first) && Math.abs((e.turned ?? e.at) - own.get(e.first)) <= OWN_WITHIN;
+function ownThese(numbers) {
+  if (!numbers.length) return;
+  if (own.size && Math.min(...numbers) <= [...own.keys()].at(-1)) own.clear();
+  const now = worldNowOrReal();
+  for (const n of numbers) own.set(n, now);
+  while (own.size > OWN_MOST) own.delete(own.keys().next().value);
+}
+const NOT_ALL_YOURS = 'one without `yours` was made on the page, your owner\'s own work perhaps, by another helper, or before this client started, or it was undone or redone since: ask your owner before you take it back';
+/** `undo --list`: the edits of this creator that stand, newest first and at most `most`, and those undone that a redo can bring
+ *  back, each by its number, in words (`toldEdit`); `{ kept: null, ... }` as `askKept` when nobody can say. */
+async function toldEdits(most) {
+  const all = [];
+  let older = 0;
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
+    const a = await askKept(before);
+    if (!a.kept) { if (k) break; return a; }
+    all.push(...a.kept.edits);
+    older = a.kept.older;
+    const last = a.kept.edits.at(-1);
+    if (!older || !last || all.filter((e) => e.state !== 'undone').length > most) break;
+    before = last.first;
+  }
+  const rows = rowsOf(copy), now = worldNowOrReal(), tell = (e) => toldEdit(e, rows, now, isOwn(e)), stand = all.filter((e) => e.state !== 'undone'), undone = all.filter((e) => e.state === 'undone');
+  return { kept: { edits: stand.slice(0, most).map(tell), ...(undone.length ? { undone: undone.slice(0, most).map(tell) } : {}), older: older + Math.max(0, stand.length - most), ...(!all.length ? { note: 'no edit is kept: the world keeps them from its last start on, and history lists what was changed before' } : all.some((e) => !isOwn(e)) ? { note: NOT_ALL_YOURS } : {}) } };
+}
 /** A `first` as the wire carries it, or null: a whole number, 0 among them. */
 const firstOf = (v) => (/^\d{1,19}$/.test(String(v)) ? BigInt(v) : null);
 /** Whether this kit can name the edit an undo means (soulsimulation/soulsimulation#10541). */
@@ -331,7 +365,7 @@ async function editOnce(req) {
   const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
   const age = await ageAfter();
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
-  const w = undo ? { ops: [] } : await worldBatch(req);
+  const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: true, sent: false, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { age });
   // K3: a definition whose look is an uploaded model names an allowed upload of this world, else nothing is sent
@@ -395,6 +429,8 @@ async function editOnce(req) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
     const e = (state.edits ??= { done: [], undone: [] });
+    // one turned has a new number: this client's own still, when it was before
+    if (frame && (!undo || (of !== null && own.has(Number(of))))) ownThese(entriesOf(frame));
     if (req.op === 'edit') { e.done.push(step ? { build: step.build, step: step.step } : {}); e.undone = []; }
     else if (req.op === 'undo') { const x = e.done.pop(); if (x) e.undone.push(x); }
     else { const x = e.undone.pop(); if (x) e.done.push(x); }
@@ -859,6 +895,19 @@ async function clonePlan(w) {
   return { plan, says: made.says, copies: made.file.nodes.filter((n) => n.parent === src.parent && n.id.startsWith('clone-')).map((n) => n.id) };
 }
 
+/** What `worldBatch` made, with a colour set on a part only where the page paints that part (`paintedOps`); or its refusal. */
+async function batchFor(req) {
+  const w = await worldBatch(req);
+  if (w.ok === false || !Array.isArray(w.ops)) return w;
+  const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);
+  const p = paintedOps(w.ops, {
+    kindOf: (id) => (placed(id) ?? rowOf(id))?.kind, entryOf: (kind) => heldKinds()[kind],
+    storeysOf: (id) => { let most = 0; if (!placed(id)) for (const r of rowsOf(copy).values()) if (r.parent === String(id) && Number.isInteger(r.level) && String(r.kind).split('@')[0] === 'eden:floor') most = Math.max(most, r.level + 1); return most; },
+    heldOf: (id) => { const r = placed(id) ? null : rowOf(id); return r && ownFields(r).find(([n]) => Number(n) === F_TINT)?.[1]; },
+  });
+  return p.ok === false ? p : { ...w, ops: p.ops };
+}
+
 /** The batch an edit or a check carries: its own ops, or a world verb's (#3695) made from the copy now. The land
  *  verbs load today's ground model (`packages/ground`, zod) only when used. */
 async function worldBatch(req) {
@@ -989,7 +1038,7 @@ export async function creatorOp(req) {
         return closing({ ...v, local: true, would: c.says, ops }, null, { now: true });
       }
       // a check changes nothing, so it needs no count said first: its answer is the count
-      const w = await worldBatch(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
+      const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};
@@ -1034,8 +1083,8 @@ export async function creatorOp(req) {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       const before = req.before === undefined ? undefined : firstOf(req.before);
       if (before === null) return { ok: false, code: 'kept.before-form', detail: 'before is the number `first` of a kept edit' };
-      const a = await askKept(before);
-      if (a.kept) return closing({ ok: true, edits: a.kept.edits, older: a.kept.older }, null, { now: true });
+      const a = req.told === undefined ? await askKept(before) : await toldEdits(Number(req.told));
+      if (a.kept) return closing({ ok: true, ...a.kept }, null, { now: true });
       return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
         : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
     }

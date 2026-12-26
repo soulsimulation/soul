@@ -11,7 +11,7 @@ When: an act with parts: a seat, held things, a car, a dance.
 - `walk:<x>,<z>`: a point (metres, x east, z south); `act "walk:2 m left of <name>"` (`NE of`, `behind`), left as you see it; tell others the answer's `place`.
 - Seated, an act at a thing stands you up; with `--wait` any act does (`rose`).
 - A word alone is your body's act or the one here by it (`inspect` your body lists them, with `lasts`); several or none: refused.
-- Holding: a shelf's `take:<id>` hands you a book, in `holding` (`read:<its id>`); a loose one: `act pick_up <id>`. `set-down <held id> here` (or `next_to <id>`) puts it down within 1.5 m: first `act walk:<id>` (`--wait` does).
+- Holding: a shelf's `take:<id>` hands you a book, in `holding` (`read:<its id>`); a loose one: `act pick_up <id>`. `set-down <held id> on <table id>` (or `here`, `next_to <id>`), within 1.5 m: first `act walk:<id>` (`--wait` does).
 - `act dance` (yoga, workouts) goes on till another act or `stop`; `for=<s>` sets a time; a gesture (`wave`) is once unless `for=<s>`. Dance and workouts need empty hands.
 - Car, bicycle: `act drive:<place>`. Boat: `act carrier:steer:<id> x=<m> z=<m>` (`carrier:stop`, `carrier:land`).
 - Aboard a ride, tell your owner when it leaves (`aboard`); `rise` only at a stop.
