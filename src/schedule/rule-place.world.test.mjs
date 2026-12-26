@@ -113,7 +113,7 @@ const kept = () => cli(SOULS, a.home, ['schedule']).entries;
 
 test('#11017: a place the thing has not is refused when the rule is made; a kind, a folded tent and a thing that is swapped keep theirs', async () => {
   const boat = await placed('eden:rowing_boat', '-5,0,16', 'Grey boat');
-  await placed('eden:bench', '8,0,6', 'Long bench');
+  const bench = await placed('eden:bench', '8,0,6', 'Long bench');
   await placed('eden:stump', '6,0,6', 'Old stump');
   const tent = await placed('eden:tent', '-8,0,-3', 'Folded tent');
 
@@ -121,6 +121,10 @@ test('#11017: a place the thing has not is refused when the rule is made; a kind
     const no = rule('in 10m', ...act);
     assert.deepEqual([no.ok, no.code, no.saved, no.choices], [false, 'act-slot-unknown', false, ['oars', 'bow', 'stern']], JSON.stringify(no));
     assert.equal(no.detail, '"Grey boat" has no seat "middle" for board: it has oars, bow, stern');
+  }
+  for (const act of [`sit:${bench}`, 'sit:Long bench']) {
+    const no = rule('in 10m', act, 'seat=middle');
+    assert.deepEqual([no.ok, no.code, no.choices], [false, 'act-slot-unknown', ['left', 'right']], JSON.stringify(no));
   }
   assert.deepEqual(kept(), [], 'nothing is saved');
 
