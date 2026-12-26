@@ -37,9 +37,10 @@ test('a command in an act\'s place is refused before anything is looked up', asy
 
 test('a place the thing has not is refused when the rule is made, with those it has; what cannot be told is left', () => {
   const punt = { slots: { bow: {}, stern: {} }, forms: { board: { takes: { place: { type: 'slot', select: { of: 'free_slots', in: 'this' } } } }, watch: { takes: { from: { type: 'slot', select: { in: 'hall' } } } }, wave: {} } };
-  const says = (form, args, entry = punt) => wrongPlace([{ verb: 'eden:walk' }, { this: id(9), form, args }], () => entry, () => 'Punt 3');
+  const says = (form, args, entry = punt, words = [`${form}:${id(9)}`]) => wrongPlace([{ verb: 'eden:walk' }, { this: id(9), form, args }], words, () => entry, () => 'Punt 3');
   assert.deepEqual(says('board', { place: 'middle' }), { code: 'act-slot-unknown', detail: 'Punt 3 has no place "middle": it has bow, stern', choices: ['bow', 'stern'] });
   for (const args of [undefined, { place: 'bow' }, { place: '2' }, { place: { node: id(4), slot: 'x' } }, { other: 'middle' }]) assert.equal(says('board', args), null, JSON.stringify(args));
+  assert.equal(says('board', { place: 'middle' }, punt, ['board:punt', 'place=middle']), null, 'a kind: which one is chosen when the rule is due');
   assert.deepEqual([says('watch', { from: 'row_9' }), says('wave', { place: 'x' }), says('board', { place: 'middle' }, undefined), says('board', { place: 'middle' }, null)], [null, null, says('board', { place: 'middle' }), null]);
 });
 

@@ -14,12 +14,13 @@ const ownArg = (word) => /^(?!gait=)[a-z_]+=/.test(word);
 
 /**
  * The first of `candidates` that names a place its thing has not: a refusal in one sentence with those it has, else
- * null. Whether the place is free is known only when the act is due. `entryOf(id)`: the thing's kind entry; what the
- * copy does not hold is left to the world.
+ * null. Only of a thing the rule keeps by its id (`words`, as they are kept): of a kind, any may be chosen when the act
+ * is due. Whether the place is free is known only then too. `entryOf(id)`: the thing's kind entry; what the copy does not
+ * hold is left to the world. A rule that is kept is never judged again: one whose thing changes is told when it is due.
  */
-export function wrongPlace(candidates, entryOf, nameOf) {
+export function wrongPlace(candidates, words, entryOf, nameOf) {
   for (const { this: id, form, args } of candidates) {
-    const entry = id && form ? entryOf(id) : null, places = Object.keys(entry?.slots ?? {});
+    const entry = id && form && words.some((w) => String(w).includes(id)) ? entryOf(id) : null, places = Object.keys(entry?.slots ?? {});
     for (const [name, value] of Object.entries(args ?? {})) {
       const t = entry?.forms?.[form]?.takes?.[name];
       if (t?.type !== 'slot' || (t.select && t.select.in !== 'this') || typeof value !== 'string' || /^\d+$/.test(value) || !places.length || places.includes(value)) continue;

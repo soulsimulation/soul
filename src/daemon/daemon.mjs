@@ -3965,7 +3965,7 @@ async function answer(req, conn = null) {
       if (!await firstCopy(req.acts)) return noCopyYet();
       const bound = [];
       const { candidates } = await namedActs(req.acts, bound), rows = rowsOf(copy);
-      const wrong = wrongPlace(candidates, (id) => driveCtx().entryOf(rows.get(id) ?? {}), (id) => nameIn(rows, id));
+      const wrong = wrongPlace(candidates, bound.length ? bound : req.acts, (id) => driveCtx().entryOf(rows.get(id) ?? {}), (id) => nameIn(rows, id));
       if (wrong) return { ok: false, ...wrong };
       return { ok: true, acts: bound.length ? bound : req.acts,
         resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
