@@ -281,9 +281,8 @@ function withSlotsOf(nodes, slots) {
     const slot = n.pose?.slot, on = slot === undefined ? null : byId.get(n.parent), has = on && slots(plainKind(on.kind));
     const row = has && !has.has(Number(slot)) && !n.links?.length ? on.fields?.[F_SLOTS]?.find?.((r) => Number(r?.[0]) === Number(slot)) : null;
     if (!row) return n;
-    const [, sx, sy, sz, yaw] = row.map(Number), [x, y, z] = n.pose.at.map(Number), half = (yaw || 0) / 1000 * Math.PI / 360, [c, s] = [Math.cos(half), Math.sin(half)], [cos, sin] = [c * c - s * s, 2 * s * c];
-    const [qw, qx, qy, qz] = n.pose.orientation.map(Number), turned = [c * qw - s * qy, c * qx + s * qz, c * qy + s * qw, c * qz - s * qx].map(Math.round), { slot: _, ...pose } = n.pose;
-    return { ...n, pose: { ...pose, at: [sx * 1000 + cos * x + sin * z, sy * 1000 + y, sz * 1000 - sin * x + cos * z].map(Math.round), orientation: turned, support: { which: 1, node: on.id, height: 0 } } };
+    const [, ...point] = row.map(Number), { slot: _, ...pose } = n.pose; // from the slot's point, in the holder's own axes: a slot's turn says which way a body in it faces
+    return { ...n, pose: { ...pose, at: n.pose.at.map((v, k) => point[k] * 1000 + Number(v)), support: { which: 1, node: on.id, height: 0 } } };
   });
 }
 /** A file's nodes with nothing under way (soulsimulation/soulsimulation#10986): what Souls were doing together
@@ -326,14 +325,14 @@ const EDIT_BYTES = 6_000_000;
 /** The most runs of what stands here that an edit names (the engine's `STOOD_MOST`). */
 const STOOD_MOST = 4096;
 /** The edits that make a ground's tiles `given`: one, or for a land too large for one, rows of so many bytes that each is taken, of the tiles
- *  that are other than its `own`. */
-function tilesIn(node, own, given) {
+ *  that are other than its `own` and that no earlier run sent (`had`): those may have been shaped since. */
+function tilesIn(node, own, given, had) {
   const size = (row) => JSON.stringify(row).length / 2, all = given.reduce((n, row) => n + size(row), 0); // bytes are written as hex
   if (all <= EDIT_BYTES || !Array.isArray(own)) return [{ op: 'set', node, field: F_TILES, value: given }];
   const has = new Map(own.map((row) => [`${row[0]},${row[1]}`, row])), out = [];
   let room = 0;
   for (const row of given) {
-    if (same(has.get(`${row[0]},${row[1]}`), row)) continue;
+    if (had.has(`${node} ${F_TILES} ${row[0]},${row[1]}`) || same(has.get(`${row[0]},${row[1]}`), row)) continue;
     if (size(row) > room) { out.push({ op: 'rows', node, field: F_TILES, rows: [] }); room = EDIT_BYTES; }
     out.at(-1).rows.push(row); room -= size(row);
   }
@@ -555,7 +554,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, given, looks_kept) : given;
       if (hadSet.has(`${t.id} ${k}`) || same(own, v)) continue;
       if (Number(k) === F_LOOKS) looksNew += v.length - (Array.isArray(own) ? own.length : 0);
-      if (takes && s === lies && Number(k) === F_TILES && same(s.fields[F_TILE_SIZE], t.fields?.[F_TILE_SIZE])) sets.push(...tilesIn(t.id, own, v));
+      if (takes && s === lies && Number(k) === F_TILES && same(s.fields[F_TILE_SIZE], t.fields?.[F_TILE_SIZE])) sets.push(...tilesIn(t.id, own, v, hadSet));
       else if (takes || (land_ && Number(k) === F_LOOKS) || (drawn_ && over && Number(k) === 4)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
       else if (land_) landKept.add(LAND_SAID[k] ?? `field ${k}`); else if (!definesKind(s)) stays.push(Number(k));
     }

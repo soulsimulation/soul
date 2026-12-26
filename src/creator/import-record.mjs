@@ -102,8 +102,8 @@ const refused = (why, code = 'import.record') => Object.assign(new Error(String(
 export const rowsAsked = (ops, names) => ops.filter((o) => o.op === 'place' || o.op === 'link').map((o) => [names.get(o.name),
   o.op === 'link' ? `${o.type} ${o.ends.join(' ')}` : `${o.kind} ${o.in} ${(o.atUm ?? []).join(' ')}`]);
 
-/** The fields an edit sets on what the world held already, for `ask`: once taken they are not set again. */
-export const setsAsked = (ops) => ops.filter((o) => o.op === 'set' && typeof o.node === 'string').map((o) => `${o.node} ${o.field}`);
+/** The fields an edit sets on what the world held already, for `ask`, and each tile of a land it writes: once taken they are not set again. */
+export const setsAsked = (ops) => ops.filter((o) => typeof o.node === 'string').flatMap((o) => (o.op === 'set' ? [`${o.node} ${o.field}`] : o.op === 'rows' ? o.rows.map((r) => `${o.node} ${o.field} ${r[0]},${r[1]}`) : []));
 
 /** What of an asked edit stands in `nodes`, the world's now: the file's id -> the world's, or null when it was not made. The
  *  world numbers what one edit makes in the order of its operations, without a gap, so one thing found where it was put gives

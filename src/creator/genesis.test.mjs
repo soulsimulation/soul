@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
 import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
+import { setsAsked } from './import-record.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
@@ -140,6 +141,10 @@ test('a land too large for one edit goes over in several, each within what an ed
   target.nodes[1].fields[25] = [tile(1, 'b'), tile(0, 'f')];
   const edits = drain(importOf(file, target)).flat();
   assert.deepEqual(edits.map((o) => [o.op, o.node, o.field, o.rows.map((r) => r[0])]), [['rows', `${T}-1`, 25, [0, 2]], ['rows', `${T}-1`, 25, [3, 4]]]);
+  // stopped after the first, and the owner has shaped a tile of it since: only the second goes over
+  target.nodes[1].fields[25] = [tile(1, 'b'), tile(0, 'a'), tile(2, '9')];
+  const on = drain(importOf(file, target, { had: { set: new Set(setsAsked(edits.slice(0, 1))), land: true } })).flat();
+  assert.deepEqual(on.map((o) => o.rows.map((r) => r[0])), [[3, 4]]);
 });
 
 test('a thing in a slot that this world\'s own list of the kind has not stands at the very same place on the thing; one the list has stays in its slot', () => {
@@ -147,9 +152,9 @@ test('a thing in a slot that this world\'s own list of the kind has not stands a
   pot.pose = { frame: `${S}-2`, slot: 1, at: [-150000, 0, -300000], orientation: [1073741824, 0, 0, 0], support: { which: 2 } };
   const placed = (has) => drain(importOf(world(S, [desk, pot]), world(T), { slots: (k) => (k === 'eden:desk' ? new Set(has) : null) })).flat().find((o) => o.kind === 'eden:pot@1');
   assert.deepEqual([placed([1]).slot, placed([1]).atUm, placed([1]).support], [1, [-150000, 0, -300000], undefined]);
-  const on = placed([]), half = Math.round(1073741824 * Math.SQRT1_2);
-  // the slot's point, then the pot's own place turned a quarter with the slot: +x to -z
-  assert.deepEqual([on.slot, on.atUm, on.orientation, on.support], [undefined, [-200000, 760000, -50000], [half, 0, half, 0], { which: 1, node: `${T}-101`, height: 0 }]);
+  const on = placed([]);
+  // from the slot's point in the desk's own axes, as the world and the page stand it: the slot's turn is a body's in it
+  assert.deepEqual([on.slot, on.atUm, on.orientation, on.support], [undefined, [-50000, 760000, -500000], [1073741824, 0, 0, 0], { which: 1, node: `${T}-101`, height: 0 }]);
 });
 
 test('#5006 row 33: a title and a calendar entry\'s words go over as words; a words record the file lacks is still not brought', () => {
