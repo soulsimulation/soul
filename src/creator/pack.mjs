@@ -316,7 +316,7 @@ const notYours = (n) => (n.marks?.owner !== undefined && !['none', 'god'].includ
 async function saveOnce(a, ask, { mine, gateway, helper }) {
   await askedAsCreator(ask, helper);
   const d = sure(await ask({ op: 'describe' })), made = await madeIn(ask, d), wanted = new Set(a.kinds.map((k) => ownKind(k, made, d)));
-  let scene, left = {};
+  let scene, say, left = {};
   if (a.around.length) {
     const nodes = sure(await ask({ op: 'space', over: true, written: true })).nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around);
     const marks = new Map(d.nodes.map((n) => [String(n.id), n])), theirs = things.map((t) => marks.get(String(t.node.id))).filter((n) => n && notYours(n));
@@ -326,7 +326,7 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
     for (const { node } of things) if (own.has(String(node.id))) wanted.add(own.get(String(node.id)));
     const file = [...new Set(things.map((t) => plainOf(t.node.kind)).filter((k, i) => !own.has(String(things[i].node.id)) && !SHIPPED.has(k.split(':')[0])))];
     if (file.length) throw fromFile(file);
-    left = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) };
+    ({ say, ...left } = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) });
   }
   const kinds = definitionsOf(made, wanted);
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
@@ -339,7 +339,7 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
   const file = join(mine, `${a.name}.pack.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, packText(pack));
-  return { ok: true, pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size, ...left,
+  return { ok: true, ...(say ? { say } : {}), pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size, ...left,
     add: `${commandPrefix()} god pack add ${a.name}${scene ? ' --at <x,z>' : ''} --world <the other world>` };
 }
 

@@ -312,8 +312,10 @@ test('from a world opened from a file: the titles come along, each counted in th
   const said = await packIn('opened', 'save', 'garden', '--around', ...stands.map((n) => n.id), '--what', 'Two benches and a chair');
   assert.equal(said.ok, true, JSON.stringify(said));
   assert.equal(said.things, 3);
-  assert.deepEqual(said.left_out.map((l) => [l.what.split(',')[0], l.things.length]).sort(), [['its description', 1], ['its name', 1], ['its other names', 1]], JSON.stringify(said.left_out));
+  assert.deepEqual(said.left_out.map((l) => [l.what.split(',')[0], l.things.length]).sort(), [['its description', 1], ['its other names', 1], ['its template name', 1]], JSON.stringify(said.left_out));
   assert.ok(said.left_out.every((l) => l.why));
+  assert.equal(said.say, 'Saved 3 things. Left behind: the other names of 1; the description of 1; the template name of 1. `left_out` says why.');
+  assert.equal(Object.keys(said)[1], 'say', 'the first thing read');
   const was = god('south', 'describe').nodes.length, added = await addIn('south', 'garden', '--at', '30,30');
   assert.equal(added.ok, true, JSON.stringify(added));
   const now = god('south', 'describe').nodes;

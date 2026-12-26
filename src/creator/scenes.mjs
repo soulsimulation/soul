@@ -68,7 +68,7 @@ import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { nameSaid } from '../soul/clean.mjs';
-import { leftOut, linesOf, SCENE_MARK, WORDS, wordsOf } from './left-out.mjs';
+import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-out.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { byPiece, isFull } from './revisions.mjs';
@@ -798,7 +798,7 @@ export function sizesLeft({ fields, own }, nodes) {
   const names = new Map(nodes.map((n) => [String(n.id), n.name])), left = [...fields].filter(([id, f]) => own.has(id) && sized(f)).map(([id]) => nameSaid(names.get(id) ?? id));
   return left.length ? { without_size: left, about_sizes: 'things of kinds you made are saved at their kind\'s own size: the page would draw them wrong at another. For another size define another kind' } : {};
 }
-/** What a save (`scene`) of the things `around` leaves behind of them, or `{}`: `told` as `toldOf` gives it. */
+/** What a save (`scene`) of the things `around` leaves behind of them, `{ say, left_out }`, or `{}`: `told` as `toldOf` gives it. */
 export function leftOf(told, nodes, around, scene) {
   const { things } = sceneNodes(copySpace(nodes), nodes, around), kept = new Set(things.map(({ node }) => String(node.id))), byId = new Map(nodes.map((n) => [String(n.id), n])), inside = new Map();
   for (const n of nodes) {
@@ -808,7 +808,8 @@ export function leftOf(told, nodes, around, scene) {
     if (up) inside.set(String(up.id), (inside.get(String(up.id)) ?? 0) + 1);
   }
   const left = leftOut(things.map(({ node }, k) => ({ node, op: scene.ops[k] })), { ...told, inside });
-  return left.length ? { left_out: left } : {};
+  const say = saidFirst(things.length, left, { sizes: sizesLeft(told, nodes).without_size?.length, inside: [...inside.values()].reduce((a, b) => a + b, 0) });
+  return { ...(say ? { say } : {}), ...(left.length ? { left_out: left } : {}) };
 }
 /** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */
 async function saveOnce(a, ask, { mine, dir }) {
@@ -821,10 +822,10 @@ async function saveOnce(a, ask, { mine, dir }) {
   const file = join(mine, `${scene.name}.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, sceneText(scene));
-  const over = sceneList(dir).some((x) => x.name === scene.name);
+  const over = sceneList(dir).some((x) => x.name === scene.name), { say, ...left } = leftOf(told, nodes, a.around, scene);
   return {
-    ok: true, scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
-    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}), ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene),
+    ok: true, ...(say ? { say } : {}), scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
+    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}), ...sizesLeft(told, nodes), ...left,
     place: `${commandPrefix()} god scene place ${scene.name} --at <x,z>`,
   };
 }
