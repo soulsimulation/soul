@@ -51,6 +51,7 @@ test('no top, one that slopes, one out of reach or a full one is refused with wh
 test('shapes are measured as they are drawn: turned, and shown at first', () => {
   const turned = boxOf(box([0, 0, 0], [1000, 100, 200], 'a', { yaw: 90_000 }));
   assert.deepEqual(turned.hi.map(Math.round), [100, 50, 500]);
+  assert.deepEqual([boxOf({ kind: 'ring', at: [0, 950, 0], r: 400, r2: 30 }).hi, boxOf({ kind: 'torus', at: [0, 950, 0], r: 400, r2: 30 }).hi], [[430, 980, 430], [430, 1380, 30]], 'a ring lies flat, a torus stands');
   assert.deepEqual(boxOf({ kind: 'extrude', at: [0, 100, 0], polygon: [[0, 0], [10, 0], [10, 10]], h: 50 }).hi, [10, 150, 10]);
   const e = { state: { lit: { default: false }, n: { default: 2 }, side: { default: 'front' } } };
   for (const [when, is] of [['@lit', false], ['!@lit', true], ['@n>=2', true], ['@n<2', false], ['@side=front|back', true], ['@side!=front', false], ['@n>=1&@lit', false]]) assert.equal(shownAtFirst(e, { when }), is, when);

@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SHAPES_MOST, drawable, kitEntry, part } from './kit.mjs';
+import { opsOf } from './souls-god.mjs';
 
 const box = (more = {}) => ({ kind: 'box', at: [0, 0.5, 0], size: [1, 1, 1], ...more });
 const said = (f) => { try { f(); } catch (e) { return `${e.code} ${e.message}`; } return ''; };
@@ -47,6 +48,24 @@ test('soulsimulation/soulsimulation#10091: a shape no page draws is refused befo
   assert.match(record({ kind: 'loft' }), /"loft" is not one of/);
   assert.deepEqual(part({ kind: 'sweep', path: [[0, 0, 0], [0, 1, 0]], r: 0.1 }, 0).at, [0, 0, 0], 'a path says where it is');
   assert.match(record({ at: null }), /at is \[x, y, z\]/);
+  // what a page passes over or stops at, each in the place where it does
+  assert.match(record({ at: undefined, from: [0, 0, 0], to: [0, 9, 0] }), /from and to: a page draws none in a look\. Give at/);
+  assert.equal(said(() => drawable({ geometry: { parts: [{ kind: 'cyl', from: [0, 0, 0], to: [0, 9, 0], r: 5 }] } })), '');
+  assert.equal(said(() => part({ kind: 'cyl', from: [0, 0, 0], to: [0, 1, 0], r: 0.1 }, 0)), '');
+  for (const check of [kit, record]) for (const ends of [{ from: [0, 0, 0] }, { to: [0, 9, 0] }]) assert.match(check(ends), /at with from or to|from and to/);
+  for (const bad of [null, [1]]) assert.match(record({ yaw: bad }), /yaw is a number/);
+  assert.match(record({ glow: null }), /glow is from none to full/);
+  assert.match(record({ kind: 'arch', arc: 90000 }), /an arch is always whole/);
+  for (const check of [kit, record]) {
+    for (const when of ['@lit', '!@lit', '@n>=2&@side=front']) assert.equal(check({ when }), '', when);
+    for (const when of ['variant=tall', '', '@lit&', `@side=${'x'.repeat(80)}`]) assert.match(check({ when }), /when is what its state says/, when);
+  }
+});
+
+test('soulsimulation/soulsimulation#10091: a kind defined in a batch is checked as one defined alone is', () => {
+  const batch = (entry) => said(() => opsOf('batch', [JSON.stringify([{ op: 'define', name: 1, entry }])])), record = (material) => ({ kind: 'mine:post', looks: { shape: { shapes: [{ kind: 'cyl', at: [0, 0, 0], r: 100, h: 900, material }] } } });
+  for (const as of [JSON.stringify, (r) => r]) { assert.match(batch(as(record('iron'))), /^kind\.not-drawn .*material is one of/); assert.equal(batch(as(record('metal'))), ''); }
+  assert.equal(batch('not a record'), '', 'the world says what is wrong with it');
 });
 
 test('soulsimulation/soulsimulation#10091: `help shapes` has every shape and every field of it', () => {

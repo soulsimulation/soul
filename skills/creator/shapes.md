@@ -1,5 +1,5 @@
 # god help shapes
-When: drawing a thing yourself: every shape and its fields.
+When: every shape and its fields.
 
 First: is there one nearly like it? `help make` changes its size, colour and parts, and it keeps what Souls do with it.
 
@@ -15,7 +15,7 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 | `capsule` | `r`, `h` without its round ends, `segments` |
 | `sphere` | `r`, `segments` |
 | `ring`, `torus` | `r`, `r2` its thickness, `segments`, `arc` |
-| `arch` | `size`, `segments`, `arc` |
+| `arch` | `size`, `segments` |
 | `lathe` | `profile` [[radius, height], ...], `segments` |
 | `extrude` | `polygon` [[x, z], ...], `h` upwards, `round` |
 | `sweep` | `path` [[x, y, z], ...], `r`: a pipe, a branch, a rail |

@@ -820,6 +820,9 @@ export function handled(ops) {
   });
 }
 
+/** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
+const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false } = {}) {
   const args = [...words];
@@ -828,6 +831,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
     const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
+    if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
     return Array.isArray(ops) ? handled(ops).map(titled).map(metresAt) : ops;
   }
   if (verb === 'place') {

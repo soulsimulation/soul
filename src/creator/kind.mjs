@@ -44,7 +44,8 @@ function bare(s) {
     case 'cyl': case 'cone': return [[-wide, wide], [-h / 2, h / 2], [-wide, wide]];
     case 'capsule': return [[-r, r], [-h / 2 - r, h / 2 + r], [-r, r]];
     case 'sphere': return [[-r, r], [-r, r], [-r, r]];
-    case 'ring': case 'torus': { const t = s.r2 ?? 100, o = r + t; return [[-o, o], [-o, o], [-t, t]]; }
+    case 'ring': { const t = s.r2 ?? 100, o = r + t; return [[-o, o], [-t, t], [-o, o]]; } // it lies flat; a torus stands
+    case 'torus': { const t = s.r2 ?? 100, o = r + t; return [[-o, o], [-o, o], [-t, t]]; }
     case 'lathe': { const p = s.profile ?? [[500, 0], [500, 1000]], o = Math.max(...p.map((q) => q[0])); return [[-o, o], span(p.map((q) => q[1])), [-o, o]]; }
     case 'extrude': case 'loft': { const f = flat([...(s.polygon ?? [[0, 0]]), ...(s.top ?? [])]); return [f.x, [0, s.h ?? 200], f.z]; }
     case 'sweep': { const p = s.path ?? [[0, 0, 0]], t = s.profile ? Math.max(...s.profile.flat().map(Math.abs)) : s.r ?? 50; return [0, 1, 2].map((k) => { const [a, b] = span(p.map((q) => q[k])); return [a - t, b + t]; }); }

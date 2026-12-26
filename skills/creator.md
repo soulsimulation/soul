@@ -69,7 +69,7 @@ of the index below: stop here; come back for what a task needs.
 | `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
-| `check <verb> ...` | the same, on your copy: nothing is sent |
+| `check <verb> ...` | the same, on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
 
 `node ~/.souls/soul.mjs god` alone prints every verb and flag: use only those.
@@ -95,7 +95,7 @@ of the index below: stop here; come back for what a task needs.
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
-- `shapes`: drawing a thing yourself: every shape and its fields.
+- `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.

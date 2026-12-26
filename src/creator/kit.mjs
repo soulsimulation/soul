@@ -24,7 +24,7 @@ export const SHAPES_MOST = 96;
 const FORM = {
   box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments', cone: 'r, h, segments',
   capsule: 'r, h (without its round ends), segments', sphere: 'r, segments', ring: 'r, r2 (its thickness), segments, arc', torus: 'r, r2 (its thickness), segments, arc',
-  arch: 'size [w,h,d], segments, arc', lathe: 'profile [[radius, height], ...], segments', extrude: 'polygon [[x, z], ...], h (upwards), round', sweep: 'path [[x,y,z], ...], r',
+  arch: 'size [w,h,d], segments', lathe: 'profile [[radius, height], ...], segments', extrude: 'polygon [[x, z], ...], h (upwards), round', sweep: 'path [[x,y,z], ...], r',
 };
 /** Words people write for a field that mean only one thing, and what the others are. */
 const SAME = { radius: 'r', height: 'h', colour: 'color', position: 'at', pos: 'at' };
@@ -87,21 +87,28 @@ const MATERIALS = ['wood', 'stone', 'plaster', 'brick', 'glass', 'metal', 'fabri
 const PATTERNS = ['marble', 'ashlar', 'planks', 'shingles', 'stripes', 'none'];
 const HEX = /^#[0-9a-f]{6}$/i, whole = (v) => Number.isInteger(v);
 const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Number.isFinite), list = (least, one) => (v) => Array.isArray(v) && v.length >= least && v.length <= 64 && v.every(one);
-const over0 = [(v) => Number.isFinite(v) && v > 0, 'is more than 0'], from0 = [(v) => Number.isFinite(v) && v >= 0, 'is 0 or more'], word = [(v) => typeof v === 'string', 'is a word'];
+const over0 = [(v) => Number.isFinite(v) && v > 0, 'is more than 0'], from0 = [(v) => Number.isFinite(v) && v >= 0, 'is 0 or more'], word = [(v) => typeof v === 'string', 'is a word'], turn = [Number.isFinite, 'is a number'];
+/** A page's own rule for `when` (its kit's), and in a creator's kind each condition reads the thing's state: `@lit`. */
+const WHEN = /^!?\s*@[A-Za-z][\w-]*(?:\s*(?:!=|=|>=|<=|>|<)\s*[^&\s].*)?$/;
 /** What each field of a kept shape (mm, millidegrees, thousandths) has to be for a page to draw it. One that is not
  *  leaves the kind a plain box, or, worse, stops the page drawing whatever comes after it, for everybody who watches. */
 const FIELD = {
   at: [numbers(3), 'is [x, y, z]'], from: [numbers(3), 'is [x, y, z]'], to: [numbers(3), 'is [x, y, z]'], pivot: [numbers(3), 'is [x, y, z]'], size: [numbers(3), 'is [w, h, d]'], scale: [numbers(3), 'is [x, y, z]'],
-  r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= 3 && v <= 32, 'is a whole number, 3 to 32'], glow: [(v) => v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
-  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= 32, 'is the name of a colour of the palette'], role: word, when: word,
+  yaw: turn, pitch: turn, roll: turn, r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= 3 && v <= 32, 'is a whole number, 3 to 32'], glow: [(v) => Number.isFinite(v) && v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
+  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= 32, 'is the name of a colour of the palette'], role: word,
+  when: [(v) => typeof v === 'string' && v.length <= 80 && v.split('&').every((t) => WHEN.test(t.trim())), 'is what its state says, 80 letters at most: @lit, !@lit, @n>=2, @side=front, joined by &'],
   material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`], pattern: [(v) => PATTERNS.includes(v), `is one of ${PATTERNS.join(', ')}`],
   profile: [list(2, numbers(2)), 'is 2 to 64 points [radius, height]'], polygon: [list(3, numbers(2)), 'is 3 to 64 corners [x, z]'], path: [list(2, numbers(3)), 'is 2 to 64 points [x, y, z]'],
 };
 /** Fields the page has no drawing for in a creator's kind, and what to do instead. */
 const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step' };
-/** Why a page does not draw the kept shape `s`, in words; null when it does. */
-function notDrawn(s) {
-  if (!s.at && !(s.from && s.to)) return 'at is [x, y, z] (or from and to), and it has none';
+/** Why a page does not draw the kept shape `s`, in words; null when it does. `ends`: it may stand from one point to
+ *  another, as a kit's shapes and `geometry.parts` may; a look's (`looks.shape`) stand at a point. */
+function notDrawn(s, ends = true) {
+  if (!ends && (s.from !== undefined || s.to !== undefined)) return 'from and to: a page draws none in a look. Give at, h and the turns, or a sweep with a path';
+  if (s.at !== undefined && (s.from !== undefined || s.to !== undefined)) return 'at with from or to: give at, or from and to';
+  if (!s.at && !(s.from && s.to)) return `at is [x, y, z]${ends ? ' (or from and to)' : ''}, and it has none`;
+  if (s.kind === 'arch' && s.arc !== undefined) return 'arc: an arch is always whole; a part of a round is a torus with arc';
   if (s.kind === 'sweep' && s.profile) return 'profile: a page draws a sweep round: give it r';
   for (const [k, v] of Object.entries(s)) {
     if (UNDRAWN[k]) return `${k}: ${UNDRAWN[k]}`;
@@ -122,7 +129,7 @@ export function drawable(record) {
       const at = `${where}[${i}]`;
       if (!s || !KINDS.has(s.kind)) throw refuse('kind.not-drawn', `${at}.kind ${JSON.stringify(s?.kind)} is not one of ${[...KINDS].join(', ')}`);
       for (const k of Object.keys(s)) if (![...LENGTH, ...ANGLE, ...AS_IS, 'glow', 'scale'].includes(k)) throw refuse('kind.not-drawn', noField(at, k, s.kind, 'millidegrees; lengths in mm, scale and glow in thousandths'));
-      const why = notDrawn(s);
+      const why = notDrawn(s, where === 'geometry.parts');
       if (why) throw refuse('kind.not-drawn', `${at}.${why}`);
     }
   }
