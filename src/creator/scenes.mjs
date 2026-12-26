@@ -729,7 +729,13 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (a.act === 'save') return saveOnce(a, ask, { mine, dir });
   const scene = loadScene(a.scene, mine ? [mine, dir] : dir), ops = expandScene(scene);
   if (!Object.keys(entries).length) throw refused('no-library', 'no kind entries in this home, so the scene\'s kinds cannot be checked');
-  const missing = kindsMissing(ops, entries);
+  let missing = kindsMissing(ops, entries);
+  if (missing.length) { // soulsimulation/soulsimulation#10091: a creator's own kinds are in the world, not in the home's library
+    const d = await ask({ op: 'describe' });
+    const own = d?.ok === false ? [] : [...(await madeIn(ask, d ?? {})).values()].map((k) => JSON.parse(k.record));
+    entries = { ...Object.fromEntries(own.map((e) => [e.kind, e])), ...entries };
+    missing = kindsMissing(ops, entries);
+  }
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
   if (a.along !== undefined) {
     const s = await ask({ op: 'space' });
