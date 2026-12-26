@@ -17,7 +17,7 @@ after(async () => {
   for (const kill of kills) await kill();
   await removeDir(dir);
 });
-const set = (text) => ({ op: 'plan', do: 'set', steps: [text] });
+const set = (text) => ({ op: 'plan', do: 'set', steps: [`act ${text}`] });
 
 test('a plan is answered only after its flush, other commands meanwhile; killed after the answer, the client still has it', async () => {
   const home = join(dir, 'slow', '.souls'), d = await startSlow(home, { writeMs: WRITE_MS });
@@ -26,9 +26,9 @@ test('a plan is answered only after its flush, other commands meanwhile; killed 
   const asked = performance.now();
   let answeredAt = null;
   const answer = request(d.rt.socket, set('walk:3,4'), 60_000).then((a) => { answeredAt = performance.now(); return a; });
-  // Once the plan's file stands, its flush is held for WRITE_MS more: `status` is answered in that time, the plan is not.
-  while (!readPlan(planFile(home, SOUL))) await new Promise((ok) => setTimeout(ok, 20));
-  assert.equal((await request(d.rt.socket, { op: 'status' }, 30_000)).ok, true);
+  // Once the plan's file stands, its flush is held for WRITE_MS more: `log` is answered in that time, the plan is not.
+  while (!readPlan(planFile(home, SOUL)) && answeredAt === null) await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal((await request(d.rt.socket, { op: 'log' }, 30_000)).ok, true);
   assert.equal(answeredAt, null, 'not answered while its flush is held');
   assert.equal(flushes(), 0);
   const said = await answer;
