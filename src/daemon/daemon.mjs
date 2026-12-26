@@ -246,10 +246,12 @@ import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, ro
 import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
+import { wrongPlace } from '../schedule/bind.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
+import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -975,7 +977,7 @@ const note = (e) => {
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
   // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
   if (e.kind !== 'synced') logEvent(e);
-  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); if (errand.answered(e, Date.now())) save(); }
+  if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); dueAct.answered(e); if (errand.answered(e, Date.now())) save(); }
   if (e.kind === 'mail') plans.owner(); // K28: the owner's word comes before the plan
   if (e.kind !== 'synced') queueForNext(e);
   if (e.kind !== 'synced') for (const w of wakers.splice(0)) w();
@@ -4005,7 +4007,9 @@ async function answer(req, conn = null) {
       if (!Array.isArray(req.acts) || !req.acts.length || req.acts.length > BIND_WORDS_MOST) return { ok: false, code: 'act-ranked-list' };
       if (!await firstCopy(req.acts)) return noCopyYet();
       const bound = [];
-      const { candidates } = await namedActs(req.acts, bound);
+      const { candidates } = await namedActs(req.acts, bound), rows = rowsOf(copy);
+      const wrong = wrongPlace(candidates, bound.length ? bound : req.acts, (id) => driveCtx().entryOf(rows.get(id) ?? {}), (id) => nameIn(rows, id));
+      if (wrong) return { ok: false, ...wrong };
       return { ok: true, acts: bound.length ? bound : req.acts,
         resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
     }
@@ -4714,17 +4718,10 @@ async function fireEntry(e, now, late, moment = false) {
       state.schedule.marks[e.key] = { at: now, stopped: dropped.map((d) => d.reason) };
       save();
       log(`schedule: ${e.id} stopped locally`);
+      ruleRefused(e.key, e, dropped[0]?.reason ?? 'stopped-locally', stoppedWords(dropped));
       return;
     }
-    // Marked with its reserved sequence in the same write that takes it (sendIntent saves before it sends).
-    awayControl.authorize(null, true);
-    state.schedule.marks[e.key] = { at: now, sequence: state.sequence + 1, late };
-    const target = keep.map((c) => c.this ?? '').join(' ');
-    const { args, params } = intentArgs(keep, { listed });
-    const { sequence } = sendIntent(keep.map((c) => c.verb), { target, args, params, basis: state.cursor, automatic: true });
-    beginDrive(sequence, keep[0]);
-    trace.write({ k: 'scheduled', id: e.id, seq: sequence, late });
-    log(`schedule: ${e.id} sent as ${sequence} (${late} ms after its moment)`);
+    dueAct.start(e, { keep, listed, late, at: now });
   } catch (err) {
     if (err.stale) return; // the copy, not the name: the next beat asks again, till its time is past (then it is told as missed)
     // A mark whose reserved sequence never went (its intent did not encode) is this failure's, by name.
@@ -4734,9 +4731,28 @@ async function fireEntry(e, now, late, moment = false) {
     }
     save();
     log(`schedule: ${e.id} not sent (${err.code ?? err.message})`);
+    ruleRefused(e.key, e, state.schedule.marks[e.key].failed ?? 'refused', err.code ? err.message : undefined);
   } finally {
     inFlight.delete(e.key);
   }
+}
+
+/** The errand `e` (a rule's act) did not happen: its agent is told once, in one sentence; for a rule that repeats, `tellAgain`
+ *  says when. The detail can hold a thing's name or a kind's words, which others wrote: such a wake is marked as the world's. */
+function ruleRefused(key, was, reason, detail) {
+  const s = state.schedule, e = was ?? scheduleNow().find((x) => key === x.key || key.startsWith(`${x.key}#`));
+  if (!e) return;
+  if (e.interval || e.every) {
+    const now = Date.now(), setAt = e.setAt ?? null, ids = new Set(scheduleNow().map((x) => x.id));
+    if (!tellAgain(s.refused?.[e.id], { reason, setAt, now })) return;
+    s.refused = { ...Object.fromEntries(Object.entries(s.refused ?? {}).filter(([id]) => ids.has(id))), [e.id]: { reason, at: now, setAt } };
+    save();
+  }
+  const why = String(detail ?? '').slice(0, 300);
+  wakes.merge([{ rule: key, intentionId: e.id, why: `what you planned did not happen (${doWords(e)}): ${why ? `${why} (${reason})` : reason}`, count: 1, at: Date.now(),
+    refused: { ...shownEntry(e), reason, ...(why ? { detail: why } : {}) }, intention: { words: doWords(e), setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises', ...(why ? { untrusted: true } : {}) }]);
+  saveWakes();
+  for (const w of wakers.splice(0)) w();
 }
 
 /**
@@ -4831,6 +4847,7 @@ function beat() {
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
   plans.tick();
+  dueAct.tick();
   const unheard = signedIn ? errand.overdue(now, (id) => closedMail.get(id) ?? null) : null; // #10194
   if (unheard && nextQueue.add(unheard, now)) { saveNext(); for (const w of wakers.splice(0)) w(); }
   filterWakes(now);
@@ -4994,7 +5011,8 @@ function stateWakes() {
   // a thing gone from the copy is let go
   if (seen.size > things) for (const id of seen.keys()) if (!rows.has(id)) seen.delete(id);
 }
-const plans = planRunner(planFile(home, soul), soul, {
+let runs; // what a plan's step is sent, risen for and judged by: a rule's act too (`dueAct`)
+const plans = planRunner(planFile(home, soul), soul, runs = {
   now: () => Date.now(),
   // nor while nobody knows whether the Soul is in the world (`unborn`): the step waits for the copy, it is not refused
   paused: () => { try { awayControl.authorize(null, true); return unborn() === 'no-copy-yet'; } catch { return true; } },
@@ -5040,6 +5058,24 @@ const plans = planRunner(planFile(home, soul), soul, {
   log,
 });
 plans.resume();
+
+/** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */
+const dueAct = dueActs({
+  now: () => Date.now(),
+  marks: () => state.schedule.marks,
+  next: () => state.sequence + 1,
+  send: (acts, listed) => { awayControl.authorize(null, true); return runs.send(acts, listed); },
+  seated: (acts) => { const first = isCurrent(ageNow(), CURRENT_MS) ? riseBefore(acts) : null; return first ? [candidateOf(first.act)] : null; },
+  rise: (acts) => runs.rise(acts, { refused: true }),
+  achieved: runs.achieved,
+  // its own stop; a later move; and where the body was taken for something else, any later act of its own (a boarding, a dance)
+  replaced: (sequence, reason) => reason === 'act.stopped' || [...movesOf.keys()].some((s) => s > sequence) || (['left', 'claim-taken'].includes(reason) && state.sequence > sequence),
+  went: (e, seq, late) => trace.write({ k: 'scheduled', id: e.id, seq, late }),
+  tell: ruleRefused,
+  worked: (key, e) => { const was = e && state.schedule.refused?.[e.id]; if (was && !was.worked) { was.worked = true; save(); } },
+  save, log,
+});
+dueAct.resume();
 
 const unsaved = []; // what a stop could not write, each { file, code, detail }
 /**

@@ -55,12 +55,12 @@
 // souls#6580: `scene save` reads the named things, and what is in or on them, from the copy and writes them as a scene
 // of the god's home (`<home>/scenes/<name>.json`): each thing on the floor at its pose from the middle of their plan
 // box (in the frame of the floor they share), each thing in one at its pose in it, with its kind (namespace:name),
-// title, aliases, description and uses. A thing on the open ground is kept by its height over the ground under it
+// title, aliases, description, uses, colours, and its size when that is not its kind's own. A thing on the open ground is kept by its height over the ground under it
 // when the set stands on a slope, else over the set's lowest thing, so a set on a deck is not saved in the air (soulsimulation/soulsimulation#9634), any other by its height over the lowest. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
 // and `scene list` read the home's scenes first, then the shipped ones; a home's scene by a shipped one's name wins.
 
 import { takeOpt } from './flags.mjs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,9 @@ import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { F_SCALE } from './painted.mjs';
+import { F_TINT } from './recolor.mjs';
+import { byPiece, isFull } from './revisions.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { alongLine, blocking, copySpace, edgeOf, freeOf, freeSpots, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldTaking, stockFields } from './state.mjs';
@@ -331,6 +334,14 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
 
 // --- souls#6580: a god's own scene, saved from the copy ------------------------------------------------------------
 
+/** What a saved thing keeps of its own look: its colours (field 145), and its size when it is not its kind's (field 23). A thing of a
+ *  kind the creator made (`own`) keeps no size: a size goes in with a thing that says where it came from, and such a thing the page
+ *  draws from the library, not from its creator's definition: a plain box in place of theirs. */
+const keptFields = (f, own) => ({
+  ...(Array.isArray(f?.[F_TINT]) && f[F_TINT].length ? { [F_TINT]: f[F_TINT] } : {}),
+  ...(!own && sized(f) ? { [F_SCALE]: f[F_SCALE] } : {}),
+});
+function sized(f) { return Number.isSafeInteger(f?.[F_SCALE]) && f[F_SCALE] > 0 && f[F_SCALE] !== 1e6; }
 /** Kinds that are not a scene's things: the world, its ground and floors, a room's openings, a part label. */
 const NOT_SAVED = new Set(['souls:place', 'eden:world', 'eden:ground', 'eden:floor', 'eden:window', 'eden:doorway', 'eden:calendar_entry', 'eden:room', 'eden:place', 'eden:part']);
 /** Whether a node of the copy is a thing a scene keeps: not a Soul, not a Soul's own record, not an activity or a shape. */
@@ -386,9 +397,11 @@ export function sceneNodes(space, nodes, asked) {
 /**
  * souls#6580: the scene of the named things (`ids`) on the copy (`nodes`, the daemon's `space` answer): a checked
  * souls-scene/1, its things' poses from the middle of their plan box, the footprint that box. `words` gives each
- * node's words by field number (the daemon's `fields` answer): its title, aliases, description and uses.
+ * node's words by field number (the daemon's `fields` answer): its title, aliases, description and uses; `fields` its
+ * fields, of which its colours and its size are kept (`keptFields`); `own`: the ids of things of a creator's own kinds. `full`: the full name of each thing of a creator's own
+ * kind, by its id, kept in place of the plain one (a pack carries that very kind: soulsimulation/soulsimulation#10890).
  */
-export function saveScene(nodes, ids, { name, what, words = new Map() }) {
+export function saveScene(nodes, ids, { name, what, words = new Map(), fields = new Map(), own = new Set(), full = new Map() }) {
   const space = copySpace(nodes), { floor, things } = sceneNodes(space, nodes, ids);
   const byId = new Map(nodes.map((n) => [String(n.id), n]));
   // The plan box of every thing kept, in the floor's frame (mm)
@@ -414,13 +427,13 @@ export function saveScene(nodes, ids, { name, what, words = new Map() }) {
   const height = (node, y) => mm3(node.over === undefined ? y - ground : slope ? node.over / 1e6 : Math.min(y - ground, node.over / 1e6)) + 0;
   const counts = new Map(), opName = [];
   const ops = things.map(({ node, in: up }, k) => {
-    const kind = plainKind(node.kind), short = kind.split(':').pop(), n = (counts.get(short) ?? 0) + 1;
+    const plain = plainKind(node.kind), kind = full.get(String(node.id)) ?? plain, short = plain.split(':').pop(), n = (counts.get(short) ?? 0) + 1;
     counts.set(short, n);
     opName.push(`${short}-${n}`);
     const { at, yaw } = poses[k];
     const w = words.get(String(node.id)) ?? {}, lines = (f) => String(w[f] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
     const aliases = lines(WORDS.aliases).filter((a) => !/^scene-[a-z0-9-]+-[0-9a-f]+-\d+$/.test(a)).slice(0, ALIASES_MOST - 1), uses = lines(WORDS.uses);
-    const said = String(w[WORDS.what] ?? '').trim();
+    const said = String(w[WORDS.what] ?? '').trim(), looks = keptFields(fields.get(String(node.id)), own.has(String(node.id)));
     return {
       op: 'place', name: opName[k], kind, in: up === null ? 'spot' : opName[up],
       at: up === null ? [mm3(at[0] - mid[0]), height(node, at[1]), mm3(at[2] - mid[1])] : at.map(mm3),
@@ -429,9 +442,12 @@ export function saveScene(nodes, ids, { name, what, words = new Map() }) {
       ...(aliases.length ? { aliases } : {}),
       ...(said && Buffer.byteLength(said) <= WHAT_MOST ? { what: said } : {}),
       ...(uses.length && !usesRefusal(uses) ? { uses } : {}),
+      ...(Object.keys(looks).length ? { fields: looks } : {}),
     };
   });
-  const kinds = [...new Set(ops.map((o) => o.kind))].sort();
+  const sizes = ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length;
+  if (ops.length + sizes > OPS_MOST) throw refused('scene.around', `${ops.length} things, ${sizes} of them with a size of their own, which counts as one more: a scene places at most ${OPS_MOST}`);
+  const kinds = [...new Set(ops.map((o) => plainKind(o.kind)))].sort();
   return checkScene({ schema: SCENE_SCHEMA, name, what: what.trim(), about: `${what.trim()} Saved by its god with scene save: ${ops.length} things (${kinds.join(', ')}), as placed, with no Soul's state.`, footprint_m: footprint, ops }, name);
 }
 
@@ -599,7 +615,7 @@ export function streetEdits(each) {
     if (!e || e.ops.length + ops.length > OPS_MOST) edits.push(e = { ops: [], copies: [] });
     const base = e.ops.length;
     e.copies.push({ copy, from: base, to: base + ops.length - 1 });
-    for (const o of ops) e.ops.push({ ...o, name: o.name + base, in: typeof o.in === 'number' ? o.in + base : o.in });
+    for (const o of ops) e.ops.push(o.op === 'set' ? { ...o, node: o.node + base } : { ...o, name: o.name + base, in: typeof o.in === 'number' ? o.in + base : o.in });
   }
   return edits;
 }
@@ -612,7 +628,7 @@ async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
   const plans = plansOf(ops, entries), uneven = plans.length ? await unevenOf(ask, plans, copies.map((c) => c.spot)) : null;
   const k = uneven?.findIndex((v) => v > UNEVEN_MOST_MM) ?? -1;
   if (k >= 0) throw refused('scene.uneven', `copy ${k + 1} of ${copies.length} (${copies[k].side} side, at ${copies[k].spot.world.map(r2).join(',')}): ${unevenWords(uneven[k])}`, { ...unevenFields(uneven[k]), copy: k + 1, footprint_m: scene.footprint_m });
-  const each = copies.map(({ copy, spot }) => ({ copy, ops: sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix: `${suffix}-${copy}`, entries }) }));
+  const each = copies.map(({ copy, spot }) => ({ copy, ops: withSizes(sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix: `${suffix}-${copy}`, entries }), `${scene.name}-${suffix}-${copy}`) }));
   const edits = streetEdits(each);
   const said = { scene: scene.name, along: of ?? 'line', count: copies.length, sides: [...new Set(copies.map((c) => c.side))], footprint_m: scene.footprint_m, suffix, edits: edits.length };
   const refusal = (answer, e, k, sent) => {
@@ -684,6 +700,30 @@ export async function runScene(a, ask, opts = {}) {
     return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices', 'copy', 'uneven_m', 'most_m'].includes(k))) };
   }
 }
+/** `scene`'s one edit on the copy as it is, checked there for its footprint and flat ground: `{ops: the edit's, said: where and
+ *  how it stands, things: its things' names in order, nodes}`, or a daemon's refusal; refused by name as `scene place` is. */
+export async function sceneEdit(a, ask, scene, { entries, suffix }) {
+  const ops = expandScene(scene), s = await ask({ op: 'space' });
+  if (s.ok === false) return s;
+  const nodes = s.nodes ?? [], space = copySpace(nodes), spot = spotOf(space, nodes, a, scene.footprint_m), plans = plansOf(ops, entries);
+  if (plans.length && spot.open) await flatOr(ask, plans, space, spot, scene.footprint_m);
+  return {
+    ops: withSizes(sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix, entries }), `${scene.name}-${suffix}`), things: ops, nodes,
+    said: { scene: scene.name, at: spot.world.map(r2), yaw: r2(spot.worldYaw), in: spot.parent, footprint_m: turnedSize(scene.footprint_m, spot.worldYaw), suffix },
+  };
+}
+/** Each thing of a size of its own as the world takes one: a `set` in the edit that places it, the thing saying where it came
+ *  from (field 1), by which the page draws it at that size (`painted.mjs` `bringsSize`). `mark` tells this placing from any other. */
+function withSizes(ops, mark) {
+  const sets = [];
+  const placed = ops.map((o) => {
+    const { [F_SCALE]: size, ...fields } = o.fields;
+    if (size === undefined) return o;
+    sets.push({ op: 'set', node: o.name, field: F_SCALE, value: size });
+    return { ...o, fields: { ...fields, 1: { hex: Buffer.from(`e_${createHash('sha256').update(`${mark}\n${o.name}`).digest('hex').slice(0, 8)}`).toString('hex') } } };
+  });
+  return [...placed, ...sets];
+}
 async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, suffix = randomBytes(2).toString('hex') } = {}) {
   if (a.act === 'list') return { ok: true, scenes: scenesHere(mine, dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit; --along <path> --count n [--side left|right|both]: n copies facing the path; a saved scene by a shipped one\'s name wins' };
   if (a.act === 'save') return saveOnce(a, ask, { mine, dir });
@@ -691,16 +731,13 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (!Object.keys(entries).length) throw refused('no-library', 'no kind entries in this home, so the scene\'s kinds cannot be checked');
   const missing = kindsMissing(ops, entries);
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
-  const s = await ask({ op: 'space' });
-  if (s.ok === false) return s;
-  if (a.along !== undefined) return streetOnce(a, ask, scene, ops, s.nodes ?? [], { entries, suffix });
-  const nodes = s.nodes ?? [], space = copySpace(nodes), spot = spotOf(space, nodes, a, scene.footprint_m);
-  const plans = plansOf(ops, entries);
-  if (plans.length && spot.open) await flatOr(ask, plans, space, spot, scene.footprint_m);
-  const edit = sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix, entries });
-  const req = { op: a.dry ? 'check' : 'edit', ops: edit };
-  const answer = await ask(req);
-  const said = { scene: scene.name, at: spot.world.map(r2), yaw: r2(spot.worldYaw), in: spot.parent, footprint_m: turnedSize(scene.footprint_m, spot.worldYaw), suffix };
+  if (a.along !== undefined) {
+    const s = await ask({ op: 'space' });
+    return s.ok === false ? s : streetOnce(a, ask, scene, ops, s.nodes ?? [], { entries, suffix });
+  }
+  const made = await sceneEdit(a, ask, scene, { entries, suffix });
+  if (made.ok === false) return made;
+  const { said } = made, req = { op: a.dry ? 'check' : 'edit', ops: made.ops }, answer = await ask(req);
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
   const furnished = a.dry ? [] : await furnishAfter(markedOf(ops, things), ask);
@@ -708,25 +745,66 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
 
+/** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
+ *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
+ *  with no record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. */
+export async function madeIn(ask, d) {
+  const out = new Map();
+  for (const n of d.nodes ?? []) {
+    if (plainKind(n.kind) !== 'souls:kind') continue;
+    const a = await ask({ op: 'fields', node: String(n.id), apart: true });
+    if (a.ok === false) throw refused(a.code, a.detail ?? a.code);
+    const f = a.fields ?? {}, record = Buffer.from(typeof f[2] === 'string' ? f[2] : '', 'hex'); // bytes come as hex
+    if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
+  }
+  return out;
+}
+
+/** The things of the world `d` that are of one of those kinds (`made`): a thing's id → its kind's full name, by the revision `describe` says it is. */
+export function ownThings(d, made) {
+  const out = new Map(), names = [...made.keys()];
+  for (const n of d.nodes ?? []) { const full = n.revision ? byPiece(names, n.revision)[0] : null; if (full) out.set(String(n.id), full); }
+  return out;
+}
+
+/** What the copy says of the named things, for `saveScene`: `{ words, fields, own }`, or a daemon's refusal. `known`: the things of the
+ *  creator's own kinds, when they were read before; else they are read only if one of the named has a size of its own. */
+export async function toldOf(ask, nodes, around, known = null) {
+  const words = new Map(), fields = new Map();
+  for (const { node } of sceneNodes(copySpace(nodes), nodes, around).things) {
+    const f = await ask({ op: 'fields', node: node.id });
+    if (f.ok === false) return f;
+    words.set(String(node.id), f.words ?? {});
+    fields.set(String(node.id), f.fields ?? {});
+  }
+  let own = known ?? new Map();
+  if (!known && [...fields.values()].some(sized)) {
+    const d = await ask({ op: 'describe' });
+    if (d.ok === false) return d;
+    own = ownThings(d, await madeIn(ask, d));
+  }
+  return { words, fields, own };
+}
+/** What a save says of the things whose size it did not keep, or `{}`. */
+export function sizesLeft({ fields, own }, nodes) {
+  const names = new Map(nodes.map((n) => [String(n.id), n.name])), left = [...fields].filter(([id, f]) => own.has(id) && sized(f)).map(([id]) => nameSaid(names.get(id) ?? id));
+  return left.length ? { without_size: left, about_sizes: 'things of kinds you made are saved at their kind\'s own size: the page would draw them wrong at another. For another size define another kind' } : {};
+}
 /** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */
 async function saveOnce(a, ask, { mine, dir }) {
   if (!mine) throw refused('no-home', 'no home to save the scene in');
   const s = await ask({ op: 'space', over: true });
   if (s.ok === false) return s;
-  const nodes = s.nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around), words = new Map();
-  for (const { node } of things) {
-    const f = await ask({ op: 'fields', node: node.id });
-    if (f.ok === false) return f;
-    words.set(String(node.id), f.words ?? {});
-  }
-  const scene = saveScene(nodes, a.around, { name: a.name, what: a.what, words });
+  const nodes = s.nodes ?? [], told = await toldOf(ask, nodes, a.around);
+  if (told.ok === false) return told;
+  const scene = saveScene(nodes, a.around, { name: a.name, what: a.what, ...told });
   const file = join(mine, `${scene.name}.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, sceneText(scene));
   const over = sceneList(dir).some((x) => x.name === scene.name);
   return {
     ok: true, scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
-    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}),
+    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}), ...sizesLeft(told, nodes),
     place: `${commandPrefix()} god scene place ${scene.name} --at <x,z>`,
   };
 }
