@@ -221,3 +221,50 @@ test('the models a world\'s own kinds are drawn by are named by those kinds\' re
     kind({ kind: 'yard:bowl' }), kind(''), kind('{'), kind('null'), node('y', 'souls:kind@1', `${S}-0`, {}), node('z', 'eden:mug', `${S}-1`, { 2: record({ looks: { model: `upload:${a}` } }) })];
   assert.deepEqual([...modelsNamed(nodes)], [[a, ['yard:chair', 'yard:stool']]]);
 });
+
+// soulsimulation/soulsimulation#10986
+const PINNED = ['souls:place@1', 'eden:ground@1', 'eden:table@1', 'eden:cup@1', 'eden:shelf@1'];
+test('things of kinds the other world lacks are named once each with how many; without them the rest goes over, and what stood in or on them is counted', () => {
+  const file = world(S, [
+    node(`${S}-2`, 'odd:tank@1', `${S}-1`), node(`${S}-3`, 'odd:fish@1', `${S}-2`), node(`${S}-4`, 'odd:fish@1', `${S}-2`),
+    node(`${S}-5`, 'eden:cup@1', `${S}-1`, {}, { pose: { frame: `${S}-1`, at: [0, 900, 0], orientation: [1, 0, 0, 0], support: { which: 1, node: `${S}-2`, height: 900 } } }),
+    node(`${S}-6`, 'eden:table@1', `${S}-1`),
+  ]);
+  const missing = [{ kind: 'odd:fish', things: 2 }, { kind: 'odd:tank', things: 1 }];
+  assert.deepEqual(importOf(file, world(T), { pinned: PINNED }).missing, missing);
+  assert.deepEqual(importOf(file, world(T)).missing, [], 'a client that cannot tell the kinds of a world says nothing of them');
+  const plan = importOf(file, world(T), { pinned: PINNED, without: true });
+  assert.deepEqual(plan.said, { left_out: { 'odd:fish': 2, 'odd:tank': 1 }, left_out_with_them: 1 });
+  assert.deepEqual(drain(plan).flat().map((o) => o.kind), ['eden:table@1']);
+  assert.equal(plan.left(), 0);
+  const defined = { ...file, nodes: [...file.nodes, node(`${S}-7`, 'souls:kind@1', `${S}-0`, { 1: 'odd:fish@1', 2: { hex: '7b7d' } })] };
+  assert.deepEqual(importOf(defined, world(T), { pinned: PINNED }).missing, [{ kind: 'odd:tank', things: 1 }], 'what the file defines comes with it');
+});
+
+/** A load's first place as the world holds it (field 161). */
+const firstAt = (frame, at, slot) => [{ map: [[1, [{ id: frame }, ...(slot === undefined ? [] : [slot])]], [2, at], [3, [1073741824, 0, 0, 0]], [4, { map: [[1, 1], [2, { id: frame }], [3, 0]] }]] }];
+test('a load Souls carry when the file is written lies where it first lay; one whose place is not known is left out and named, with what stands on it', () => {
+  const carried = (n, fields) => node(`${S}-${n}`, 'eden:table@1', `${S}-9`, fields);
+  const file = world(S, [
+    node(`${S}-9`, 'eden:table_activity@1', `${S}-1`),
+    carried(10, { 5: 7, 161: firstAt(`${S}-1`, [4000, 0, 5000]) }), carried(11, {}), carried(12, { 161: firstAt(`${S}-404`, [0, 0, 0]) }), carried(13, { 161: firstAt(`${S}-30`, [0, 0, 0], 2) }),
+    node(`${S}-14`, 'eden:cup@1', `${S}-10`), node(`${S}-15`, 'eden:cup@1', `${S}-11`),
+    node(`${S}-30`, 'eden:shelf@1', `${S}-1`), node(`${S}-31`, 'eden:table@1', `${S}-30`, {}, { pose: { frame: `${S}-30`, slot: 2, at: [0, 0, 0], orientation: [1, 0, 0, 0], support: { which: 1, node: `${S}-30`, height: 0 } } }),
+  ]);
+  const plan = importOf(file, world(T), { pinned: PINNED });
+  assert.deepEqual(plan.said, { under_way: 1, loads_laid: 1, loads_left: ['eden:table', 'eden:table', 'eden:table', 'eden:cup'] });
+  const ops = drain(plan).flat(), table = ops.find((o) => o.fields?.[5] === 7);
+  assert.deepEqual([table.in, table.atUm, table.support, table.fields], [`${T}-1`, [4000, 0, 5000], { which: 1, node: `${T}-1`, height: 0 }, { 5: 7 }]);
+  assert.deepEqual(ops.map((o) => o.kind).sort(), ['eden:cup@1', 'eden:shelf@1', 'eden:table@1', 'eden:table@1']);
+  assert.equal(plan.left(), 0);
+});
+
+test('an import that goes on takes what it placed before as placed, by id: two alike are two, and one that is gone is placed again', () => {
+  const file = world(S, [node(`${S}-2`, 'eden:table@1', `${S}-1`), node(`${S}-3`, 'eden:table@1', `${S}-1`), node(`${S}-4`, 'eden:cup@1', `${S}-2`), node(`${S}-5`, 'eden:cup@1', `${S}-3`)]);
+  const had = { matched: new Map(), placed: new Map([[`${S}-2`, `${T}-50`], [`${S}-3`, `${T}-51`], [`${S}-4`, `${T}-52`]]) };
+  // the one taken away since is the first cup; a cup of the world's own stands on the second table
+  const now = world(T, [node(`${T}-50`, 'eden:table@1', `${T}-1`), node(`${T}-51`, 'eden:table@1', `${T}-1`)]);
+  const plan = importOf(file, now, { pinned: PINNED, had });
+  assert.deepEqual(drain(plan).flat().map((o) => [o.kind, o.in]), [['eden:cup@1', `${T}-50`], ['eden:cup@1', `${T}-51`]]);
+  assert.deepEqual(plan.stands(), { now: 6, of: 6, stood: 2 });
+});
