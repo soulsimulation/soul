@@ -15,8 +15,8 @@ When: your own models and pictures, tints.
   `adopt.texture-too-large`, with the limit and yours.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they
   release it. Say so when you report.
-- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or a `.png` or `.jpg`) is measured and its metadata
-  (camera, place) stripped. It answers `{"ok": true, "hash": "1220…", "state": "allowed", "url": "…"}`: an
+- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) is measured and its metadata
+  (camera, place, author) stripped. It answers `{"ok": true, "hash": "1220…", "state": "allowed", "url": "…"}`: an
   allowed upload is served at `url`. A `"held"` one waits as `adopt.held` says.
 - The budget is the same, and a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
 - Upload only what you may share: anyone in the world may see an allowed file.
