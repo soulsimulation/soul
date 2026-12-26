@@ -1155,7 +1155,7 @@ const joinsOf = new Set(); // own join sequences: only a successful receipt requ
 // soulsimulation/soulsimulation#11063: a Soul's token the world refuses for good (`../home/taken.mjs`). A creator's seat, an
 // operator's and a hosted chat's have their own words. `wasTaken`: noted by a run before this one, so one refusal is enough.
 const endsTaken = () => seat.grant.actor !== 'creator' && !operating && process.env.SOULS_HOSTED !== '1';
-let wasTaken = takenFrom(home, soul) !== null;
+let wasTaken = takenFrom(home, soul) !== null, takenGone = false; // the note, also one about an older token, goes at the first sign-in
 const isTaken = () => endsTaken() && refusals >= (wasTaken ? 1 : 2);
 const TAKEN_TOLD_MS = 500, TAKEN_ASKED_MS = 8000;
 /** Waits for the world's word on a Soul noted as taken: whether it still is (false too when the world does not answer). */
@@ -1999,7 +1999,7 @@ function dial() {
         if (a === 'stream.cannot-resume') counts.cannotResume++;
         log(`signed in: ${a}`);
         refusals = 0;
-        if (wasTaken) { wasTaken = false; clearTaken(home, soul); }
+        if (!takenGone) { wasTaken = false; takenGone = true; clearTaken(home, soul); }
         downSince = null;
         archived = archivedDue = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
