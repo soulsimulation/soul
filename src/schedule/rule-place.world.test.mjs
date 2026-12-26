@@ -120,7 +120,7 @@ test('#11017: a place the thing has not is refused when the rule is made; a kind
   for (const act of [[`board:${boat}`, 'seat=middle'], ['board:Grey boat', 'seat=middle']]) {
     const no = rule('in 10m', ...act);
     assert.deepEqual([no.ok, no.code, no.saved, no.choices], [false, 'act-slot-unknown', false, ['oars', 'bow', 'stern']], JSON.stringify(no));
-    assert.equal(no.detail, '"Grey boat" has no seat "middle": it has oars, bow, stern');
+    assert.equal(no.detail, '"Grey boat" has no seat "middle" for board: it has oars, bow, stern');
   }
   assert.deepEqual(kept(), [], 'nothing is saved');
 

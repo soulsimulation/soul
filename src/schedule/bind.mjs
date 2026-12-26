@@ -24,7 +24,9 @@ export function wrongPlace(candidates, words, entryOf, nameOf) {
     for (const [name, value] of Object.entries(args ?? {})) {
       const t = entry?.forms?.[form]?.takes?.[name];
       if (t?.type !== 'slot' || (t.select && t.select.in !== 'this') || typeof value !== 'string' || /^\d+$/.test(value) || !places.length || places.includes(value)) continue;
-      return { code: 'act-slot-unknown', detail: `${nameSaid(nameOf(id))} has no ${name} "${value}": it has ${places.join(', ')}`, choices: places };
+      // told: the places this act takes, where its entry says which (a sofa's seats, not its arms); judged by all of the thing's, as the world does
+      const own = Array.isArray(t.of) && t.of.length ? t.of : places;
+      return { code: 'act-slot-unknown', detail: `${nameSaid(nameOf(id))} has no ${name} "${value}" for ${form}: it has ${own.join(', ')}`, choices: own };
     }
   }
   return null;
@@ -42,8 +44,9 @@ export async function bindScheduled(does, resolve) {
   // a name of several words reads as several acts until it is looked up: the rule's own check follows, on the ids
   try { actsAsSet(acts); } catch (e) { if (e.code !== 'act-fallback-not-alike') throw e; }
   const answer = await (named ? resolve(acts) : Promise.resolve(resolve(acts)).catch(() => ({ ok: false })));
-  // with ids alone, only a place that is not there is a reason to keep nothing: a client with no copy yet cannot say
-  if (!answer.ok) return named || answer.code === 'act-slot-unknown' ? { error: { ...answer, saved: false } } : { does };
+  // with ids alone, only a place that is not there is a reason to keep nothing, and then those that are come with it
+  // (`choices`): a client with no copy yet, or without the kind of another thing named, cannot say
+  if (!answer.ok) return named || (answer.code === 'act-slot-unknown' && answer.choices?.length) ? { error: { ...answer, saved: false } } : { does };
   if (!answer.resolved?.length) return { does };
   return { does: `act ${answer.acts.join(' ')}`, summary: { resolved: answer.resolved } };
 }
