@@ -279,6 +279,14 @@ const withChain = (w, up) => {
   return { ...w, up: upNames.flat(), upNames };
 };
 
+// A title may replace a display name without changing what the object is.
+// Compare whole kind names and authored synonyms only. A verb, category, path
+// or word in a description is not in itself a name for the thing.
+function namesType(q, w, entry) {
+  const same = (name) => name.length === q.length && name.every((word, i) => stem(word) === stem(q[i]));
+  return same(w.kind) || (entry?.card?.synonyms ?? []).some((key) => same(tokensOf(entry.text?.[key] ?? key)));
+}
+
 const WORDS = new WeakMap();
 const wordsOf = (row) => {
   let w = WORDS.get(row);
@@ -477,7 +485,7 @@ function indexOf(rows, kinds) {
   let x = INDEXES.get(slot);
   if (x?.rows === rows) return x;
   if (!x) {
-    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map(), souls: new Set(), acts: new Set(), kids: new Map() }));
+    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), byEntry: new Map(), of: new Map(), kindWords: new Map(), souls: new Set(), acts: new Set(), kids: new Map() }));
     const list = [...rows.values()];
     let i = 0;
     const slice = () => {
@@ -508,6 +516,7 @@ const NAMES = ['name', 'alias', 'up'];
 function add(x, row, kinds, rows) {
   const w = withKind(row, kinds, x.kindWords, rows);
   x.of.set(row, { w });
+  if (partsOf(kinds?.[row.entry ?? row.kind]).length) put(x.byEntry, row.entry ?? row.kind, row);
   for (const f of FIELDS) for (const word of w[f] ?? []) { put(x.byStem, stem(word), row); put(x.words, word, row); }
   for (const f of NAMES) for (const word of w[f]) put(x.names, word, row);
   for (const word of w.cardWords) { put(x.cardStem, stem(word), row); put(x.cardWords, word, row); }
@@ -521,6 +530,7 @@ function drop(x, row) {
   const at = x.of.get(row);
   if (!at) return;
   x.of.delete(row);
+  take(x.byEntry, row.entry ?? row.kind, row);
   for (const f of FIELDS) for (const word of at.w[f] ?? []) { take(x.byStem, stem(word), row); take(x.words, word, row); }
   for (const f of NAMES) for (const word of at.w[f]) take(x.names, word, row);
   for (const word of at.w.cardWords) { take(x.cardStem, stem(word), row); take(x.cardWords, word, row); }
@@ -697,7 +707,7 @@ function search(rows, asked, opts = {}) {
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       // #6457: with a person word, an activity is answered when the words name what it is, not only where it is
       if (people && row.members && !q.some((word) => ACT.has(fieldOf(word, w)))) continue;
-      let s = 1;
+      let s = 1, type = false;
       if (q.length) {
         // An alias is another name (K17, #6068): one the words are in full, or hold whole, counts as the name does
         const said = q.join(' '), full = w.names.some((n) => n.join(' ') === said), named = Math.max(...w.names.map((n) => nameIn(q, n)));
@@ -715,12 +725,20 @@ function search(rows, asked, opts = {}) {
         // souls#6869: asked by what to do, a thing whose kind offers that act ("lie": a bed) comes before one whose
         // card only says the word (a sofa's "lie back")
         if (s && s < 1000 && usedFor && hit(use, w.verb)) s += ACTS;
+        // For an unqualified type request, its instances tie with peers whose
+        // display names contain that type. Keep whole names, IDs and qualified
+        // requests ahead. Existing tie handling decides distance and ambiguity.
+        if (s && s < 100 && !usedFor && !people && !acts && !row.members && row.scale !== 'soul'
+          && namesType(q, w, kinds?.[row.entry ?? row.kind])) {
+          type = true;
+          s = (q.length === 1 ? SCORE.get('name') : 50 + q.length) + HEAD;
+        }
       }
       // souls#6452: a path's earlier parts in what the row is in, in order; else it is passed over, and how far it fit kept
       if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metresOf(row, w) }); continue; } }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
-      else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0 });
+      else if (s) out.push({ s, row, w, up, m: metresOf(row, w), type, k: type ? q.length : q.length ? kindToo(q, w) : 0 });
     }
     if (kinds && q.length) placesFirst(out, q, kinds, (r) => Boolean(h) && r.w.heads.some((n) => sameHead(n, h, head)));
     // Best first (`order`).
@@ -733,6 +751,30 @@ function search(rows, asked, opts = {}) {
    *  scored as its thing and its own words (`partScore`); never stored, and no row. */
   const partsFound = (loose) => {
     const v = partWordsOf(kinds), kept = hidden, best = new Map();
+    // An exact standalone part name needs no invented parent words. Look
+    // up entries declaring it first, then read current occupants only from
+    // visible parents. Index definitions, never occupants or synthesized rows.
+    if (loose && !usedFor) {
+      const exact = v.exact.get(q.join(' '));
+      if (exact) {
+        const candidates = x ? [...exact.keys()].flatMap((k) => [...eachOf(x.byEntry.get(k))]) : each();
+        const parents = [];
+        for (const row of candidates) {
+          if (!exact.has(row.entry ?? row.kind) || row.members || row.scale === 'soul' || isKindRow(row)
+            || (within && !within.has(row.id)) || mine(row)) continue;
+          const { w, up } = infoOf(row);
+          if (filters.every((f) => f(row, w, up))) parents.push({ row, w, up, m: metresOf(row, w) });
+        }
+        parents.sort((a, b) => a.m - b.m || byName(String(a.row.name), String(b.row.name)));
+        for (const t of parents.slice(0, PART_THINGS)) {
+          const k = t.row.entry ?? t.row.kind;
+          for (const p of thingParts(t.row, kinds[k], kidsOf, holder)) {
+            if (!exact.get(k).has(p.part)) continue;
+            best.set(p.id, { ...t, s: partScore(q, p, head), up: [{ id: t.row.id, name: t.row.name, scale: t.row.scale ?? 'thing', by: 'part' }, ...t.up], part: p });
+          }
+        }
+      }
+    }
     for (const [P, T] of partSplits(words, q, loose)) {
       if (!P.some((w) => namesAPart(w, v))) continue;
       const things = rank(T, T.at(-1), true).filter((t) => !t.row.members && t.row.scale !== 'soul' && T.some((w) => NAMING.has(fieldOf(w, t.w)))).slice(0, PART_THINGS);
@@ -750,6 +792,27 @@ function search(rows, asked, opts = {}) {
     return [...best.values()];
   };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // Only break a tie on a type or synonym for the building the actor is
+  // physically in. A shared region, an outline, or zero distance alone
+  // cannot establish this. Keep paths and remote search anchors independent.
+  if (self != null && !parts && !within && !filters.length && out.length > 1 && out[0].s === out[1].s
+    && out.some((r) => r.s === out[0].s && r.type && r.row.scale === 'building')) {
+    const body = [...(x ? x.souls : each())].find((r) => r.scale === 'soul' && (r.soul === self || r.id === self));
+    if (body && (!metres || metres(body) === 0)) {
+      const byId = map ?? new Map([...each()].map((r) => [r.id, r])), seen = new Set();
+      for (let id = body.parent; id != null && !seen.has(id);) {
+        seen.add(id);
+        const parent = byId.get(id);
+        if (!parent) break;
+        if (parent.scale === 'building') {
+          const local = out.find((r) => r.row === parent && r.type && r.s === out[0].s);
+          if (local) { local.s += 0.5; out.sort(order); }
+          break;
+        }
+        id = parent.parent;
+      }
+    }
+  }
   // souls#7175: "X with Y" ("the counter with the kettle on it", "the desk with the lamp in the library"): the things X
   // (and any words after Y that say where) names that hold a thing Y names, best first; they are what is meant
   if (!parts && !people && !acts && q.length > 1) {
@@ -1355,9 +1418,19 @@ const PART_WORDS = new WeakMap();
 function partWordsOf(kinds) {
   let v = PART_WORDS.get(kinds);
   if (!v) {
-    const words = new Set();
-    for (const e of Object.values(kinds)) for (const p of partsOf(e)) for (const w of [...p.words.name, ...p.words.aka]) words.add(w);
-    PART_WORDS.set(kinds, (v = { stems: new Set([...words].map(stem)), words: [...words] }));
+    const words = new Set(), exact = new Map();
+    for (const [kind, e] of Object.entries(kinds)) for (const p of partsOf(e)) {
+      for (const w of [...p.words.name, ...p.words.aka]) words.add(w);
+      for (const name of [p.words.name, ...p.aka.map(tokensOf)]) {
+        if (!name.length) continue;
+        const key = name.join(' ');
+        if (!exact.has(key)) exact.set(key, new Map());
+        const entries = exact.get(key);
+        if (!entries.has(kind)) entries.set(kind, new Set());
+        entries.get(kind).add(p);
+      }
+    }
+    PART_WORDS.set(kinds, (v = { stems: new Set([...words].map(stem)), words: [...words], exact }));
   }
   return v;
 }
