@@ -7,7 +7,8 @@
 // SOULS_CHECKOUT names a souls checkout with its packages, media and engine build (V2_BIN, V2_REPLICA_PKG when they are
 // elsewhere). The films need Playwright (SOULS_PLAYWRIGHT) and a machine with a GPU. Without a checkout the test is reported
 // skipped (unproved), never passed. AGAIN_OUT keeps the films and the answers in that folder; everything else is under
-// one temporary folder, removed at the end.
+// one temporary folder, removed at the end. On a Mac that folder's own path is too long for a world that stays: run it with
+// `TMPDIR=/tmp`.
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
