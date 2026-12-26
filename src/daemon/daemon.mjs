@@ -252,6 +252,7 @@ import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSch
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
+import { flushed } from '../home/flushed.mjs';
 import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
@@ -3544,7 +3545,7 @@ async function answer(req, conn = null) {
     if (req.do === 'cancel') {
       const intention = intentions().find(i => i.intentionId === req.intentionId);
       if (!intention) return { ok: false, code: 'away-intention-not-found' };
-      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home }); stamp = null; }
+      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home, beside: true }); stamp = null; void flushed(SCHEDULE); }
       else wakes.remove(req.intentionId);
       return awayControl.cancel(req.intentionId, intention.reason);
     }
@@ -4290,7 +4291,9 @@ async function answer(req, conn = null) {
       const done = plans.op({ ...req, by: req.away ? 'me' : 'owner' });
       if (req.do === 'set' && req.for !== undefined && done.ok !== false) tookUp(req.for);
       if (req.do !== undefined && req.do !== 'list' && errand.settled()) save(); // #10194: decided
-      return { ...done, ...ageNow() };
+      // soulsimulation/soulsimulation#11081: told once it is on disk, so that a power cut after the answer keeps it
+      const lost = ['set', 'go', 'stop'].includes(req.do) && done.ok !== false ? await flushed(planFile(home, soul)) : null;
+      return { ...done, ...(lost ? { unsaved: `the plan is not safely on the disk (${lost}): a power cut now may lose it` } : {}), ...ageNow() };
     }
     case 'event': {
       const e = req.event;
