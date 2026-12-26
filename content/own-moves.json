@@ -4,6 +4,7 @@
     "moves": 16,
     "world_moves": 512,
     "name": 40,
+    "kind": 80,
     "keys": 64,
     "key_gap_us": 100000,
     "us": [500000, 60000000],
@@ -25,7 +26,7 @@
     "stargaze", "steer", "stretch", "strike", "stroke", "swing", "swing_round", "tell_story", "touch", "tug", "turn", "wave", "yoga"
   ],
   "clips": [
-    "Celebration", "Crouch_Idle_Loop", "Dance_Loop", "Fixing_Kneeling", "Idle_FoldArms_Loop", "Idle_LookAround_Loop", "Idle_No_Loop",
+    "Crouch_Idle_Loop", "Dance_Loop", "Fixing_Kneeling", "Idle_FoldArms_Loop", "Idle_LookAround_Loop", "Idle_No_Loop",
     "Idle_Tired_Loop", "Wave", "Yes"
   ]
 }
