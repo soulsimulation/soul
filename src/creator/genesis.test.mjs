@@ -30,6 +30,28 @@ test('a world into itself: every node is matched by id and nothing is sent', () 
   assert.equal(plan.counts.matched, 3);
 });
 
+test('the looks a file\'s ground keeps are added to the world\'s own: its own stay, none twice, and another look of the same name is named', () => {
+  const hex = (t) => ({ hex: Buffer.from(t).toString('hex') }), row = (name, look) => [hex(name), hex(look)];
+  const into = (own, given) => {
+    const [target, file] = [world(T), world(S)];
+    if (own) target.nodes[1].fields[102] = own;
+    file.nodes[1].fields[102] = given;
+    const plan = importOf(file, target);
+    return { set: drain(plan).flat().map((o) => [o.field, o.value]), said: plan.said };
+  };
+  const bench = row('own-bench@1', 'mine'), sign = row('beach-sign@1', 'wood'), palm = row('fan-palm@1', 'green');
+  assert.deepEqual(into(null, [sign]), { set: [[102, [sign]]], said: {} });
+  assert.deepEqual(into([bench], [sign, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
+  assert.deepEqual(into([bench, sign], [sign, palm, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
+  assert.deepEqual(into([bench, sign], [sign]), { set: [], said: {} });
+  assert.deepEqual(into([bench], [row('own-bench@1', 'theirs'), sign]), { set: [[102, [bench, sign]]], said: { looks_kept: ['own-bench@1'] } });
+  // The names are the file's: one line each, cut, and the first of many.
+  const many = Array.from({ length: 23 }, (_, i) => `a\nb${i} ${'x'.repeat(80)}`), { said } = into(many.map((n) => row(n, 'mine')), many.map((n) => row(n, 'theirs')));
+  assert.equal(said.looks_kept.length, 20);
+  assert.equal(said.more_looks_kept, 3);
+  assert.ok(said.looks_kept.every((n) => n.length <= 64 && !n.includes('\n')));
+});
+
 test('into a new world: the root and the one ground are matched, their differing fields set, the rest placed parents first', () => {
   const file = world(S, [
     node(`${S}-2`, 'eden:house@1', `${S}-1`),

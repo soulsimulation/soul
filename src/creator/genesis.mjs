@@ -17,6 +17,7 @@
 // Bodies (a node owning a `souls:body-of` link) and what they hold are left out: a Soul is not content.
 
 import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, isChunk, plainKind, publicWordsOf } from '../brief/copy.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
@@ -245,6 +246,19 @@ function atRest(nodes, known) {
 }
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
+/** The open ground's list of the looks no library has, `[name, look]` each (the engine's import-eden, `F_DEF_BODIES`). */
+const F_LOOKS = 102, LOOKS_SAID = 20;
+/** A world's looks with a file's added: its own stay, for its own things are drawn by them, and none is there twice. `other`:
+ *  the names under which the file has another look than the world, whose own is the one that stays. */
+function withLooks(own, given, other) {
+  if (!Array.isArray(own) || !Array.isArray(given)) return given;
+  const name = (row) => JSON.stringify(row?.[0]), has = new Map(own.map((row) => [name(row), row])), more = [];
+  for (const row of given) {
+    if (!has.has(name(row))) { has.set(name(row), row); more.push(row); }
+    else if (!same(has.get(name(row)), row)) other.push(cleanName(Buffer.from(String(row?.[0]?.hex ?? ''), 'hex').toString('utf8'), 64));
+  }
+  return [...own, ...more];
+}
 
 /**
  * The import of `file` (an export) into the world `target` (an export of the copy it goes into), step by step: each
@@ -269,7 +283,8 @@ export function importOf(file, target, { pinned = [], without = false, had = {} 
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const known = new Set([...pinned, ...file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) && n.fields?.[1] ? [n.fields[1]] : [])])].map(plainKind));
   const rest = atRest(file.nodes, known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
-  const plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had);
+  const plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had), looks = plan.looks_kept;
+  if (looks.length) Object.assign(said, { looks_kept: looks.slice(0, LOOKS_SAID), ...(looks.length > LOOKS_SAID ? { more_looks_kept: looks.length - LOOKS_SAID } : {}) });
   if (!without || !plan.missing.length) return Object.assign(plan, { said });
   const gone = andAllIn(rest.nodes, plan.lacks), left_out = Object.fromEntries(plan.missing.map((m) => [m.kind, m.things]));
   return Object.assign(planOf({ ...file, nodes: rest.nodes.filter((n) => !gone.has(n.id)) }, target, pinned, had),
@@ -349,9 +364,12 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     return out;
   };
   // The matched nodes' fields that differ, one set each (the open ground's tiles are one large set).
-  const sets = [];
+  const sets = [], looks_kept = [];
   for (const [s, t] of matched) {
-    for (const [k, v] of Object.entries(fieldsOf(s))) if (!hadSet.has(`${t.id} ${k}`) && !same(batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+    for (const [k, given] of Object.entries(fieldsOf(s))) {
+      const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, given, looks_kept) : given;
+      if (!hadSet.has(`${t.id} ${k}`) && !same(own, v)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+    }
   }
   // Places by level: a level goes once every node above it is answered.
   const levels = [];
@@ -366,7 +384,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     return { atUm: p.at.map(Number), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
   };
   return {
-    counts, missing, lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
+    counts, missing, looks_kept, lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
     /** How many of the file's things stand in the world now, of how many. */
     stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.length, stood }),
     /** The batch `next` gave, not answered yet: name -> the file's id. */
