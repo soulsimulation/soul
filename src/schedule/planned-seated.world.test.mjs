@@ -128,7 +128,7 @@ test('#10995: due while it sits: up and there; its own seat calls nobody; a thin
   rule('in 6s', 'walk:0,0');
   const walk = await ended('walk:0,0');
   console.log(`walk: ${JSON.stringify(walk)}`);
-  assert.deepEqual([walk.status, walk.told], ['sent', []]);
+  assert.deepEqual([walk.status, walk.told], ['done', []]);
 
   rule('in 8s', `sit:${chair}`);
   assert.equal(cli(GOD, god.home, ['remove', chair]).ok, true);

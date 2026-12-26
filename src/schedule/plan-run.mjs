@@ -49,7 +49,7 @@ export function planRunner(file, self, deps) {
   // souls#7441: when the step now checked first met a copy not yet current, `{cur, at}`. In memory only: a restart, a
   // pause or another step starts the wait afresh, so time the step was not checked never counts against it.
   let copyWait = null;
-  const save = () => writePlan(file, plan);
+  const save = () => { writePlan(file, plan); deps.over?.(plan); };
   const back = (what, extra, now) => {
     const item = handBack(plan, what, extra, now);
     save();
@@ -290,6 +290,7 @@ export function planRunner(file, self, deps) {
         const next = newPlan(req.steps, now, { ...(req.endsMs ? { endsMs: req.endsMs } : {}), asSet: !req.routine, ...(req.refused !== undefined ? { refused: req.refused } : {}) });
         if (req.routine) next.routine = req.routine;
         if (req.by) next.by = req.by; // #8804: `owner`, or `me` (the Soul, in an away turn)
+        if (old) deps.over?.({ id: old, status: 'stopped' });
         plan = next;
         save();
         if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves

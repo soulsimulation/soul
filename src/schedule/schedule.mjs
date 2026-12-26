@@ -304,16 +304,27 @@ export function pruneOccurrences(entries, marks) {
   return pruned;
 }
 
-/** Each entry with what became of it, from the daemon's marks. */
+/** How a run that is over is told, by its plan's own state; a plan that runs or waits has none. */
+const RUN_OVER = { done: 'done', ended: 'ended', stopped: 'ended', skipped: 'refused' };
+/** Marks the entry whose run `plan` was as over, once; whether it did. Without it a finished errand reads `started` for good. */
+export function runOver(marks, plan) {
+  const over = Object.hasOwn(RUN_OVER, plan?.status ?? '') ? RUN_OVER[plan.status] : null, m = over && Object.values(marks).find((x) => x.plan === plan.id && x.over === undefined);
+  if (m) m.over = over;
+  return Boolean(m);
+}
+/** The lines of the entries that came once and are over, which are nothing still to do. */
+export const overLines = (entries, marks) => new Set(entries.filter((e) => !e.every && !e.interval && marks[e.key]?.over).map((e) => e.line));
+
+/** Each entry with what became of it, from the daemon's marks. One that repeats says how its last time ended as `last`. */
 export function listed({ entries, bad }, marks = {}, now) {
   return {
     entries: entries.map((e) => {
-      const m = markOf(e, marks);
+      const m = markOf(e, marks), again = Boolean(e.every || e.interval);
       // An act that never went says why: `failed` by its error's name (E14b), `stopped` by the local check's reasons.
-      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
+      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.over && !again ? m.over : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
         ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}), ...(m?.refused ? { refused: m.refused } : {}),
-        ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
+        ...(m?.over && again ? { last: m.over } : {}), ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
         ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),
       };

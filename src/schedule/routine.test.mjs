@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
-import { addEntry, due, listed, markOf, nextOccurrence, parseLine, pruneOccurrences, readSchedule, removeEntry, shown } from './schedule.mjs';
+import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, runOver, shown } from './schedule.mjs';
 import { planRunner } from './plan-run.mjs';
 import { occurrenceBlock } from './plan.mjs';
 import { nextWeekly } from './world.mjs';
@@ -178,4 +178,52 @@ test('souls#7216: with refused stop, a run paused at a refused step holds the ro
   const e = parseLine(`- s1 · every 5m · plan ["act wave"] · set ${new Date(T0).toISOString()} · name r · refused stop`);
   const [held] = listed({ entries: [e], bad: [] }, { [`${e.key}#${T0 + 5 * M}`]: { at: T0 + 5 * M, held: id } }, T0 + 5 * M).entries;
   assert.deepEqual([held.status, held.held], ['held', id], 'routine lists it held');
+});
+
+test('an errand planned once says how it ended, and is nothing still to do; one that repeats says how its last time went', async () => {
+  const world = { now: T0, sequence: 10 }, marks = {};
+  const runner = planRunner(join(dir, 'plan-over.json'), 's_me', {
+    now: () => world.now, paused: () => false,
+    check: async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map(() => ({ reason: 'not here' })) }),
+    send: () => ({ sequence: ++world.sequence }), numbers: () => ({ sequence: world.sequence, sent: world.sequence, unanswered: [] }),
+    achieved: (a) => a === 1, worldDeadline: () => null, filter: () => null, handBack: () => {}, log: () => {}, skipped: () => {}, over: (plan) => runOver(marks, plan),
+  });
+  const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
+  const at = new Date(T0).toISOString();
+  const once = parseLine(`- s1 · ${at} · plan ["act wave","wait 2s"]`), often = parseLine(`- s2 · every 5m · plan ["act wave"] · set ${at}`);
+  const said = (e) => { const [r] = listed({ entries: [e], bad: [] }, marks, world.now).entries; return [r.status, r.last]; };
+  const run = async (key, entry, steps) => { marks[key] = { at: world.now, plan: null }; marks[key].plan = runner.op({ do: 'set', steps, routine: { name: entry, entry, refused: 'skip' } }).plan.id; await settle(); };
+
+  await run(once.key, 's1', ['act wave', 'wait 2s']);
+  assert.deepEqual([said(once), [...overLines([once, often], marks)]], [['started', undefined], []], 'under way');
+  runner.answered({ sequence: world.sequence, answer: 1 });
+  await settle();
+  world.now += 3000;
+  runner.tick();
+  await settle();
+  assert.equal(runner.plan.status, 'done');
+  assert.deepEqual([said(once), [...overLines([once, often], marks)]], [['done', undefined], [once.line]], 'finished');
+
+  delete marks[once.key].over; // a run that is stopped, one a newer plan replaced, one the world refused
+  marks[once.key].plan = null;
+  world.now += 1000;
+  await run(once.key, 's1', ['act wave']);
+  runner.op({ do: 'stop' });
+  assert.deepEqual(said(once), ['ended', undefined]);
+  delete marks[once.key];
+  world.now += 1000;
+  await run(once.key, 's1', ['act wave']);
+  world.now += 1000;
+  runner.op({ do: 'set', steps: ['act wave'] });
+  assert.deepEqual(said(once), ['ended', undefined]);
+  delete marks[once.key];
+  world.now += 1000;
+  await run(once.key, 's1', ['act bad:cup']);
+  assert.deepEqual(said(once), ['refused', undefined]);
+
+  world.now += 1000;
+  await run(`${often.key}#${T0}`, 's2', ['act wave']);
+  runner.answered({ sequence: world.sequence, answer: 1 });
+  await settle();
+  assert.deepEqual([said(often), overLines([often], marks).size], [['started', 'done'], 0], 'it comes again');
 });
