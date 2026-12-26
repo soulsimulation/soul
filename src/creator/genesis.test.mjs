@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf } from './genesis.mjs';
+import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf, modelsNamed } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -199,4 +199,25 @@ test('the kinds a world defines go in by their records, without the full name; o
   assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(S, [kind(`${S}-2`, S, 'gate'), kind(`${S}-3`, S, 'bell')]))), []);
   // one kind here and one there, each the only one: not the same, and neither is written over
   assert.deepEqual(drain(importOf(world(S, [kind(`${S}-2`, S, 'bell')]), world(T, [kind(`${T}-7`, T, 'gate')]))).flat().map((o) => o.op), ['place']);
+});
+
+test('soulsimulation/soulsimulation#10891: into a world of another release, a thing of the library is of that world\'s revision; a kind a release gave the file\'s world is not made there', () => {
+  const rev = (kind, c) => `${kind}@1220${c.repeat(64)}`, S1 = rev('yard:bell', 'd');
+  const given = (id, name) => node(id, 'souls:kind@1', `${S}-0`, { 1: name, 2: { hex: '' } });
+  const file = world(S, [given(`${S}-2`, rev('eden:mug', 'a')), node(`${S}-3`, 'souls:kind@1', `${S}-0`, { 1: S1, 2: { hex: 'ab' } }),
+    node(`${S}-4`, rev('eden:mug', 'a'), `${S}-1`), node(`${S}-5`, S1, `${S}-1`), node(`${S}-6`, rev('eden:gone', 'a'), `${S}-1`), node(`${S}-7`, rev('yard:pot', 'a'), `${S}-1`)]);
+  const pinned = [rev('eden:mug', 'b'), rev('yard:bell', 'e'), rev('yard:pot', 'b'), rev('yard:pot', 'c')];
+  const placed = drain(importOf(file, world(T), { pinned })).flat().filter((o) => o.op === 'place').map((o) => o.kind);
+  assert.deepEqual(placed, ['souls:kind@1', rev('eden:mug', 'b'), S1, rev('eden:gone', 'a'), rev('yard:pot', 'a')], 'of one with two revisions there, nobody can tell which is meant');
+  // the same thing under the same id is that thing, though the world has gone on to a newer release since
+  const same = world(S, [node(`${S}-4`, rev('eden:mug', 'b'), `${S}-1`)]);
+  assert.deepEqual(drain(importOf(world(S, [node(`${S}-4`, rev('eden:mug', 'a'), `${S}-1`)]), same, { pinned })), []);
+});
+
+test('the models a world\'s own kinds are drawn by are named by those kinds\' records', () => {
+  const record = (e) => ({ hex: Buffer.from(typeof e === 'string' ? e : JSON.stringify(e)).toString('hex') }), a = `1220${'a'.repeat(64)}`;
+  const kind = (e) => node('x', 'souls:kind@1', `${S}-0`, { 1: 'n', 2: record(e) });
+  const nodes = [kind({ kind: 'yard:chair', looks: { model: `upload:${a}` } }), kind({ kind: 'yard:stool', looks: { model: `upload:${a}` } }), kind({ kind: 'yard:pot', looks: { model: 'a-pot' } }),
+    kind({ kind: 'yard:bowl' }), kind(''), kind('{'), kind('null'), node('y', 'souls:kind@1', `${S}-0`, {}), node('z', 'eden:mug', `${S}-1`, { 2: record({ looks: { model: `upload:${a}` } }) })];
+  assert.deepEqual([...modelsNamed(nodes)], [[a, ['yard:chair', 'yard:stool']]]);
 });

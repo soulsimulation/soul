@@ -9,6 +9,8 @@
 //   links    the links a node owns (a doorway, a stair): { id, type, ends, owner }; its row is in a field of its owner
 //            end (`[link, ...]`) and a door standing in it names it in field 7
 //   names    the public names the copy was told (`sha256 hex` -> words), so the file reads as the world does
+//   models   the uploads the kinds it defines are drawn by: [{ hash, base64 }], the bytes as the world serves them. The
+//            daemon adds them (soulsimulation/soulsimulation#10891): the copy holds only their hashes
 //   words    the words a field names by its words record (`{ map: [[21, { id }]] }`: a title, a calendar entry's
 //            words), by that record's id; an import sends them as words, so the world it goes into keeps them
 //
@@ -103,6 +105,19 @@ const seenOf = byRoots((copy) => exportOf(copy, { tiles: false, made: madeOf(cop
  *  with no change of the world, so they are read each time. */
 export function viewOf(copy) { const { nodes, refs } = seenOf(copy); return { nodes, words: saidOf(copy, refs) }; }
 
+/** The uploads the kinds defined among `nodes` are drawn by (`looks.model`, "upload:<hash>"): each hash, and those kinds. */
+export function modelsNamed(nodes) {
+  const out = new Map();
+  for (const n of nodes) {
+    if (!definesKind(n)) continue;
+    let e = null;
+    try { e = JSON.parse(Buffer.from(n.fields[2].hex, 'hex').toString('utf8')); } catch { continue; } // no record of its own
+    const hash = /^upload:(1220[0-9a-f]{64})$/.exec(e?.looks?.model)?.[1];
+    if (hash) out.set(hash, [...(out.get(hash) ?? []), String(e.kind)]);
+  }
+  return out;
+}
+
 /** The id of the words record a field value names (`{21: id}`, as `brief/copy.mjs` `wordsAt` reads it), or null. */
 const wordsRef = (v) => (v instanceof Map && v.size === 1 && isId(v.get(21)) ? idText(v.get(21)) : null);
 
@@ -145,6 +160,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT_CARRIED = [89];
 /** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
 const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
+/** Whether a definition is of a kind of the library, which a release gave a running world: its record is empty there, for
+ *  the library holds it. */
+const ofLibrary = (n) => n.fields?.[2]?.hex === '';
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
 
@@ -158,14 +176,20 @@ const SELF = { get: (id) => id };
  * Then each link the target lacks (a doorway, a stair), once its ends and its door are there: one `link` operation
  * makes it with its row in its owner's field and the door naming it, so a world's rows never name a link it does not
  * hold. A field that names a link goes with its link, not with its node's place.
+ * `pinned`: the full names of the kinds the target has. A thing of a kind of the library is of the target's revision of
+ * it, when that is another than the file's: the two worlds are of different releases.
  */
-export function importOf(file, target) {
+export function importOf(file, target, { pinned = [] } = {}) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
   const root = file.nodes.find((n) => n.parent === null), troot = target.nodes.find((n) => n.parent === null);
   if (!root || !troot) throw Object.assign(new Error('a world has one root'), { code: 'import.format' });
+  const plain = (kind) => String(kind).split('@')[0], has = new Set(pinned), revisions = Map.groupBy(has, plain);
+  const own = new Set(file.nodes.filter((n) => definesKind(n) && !ofLibrary(n)).map((n) => n.fields?.[1]));
+  /** A kind of the file as the target has it. */
+  const here = (kind) => { const some = has.has(kind) || own.has(kind) ? [] : revisions.get(plain(kind)) ?? []; return some.length === 1 ? some[0] : kind; };
   const matched = [];
   const match = (s, t) => { ids.set(s.id, t.id); matched.push([s, t]); };
   match(root, troot);
@@ -175,15 +199,15 @@ export function importOf(file, target) {
     if (n === root) continue;
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
     if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
-      const own = kinds.get(n.fields?.[1]);
-      if (own) match(n, own); else placed.push(n);
+      const made = kinds.get(n.fields?.[1]);
+      if (made) match(n, made); else if (!ofLibrary(n)) placed.push(n);
       continue;
     }
-    const same_ = there.get(n.id);
-    if (same_ && same_.kind === n.kind) { match(n, same_); continue; }
+    const same_ = there.get(n.id), kind = here(n.kind);
+    if (same_ && same_.kind === kind) { match(n, same_); continue; }
     const tp = ids.get(n.parent);
     const sibs = (srcKids.get(n.parent) ?? []).filter((x) => x.kind === n.kind);
-    const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === n.kind) : [];
+    const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === kind) : [];
     if (sibs.length === 1 && theirs.length === 1 && !ids.has(n.id)) { match(n, theirs[0]); continue; }
     placed.push(n);
   }
@@ -262,7 +286,7 @@ export function importOf(file, target) {
         const name = names.size + 1;
         names.set(name, n.id);
         const later = deep.map((f) => { const value = fields[f]; delete fields[f]; return { op: 'set', node: name, field: Number(f), value }; });
-        ops.push({ op: 'place', name, kind: n.kind, in: parent, ...spot(n), fields }, ...later);
+        ops.push({ op: 'place', name, kind: here(n.kind), in: parent, ...spot(n), fields }, ...later);
       }
       if (!ops.length && !todo.length) {
         // The links, once every place is answered: their ends and doors are there.
