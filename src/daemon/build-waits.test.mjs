@@ -230,7 +230,7 @@ test('#8834: a cause that changes every second for an hour costs at most a turn 
   assert.deepEqual([calls, two.events], [2, ['waiting', 'waiting']]);
 });
 
-test('a build that lacks Souls or parts calls once, after it has stood for a minute, also in a client begun again', () => {
+test('a build that lacks Souls or parts calls once each time it stands, after a minute, also in a client begun again', () => {
   const few = (more) => ({ name: 'member.crew-missing', more }), c = client().see(few(2));
   assert.deepEqual([c.next(), c.see(few(1), undefined, 59).next(), c.see(few(1), undefined, 1).next(), c.next()], [[], [], ['unnamed'], []], 'one who comes does not begin the minute anew');
   assert.deepEqual([c.see(few(2), undefined, 3600).next(), c.again().see(few(1)).see(few(1), undefined, 61).next()], [[], []], 'nor does it call again');
@@ -243,7 +243,19 @@ test('a build that lacks Souls or parts calls once, after it has stood for a min
   says.notes(rows, mine, 0);
   const [line] = says.calls(rows, mine, 60_000);
   assert.match(line.note, /it needs 1 more Soul for its next step/);
-  assert.match(line.try, /^tell your owner what it waits for, or end the turn/);
+  assert.match(line.try, /^`look` first, it may have them by now; if not, tell your owner, or end the turn/);
+  rows.get(BUILD).wait = body; // Bo stands in the way by the time the line is printed
+  says.notes(rows, mine, 60_000);
+  assert.equal(says.handed([line], rows, 60_000, mine), false);
+  assert.deepEqual(says.calls(rows, mine, 60_001).map((l) => l.body), [BO], 'the line said another thing: this is still to be told');
+  // called as the Souls come one after another; then an hour of work, and one leaves
+  const hour = client().see(few(3)).see(few(2), undefined, 61);
+  assert.deepEqual(hour.next(), ['unnamed']);
+  hour.over().see(few(1), undefined, 3600);
+  assert.deepEqual([hour.next(), hour.see(few(1), undefined, 60).next(), hour.see(few(1), undefined, 7200).next()], [[], ['unnamed'], []], 'once more, a minute after it stands again');
+  const soon = hour.over().see(few(1), undefined, 60);
+  assert.deepEqual([soon.see(few(1), undefined, 60).next(), soon.again().see(few(1)).see(few(1), undefined, 61).next()], [['unnamed'], []], 'over two hours after the last call; and a client begun again knows it');
+  assert.deepEqual([soon.over().see(few(1), undefined, 60).see(few(1), undefined, 60).next(), soon.see(few(1), undefined, 480).next()], [[], ['unnamed']], 'and not within ten minutes of it');
 });
 
 test('a client that begins again: nothing is told twice, and the minute and the ten minutes hold', () => {
