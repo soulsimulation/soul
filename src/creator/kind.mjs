@@ -195,6 +195,8 @@ function takesWords(s) {
 }
 const word = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[key] : key, Infinity);
 
+const seen = (v) => (typeof v === 'string' ? cleanName(v) : v);
+
 /** A kind as its creator reads it before placing one. */
 export function kindCard(e) {
   const kind = plainOf(e.kind), slots = Object.entries(e.slots ?? {}), seats = slots.filter(([, s]) => s.admits === 'body'), things = slots.filter(([, s]) => s.admits !== 'body');
@@ -211,7 +213,7 @@ export function kindCard(e) {
     ...(seats.length ? { souls: by } : {}),
     ...(things.length ? { holds: Object.fromEntries(things.map(([n, s]) => [cleanName(n), { ...(s.kinds?.length ? { only: s.kinds.map((k) => cleanName(k)) } : {}), most: s.most ?? 1 }])) } : {}),
     ...(top && top.y <= REACH_MM && !things.length ? { top_m: metres(top.y) } : {}),
-    ...(state.length ? { state: Object.fromEntries(state.map(([n, s]) => [cleanName(n), { takes: takesWords(s), ...(s.default !== undefined ? { at_first: compared(s.default) } : {}) }])) } : {}),
+    ...(state.length ? { state: Object.fromEntries(state.map(([n, s]) => [cleanName(n), { takes: takesWords(s), ...(s.default !== undefined ? { at_first: seen(compared(s.default)) } : {}) }])) } : {}),
     ...(Object.keys(e.forms ?? {}).length ? { souls_can: Object.keys(e.forms).map((f) => cleanName(f)) } : {}),
     place: `${god} place ${kind} --in <id> --at <x,z>`,
     ...(own ? { make: `${god} make --name mine:${shortOf(kind)} --like ${kind} [--width m] [--height m] [--depth m] [--seats n] [--colour <part>=#rrggbb]` } : {}),

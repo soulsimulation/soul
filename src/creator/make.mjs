@@ -326,7 +326,8 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
     if (Array.isArray(rows)) tint = Object.fromEntries(rows.filter((r) => Array.isArray(r) && Number.isInteger(r[1])).map(([p, c]) => [p === WHOLE ? '*' : String(p).slice(5), hex(c)]));
   }
   if (!like) throw unknown(a.like, near);
-  const { kinds } = await ask({ op: 'describe' }), made = makeRecord(a, like, { other, tint, near }), { size_m } = made, record = withFullNames(made.record, Object.keys(kinds ?? {}));
+  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written } = makeRecord(a, like, { other, tint, near });
+  const record = withFullNames(written, Object.keys(kinds ?? {}));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
   const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}) };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });

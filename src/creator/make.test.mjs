@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { boxOf, shapesOf } from './kind.mjs';
-import { insteadOps, makeOf, makeRecord, runMake, sized, spotsOn } from './make.mjs';
+import { insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
 
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
 const leg = (x) => ({ kind: 'box', at: [x, 220, 0], size: [40, 420, 470], tint: 'iron' });
@@ -104,4 +104,11 @@ test('soulsimulation/soulsimulation#10091: a table made has spots on its top, as
   assert.equal(Object.keys(spotsOn(table(740, 6000, 6000))).length, 9);
   for (const none of [table(60), table(2600), table(740, 1200, 800, { slots: { seat: { admits: 'body' } } }), table(740, 1200, 800, { building: {} })]) assert.deepEqual(spotsOn(none), {});
   const t0 = Date.now(); spotsOn(table(740, 4_000_000, 4_000_000)); assert.ok(Date.now() - t0 < 1000, 'a lake is no longer a wait');
+});
+
+test('soulsimulation/soulsimulation#10091: what its forms make is named in full, as the world asks', () => {
+  const bed = { kind: 'mine:bed', forms: { pick: { effects: [{ do: 'create', kind: 'eden:tomato' }, { do: 'set', field: 'stage' }] }, look: {} } };
+  const named = withFullNames(bed, ['eden:tomato@1220ab', 'eden:bed@1220cd']);
+  assert.deepEqual(named.forms.pick.effects, [{ do: 'create', kind: 'eden:tomato@1220ab' }, { do: 'set', field: 'stage' }]);
+  assert.deepEqual(withFullNames(bed, []).forms, bed.forms, 'one the world has not is left for the world to refuse');
 });
