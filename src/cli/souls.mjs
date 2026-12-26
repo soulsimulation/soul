@@ -1266,7 +1266,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // code on stderr at once, then the wait; approved, the client starts and one answer says where the Soul is.
       const { PAIR_WAIT_S, askedIn, waitWords } = await import('../pair/here.mjs');
       const again = sameCommand(req), words = waitWords(again);
-      if (req.url) await pairing(home, req.url, { name: req.name, words, look: req.look });
+      if (req.url) await pairing(home, req.url, back ? { name: back.name, words, soul: back.grant } : { name: req.name, words, look: req.look });
       else if (!askedIn(home)) throw Object.assign(new Error('pair <world url> --name "<Name>" --wait'), { code: 'pair-names-a-world' });
       else process.stderr.write(approvalText(askedIn(home)));
       const { exit, answer, paired, soul, name } = await startHere(home, named, { within: req.within ?? PAIR_WAIT_S, words, again });
