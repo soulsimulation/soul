@@ -1,0 +1,65 @@
+// The record of an import under way (soulsimulation/soulsimulation#10986): what it keeps, and what an edit nobody answered made.
+import { strict as assert } from 'node:assert';
+import fs, { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { foundIn, highest, recordOf, rowsAsked } from './import-record.mjs';
+
+const W = 'a'.repeat(32), F = 'b'.repeat(32);
+const folder = (t) => { const home = mkdtempSync(join(tmpdir(), 'souls-import-')); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
+
+test('a record is one file\'s and one world\'s, is read again as it was, and goes when the import is whole', (t) => {
+  const home = folder(t), a = recordOf(home, 'w1', Buffer.from('file'));
+  assert.equal(a.begun(), false);
+  a.matches([[`${F}-0`, `${W}-0`]]);
+  a.asks({ sequence: 5, actor: 'x', seen: {}, rows: [] });
+  const asked = recordOf(home, 'w1', Buffer.from('file'));
+  assert.equal(asked.asked().sequence, 5);
+  asked.took({ [`${F}-1`]: `${W}-7` });
+  const again = recordOf(home, 'w1', Buffer.from('file'));
+  assert.deepEqual([again.begun(), again.asked(), [...again.placed], [...again.matched]], [true, null, [[`${F}-1`, `${W}-7`]], [[`${F}-0`, `${W}-0`]]]);
+  assert.equal(recordOf(home, 'w2', Buffer.from('file')).begun(), false);
+  assert.equal(recordOf(home, 'w1', Buffer.from('file2')).begun(), false);
+  again.end();
+  assert.deepEqual(readdirSync(join(home, 'imports')), []);
+});
+
+test('a line the client did not finish writing was never written; a record that cannot be read is refused', (t) => {
+  const home = folder(t), a = recordOf(home, 'w1', Buffer.from('file'));
+  a.took({ [`${F}-1`]: `${W}-7` });
+  const path = join(home, 'imports', readdirSync(join(home, 'imports'))[0]);
+  appendFileSync(path, '{"took":{"');
+  const b = recordOf(home, 'w1', Buffer.from('file'));
+  assert.equal(b.placed.size, 1);
+  b.took({ [`${F}-2`]: `${W}-8` });
+  assert.equal(recordOf(home, 'w1', Buffer.from('file')).placed.size, 2);
+  writeFileSync(path, readFileSync(path, 'utf8').replace('{"took"', '{"to'));
+  assert.throws(() => recordOf(home, 'w1', Buffer.from('file')), { code: 'import.record-unread' });
+});
+
+test('after a write that failed this run writes nothing more, and the next reads what stood before it', (t) => {
+  const home = folder(t), a = recordOf(home, 'w1', Buffer.from('file'));
+  a.asks({ sequence: 5, actor: 'x', seen: {}, rows: [], sets: ['g 40'] });
+  a.took({ [`${F}-1`]: `${W}-7` });
+  const real = fs.appendFileSync;
+  fs.appendFileSync = (p, s) => { real(p, s.slice(0, 20)); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+  syncBuiltinESMExports();
+  try { assert.throws(() => a.asks({ sequence: 6, actor: 'x', seen: {}, rows: [], sets: [] }), { code: 'import.record' }); } finally { fs.appendFileSync = real; syncBuiltinESMExports(); }
+  a.took(null);
+  assert.throws(() => a.asks({ sequence: 7, actor: 'x', seen: {}, rows: [], sets: [] }), { code: 'import.record' });
+  const b = recordOf(home, 'w1', Buffer.from('file'));
+  assert.deepEqual([[...b.placed], [...b.set], b.asked()], [[[`${F}-1`, `${W}-7`]], ['g 40'], null]);
+  b.asks({ sequence: 8, actor: 'x', seen: {}, rows: [], sets: ['g 41'] }); b.took(null);
+  assert.deepEqual([...recordOf(home, 'w1', Buffer.from('file')).set], ['g 40'], 'one that was not made set nothing');
+});
+
+test('what an unanswered edit made is found by its place and the order of its operations; a like thing from before is not taken for it', () => {
+  const thing = (n, at, kind = 'k:cup@1') => ({ id: `${W}-${n}`, kind, parent: `${W}-1`, pose: { at } });
+  const ops = [1, 2, 3].map((k) => ({ op: 'place', name: k, kind: 'k:cup@1', in: `${W}-1`, atUm: [k, 0, 0] })), names = new Map([[1, `${F}-1`], [2, `${F}-2`], [3, `${F}-3`]]);
+  const before = [thing(5, [1, 0, 0]), thing(6, [2, 0, 0])], ask = { rows: rowsAsked(ops, names), seen: highest(before.map((n) => n.id)) };
+  assert.equal(foundIn(ask, before), null, 'not made');
+  assert.deepEqual(foundIn(ask, [...before, thing(20, [1, 0, 0]), thing(21, [2, 0, 0]), thing(22, [3, 0, 0])]), { [`${F}-1`]: `${W}-20`, [`${F}-2`]: `${W}-21`, [`${F}-3`]: `${W}-22` });
+  assert.deepEqual(foundIn(ask, [...before, thing(20, [9, 0, 9]), thing(22, [3, 0, 0])]), { [`${F}-1`]: `${W}-20`, [`${F}-3`]: `${W}-22` }, 'one moved since is known, one taken away is not there');
+});

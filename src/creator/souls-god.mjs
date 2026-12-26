@@ -136,8 +136,10 @@
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
 //                                                with the models its own kinds are drawn by
-//   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first; before
-//                                                them the models it lacks
+//   souls-god.mjs import <file> [--without-them] such a file's nodes into this world, as edits, parents first; before
+//                                                them the models it lacks. Things of a kind this world does not have are
+//                                                named and nothing is sent; --without-them leaves them out. One that
+//                                                stopped goes on by the same command, and places nothing twice
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -283,6 +285,10 @@
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs)
+//   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
+//                                                what the owner saw as they wrote that message (the view it came with), and
+//                                                where in the picture each thing they had selected stands (`in_picture`,
+//                                                px), be it behind another
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
@@ -530,6 +536,7 @@ export const FIX = {
   // souls#8066: a batch refused over a place's `name` says what it is and gives a batch that works
   'edit.batch-name': 'a place\'s "name" is a number you choose (1, 2, ...) that a later op can use as its "in" or "node", or leave it out; the name Souls see it by goes in "title": god batch \'[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]\'',
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
+  'edit.no-connection': 'nothing was sent: send the same command again once `status` says the world is reached',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
@@ -617,7 +624,13 @@ export const FIX = {
   'import.model': 'the model a kind of the file is drawn by is neither in the file nor in this world: export again with this client where the kind comes from, then import that file',
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
-  'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
+  'import.kind-missing': 'the same command with --without-them brings the rest, without those things and what stands in or on them; or make the kinds here first (`define`)',
+  'import.too-large': 'export a smaller part of the world, or its kinds alone',
+  'import.running': 'wait for its answer: one import at a time',
+  'import.unsettled': 'send the same command again in a minute',
+  'import.record': 'an import keeps how far it came in the home\'s folder `imports`: make room there or let this client write there, then send the same command again',
+  'import.record-unread': 'without this file nobody can say what this import placed: `undo` its edits first, then take the file away and import again (what still stands would be placed a second time)',
+  'import.unplaced': 'some nodes name a parent or support that was not placed. A file exported again is another import and places everything again: `undo` the edits of this one first, then export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
@@ -1410,10 +1423,11 @@ export function requestOf(argv) {
   if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]';
+    const how = 'look <place|thing|soul|id> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
-    try { parseShoot(rest); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
-    return { look: rest, creator };
+    if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
+    try { parseShoot(message === undefined ? rest : ['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
+    return { look: rest, ...(message === undefined ? {} : { message }), creator };
   }
   if (verb === 'where' || verb === 'clear' || verb === 'free') { parseSpace(verb, rest); return { space: verb, args: rest, creator }; }
   if (verb === 'event') return { event: eventOf(rest), creator };
@@ -1464,8 +1478,9 @@ export function requestOf(argv) {
     return { named: { file: absolute(files[0]), dry: rest.includes('--dry-run'), ...(terrain ? { terrain: absolute(terrain) } : {}) }, creator };
   }
   if (verb === 'export' || verb === 'import') {
-    if (rest.length > 1 || (verb === 'import' && !rest[0])) throw usage(`${verb} ${verb === 'import' ? '<file>' : '[file]'}`);
-    return { req: { op: verb, file: absolute(rest[0] ?? 'world.souls.json') }, creator };
+    const words = verb === 'import' ? rest.filter((w) => w !== '--without-them') : rest;
+    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them]' : '[file]'}`);
+    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(words.length < rest.length ? { without: true } : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'upload') {
@@ -1872,7 +1887,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
-  : out?.ok === false && FIX[out.code] ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
+  : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
@@ -2174,7 +2189,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
@@ -2264,10 +2279,10 @@ if (isMain(import.meta.url)) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
       const drawn = (asked.look ?? asked.args).includes('--page') || !!process.env.SOULS_PAGE;
-      const who = drawn && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
+      const who = drawn && !asked.message && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
       if (answersFor && asked.look && !drawn) { const page = pageOfWorld(home, answersFor); if (page) asked.look.push('--page', page); }
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's

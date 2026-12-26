@@ -1,5 +1,5 @@
 # god help export
-When: a world to a file and back; a reviewed batch; a naming pass.
+When: a world to a file; a reviewed batch; a naming pass.
 
 - `node ~/.souls/soul.mjs god export [file]` writes every node of the world (not its Souls) to a file,
   `world.souls.json` by default: kinds with the models uploaded for them, places, fields, poses, the world's public
@@ -7,12 +7,7 @@ When: a world to a file and back; a reviewed batch; a naming pass.
 - **Your world on your own computer:** in a checkout of `github.com/soulsimulation/soulsimulation`,
   `v2/tools/dev/run.sh --copy <file>` opens it with a test Soul and creator's commands; the world it came from stays
   as it is (there: `docs/development.md`).
-- `node ~/.souls/soul.mjs god import <file>` brings such a file into the world you are paired with, as edits, parents
-  first, its models before them. What the world holds already (the same id and kind, the world and its open ground)
-  keeps its id, only its changed fields are set; everything else is placed, so import into another world, not back into
-  the one a copy came from. Then the doorways and stairs it lacks are linked. The answer counts and names what
-  was not brought. A refusal says how far it got; at `import.kind` and `import.model` nothing changed. A larger
-  ground is set first, so the world grows.
+- `help import`: such a file into the world you are paired with.
 - `node ~/.souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
   things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved
   since, is skipped, never guessed; the rest go as checked edits, a line per op, then the counts. `--dry-run` first;

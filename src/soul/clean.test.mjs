@@ -128,7 +128,7 @@ const KNOWN_JSON = Object.fromEntries([
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 3, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
     'creator/catalog 1, creator/named 4, creator/names 2, creator/souls-god 16, daemon/ops-creator 12'],
   ['a page that shows what this computer\'s own client answered',
