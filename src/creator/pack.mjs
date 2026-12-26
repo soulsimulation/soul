@@ -407,7 +407,7 @@ async function addOnce(a, ask, { entries = {}, mine }) {
     if (answer.code === 'edit.unanswered' || answer.sent === true) return { ...answer, ...what };
     return { ...await namedPart(answer, e, ask), ...what, ...await back() };
   }
-  const things = e.place ? Object.fromEntries(e.place.things.map((o, i) => [o.name, answer.names?.[e.base + i + 1] ?? null])) : null;
+  const things = e.place ? Object.fromEntries(e.place.things.map((o, i) => [cleanName(o.name), answer.names?.[e.base + i + 1] ?? null])) : null;
   return { ok: true, ...what, changed: true, ...comes, ...(things ? { things: Object.keys(things).length, ids: things } : {}), ...(answer.sequence !== undefined ? { sequence: answer.sequence } : {}), ...(answer.note ? { note: answer.note } : {}),
     undo: `one undo takes all of it back${gone.length ? `; its ${gone.length === 1 ? 'model stays an upload' : 'models stay uploads'} of this world: uploads remove <hash>, an hour later` : ''}`, ...(gone.length ? { uploaded: gone } : {}) };
 }
@@ -422,7 +422,7 @@ export function packArgs(words) {
     const what = takeOpt(args, '--what'), kinds = takeAll(args, '--kind'), i = args.indexOf('--around'), around = i < 0 ? [] : args.slice(i + 1), name = i < 0 ? args : args.slice(0, i);
     noMore([...name, ...around].filter((w) => w.startsWith('--')), 0, HOW.save);
     if (name.length !== 1 || !NAME.test(name[0])) throw usage(`a pack's name is lowercase letters, digits and -: ${HOW.save}`);
-    if (i >= 0 && !around.length) throw usage(HOW.save);
+    if (i >= 0 && (!around.length || around.some((w) => !w.trim()))) throw usage(HOW.save);
     if (!around.length && !kinds.length) throw refused('pack.empty', 'nothing named to save');
     if (!line(what)) throw usage(HOW.save);
     return { act, name: name[0], what, around, kinds };

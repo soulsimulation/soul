@@ -17,7 +17,6 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { kindsIn } from '../check/state.mjs';
 import { homePacks, packArgs, runPack } from './pack.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { boxesGlb } from '../../test/boxes-glb.mjs';
@@ -133,11 +132,7 @@ after(async () => {
 });
 
 const askOf = (world, home = godHome, seat = worlds[world].seat) => (req, ms = 60_000) => request(runtimeOf(home, seat).socket, req, ms);
-async function packIn(world, ...words) {
-  const said = await runPack(packArgs(words), askOf(world), { mine: homePacks(godHome), gateway: worlds[world].gateway, entries: kindsIn(join(godHome, 'kinds')), worlds: Object.keys(worlds).map((w) => ({ world: w, ask: askOf(w) })) });
-  console.log(`$ pack ${words.join(' ')} (${world})\n${JSON.stringify(said).slice(0, 2500)}`);
-  return said;
-}
+const packIn = (world, ...words) => god(world, 'pack', ...words);
 const placed = {}; // in the north
 /** The things of the creator's in `world`, by kind: what each says of itself. */
 const mineIn = (world) => god(world, 'describe').nodes.filter((n) => /^(mine|garden):/.test(n.kind));
