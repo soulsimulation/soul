@@ -14,6 +14,7 @@ import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
@@ -207,14 +208,24 @@ function modelsOf(ops) {
   }
   return { hashes };
 }
-/** Whether the gateway serves the upload (an allowed one; a held or unknown one is not served), or the refusal. */
-async function modelAllowed(hash) {
+/** Where the world serves an upload, by its hash. */
+function uploadUrl(hash) {
   const u = new URL(seat.gateway);
   u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads/${hash}`;
   u.search = ''; u.hash = '';
+  return u;
+}
+/** An upload's bytes, as the world serves them (soulsimulation/soulsimulation#10891). */
+async function uploadBytes(hash) {
+  const r = await fetchFresh(uploadUrl(hash), { signal: AbortSignal.timeout(30_000) });
+  if (r.status !== 200) throw new Error(`${r.status}`);
+  return r.arrayBuffer();
+}
+/** Whether the gateway serves the upload (an allowed one; a held or unknown one is not served), or the refusal. */
+async function modelAllowed(hash) {
   try {
-    const r = await fetchFresh(u, { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
+    const r = await fetchFresh(uploadUrl(hash), { method: 'HEAD', signal: AbortSignal.timeout(10_000) });
     return r.status === 200 ? null : { code: 'kind.model-unknown', detail: `${hash} is not an allowed upload of this world` };
   } catch {
     return { code: 'upload.unreachable', detail: 'the gateway did not answer' };
@@ -1009,10 +1020,12 @@ export async function creatorOp(req) {
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
-      writeFileSync(file, JSON.stringify(out));
+      const { models, without } = await modelsTaken(out.nodes, uploadBytes);
+      writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
       if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
-      return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, at: out.at, ...age };
+      return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, ...(models.length ? { models: models.length } : {}), at: out.at,
+        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}), ...age };
     }
     case 'import': {
       // #3728: a file's nodes into this world, one edit at a time (each answered before the next is planned, so a
@@ -1022,10 +1035,15 @@ export async function creatorOp(req) {
       try { file = JSON.parse(readFileSync(String(req.file ?? ''), 'utf8')); } catch (e) { return { ok: false, code: 'import.file', detail: String(e.message ?? e).slice(0, 200) }; }
       await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
-      try { plan = importOf(file, exportOf(copy)); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
+      try { plan = importOf(file, exportOf(copy), { pinned: Object.keys(pinned()) }); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
       const refused = kindsRefused(plan.placing());
       if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
-      return runPlan(plan, req);
+      const models = await modelsSent(plan.placing(), file.models, modelAllowed, answer);
+      if (models.ok === false) return models;
+      const made = await runPlan(plan, req);
+      // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
+      if (made.ok === false && made.edits === 0 && made.code !== 'edit.unanswered') return { ...made, ...await models.back() };
+      return { ...made, ...(models.sent.length ? { models: models.sent.length } : {}) };
     }
     case 'check': {
       // On the copy as it is: no sync, no frame to the world (A4). A world verb (#3695) is made into its sets first.

@@ -125,6 +125,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `away/jobs/<job>.timer` | the Linux systemd user timer | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.service` | the Linux systemd user service | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.xml` | the Windows scheduled task | `away/install.mjs` | client | no | Task Scheduler |
+| `souls-models-<six letters>/` in the computer's temporary folder | the models of an import or a pack while they are sent; removed after | `creator/uploads.mjs` | client | no | GLB |
 | `**/<file>.tmp` | a file being written (`config.json.tmp`, `config.json.<pid>.tmp`, ...): written whole, then renamed over the real one; left only by a crash, and never read | every writer | client | yes | none |
 | `**/<folder>.tmp/**` | a folder being written (an unpacked client, a library), renamed into place when whole | `served/loader.mjs`, `upgrade/served.mjs` | client | yes | none |
 
@@ -244,7 +245,7 @@ that writes and is not here fails it.
 
 - `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
-  `creator/souls-god.mjs`, `creator/trace.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
+  `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,
