@@ -123,3 +123,41 @@ test('waiting for a bus: it is back at the stop this Soul stands at, not at the 
   assert.equal(at(302_000_000, [[3, 2], [4, [ID(20)]]], 60 * S, 55 * S), 20, 'it stands for somebody: look again');
   assert.deepEqual(callsOf({}), null);
 });
+
+// soulsimulation/soulsimulation#10926: a bus goes only while somebody sits at its wheel. Nobody there: the world says so
+// (key 8, the number of the place it is driven from), and names no time.
+test('a bus that nobody drives: it stands, its wheel is free, and a rise gets off', () => {
+  const alone = [8, 4];
+  const [a, words] = said(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone]), 45 * S, 45 * S);
+  assert.equal(words, 'aboard "round bus", at beach; nobody drives it, so it stands here until somebody does: rise, then act drive:73636f7065-9');
+  assert.deepEqual([a.mayLeave, a.takesOffInS], [true, null]);
+  assert.equal(said(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone]), 45 * S, 45 * S, { refused: true })[1], 'aboard "round bus", at beach: rise to get off; nobody drives it, so it stands here until somebody does: rise, then act drive:73636f7065-9');
+  assert.equal(said(street([[3, 2], alone]), 52 * S)[1], 'aboard "round bus", under way; nobody drives it, so it stays at its next stop, cafe in 8 s: at that stop, rise to get off; from the ground, act drive:73636f7065-9 takes the wheel');
+  assert.equal(offWords(onCourse(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone], { parent: 'g' }).get('73636f7065-9'), { courseAt: busAt(45 * S), now: 45 * S, rows: street([]) })), 'off "round bus", on the ground at beach; nobody drives it, so it stands there');
+});
+
+test('waiting for a bus that nobody drives: it comes to its next stop and no farther', () => {
+  const rows = street([[3, 2], [8, 4]], { parent: 'g', pos: [0, 0, 3_000_000] });
+  const a = nextReturn(rows.get('73636f7065-9'), { courseAt: busAt(), now: 52 * S, rows, me: 'me' });
+  assert.deepEqual([a.next.stop, a.backInS], ['cafe', 8], 'not the inn, the stop this Soul stands at');
+});
+
+test('whoever sits at the wheel is told that they drive it, and that alone', () => {
+  const me = () => ({ id: 'w', name: 'Wren' }), at = (driver) => aboardWords(aboardOf({ rows: street([[3, 2]]), me: 'me', courseAt: busAt(), now: 52 * S, driver }));
+  assert.equal(at(me), 'aboard "round bus", under way; next stop cafe in 8 s: rise there to get off; you sit at its wheel, and it goes from stop to stop while you do');
+  assert.equal(at(() => null), 'aboard "round bus", under way; next stop cafe in 8 s: rise there to get off');
+  assert.equal(at(() => ({ id: 'b', name: 'Bo' })), at(() => null), 'somebody else drives: nothing to say of them');
+  // Sitting down, or just back: the line still says that nobody drives it.
+  const back = (calls, now, held) => aboardWords(aboardOf({ rows: street([...calls, [8, 4]]), me: 'me', courseAt: busAt(held), now, driver: me }));
+  assert.equal(back([[2, 1], [3, 2], [4, ['souls:somebody']]], 45 * S, 45 * S), 'aboard "round bus", at beach; you sit at its wheel, and it goes from stop to stop while you do');
+  assert.equal(back([[3, 2]], 52 * S), at(me));
+});
+
+test('somebody has the wheel and is away: a rider is told so, and is not sent to a wheel that is taken', () => {
+  const driver = () => ({ id: 'b', name: 'Bo' }), alone = [8, 4], stands = [[2, 1], [3, 2], [4, ['souls:somebody']], alone];
+  const at = (calls, now, held, o) => aboardWords(aboardOf({ rows: street(calls), me: 'me', courseAt: busAt(held), now, driver }), o);
+  assert.equal(at(stands, 45 * S, 45 * S), 'aboard "round bus", at beach; Bo has its wheel and is away, so it stands here until they are back or leave it');
+  assert.equal(at(stands, 45 * S, 45 * S, { refused: true }), 'aboard "round bus", at beach: rise to get off; Bo has its wheel and is away, so it stands here until they are back or leave it');
+  assert.equal(at([[3, 2], alone], 52 * S), 'aboard "round bus", under way; next stop cafe in 8 s; Bo has its wheel and is away, so it stays at that stop until they are back or leave it: rise there to get off');
+  assert.equal(offWords(onCourse(street(stands, { parent: 'g' }).get('73636f7065-9'), { courseAt: busAt(45 * S), now: 45 * S, rows: street([]) }), driver()), 'off "round bus", on the ground at beach; Bo has its wheel and is away, so it stands there until they are back or leave it');
+});

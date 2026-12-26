@@ -95,7 +95,7 @@ nothing: it checks each edit on the creator's copy as the world would. Each op's
 
 | Old command | `soul.mjs god` | Status |
 |---|---|---|
-| `land raise/lower/.../water/extend` | `land <shape> ...`, `land water <id> --level \| --by`, `land extend --toward \| --bounds` | has |
+| `land raise/lower/.../water/extend` | `land <shape> ...`, `land pond\|lake\|river\|channel ...`, `land water <id> --level \| --by`, `land extend --toward \| --bounds` | has |
 | `weather`, `sky`, `strike` | `weather [--kind] [--minutes]`, `sky --palette <name>`, `strike <x,z \| id>` | has |
 | `ground --palette` | `ground --palette <grass\|desert\|dust\|sand\|snow\|rock\|garden\|playa\|meadow>`: what the whole open ground is made of (field 103 on the open ground, soulsimulation/soulsimulation#8148); a named area's own ground cover keeps drawing over it | has |
 | `time [--speed/--pause]` | `time <HH:MM \| live>`: the hour the page shows the sky at (field 91 on the world node, display only); world time never stops or changes speed | has (speed and pause retired: parity row 97) |
