@@ -887,7 +887,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   assert.deepEqual([some.ok, some.edits, some.placed, some.no_room], [true, 3, 3, [{ kind: 'eden:bench', at: '0,0', thing: `${W}-3`, with_in_it: 2 }]], JSON.stringify(some));
   assert.match(some.say, /^3 things of the file came in\. 3 things stayed away: 3 where something of yours stands \(`no_room`\)\.$/);
   // looked at first: counted by the same plan, nothing sent and nothing written down
-  const look = worldIn('look'), would = await (await look.client(''))(file, { dry: true });
+  const look = worldIn('look'), would = await (await look.client(''))(file, { op: 'import-look' });
   assert.deepEqual([would.ok, would.dry, would.sent, would.edits, would.placed, would.undo_all, look.sent.length, readdirSync(join(home, 'imports'))], [true, true, false, 3, 6, undefined, 0, []], JSON.stringify(would));
   assert.match(would.say, /^6 things of the file would come in\. Nothing would stay away\. Nothing was sent\./);
   // two of the file's own through each other: the second stays away, by name, and the rest comes
@@ -921,7 +921,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const lampFile = join(home, 'lamp.json'), LAMP = `eden:lamp@1220${'a'.repeat(64)}`, w3 = JSON.parse(readFileSync(file, 'utf8'));
   w3.nodes.push(put(8, `eden:lamp@1220${'b'.repeat(64)}`, 1, [9, 0, 9]), put(9, `eden:lamp@1220${'b'.repeat(64)}`, 1, [12, 0, 9]), put(10, PINS[3], 8, [0, 1, 0])); writeFileSync(lampFile, JSON.stringify(w3));
   const knowing = async (name) => { const w = worldIn(name); writeFileSync(join(home, 'kinds', `${name}.kinds`), `x\n# souls-kind-known page ${LAMP} 1 1\n`); return [w, await w.client('')]; };
-  const [dryW, intoDry] = await knowing('knows-dry'), dryL = await intoDry(lampFile, { dry: true });
+  const [dryW, intoDry] = await knowing('knows-dry'), dryL = await intoDry(lampFile, { op: 'import-look' });
   assert.deepEqual([dryL.ok, dryL.placed, dryL.new_kinds, dryW.sent.length], [true, 9, { 'eden:lamp': 2 }, 0], JSON.stringify(dryL));
   assert.match(dryL.say, /^9 things of the file would come in\. 2 things of the file would bring one kind this world did not have \(`new_kinds`\)\. Nothing would stay away\./);
   const [lampW, intoLamp] = await knowing('knows');
@@ -937,7 +937,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const [heldW, intoHeldW] = await knowing('knows-claim'), by = await intoHeldW(lampFile, { claim: 'c1' });
   assert.deepEqual([by.ok, by.code, by.sent, heldW.sent.length], [false, 'import.under-claim', false, 0], JSON.stringify(by));
   assert.match(by.detail, /^only the world's own creator imports a file.* Nothing changed$/);
-  assert.equal((await intoHeldW(lampFile, { claim: 'c1', dry: true })).code, 'import.under-claim');
+  assert.equal((await intoHeldW(lampFile, { claim: 'c1', op: 'import-look' })).code, 'import.under-claim');
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;

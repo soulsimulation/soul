@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { takeHomeLock } from '../home/lock.mjs';
 import { runRecolor } from './recolor.mjs';
 import { askInSession, inSession, readSessions, recordEdit, sessionAct } from './session.mjs';
-import { runKindWords, runLayer } from './souls-god.mjs';
+import { requestOf, runKindWords, runLayer, withFix } from './souls-god.mjs';
 
 test('a session: started with its steps, edits carry it and are counted per step, moved on, shown, closed', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'r8e-')); t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -133,6 +133,12 @@ test('every edit a command sends goes in the open build and is noted: its main r
   assert.deepEqual(await all(), none, 'with no build open, as they are');
   sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
   assert.deepEqual(await all(), [...none.slice(0, 4).map(([op]) => [op, 'shed', 'walls']), none[4]], 'a check is no edit');
+  // an import only looked at is no edit of the build either, and a process that doesn't know it is not asked in another way
+  answer = () => ({ ok: false, code: 'unknown-op' }), sent.length = 0;
+  const older = withFix(await command().ask(requestOf(['import', 'x.json', '--dry']).req));
+  assert.deepEqual([older.code, sent.map((r) => [r.op, r.build])], ['unknown-op', [['import-look', undefined]]]);
+  assert.match(older.fix, /older than this command, and nothing was sent: run `.* upgrade`, then the same command again; if the upgrade finds nothing new, `.* god quit` comes first$/);
+  answer = () => ({ ok: true, sequence: ++seq });
   const { ask, missed } = command(), step = () => { const { edits, refused } = sessionAct(home, { act: 'show' }).steps[0]; return [edits, refused]; };
   assert.deepEqual(step(), [4, 0]);
   answer = () => ({ ok: false, code: 'furnish.no-rooms', sent: false });

@@ -134,6 +134,10 @@ test('the command: export and import take a file, made absolute', () => {
   assert.match(requestOf(['export']).req.file, /[\\/]world\.souls\.json$/);
   assert.equal(requestOf(['import', '/w/a.json']).req.file, resolve('/w/a.json'));
   assert.equal(requestOf(['import', '/w/a.json', '--claim', 'c:1a2b3c4d']).req.claim, 'c:1a2b3c4d');
+  // a process from before looks were known would bring the file in: a look never goes out as an import
+  const look = requestOf(['import', '/w/a.json', '--dry', '--with-land']).req;
+  assert.deepEqual([look.op, look.file, look.land, 'dry' in look], ['import-look', resolve('/w/a.json'), true, false]);
+  assert.throws(() => requestOf(['import', '--dry']), { code: 'usage' });
   assert.throws(() => requestOf(['import']), { code: 'usage' });
 });
 

@@ -1227,10 +1227,10 @@ export async function creatorOp(req) {
         ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}),
         ...(rule ? { weather_rule: `This world's weather comes from a rule of its creator, "${rule.name}", which is not in the file: a copy has the engine's own weather. ${ruleAdded(rule)}` } : {}), ...age };
     }
-    case 'import': {
+    case 'import-look': case 'import': {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       if (importing) return { ok: false, code: 'import.running', sent: false, detail: `an import is under way, ${importing.edits ?? 0} edits so far` };
-      try { importing = { edits: 0 }; return await importFile(req); } finally { importing = null; }
+      try { importing = { edits: 0 }; return await importFile(req.op === 'import-look' ? { ...req, dry: true } : req); } finally { importing = null; }
     }
     case 'check': {
       // On the copy as it is: no sync, no frame to the world (A4). A world verb (#3695) is made into its sets first.
