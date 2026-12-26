@@ -34,7 +34,7 @@ import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
-import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
+import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
@@ -44,7 +44,7 @@ let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home
 export function bind(d) {
   ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
-  held = null; exportedAt = new Map();
+  held = null; exportedAt = new Map(); own.clear();
 }
 
 // --- souls#6470: edits held until the Souls in the way have moved (`--when-clear`, `held`; creator/held.mjs) --------
@@ -274,6 +274,37 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
+/** The numbers of the edits this client itself sent since it started (their receipts' entries), each with the world's time of its
+ *  receipt: the world has one list of a creator's edits, the page's and the other helpers' among them, and does not say which
+ *  came from where. A world put back from an older copy gives its numbers again, to anybody's edits: a number says whose an
+ *  edit is only with its time, and all are let go once a receipt gives one that was passed before. */
+const own = new Map(), OWN_MOST = 20_000, OWN_WITHIN = 180e6;
+const isOwn = (e) => own.has(e.first) && Math.abs((e.turned ?? e.at) - own.get(e.first)) <= OWN_WITHIN;
+function ownThese(numbers) {
+  if (!numbers.length) return;
+  if (own.size && Math.min(...numbers) <= [...own.keys()].at(-1)) own.clear();
+  const now = worldNowOrReal();
+  for (const n of numbers) own.set(n, now);
+  while (own.size > OWN_MOST) own.delete(own.keys().next().value);
+}
+const NOT_ALL_YOURS = 'one without `yours` was made on the page, your owner\'s own work perhaps, by another helper, or before this client started, or it was undone or redone since: ask your owner before you take it back';
+/** `undo --list`: the edits of this creator that stand, newest first and at most `most`, and those undone that a redo can bring
+ *  back, each by its number, in words (`toldEdit`); `{ kept: null, ... }` as `askKept` when nobody can say. */
+async function toldEdits(most) {
+  const all = [];
+  let older = 0;
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
+    const a = await askKept(before);
+    if (!a.kept) { if (k) break; return a; }
+    all.push(...a.kept.edits);
+    older = a.kept.older;
+    const last = a.kept.edits.at(-1);
+    if (!older || !last || all.filter((e) => e.state !== 'undone').length > most) break;
+    before = last.first;
+  }
+  const rows = rowsOf(copy), now = worldNowOrReal(), tell = (e) => toldEdit(e, rows, now, isOwn(e)), stand = all.filter((e) => e.state !== 'undone'), undone = all.filter((e) => e.state === 'undone');
+  return { kept: { edits: stand.slice(0, most).map(tell), ...(undone.length ? { undone: undone.slice(0, most).map(tell) } : {}), older: older + Math.max(0, stand.length - most), ...(!all.length ? { note: 'no edit is kept: the world keeps them from its last start on, and history lists what was changed before' } : all.some((e) => !isOwn(e)) ? { note: NOT_ALL_YOURS } : {}) } };
+}
 /** A `first` as the wire carries it, or null: a whole number, 0 among them. */
 const firstOf = (v) => (/^\d{1,19}$/.test(String(v)) ? BigInt(v) : null);
 /** Whether this kit can name the edit an undo means (soulsimulation/soulsimulation#10541). */
@@ -396,6 +427,8 @@ async function editOnce(req) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
     const e = (state.edits ??= { done: [], undone: [] });
+    // one turned has a new number: this client's own still, when it was before
+    if (frame && (!undo || (of !== null && own.has(Number(of))))) ownThese(entriesOf(frame));
     if (req.op === 'edit') { e.done.push(step ? { build: step.build, step: step.step } : {}); e.undone = []; }
     else if (req.op === 'undo') { const x = e.done.pop(); if (x) e.undone.push(x); }
     else { const x = e.undone.pop(); if (x) e.done.push(x); }
@@ -1035,8 +1068,8 @@ export async function creatorOp(req) {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       const before = req.before === undefined ? undefined : firstOf(req.before);
       if (before === null) return { ok: false, code: 'kept.before-form', detail: 'before is the number `first` of a kept edit' };
-      const a = await askKept(before);
-      if (a.kept) return closing({ ok: true, edits: a.kept.edits, older: a.kept.older }, null, { now: true });
+      const a = req.told === undefined ? await askKept(before) : await toldEdits(Number(req.told));
+      if (a.kept) return closing({ ok: true, ...a.kept }, null, { now: true });
       return closing(a.never ? { ok: false, code: 'kept.cannot-say', detail: 'this world, or this client\'s kit, cannot say which edits are kept' }
         : { ok: false, code: 'kept.unread', detail: `the world did not say which edits are kept${a.why ? ` (${a.why})` : ''}: ask again` }, null, { now: true });
     }
