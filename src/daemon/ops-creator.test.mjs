@@ -983,6 +983,31 @@ test('an import names the kinds this world lacks and sends nothing; a file over 
   assert.deepEqual([large.code, large.sent, large.detail], ['import.too-large', false, 'the file is 401 MB, and an import takes at most 400 MB. Nothing changed']);
 });
 
+test('soulsimulation/soulsimulation#11040: an export and an import say which weather rule stays behind and how it is added; nothing for a world without one', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-weather-rule-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const HERE = Uint8Array.from(Buffer.alloc(16, 0x4d)), put = new Map(), rec = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); put.set(h, b); return h; };
+  /** A world of its open root alone, its weather by `rule`, by none any more (null), or never by one. */
+  const rooted = (rule, program = 7) => rec(new Map([[1, [HERE, 1]], [2, 'souls:place@1220dd'], ...(rule === undefined ? [] : [[6, new Map([[170, new Map([[1, new Map(rule ? [[1, [`rule:${rule}`, Uint8Array.from([0x12, 32, program])]]] : [])], [2, 5]])]])]])]));
+  let root;
+  bind({
+    ageAfter: async () => ({}), answer: () => assert.fail('nothing is sent'), closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => put.get(h) ?? null }, creatorTrace: { add() {} }, home, note() {}, queued: [], save() {}, scope: '',
+    seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, wire: { editKinds: () => '{}', definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const file = join(home, 'w.json'), adds = 'Only a world on your own computer runs such a rule: `worldd addon --dir <the world\'s folder> --weather evening_rain.wasm` adds it, with the file from whoever made that world';
+  const taken = async (rule) => { root = rooted(rule); return creatorOp({ op: 'export', file }); };
+  const brought = async (rule, program) => { root = rooted(rule, program); return creatorOp({ op: 'import', file }); };
+  for (const none of [undefined, null]) {
+    const out = await taken(none), into = await brought('evening_rain');
+    assert.deepEqual([out.ok, 'weather_rule' in out, into.ok, 'weather_rule' in into], [true, false, true, false], JSON.stringify([out, into]));
+  }
+  assert.equal((await taken('evening_rain')).weather_rule, `This world's weather comes from a rule of its creator, "evening_rain", which is not in the file: a copy has the engine's own weather. ${adds}`);
+  const into = await brought(undefined);
+  assert.deepEqual([into.ok, into.edits, into.weather_rule], [true, 0, `The weather of the file's world comes from a rule of its creator, "evening_rain", which did not come along: this world's weather is as it was. ${adds}`]);
+  assert.equal('weather_rule' in await brought('evening_rain'), false, 'the world it came from has it');
+  assert.match((await brought('evening_rain', 8)).weather_rule, /did not come along: this world has another program of that name, and its weather is as it was\. Only a world/);
+});
+
 // soulsimulation/soulsimulation#9775: a ferry under way read as standing at the place it was put
 test('describe gives a thing on a course the place it was put, where it is now and that it moves', async () => {
   const held = new Map(), put = (m) => { const raw = encode(m), h = createHash('sha256').update(raw).digest('hex'); held.set(h, raw); return h; };

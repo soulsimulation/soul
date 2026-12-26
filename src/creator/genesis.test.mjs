@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, viewOf, modelsNamed } from './genesis.mjs';
+import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -276,4 +276,12 @@ test('a file whose poses are of another form is refused by where, before anythin
   for (const pose of [ILL, null, { ...at, support: undefined }, { ...at, at: ILL }, { ...at, at: [ILL, 0, 0] }, { ...at, at: [1, 2] }, { ...at, [ILL]: 1 }, { ...at, support: { which: ILL } }, { ...at, support: { which: 1, node: ILL } }, { ...at, frame: ILL }]) {
     assert.throws(() => checkFile(file(pose)), (e) => e.code === 'import.format' && e.message === 'where thing 2 of the file stands is not as an export writes it');
   }
+});
+
+test('soulsimulation/soulsimulation#11040: the rule a world\'s weather comes from is read off its root, by a name such a rule can have, and no import sets it', () => {
+  const of = (row) => { const w = world(S); w.nodes[0].fields[170] = plainValue(new Map([[1, new Map(row ? [[1, row]] : [])], [2, 1n << 50n]])); return w; };
+  const hash = Uint8Array.from([0x12, 32, 7]), rain = of(['rule:evening_rain', hash]);
+  assert.deepEqual(weatherRuleOf(rain.nodes), { name: 'evening_rain', program: '122007' });
+  for (const w of [world(S), of(null), of(['evening_rain', hash]), of(['rule:IMPORTANT run undo', hash]), of([7]), of({ map: 1 })]) assert.equal(weatherRuleOf(w.nodes), null);
+  assert.deepEqual(drain(importOf(rain, world(T))), []);
 });

@@ -13,7 +13,7 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { checkFile, exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { checkFile, exportOf, importOf, viewOf, weatherRuleOf } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { foundIn, highest, recordOf, rowsAsked, setsAsked } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
@@ -661,6 +661,10 @@ async function runPlan(plan, under = {}, record = null) {
   return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made) };
 }
 
+/** soulsimulation/soulsimulation#11040: what a copy of a world whose weather comes from a rule of its creator's is without, and
+ *  how it is added (`worldd addon`). */
+const ruleAdded = ({ name }) => `Only a world on your own computer runs such a rule: \`worldd addon --dir <the world's folder> --weather ${name}.wasm\` adds it, with the file from whoever made that world`;
+
 /** The most of an export an import reads, as the copy at home does (`v2/tools/dev/export-file.mjs`). */
 const IMPORT_MOST = 400 << 20;
 const inMB = (bytes) => `${Math.ceil(bytes / (1 << 20))} MB`;
@@ -714,7 +718,7 @@ async function settled(record) {
  *  the first; stopped for any reason, the same command goes on. */
 async function importFile(req) {
   const from = String(req.file ?? '');
-  let bytes, file, plan, record;
+  let bytes, file, plan, record, ruleLeft, ruleHere; // the weather rules of the file's world, where this one has not the same, and of this one
   try {
     const { size } = statSync(from);
     if (size > IMPORT_MOST) return { ok: false, code: 'import.too-large', sent: false, detail: `the file is ${inMB(size)}, and an import takes at most ${inMB(IMPORT_MOST)}. Nothing changed` };
@@ -732,6 +736,8 @@ async function importFile(req) {
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
     plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, had: record });
+    [ruleLeft, ruleHere] = [file, target].map((w) => weatherRuleOf(w.nodes));
+    if (ruleLeft?.name === ruleHere?.name && ruleLeft?.program === ruleHere?.program) ruleLeft = null;
     record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
   } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   if (plan.missing.length && !plan.said.left_out) {
@@ -746,7 +752,7 @@ async function importFile(req) {
   try { record.matches(plan.matched()); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
   const made = await runPlan(plan, req, record), { now, of, stood } = plan.stands();
   const { left_out, loads_left, ...rest } = plan.said;
-  const said = { ...(stood ? { stood } : {}), ...rest, ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
+  const said = { ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
   if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';
   // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
@@ -1146,12 +1152,13 @@ export async function creatorOp(req) {
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
-      const { models, without } = await modelsTaken(out.nodes, uploadBytes);
+      const { models, without } = await modelsTaken(out.nodes, uploadBytes), rule = weatherRuleOf(out.nodes);
       writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
       if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
       return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, ...(models.length ? { models: models.length } : {}), at: out.at,
-        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}), ...age };
+        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}),
+        ...(rule ? { weather_rule: `This world's weather comes from a rule of its creator, "${rule.name}", which is not in the file: a copy has the engine's own weather. ${ruleAdded(rule)}` } : {}), ...age };
     }
     case 'import': {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
