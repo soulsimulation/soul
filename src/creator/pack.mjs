@@ -408,15 +408,14 @@ async function addOnce(a, ask, { entries = {}, mine, helper }) {
   const b = await bringModels(lacks, ask);
   if (!b.ok) {
     const { ok: _, code, kind, detail, ...left } = b;
-    return { ok: false, code: { 'upload.held': 'pack.held', 'upload.unreachable': code }[code] ?? 'pack.model', ...what, ...left, part: said(kind), sent: false, detail: `the model of ${said(kind)}: ${detail}. Nothing was built` };
+    return { ok: false, code: code === 'upload.held' ? 'pack.held' : /^upload\.(?:unreachable|http-5\d\d)$/.test(code) ? code : 'pack.model', ...what, ...left, part: said(kind), sent: false, detail: `the model of ${said(kind)}: ${detail}. Nothing was built` };
   }
   let answer;
   try { answer = await ask({ op: 'edit', ops: e.ops }); } catch (x) { answer = { ok: false, code: x.code ?? 'edit.unanswered', detail: String(x.message ?? x).slice(0, 200), sent: true }; }
   if (answer.ok === false) {
     // one that nobody answered may have gone in: its models stay, and the answer names them
     if (answer.code === 'edit.unanswered' || answer.sent === true) return { ...answer, ...what, ...(b.sent.length ? { uploaded: b.sent } : {}), then: 'it may have gone in: the same command again sends only what this world lacks' };
-    const left = await b.back();
-    return { ...await namedPart(answer, e, ask), ...what, ...left, ...(left.uploads_left ? { then: 'uploads remove <hash> takes a model away again an hour after an edit named it' } : {}) };
+    return { ...await namedPart(answer, e, ask), ...what, ...await b.back() };
   }
   const things = e.place ? Object.fromEntries(e.place.things.map((o, i) => [cleanName(o.name), answer.names?.[e.base + i + 1] ?? null])) : null;
   return { ok: true, ...what, changed: true, ...comes, ...(things ? { things: Object.keys(things).length, ids: things } : {}), ...(answer.sequence !== undefined ? { sequence: answer.sequence } : {}), ...(answer.note ? { note: answer.note } : {}),
