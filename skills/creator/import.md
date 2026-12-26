@@ -11,7 +11,7 @@ When: an export into a world.
   which stayed away with its land; its things stand on your ground, a house as a whole. `take_land` says whether
   `--with-land` can take them. Where nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
   ground too uneven for a house; nothing changed.
-- `take_back` says how often to `undo` to have the world as it was, before anything else is edited.
+- `undo_all` takes the whole import back and leaves what was edited since, until the world restarts.
 - The looks of its things that no library has are added to the world's. Where the world has another look under the same
   name, the world's stays and the file's things are drawn by it (`looks_kept`).
 - `import.kind-missing`: things of kinds this world does not have, each kind with how many; nothing changed.

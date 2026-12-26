@@ -128,7 +128,7 @@ const KNOWN_JSON = Object.fromEntries([
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
     'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/souls-god 18, daemon/ops-creator 13'],
   ['a page that shows what this computer\'s own client answered',
@@ -137,7 +137,7 @@ const KNOWN_JSON = Object.fromEntries([
     'help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
-  ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/glb 1'],
+  ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],
   ['cleaned on a line after it',
     'check/state 4, find/page-names 1, home/news 2'],
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',

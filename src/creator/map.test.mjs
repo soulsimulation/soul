@@ -53,3 +53,37 @@ test('souls#6723: map names where the world\'s host puts new Souls, from the roo
   assert.deepEqual(mapOf({ nodes }, { 93: [-40000, 30500] }).arrives, [-40, 30.5]);
   assert.equal(mapOf({ nodes }).arrives, null, 'a world that says none');
 });
+
+// soulsimulation/soulsimulation#11133: three roads laid in three places were all said at [0, 0] with the size of the road's own model.
+test('soulsimulation#11133: what is laid along a line or over an area is said where it lies, with its size, and counts for the extent', () => {
+  const d = { nodes: [
+    { id: 'w-0', kind: 'souls:place', parent: null },
+    { id: 'w-1', kind: 'eden:ground', parent: 'w-0', at: [0, 0, 0] },
+    { id: 'w-2', kind: 'eden:road', parent: 'w-1', at: [0, 0, 0] },
+    { id: 'w-3', kind: 'eden:footpath', parent: 'w-1', at: [0, 0, 0] },
+    { id: 'w-4', kind: 'eden:place', parent: 'w-1', at: [0, 0, 0], name: 'The pond' },
+    { id: 'w-5', kind: 'eden:bench', parent: 'w-1', at: [-10000, 0, 5000], name: 'Bench' },
+    { id: 'w-6', kind: 'mine:river', parent: 'w-1', at: [5000, 0, 0], name: 'Brook' },
+  ] };
+  const entries = { 'eden:road': { geometry: { bounds_mm: [8000, 100, 60000] } }, 'eden:bench': { geometry: { bounds_mm: [1800, 900, 600] } } };
+  const shapes = [
+    { id: 'w-1', outline: null },
+    { id: 'w-2', line: [[40000, 0], [120000, 0]], width: 8000, outline: [[40000, -4000], [120000, -4000], [120000, 4000], [40000, 4000]] },
+    { id: 'w-3', line: [[0, 10000], [0, 40000], [40000, 40000]], width: 2000 },
+    { id: 'w-4', outline: [[-60000, -30000], [-40000, -30000], [-40000, -20000], [-60000, -20000]] },
+    { id: 'w-5' },
+    { id: 'w-6', line: [[0, 0], [30000, 40000]] },
+  ];
+  const map = mapOf(d, {}, entries, { shapes });
+  assert.deepEqual(map.roads.shown, [
+    { id: 'w-3', kind: 'eden:footpath', at: [20, 25], size: [42, 32], length: 70, width: 2 },
+    { id: 'w-2', kind: 'eden:road', at: [80, 0], size: [80, 8], length: 80, width: 8 },
+  ]);
+  assert.deepEqual(map.named.shown, [
+    { id: 'w-4', kind: 'eden:place', name: 'The pond', at: [-50, -25], size: [20, 10] },
+    { id: 'w-5', kind: 'eden:bench', name: 'Bench', at: [-10, 5], size: [1.8, 0.6] },
+    { id: 'w-6', kind: 'mine:river', name: 'Brook', at: [20, 20], size: [30, 40], length: 50 },
+  ]);
+  assert.deepEqual([map.extent.west, map.extent.east, map.extent.north, map.extent.south], [-60, 120, -30, 41]);
+  assert.deepEqual(mapOf(d, {}, entries).roads.shown[0].size, [8, 60], 'without the plan, as before');
+});
