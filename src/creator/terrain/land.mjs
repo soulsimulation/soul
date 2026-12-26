@@ -31,7 +31,7 @@ import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
 import { shapeOps } from '../shapes.mjs';
 import { overlap } from '../space.mjs';
-import { bridgeOf } from './bridge.mjs';
+import { bentBridge, bentBy, bridgeOf } from './bridge.mjs';
 import { courseOutline } from './water.mjs';
 import { quatOfYaw } from '../named.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
@@ -463,22 +463,40 @@ function watersAndKinds(copy, id) {
   return { waters, records };
 }
 
+const BRIDGE = 'eden:bridge';
+/** Whether this world walks its own bridge along the line it is laid on (soulsimulation/soulsimulation#11070; `walks`: `walksServed`). */
+const walksItsLine = (plans) => Boolean(plans?.().walks?.includes(BRIDGE));
+/** `line` with `by` metres more at each of its ends. */
+const longer = (line, by) => {
+  const on = (p, q) => { const k = by / Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + (p[0] - q[0]) * k, p[1] + (p[1] - q[1]) * k]; };
+  return [on(line[0], line[1]), ...line.slice(1, -1), on(line.at(-1), line.at(-2))];
+};
+const titleOf = (a) => (typeof a.title === 'string' && a.title.trim() ? a.title.trim() : 'bridge');
+
 /** #11069: the batch that lays a bridge. Its kind first, as an edit of its own (`only: 'kind'`; `bridge.kind-here` when the
  *  world has this very one): the engine gives a thing its floor only when its kind stood in the world before. A check takes
  *  both together. */
 function bridgeOps(copy, g, a, ground, plans) {
-  let b, records, waters;
+  let b, bent, records, waters;
   try {
-    const found = watersAndKinds(copy, g.id);
+    const found = watersAndKinds(copy, g.id), path = a.path !== undefined ? list(a.path, 'path', 2) : null;
     ({ records, waters } = found);
-    b = bridgeOf({ ...(a.path !== undefined ? { path: list(a.path, 'path', 2) } : { at: pt(a.at, 'at') }), ...(a.metres !== undefined ? { length: n(a.metres, 'metres', 1, 60) } : {}),
-      ...(a.width !== undefined ? { width: n(a.width, 'width', 0, 100) } : {}), ...(a.height !== undefined ? { height: n(a.height, 'height', 0, 100) } : {}) }, { ground, waters: found.waters });
+    const asked = { ...(path ? { path } : { at: pt(a.at, 'at') }), ...(a.metres !== undefined ? { length: n(a.metres, 'metres', 1, 60) } : {}),
+      ...(a.width !== undefined ? { width: n(a.width, 'width', 0, 100) } : {}), ...(a.height !== undefined ? { height: n(a.height, 'height', 0, 100) } : {}) };
+    if (path && bentBy(path) && walksItsLine(plans)) bent = bentBridge(asked, { waters });
+    else b = bridgeOf(asked, { ground, waters });
   } catch (e) { return no(e.code ?? 'land.flag', e.message); }
   // what stands on its way, with a metre to step on it at each end; what floats on the water stays under it
-  const centre = [b.at[0], b.at[2]], way = boxAt(centre, [b.width / 2, b.length / 2 + 1], b.yaw), floats = (t) => t.prints.every((p) => waters.some((w) => p.every(([x, z]) => inRing(w.outline, x, z))));
-  const on = inWay(standing(copy, g, plans), way).filter((t) => !floats(t));
+  const ways = bent ? along(longer(bent.path, 1), bent.width / 2) : [boxAt([b.at[0], b.at[2]], [b.width / 2, b.length / 2 + 1], b.yaw)];
+  const floats = (t) => t.prints.every((p) => waters.some((w) => p.every(([x, z]) => inRing(w.outline, x, z)))), all = standing(copy, g, plans);
+  const on = [...new Set(ways.flatMap((way) => inWay(all, way)))].filter((t) => !floats(t));
   if (on.length) return no('bridge.things-there', `${on.length} thing(s) stand on its way: ${on.slice(0, 4).map((t) => `${t.kind} ${t.id}, at ${r2(t.x)},${r2(t.z)}`).join('; ')}${on.length > 4 ? '; ...' : ''}`);
-  const entry = JSON.stringify(b.record), has = records.get(JSON.stringify(sorted(b.record))), title = typeof a.title === 'string' && a.title.trim() ? a.title.trim() : 'bridge';
+  if (bent) {
+    if (a.only === 'kind') return no('bridge.kind-here', BRIDGE);
+    const laid = shapeOps(BRIDGE, { path: JSON.stringify(bent.path), width: bent.width, fields: { [NAME]: { words: titleOf(a) } } }, g.id);
+    return laid.ok === false ? laid : { ...laid, says: `a bridge along ${bent.path.length} points, ${bent.width} m wide, which Souls walk along its bends` };
+  }
+  const entry = JSON.stringify(b.record), has = records.get(JSON.stringify(sorted(b.record))), title = titleOf(a);
   if (a.only === 'kind') return has ? no('bridge.kind-here', has) : { ops: [{ op: 'define', name: 1, entry }], says: `the kind ${b.record.kind}` };
   if (a.only === 'bridge' && !has) return no('bridge.kind-late', `${b.record.kind} is made, and this copy of the world has not got it yet`);
   return {
@@ -495,9 +513,10 @@ export function landOps(copy, a, plans = null) {
   if (!g || !g.tiles.length || !g.tileMm) {
     if (!a.kind) return no('land.no-ground', 'this world has no open ground with tiles');
     // no ground to dig: laid as a mark on the ground, as it always was there, and said
+    if (a.land === 'bridge' && a.only === 'kind') return no('bridge.kind-here', a.kind); // one edit, not a second bridge
     const f = ['path', 'area', 'rect', 'circle'].find((k) => a[k] !== undefined), title = typeof a.title === 'string' && a.title.trim() && a.title !== a.land ? a.title.trim() : null;
     const laid = shapeOps(a.kind, { [f]: a[f], ...(f === 'path' ? { width: a.width ?? 6 } : {}), ...(a.in !== undefined ? { in: a.in } : {}), ...(title ? { fields: { [NAME]: { words: title } } } : {}) }, g?.id);
-    return laid.ok === false ? laid : { ...laid, says: `${laid.says}: ${a.land === 'bridge' ? 'a picture that carries nobody, for this world\'s ground has no heights to stand a bridge on' : 'a mark on the ground and no water, for this world\'s ground cannot be dug, and Souls walk across it'}` };
+    return laid.ok === false ? laid : { ...laid, says: `${laid.says}: ${a.land === 'bridge' && walksItsLine(plans) ? 'Souls walk it along its line' : a.land === 'bridge' ? 'a picture that carries nobody, for this world\'s ground has no heights to stand a bridge on' : 'a mark on the ground and no water, for this world\'s ground cannot be dug, and Souls walk across it'}` };
   }
   if (a.verb === 'expand' || a.land === 'extend') return extentOps(g, a);
   const metres = (x, z) => Number(heightAt(g.tiles, g.tileMm, BigInt(Math.round(x * 1e6)), BigInt(Math.round(z * 1e6))) ?? 0n) / 1e6;

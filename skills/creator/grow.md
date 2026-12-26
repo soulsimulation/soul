@@ -10,8 +10,8 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
 - Water is dug; Souls go round it: `place eden:pond` (`lake`, `river`, `channel`) `--at x,z [--size 12x8]`, or `--path
   '[[x,z],...]' --width m`, `--area`, `--circle`. Its banks differ by 1.5 m at most. Refused where a thing stands, with
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
-- `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: straight,
-  flights at its ends; Souls walk on it.
+- `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
+  walk it; bent only if the world can.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
   `sky --palette <name>` (`clear-day`, `dusk`, ...); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
