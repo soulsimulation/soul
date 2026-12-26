@@ -255,6 +255,7 @@ import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
+import { doesIn } from '../together/together.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
@@ -2552,7 +2553,9 @@ function onEntry(e, raw = null) {
       // Who declined, or did not answer (the event's field 3), for the offerer. One asked is told its offer's `from`,
       // and the offer's word from the offer it was told of (its node may never have been in this Soul's copy).
       const was = n?.from ? logged.findLast((x) => (x.what === 'offered' ? x.offer : x.what === 'invited' ? x.conversation : null) === n.conversation) : null;
-      if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
+      // soulsimulation#10932: one asked sees what its members do, in order, before it says yes
+      const does = n?.kind === 'together' && n.what === 'offered' ? doesIn(activitiesServed(home, seat.world), ev.fields?.[2]) : null;
+      if (n) note({ ...n, ...(does ? { does } : {}), ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
     // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended
     // #9552: what the world says to this member of its hold, in words: one such event is in an entry of its own

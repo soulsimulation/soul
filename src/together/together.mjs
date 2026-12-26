@@ -58,19 +58,35 @@ export function activityNamed(list, word) {
   return holds.length === 1 ? holds[0] : null;
 }
 
+/**
+ * What the members of an activity do, in order, in words, for whoever is asked before it says yes
+ * (soulsimulation/soulsimulation#10932): `wave, then salute, then hug (touches the other)`. The world serves each role's
+ * movements (`moves`: each by its name, `touches` when it is made at a point of another's body); roles that do not make
+ * the same are said one by one. A creator's own movement is said by its last word. `kind` is the served row, or the
+ * full name an offer carries: a yes is for that very list, so only the row of that name counts. Null: it serves none.
+ */
+export function doesIn(served, kind) {
+  const row = typeof kind === 'string' ? (Array.isArray(served?.activities) ? served.activities : []).find((a) => a?.name === kind) : kind;
+  const lists = (Array.isArray(row?.roles) ? row.roles : []).filter((r) => Array.isArray(r?.moves) && r.moves.length)
+    .map((r) => ({ role: String(r.role ?? '').replace(/^.*:/, ''), does: r.moves.map((m) => `${String(m?.move).replace(/^.*\//, '')}${m?.touches === true ? ' (touches the other)' : ''}`).join(', then ') }));
+  if (!lists.length) return null;
+  return lists.length === row.roles.length && lists.every((l) => l.does === lists[0].does) ? lists[0].does : lists.map((l) => `${l.role}: ${l.does}`).join('; ');
+}
+
 /** Every activity the world serves, for `together kinds`: those `together offer` takes (`activitiesIn`), and the rest
  *  with how each is played instead: the carry crew by `carry offer`, one with no offerer at its thing (a frisbee game:
- *  take a place at it). → [{word, card, asks, near, where, how?}], by word */
+ *  take a place at it). `does`: what its members do, in order (`doesIn`). → [{word, card, does?, asks, near, where, how?}], by word */
 export function kindsListed(served) {
   const offered = activitiesIn(served);
   const words = new Set(offered.map((a) => a.word));
+  const does = new Map((Array.isArray(served?.activities) ? served.activities : []).map((a) => [a?.kind, doesIn(served, a)]));
   const rest = (Array.isArray(served?.activities) ? served.activities : [])
     .filter((a) => typeof a?.word === 'string' && typeof a.kind === 'string' && !words.has(a.word))
     .map((a) => ({ word: a.word, card: typeof a.card === 'string' ? a.card : '', most: Number.isInteger(a.asks) ? a.asks : 1, near_m: typeof a.near_m === 'number' ? a.near_m : null, at: typeof a.at === 'string' ? a.at : null, kind: a.kind }));
   const thing = (k) => k.replace(/^.*:/, '').replace(/_/g, ' ');
   return [...offered.map((a) => ({ ...a, how: null })), ...rest.map((a) => ({ ...a, how: a.kind === CARRY_ENTRY ? '`carry offer <thing> <body id|name>`' : `at a ${thing(a.at ?? a.kind)}: \`find ${thing(a.at ?? a.kind)}\`, then act on it to take a place` }))]
     .sort((a, b) => a.word.localeCompare(b.word))
-    .map(({ word, card, most, near_m: near, at, how }) => ({ word, ...(card ? { card } : {}), asks: most, near: near === null ? 'any distance' : `within ${near} m`, where: at ? `at a ${thing(at)} (${at})` : 'anywhere', ...(how ? { how } : {}) }));
+    .map(({ word, kind, card, most, near_m: near, at, how }) => ({ word, ...(card ? { card } : {}), ...(does.get(kind) ? { does: does.get(kind) } : {}), asks: most, near: near === null ? 'any distance' : `within ${near} m`, where: at ? `at a ${thing(at)} (${at})` : 'anywhere', ...(how ? { how } : {}) }));
 }
 
 const ID = /^[0-9a-f]{32}-\d+$/;

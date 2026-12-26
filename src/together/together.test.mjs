@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { offerNote, offerPlace } from '../converse/converse.mjs';
 import { giveIntents } from '../give/give.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { activitiesIn, activityNamed, kindsListed, touchOf, togetherIntents } from './together.mjs';
+import { lineOf } from '../daemon/stream-lines.mjs';
+import { activitiesIn, activityNamed, doesIn, kindsListed, touchOf, togetherIntents } from './together.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const pin = (k) => `${k}_activity@1220${'0f'.repeat(32)}`;
@@ -134,4 +135,20 @@ test('an offer goes on the open ground, never under the seat this Soul sits on',
   rows.delete(ground);
   assert.equal(offerPlace(rows, me), bench, 'with no ground in the copy, where it stands');
   assert.equal(offerPlace(new Map(), me), null);
+});
+
+test('soulsimulation#10932: whoever is asked sees what an activity does, in order, and what touches, before it says yes', () => {
+  const greet = [{ move: 'wave' }, { move: 'mine:welcome@1220ab/salute' }, { move: 'hug', touches: true }];
+  const row = (kind, one, other) => ({ kind, name: pin(kind), word: kind.replace(/^.*:/, '').replace(/_/g, '-'), card: '', offerer: 'mine:one', asks: 1,
+    roles: [{ role: 'one', most: 1, ...(one ? { moves: one } : {}) }, { role: 'other', most: 1, ...(other ? { moves: other } : {}) }] });
+  const served = { activities: [row('mine:welcome', greet, greet), row('mine:thanks', [{ move: 'bow' }], [{ move: 'wave' }, { move: 'clap' }]), row('eden:follow')] };
+  assert.equal(doesIn(served, pin('mine:welcome')), 'wave, then salute, then hug (touches the other)');
+  assert.equal(doesIn(served, pin('mine:thanks')), 'one: bow; other: wave, then clap');
+  assert.equal(doesIn(served, pin('eden:follow')), null, 'it names no movement');
+  assert.equal(doesIn(served, 'mine:welcome_activity@1220ffff'), null, 'another version is another list');
+  assert.equal(doesIn(null, pin('mine:welcome')), null);
+  const rows = kindsListed(served);
+  assert.deepEqual(rows.map((r) => r.does), [undefined, 'one: bow; other: wave, then clap', 'wave, then salute, then hug (touches the other)']);
+  const line = lineOf({ kind: 'together', what: 'offered', touch: 'welcome', does: rows[2].does, offer: id(9), from: id(2) });
+  assert.equal(line.does, rows[2].does, 'the line a listening agent reads says it too');
 });
