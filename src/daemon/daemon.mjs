@@ -267,6 +267,7 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
+import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -1152,6 +1153,17 @@ const movesOf = new Map(); // sequence → its move's form (C14), until answered
 const joinsOf = new Set(); // own join sequences: only a successful receipt requests a post-birth copy
 
 // --- The socket to the gateway ------------------------------------------------------------------------------------
+// soulsimulation/soulsimulation#11063: a Soul's token the world refuses for good (`../home/taken.mjs`). A creator's seat, an
+// operator's and a hosted chat's have their own words. `wasTaken`: noted by a run before this one, so one refusal is enough.
+const endsTaken = () => seat.grant.actor !== 'creator' && !operating && process.env.SOULS_HOSTED !== '1';
+let wasTaken = takenFrom(home, soul) !== null, takenGone = false; // the note, also one about an older token, goes at the first sign-in
+const isTaken = () => endsTaken() && refusals >= (wasTaken ? 1 : 2);
+const TAKEN_TOLD_MS = 500, TAKEN_ASKED_MS = 8000;
+/** Waits for the world's word on a Soul noted as taken: whether it still is (false too when the world does not answer). */
+async function askedTaken() {
+  for (const end = performance.now() + TAKEN_ASKED_MS; wasTaken && !isTaken() && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 20));
+  return isTaken();
+}
 let ws = null, signedIn = false, attempt = 0, refusals = 0, stopping = false, since = Date.now(), signedInAt = 0;
 let replacedAt = null; // when another client of this Soul took it, while this daemon waits for its next command
 let unopened = 0; // dials since the last that opened a socket
@@ -1976,11 +1988,19 @@ function dial() {
       }
       let { kind, a, b, c, d, names, op, detail: said } = answerParts(wire.wireFrame(bytes));
       if (kind === 'outcome') {
-        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.close(); return; }
+        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
+          if (isTaken() && !stopping) {
+            try { noteTaken(home, soul); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
+            log('this computer may not play this Soul any longer: ending');
+            setTimeout(() => stop(null), TAKEN_TOLD_MS); // those waiting have read why by then
+          }
+          sock.close(); return;
+        }
         if (a === 'stream.resumed') counts.resumed++;
         if (a === 'stream.cannot-resume') counts.cannotResume++;
         log(`signed in: ${a}`);
         refusals = 0;
+        if (!takenGone) { wasTaken = false; takenGone = true; clearTaken(home, soul); }
         downSince = null;
         archived = archivedDue = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
@@ -2122,7 +2142,8 @@ function dial() {
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
     // keeps repeating backs off to minutes too (souls#6351).
-    const wait = reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
+    // #11063: asked again at once only when this very dial was refused, not while no gateway answers
+    const wait = sock.refused && endsTaken() && refusals === 1 ? SURE_MS : reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
     // Signed in, this socket held the Soul and a newer client took it. Not signed in, it asked only if free and a live
     // client holds it; unless its agent asked meanwhile (`takeBack`): then it falls through, and the Soul is taken.
     const held = step === 'stream';
@@ -4544,7 +4565,10 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
+        if (isTaken() && req.op !== 'stop') return takenAnswer(home, soul);
         const run = () => requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        // started again under a note: the world is asked first, so nothing is answered from the old copy meanwhile
+        if (wasTaken && endsTaken() && !['stop', 'log'].includes(req.op)) return askedTaken().then((gone) => (gone ? takenAnswer(home, soul) : run()));
         return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)

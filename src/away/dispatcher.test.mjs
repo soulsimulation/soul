@@ -92,6 +92,21 @@ test('only Souls with a token are served, and status and off never start a stopp
   assert.equal(off.ok, true); assert.deepEqual(off.failures, []);
   assert.equal(existsSync(join(f.home, 'souls', 's_held', 'runtime', 'daemon.log')), false);
 });
+test('soulsimulation/soulsimulation#11063: a Soul its owner took from this computer is left out of Away and named; the others are served, and with nobody left Away stays off', async (t) => {
+  const f = fixture(t, 2), [fern, bo] = f.souls, gone = { ok: false, code: 'token-refused', name: 'Fern', detail: 'Your owner has disconnected this computer from Fern.' };
+  const asked = [], ask = (out) => async (s) => { asked.push(s); return out.includes(s) ? gone : { ok: true }; };
+  const on = await setMode({ ...f, ask: ask([fern]) }, true);
+  assert.deepEqual([on.ok, on.failures, on.taken], [true, [], [{ soul: fern, name: 'Fern', code: 'token-refused', say: gone.detail }]]);
+  assert.deepEqual(asked, [fern, bo]);
+  assert.equal(readState(f.home).enabled, true);
+  const none = await setMode({ ...f, ask: ask([fern, bo]) }, true);
+  assert.deepEqual([none.ok, none.failures.map((x) => x.soul)], [false, [fern, bo]]);
+  // a dispatch that finds its process gone does not take that answer for a running one
+  const down = async () => { throw Object.assign(new Error('connect ENOENT'), { code: 'ENOENT' }); };
+  await setMode({ ...f, ask: async () => ({ ok: true }) }, true);
+  assert.equal((await dispatch({ ...f, ask: down, monitor: false, restart: async () => gone, run: () => assert.fail('nobody to serve') })).reason, 'idle');
+  assert.deepEqual([readState(f.home).restartFailed[fern].code, readState(f.home).restartFailed[fern].say], ['token-refused', gone.detail]);
+});
 /** A fixture whose first Soul's daemon is down: asked, it is not running until `restart` starts it again. */
 function downFixture(t) {
   const f = fixture(t, 1), soul = f.souls[0], ask = f.ask;
