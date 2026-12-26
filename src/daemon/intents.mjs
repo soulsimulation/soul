@@ -359,8 +359,9 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       out.push({ verb: `${NS}:walk`, this: ground, point: at.point });
       if (bound) list[i] = `walk:${at.point.map((v) => v / 1e6).join(',')}`; // the side is as this Soul sees it now
     }
-    // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it
-    else if (/^sit:/.test(w) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
+    // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it; not the first
+    // word of a name whose quotes are gone (`sit:Long bench`, as a rule keeps its words): that is one name, below
+    else if (/^sit:/.test(w) && !nameGoesOn(list, i) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
     // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`): the one thing
     // they name (souls#6429), else refused with the choices
     else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrong())) {

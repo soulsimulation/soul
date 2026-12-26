@@ -128,6 +128,9 @@ test('#11017: a place the thing has not is refused when the rule is made; a kind
   }
   assert.deepEqual(kept(), [], 'nothing is saved');
 
+  const byName = rule('in 14m', 'sit:Long bench');
+  assert.deepEqual([byName.ok, byName.added?.acts], [true, [`sit:${bench}`]], 'a name of several words is one thing');
+  assert.equal(cli(SOULS, a.home, ['rule', 'remove', byName.added.id]).ok, true);
   assert.equal(rule('in 11m', 'sit:bench', 'seat=left').ok, true, 'any bench');
   assert.equal(rule('in 12m', 'sit:stump', 'seat=left').ok, true, 'any stump: which one is chosen when it is due');
   assert.equal(rule('in 13m', `lie:${tent}`, 'place=sleep').ok, true, 'a tent that is still folded');
