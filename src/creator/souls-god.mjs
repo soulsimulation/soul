@@ -141,12 +141,13 @@
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
 //                                                with the models its own kinds are drawn by
-//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine]   such a file's nodes into this world, as
+//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine] [--dry]   such a file's nodes into this world, as
 //                                                edits, parents first; before them the models it lacks. What stands here
 //                                                stays as it is, land and names too, unless --with-land, --over-mine.
 //                                                Things of a kind this world does not have are named and nothing is
 //                                                sent; --without-them leaves them out. One that stopped goes on by the
-//                                                same command, and places nothing twice
+//                                                same command, and places nothing twice. --dry says what would come
+//                                                in and what would stay away, and sends nothing
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -1503,8 +1504,8 @@ export function requestOf(argv) {
     return { named: { file: absolute(files[0]), dry: rest.includes('--dry-run'), ...(terrain ? { terrain: absolute(terrain) } : {}) }, creator };
   }
   if (verb === 'export' || verb === 'import') {
-    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
-    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine]' : '[file]'}`);
+    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over', '--dry': 'dry' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
+    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine] [--dry]' : '[file]'}`);
     return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
