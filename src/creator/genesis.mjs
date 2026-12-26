@@ -251,6 +251,11 @@ const theOne = (nodes, such) => { const all = (nodes ?? []).filter(such); return
 const LAND_SAID = { 24: 'land', 25: 'land', 89: 'sky', 103: 'ground cover' };
 /** The outline and the line a thing is drawn on, in its parent's frame. */
 const DRAWN_ON = [11, 16];
+/** The boxes a thing is solid over. */
+const F_SOLIDS = 12;
+/** Whether a thing of this record that stands without boxes has none on purpose: a place outdoors (a hill, whose shape is the land's). A world
+ *  writes no boxes for one when it starts, as it does for a thing; and one with ways or a building's plan of its own is none, whose floors the world adds. */
+export const standsUnboxed = (entry) => entry?.owner === 'place' && !entry.building && !['solids_mm', 'floors', 'stairs', 'ladders'].some((k) => entry.geometry?.[k] !== undefined);
 /** The most the ground under a building may differ from what it stood on, µm: more, and it hangs or sinks. */
 const UNEVEN = 500_000;
 /** How far two boxes may meet and only touch, µm, as the world has it. */
@@ -380,7 +385,7 @@ function withLooks(own, given, other) {
  * stands in or on them (`left_out`).
  * `heights`: `{ here, there }`, the ground's height under a point in the world and in the file (`named.mjs` liftOf), so that
  * a thing that stood on the file's ground stands on this one, with all that is in and on it; what cannot is in `nowhere`.
- * `half`: half the width and depth of a kind (µm), or null.
+ * `half`: half the width and depth of a kind (µm), or null. `unboxed`: whether a kind is one that stands without boxes on purpose (`standsUnboxed`).
  * `had`: what an import of this file into this world that stopped had come to (`import-record.mjs`): `placed` and `matched`,
  * the file's id to the world's, `land`, whether the file's came with it, and `set`, the world's fields it had set. What was placed and still stands is that node, and
  * is not touched again; nor is a field that was set. What the world held was found by the first run: what has come since is
@@ -421,7 +426,7 @@ export function importOf(file, target, { pinned = [], without = false, had = {},
     { said: { ...said, left_out, ...(gone.size > plan.lacks.length ? { left_out_with_them: gone.size - plan.lacks.length } : {}) } });
 }
 
-function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null, notLooks }) {
+function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null, unboxed = () => false, notLooks }) {
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
@@ -555,6 +560,9 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       pending.push({ ...l, ...found, door: doors.get(l.id) });
     }
   }
+  // A world makes a box of its kind's bounds for what is placed without boxes. A hill of the file that had none where it stood says so, or
+  // nobody could walk on the 200 m round it (soulsimulation/soulsimulation#11065). Anything else goes as it always did.
+  const asSolid = (n, fields) => (n.fields?.[F_SOLIDS] === undefined && !DRAWN_ON.some((f) => n.fields?.[f] !== undefined) && unboxed(n.kind) ? { ...fields, [F_SOLIDS]: [] } : fields);
   const counts = { placed: 0, kinds: 0, set: 0, matched: matched.length, linked: 0, links: unlinked, dropped: 0, droppedFields: new Map() };
   const drop = (n, k) => { counts.dropped++; const key = `${n.kind.replace(/@.*/, '')} ${k}`; counts.droppedFields.set(key, (counts.droppedFields.get(key) ?? 0) + 1); };
   const fieldsOf = (n) => {
@@ -633,7 +641,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
         const parent = ids.get(n.parent), sup = n.pose?.support?.node;
         if (!parent || (sup && !ids.has(sup))) { k++; continue; }
         // A field too deep for a place (a floor's outlines) is set on the new node in the same edit.
-        const fields = fieldsOf(n), deep = Object.keys(fields).filter((f) => depthOf(fields[f]) > PLACE_DEPTH);
+        const fields = asSolid(n, fieldsOf(n)), deep = Object.keys(fields).filter((f) => depthOf(fields[f]) > PLACE_DEPTH);
         if (ops.length + 1 + deep.length > OPS_MOST || names.size >= cap) break;
         todo.splice(k, 1);
         const name = names.size + 1;
