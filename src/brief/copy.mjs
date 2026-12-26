@@ -545,7 +545,7 @@ export function rowsOf(copy) {
 }
 const NO_RENAMES = new Map();
 /** An import name: lower-case words joined by hyphens (`place-region-canal-quarter`), as an importer gives them. */
-const IMPORT_NAME = /^[a-z0-9_]+(-[a-z0-9_]+)+$/;
+export const IMPORT_NAME = /^[a-z0-9_]+(-[a-z0-9_]+)+$/;
 /**
  * souls#7822: the live titles of import names. A names batch titles one node and keeps its import name among its other
  * names (field 101), but an importer may have given the same import name to more than one node (a region's zone and
