@@ -273,6 +273,9 @@ test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'
   assert.equal(await drew(['chrome', 'msedge']), 'chromium');
   assert.equal(await drew(['chrome', 'msedge', 'chromium']), 'default', 'only the headless shell: Playwright\'s default drew it');
   await assert.rejects(drew(['chrome', 'msedge', 'chromium', 'default']), (e) => e.code === 'no-browser' && e.message === `${NO_BROWSER} (no Chrome, Edge or Chromium found)`);
+  const says = (line) => shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: { chromium: { launchPersistentContext: async () => { throw new Error(line); } } } }).then(() => null, (e) => e.message);
+  assert.match(await says('Failed to create a ProcessSingleton: the profile is already in use'), /^another picture is being drawn on this computer.* Ask again in a minute\./);
+  assert.equal(await says("Executable doesn't exist at /home/lockwood/.cache/chrome"), `${NO_BROWSER} (no Chrome, Edge or Chromium found)`, 'a folder called so is no lock');
   assert.equal(NO_BROWSER, 'Pictures are not set up on this computer. `recordings setup` says what is missing.');
   assert.doesNotMatch(NO_BROWSER, /\bnp[mx]\b/);
   const pictures = help(home, null, 'pictures').text; // K32 (#6083): the pictures page
