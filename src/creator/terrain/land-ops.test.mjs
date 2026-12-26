@@ -173,6 +173,9 @@ test('#11054: a house whose middle is on the bank and whose wall is in the water
   assert.ok(landOps(copy, a, plans([0.5, 0.5])).ops, 'a small thing there is beside it');
   const house = landOps(copy, a, plans([5, 5])); assert.equal(house.code, 'land.things-there', JSON.stringify(house));
   const [cx, cz] = free(house); assert.ok(Math.hypot(Math.max(0, Math.abs(cx - x) - 5), Math.max(0, Math.abs(cz - z) - 5)) >= 6, `${cx},${cz} is free of a house 10 m wide at ${x},${z}`);
+  // a river keeps a metre from a wall along its whole length, not at its ends alone
+  const river = landOps(copy, { land: 'river', path: JSON.stringify([[x - 30, z + 7], [x + 30, z + 7]]), width: 6 }, plans([12, 5])), way = JSON.parse(/--path '(.*?)'/.exec(river.detail)[1]);
+  assert.ok(Math.abs(way[0][1] - z) >= 5 + 3 + 1, `${way[0][1]} keeps a metre from a wall at ${z + 5}`);
   // the same with a street, or a lake that is a thing, over that free ground
   for (const flat of [{ solid: false, line: [[cx - 60, cz], [cx + 60, cz]] }, { solid: false, outline: [[cx - 20, cz - 8], [cx + 20, cz - 8], [cx + 20, cz + 8], [cx - 20, cz + 8]] }]) {
     const no = landOps(copy, a, plans([5, 5], flat)), [ex, ez] = free(no) ?? [];

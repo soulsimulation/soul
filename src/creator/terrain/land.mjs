@@ -394,9 +394,19 @@ function standing(copy, g, plans) {
   }
   return out;
 }
-const inWay = (all, ring) => all.filter((t) => t.prints.some((p) => overlap(p, ring)));
-/** `ring` with a metre round it, about its middle: the ground the bed's edge may change. */
-const wider = (ring) => { const c = [0, 1].map((i) => ring.reduce((s, p) => s + p[i], 0) / ring.length); return ring.map((p) => { const v = [p[0] - c[0], p[1] - c[1]], l = Math.hypot(...v) || 1; return [p[0] + v[0] / l, p[1] + v[1] / l]; }); };
+const boxes = new WeakMap();
+/** Whether two outlines overlap; the boxes round them first, kept, for a search asks it of every thing hundreds of times. */
+const meets = (p, q) => {
+  const [a, b] = [p, q].map((ring) => { let v = boxes.get(ring); if (!v) boxes.set(ring, v = [0, 1].flatMap((i) => { const c = ring.map((x) => x[i]); return [Math.min(...c), Math.max(...c)]; })); return v; });
+  return a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3] && overlap(p, q);
+};
+const inWay = (all, ring) => all.filter((t) => t.prints.some((p) => meets(p, ring)));
+/** `ring` with a metre round it, each side of it moved out: the ground the bed's edge may change. */
+const wider = (ring) => {
+  const r = ring.filter((p, i) => Math.hypot(p[0] - ring.at(i - 1)[0], p[1] - ring.at(i - 1)[1]) > 1e-6), turn = Math.sign(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) || 1;
+  const away = r.map((p, i) => { const q = r[(i + 1) % r.length], d = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(...d); return [(turn * d[1]) / l, (-turn * d[0]) / l]; });
+  return r.map((p, i) => { const a = away.at(i - 1), b = away[i], k = 1 / Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]); return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k]; });
+};
 /** The words of a water asked for `dx`, `dz` metres further on: `[words of the request, the command]`. */
 function furtherOn(a, dx, dz) {
   const by = ([x, z]) => [r2(x + dx), r2(z + dz)], words = { ...a }, said = [a.kind ? `place ${a.kind}` : `land ${a.land}`];
@@ -419,8 +429,8 @@ function elsewhere(copy, g, a, metres, all) {
     try { ring = landformOf(a.land, { ...words, banks: 'even' }, metres, 'l').outline; } catch { continue; }
     if (!ring.every(on) || points.some(([x, z]) => inRing(ring, x, z))) continue;
     const room = wider(ring);
-    if (inWay(all, room).length || all.some((t) => t.laid.some((p) => overlap(p, room)))) continue;
-    if (rings.some((w) => overlap(w, room))) continue;
+    if (inWay(all, room).length || all.some((t) => t.laid.some((p) => meets(p, room)))) continue;
+    if (rings.some((w) => meets(w, room))) continue;
     return said;
   }
   return null;
