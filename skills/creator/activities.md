@@ -29,7 +29,8 @@ A record or a short file may bring movements in `moves`, by name; its own steps 
   "draw": {"keys": [{"at_permille": 0, "hands": [null, [60, 20, -600]]},
     {"at_permille": 300, "hands": [null, [200, 130, 170]]}, {"at_permille": 700, "hands": [null, [200, 130, 170]]},
     {"at_permille": 1000, "hands": [null, [60, 20, -600]]}]}}},
-"forms": {"salute": {"who": "anyone", "starts": "act", "steps": [{"step": "move", "move": "salute"}]}}
+"forms": {"salute": {"who": "anyone", "starts": "act", "needs": [], "effects": [],
+  "steps": [{"step": "move", "move": "salute"}]}}
 ```
 
 - Each key is a moment (`at_permille`, thousandths of the whole) and `hands`: `[left, right]`, each
