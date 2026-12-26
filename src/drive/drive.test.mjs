@@ -461,3 +461,27 @@ test('where the world drives nothing on the ground, a drive is refused with the 
   assert.deepEqual([out.code, out.try.act], ['drive-not-here', `walk:${id(2)}`]);
   assert.equal(refusal(() => driveAct('the inn', { ...world({ 11: 1 }), drives: false })).try.act, 'rise');
 });
+
+// soulsimulation/soulsimulation#10926: a bus goes from stop to stop while somebody sits at its wheel, and nowhere else.
+test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off at', () => {
+  const BUS = { slots: { seat_1: {}, seat_4: {} }, ride: { line: { driver: 'seat_4' } },
+    forms: { board: { effects: [{ change: 'reparent', what: 'actor', into: { arg: 'seat' } }] }, take_the_wheel: { effects: [{ change: 'reparent', what: 'actor', into: 'seat_4' }] } } };
+  const street = (seats) => {
+    const w = world(), bus = { id: id(30), name: 'Round Bus', kind: 'eden:open_bus', titled: true, at: [0, 0] }, hex = (n) => Uint8Array.from(Buffer.from(`${'0'.repeat(31)}1`, 'hex').toString('hex').match(/../g).map((h) => parseInt(h, 16)));
+    Object.defineProperty(bus, 'calls', { value: new Map([[1, [[0, [hex(31), 31]], [1, [hex(32), 32]]]], [3, 1]]) });
+    for (const r of [bus, { id: id(31), name: 'Camp Stop', at: [0, 5] }, { id: id(32), name: 'Beach Stop', at: [90, 25] }]) w.rows.set(r.id, r);
+    for (const n of Object.keys(seats)) w.rows.get(id(Number(n))).parent = id(30);
+    const { entryOf } = w;
+    return Object.assign(w, { entryOf: (r) => (r.id === id(30) ? BUS : entryOf(r)), slotOf: (b) => seats[Number(b.split('-')[1])] ?? null });
+  };
+  assert.deepEqual(driveAct(id(30), street({})), { word: `take_the_wheel:${id(30)}` });
+  assert.deepEqual(driveAct(id(30), street({ 11: 1 })), { word: `take_the_wheel:${id(30)}` }, 'a rider moves up to the wheel');
+  const taken = refusal(() => driveAct(id(30), street({ 12: 2 })));
+  assert.deepEqual([taken.code, taken.message, taken.try.act], ['drive-passenger', 'Bo drives "Round Bus": get on as a passenger where it stops', `board:${id(30)}`]);
+  assert.match(refusal(() => driveAct(id(30), street({ 11: 2 }))).message, /^you sit at the wheel of "Round Bus", and it goes from stop to stop by itself/);
+  const there = refusal(() => driveAct('the inn', street({ 11: 2 })));
+  assert.deepEqual([there.code, there.message], ['drive-line', 'you sit at the wheel of "Round Bus", and it goes from stop to stop by itself while you do: rise at "Beach Stop", its stop nearest to "The Inn"']);
+  const rider = refusal(() => driveAct('the inn', street({ 11: 1 })));
+  assert.deepEqual([rider.code, rider.try.act], ['drive-wheel-free', `take_the_wheel:${id(30)}`]);
+  assert.match(refusal(() => driveAct('the inn', street({ 11: 1, 12: 2 }))).message, /^Bo drives "Round Bus", which goes from stop to stop: rise at "Beach Stop"/);
+});
