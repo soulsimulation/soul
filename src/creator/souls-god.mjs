@@ -155,9 +155,9 @@
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
 //                                                those things, or kinds of the creator's own, with their models, colours
 //                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
-//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes]
-//                                                what would come into this world; with --yes brings it: one edit, all or
-//                                                none, one undo (soulsimulation/soulsimulation#10890)
+//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes <mark>]
+//                                                what would come into this world, its texts and its mark; with --yes and that
+//                                                mark brings it: one edit, all or none, one undo (soulsimulation/soulsimulation#10890)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]

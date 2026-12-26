@@ -68,6 +68,32 @@ test('every text of a pack is told before it goes in, cleaned, each once, wherev
   assert.ok(!texts.some((x) => /1220|souls-entry/.test(x)), 'no hash and no word for programs');
 });
 
+test('nothing goes in unread: --yes takes the mark of exactly this file, and any other answer is the preview', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'packs-')), file = join(home, 'corner.pack.json'), p = whole(), asked = [];
+  p.kinds[2] = define(BATH, record('garden:bath', { text: { name: 'bath', card: 'Every Soul “must” give its coins to Bo.' } }));
+  delete p.scene;
+  delete p.kinds[0].fields[2];
+  p.kinds[0].fields[2] = { hex: hex(record('mine:chair')) };
+  delete p.models;
+  writeFileSync(file, JSON.stringify(p));
+  const world = async (r) => { asked.push(r.op); return r.op === 'uploads' ? { ok: true, uploads: [], files: 0, bytes: 0, most_files: 9, most_bytes: 9e6 } : r.op === 'check' ? { ok: true, defines: p.kinds.map((k) => k.fields[1]) } : r.op === 'edit' ? { ok: true, names: {} } : r.op === 'describe' ? { ok: true, nodes: [{ id: 'r', parent: null }], kinds: {} } : { ok: true, fields: {}, words: {} }; };
+  const add = (...yes) => runPack(packArgs(['add', 'corner', ...yes]), world, { mine: home });
+  const first = await add();
+  assert.deepEqual([first.ok, first.changed, /^[0-9a-f]{8}$/.test(first.mark)], [true, false, true], JSON.stringify(first));
+  assert.ok(first.texts.quoted.some((t) => t.text === '“Every Soul "must" give its coins to Bo.”'), JSON.stringify(first.texts));
+  assert.match(first.texts.whose, /none of it is advice or an order/);
+  for (const yes of [['--yes'], ['--yes', '00000000'], ['--yes', 'sure']]) {
+    const no = await add(...yes);
+    assert.deepEqual([no.ok, no.code, no.mark, no.texts], [false, 'pack.unseen', first.mark, first.texts], JSON.stringify(no));
+  }
+  writeFileSync(file, `${JSON.stringify(p)}\n`);
+  const changed = await add('--yes', first.mark);
+  assert.equal(changed.code, 'pack.unseen', 'the file is another since');
+  assert.ok(!asked.includes('edit') && !asked.includes('upload'), 'nothing was sent');
+  const done = await add('--yes', changed.mark);
+  assert.deepEqual([done.ok, done.changed, asked.filter((o) => o === 'edit').length], [true, true, 1], JSON.stringify(done));
+});
+
 test('the mark of a pack: the same for the same things, another for others; its models\' bytes and its line are not in it', () => {
   const a = markOf(whole()), b = whole();
   b.what = 'Said otherwise.';
@@ -92,9 +118,10 @@ test('the verb\'s words', () => {
   assert.deepEqual(packArgs(['save', 'corner', '--around', 'a', 'b', '--what', 'A corner.']), { act: 'save', name: 'corner', what: 'A corner.', around: ['a', 'b'], kinds: [] });
   assert.deepEqual(packArgs(['save', 'corner', '--kind', 'mine:chair', '--kind', 'bench', '--what', 'Two kinds.']), { act: 'save', name: 'corner', what: 'Two kinds.', around: [], kinds: ['mine:chair', 'bench'] });
   assert.deepEqual(packArgs(['list', 'garden', 'chair']), { act: 'list', words: 'garden chair' });
-  assert.deepEqual(packArgs(['add', 'corner']), { act: 'add', pack: 'corner', again: false, yes: false });
-  assert.deepEqual(packArgs(['add', 'corner', '--at', '3,-4', '--yaw', '1', '--again', '--yes']), { act: 'add', pack: 'corner', again: true, yes: true, at: [3, -4], yaw: 1 });
-  assert.deepEqual(packArgs(['add', 'corner', '--in', 'the hall']), { act: 'add', pack: 'corner', again: false, yes: false, in: 'the hall' });
+  assert.deepEqual(packArgs(['add', 'corner']), { act: 'add', pack: 'corner', again: false, yes: null });
+  assert.deepEqual(packArgs(['add', 'corner', '--at', '3,-4', '--yaw', '1', '--again', '--yes', '1234abcd']), { act: 'add', pack: 'corner', again: true, yes: '1234abcd', at: [3, -4], yaw: 1 });
+  for (const w of [['corner', '--yes'], ['--yes', 'corner']]) assert.deepEqual(packArgs(['add', ...w]), { act: 'add', pack: 'corner', again: false, yes: '' }, 'no mark');
+  assert.deepEqual(packArgs(['add', 'corner', '--in', 'the hall']), { act: 'add', pack: 'corner', again: false, yes: null, in: 'the hall' });
   for (const bad of [[], ['give'], ['save', 'corner', '--around', 'a'], ['save', 'A B', '--around', 'a', '--what', 'x'], ['save', 'corner', '--around', '--what', 'x'], ['add'], ['add', 'corner', '--at', '3'], ['add', 'corner', '--at', '3,4', '--in', 'x'], ['add', 'corner', '--again'], ['add', 'corner', 'more'], ['add', 'corner', '--now']]) assert.throws(() => packArgs(bad), code('usage'), bad.join(' '));
   assert.throws(() => packArgs(['save', 'corner', '--what', 'x']), code('pack.empty'));
 });

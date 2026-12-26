@@ -55,7 +55,7 @@ const RIGHT = [
   ['label', 'screen', '--at', '1,0,1', '--in', 'f:1', '--yaw', '1', '--box', '1,1,1', '--ahead', '2', '--as', 'eden:television'], ['label', 'arm', '--on', 'a:1'],
   ['build', 'claim', 'yard', '--area', '0,0,4,4', '--helper', '--ttl', '30'], ['build', 'claim', 'yard', '--district', 'd1', '--plots', 'p1'], ['build', 'rewind', 'shed', '--to', 'roof'], ['build', 'start', 'shed', '--steps', 'a,b', '--brief', 'a shed'],
   ['event', 'g', 'a dance', '--when', '19:00', '--for', '30', '--at', '1,0,1', '--place', 'a:1'], ['announce', 'a:1', 'new', '--for', '30'], ['zone', 'green', 'park', '--rect', '0,0,4,4'], ['adopt', 'chair.glb', '--name', 'mine:chair', '--like', 'eden:chair', '--place', '--at', '1,2'],
-  ['pack', 'save', 'corner', '--kind', 'mine:chair', '--what', 'a chair'], ['pack', 'add', 'corner', '--at', '1,2', '--yaw', '1', '--again', '--yes'], ['pack', 'add', 'corner', '--in', 'g'],
+  ['pack', 'save', 'corner', '--kind', 'mine:chair', '--what', 'a chair'], ['pack', 'add', 'corner', '--at', '1,2', '--yaw', '1', '--again', '--yes', '1234abcd'], ['pack', 'add', 'corner', '--in', 'g'],
   ['scene', 'place', 'camp', '--at', '1,2', '--yaw', '1'], ['scene', 'place', 'camp', '--along', 'a:1', '--count', '2', '--side', 'left'], ['weather', '--kind', 'rain', '--minutes', '5'], ['land', 'hill', '--at', '1,2', '--radius', '5', '--height', '3'],
 ];
 const SWITCH = new Set(['--when-clear', '--helper', '--place', '--again', '--yes']); // take no value (event's --place does)
