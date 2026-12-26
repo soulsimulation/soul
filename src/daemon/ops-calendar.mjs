@@ -18,9 +18,9 @@ import { nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
+let answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
 export function bind(d) {
-  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
 }
 
 /**
@@ -117,16 +117,21 @@ export function startsSeen(now = Date.now()) {
   if (wake.length) save();
 }
 
-/** soulsimulation#10999: an event this Soul is coming to was changed by its poster: told once, with what it was. */
+/** soulsimulation#10999: an event this Soul is coming to was changed by its poster: told once, with what it was. One line
+ *  waits for one event, the newest; it goes when the event does, or this Soul's interest in it. One that is over is not told. */
 function changesSeen(items, clock, nowMs) {
-  const { changed, known } = eventsChanged(items, state.comingAs ?? {}, ME);
+  const waiting = nextQueue.items.filter((i) => i.state === 'waiting' && i.line.what === 'event-changed').map((i) => i.line.event);
+  const { changed, known, over } = eventsChanged(items, state.comingAs ?? {}, ME, (id) => waiting.includes(id));
   if (JSON.stringify(known) === JSON.stringify(state.comingAs ?? {})) return;
   state.comingAs = known;
+  if (nextQueue.drop((l) => l.what === 'event-changed' && over(l.event))) saveNext();
   const rows = rowsOf(copy), cal = calendarOf(copy);
   for (const { item, was, words, time } of changed) {
     const view = { rows, me: ME, clock, cal, nowMs }, r = calendarRow(item, view), before = calendarRow({ ...item, ...was }, view);
-    note({ kind: 'event-changed', what: 'changed', item: item.id, ...(r.title !== undefined ? { title: r.title } : {}), ...(words ? { was: was.words } : {}),
-      ...(time ? { time: true, ...(r.at ? { at: r.at } : {}), ...(before.at ? { was_at: before.at } : {}), ...(r.startsInMinutes !== undefined ? { starts_in_minutes: r.startsInMinutes } : {}), ...(r.forMinutes !== undefined ? { for_minutes: r.forMinutes } : {}) } : {}),
+    if (r.phase === 'over') continue;
+    // no "in N minutes": the line may be read an hour from now, and `at` stays right
+    note({ kind: 'event-changed', what: 'changed', item: item.id, ...(r.title ? { title: r.title } : {}), ...(words ? { was: was.words } : {}),
+      ...(time ? { time: true, ...(r.at ? { at: r.at } : {}), ...(before.at ? { was_at: before.at } : {}), ...(r.forMinutes !== undefined ? { for_minutes: r.forMinutes } : {}) } : {}),
       ...(r.by ? { by: r.by } : {}) });
   }
   save();

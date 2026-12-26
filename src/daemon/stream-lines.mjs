@@ -136,7 +136,7 @@ export function lineOf(e, ctx = {}) {
         : TRY(`it has begun at ${nameSaid(e.place)} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
     // soulsimulation#10999: an event this Soul is coming to has new words or a new time: its interest stands, and how to drop it
     case 'event-changed': return { kind: 'member', what: 'event-changed', event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), ...(e.was !== undefined ? { was: e.was } : {}), ...(e.by ? { by: e.by } : {}),
-      ...(e.time ? Object.fromEntries(['at', 'was_at', 'starts_in_minutes', 'for_minutes'].filter((k) => e[k] !== undefined).map((k) => [k, e[k]])) : {}), untrusted: true,
+      ...(e.time ? Object.fromEntries(['at', 'was_at', 'for_minutes'].filter((k) => e[k] !== undefined).map((k) => [k, e[k]])) : {}), untrusted: true,
       ...TRY(`${e.by ? nameSaid(e.by) : 'its poster'} changed ${e.was !== undefined && e.time ? 'the words and the time' : e.time ? 'the time' : 'the words'} of an event you said you will come to; you are still on it. If it no longer suits you: \`calendar not-coming ${e.item}\``) };
     // soulsimulation/soulsimulation#9143: this Soul's line for a full role: its place (news), and what became of the
     // place when it came free (a turn)

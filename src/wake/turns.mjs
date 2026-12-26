@@ -202,7 +202,7 @@ export function chargeTurn(home, row, { soul } = {}) {
 export function unchargedWhy(lines) {
   const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
   const member = lines.filter((l) => !l.again && l.kind === 'member' && l.try !== undefined), turn = member.some((l) => l.what === 'your-turn'), move = member.some((l) => l.what === 'your-move'), began = member.some((l) => l.what === 'event-started');
-  return kinds.has('mail') ? 'with an owner message' : kinds.has('mail-over') ? 'an owner message that was over' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : began ? 'an event began where it stands' : member.some((l) => l.what === 'waiting') ? 'a build it is in waits' : member.some((l) => l.what === 'part') ? 'a part it carries in a build' : member.length ? 'an activity\'s end' : null;
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('mail-over') ? 'an owner message that was over' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : began ? 'an event began where it stands' : member.some((l) => l.what === 'waiting') ? 'a build it is in waits' : member.some((l) => l.what === 'part') ? 'a part it carries in a build' : member.length && member.every((l) => l.what === 'event-changed') ? 'an event it is coming to changed' : member.length ? 'an activity\'s end' : null;
 }
 
 /**
