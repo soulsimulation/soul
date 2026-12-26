@@ -25,6 +25,7 @@ import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { underGround } from '../creator/under-ground.mjs';
+import { walkedIn } from '../creator/walked-deck.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
@@ -473,7 +474,10 @@ async function editOnce(req) {
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
-  return closing(undo ? out : namingThing(withChoices(out, w.ops), w));
+  // soulsimulation/soulsimulation#11070: how what it laid is walked, read once the copy has the planks the world laid; an
+  // edit that is only checked lays none
+  const laid = a.answer === 1 && !undo && !check ? [...Object.values(a.names ?? {}), ...w.ops.map((o) => o?.node)] : [];
+  return closing(undo ? out : namingThing(withChoices(out, w.ops), w), laid.length ? (rows) => walkedIn(rows, laid) : undefined);
 }
 
 /** A whole build undone, step by step (#3694); with `to`, a rewind (#3727): only its edits after the last of that step.
