@@ -7,19 +7,25 @@
 // refused, by name (`kit.program`), so nothing is drawn other than it was written; behaviour (`actions`, `components`,
 // `state`, ...) is reported as not carried, since a creator's kind says what it does as `forms` in a record (`define`).
 
+import { readFileSync } from 'node:fs';
 import { boxOf } from './kind.mjs';
 
-const KINDS = new Set(['box', 'wedge', 'rbox', 'cyl', 'cone', 'capsule', 'sphere', 'ring', 'torus', 'arch', 'lathe', 'extrude', 'sweep']);
-/** A shape's keys that are lengths (one number, a point or a list of points), angles, or carried as written. */
+/** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
+ *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
+ *  byte (tools/carry.mjs, soulsimulation/soulsimulation#11032), so no list of them is kept by hand. */
+const PAGE = JSON.parse(readFileSync(new URL('../../packages/form-rules/shapes.json', import.meta.url), 'utf8'));
+const KINDS = new Set(Object.keys(PAGE.kinds));
+/** A shape's keys that are lengths (one number, a point or a list of points) and angles: the record's units, not the page's. */
 const LENGTH = ['at', 'size', 'r', 'r2', 'h', 'round', 'profile', 'polygon', 'holes', 'top', 'path', 'from', 'to', 'pivot'];
 const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
-const AS_IS = ['kind', 'segments', 'color', 'material', 'tint', 'collide', 'role', 'pattern', 'faces', 'when'];
+/** Carried as written: the page's other fields. A new one that is a number or a list has a unit nobody here knows, and is refused. */
+const AS_IS = ['kind', 'pattern', 'faces', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
 const PROGRAM = ['repeat', 'radial', 'mirror', 'outline'];
 /** Top-level kit keys this translation reads; the rest are reported back, never dropped silently. */
 const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette'];
 
 /** The most shapes one kind may have: the page draws nothing of a kind with more (its kit's own limit). */
-export const SHAPES_MOST = 96;
+export const SHAPES_MOST = PAGE.shapes_most;
 /** What gives each shape its size and form. Every shape takes `at`, the turns and the colours besides. */
 const FORM = {
   box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments', cone: 'r, h, segments',
@@ -33,7 +39,7 @@ const TURN = 'a turn is yaw (about the upright), pitch and roll', MEANT = {
   width: 'that is the first of size', depth: 'that is the last of size, or an extrude\'s h', length: 'that is one of size, or h', taper: 'a cyl has r at its foot and r2 at its top', diameter: 'give r, half of it', texture: 'give a material or a color', opacity: 'give the material glass',
 };
 /** Why `field` is not one a `kind` shape has, and those it has, in `unit`. */
-const noField = (where, field, kind, unit) => `${where}.${field} is not a shape field${MEANT[field] ? `: ${MEANT[field]}` : ''}. A ${kind} has at, ${FORM[kind]}; yaw, pitch, roll (${unit}); scale, color (#rrggbb) or tint (a palette name), material, glow, role, when`;
+const noField = (where, field, kind, unit) => `${where}.${field} is not a shape field${MEANT[field] ? `: ${MEANT[field]}` : ''}. A ${kind} has at, ${FORM[kind] ?? PAGE.kinds[kind].join(', ')}; yaw, pitch, roll (${unit}); scale, color (#rrggbb) or tint (a palette name), material, glow, role, when`;
 
 const refuse = (code, detail) => Object.assign(new Error(detail), { code });
 const mm = (v, what) => {
@@ -83,10 +89,11 @@ export function kindName(ns, name) {
 const tooMany = (n) => `${n} shapes: a page draws a kind of at most ${SHAPES_MOST}, and nothing at all of one with more. Use fewer, larger shapes`;
 
 /** What a shape may be made of, as a page knows it. A colour's name in the palette goes in `tint`. */
-const MATERIALS = ['wood', 'stone', 'plaster', 'brick', 'glass', 'metal', 'fabric', 'thatch', 'tile', 'ceramic', 'grass', 'water', 'sand', 'gravel', 'asphalt', 'cobble', 'dirt', 'rock', 'moss', 'mud', 'snow', 'leaf', 'bark', 'fur', 'feather', 'paint', 'plastic', 'paper', 'rubber', 'emissive'];
-const PATTERNS = ['marble', 'ashlar', 'planks', 'shingles', 'stripes', 'none'];
+const { enum: MATERIALS } = PAGE.fields.material, { minimum: SEGMENTS_LEAST, maximum: SEGMENTS_MOST } = PAGE.fields.segments;
 const HEX = /^#[0-9a-f]{6}$/i, whole = (v) => Number.isInteger(v);
-const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Number.isFinite), list = (least, one) => (v) => Array.isArray(v) && v.length >= least && v.length <= 64 && v.every(one);
+const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+/** A list of points: as many as the page takes of `field`, `what` they are. */
+const points = (field, n, what) => { const { minItems: least, maxItems: most } = PAGE.fields[field], one = numbers(n); return [(v) => Array.isArray(v) && v.length >= least && v.length <= most && v.every(one), `is ${least} to ${most} ${what}`]; };
 const over0 = [(v) => Number.isFinite(v) && v > 0, 'is more than 0'], from0 = [(v) => Number.isFinite(v) && v >= 0, 'is 0 or more'], word = [(v) => typeof v === 'string', 'is a word'], turn = [Number.isFinite, 'is a number'];
 /** A page's own rule for `when` (its kit's), and in a creator's kind each condition reads the thing's state: `@lit`. */
 const WHEN = /^!?\s*@[A-Za-z][\w-]*(?:\s*(?:!=|=|>=|<=|>|<)\s*[^&\s].*)?$/;
@@ -94,24 +101,24 @@ const WHEN = /^!?\s*@[A-Za-z][\w-]*(?:\s*(?:!=|=|>=|<=|>|<)\s*[^&\s].*)?$/;
  *  leaves the kind a plain box, or, worse, stops the page drawing whatever comes after it, for everybody who watches. */
 const FIELD = {
   at: [numbers(3), 'is [x, y, z]'], from: [numbers(3), 'is [x, y, z]'], to: [numbers(3), 'is [x, y, z]'], pivot: [numbers(3), 'is [x, y, z]'], size: [numbers(3), 'is [w, h, d]'], scale: [numbers(3), 'is [x, y, z]'],
-  yaw: turn, pitch: turn, roll: turn, r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= 3 && v <= 32, 'is a whole number, 3 to 32'], glow: [(v) => Number.isFinite(v) && v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
-  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= 32, 'is the name of a colour of the palette'], role: word,
-  when: [(v) => typeof v === 'string' && v.length <= 80 && v.split('&').every((t) => WHEN.test(t.trim())), 'is what its state says, 80 letters at most: @lit, !@lit, @n>=2, @side=front, joined by &'],
-  material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`], pattern: [(v) => PATTERNS.includes(v), `is one of ${PATTERNS.join(', ')}`],
-  profile: [list(2, numbers(2)), 'is 2 to 64 points [radius, height]'], polygon: [list(3, numbers(2)), 'is 3 to 64 corners [x, z]'], path: [list(2, numbers(3)), 'is 2 to 64 points [x, y, z]'],
+  yaw: turn, pitch: turn, roll: turn, r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= SEGMENTS_LEAST && v <= SEGMENTS_MOST, `is a whole number, ${SEGMENTS_LEAST} to ${SEGMENTS_MOST}`], glow: [(v) => Number.isFinite(v) && v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
+  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= PAGE.fields.tint.maxLength, 'is the name of a colour of the palette'], role: word,
+  when: [(v) => typeof v === 'string' && v.length <= PAGE.fields.when.maxLength && v.split('&').every((t) => WHEN.test(t.trim())), `is what its state says, ${PAGE.fields.when.maxLength} letters at most: @lit, !@lit, @n>=2, @side=front, joined by &`],
+  material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`],
+  profile: points('profile', 2, 'points [radius, height]'), polygon: points('polygon', 2, 'corners [x, z]'), path: points('path', 3, 'points [x, y, z]'),
 };
 /** Fields the page has no drawing for in a creator's kind, and what to do instead. */
-const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step' };
+const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step', pattern: 'a page draws no pattern on it: use the material, or thin shapes of another colour', faces: 'a page draws none on a single shape: words are a text field that `looks.shape.faces` shows' };
 /** Why a page does not draw the kept shape `s`, in words; null when it does. `ends`: it may stand from one point to
  *  another, as a kit's shapes and `geometry.parts` may; a look's (`looks.shape`) stand at a point. */
 function notDrawn(s, ends = true) {
   if (!ends && (s.from !== undefined || s.to !== undefined)) return 'from and to: a page draws none in a look. Give at, h and the turns, or a sweep with a path';
   if (s.at !== undefined && (s.from !== undefined || s.to !== undefined)) return 'at with from or to: give at, or from and to';
   if (!s.at && !(s.from && s.to)) return `at is [x, y, z]${ends ? ' (or from and to)' : ''}, and it has none`;
-  if (s.kind === 'arch' && s.arc !== undefined) return 'arc: an arch is always whole; a part of a round is a torus with arc';
+  if (s.arc !== undefined && !PAGE.kinds[s.kind].includes('arc')) return `arc: ${/^a/.test(s.kind) ? 'an' : 'a'} ${s.kind} is always whole; a part of a round is a torus with arc`;
   if (s.kind === 'sweep' && s.profile) return 'profile: a page draws a sweep round: give it r';
   for (const [k, v] of Object.entries(s)) {
-    if (UNDRAWN[k]) return `${k}: ${UNDRAWN[k]}`;
+    if (UNDRAWN[k] && PAGE.not_drawn.fields.includes(k)) return `${k}: ${UNDRAWN[k]}`;
     if (FIELD[k] && !FIELD[k][0](v)) return `${k} ${FIELD[k][1]}, not ${String(JSON.stringify(v)).slice(0, 60)}`;
   }
   return null;
