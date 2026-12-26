@@ -31,6 +31,8 @@ import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
+import { paintedOps } from '../creator/painted.mjs';
+import { F_TINT } from '../creator/recolor.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
@@ -57,7 +59,7 @@ function heldEdits() {
     ready: () => Boolean(daemon.signedIn && daemon.copyVersion),
     entries: () => kindsIn(join(home, 'kinds')),
     // The client's own check on the copy, as `check` runs it; then the ordinary edit path, brought current first.
-    check: async (req) => { const w = await worldBatch(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
+    check: async (req) => { const w = await batchFor(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
     send: (req) => editOnce(req),
     note: (e) => note?.(e),
     keep: (k) => { state.held = k; save(); },
@@ -75,7 +77,7 @@ async function holdEdit(req) {
   if (within === null) return { ok: false, code: 'held.within', sent: false, detail: '--within is whole minutes, 1 to 60' };
   const age = await ageAfter();
   if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
-  const w = await worldBatch(edit);
+  const w = await batchFor(edit);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select alone changes nothing, so there is nothing to hold' }, null, { age });
   const v = checkOn(w.ops, edit.claim);
@@ -363,7 +365,7 @@ async function editOnce(req) {
   const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
   const age = await ageAfter();
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
-  const w = undo ? { ops: [] } : await worldBatch(req);
+  const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: true, sent: false, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { age });
   // K3: a definition whose look is an uploaded model names an allowed upload of this world, else nothing is sent
@@ -893,6 +895,19 @@ async function clonePlan(w) {
   return { plan, says: made.says, copies: made.file.nodes.filter((n) => n.parent === src.parent && n.id.startsWith('clone-')).map((n) => n.id) };
 }
 
+/** What `worldBatch` made, with a colour set on a part only where the page paints that part (`paintedOps`); or its refusal. */
+async function batchFor(req) {
+  const w = await worldBatch(req);
+  if (w.ok === false || !Array.isArray(w.ops)) return w;
+  const rowOf = (id) => rowsOf(copy).get(String(id)), placed = (id) => (typeof id === 'number' ? w.ops.find((o) => o?.op === 'place' && o.name === id) : undefined);
+  const p = paintedOps(w.ops, {
+    kindOf: (id) => (placed(id) ?? rowOf(id))?.kind, entryOf: (kind) => heldKinds()[kind],
+    storeysOf: (id) => { let most = 0; if (!placed(id)) for (const r of rowsOf(copy).values()) if (r.parent === String(id) && Number.isInteger(r.level) && String(r.kind).split('@')[0] === 'eden:floor') most = Math.max(most, r.level + 1); return most; },
+    heldOf: (id) => { const r = placed(id) ? null : rowOf(id); return r && ownFields(r).find(([n]) => Number(n) === F_TINT)?.[1]; },
+  });
+  return p.ok === false ? p : { ...w, ops: p.ops };
+}
+
 /** The batch an edit or a check carries: its own ops, or a world verb's (#3695) made from the copy now. The land
  *  verbs load today's ground model (`packages/ground`, zod) only when used. */
 async function worldBatch(req) {
@@ -1023,7 +1038,7 @@ export async function creatorOp(req) {
         return closing({ ...v, local: true, would: c.says, ops }, null, { now: true });
       }
       // a check changes nothing, so it needs no count said first: its answer is the count
-      const w = await worldBatch(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
+      const w = await batchFor(req.world?.verb === 'select' ? { ...req, world: { ...req.world, asked: true } } : req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const kept = {}, v = checkOn(w.ops, req.claim, kept), under = v.ok ? { ...await underGroundOf(w.ops, kept.batch), ...await offTopOf(kept.batch) } : {};

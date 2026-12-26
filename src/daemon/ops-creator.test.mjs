@@ -811,3 +811,34 @@ test('describe gives a thing on a course the place it was put, where it is now a
   assert.deepEqual([ferry.at, ferry.moving, ferry.now], [[2000, 0, 0], true, [9000, 0, -4000]]);
   assert.deepEqual([moored.at, moored.moving, moored.now], [[2000, 0, 0], undefined, undefined]);
 });
+
+test('a colour on a part that nobody would see is refused before anything is sent, in an edit and in a check', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-part-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), sent = [];
+  // an imported house of four floors; its kind comes with two storeys
+  const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), records = new Map(), house = `${'4d'.repeat(16)}-3`;
+  const put = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const node = (n, kind, up, children = [], fields = []) => put(new Map([[1, [SCOPE, n]], [2, kind], ...(up ? [[3, [SCOPE, up]]] : []), ...(fields.length ? [[6, new Map(fields)]] : []), ...(children.length ? [[10, children]] : [])]));
+  const floors = [0, 1, 2, 3].map((k) => node(10 + k, 'eden:floor@1220ff', 3, [], [[5, k]]));
+  const root = Buffer.from(node(1, 'souls:place@1220dd', 0, [node(2, 'eden:ground@1220cc', 1, [node(3, 'eden:house@1220ee', 2, floors)])])).toString('hex');
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: { 1: 'n-1' } })),
+    wire: { editCheck: () => '{"ok":true}', wireEdit: (...a) => { sent.push(String(a.at(-1))); return new Uint8Array(8); } },
+    daemon: { copyVersion: '00', signedIn: true },
+  });
+  const ops = (part) => [{ op: 'place', name: 1, kind: 'eden:cottage', in: 'g', at: [0, 0, 0] }, { op: 'set', node: 1, field: 145, value: [[`part:${part}`, 255]] }];
+  for (const op of ['edit', 'check']) {
+    const no = await creatorOp({ op, ops: ops('windowsill') });
+    assert.deepEqual([no.ok, no.code], [false, 'recolor.no-part'], op);
+  }
+  assert.equal(sent.length, 0);
+  assert.equal((await creatorOp({ op: 'edit', ops: ops('walls') })).ok, true);
+  assert.match(sent.join(), /part:level-0/);
+  const paint = (part) => creatorOp({ op: 'edit', ops: [{ op: 'set', node: house, field: 145, value: [[`part:${part}`, 255]] }] });
+  assert.equal((await paint('walls')).ok, true);
+  assert.deepEqual(sent.at(-1).match(/part:level-\d/g), ['part:level-0', 'part:level-1', 'part:level-2', 'part:level-3'], 'every storey it has');
+  assert.equal((await paint('level-4')).code, 'recolor.no-part');
+});
