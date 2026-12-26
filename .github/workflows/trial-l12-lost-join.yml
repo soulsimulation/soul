@@ -1,0 +1,30 @@
+# Trial, never merged: a new Soul whose first join was lost; the same test with the client before the mend; and the daemon's tests.
+name: trial l12 lost join
+on: { push: { branches: [trial/l12-lost-join] } }
+permissions: { contents: read }
+env: { BRAIN_MODE: fake }
+defaults: { run: { shell: 'bash -eo pipefail {0}' } }
+jobs:
+  mended:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund; node tools/kit.mjs fetch
+      - run: node tools/test.mjs src/daemon/arrival.test.mjs src/daemon/arrival.world.test.mjs
+      - run: node tools/test.mjs src/daemon/own-link.world.test.mjs src/daemon/daemon.test.mjs src/daemon/follow.test.mjs src/daemon/intents.test.mjs src/daemon/join-sync.test.mjs src/daemon/backoff.test.mjs src/daemon/key.test.mjs src/daemon/stop.test.mjs src/pair/card-name.world.test.mjs src/home/startup.world.test.mjs test/guard.test.mjs src/home/layout.test.mjs src/soul/clean.test.mjs
+  before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund; node tools/kit.mjs fetch
+      - run: |
+          git show a53070a41efaebfccf5bb52cb64e30fe3522e333:src/daemon/daemon.mjs > src/daemon/daemon.mjs
+          if node tools/test.mjs src/daemon/arrival.world.test.mjs > out.txt 2>&1; then cat out.txt; echo WRONG; exit 1; fi; cat out.txt; echo "RIGHT red without the mend"
