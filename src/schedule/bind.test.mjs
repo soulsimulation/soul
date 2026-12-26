@@ -1,7 +1,7 @@
 // A rule's acts, their names looked up when it is added (`bind.mjs`). No world, no daemon: the lookup is a stand-in.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { bindScheduled } from './bind.mjs';
+import { bindScheduled, wrongPlace } from './bind.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const never = () => assert.fail('nothing is looked up');
@@ -33,4 +33,20 @@ test('any free seat of a kind stays any: it is chosen when the rule is due', asy
 
 test('a command in an act\'s place is refused before anything is looked up', async () => {
   await assert.rejects(bindScheduled('act join:trout', never), { code: 'act-is-a-command' });
+});
+
+test('a place the thing has not is refused when the rule is made, with those it has; what cannot be told is left', () => {
+  const punt = { slots: { bow: {}, stern: {} }, forms: { board: { takes: { place: { type: 'slot', select: { of: 'free_slots', in: 'this' } } } }, watch: { takes: { from: { type: 'slot', select: { in: 'hall' } } } }, wave: {} } };
+  const says = (form, args, entry = punt) => wrongPlace([{ verb: 'eden:walk' }, { this: id(9), form, args }], () => entry, () => 'Punt 3');
+  assert.deepEqual(says('board', { place: 'middle' }), { code: 'act-slot-unknown', detail: 'Punt 3 has no place "middle": it has bow, stern', choices: ['bow', 'stern'] });
+  for (const args of [undefined, { place: 'bow' }, { place: '2' }, { place: { node: id(4), slot: 'x' } }, { other: 'middle' }]) assert.equal(says('board', args), null, JSON.stringify(args));
+  assert.deepEqual([says('watch', { from: 'row_9' }), says('wave', { place: 'x' }), says('board', { place: 'middle' }, undefined), says('board', { place: 'middle' }, null)], [null, null, says('board', { place: 'middle' }), null]);
+});
+
+test('a rule of ids with a place asks the client once: a wrong place keeps nothing, a client that cannot say keeps the rule', async () => {
+  const does = `act board:${id(9)} place=middle`, wrong = { ok: false, code: 'act-slot-unknown', detail: 'x' };
+  assert.deepEqual(await bindScheduled(does, async (acts) => { assert.deepEqual(acts, [`board:${id(9)}`, 'place=middle']); return wrong; }), { error: { ...wrong, saved: false } });
+  assert.deepEqual(await bindScheduled(does, async () => ({ ok: false, code: 'copy-stale' })), { does });
+  assert.deepEqual(await bindScheduled(does, async () => { throw new Error('daemon-not-answering'); }), { does });
+  assert.deepEqual(await bindScheduled(does, async (acts) => ({ ok: true, resolved: [], acts })), { does });
 });

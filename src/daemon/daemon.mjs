@@ -246,6 +246,7 @@ import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, ro
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
+import { wrongPlace } from '../schedule/bind.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
@@ -3963,7 +3964,9 @@ async function answer(req, conn = null) {
       if (!Array.isArray(req.acts) || !req.acts.length || req.acts.length > BIND_WORDS_MOST) return { ok: false, code: 'act-ranked-list' };
       if (!await firstCopy(req.acts)) return noCopyYet();
       const bound = [];
-      const { candidates } = await namedActs(req.acts, bound);
+      const { candidates } = await namedActs(req.acts, bound), rows = rowsOf(copy);
+      const wrong = wrongPlace(candidates, (id) => driveCtx().entryOf(rows.get(id) ?? {}), (id) => nameIn(rows, id));
+      if (wrong) return { ok: false, ...wrong };
       return { ok: true, acts: bound.length ? bound : req.acts,
         resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
     }
