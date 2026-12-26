@@ -304,7 +304,11 @@ export async function picture(page, out, clip = null) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const at = await page.evaluate(() => globalThis.v2?.director?.t ?? null);
   const jpeg = /\.jpe?g$/i.test(out);
-  await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) });
+  try { await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) }); } catch (e) {
+    // The browser's own limit (30 s), not reached with a graphics card: the same refusal as a page that is still drawing
+    if (e?.name !== 'TimeoutError' && !/Timeout \d+ms exceeded/.test(e?.message ?? '')) throw e;
+    throw fail('page-not-drawing', `the page is there, and this computer did not get a picture of it drawn in time. ${AGAIN}`);
+  }
   return at;
 }
 

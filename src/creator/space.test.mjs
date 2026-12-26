@@ -259,6 +259,11 @@ test('look --message: the view a message came with is drawn, and each thing sele
   // no browser: the words are of the thing selected, and what the message was about is told all the same
   const words = await runLook([], { home, ask, pw: null, cwd: home, message: 'm_1' });
   assert.deepEqual([words.picture, words.words.of.id, words.about], [null, 'b-1', abouts.m_1]);
+  // a computer too slow to give the picture: the words too, not the browser's own error
+  const slow = { chromium: { launchPersistentContext: async () => ({ pages: () => [{ ...page, screenshot: async () => { throw new Error('page.screenshot: Timeout 30000ms exceeded.\nCall log:'); } }], clearCookies: async () => {}, close: async () => {} }) } };
+  const late = await runLook([], { home, ask, pw: slow, cwd: home, message: 'm_1' });
+  assert.deepEqual([late.picture, late.words.of.id, late.about], [null, 'b-1', abouts.m_1]);
+  assert.match(JSON.stringify(late), /page-not-drawing: the page is there, and this computer did not get a picture/);
   await assert.rejects(runLook([], { home, ask, pw, cwd: home, message: 'm_2' }), (e) => e.code === 'look.no-view' && /look b-1 shows/.test(e.message));
   await assert.rejects(runLook([], { home, ask, pw, cwd: home, message: 'm_5' }), (e) => e.code === 'look.no-view' && /where 70,70 says/.test(e.message));
   await assert.rejects(runLook([], { home, ask, pw, cwd: home, message: 'm_6' }), (e) => e.code === 'look.no-view' && /the box they drew, 70,70,4,4/.test(e.message));
