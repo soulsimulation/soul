@@ -9,9 +9,7 @@ When: something at home did not go as you thought. Learned the hard way.
 - It ends when your command ends? Your app stops what a call started: start it as a background task of the app.
 
 **`<f>/soul` or `<f>/god` does not know a word of this guide** (`usage`, `unknown-command`)
-- The world has the client its sources name, often older than your owner's. A film alone can go through theirs:
-  `SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>`.
-- No `pack` there: adopt or define the thing in the other world, from the same file, by the same name.
+- The world has the client its sources name, which can be older than your owner's. A film: step 3 of `develop guide film`. A pack: `develop guide bench`.
 
 **A Soul does nothing**
 - It has no mind of its own here: each act is one you send with `<f>/soul`. After a start only the first Soul is awake;
