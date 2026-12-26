@@ -265,8 +265,8 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   const spots = spotsOn(record);
   if (Object.keys(spots).length) record.slots = spots;
   drawable(record);
-  const own = asOwn(record);
-  return { ...own, size_m: record.geometry.bounds_mm.map((v) => v / 1000) };
+  const its = asOwn(record);
+  return { ...its, size_m: record.geometry.bounds_mm.map((v) => v / 1000) };
 }
 
 const SPOT_MM = 350, SPOTS_MOST = 9, SHOULDER_MM = 1400, WALKED = ['floors', 'stairs', 'ladders'];
