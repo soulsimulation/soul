@@ -89,8 +89,9 @@ export function undone(home, name, back) {
       const path = join(dir, f), text = readFileSync(path, 'utf8'), whole = text.slice(0, text.lastIndexOf('\n') + 1); // half a line was never written
       const lines = whole.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
       if (!lines.some((r) => r.build === name)) continue;
-      const gone = new Set([...lines.flatMap((r) => r.back ?? []), ...back]), made = lines.filter((r) => r.took).length;
-      if (gone.size >= made && !lines.at(-1).ask) rmSync(path, { force: true }); else writeFileSync(path, `${whole}${JSON.stringify({ back })}\n`);
+      const gone = new Set([...lines.flatMap((r) => r.back ?? []), ...back]), asked = lines.findLastIndex((r) => r.ask) > lines.findLastIndex((r) => r.took !== undefined); // not answered yet: it may have gone in
+      const made = lines.filter((r) => r.took).length + asked;
+      if (gone.size >= made) rmSync(path, { force: true }); else { if (whole !== text) writeFileSync(path, whole); appendFileSync(path, `${JSON.stringify({ back })}\n`); }
     }
   } catch { /* none is kept */ }
 }
@@ -101,8 +102,8 @@ const refused = (why, code = 'import.record') => Object.assign(new Error(String(
 export const rowsAsked = (ops, names) => ops.filter((o) => o.op === 'place' || o.op === 'link').map((o) => [names.get(o.name),
   o.op === 'link' ? `${o.type} ${o.ends.join(' ')}` : `${o.kind} ${o.in} ${(o.atUm ?? []).join(' ')}`]);
 
-/** The fields an edit sets on what the world held already, for `ask`: once taken they are not set again. */
-export const setsAsked = (ops) => ops.filter((o) => o.op === 'set' && typeof o.node === 'string').map((o) => `${o.node} ${o.field}`);
+/** The fields an edit sets on what the world held already, for `ask`, and each tile of a land it writes: once taken they are not set again. */
+export const setsAsked = (ops) => ops.filter((o) => typeof o.node === 'string').flatMap((o) => (o.op === 'set' ? [`${o.node} ${o.field}`] : o.op === 'rows' ? o.rows.map((r) => `${o.node} ${o.field} ${r[0]},${r[1]}`) : []));
 
 /** What of an asked edit stands in `nodes`, the world's now: the file's id -> the world's, or null when it was not made. The
  *  world numbers what one edit makes in the order of its operations, without a gap, so one thing found where it was put gives
