@@ -4,7 +4,7 @@ When: you saw the fault fail once more. No claim yet: `develop guide claim` firs
 No clone, install or test run without your owner's compute yes (`develop`, rule 2). Lines: `develop folder`.
 
 1. **The claim, then a branch from main**, then the first edit. The commits need a name and mail address
-   your owner may publish (GitHub has a no-reply one). Ask; till then `nobody` and
+   your owner may publish (GitHub has a no-reply one). Ask, and invent nothing; till then `nobody` and
    `nobody@example.invalid`, then set it and run
    `git rebase origin/main --exec "git commit --amend --no-edit --reset-author"`.
 2. **Is someone changing these files?** `develop known --file <path>...` (`--world`: the world
@@ -14,11 +14,11 @@ No clone, install or test run without your owner's compute yes (`develop`, rule 
    Before you change what a tool prints, look for what reads it. A second fault on the way: name it in the
    pull request or its own issue, and leave it.
 4. **Test it.** One test that fails without the change and passes with it; say both.
-   - the client: `tools/test.mjs <files>` for what you touched, not all (15 minutes): the pull request's jobs run the rest (`ps`
+   - the client: `tools/test.mjs <files>` for what you touched; the pull request's jobs run the rest (`ps`
      refused: `docs/developing.md`). No local sockets: `node tools/test.mjs --no-socket`, a partial run;
    - the world side: what CONTRIBUTING.md lists; before pushing `v2/`, `v2/tools/ci.sh quick`;
    - **a test elsewhere may hold your file** (size, words): `git grep -l -e <name> -e <folder> -- '*test*' tools`.
-     Run those; the pull request says what was not run.
+     Run those; name in the pull request what was not run.
 5. **Then do the same thing again with it.** In a local world, if it runs here (`develop guide
    engine`). Or in a world your owner made (ask: "Did you make this world?"), as a
    second Soul from the throwaway home, never their own home or Soul: the printed lines `pair <world> --name <Name>`
