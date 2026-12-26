@@ -257,6 +257,16 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   };
   const resolvable = (e) => (resolve ? e : Object.assign(e, { resolvable: true }));
   const attach = () => { if (meant && out.length > meant.at) { out[meant.at].resolved = meant.resolved; meant = null; } };
+  // soulsimulation/soulsimulation#11090: this world's own prefix before an act (`empty:rise`, `empty:sit:<id>` in a world called `empty`):
+  // it is the prefix, though things here offer an act by the world's name; `empty:bin` is still that act on the bin,
+  // and so is one on the one thing here called like an act that is not every body's
+  const prefixed = (i) => {
+    const w = list[i], [form, on] = w.startsWith(`${NS}:`) ? w.slice(NS.length + 1).split(/:(.*)/s) : [];
+    if (!form) return false;
+    if (on !== undefined) return isActWord(form, wrong());
+    const word = form.replace(/-/g, '_');
+    return (MOVES.has(word) || Object.hasOwn(own().forms, word) || (isActWord(form, wrong()) && !oneMatch(NS, form, wrong()))) && !nameGoesOn(list, i);
+  };
   /** A Soul in the copy goes by this name: `sit:Ada` is no kind to sit on. */
   const aSoul = (w) => { const n = w.toLowerCase(); return [...(rows ??= rowsOf(copy)).values()].some((r) => r.soul !== undefined && String(r.name).toLowerCase() === n); };
   for (let i = 0; i < list.length; i++) {
@@ -294,7 +304,8 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       if (!/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
       if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
     }
-    if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
+    const ofWorld = prefixed(i);
+    if (!ofWorld && driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
       const said = driveWords(w), ctx = { ...driveCtx(), beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
@@ -363,10 +374,10 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     }
     // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it; not the first
     // word of a name whose quotes are gone (`sit:Long bench`, as a rule keeps its words): that is one name, below
-    else if (/^sit:/.test(w) && !nameGoesOn(list, i) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
+    else if (!ofWorld && /^sit:/.test(w) && !nameGoesOn(list, i) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
     // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`): the one thing
     // they name (souls#6429), else refused with the choices
-    else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrong())) {
+    else if (!ofWorld && w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrong())) {
       // souls#7288: a name of several words not quoted (`act walk:tea house`) comes as several words: they are one name
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
