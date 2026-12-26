@@ -1,14 +1,14 @@
 // A rule's act that is due while the Soul sits: up first, then the act; one that does not happen is told (`./due-act.mjs`).
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { dueActs } from './due-act.mjs';
+import { RISE_MOST_MS, TOLD_AGAIN_MS, dueActs, tellAgain } from './due-act.mjs';
 
 const WALK = [{ verb: 'eden:walk' }], RISE = [{ verb: 'eden:rise' }];
 /** A Soul that `sits` (the copy says so unless `unseen`), and what was sent, told and noted. */
 function soul({ sits = false, unseen = false, marks = {} } = {}) {
-  const s = { sits, marks, sequence: 10, sent: [], told: [], worked: [], replacedBy: 0, saves: 0 };
+  const s = { sits, marks, sequence: 10, sent: [], told: [], worked: [], replacedBy: 0, saves: 0, now: 5 };
   s.acts = dueActs({
-    marks: () => s.marks, next: () => s.sequence + 1,
+    now: () => s.now, marks: () => s.marks, next: () => s.sequence + 1,
     send: (acts) => { if (s.fails) throw Object.assign(new Error(s.fails), { code: s.fails }); s.sequence++; s.sent.push(acts[0].verb); return { sequence: s.sequence }; },
     seated: () => (s.sits && !unseen ? RISE : null), rise: async () => (s.sits ? RISE : null),
     achieved: (a, reason) => a === 1 || reason === 'completed', replaced: (n) => s.replacedBy > n,
@@ -84,4 +84,30 @@ test('started again: one that had only got up is due again; one sent is still to
   assert.deepEqual([Object.keys(s.marks), s.saves], [['sent', 'done'], 1]);
   await s.answers(5, 2, 'resource-held', 'the body is held');
   assert.deepEqual([s.told, s.sent], [[['sent', null, 'resource-held', 'the body is held']], []]);
+});
+
+test('a rise nobody answers is given up: its acts are told, and the next act gets up anew', async () => {
+  const s = soul({ sits: true });
+  s.due('a'); s.due('b');
+  s.now += RISE_MOST_MS - 1;
+  s.acts.tick();
+  assert.deepEqual(s.told, [], 'it may still be answered');
+  s.now += 1;
+  s.acts.tick(); s.acts.tick();
+  assert.deepEqual(s.told.map(([key, , reason]) => [key, reason]), [['a', 'rise-unanswered'], ['b', 'rise-unanswered']]);
+  assert.deepEqual([s.marks.a.rising, s.marks.a.refused], [undefined, 'rise-unanswered']);
+  s.due('c');
+  assert.deepEqual([s.sent, s.marks.c.rising], [['eden:rise', 'eden:rise'], 12]);
+  await s.answers(11, 4, 'completed');
+  assert.equal(s.sent.length, 2, 'the late answer of the first moves nothing');
+  await s.answers(12, 4, 'completed');
+  assert.deepEqual([s.sent.at(-1), s.told.length], ['eden:walk', 2]);
+});
+
+test('a rule that repeats calls its agent once, then at most once a day and only if something changed', () => {
+  const was = { reason: 'slot-taken', at: 0, setAt: 'x' }, ask = (o, w = was) => tellAgain(w, { reason: 'slot-taken', setAt: 'x', now: 1, ...o });
+  assert.equal(ask({}, null), true);
+  assert.deepEqual([ask({}), ask({ reason: 'no-way' }), ask({}, { ...was, worked: true })], [false, false, false], 'the same day');
+  assert.deepEqual([ask({ now: TOLD_AGAIN_MS }), ask({ now: TOLD_AGAIN_MS, reason: 'no-way' }), ask({ now: TOLD_AGAIN_MS }, { ...was, worked: true })], [false, true, true]);
+  assert.equal(ask({ setAt: 'y' }), true, 'another rule that has the old one\'s id');
 });

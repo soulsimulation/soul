@@ -2,12 +2,13 @@
 // sent at once does, and an act that does not happen is told, never left as `sent`. The daemon gives what it needs as `deps`:
 //
 //   marks()                    the schedule's marks, kept on disk: `{at, late, rising | sequence, refused?}` or `{at, failed}` by an entry's key
+//   now()                      the clock, ms
 //   next()                     the number the next intent takes: written in the mark by the same save that takes it
 //   send(acts, listed)         sends them as one automatic intent, `{sequence}`; throws by name
 //   seated(acts)               the rise these acts wait for on the copy as it is, as acts for `send`, or null
 //   rise(acts)                 async: the same after the world has refused them as held (soul#196), whatever the copy says
 //   achieved(answer, reason)   whether a final answer is the act done
-//   replaced(sequence)         whether a later move of this Soul took its place: its own doing, so nobody is called
+//   replaced(sequence, reason) whether this Soul itself ended it (a stop, a later act that took the body): nobody is called
 //   went(e, sequence, late)    it was sent
 //   tell(key, e, reason, detail)   the act did not happen; `e` null for one of before a restart
 //   worked(key, e)             it did
@@ -15,9 +16,24 @@
 
 import { HELD } from './plan-run.mjs';
 
+/** How long a rise may go unanswered: it takes seconds, and an answer can be lost with the connection. */
+export const RISE_MOST_MS = 60_000;
+/** A rule that repeats calls its agent at most this often. */
+export const TOLD_AGAIN_MS = 24 * 3600_000;
+
+/**
+ * Whether a rule that repeats tells its agent of this refusal: the first time, then only once a day has passed and
+ * something changed (it worked in between, or the reason is another). Every refusal is listed by `rule` all the same.
+ * `was`: what was told last, `{reason, at, setAt, worked?}`; `setAt` is the rule's own, so a new rule of an old id is new.
+ */
+export function tellAgain(was, { reason, setAt = null, now }) {
+  if (!was || was.setAt !== setAt) return true;
+  return now - was.at >= TOLD_AGAIN_MS && (was.worked === true || was.reason !== reason);
+}
+
 export function dueActs(deps) {
   const under = new Map(); // key → {e, keep, listed, late, at, rose}: the acts under way, in memory only
-  let rising = null; // the one rise under way, {sequence, keys}: two acts due at once wait for the same one
+  let rising = null; // the one rise under way, {sequence, keys, since}: two acts due at once wait for the same one
 
   /** `as`: `refused` by the world, or `failed`, never sent. */
   const refuse = (key, reason, detail, as = 'refused') => {
@@ -43,7 +59,7 @@ export function dueActs(deps) {
     if (rising) { rising.keys.push(key); deps.marks()[key] = { at: u.at, late: u.late, rising: rising.sequence }; deps.save(); return; }
     const s = sent(key, acts, undefined, 'rising');
     if (!s) return;
-    rising = { sequence: s.sequence, keys: [key] };
+    rising = { sequence: s.sequence, keys: [key], since: deps.now() };
     deps.log(`schedule: ${u.e.id} gets up first, as ${s.sequence}`);
   };
 
@@ -68,11 +84,18 @@ export function dueActs(deps) {
       if (key === undefined) return;
       const u = under.get(key);
       if (done) { under.delete(key); deps.worked(key, u?.e ?? null); return; }
-      if (deps.replaced(sequence)) { under.delete(key); return; }
+      if (deps.replaced(sequence, reason)) { under.delete(key); return; }
       if (!u || u.rose || !HELD.includes(reason)) { refuse(key, why, detail); return; }
       u.rose = true; // the copy did not say that it sits
       deps.rise(u.keep).then((first) => { if (first) riseFirst(key, first); else refuse(key, why, detail); })
         .catch((err) => refuse(key, why, String(err?.message ?? err).slice(0, 200)));
+    },
+    /** At the beat: a rise with no answer is given up, its acts are told, and the next act asks for a rise of its own. */
+    tick() {
+      if (!rising || deps.now() - rising.since < RISE_MOST_MS) return;
+      const { keys } = rising;
+      rising = null;
+      for (const key of keys) refuse(key, 'rise-unanswered', 'the world did not answer when it asked to get up');
     },
     /** Started again: an act that had only got up never went. Its mark goes, so that its moment is due again, or told as missed. */
     resume() {

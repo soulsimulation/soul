@@ -250,7 +250,7 @@ import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSch
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
-import { dueActs } from '../schedule/due-act.mjs';
+import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -4692,15 +4692,20 @@ async function fireEntry(e, now, late, moment = false) {
   }
 }
 
-/** The errand `e` (a rule's act) did not happen: its agent is told once, in one sentence. A rule that repeats says the same
- *  refusal again only after it has worked in between. */
+/** The errand `e` (a rule's act) did not happen: its agent is told once, in one sentence; for a rule that repeats, `tellAgain`
+ *  says when. The detail can hold a thing's name or a kind's words, which others wrote: such a wake is marked as the world's. */
 function ruleRefused(key, was, reason, detail) {
   const s = state.schedule, e = was ?? scheduleNow().find((x) => key === x.key || key.startsWith(`${x.key}#`));
   if (!e) return;
-  if (e.interval || e.every) { if (s.refused?.[e.id] === reason) return; s.refused = { ...s.refused, [e.id]: reason }; }
+  if (e.interval || e.every) {
+    const now = Date.now(), setAt = e.setAt ?? null, ids = new Set(scheduleNow().map((x) => x.id));
+    if (!tellAgain(s.refused?.[e.id], { reason, setAt, now })) return;
+    s.refused = { ...Object.fromEntries(Object.entries(s.refused ?? {}).filter(([id]) => ids.has(id))), [e.id]: { reason, at: now, setAt } };
+    save();
+  }
   const why = String(detail ?? '').slice(0, 300);
   wakes.merge([{ rule: key, intentionId: e.id, why: `what you planned did not happen (${doWords(e)}): ${why ? `${why} (${reason})` : reason}`, count: 1, at: Date.now(),
-    refused: { ...shownEntry(e), reason, ...(why ? { detail: why } : {}) }, intention: { words: doWords(e), setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises' }]);
+    refused: { ...shownEntry(e), reason, ...(why ? { detail: why } : {}) }, intention: { words: doWords(e), setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises', ...(why ? { untrusted: true } : {}) }]);
   saveWakes();
   for (const w of wakers.splice(0)) w();
 }
@@ -4797,6 +4802,7 @@ function beat() {
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
   plans.tick();
+  dueAct.tick();
   const unheard = signedIn ? errand.overdue(now, (id) => closedMail.get(id) ?? null) : null; // #10194
   if (unheard && nextQueue.add(unheard, now)) { saveNext(); for (const w of wakers.splice(0)) w(); }
   filterWakes(now);
@@ -5010,16 +5016,18 @@ plans.resume();
 
 /** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */
 const dueAct = dueActs({
+  now: () => Date.now(),
   marks: () => state.schedule.marks,
   next: () => state.sequence + 1,
   send: (acts, listed) => { awayControl.authorize(null, true); return runs.send(acts, listed); },
   seated: (acts) => { const first = isCurrent(ageNow(), CURRENT_MS) ? riseBefore(acts) : null; return first ? [candidateOf(first.act)] : null; },
   rise: (acts) => runs.rise(acts, { refused: true }),
   achieved: runs.achieved,
-  replaced: (sequence) => [...movesOf.keys()].some((s) => s > sequence),
+  // its own stop; a later move; and where the body was taken for something else, any later act of its own (a boarding, a dance)
+  replaced: (sequence, reason) => reason === 'act.stopped' || [...movesOf.keys()].some((s) => s > sequence) || (['left', 'claim-taken'].includes(reason) && state.sequence > sequence),
   went: (e, seq, late) => trace.write({ k: 'scheduled', id: e.id, seq, late }),
   tell: ruleRefused,
-  worked: (key, e) => { if (e && state.schedule.refused?.[e.id]) { delete state.schedule.refused[e.id]; save(); } },
+  worked: (key, e) => { const was = e && state.schedule.refused?.[e.id]; if (was && !was.worked) { was.worked = true; save(); } },
   save, log,
 });
 dueAct.resume();
