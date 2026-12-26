@@ -22,7 +22,7 @@ const all = [journey, ...Object.values(pages)].join('\n');
 /** The four rules on the first page, below its ladder. */
 const rules = journey.slice(journey.indexOf('Four rules, at every step:'));
 /** Files of the world side's repository that `develop guide built` names (there on its main, 22 Dec 2026). */
-const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md', 'docs/development.md', 'docs/how-souls-is-built.md'];
+const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md', 'docs/development.md', 'docs/how-souls-is-built.md', 'docs/soul-actions/new-activity.md'];
 const coded = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 
 test('develop prints the steps as text, and each step has a short page', async () => {

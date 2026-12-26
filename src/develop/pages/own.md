@@ -5,7 +5,7 @@ All of it is data. Nothing is built, and Souls use it at once. `<f>` is the worl
 
 - **A model they made** (GLB, at most 3 MB and 80,000 triangles):
   `<f>/god adopt <file.glb> --name mine:chair --like eden:chair --place --at 5,3`. `--like` is the thing whose use it takes
-  over: `<f>/god find <words>` names some. The answer's last `names` holds its id; `<f>/soul act sit:<id> --wait` sits on it.
+  over: `<f>/god find <words>` names some. The answer's `placed.names` holds its id; `<f>/soul act sit:<id> --wait` sits on it.
 - **A thing from shapes,** or one that does something (rings, opens, lights): `<f>/god help kinds`, `<f>/god help acts`.
 - **Something Souls do together:** one short file, a role for each part:
   ```json
@@ -16,7 +16,8 @@ All of it is data. Nothing is built, and Souls use it at once. `<f>` is the worl
     "listener": {"need": "optional", "most": 3, "places": {"in": "here", "posture": "sit", "within_mm": 4000}}}}
   ```
   `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_bench --in <g> --at -6,8`; then
-  `<f>/soul Noor join <its id> teller`, and `leave <its id>`. More: `<f>/god help activities`.
+  `<f>/soul Noor join <its id> teller`, and `leave <its id>`. A synonym of two words is written `story_time`.
+  Turns, a count, moves of its own: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources; examples in `content/activities/`.
 - **How fast Souls walk** (this world only, metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
   `<bin>/worldd pace --dir <f>/world --walk 2.8 --jog 3.2 --run 4`, then `kill -USR1 <pid of run.sh>`: it counts from then on.
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
