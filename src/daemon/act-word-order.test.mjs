@@ -1,5 +1,6 @@
-// soulsimulation/soulsimulation#11212: `act <id>:ride`, the thing before the act: it was sent to the world as an act by the name `<id>:ride` on no thing, and
-// the world took the nearest that offers `ride`, so a Soul boarded a ride it had not named and was not told.
+// soulsimulation/soulsimulation#11212: `act <id>:ride`, the thing before the act, was sent to the world as an act by the
+// name `<id>:ride` on no thing, and the world took the nearest that offers `ride`: a Soul boarded a ride it had not
+// named and was not told.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
