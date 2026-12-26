@@ -312,6 +312,13 @@ export function runOver(marks, plan) {
   if (m) m.over = over;
   return Boolean(m);
 }
+/** At the client's start: a Soul holds one plan, so a run of any plan but `plan` is over, `ended` where nothing says how (a
+ *  client before this one did not write it). Whether any mark changed. */
+export function runsOver(marks, plan) {
+  let any = runOver(marks, plan);
+  for (const m of Object.values(marks)) if (m.plan && m.over === undefined && m.plan !== plan?.id) { m.over = 'ended'; any = true; }
+  return any;
+}
 /** The lines of the entries that came once and are over, which are nothing still to do. */
 export const overLines = (entries, marks) => new Set(entries.filter((e) => !e.every && !e.interval && marks[e.key]?.over).map((e) => e.line));
 

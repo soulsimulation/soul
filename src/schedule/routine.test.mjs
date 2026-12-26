@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
-import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, runOver, shown } from './schedule.mjs';
+import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, runOver, runsOver, shown } from './schedule.mjs';
 import { planRunner } from './plan-run.mjs';
 import { occurrenceBlock } from './plan.mjs';
 import { nextWeekly } from './world.mjs';
@@ -226,4 +226,10 @@ test('an errand planned once says how it ended, and is nothing still to do; one 
   runner.answered({ sequence: world.sequence, answer: 1 });
   await settle();
   assert.deepEqual([said(often), overLines([often], marks).size], [['started', 'done'], 0], 'it comes again');
+
+  // At the client's start: what an older client left without its end is over, the plan now held is not, nor an act alone.
+  const left = { old: { at: 1, plan: 'pold' }, now: { at: 2, plan: 'pnow' }, act: { at: 3, sequence: 4 }, done: { at: 4, plan: 'pone', over: 'done' } };
+  assert.equal(runsOver(left, { id: 'pnow', status: 'running' }), true);
+  assert.deepEqual(Object.values(left).map((m) => m.over), ['ended', undefined, undefined, 'done']);
+  assert.equal(runsOver(left, { id: 'pnow', status: 'running' }), false, 'once');
 });
