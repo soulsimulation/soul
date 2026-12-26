@@ -15,6 +15,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { checkFile, exportOf, importOf, keptSaid, kindsTwice, viewOf, weatherRuleOf, awaySaid, cameSaid } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
+import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
@@ -113,8 +114,15 @@ const pins = () => {
   // #3697: and the creator's own kinds, each a `souls:kind` node of the copy.
   let own = {};
   try { if (copy) own = JSON.parse(wire.definedKinds(copy)); } catch { /* no copy yet */ }
+  // soulsimulation/soulsimulation#11113: and those its release knows which were asked for: the world's, by their names alone
+  if (copy && knownHeld().size) Object.assign(boot, knownHere(knownHeld(), definedNames().filter((full) => !own[full] && !boot[full])));
   return { boot, own };
 };
+let knownRead = { text: null, kinds: new Map() };
+/** The kinds this world knows and does not have (`creator/known-kinds.mjs`). */
+const knownHeld = () => { const text = kindsText(); if (knownRead.text !== text) knownRead = { text, kinds: knownKinds(text) }; return knownRead.kinds; };
+/** The full names of the kinds defined in the world, by whomever. */
+const definedNames = () => { const kind = String(wire.definitionKind()).split('@')[0]; return [...rowsOf(copy).values()].filter((r) => r.kind === kind).flatMap((r) => (r.text ?? []).filter((t) => String(t).includes('@1220'))); };
 const pinned = () => { const { boot, own } = pins(); return { ...boot, ...own }; };
 /** soulsimulation/soulsimulation#9461: what tells the revisions of a creator's own kind apart and in order
  *  (creator/revisions.mjs): the header's kinds, the creator's, where each of those was defined, the world's lineage. */
@@ -623,8 +631,8 @@ function furnishBatch(w, claim) {
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }
 
-/** The kind whose record a definition holds (`hex`, its field 2), `namespace:name`; '' for one that can't be read. */
-const kindOfRecord = (hex) => { try { return cleanName(JSON.parse(Buffer.from(String(hex), 'hex').toString('utf8')).kind); } catch { return ''; } };
+/** The kind whose record a definition holds (`hex`, its field 2), or that it asks for by name, `namespace:name`; '' for one that can't be read. */
+const kindOfRecord = (hex) => { const asked = /^([\w.-]+:[\w./-]+)@1220[0-9a-f]{64}$/.exec(textOf({ hex }))?.[1]; if (asked) return cleanName(asked, 64); try { return cleanName(JSON.parse(Buffer.from(String(hex), 'hex').toString('utf8')).kind); } catch { return ''; } };
 /** The kinds a file defines that this world would not take, `[{ kind, id, code, detail }]`, `id` the definition's in the file:
  *  a rule for new definitions that came after a kind was made refuses it here, where the world it stands in still keeps it. */
 function kindsRefused(nodes) {
@@ -694,6 +702,8 @@ const ruleAdded = ({ name }) => `Only a world on your own computer runs such a r
 
 /** The most of an export an import reads, as the copy at home does (`v2/tools/dev/export-file.mjs`). */
 const IMPORT_MOST = 400 << 20;
+/** The most bytes of looks one import adds to a world: they stand on its ground, and everyone who looks at it reads them. */
+const LOOKS_MOST = 4 << 20;
 const inMB = (bytes) => `${Math.ceil(bytes / (1 << 20))} MB`;
 /** Who this world numbers these edits for: another login's numbers are others. */
 const actorHere = () => `${Buffer.from(scope).toString('hex')}-${seat.grant.counter}`;
@@ -772,8 +782,10 @@ async function importFile(req) {
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
     const { liftOf: heightsOf } = await import('../creator/named.mjs'), half = halves(file.nodes);
-    const kinds = pinned(), slots = new Map(Object.entries(kinds).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]));
-    plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
+    const kinds = pinned(), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
+    // a helper under a claim defines no kind
+    const known = req.claim === undefined ? knownHeld() : new Map(), slots = new Map([...slotsIn(knownHere(known, [...known.values()].map((k) => k.full))), ...slotsIn(kinds)]);
+    plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, known, definition: wire.definitionKind?.(), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     twice = kindsTwice(plan.placing(), target);
     says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);
@@ -783,10 +795,11 @@ async function importFile(req) {
   } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   if (plan.missing.length && !plan.said.left_out) {
     const { missing } = plan, many = missing.reduce((n, m) => n + m.things, 0), some = missing.slice(0, 5).map((m) => `${nameSaid(m.kind)} (${m.things})`).join(', ');
-    return { ok: false, code: 'import.kind-missing', sent: false, kinds: missing.slice(0, KINDS_SAID).map((m) => ({ kind: cleanName(m.kind, 64), things: m.things })), ...(missing.length > KINDS_SAID ? { more_kinds: missing.length - KINDS_SAID } : {}),
+    return { ok: false, code: 'import.kind-missing', sent: false, ...(plan.said.no_look ? { no_look: plan.said.no_look.slice(0, KINDS_SAID).map((k) => cleanName(k, 64)) } : {}), kinds: missing.slice(0, KINDS_SAID).map((m) => ({ kind: cleanName(m.kind, 64), things: m.things })), ...(missing.length > KINDS_SAID ? { more_kinds: missing.length - KINDS_SAID } : {}),
       detail: `this world does not have ${missing.length === 1 ? 'a kind' : `${missing.length} kinds`} that ${many === 1 ? 'a thing' : `${many} things`} of the file ${many === 1 ? 'is' : 'are'} of: ${some}${missing.length > 5 ? ', and more in `kinds`' : ''}. Nothing changed` };
   }
-  const refused = kindsRefused(plan.placing());
+  if (plan.looks_bytes > LOOKS_MOST) return { ok: false, code: 'import.looks-too-large', sent: false, detail: `the looks the file's things are drawn by come to ${inMB(plan.looks_bytes)}, and one import brings at most ${inMB(LOOKS_MOST)}. Nothing changed` };
+  const refused = kindsRefused(plan.placing().filter((n) => !n.asked));
   if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
   if (req.land === true && !plan.land_fits) return { ok: false, code: 'import.land-under-things', sent: false, detail: 'the file\'s land would change the height of the ground under what stands in this world. Nothing changed' };
   if (plan.nowhere.length) {
@@ -794,14 +807,14 @@ async function importFile(req) {
     return { ok: false, code: 'import.no-ground', sent: false, kinds: kindsSaid(kinds), detail: `${plan.nowhere.length} of the file's things cannot stand here: this world has no land there, or the ground under a building is too uneven for it: ${some}${Object.keys(kinds).length > 5 ? ', and more in `kinds`' : ''}. Nothing changed` };
   }
   // only looked at: the same plan is run and counted, against a world that takes all of it, and nothing is sent or written down
-  const dry = req.dry === true, models = dry ? { sent: [] } : await modelsSent(plan.placing(), file.models, modelAllowed, answer);
+  const dry = req.dry === true, models = dry ? { sent: [] } : await modelsSent(plan.placing().filter((n) => !n.asked), file.models, modelAllowed, answer);
   if (models.ok === false) return models;
   // all its edits are steps of one build, so one `undo --build` takes back the whole import (soulsimulation/soulsimulation#11065);
   // in a build of the creator's own they are steps of that one
   if (!dry) try { record.matches(plan.matched(), plan.withLand, req.build === undefined ? `import-${Date.now().toString(36)}` : null); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
   const build = dry ? null : record.build(), made = await (dry ? runPlan(plan, {}, null, taken()) : runPlan(plan, build ? { ...req, build, step: record.step } : req, record)), { now, of, stood } = plan.stands();
-  const { left_out, loads_left, with_the_land, ...rest } = plan.said;
-  const said = { ...(build && (made.edits || stood) ? { undo_all: `god undo --build ${build}` } : {}), ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? { ...says(), ...(twice.length ? { kinds_twice: twice.slice(0, KINDS_SAID) } : {}) } : {}), ...(plan.looks_new ? { looks: plan.looks_new } : {}), ...(plan.withLand ? { land: true } : {}), ...(made.edits && !build && !dry ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
+  const { left_out, loads_left, with_the_land, new_kinds, as_released, no_look, ...rest } = plan.said;
+  const said = { ...(build && (made.edits || stood) ? { undo_all: `god undo --build ${build}` } : {}), ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...Object.fromEntries([['new_kinds', new_kinds], ['as_released', as_released], ['left_out', left_out]].filter(([, by]) => by).map(([k, by]) => [k, kindsSaid(by)])), ...(no_look ? { no_look: no_look.slice(0, KINDS_SAID).map((k) => cleanName(k, 64)) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? { ...says(), ...(twice.length ? { kinds_twice: twice.slice(0, KINDS_SAID) } : {}) } : {}), ...(plan.looks_new ? { looks: plan.looks_new } : {}), ...(plan.withLand ? { land: true } : {}), ...(made.edits && !build && !dry ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
   if (dry) return { ok: made.ok, say: cameSaid(plan, true), dry: true, sent: false, ...made, ...said, ...(said.twins ? { twins: said.twins.map(({ new: _, ...t }) => t) } : {}) };
   if (made.ok) { record.end(); return { ok: true, say: cameSaid(plan), ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';

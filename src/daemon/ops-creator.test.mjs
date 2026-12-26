@@ -832,7 +832,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
       bound({
         ageAfter: async () => ({}), answer: op, closing: (a) => a, copy: { roots: () => { records = new Map(); return JSON.stringify({ local: Buffer.from(make(1)).toString('hex') }); }, record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home,
         INTENT_MOST: w.most, note() {}, queued: [], save() {}, scope: SCOPE, seat: { world: name, grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0, unanswered: [] }, unhex: () => new Uint8Array(),
-        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => 'souls:kind@1220ee', wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }), wireEditAsked: (...a) => { w.builds.push(a[6]); w.steps.push(a[7]); const read = JSON.parse(a[5]); w.stood.push(read.stood); return { length: 8, ops: read.ops ?? read }; } },
+        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => `souls:kind@1220${'e'.repeat(64)}`, wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }), wireEditAsked: (...a) => { w.builds.push(a[6]); w.steps.push(a[7]); const read = JSON.parse(a[5]); w.stood.push(read.stood); return { length: 8, ops: read.ops ?? read }; } },
         daemon: { copyVersion: '00', signedIn: true },
         // the upload's own answer: null when it was taken; `cut` is lost with the world having it, `never` before it got there
         sendBulk: async (bytes, sequence) => {
@@ -855,7 +855,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
             else if (++w.edits === w.refuse) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0 });
             else if (w.through?.(ops)) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: w.through(ops) });
             else if ((w.no = w.not?.(ops))) answers.set(sequence, { answer: 2, reason: w.no, op: w.at?.(ops) });
-            else { const names = {}; for (const o of ops) { if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
+            else { const names = {}; for (const o of ops) { if (short(o.kind) === 'souls:kind') { things.set(next, { kind: o.kind, up: 1, fields: { 1: Buffer.from(o.fields[2].hex, 'hex').toString() } }); names[o.name] = `${W}-${next++}`; continue; } if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
             if (w.lose && w.edits === w.lose) { w.lose = 0; w.lost?.(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
           }
           editsWaiting.get(sequence)?.({ kind: 'answer', sequence, ...answers.get(sequence) }, new Map([[2, new Map([[3, 1]])]]));
@@ -916,6 +916,25 @@ test('an import that stopped goes on by the same command, after a refusal and af
     const all = await into();
     assert.deepEqual([all.ok, all.placed, w.stood], [true, 6, says ? [[], [[`${W}-3`, 2]], [[`${W}-3`, 4]]] : [[], undefined, undefined, undefined]], JSON.stringify(all));
   }
+
+  // soulsimulation/soulsimulation#11113: a kind the world's release knows is asked for with the first thing of it, once, and counts as none
+  const lampFile = join(home, 'lamp.json'), LAMP = `eden:lamp@1220${'a'.repeat(64)}`, w3 = JSON.parse(readFileSync(file, 'utf8'));
+  w3.nodes.push(put(8, `eden:lamp@1220${'b'.repeat(64)}`, 1, [9, 0, 9]), put(9, `eden:lamp@1220${'b'.repeat(64)}`, 1, [12, 0, 9]), put(10, PINS[3], 8, [0, 1, 0])); writeFileSync(lampFile, JSON.stringify(w3));
+  const knowing = async (name) => { const w = worldIn(name); writeFileSync(join(home, 'kinds', `${name}.kinds`), `x\n# souls-kind-known page ${LAMP} 1 1\n`); return [w, await w.client('')]; };
+  const [dryW, intoDry] = await knowing('knows-dry'), dryL = await intoDry(lampFile, { dry: true });
+  assert.deepEqual([dryL.ok, dryL.placed, dryL.new_kinds, dryW.sent.length], [true, 9, { 'eden:lamp': 2 }, 0], JSON.stringify(dryL));
+  assert.match(dryL.say, /^9 things of the file would come in\. 2 things of the file would bring one kind this world did not have \(`new_kinds`\)\. Nothing would stay away\./);
+  const [lampW, intoLamp] = await knowing('knows');
+  lampW.refuse = 2;
+  const half = await intoLamp(lampFile);
+  assert.deepEqual([half.ok, half.placed], [false, 4], JSON.stringify(half));
+  assert.match(half.detail, /^6 of the file's 11 things stand in this world now/);
+  const rest = await intoLamp(lampFile);
+  assert.deepEqual([rest.ok, rest.placed, rest.stood, rest.new_kinds], [true, 5, 4, undefined], JSON.stringify(rest));
+  assert.deepEqual([...lampW.things.values()].filter((x) => /lamp|kind/.test(x.kind)).map((x) => x.fields?.[1] ?? x.kind), [LAMP, LAMP, LAMP], 'the kind once, by the world\'s own name, and a thing of it twice');
+  // asked by who holds a part of the world alone: that defines nothing
+  const [heldW, intoHeldW] = await knowing('knows-claim'), by = await intoHeldW(lampFile, { claim: 'c1' });
+  assert.deepEqual([by.ok, by.code === undefined, heldW.sent.length], [false, false, 0], JSON.stringify(by));
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;

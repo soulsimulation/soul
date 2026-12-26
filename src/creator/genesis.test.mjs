@@ -8,6 +8,7 @@ import { encode } from '../history/day.mjs';
 import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { setsAsked } from './import-record.mjs';
+import { knownHere, knownKinds, textOf } from './known-kinds.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
@@ -18,6 +19,10 @@ const world = (scope, rest = []) => ({ format: FORMAT, nodes: [
   node(`${scope}-1`, 'eden:ground@1', `${scope}-0`, { 24: 64000, 25: [[0, 0, { hex: '00' }, { hex: '01' }]] }),
   ...rest,
 ] });
+const hexOf = (t) => ({ hex: Buffer.from(t).toString('hex') });
+const hashOf = (look) => createHash('sha256').update(`{${Object.keys(look).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(look[k])}`).join(',')}}`).digest('hex');
+/** A look as a world's ground has it: its name and its record, with the hash of what it says. */
+const lookRow = (ref, colour, more = {}) => { const look = { name: ref.split('@')[0], colour, ...more }; return [hexOf(ref), hexOf(JSON.stringify({ ...look, budget: 1, hash: hashOf(look), ref, by: 'x', born: 0 }))]; };
 const drain = (plan, answer = (ops) => Object.fromEntries(ops.filter((o) => o.op === 'place').map((o) => [o.name, `${T}-${100 + o.name}`]))) => {
   const edits = [];
   for (let ops; (ops = plan.next());) { edits.push(ops); plan.took(answer(ops)); }
@@ -32,13 +37,13 @@ test('a world into itself: every node is matched by id and nothing is sent', () 
 });
 
 test('the looks a file\'s ground keeps are added to the world\'s own: its own stay, none twice, and another look of the same name is named', () => {
-  const hex = (t) => ({ hex: Buffer.from(t).toString('hex') }), row = (name, look) => [hex(name), hex(look)];
-  const into = (own, given) => {
-    const [target, file] = [world(T), world(S)];
+  const row = lookRow;
+  const into = (own, given, of = given.map((r) => r[0])) => {
+    const [target, file] = [world(T), world(S, of.map((ref, k) => node(`${S}-${k + 2}`, 'eden:sign@1', `${S}-1`, { 2: ref })))];
     if (own) target.nodes[1].fields[102] = own;
     file.nodes[1].fields[102] = given;
     const plan = importOf(file, target);
-    return { set: drain(plan).flat().map((o) => [o.field, o.value]), said: plan.said };
+    return { set: drain(plan).flat().filter((o) => o.op === 'set').map((o) => [o.field, o.value]), said: plan.said };
   };
   const bench = row('own-bench@1', 'mine'), sign = row('beach-sign@1', 'wood'), palm = row('fan-palm@1', 'green');
   assert.deepEqual(into(null, [sign]), { set: [[102, [sign]]], said: {} });
@@ -46,6 +51,10 @@ test('the looks a file\'s ground keeps are added to the world\'s own: its own st
   assert.deepEqual(into([bench, sign], [sign, palm, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
   assert.deepEqual(into([bench, sign], [sign]), { set: [], said: {} });
   assert.deepEqual(into([bench], [row('own-bench@1', 'theirs'), sign]), { set: [[102, [bench, sign]]], said: { looks_kept: ['own-bench@1'] } });
+  // only those its things name, with what these are made from, and none that isn't what its own hash is of
+  const old = row('old-palm@1', 'dry', { extends: 'fan-palm@1' }), broken = [hexOf('odd@1'), hexOf(textOf(row('odd@1', 'wood')[1]).replace('wood', 'gold'))];
+  assert.deepEqual(into(null, [sign, palm, old, broken], [old[0]]), { set: [[102, [palm, old]]], said: {} });
+  assert.deepEqual(into(null, [sign, broken]), { set: [[102, [sign]]], said: { looks_broken: ['odd@1'] } });
   // The names are the file's: one line each, cut, and the first of many.
   const many = Array.from({ length: 23 }, (_, i) => `a\nb${i} ${'x'.repeat(80)}`), { said } = into(many.map((n) => row(n, 'mine')), many.map((n) => row(n, 'theirs')));
   assert.equal(said.looks_kept.length, 20);
@@ -529,4 +538,40 @@ test('soulsimulation/soulsimulation#11065: in worlds of any make, what an import
     }
   }
   assert.ok(Object.values(total).every((n) => n > 50), JSON.stringify(total)); // each of them came up
+});
+
+test('kinds this world\'s release knows are asked for with the first things of them, each by the name the release has it under', () => {
+  const pin = (kind, c) => `${kind}@1220${c.repeat(64)}`, bowl = lookRow('core-bowl@2', 'blue'), hash = (row) => JSON.parse(textOf(row[1])).hash;
+  const known = knownKinds(['{1: "eden:mug"}', `# souls-kind-known page ${pin('eden:shelf', 'a')} 2 1,2`, `# souls-kind-known file ${pin('eden:bowl', 'b')} 0 2=${hash(bowl)}`, `# souls-kind-known page ${pin('eden:rug', 'c')} 0 1`, '# souls-kind-known page eden:plain 0 1', '# souls-kind-known'].join('\n'));
+  assert.deepEqual([...known.keys()], ['eden:shelf', 'eden:bowl', 'eden:rug']);
+  const mug = pin('eden:mug', 'd'), definition = 'souls:kind@1220ee', of = (rows, looks = [bowl]) => { const f = world(S, rows); f.nodes[1].fields[102] = looks; return f; };
+  const thing = (n, kind, ref, more = {}) => node(`${S}-${n}`, pin(kind, 'f'), `${S}-1`, ref ? { 2: hexOf(ref) } : {}, more);
+  const come = (file, how = {}) => { const target = world(T), plan = importOf(file, target, { pinned: [mug, 'eden:ground@1'], known, definition, without: true, ...how }); return { edits: drain(plan), plan, target }; };
+  const shelf = thing(2, 'eden:shelf', 'core-shelf@1'), on = { ...thing(3, 'eden:bowl', 'core-bowl@2'), parent: `${S}-2` };
+  const { edits, plan } = come(of([shelf, on, thing(4, 'eden:shelf', 'core-shelf@2'), thing(5, 'eden:mug')])), places = edits.flat().filter((o) => o.op === 'place');
+  assert.deepEqual(places.map((o) => [o.kind, o.in]), [[definition, `${T}-0`], [definition, `${T}-0`], [pin('eden:shelf', 'a'), `${T}-1`], [pin('eden:shelf', 'a'), `${T}-1`], [mug, `${T}-1`], [pin('eden:bowl', 'b'), places.length ? plan.ids.get(`${S}-2`) : '']]);
+  // the full name alone goes over, and it is the world's own: nothing of the file is in it
+  assert.deepEqual(places.slice(0, 2).map((o) => o.fields), [pin('eden:shelf', 'a'), pin('eden:bowl', 'b')].map((full) => ({ 2: hexOf(full) })));
+  assert.deepEqual(plan.said, { new_kinds: { 'eden:shelf': 2, 'eden:bowl': 1 } });
+  assert.equal(plan.counts.placed, 4, 'a kind is no thing');
+  assert.deepEqual(plan.stands(), { now: 6, of: 6, stood: 0 });
+  assert.equal(cameSaid(plan), '4 things of the file came in. 3 things of the file brought 2 kinds this world did not have (`new_kinds`). Nothing stayed away.');
+  // in a world of a release that knows none, and once it has them
+  assert.deepEqual(come(of([shelf]), { known: new Map() }).plan.said.left_out, { 'eden:shelf': 1 });
+  const again = come(of([shelf]), { pinned: [mug, 'eden:ground@1', ...Object.keys(knownHere(known, [pin('eden:shelf', 'a')]))] });
+  assert.deepEqual([again.edits.flat().map((o) => o.kind), again.plan.said], [[pin('eden:shelf', 'a')], {}]);
+});
+
+test('a kind the file has otherwise than this world\'s release is never taken for the release\'s in silence', () => {
+  const pin = (kind, c) => `${kind}@1220${c.repeat(64)}`, bowl = lookRow('core-bowl@2', 'blue'), theirs = lookRow('core-bowl@2', 'red'), rug = lookRow('core-rug@1', 'loud'), hash = JSON.parse(textOf(bowl[1])).hash;
+  const known = knownKinds([`# souls-kind-known file ${pin('eden:bowl', 'b')} 0 2=${hash}`, `# souls-kind-known page ${pin('eden:rug', 'c')} 0 1`].join('\n'));
+  const come = (kind, ref, looks) => { const file = world(S, [node(`${S}-2`, pin(kind, 'f'), `${S}-1`, ref ? { 2: hexOf(ref) } : {})]); file.nodes[1].fields[102] = looks; const plan = importOf(file, world(T), { pinned: ['eden:ground@1'], known, definition: 'souls:kind@1', without: true }), ops = drain(plan).flat(); return [ops.filter((o) => o.op === 'place').length, ops.find((o) => o.op === 'set')?.value.length ?? 0, plan.said]; };
+  assert.deepEqual(come('eden:bowl', 'core-bowl@2', [bowl]), [2, 1, { new_kinds: { 'eden:bowl': 1 } }]);
+  // one that only its look draws stays away: another look under that name, another version, none, one that is another thing's
+  const away = [0, 0, { no_look: ['eden:bowl'], left_out: { 'eden:bowl': 1 } }];
+  for (const [ref, looks] of [['core-bowl@2', [theirs]], ['core-bowl@3', [lookRow('core-bowl@3', 'blue')]], ['core-bowl@2', []], ['', [bowl]], ['core-rug@1', [rug]]]) assert.deepEqual(come('eden:bowl', ref, looks), away, ref);
+  // one the page draws by its name comes as the page draws it, is named, and the file's look of it stays away
+  const other = [2, 0, { new_kinds: { 'eden:rug': 1 }, as_released: { 'eden:rug': 1 } }];
+  assert.deepEqual(come('eden:rug', 'core-rug@1', []), [2, 0, { new_kinds: { 'eden:rug': 1 } }]);
+  for (const [ref, looks] of [['core-rug@1', [rug]], ['core-rug@7', []], ['mine-rug@1', []]]) assert.deepEqual(come('eden:rug', ref, looks), other, ref);
 });

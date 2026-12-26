@@ -18,6 +18,7 @@
 
 import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, isChunk, plainKind, publicWordsOf } from '../brief/copy.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { askFor, kindsAsked, looksNamed, looksOf, textOf } from './known-kinds.mjs';
 
 export const FORMAT = 'souls-world/1';
 /** The most operations one edit carries (`replica::edit::OPS_MOST`). */
@@ -134,11 +135,19 @@ export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld 
     [said.loads_left?.length ?? 0, 'carried, with no place to lie', 'loads_left']].filter(([n]) => n);
   return why.length ? `${things(why.reduce((n, [k]) => n + k, 0))} ${would} away: ${why.map(([n, w, key]) => `${n} ${w} (\`${key}\`)`).join(', ')}.` : '';
 }
+/** Why the kinds `no_look` stay away though this world's release knows them, in a sentence. */
+export const lookSaid = (no_look) => `${no_look.length === 1 ? 'One kind' : `${no_look.length} kinds`} of these ${no_look.length === 1 ? 'is' : 'are'} drawn only by a look that comes with the file, and the file has none of this world's release (\`no_look\`).`;
+/** The kinds a world gets for an import's things, and those it has otherwise than the file, in a sentence each. */
+function kindsSaid({ new_kinds: fresh, as_released: other }, dry) {
+  const sum = (by) => things(Object.values(by).reduce((n, v) => n + v, 0)), kinds = (by) => { const n = Object.keys(by).length; return n === 1 ? 'one kind' : `${n} kinds`; };
+  return [...(fresh ? [`${sum(fresh)} of the file ${dry ? 'would bring' : 'brought'} ${kinds(fresh)} this world did not have (\`new_kinds\`).`] : []),
+    ...(other ? [`Of these, ${sum(other)} of ${kinds(other)} ${dry ? 'would look' : 'look'} as this world's release has them, not as the file does (\`as_released\`).`] : [])];
+}
 /** What an import did, or `dry` would do, in its answer's first words: how many of the file's things came, and how many stayed away. */
 export function cameSaid(plan, dry = false) {
   const { stood } = plan.stands(), here = plan.here_already;
   return [`${things(plan.counts.placed)} of the file ${dry ? 'would come' : 'came'} in${stood ? `, after ${stood} before it stopped` : ''}${here ? `; ${here} ${here === 1 ? 'was' : 'were'} here already` : ''}.`,
-    awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(dry ? ['Nothing was sent. What the world then finds no room for stays away too, and is named.'] : [])].join(' ');
+    ...kindsSaid(plan.said, dry), awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(plan.said.no_look ? [lookSaid(plan.said.no_look)] : []), ...(dry ? ['Nothing was sent. What the world then finds no room for stays away too, and is named.'] : [])].join(' ');
 }
 /** The kinds a file defines of which this world has another under the same plain name: both are there after an import. */
 export function kindsTwice(placing, target) {
@@ -271,6 +280,7 @@ function andAllIn(nodes, from) {
   while (go.length) for (const id of by.get(go.pop()) ?? []) if (!out.has(id)) { out.add(id); go.push(id); }
   return out;
 }
+const theGround = (nodes) => { const root = nodes.find((n) => n.parent === null); return theOne(nodes.filter((n) => n.parent === root?.id), isGround); };
 const F_SLOTS = 13;
 /** A file's nodes as a world has room for them whose own list of a kind's slots (`slots(kind)`, null for a kind it has not) lacks one that a
  *  thing of the file is in, as a world has none of a kind that no thing of its beginning was of: the thing stands on the other at the slot's
@@ -375,27 +385,41 @@ function withLooks(own, given, other) {
  * is not touched again; nor is a field that was set. What the world held was found by the first run: what has come since is
  * somebody's own, though it be the only one of its kind there.
  */
-export function importOf(file, target, { pinned = [], without = false, had = {}, slots, ...how } = {}) {
+export function importOf(file, target, { pinned = [], without = false, had = {}, slots, known: knows, definition, ...how } = {}) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const known = new Set([...pinned, ...file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) && n.fields?.[1] ? [n.fields[1]] : [])])].map(plainKind));
   const rest = atRest(parentsFirst(file.nodes), known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
   if (slots) rest.nodes = withSlotsOf(rest.nodes, slots);
-  let plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had, how);
+  // The kinds the world lacks and its release knows are asked for with the first things of them: for each plan anew, by what comes in it.
+  const root = rest.nodes.find((n) => n.parent === null), its = new Set(file.nodes.filter((n) => definesKind(n) && !byEngine(n)).map((n) => n.fields?.[1])), has = new Set(pinned.map(plainKind));
+  const theirs = looksOf(theGround(file.nodes)?.fields?.[F_LOOKS]), ours = looksOf(theGround(target.nodes)?.fields?.[F_LOOKS]), before = pinned;
+  const withKinds = (nodes) => {
+    if (!knows?.size || !root || !before.length) return nodes;
+    const { asked, other, no_look, not } = kindsAsked(nodes, knows, (kind) => !its.has(kind) && !has.has(plainKind(kind)), theirs, ours), by = (m) => Object.fromEntries([...m].map(([full, n]) => [plainKind(full), n]));
+    pinned = [...before, ...asked.keys()];
+    how.notLooks = not;
+    for (const [k, m] of [['new_kinds', asked], ['as_released', other]]) if (m.size) said[k] = by(m); else delete said[k];
+    if (no_look.size) said.no_look = [...no_look].map(plainKind);
+    return [...nodes, ...[...asked.keys()].map((full) => askFor(full, definition, root.id))];
+  };
+  let plan = planOf({ ...file, nodes: withKinds(rest.nodes) }, target, pinned, had, how);
   if (plan.landOnly.length) { // what is of the file's land stays away with it, and what is in or on that
     const of = andAllIn(rest.nodes, plan.landOnly.map((n) => n.id));
     Object.assign(said, { with_the_land: Object.groupBy(plan.landOnly, (n) => plainKind(n.kind)), ...(of.size > plan.landOnly.length ? { with_the_land_in_them: of.size - plan.landOnly.length } : {}) });
     rest.nodes = rest.nodes.filter((n) => !of.has(n.id));
-    plan = planOf({ ...file, nodes: rest.nodes }, target, pinned, had, how);
+    plan = planOf({ ...file, nodes: withKinds(rest.nodes) }, target, pinned, had, how);
   }
   const looks = plan.looks_kept;
+  if (plan.looks_broken.length) said.looks_broken = plan.looks_broken.slice(0, LOOKS_SAID);
   if (looks.length) Object.assign(said, { looks_kept: looks.slice(0, LOOKS_SAID), ...(looks.length > LOOKS_SAID ? { more_looks_kept: looks.length - LOOKS_SAID } : {}) });
   if (!without || !plan.missing.length) return Object.assign(plan, { said });
   const gone = andAllIn(rest.nodes, plan.lacks), left_out = Object.fromEntries(plan.missing.map((m) => [m.kind, m.things]));
-  return Object.assign(planOf({ ...file, nodes: rest.nodes.filter((n) => !gone.has(n.id)) }, target, pinned, had, how),
+  const come = withKinds(rest.nodes.filter((n) => !gone.has(n.id)));
+  return Object.assign(planOf({ ...file, nodes: come }, target, pinned, had, how),
     { said: { ...said, left_out, ...(gone.size > plan.lacks.length ? { left_out_with_them: gone.size - plan.lacks.length } : {}) } });
 }
 
-function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null }) {
+function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set(), land: hadLand = false }, { copy = false, land = false, over = false, heights = {}, half = () => null, notLooks }) {
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
@@ -529,7 +553,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       pending.push({ ...l, ...found, door: doors.get(l.id) });
     }
   }
-  const counts = { placed: 0, set: 0, matched: matched.length, linked: 0, links: unlinked, dropped: 0, droppedFields: new Map() };
+  const counts = { placed: 0, kinds: 0, set: 0, matched: matched.length, linked: 0, links: unlinked, dropped: 0, droppedFields: new Map() };
   const drop = (n, k) => { counts.dropped++; const key = `${n.kind.replace(/@.*/, '')} ${k}`; counts.droppedFields.set(key, (counts.droppedFields.get(key) ?? 0) + 1); };
   const fieldsOf = (n) => {
     const out = {};
@@ -544,16 +568,18 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
   };
   // The fields that differ of what both have: one set each where the file's is to be taken (the open ground's tiles are one
   // large set), else what stays, `kept`. A look is added to the world's, and one of the same name stays.
-  const sets = [], looks_kept = [], kept = [], landKept = new Set();
-  let looksNew = 0;
+  const looksHere = copy ? null : looksOf(lies?.fields?.[F_LOOKS]), named = looksHere && looksNamed(file.nodes, looksHere, notLooks);
+  const sets = [], looks_kept = [], looks_broken = [], kept = [], landKept = new Set();
+  let looksNew = 0, looksBytes = 0; // written as hex
   for (const [s, t] of matched) {
     const land_ = s === root || s === lies, drawn_ = isLand(s), stays = [];
     // what is drawn on the land goes by the land; of it, `over` takes the name alone
     const takes = copy || (land_ || drawn_ ? withLand : over && !definesKind(s));
     for (const [k, given] of Object.entries(fieldsOf(s))) {
-      const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, given, looks_kept) : given;
-      if (hadSet.has(`${t.id} ${k}`) || same(own, v)) continue;
-      if (Number(k) === F_LOOKS) looksNew += v.length - (Array.isArray(own) ? own.length : 0);
+      const own = batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v = Number(k) === F_LOOKS ? withLooks(own, named ? given.filter((row) => named.has(textOf(row?.[0])) && looksHere.has(textOf(row[0]))) : given, looks_kept) : given;
+      if (Number(k) === F_LOOKS && named) looks_broken.push(...given.map((row) => textOf(row?.[0])).filter((ref) => named.has(ref) && !looksHere.has(ref)).map((ref) => cleanName(ref, 64)));
+      if (hadSet.has(`${t.id} ${k}`) || same(own, v) || (named && Number(k) === F_LOOKS && !own && !v.length)) continue;
+      if (Number(k) === F_LOOKS) { const more = v.slice(Array.isArray(own) ? own.length : 0); looksNew += more.length; looksBytes += JSON.stringify(more).length / 2; }
       if (takes && s === lies && Number(k) === F_TILES && same(s.fields[F_TILE_SIZE], t.fields?.[F_TILE_SIZE])) sets.push(...tilesIn(t.id, own, v, hadSet));
       else if (takes || (land_ && Number(k) === F_LOOKS) || (drawn_ && over && Number(k) === 4)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
       else if (land_) landKept.add(LAND_SAID[k] ?? `field ${k}`); else if (!definesKind(s)) stays.push(Number(k));
@@ -585,9 +611,9 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     return { atUm: atOf(n), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
   };
   return {
-    counts, missing, looks_kept, looks_new: looksNew, here_already: matched.filter(([s]) => s !== root && s !== lies).length, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, comesWith(andAllIn(file.nodes, [x[0].id]))]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
+    counts, missing, looks_kept, looks_broken, looks_new: looksNew, looks_bytes: looksBytes, here_already: matched.filter(([s]) => s !== root && s !== lies).length, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, comesWith(andAllIn(file.nodes, [x[0].id]))]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
     /** How many of the file's things stand in the world now, of how many. */
-    stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.length, stood }),
+    stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.filter((n) => !n.asked).length, stood }),
     /** The batch `next` gave, not answered yet: name -> the file's id. */
     names: () => waiting ?? new Map(),
     /** The next edit's operations, or null when nothing is left (or the rest waits for an answer). */
@@ -627,7 +653,8 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       }
       if (!ops.length) return null;
       const many = (op) => ops.filter((o) => o.op === op).length;
-      [waiting, sent] = [names, { placed: many('place'), linked: many('link') }];
+      const kinds = [...names.values()].filter((id) => byId.get(id)?.asked).length;
+      [waiting, sent] = [names, { placed: many('place') - kinds, kinds, linked: many('link') }];
       return ops;
     },
     /** The answer's `names` (name -> id) for the batch `next` gave. */

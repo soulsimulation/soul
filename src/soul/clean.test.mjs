@@ -96,6 +96,7 @@ const KNOWN = {
   'src/creator/first-build.mjs': [1, 'kinds\' forms and sizes, no words'],
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
   'src/creator/genesis.mjs': [2, 'an export: the words as they were written; a kind\'s model and name, cleaned where they are said (`ops-creator.mjs`)'],
+  'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
   'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
@@ -128,7 +129,7 @@ const KNOWN_JSON = Object.fromEntries([
     'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
     'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/souls-god 18, daemon/ops-creator 13'],
   ['a page that shows what this computer\'s own client answered',
