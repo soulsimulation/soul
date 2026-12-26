@@ -189,10 +189,12 @@ async function launch(pw, profile, size) {
  * Runs in the page (serialized: it uses nothing from this module): is `id` drawn, and in the picture? For a page that is
  * still loading: a thing by the page's own record of what it built (the box it draws for a missing model does not count),
  * a body by what is drawn where it stands, a place by any thing in it. What the page draws as part of something else (a
- * window, a floor, a pond in the ground) is on no such record and never counts. `true`, or why not.
+ * window, a pond in the ground) or on a course of its own (a punt) is not among the things it builds: `null`, nobody can
+ * say. A thing laid over the land (a wood, a paving) has the world's middle for its own spot: the camera is on it
+ * already, and that spot says nothing. `true`, `null`, or why not.
  */
 export function inPicture(id) {
-  const e = globalThis.__soulsEntity, world = globalThis.v2?.world, built = e?.layer?.drawn, c = e?.camera;
+  const e = globalThis.__soulsEntity, world = globalThis.v2?.world, built = e?.layer?.drawn, builds = e?.layer?.model?.entities, c = e?.camera;
   if (!world?.nodes?.get?.(id) || typeof built?.get !== 'function' || !e.scene?.traverseVisible || !c) return 'the page does not say whether it is drawn yet';
   const P = c.position.constructor, holds = [...world.nodes.values()].filter((n) => n.parent === id).map((n) => n.id);
   const at = (n) => { const m = world.frame(n).elements; return [m[12], m[13], m[14]]; };
@@ -216,8 +218,10 @@ export function inPicture(id) {
     return !none && (some || near(at(n)));
   };
   c.updateMatrixWorld();
-  const seen = (n) => { const p = new P(...at(n)); p.y += 0.5; p.project(c); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1; };
+  const seen = (n) => { const spot = at(n), p = new P(...spot); if (spot.every((v) => v === 0)) return true; p.y += 0.5; p.project(c); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1; };
   if ([id, ...holds].some((n) => drawn(n) && seen(n))) return true;
+  const node = world.nodes.get(id);
+  if (typeof builds?.has === 'function' && !node.soul && !/:(humanoid|body)(@.*)?$/.test(node.kind) && ![node.origin, own(id)].some((k) => built.has(k) || builds.has(k))) return null;
   return [id, ...holds].some(drawn) ? 'it is out of the picture' : 'the page does not list it as drawn';
 }
 
@@ -239,7 +243,7 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     if (!aimed) {
-      const known = await page.evaluate(() => globalThis.v2.capture.where().slice(0, 12).map((s) => s.name));
+      const known = await page.evaluate(() => globalThis.v2.capture.where().filter((s) => !/^souls:kind\b/.test(globalThis.v2.world?.nodes?.get?.(s.id)?.kind ?? '')).slice(0, 12).map((s) => s.name));
       throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
     }
     if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
@@ -248,12 +252,12 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     await settle(page);
     const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
-    if (there !== true) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
+    if (there !== true && there !== null) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
     const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
     const at = await picture(page, out, clip);
     const mode = o.eyes ? 'eyes' : 'aimed';
     const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
-    return { ok: true, picture: out, ...(drawn.note ? { note: drawn.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
+    return { ok: true, picture: out, ...(drawn.note ? { note: there === null ? `${drawn.note}; whether ${nameSaid(aimed.spot.name)} is drawn yet the page does not say` : drawn.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
   });
 }
 

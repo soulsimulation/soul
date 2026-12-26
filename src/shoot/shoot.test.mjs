@@ -229,6 +229,12 @@ test('on a page still loading, a thing counts once the page built it and it is i
     try { assert.deepEqual([{}, { 'lamp.glb': 'fetching' }, { 'lamp.glb': 'done' }, { 'lamp-far.glb': 'done' }].map((st) => says('e_lamp', model(st, table)) === true), [false, false, true, true]); } finally { delete globalThis.__assetStages; }
     assert.equal(says('e_lamp', halfDrawn({ built: { e_lamp: { obj: obj(mesh(2, 0, 'asset frame hook')) } } })), 'the page does not list it as drawn');
   }
+  { // what the page never builds as a thing of its own: nobody can say; what it does build is refused until it is there
+    const s = (id, builds, built = {}) => { const h = halfDrawn({ built }); h.__soulsEntity.layer.model = { entities: new Map(builds.map((k) => [k, {}])), resolvedDef: () => undefined }; return says(id, h); };
+    assert.deepEqual([s('e_yard', ['e_lamp']), s('e_lamp', ['e_lamp']), s('e_oriel', [])], [null, 'the page does not list it as drawn', 'the page does not list it as drawn']);
+    assert.equal(s('e_yard', ['e_yard'], { e_yard: { obj: obj(mesh(0, 0)) } }), true, 'laid over the land: its own spot is the world\'s middle');
+  }
+  { const h = halfDrawn({ built: { e_yard: { obj: obj(mesh(0, 0)) } } }); h.__soulsEntity.camera.position.constructor = class extends Point { project() { this.x = 9; return this; } }; assert.equal(says('e_yard', h), true, 'wherever the camera looks'); }
   assert.equal(says('e_barn', halfDrawn({ built: { e_barn: { obj: obj(mesh(40, 0)) } } })), 'it is out of the picture');
   assert.equal(says('e_oriel', halfDrawn({})), 'the page does not list it as drawn'); assert.equal(says('e_oriel', halfDrawn({ scene: [mesh(5, 0)] })), true);
   for (const state of [{}, { ...halfDrawn({ built: lamp }), __soulsEntity: { layer: {} } }]) assert.match(says('e_lamp', state), /does not say/);
@@ -236,13 +242,13 @@ test('on a page still loading, a thing counts once the page built it and it is i
 
 test('a shot of a page still loading at the upper end names what it was aimed at and says something may be missing, once that is drawn; else a refusal with no picture and the next step', async () => {
   const home = mkdtempSync(join(tmpdir(), 'g10-')), out = join(home, 'x.png'), address = 'https://soul.example/w/x/';
-  const late = async (built) => {
+  const late = async (built, builds) => {
     const page = pageOver(() => ({ title: 'loading', steps: [...came, ['card-done', 60]] })), over = page.evaluate, shots = [];
     Object.assign(page, { url: () => address, goto: async () => {}, screenshot: async (o) => { shots.push(o?.path); return Buffer.alloc(9); }, evaluate: async (fn, args) => {
       const src = String(fn);
       if (src.includes('webgl2')) return 'some card';
       if (src.includes('capture.aim')) return { spot: { id: 'e_lamp', name: args[0], role: 'thing' }, aim: { eye: [1, 2, 3], target: [0, 0, 0] } };
-      if (fn === inPicture) return within(halfDrawn({ built }), () => fn(args));
+      if (fn === inPicture) { const h = halfDrawn({ built }); if (builds) h.__soulsEntity.layer.model = { entities: new Map(builds.map((k) => [k, {}])) }; return within(h, () => fn(args)); }
       return src.includes('director') ? 1 : src.includes('getEntriesByType') ? over(fn) : undefined;
     } });
     const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
@@ -250,6 +256,8 @@ test('a shot of a page still loading at the upper end names what it was aimed at
   };
   const { r, shots, e } = await late({ e_lamp: { obj: obj(mesh(2, 0)) } });
   assert.deepEqual([e?.message, r?.spot.name, r?.camera.mode, shots.at(-1)], [undefined, 'lamp', 'aimed', out]); assert.match(r.note, /still loading after \d s: something may be missing/);
+  const unsure = await late({}, ['e_barn']);
+  assert.deepEqual([unsure.e?.message, unsure.shots.at(-1)], [undefined, out]); assert.match(unsure.r.note, /something may be missing in the picture.*; whether lamp is drawn yet the page does not say$/);
   const not = await late({});
   assert.equal(not.e?.code, 'page-not-drawing'); assert.deepEqual(not.shots, []);
   assert.match(not.e.message, /^the page was still loading after \d s, and lamp cannot be shown: the page does not list it as drawn\. Ask again once: /);
