@@ -756,7 +756,7 @@ async function settled(record) {
   else { if (was && (await ageAfter({ newer: true })).stale) return UNREACHED; record.took(was ? foundIn(ask, exportOf(copy, { tiles: false }).nodes) : null); }
   return null;
 }
-/** Half the width and depth of a kind and its height, µm, by its entry in this home or the file's own definition of it; null when neither says. */
+/** The record of a kind: the file's own definition of it, else its entry in this home; undefined when neither has it. */
 function recordOfKind(nodes) {
   const held = kindsIn(join(home, 'kinds')), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
   return (kind) => {
@@ -764,6 +764,7 @@ function recordOfKind(nodes) {
     return held[String(kind).split('@')[0]];
   };
 }
+/** Half the width and depth of a kind and its height, µm, by its record (`recordOfKind`); null when that doesn't say. */
 function halves(entry) {
   return (kind) => {
     const b = entry(kind)?.geometry?.bounds_mm;
