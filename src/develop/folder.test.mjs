@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { reachOf } from '../home/daemons.mjs';
-import { folder, homeAbove } from './folder.mjs';
+import { folder, homeAbove, SHORT } from './folder.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-folder-test-')), made = [];
 after(() => { for (const d of [dir, ...made]) rmSync(d, { recursive: true, force: true }); });
@@ -24,10 +24,12 @@ test('it makes one folder with two in it, a Souls home kept to itself, and nothi
   assert.deepEqual(reachOf(home, [row(home), row(join(dir, 'owner', '.souls'))]), { rows: [row(home)], otherHomes: 1 });
   assert.ok(r.lines.filter((l) => / node /.test(l.run) && /souls\.mjs/.test(l.run)).every((l) => l.run.includes(home)), 'the second Soul\'s lines name that home');
   assert.notEqual(make(['--in', dir]).folder, r.folder, 'each call its own');
-  // With no place named: `/tmp`, or, where a sandbox refuses that, the temporary folder it gives instead.
-  const usual = make([]).folder, places = process.platform === 'win32' ? [tmpdir()] : ['/tmp', tmpdir()];
+  // With no place named: `/tmp`, or, where a sandbox refuses that, the temporary folder it gives instead. A test makes nothing in the
+  // machine's own /tmp, which is not this run's temporary folder on every computer: its own folder stands for both.
+  assert.equal(SHORT, '/tmp');
+  const usual = make([], { short: dir, temp: dir }).folder;
   assert.match(basename(usual), /^souls-rehearsal\.\w{6}$/);
-  assert.ok(places.includes(dirname(usual)), `${usual} is in ${places.join(' or ')}`);
+  assert.equal(dirname(usual), dir);
 });
 
 test('before the first line it says the claim comes first, then whose yes the lines need', () => {

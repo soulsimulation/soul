@@ -34,6 +34,18 @@ test('partial confirmation and release retain unhandled work and later arrivals'
   assert.equal(pending.length, 1); assert.notEqual(pending[0].wakeId, id);
 });
 
+test('a wake an Away turn confirms has been taken, one it releases has not', () => {
+  const took = [], wakes = new Wakes('me', { took: (rules) => took.push(...rules) });
+  const a = new Away({ state: {}, wakes, save: () => {}, barrier: () => ({ enabled: true, generation: 'g1' }), mail: () => [], now: () => 1000 });
+  wakes.merge(['s1', 's2'].map((rule) => ({ rule, why: 'x', count: 1, at: 900 })));
+  const ids = a.op({ do: 'snapshot' }).pending.map((x) => x.wakeId);
+  a.op({ do: 'claim', generation: 'g1', turnId: 't1', wakeIds: ids });
+  assert.deepEqual(took, []);
+  a.op({ do: 'confirm', generation: 'g1', turnId: 't1', wakeIds: [ids[0]] });
+  a.op({ do: 'release', generation: 'g1', turnId: 't1' });
+  assert.deepEqual([took, wakes.queue.map((w) => w.rule)], [['s1'], ['s2']]);
+});
+
 test('presence revokes a turn; the durable off barrier is consulted without mode IPC', () => {
   const f = fixture(); queued(f);
   claim(f, f.a.op({ do: 'snapshot' }).pending.map(x => x.wakeId));

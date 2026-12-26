@@ -34,3 +34,8 @@ export function pictureFacts(b) {
   if (word(0) === 'II*\0' || word(0) === 'MM\0*') return none('tiff');
   return null;
 }
+/** A picture as the workshop holds it. A kind without a sign of its own at its start (TGA) goes by the name's ending. */
+export function pictureOf(bytes, name, file = '') {
+  const ending = /\.(tga|psd)$/i.exec(file)?.[1].toLowerCase();
+  return { name, bytes, ...(pictureFacts(bytes) ?? { kind: ending ?? 'unknown', width: 0, height: 0 }) };
+}

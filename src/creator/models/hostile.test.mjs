@@ -10,6 +10,7 @@ import { glbFacts, runAdopt } from '../adopt.mjs';
 import { shapeGlb } from '../../../test/shape-glb.mjs';
 import { convert } from './convert.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
+import { READS } from './limits.mjs';
 import { apart } from './measure.mjs';
 import { readPng, writePng } from './png.mjs';
 import { readModel } from './read.mjs';
@@ -398,7 +399,8 @@ test('pictures far larger than their file: counted together and held against the
       }
     }, { bin: Buffer.concat(Array(n).fill(said)) });
   const start = Date.now();
-  await assert.rejects(convert(wearing(5)), { code: 'file.too-much' });
+  await assert.rejects(convert(wearing(17)), { code: 'file.too-much' });
+  assert.ok(22 * 3 * 4096 ** 2 <= READS.points, 'an ordinary model of 22 materials, three pictures of 4,096 points each, is taken');
   await assert.rejects(convert(wearing(1), { memory: 1e9 }), { code: 'file.memory' });
   assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
 });

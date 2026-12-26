@@ -30,7 +30,7 @@ export const READS = {
   pieces: 200_000,
   materials: 20_000,
   pictures: 1_000,
-  points: 2 ** 30,
+  points: 2 ** 32,
 };
 
 /**

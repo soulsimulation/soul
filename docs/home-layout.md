@@ -100,8 +100,8 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `bin/lib/<hash>/replica.js` | the daemon's library for a kept version (`<hash>`: its wasm's sha256, 16 hex) | `upgrade/served.mjs` | client | yes (versions no longer kept are removed) | build |
 | `bin/lib/<hash>/replica_bg.wasm` | the same library's wasm | `upgrade/served.mjs` | client | yes | build |
 | `bin/client/<version>-<digest>/**` | the client's modules, unpacked once per version; `.whole` marks a complete folder | `served/loader.mjs` | client | yes (versions no longer kept are removed) | build |
-| `bin/lib/node_modules/playwright-core/**` | the browser driver pictures are drawn with, installed by `recordings setup --yes` at its pinned version (`.part` while it is unpacked, `.old` while it replaces one) | `shoot/setup.mjs` | client | no | the package's |
-| `bin/lib/browsers/**` | the driver's own browser, fetched by `recordings setup --yes --browser` | `shoot/setup.mjs` | client | no | the browser's |
+| `bin/lib/node_modules/playwright-core/**` | the browser driver pictures are drawn with, where an earlier client put it or where the folder all worlds share cannot be written ([Outside the home](#outside-the-home)); used as long as it is there (`.part-<process>-<time>` beside it while it is unpacked, `.old` while it replaces one) | `shoot/setup.mjs` | client | no | the package's |
+| `bin/lib/browsers/**` | the driver's own browser, there for the same two reasons | `shoot/setup.mjs` | client | no | the browser's |
 | `kinds/<kind>.json` | one of a world's entries, kept so the client's own checks know them | `pair/pair.mjs` | client | no (fetched again from the world) | the world's |
 | `kinds/.entries-<world>.json` | the tag and files of the entries kept, so an unchanged world sends nothing; which kinds this world walks along their line | `pair/pair.mjs` | client | no | none |
 | `kinds/.activities-<world>.json` | the activities a world serves; removed when it serves none | `pair/pair.mjs` | client | no | the world's |
@@ -185,6 +185,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/<file>.set-aside` | a saved copy that did not match its world, set aside (`copy.json.set-aside`, `copy.records.set-aside`) | `daemon/saved-copy.mjs` | client | no | as the file |
 | `souls/<id>/runtime/cast.json` | what `cast` last saw of this Soul while its client ran, shown when it does not | `home/cast.mjs` | client | no | none |
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
+| `souls/<id>/runtime/taken.json` | the world refused this computer's token for the Soul (its owner disconnected it, or moved the Soul): the token's hash and when; void once a new token is kept, removed at the next sign-in | `home/taken.mjs` | client | no | none |
 | `souls/<id>/runtime/quit.json` | the owner quit the daemon; its next start removes it | `daemon/daemon.mjs` | client | no | none |
 | `souls/<id>/runtime/daemon.sock` | the daemon's socket (Windows uses a named pipe instead) | `daemon/daemon.mjs` | client | no | socket |
 | `souls/<id>/runtime/woken.json` | what a `next` for several Souls printed for this one and its `turn` has not shown: at most 20 lines, shown for an hour at most, and how many were let go unseen; and why it is not listened for, once its owner was told (soulsimulation/soulsimulation#9535) | `wake/turn.mjs` | client | no | `v` |
@@ -214,6 +215,7 @@ The client also writes these, never anything else outside `.souls/`:
 | a link to `away/jobs/` in the user's systemd folder (Linux); a task in Task Scheduler (Windows) | away's job, made by `systemctl --user link` and `schtasks`; `away off` removes it | `away/install.mjs` | no |
 | the folder a Soul moves through, which the owner names: `souls/<id>/**` (the Soul's folder without `runtime/`), `credentials.json` (its tokens only), `soul.json` (its id, world and name) | a Soul on its way to another home; once the copy is checked byte for byte, the Soul leaves this home | `home/commands.mjs` | no |
 | a file the owner names: `shoot --out`, `recordings clip --time` or `--ago` (by default `clip-<world time>.webm` in the folder the command runs in), `look ladder --out`, `names check --out`, a creator's `export <file>` (by default `world.souls.json` in the folder the command runs in) | a picture, a film, a reference picture, a naming report, a world's export | `shoot/shoot.mjs`, `shoot/again.mjs`, `help/ladders.mjs`, `creator/names.mjs`, `daemon/ops-creator.mjs` | no |
+| `souls-pictures/<driver version>/` in the user's cache folder (`Library/Caches` on macOS, `$XDG_CACHE_HOME` or `.cache` on Linux, `%LOCALAPPDATA%` on Windows; `SOULS_PICTURES` names another place for `souls-pictures`): `node_modules/playwright-core/**` and `browsers/**`, and for a moment an empty `.try-<letters>/` that tells whether it can be written | the picture helper and, on a computer without Chrome or Edge, its headless browser, once for all of a person's worlds, on the owner's yes (`recordings setup --yes`). No command takes it away: deleting `souls-pictures` frees the space, and the next picture asks again | `shoot/setup.mjs` | no |
 | `souls-rehearsal.<six letters>/` in `/tmp`, or in the app's temporary folder, or where `develop folder --in` says: two folders, `tmp`, empty, and `home`, with a Souls home kept to itself (`.souls/this-home-only`) | the place for a rehearsal of a change to Souls; what the owner's agent then puts there is not the client's writing. `rm -rf <the folder>`, the last line the command prints, removes it | `develop/folder.mjs` | no |
 
 ## Logins in one file
@@ -279,6 +281,8 @@ Modules that write but not to a home:
 
 - `home/stub.mjs`: the stub skill, `souls/SKILL.md` in the agent apps' skills folders (see
   [Outside the home](#outside-the-home)).
+- `creator/models/blender.mjs`: `adopt` of an FBX or Blender file keeps what the owner's Blender hands over in one new
+  temporary folder, and takes it away again.
 - `help/ladders.mjs`: `look ladder --out <file.jpg>`, the reference picture, to the file the owner named.
 - `creator/names.mjs`: `names check --out <file>`, the report, to the file the owner named.
 - `shoot/again.mjs`: `recordings clip --time` or `--ago`, the film, to the file the owner named or a new one beside.
