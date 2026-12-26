@@ -319,6 +319,13 @@ export function runsOver(marks, plan) {
   for (const m of Object.values(marks)) if (m.plan && m.over === undefined && m.plan !== plan?.id) { m.over = 'ended'; any = true; }
   return any;
 }
+/** Marks the entries `keys` whose wake a turn has taken as over, `rung`: the wake has said its words, whatever became of what it asked for.
+ *  One that rang and still waits for its turn stays open. A missed one is told by such a wake too. Whether any mark changed. */
+export function rung(marks, keys) {
+  let any = false;
+  for (const k of keys) { const m = marks[k]; if ((m?.wake || m?.missed) && m.over === undefined) { m.over = 'rung'; any = true; } }
+  return any;
+}
 /** The lines of the entries that came once and are over, which are nothing still to do. */
 export const overLines = (entries, marks) => new Set(entries.filter((e) => !e.every && !e.interval && marks[e.key]?.over).map((e) => e.line));
 

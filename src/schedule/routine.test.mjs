@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
-import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, runOver, runsOver, shown } from './schedule.mjs';
+import { addEntry, due, listed, markOf, nextOccurrence, overLines, parseLine, pruneOccurrences, readSchedule, removeEntry, rung, runOver, runsOver, shown } from './schedule.mjs';
+import { Wakes } from '../wake/wake.mjs';
 import { planRunner } from './plan-run.mjs';
 import { occurrenceBlock } from './plan.mjs';
 import { nextWeekly } from './world.mjs';
@@ -178,6 +179,27 @@ test('souls#7216: with refused stop, a run paused at a refused step holds the ro
   const e = parseLine(`- s1 · every 5m · plan ["act wave"] · set ${new Date(T0).toISOString()} · name r · refused stop`);
   const [held] = listed({ entries: [e], bad: [] }, { [`${e.key}#${T0 + 5 * M}`]: { at: T0 + 5 * M, held: id } }, T0 + 5 * M).entries;
   assert.deepEqual([held.status, held.held], ['held', id], 'routine lists it held');
+});
+
+test('a wake that rang is over once a turn has taken it: not while it waits, nor when it comes back unread', () => {
+  const at = new Date(T0).toISOString(), key = (e) => (e.every || e.interval ? `${e.key}#${T0}` : e.key);
+  const once = parseLine(`- s1 · ${at} · wake "Water the plants."`), often = parseLine(`- s2 · every 5m · wake "Look at the stove."`), late = parseLine(`- s3 · ${at} · act wave`), act = parseLine(`- s4 · ${at} · act nod`);
+  const all = [once, often, late, act], marks = { [key(once)]: { at: T0, wake: true }, [key(often)]: { at: T0, wake: true }, [key(late)]: { at: T0, missed: true }, [key(act)]: { at: T0, sequence: 3 } };
+  const w = new Wakes('s_me', { took: (keys) => rung(marks, keys) });
+  const said = () => listed({ entries: all, bad: [] }, marks, T0).entries.map((r) => [r.status, r.last]), open = () => all.filter((e) => !overLines(all, marks).has(e.line)).map((e) => e.id);
+  const before = [['sent', undefined], ['sent', undefined], ['missed', undefined], ['sent', undefined]];
+  w.merge([once, often, late].map((e) => ({ rule: key(e), why: 'x', count: 1, at: T0 })));
+  assert.deepEqual([said(), open()], [before, ['s1', 's2', 's3', 's4']], 'rung, and waiting for a turn');
+  let given = w.deliver(T0, { delivery: 'd1' });
+  assert.deepEqual([said(), given.length], [before, 3], 'handed, not yet taken');
+  w.notPrinted('d1', given.map((x) => x.wakeId), T0);
+  assert.deepEqual([said(), w.queue.length], [before, 3], 'back in the queue');
+  given = w.deliver(T0 + 3_700_000);
+  assert.equal(w.taken(given.filter((x) => x.rule === key(late)).map((x) => x.wakeId)), 1);
+  assert.deepEqual(open(), ['s1', 's2', 's4'], 'the missed one, told by itself');
+  w.confirm();
+  assert.deepEqual([said(), open()], [[['rung', undefined], ['sent', 'rung'], ['missed', undefined], ['sent', undefined]], ['s2', 's4']], 'taken; one that repeats comes again, and an act has its own end');
+  assert.equal(rung(marks, Object.keys(marks)), false, 'once');
 });
 
 test('an errand planned once says how it ended, and is nothing still to do; one that repeats says how its last time went', async () => {

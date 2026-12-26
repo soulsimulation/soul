@@ -36,7 +36,7 @@ export async function developCommand(args = [], { home = null, env = process.env
     return { text: pageText(rest[0]) };
   }
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
-  if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env });
+  if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env, short: io.short, temp: io.temp });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });
   fail('develop-usage', USAGE);
 }

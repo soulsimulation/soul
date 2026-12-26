@@ -234,8 +234,9 @@ const droppedText = ([owner, unsaid, own]) => `${owner + unsaid + own} waiting w
 /** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
  *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */
 export class Wakes {
-  constructor(self, { nameOf = () => null, thingsOf = () => null, fresh = (w) => w, saved, home } = {}) {
+  constructor(self, { nameOf = () => null, thingsOf = () => null, fresh = (w) => w, took = () => {}, saved, home } = {}) {
     this.self = self;
+    this.took = took; // the rules whose wakes a turn has now taken: told once, never for one that waits again
     this.nameOf = nameOf;
     this.thingsOf = thingsOf;
     this.fresh = fresh; // soulsimulation/soulsimulation#9132: a waiting wake as it stands now, or null when nothing is left of it
@@ -502,18 +503,21 @@ export class Wakes {
 
   /** A command from the model's turn: what was handed was taken. */
   confirm() {
+    const gone = this.held.filter((g) => !g.delivery);
     this.held = this.held.filter((g) => g.delivery); // those wait for their reader's own word
     this.inboxTaken = [];
+    if (gone.length) this.took(gone.flatMap((g) => g.wakes.map((w) => w.rule)));
   }
 
   /** souls#7405: wakes `next` handed (by `wakeId`) are taken as they are handed: a wake has no message to close, so
    *  a turn that reads one and leaves it is not handed it again. The words of a kept-inbox wake stay in `pending` until
    *  they are shown (`inboxShown`). Returns how many. */
   taken(ids) {
-    const before = this.held.reduce((n, g) => n + g.wakes.length, 0);
+    const gone = this.held.flatMap((g) => g.wakes).filter((w) => ids.includes(w.wakeId));
     for (const g of this.held) g.wakes = g.wakes.filter((w) => !ids.includes(w.wakeId));
     this.held = this.held.filter((g) => g.wakes.length);
-    return before - this.held.reduce((n, g) => n + g.wakes.length, 0);
+    if (gone.length) this.took(gone.map((w) => w.rule));
+    return gone.length;
   }
 
   view(now) {

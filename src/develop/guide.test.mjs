@@ -117,12 +117,12 @@ test('every `develop` command a page, the help page, the guide or an answer prin
   // As soulsimulation/soulsimulation#9215 holds the commands of play (src/daemon/printed-commands.test.mjs, which
   // reads `develop` by its first word only): each printed command, its `<words>` filled, is given to the command
   // itself with a home of made-up things and no network, and must not be refused as a form it does not take.
-  const dir = mkdtempSync(join(tmpdir(), 'souls-guide-')), home = join(dir, '.souls'), file = join(dir, 'out.md');
+  const dir = mkdtempSync(join(tmpdir(), 'souls-guide-')), home = join(dir, '.souls'), file = join(dir, 'out.md'), open = mkdtempSync(join(tmpdir(), 'souls-guide-folder-')); // `develop folder` makes its folder in `open`, not in the machine's /tmp
   try {
     mkdirSync(join(home, 'cases'), { recursive: true });
     writeFileSync(join(home, 'cases', 'c_0000aaaa.json'), JSON.stringify({ caseId: 'c_0000aaaa', said: [], steps: [{ id: 's1', kind: 'intent', verbs: 'souls:sit', code: 'place-taken' }] }));
     writeFileSync(file, 'fine\n');
-    const io = { home, env: {}, send: async () => new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 }), run: () => ({ status: 0, stdout: '{"login":"pat","total_count":0,"items":[]}' }) };
+    const io = { home, env: {}, short: open, temp: open, send: async () => new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 }), run: () => ({ status: 0, stdout: '{"login":"pat","total_count":0,"items":[]}' }) };
     const fill = (c) => c.replace(/<caseId>|<case id>/g, 'c_0000aaaa').replace(/<file>(?:\.\.\.)?/g, file).replace(/<step>/g, 'case').replace(/<code>/g, '00000000').replace(/<[^<>]+>/g, 'sit');
     const shell = (c) => [...c.matchAll(/(?:[^\s"']|"[^"]*"|'[^']*')+/g)].map((m) => m[0].replace(/^"(.*)"$|^'(.*)'$/, (_, a, b) => a ?? b));
     const sources = readdirSync(here).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')).map((f) => readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n'));
@@ -142,12 +142,12 @@ test('every `develop` command a page, the help page, the guide or an answer prin
     assert.deepEqual(wrong, []);
     // The check finds what it is for: a flag the command does not take, a page that is not there.
     for (const bad of ['develop outgoing <file> --case <caseId>', 'develop guide work', 'develop known']) await assert.rejects(developCommand(shell(fill(bad)).slice(1), io), { code: 'develop-usage' }, bad);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { for (const d of [dir, open]) rmSync(d, { recursive: true, force: true }); }
 });
 
 test('the rehearsal shell holds only what the run needs: no token, no ssh agent', { skip: process.platform === 'win32' }, () => {
   assert.match(pages.rehearse, /`develop folder`[^]*the printed lines begin with `env -i` for that/);
-  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const made = folder([], { env: {}, short: tmpdir(), temp: tmpdir() }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   const line = made.lines.find((l) => l.what === 'tests by name').run.replace(/ node \S+ <files>$/, '');
   for (const l of made.lines) if (/souls\.mjs|test\.mjs/.test(l.run)) assert.ok(l.run.startsWith(`${line} node `), l.run);
   const r = spawnSync('sh', ['-c', `${line} env`], { encoding: 'utf8', env: { PATH: process.env.PATH, GH_TOKEN: 'made-up', GITHUB_TOKEN: 'made-up', SSH_AUTH_SOCK: '/tmp/made-up.sock', GIT_ASKPASS: 'made-up', NPM_TOKEN: 'made-up' } });
@@ -225,7 +225,7 @@ test('what counts as a compute yes stands in one place, and every page that need
   assert.match(rule, /words from before it \("fix and test it", "mend it", "go on"\) are not\./);
   assert.match(rule, /Say in one line how you read their answer\./);
   assert.match(readFileSync(join(root, 'served/instructions.md'), 'utf8'), /and wait for a yes\n/, 'the start page asks the same way');
-  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const made = folder([], { env: {}, short: tmpdir(), temp: tmpdir() }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   const said = Object.values(made).filter((v) => typeof v === 'string').join('\n');
   const others = { ...pages, 'help develop': helpPage('develop'), 'develop folder': said, 'docs/developing.md': readFileSync(join(root, 'docs/developing.md'), 'utf8'), 'the start page': readFileSync(join(root, 'served/instructions.md'), 'utf8') };
   for (const [name, text] of Object.entries(others)) assert.ok(!/"(?:go on|mend it|fix and test it)"/i.test(text), `${name} has no rule of its own`);
@@ -244,7 +244,7 @@ test('one question at a time, and no edit before the claim is posted or the owne
   assert.match(pages.change.replace(/\s+/g, ' '), /What it did stays in the world's history\./);
   assert.match(steps[5], /^5\. \*\*A clear no to posting it\?\*\* Then you may go on, on this computer only, on their compute yes\..*No answer is not that no: ask\./);
   assert.ok(!/Not publishing today/.test(all), 'silence about posting is no leave to edit');
-  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const made = folder([], { env: {}, short: tmpdir(), temp: tmpdir() }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   assert.match(made.first, /^the claim, for a change meant for everyone: posted, or your owner clearly said not to post it \(develop guide claim\)\. A change they keep here needs none$/);
 });
 
@@ -268,7 +268,7 @@ test('the whole check is the pull request\'s: a newcomer runs the tests they tou
   // A judge read such a change and said yes; with the size lists named, a fresh one found the limit (soulsimulation/soulsimulation#10208).
   assert.match(one(pages.judge), /or one elsewhere broken\? Search the tests, and the size lists they read, for each changed file and folder\./);
   assert.match(one(pages.rehearse), /Run the printed lines, one at a time;\*\* the whole check only if you like\./);
-  const made = folder([], { env: {} }); after(() => rmSync(made.folder, { recursive: true, force: true }));
+  const made = folder([], { env: {}, short: tmpdir(), temp: tmpdir() }); after(() => rmSync(made.folder, { recursive: true, force: true }));
   assert.ok(made.lines.some((l) => /^the whole check, only if you like: the pull request's jobs run it/.test(l.what)) && /^Run each line you need/.test(made.say));
   assert.match(one(pages.submit), /a maintainer has to start the checks: [^.]*\. A wait is no fault of yours\./);
   assert.match(doc, /In a sandbox that refuses `ps`, the list of running programs, ten tests fail for that alone/);
