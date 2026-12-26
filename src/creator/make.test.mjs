@@ -1,6 +1,6 @@
 // soulsimulation/soulsimulation#10091: a kind of one's own from one that exists.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -119,4 +119,21 @@ test('soulsimulation/soulsimulation#10091: what a creator\'s record may not say 
   assert.deepEqual(own.record, { kind: 'mine:shelf', forms: { dust: {} } });
   assert.equal(own.left_out.length, 2);
   assert.deepEqual(asOwn({ kind: 'mine:a' }).left_out, []);
+});
+
+test('soulsimulation/soulsimulation#10091: a place its forms walk to that only the library may call an area is a standing place', () => {
+  const tree = { ...bench, kind: 'eden:tree', slots: undefined, areas: { shade: { at_mm: [0, 0, 1500], radius_mm: 3000 }, top: { at_mm: [0, 800, 0], radius_mm: 100 } }, forms: { go_to_shade: { who: 'anyone', steps: [{ step: 'walk_to', point: 'shade' }] } } };
+  const { record, left_out } = makeRecord(makeOf(['--name', 'mine:oak', '--like', 'tree', '--depth', '1.1']), tree);
+  assert.deepEqual([record.points.shade, record.points.top, record.areas], [{ role: 'stand', at_mm: [0, 0, 1775] }, undefined, undefined], 'as far from its edge as before');
+  assert.deepEqual(left_out, ['a Soul cannot sit or lie anywhere on it']);
+});
+
+test('soulsimulation/soulsimulation#10091: `check make` says its size and parts and makes nothing; the same thing made again is placed', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-make-')), asked = [];
+  const ask = async (q) => { asked.push(q.op); return q.op === 'edit' ? { ok: false, code: 'kind.collision', detail: 'is defined already' } : { ok: true, kinds: {} }; };
+  const run = (...words) => runMake(makeOf(['--name', 'mine:seat', '--like', 'bench', '--width', '2', ...words]), { home, ask, library: async () => library, place: async () => ({ ok: true, names: { 1: 'aa-9' } }) });
+  const dry = await run('--place', '--at', '1,2', '--dry-run');
+  assert.deepEqual([dry.ok, dry.sent, dry.size_m.width, asked.includes('edit'), existsSync(join(home, 'kinds-own'))], [true, false, 2, false, false]);
+  assert.deepEqual((await run('--place', '--at', '1,2')).placed, { ok: true, names: { 1: 'aa-9' } });
+  assert.equal((await run()).code, 'kind.collision', 'with no place asked, it says so');
 });

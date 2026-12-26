@@ -100,6 +100,7 @@ const FIELD = {
 const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step' };
 /** Why a page does not draw the kept shape `s`, in words; null when it does. */
 function notDrawn(s) {
+  if (!s.at && !(s.from && s.to)) return 'at is [x, y, z] (or from and to), and it has none';
   if (s.kind === 'sweep' && s.profile) return 'profile: a page draws a sweep round: give it r';
   for (const [k, v] of Object.entries(s)) {
     if (UNDRAWN[k]) return `${k}: ${UNDRAWN[k]}`;

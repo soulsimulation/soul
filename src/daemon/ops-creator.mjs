@@ -300,7 +300,7 @@ function ownThese(numbers) {
   for (const n of numbers) own.set(n, now);
   while (own.size > OWN_MOST) own.delete(own.keys().next().value);
 }
-const NOT_ALL_YOURS = 'one without `yours` was made on the page, your owner\'s own work perhaps, by another helper, or before this client started, or it was undone or redone since: ask your owner before you take it back';
+const NOT_ALL_YOURS = 'one without `yours` was made on the page, your owner\'s own work perhaps, by another helper, by an operator of the site (`by`), or before this client started, or it was undone or redone since: ask your owner before you take it back';
 /** `undo --list`: the edits of this creator that stand, newest first and at most `most`, and those undone that a redo can bring
  *  back, each by its number, in words (`toldEdit`); `{ kept: null, ... }` as `askKept` when nobody can say. */
 async function toldEdits(most) {

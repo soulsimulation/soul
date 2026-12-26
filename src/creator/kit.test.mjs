@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#10091: a shape's wrong field is refused with those it has, and a kind no page would draw
 // before it is defined.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SHAPES_MOST, drawable, kitEntry, part } from './kit.mjs';
 
@@ -28,4 +29,30 @@ test('a kind with more shapes than a page draws is refused, in a kit and in a re
 test('a kit with no box is as large as its parts are drawn', () => {
   assert.deepEqual(kitEntry({ name: 'post', shapes: [{ kind: 'cyl', at: [0, 1, 0], r: 0.1, h: 2 }] }).entry.geometry.bounds_mm, [200, 2000, 200]);
   assert.deepEqual(kitEntry({ name: 'bar', shapes: [{ kind: 'cyl', at: [0, 1, 0], r: 0.1, h: 2, roll: Math.PI / 2 }] }).entry.geometry.bounds_mm, [2000, 1100, 200]);
+});
+
+test('soulsimulation/soulsimulation#10091: a shape no page draws is refused before it is sent, with what the field may be', () => {
+  const kit = (s) => said(() => part({ kind: 'cyl', at: [0, 0, 0], r: 0.2, h: 1, ...s }, 0)), record = (s) => said(() => drawable({ looks: { shape: { shapes: [{ kind: 'cyl', at: [0, 0, 0], r: 200, h: 1000, ...s }] } } }));
+  for (const check of [kit, record]) {
+    assert.equal(check({ segments: 32, material: 'metal', color: '#Aa0011', tint: 'iron', r2: 0 }), '');
+    assert.match(check({ segments: 40 }), /shapes\[0\]\.segments is a whole number, 3 to 32, not 40$/);
+    assert.match(check({ material: 'iron' }), /material is one of wood, .* \(a colour of the palette is named by tint\), not "iron"$/);
+    assert.match(check({ color: 'red' }), /color is '#rrggbb', not "red"$/);
+    assert.match(check({ r: 0 }), /r is more than 0, not 0$/);
+  }
+  assert.match(record({ scale: 1500 }), /scale is \[x, y, z\], not 1500$/);
+  assert.match(record({ kind: 'extrude', polygon: [[0, 0], [1, 1]] }), /polygon is 3 to 64 corners/);
+  assert.match(record({ kind: 'extrude', polygon: [[0, 0], [9, 0], [0, 9]], holes: [] }), /a page draws no holes/);
+  assert.match(record({ kind: 'sweep', path: [[0, 0, 0], [0, 9, 0]], profile: [[0, 0], [1, 0], [0, 1]] }), /a page draws a sweep round/);
+  assert.match(record({ kind: 'loft' }), /"loft" is not one of/);
+  assert.match(record({ at: null }), /at is \[x, y, z\]/);
+});
+
+test('soulsimulation/soulsimulation#10091: `help shapes` has every shape and every field of it', () => {
+  const page = readFileSync(new URL('../../skills/creator/shapes.md', import.meta.url), 'utf8'), row = (k) => page.split('\n').find((l) => l.startsWith('|') && l.split('|')[1].includes(`\`${k}\``));
+  assert.ok(Buffer.byteLength(page) < 2500);
+  for (const k of ['box', 'wedge', 'rbox', 'cyl', 'cone', 'capsule', 'sphere', 'ring', 'torus', 'arch', 'lathe', 'extrude', 'sweep']) {
+    const has = said(() => drawable({ looks: { shape: { shapes: [{ kind: k, at: [0, 0, 0], nosuch: 1 }] } } })).match(/ has at, (.*?); yaw/)[1];
+    for (const field of has.replace(/\[[^\]]*\](, \.\.\.\])?|\([^)]*\)/g, '').split(',').map((f) => f.trim().split(' ')[0]).filter((f) => /^[a-z]+\d?$/.test(f))) assert.ok(row(k)?.includes(`\`${field}\``), `${k}: ${field}`);
+  }
 });

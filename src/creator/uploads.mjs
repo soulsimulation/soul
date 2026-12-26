@@ -38,14 +38,15 @@ export async function modelsSent(nodes, models, refusal, ask) {
   const a = await bringModels(lacks, ask);
   if (a.ok) return a;
   return { ...no(a.code === 'model.other' ? 'import.model' : a.code, a.kind, a.code === 'upload.held' ? `${a.detail}; import again once it is let in` : a.detail),
-    ...(a.uploads_left ? { uploads_left: a.uploads_left } : {}) };
+    ...(a.uploads_left ? { uploads_left: a.uploads_left, then: a.then } : {}) };
 }
 
 /** Sends `models`, each `{ hash, kind, base64 }`, that this world does not hold, by `ask`, the daemon's requests.
  *  → `{ ok: true, sent, back }`: the hashes this call put there, and what takes them away again when what was to use them is
- *  refused; or `{ ok: false, code, kind, detail }`, with `uploads_left` for what could not be taken away. `code` is
- *  `model.other` for bytes that are not the hash's, `upload.held` when the world holds one for its host to look at (all that
- *  wait for the host stay, or they could never be let in; the others are taken away), else the world's own refusal.
+ *  refused; or `{ ok: false, code, kind, detail }`, with `uploads_left` for what could not be taken away
+ *  and `then` for how it can be. `code` is `model.other` for bytes that are not the hash's, `upload.held` when the world holds
+ *  one for its host to look at (all that wait for the host stay, or they could never be let in; the others are taken away),
+ *  else the world's own refusal.
  *  A model that was there before is neither sent nor taken away. */
 export async function bringModels(models, ask) {
   const all = [];
@@ -67,7 +68,7 @@ export async function bringModels(models, ask) {
       const a = told ? await said({ op: 'uploads', remove: hash }) : { ok: false };
       if (a.ok === false && a.code !== 'upload.unknown') left.push(hash);
     }
-    return left.length ? { uploads_left: left } : {};
+    return left.length ? { uploads_left: left, then: `uploads remove <hash>${told ? '' : ', with the creator\'s own login,'} takes a model away; one an edit named, an hour after it` } : {};
   };
   let held = null;
   const dir = mkdtempSync(join(tmpdir(), 'souls-models-'));
@@ -78,8 +79,8 @@ export async function bringModels(models, ask) {
       const path = join(dir, hash);
       writeFileSync(path, bytes);
       const a = await said({ op: 'upload', path }), as = a.hash ?? hash;
-      // one that nobody answered may have come in
-      if ((a.ok !== false || a.code === 'upload.unreachable') && !there.has(as)) (a.state === 'held' ? waiting : sent).push(as);
+      // one that nobody answered, or that something between here and the world answered for it (a 502, a 504), may have come in
+      if ((a.ok !== false || /^upload\.(?:unreachable|http-5\d\d)$/.test(a.code)) && !there.has(as)) (a.state === 'held' ? waiting : sent).push(as);
       const why = a.ok === false ? { code: a.code, detail: a.detail ?? 'this world does not take it' } : a.hash !== hash ? { code: 'model.other', detail: 'this world keeps it as another than its kind names' } : null;
       if (why) return { ok: false, code: why.code, kind, detail: why.detail, ...await back([...sent, ...waiting]) };
       if (a.state !== 'allowed') held ??= kind;

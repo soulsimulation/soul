@@ -4,6 +4,7 @@
 //   god make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n]
 //       [--colour '#rrggbb' | <part>=#rrggbb ...] [--without <part> ...] [--with <kind>@x,y,z[,degrees] ...]
 //       [--alias '<other name>' ...] [--card '<what it is>'] [--place (--at x,z | --near <id>) | --instead <id>]
+//   god check make ... (or --dry-run): its size and parts, nothing made
 //
 // - **What it is like** gives everything: its shapes, colours, places, forms, state and words. Nothing of it is written
 //   by hand here, so what Souls do with the one they do with the other. `--like <id>` is a thing that stands there: its
@@ -66,8 +67,7 @@ export function makeOf(words) {
     if (!name || ![3, 4].includes(n.length) || !n.every(Number.isFinite)) throw usage('--with <kind>@x,y,z[,degrees]: metres in the new kind\'s frame, y up from the ground');
     return { kind: name, at: n.slice(0, 3).map((v) => Math.round(v * 1000)), yaw: Math.round((n[3] ?? 0) * 1000) };
   });
-  const p = args.indexOf('--place');
-  if (p >= 0) args.splice(p, 1);
+  const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i; }, p = flag('--place'), dry = flag('--dry-run') >= 0;
   if (args.length || !kind || !like) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('make.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/^.*:/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'bench'}`);
@@ -82,7 +82,7 @@ export function makeOf(words) {
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
-  return { kind, like, size, ...(seats !== undefined ? { seats: Number(seats) } : {}), colours, without, added, aliases, ...(card ? { card } : {}), ...(place ? { place } : {}), ...(instead ? { instead } : {}) };
+  return { kind, like, size, ...(seats !== undefined ? { seats: Number(seats) } : {}), colours, without, added, aliases, ...(card ? { card } : {}), ...(place ? { place } : {}), ...(instead ? { instead } : {}), ...(dry ? { dry } : {}) };
 }
 
 // ---------------------------------------------------------------- the size
@@ -244,7 +244,7 @@ function joined(e, other, at, yaw) {
  * `tint`: the colours a thing stands there in, `{ part: '#rrggbb' }`, `*` the whole of it.
  */
 export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}) {
-  let e = structuredClone(like);
+  let e = placesFor(structuredClone(like));
   if (!shapesOf(e).length) throw refused('make.no-shape', `${plainOf(like.kind)} has no shapes of its own to change (it is drawn from a model, or not at all): find <words> names others`);
   // a colour a thing was given that its kind has no part for shows nowhere: left out
   const kept = Object.entries(tint).filter(([p]) => (p === '*' ? painted(e, tint[p]) : Object.keys(paletteOf(e)).some((k) => k.toLowerCase() === p))).map(([p, c]) => [p === '*' ? '' : p, c]);
@@ -287,6 +287,11 @@ export function spotsOn(e) {
 
 /** What the library's record may say and a creator's may not (the world's `kind.invalid`), in words. */
 const LIBRARY_ONLY = { areas: 'a Soul cannot sit or lie anywhere on it', stock: 'it hands nothing out', closed: 'what is in it is seen by all' };
+/** `e` with a standing place for each area its forms walk to (a tree's shade, a bridge's ends): the area itself stays the library's. */
+function placesFor(e) {
+  const areas = e.areas ?? {}, walked = Object.values(e.forms ?? {}).flatMap((f) => [...(f.steps ?? []).map((s) => s.point), ...Object.values(f.takes ?? {}).flatMap((t) => (Array.isArray(t?.of) ? t.of : []))]).filter((p) => typeof p === 'string' && areas[p] && !e.points?.[p]);
+  return walked.length ? { ...e, points: { ...e.points, ...Object.fromEntries(walked.map((p) => [p, { role: 'stand', at_mm: areas[p].at_mm }])) } } : e;
+}
 /** `e` without them, and without the forms that would hand out a stock it no longer has; `left_out`: what that means. */
 export function asOwn(e) {
   const gone = Object.keys(LIBRARY_ONLY).filter((k) => e[k] !== undefined);
@@ -294,6 +299,8 @@ export function asOwn(e) {
   const takes = new Set(Object.values(e.stock ?? {}).map((s) => s.take).filter(Boolean));
   const kept = Object.fromEntries(Object.entries(e).filter(([k]) => !gone.includes(k)));
   if (kept.forms) kept.forms = Object.fromEntries(Object.entries(kept.forms).filter(([n]) => !takes.has(n)));
+  // a count the stock went with says who may read it, as any field does
+  if (kept.state) kept.state = Object.fromEntries(Object.entries(kept.state).map(([n, f]) => [n, f && typeof f === 'object' && f.audience === undefined ? { ...f, audience: { rule: 'everyone' } } : f]));
   return { record: kept, left_out: gone.map((k) => LIBRARY_ONLY[k]) };
 }
 
@@ -343,10 +350,12 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
   const record = withFullNames(written, Object.keys(kinds ?? {}));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
   const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}) };
+  if (a.dry) return { ok: true, sent: false, ...said, note: 'nothing was made: the same without check makes it' };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
   writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
-  if (defined.ok === false) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
+  // the very same is there already: it is placed, as asked
+  if (defined.ok === false && !(defined.code === 'kind.collision' && (a.place || a.instead))) return { ...defined, ...said, ok: false, code: defined.code ?? 'make.define', detail: defined.detail ?? 'the world refused the record', saved };
   const put = a.instead ? await instead(a.instead, a.kind, record) : a.place ? await place(a.kind, record, a.place) : null;
   return { ok: put?.ok !== false, ...said, saved, defined, ...(put ? { placed: put } : { next: `place ${a.kind} --in <id> --at <x,z>` }), ...(put?.ok === false ? { code: put.code, detail: put.detail } : {}) };
 }

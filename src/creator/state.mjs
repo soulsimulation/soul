@@ -77,6 +77,8 @@ export function fieldTaking(entries, kind, name, value) {
 /** A value as the world keeps it: an enum's word is a name in its kind's namespace, so a plain one (`fruiting`) gets it. */
 export function valueFor(entries, kind, name, value) {
   const e = isNumber(name) ? null : entryFor(entries, kind), s = e?.state?.[name];
+  // words for a text (a board's `Coffee, tea, cake`) are kept as words; a name of the world's (`souls:none`) stays one
+  if (s?.type === 'text' && typeof value === 'string' && !/^[a-z][a-z0-9-]*:[a-z0-9_]+$/.test(value)) return { words: value };
   return s?.type === 'enum' && typeof value === 'string' && !value.includes(':') ? `${e.kind.split(':')[0]}:${value}` : value;
 }
 

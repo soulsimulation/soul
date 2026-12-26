@@ -134,6 +134,8 @@ after(async () => {
 const askOf = (world, home = godHome, seat = worlds[world].seat) => (req, ms = 60_000) => request(runtimeOf(home, seat).socket, req, ms);
 const packIn = (world, ...words) => god(world, 'pack', ...words);
 const placed = {}; // in the north
+/** `pack add`, read first: with the mark the preview gives. */
+const addIn = (world, ...words) => { const seen = god(world, 'pack', 'add', ...words); return seen.mark ? god(world, 'pack', 'add', ...words, '--yes', seen.mark) : seen; };
 /** The things of the creator's in `world`, by kind: what each says of itself. */
 const mineIn = (world) => god(world, 'describe').nodes.filter((n) => /^(mine|garden):/.test(n.kind));
 
@@ -205,18 +207,18 @@ test('in the second world: said first and nothing changed; then one edit, the sa
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(first.changed, false);
   assert.equal(first.would.models, 1);
-  for (const w of ['The story bench', 'the red bowl', 'bird pool', 'reading chair']) assert.ok(first.texts.some((t) => t.text === w), `${w}: ${JSON.stringify(first.texts)}`);
+  for (const w of ['The story bench', 'the red bowl', 'bird pool', 'reading chair']) assert.ok(first.texts.quoted.some((t) => t.text === `“${w}”`), `${w}: ${JSON.stringify(first.texts)}`);
   assert.deepEqual(god('south', 'describe').nodes.filter((n) => n.kind !== 'souls:body').map((n) => n.id).sort(), before2.nodes);
   assert.equal((await askOf('south')({ op: 'uploads' })).files, 0, 'no model was sent');
   // a model that is not the one its kind names: refused as the file is read
   const other = JSON.parse(readFileSync(join(homePacks(godHome), 'story-corner.pack.json'), 'utf8')), file = join(dir, 'other-model.pack.json');
   other.models[0].base64 = boxesGlb([[-0.3, 0, -0.3, 0.3, 0.6, 0.3]]).toString('base64');
   writeFileSync(file, JSON.stringify(other));
-  const no = await packIn('south', 'add', file, '--at', '14,14', '--yes');
+  const no = await addIn('south', file, '--at', '14,14');
   assert.deepEqual([no.code, no.part], ['pack.model', '"mine:chair"'], JSON.stringify(no));
   assert.deepEqual(god('south', 'describe').nodes.filter((n) => n.kind !== 'souls:body').map((n) => n.id).sort(), before2.nodes);
   assert.equal((await askOf('south')({ op: 'uploads' })).files, 0);
-  const said = await packIn('south', 'add', 'story-corner', '--at', '14,14', '--yes');
+  const said = await addIn('south', 'story-corner', '--at', '14,14');
   assert.equal(said.ok, true, JSON.stringify(said));
   there = said.ids;
   assert.deepEqual(said.uploaded, [placed.hash], 'the same model under the same hash');
@@ -250,7 +252,7 @@ test('there a Soul sits on the chair, and two take part at the bench, a teller a
 
 const withoutSouls = () => god('south', 'describe').nodes.filter((n) => !/^souls:body$|_activity$/.test(n.kind)).map((n) => n.id).sort();
 test('the second adding sends nothing; one undo takes all of it back; it comes again without its model', async () => {
-  const was = withoutSouls(), again = await packIn('south', 'add', 'story-corner', '--at', '30,30', '--yes');
+  const was = withoutSouls(), again = await addIn('south', 'story-corner', '--at', '30,30');
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(again.changed, false);
   assert.equal(again.things.length, 4);
@@ -259,7 +261,7 @@ test('the second adding sends nothing; one undo takes all of it back; it comes a
   assert.deepEqual(mineIn('south'), []);
   assert.ok(!withoutSouls().some((id) => Object.values(there).includes(id)), 'none of its things is left');
   assert.ok(!Object.keys(god('south', 'describe').kinds).some((k) => /^(garden:|mine:(chair|story_bench)@)/.test(k)), 'no kind of it is left');
-  const third = await packIn('south', 'add', 'story-corner', '--at', '14,14', '--yes');
+  const third = await addIn('south', 'story-corner', '--at', '14,14');
   assert.equal(third.ok, true, JSON.stringify(third));
   assert.equal(third.models, 0, 'its model was still there');
   assert.equal(god('south', 'undo').ok, true);
@@ -273,7 +275,7 @@ test('a pack with one bad part changes nothing and names the part', async () => 
     p.name = name;
     change(p);
     writeFileSync(file, JSON.stringify(p));
-    const said = await packIn('south', 'add', file, '--at', '14,14', '--yes');
+    const said = await addIn('south', file, '--at', '14,14');
     assert.equal(said.ok, false, JSON.stringify(said));
     assert.deepEqual(withoutSouls(), was, 'nothing changed');
     assert.equal((await askOf('south')({ op: 'uploads' })).files, before, 'no file is left there');

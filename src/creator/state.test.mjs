@@ -79,6 +79,7 @@ test('soulsimulation/soulsimulation#9878: a state\'s own values still go: true, 
     [fire, '28', 'yes', 28, 'yes'], [fire, '29', '99', 29, 99],
   ]) assert.deepEqual(set(field, value), { op: 'set', node: 'aa-7', field: n, value: sent });
   assert.deepEqual(stateOps([{ op: 'set', node: 'aa-7', field: 'text', value: { words: 'Closed today' } }], valued, () => 'eden:sign')[0].value, { words: 'Closed today' });
+  assert.deepEqual(stateOps([{ op: 'set', node: 'aa-7', field: 'text', value: 'Coffee, tea' }], valued, () => 'eden:sign')[0].value, { words: 'Coffee, tea' }, 'soulsimulation/soulsimulation#10091: plain words for a text are its words');
 });
 
 test('A2: place --stocked fills each count field the stock section names, to its max or n; stock <id> [n] does it to a thing there', () => {

@@ -107,6 +107,10 @@
 //                                                0.44 m up only with a stair or ladder declared, else listed back
 //                                                (walk.top-too-high); refused define.no-solids (no solids_mm) or
 //                                                define.no-tops (no kept answer: upload it again from here)
+//   souls-god.mjs <verb> ... --world <name> --as-operator [--as <alias>]   the verb as an operator of the site, in
+//                                                that world of it (account/operator.mjs), after `login <world url>
+//                                                --operator`: under an id of its own, never the creator's, and said
+//                                                so in every answer (`acting`); never without the word
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
 //   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
@@ -160,9 +164,9 @@
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
 //                                                those things, or kinds of the creator's own, with their models, colours
 //                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
-//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes]
-//                                                what would come into this world; with --yes brings it: one edit, all or
-//                                                none, one undo (soulsimulation/soulsimulation#10890)
+//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes <mark>]
+//                                                what would come into this world, its texts and its mark; with --yes and that
+//                                                mark brings it: one edit, all or none, one undo (soulsimulation/soulsimulation#10890)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
@@ -341,6 +345,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { asOperator, operatorMay } from '../account/operator.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
@@ -1480,7 +1485,7 @@ export function requestOf(argv) {
     return { req: { op: verb, file: absolute(rest[0] ?? 'world.souls.json') }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
-  if (verb === 'make') return { make: makeOf(rest), creator };
+  if (verb === 'make' || (verb === 'check' && rest[0] === 'make')) return { make: verb === 'make' ? makeOf(rest) : { ...makeOf(rest.slice(1)), dry: true }, creator };
   if (verb === 'upload') {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
@@ -2195,9 +2200,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;
@@ -2211,9 +2216,12 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
-  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v)) + '\n');
+  let operator = null; // the world's operator home, when the command says --as-operator: every answer says so first
+  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
   try {
-    const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
+    const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
+    if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
+    let inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.help !== undefined) {
@@ -2226,8 +2234,16 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
-    const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
+    let home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     splitSeats(home);
+    if (inOperators >= 0) {
+      operatorMay(asked);
+      if (asked.creator !== undefined) throw usage('--as-operator acts as nobody else: leave --creator out');
+      operator = await asOperator(home, inWorld, { as });
+      ({ home } = operator);
+      answersFor = operator.world;
+      inWorld = undefined;
+    }
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
@@ -2289,7 +2305,7 @@ if (isMain(import.meta.url)) {
     const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
+      if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
