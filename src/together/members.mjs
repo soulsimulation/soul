@@ -14,6 +14,7 @@ import { crewNeeds, isCrew } from '../carry/carry.mjs';
 import { decode, idText } from '../brief/copy.mjs';
 import { printedAct } from '../check/offers.mjs';
 import { valuesHelp } from './join.mjs';
+import { nameSaid, UNKNOWN_HERE } from '../soul/clean.mjs';
 
 /** The member events, by name: what each means for a member. */
 export const MEMBER_EVENTS = Object.freeze({
@@ -256,9 +257,10 @@ export function floorNotes(rows, before, now, mine, own = () => false, told = ()
     const mineDidIt = own(id);
     if (mine.includes(holder)) continue;
     const by = act?.by ? nameIn(rows, act.by, mine) : null, tookIt = by !== null && holder !== null && is(act.by, holder);
-    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended${!act || tookIt ? '' : ` by ${by === null ? '' : `${by === 'you' ? 'your' : `${by}'s`} `}${act.act}`}; ` : '';
+    const [hadSaid, hasSaid, bySaid] = [had, has, by].map((n) => (n === null ? null : nameSaid(n)));
+    const how = why === 'left' ? `${hadSaid} left; ` : why ? `${had === 'you' ? 'your' : `${hadSaid}'s`} turn ended${!act || tookIt ? '' : ` by ${by === null ? '' : `${by === 'you' ? 'your' : `${bySaid}'s`} `}${act.act}`}; ` : '';
     out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
-      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(by ? { by } : {}) } : {}), note: `turn: ${how}${has ? `${has}'s turn${tookIt ? `, by ${act.act}` : ''}` : "nobody's turn now"}` } });
+      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why: act ? 'act' : why } : {}), ...(act ? { act: act.act, ...(by ? { by } : {}) } : {}), note: `turn: ${how}${has ? `${hasSaid}'s turn${tookIt ? `, by ${act.act}` : ''}` : "nobody's turn now"}` } });
   }
   return out;
 }
@@ -331,8 +333,7 @@ export function moveNotes(rows, before, now, entryOf = () => null) {
   return out;
 }
 
-/** What a thing or Soul the copy holds no name of is called: never its bare id (soulsimulation#8796). */
-export const UNKNOWN_HERE = 'one your copy does not name';
+export { UNKNOWN_HERE };
 
 /** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else
  *  that the copy does not name it. */
@@ -364,7 +365,7 @@ export function shownEvent(rows, e, { mine = [], kinds = new Map(), worldSteps =
     ...(from ? { from, from_id: e.from } : {}),
     ...(who !== null ? { who } : {}),
     ...(e.load ? { load: named(e.load), load_id: e.load } : {}),
-    ...noteOf(e, { word: word ?? 'activity', id, from, who, worldSteps, build: build && { ...build, still: inBuild(rows, build.id, e, mine) }, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
+    ...noteOf(e, { word: word ?? 'activity', id, from: from && nameSaid(from), who: who && idsOf(e.who).map((w) => nameSaid(named(w))).join(', '), worldSteps, build: build && { ...build, still: inBuild(rows, build.id, e, mine) }, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
   };
 }
 
@@ -392,7 +393,7 @@ function noteOf(e, { word, id, from, who, worldSteps, build, still, others }) {
   if (e.what === 'gone' && who) return { note: `${who} was taken out of the ${word}: their client was away two minutes` };
   if (e.what === 'left' && who && who !== 'you') {
     if (!still || worldSteps) return { note: `${who} left the ${word}` };
-    return { note: `${who} left the ${word}; ${others.length ? `you are still in it with ${others.join(', ')}` : 'you are the only one left in it'}${holds(word)}: ${leaveOf(word, id)}` };
+    return { note: `${who} left the ${word}; ${others.length ? `you are still in it with ${others.map((o) => nameSaid(o)).join(', ')}` : 'you are the only one left in it'}${holds(word)}: ${leaveOf(word, id)}` };
   }
   return {};
 }
@@ -420,7 +421,7 @@ export function doingLines(rows, mine) {
         ? `you are alone in ${a.word}: the others left${holds(a.word)}: ${leave}`
         : `you offered ${a.word} and no one has accepted yet: wait for an answer, or take it back: ${leave}`;
     }
-    return `you are in ${a.word} with ${a.with.map((m) => m.name).join(', ')} (${a.started ? 'started' : 'not started yet'}); to go: ${leave}`;
+    return `you are in ${a.word} with ${a.with.map((m) => nameSaid(m.name)).join(', ')} (${a.started ? 'started' : 'not started yet'}); to go: ${leave}`;
   });
 }
 
@@ -455,13 +456,13 @@ export function slotsCard(rows, row, entry, slotOf, entryOf = () => null) {
   const crews = [...rows.values()].filter((r) => r.goal?.bay === row.id);
   const slots = names.map((name, k) => {
     const s = entry.slots[name], held = inside.filter((r) => slotOf(r.id) === k + 1);
-    if (held.length) return { slot: name, holds: held.map((h) => `${h.name} (${h.id})`).join(', ') };
+    if (held.length) return { slot: name, holds: held.map((h) => `${nameSaid(h.name)} (${h.id})`).join(', ') };
     const takes = (s.kinds ?? []).map((kd) => local(kd).replace(/_/g, ' '));
     const hands = [...new Set((s.kinds ?? []).map((kd) => entryOf(kd)).filter(Boolean).map(crewNeeds))];
     const waits = stated?.get(k + 1), first = waits?.every((n) => !filled.has(n)) ? waits : null;
     const bringing = crews.filter((c) => c.goal.slot === k + 1).map((c) => {
       const lead = c.members?.find((m) => /:front$/.test(m.role)) ?? c.members?.[0], load = [...rows.values()].find((r) => r.parent === c.id);
-      return `${lead ? `${nameIn(rows, lead.body)}'s crew` : 'a crew'} (${c.id})${load ? ` with ${load.name}` : ''}`;
+      return `${lead ? `${nameSaid(nameIn(rows, lead.body))}'s crew` : 'a crew'} (${c.id})${load ? ` with ${nameSaid(load.name)}` : ''}`;
     });
     return {
       slot: name, empty: true, ...(takes.length ? { takes: takes.join(' or ') } : {}),

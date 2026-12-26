@@ -2,13 +2,13 @@
 // stand-in for `startReady` that makes a socket listen (or says nothing); no daemon, no world.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
-import { atSocket, runtimeOf } from '../home/home.mjs';
+import { EXIT_KEPT_FROM, atSocket, runtimeOf } from '../home/home.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
 const servers = [];
@@ -49,6 +49,34 @@ test('four starts asked at once run three at a time; the fourth starts when one 
   assert.equal(most, 3, order.join(', '));
   const fourth = order.indexOf(order.filter((x) => x.startsWith('start'))[3]);
   assert.ok(order.slice(0, fourth).some((x) => x.startsWith('answered')), order.join(', '));
+});
+
+// A chat app's sandbox: the socket is there and may not be asked, or none may be made.
+const RULES = process.platform !== 'win32' && process.getuid?.() !== 0;
+test('a client this computer keeps the command from is refused at once, in words, and none is started', { skip: !RULES }, async () => {
+  const home = makeHome('kept');
+  await listen(home, 's_kept');
+  chmodSync(runtimeOf(home, 's_kept').socket, 0o000);
+  let starts = 0;
+  const startReady = async () => { starts++; return {}; }, t0 = Date.now();
+  await assert.rejects(call(home, 's_kept', { op: 'say' }, { startReady }), (e) => {
+    assert.equal(e.code, 'client-blocked');
+    assert.match(e.message, /Nothing was sent/);
+    assert.match(e.message, /owner/);
+    assert.ok(e.message.length <= 200, `${e.message.length} characters: a command cuts it at 200`);
+    return true;
+  });
+  assert.equal(starts, 0);
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('a client that may not listen here is refused after its one start, not waited for', async () => {
+  const home = makeHome('mute');
+  let starts = 0;
+  const startReady = async () => { starts++; return { exited: EXIT_KEPT_FROM }; }, t0 = Date.now();
+  await assert.rejects(call(home, 's_mute', { op: 'look' }, { startReady }), { code: 'client-blocked' });
+  assert.equal(starts, 1);
+  assert.ok(Date.now() - t0 < 2000);
 });
 
 test('a start that says nothing twice and answers the third time succeeds', async () => {

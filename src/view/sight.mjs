@@ -9,6 +9,8 @@
 // 90° field around the gaze, and with no tall solid (1.5 m or more, spanning the eye's height) on the straight line
 // in plan between the eyes and it. A thing's own solids never hide it.
 
+import { cleanName, nameSaid } from '../soul/clean.mjs';
+
 const TAU = Math.PI * 2;
 export const HFOV = Math.PI / 2;
 export const wrap = (a) => { let x = a % TAU; if (x > Math.PI) x -= TAU; if (x < -Math.PI) x += TAU; return x; };
@@ -66,9 +68,9 @@ export function clearLine(blocks, e, t, skip = () => false) {
   return true;
 }
 
-const clean = (s, n = 48) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const clean = (s, n = 48) => cleanName(String(s ?? '').replace(/[<>]/g, ' '), n);
 const m = (d) => (d < 10 ? `${r1(d)} m` : `${Math.round(d)} m`);
-const art = (name) => (/^(the|a|an)\s/i.test(name) ? name : `the ${name}`);
+const art = (name) => (/^(the|a|an)\s/i.test(name) ? nameSaid(name) : `the ${nameSaid(name)}`);
 
 /**
  * What the eyes see, and today's caption of it. `input` is what `view.mjs` gathers from the page:
@@ -158,18 +160,18 @@ export function computeSight(input) {
 /** One paragraph, left to right, from the same visible set the picture shows: today's caption. */
 export function caption(s, name) {
   const head = `looking ${s.heading.compass}`;
-  const where = s.where.inside ? `inside ${s.where.enclosure ?? 'a building'}${s.where.room && s.where.room !== s.where.enclosure ? ` (${s.where.room})` : ''}` : s.where.place ? `at ${s.where.place}` : 'outdoors';
+  const where = s.where.inside ? `inside ${nameSaid(s.where.enclosure, 'a building')}${s.where.room && s.where.room !== s.where.enclosure ? ` (${nameSaid(s.where.room)})` : ''}` : s.where.place ? `at ${nameSaid(s.where.place)}` : 'outdoors';
   const light = `${s.light.clock ? `${s.light.clock}, ` : ''}${s.light.label}${s.where.inside ? ', indoors' : s.light.dark ? ' (dark: only nearby things are clear)' : ''}`;
-  const near = s.souls.slice(0, 8).map((o) => ({ b: o.bearing, d: o.distance, text: `${o.name}, ${m(o.distance)} ${o.side}` }));
+  const near = s.souls.slice(0, 8).map((o) => ({ b: o.bearing, d: o.distance, text: `${nameSaid(o.name)}, ${m(o.distance)} ${o.side}` }));
   const close = s.things.filter((t) => t.kind !== 'place' && t.distance <= 15).slice(0, 6).map((t) => ({
     b: t.bearing, d: t.distance,
-    text: t.count > 1 ? `${t.count} × ${t.name.replace(/\s+\d+$/, '').toLowerCase()} (nearest ${t.name}, ${m(t.distance)} ${t.side})` : `${art(t.name)} ${m(t.distance)} ${t.side}`,
+    text: t.count > 1 ? `${t.count} × ${nameSaid(t.name.replace(/\s+\d+$/, '').toLowerCase())} (nearest ${nameSaid(t.name)}, ${m(t.distance)} ${t.side})` : `${art(t.name)} ${m(t.distance)} ${t.side}`,
   }));
   const ltr = [...near, ...close].sort((a, b) => a.b - b.b || a.d - b.d).map((x) => x.text);
   const far = s.things.filter((t) => t.kind === 'place' || t.distance > 15).slice(0, 5).sort((a, b) => a.bearing - b.bearing).map((t) => `${art(t.name)} ${m(t.distance)} ${t.side}`);
   const more = s.souls.length > 8 ? ` and ${s.souls.length - 8} more people` : '';
   const people = s.souls.length === 0 ? 'Nobody else is in view.' : s.souls.length === 1 ? 'One other person is in view.' : `${s.souls.length} other people are in view.`;
-  return `${name} sees this, ${where}, ${head} (${light}). `
+  return `${name === 'This Soul' ? name : nameSaid(name)} sees this, ${where}, ${head} (${light}). `
     + (ltr.length ? `Left to right: ${ltr.join('; ')}${more}. ` : '') + (far.length ? `Further off: ${far.join('; ')}. ` : '') + people
     + ' Only what is in front of the eyes is shown: nothing behind, nothing through walls.';
 }

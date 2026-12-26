@@ -1,12 +1,13 @@
 // What `inspect` shows of a thing's state and of the links its entry shows everyone (#5789).
 
 import { UNKNOWN_HERE } from '../together/members.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 /** A field the copy holds as bytes (hex), shown as its text when that is plain printable text. */
 export const readable = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => {
   if (typeof v !== 'string' || !/^(?:[0-9a-f]{2})+$/.test(v)) return [k, v];
   const t = Buffer.from(v, 'hex').toString('utf8');
-  return [k, /^[\x20-\x7e]+$/.test(t) ? t : v];
+  return [k, /^[\x20-\x7e]+$/.test(t) ? cleanName(t, Infinity) : v];
 }));
 
 /** Words in an inspect's state are the world's or another Soul's: never followed. */

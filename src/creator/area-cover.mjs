@@ -9,6 +9,7 @@
 
 import { removeOps } from './things.mjs';
 import { shapeOps } from './shapes.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 const ORIGIN = 1, OUTLINE = 11, SOLIDS = 12, LINE = 16, WATER = 18, PLACE_OF = 20;
 /** What each kind is as ground cover, from the world's own fact (soulsimulation#8371): a kind's entry says it (section
@@ -41,7 +42,7 @@ const no = (code, detail) => ({ ok: false, code, detail });
 const bare = (k) => String(k ?? '').split('@')[0].split(':').pop();
 const textOf = (v) => (v && typeof v === 'object' && v.hex !== undefined ? Buffer.from(v.hex, 'hex').toString() : typeof v === 'string' ? v : '');
 /** A node's name: the one `names` gives it (the copy's rows: a title, an import name), else its origin, else its id. */
-const named = (names) => (n) => names?.get(n.id) || textOf(n.fields?.[ORIGIN]) || n.id;
+const named = (names) => (n) => names?.get(n.id) || cleanName(textOf(n.fields?.[ORIGIN])) || n.id;
 const ringOf = (n) => {
   const r = n.fields?.[OUTLINE];
   return Array.isArray(r) && r.length >= 3 && !n.fields?.[LINE] ? r.map((p) => [Number(p[0]), Number(p[1])]) : null;
@@ -81,7 +82,7 @@ export function areaOf(nodes, ground, want, names, kinds) {
   if (exact) return exact;
   const word = w.toLowerCase(), ends = places.filter((a) => new RegExp(`(^|[-_ ])${word.replace(/[^a-z0-9]/g, '\\$&')}$`).test(nameOf(a.node).toLowerCase()));
   if (ends.length === 1) return ends[0];
-  const some = (ends.length ? ends : places.filter((a) => nameOf(a.node).toLowerCase().includes(word))).slice(0, 8).map((a) => `${nameOf(a.node)} (${a.node.id})`);
+  const some = (ends.length ? ends : places.filter((a) => nameOf(a.node).toLowerCase().includes(word))).slice(0, 8).map((a) => `${nameSaid(nameOf(a.node))} (${a.node.id})`);
   return ends.length
     ? { ...no('ground.area-ambiguous', `${w} names ${ends.length} places: ${some.join(', ')}`), choices: some }
     : { ...no('ground.area-unknown', `${w} is not a place of this world with an outline${some.length ? `; places with it in their names: ${some.join(', ')}` : ''}`), choices: some };
@@ -107,9 +108,9 @@ export function areaCoverOps(nodes, ground, a, kinds, names) {
   const laid = shapeOps(kind, { area: JSON.stringify(area.ring.map(([x, z]) => [x / 1000, z / 1000])) }, ground);
   if (laid.ok === false) return laid;
   const ops = [...removeOps(nodes, gone.map((c) => c.node.id)), ...laid.ops];
-  if (ops.length > 256) return no('edit.too-many-operations', `${gone.length} cover things in ${nameOf(area.node)}: at most 255 an edit`);
+  if (ops.length > 256) return no('edit.too-many-operations', `${gone.length} cover things in ${nameSaid(nameOf(area.node))}: at most 255 an edit`);
   const was = [...new Set(gone.map((c) => bare(c.node.kind)))];
-  return { ops, says: `${nameOf(area.node)} is ${p}: ${bare(kind)} over its outline${gone.length ? `, its ${gone.length} cover things removed (${was.join(', ')})` : ''}` };
+  return { ops, says: `${nameSaid(nameOf(area.node))} is ${p}: ${bare(kind)} over its outline${gone.length ? `, its ${gone.length} cover things removed (${was.join(', ')})` : ''}` };
 }
 
 /** What the whole-world answer adds: the areas that keep their own cover over palette `p`, each named by the smallest

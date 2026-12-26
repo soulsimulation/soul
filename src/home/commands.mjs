@@ -137,6 +137,7 @@ async function stopForMove(home, soul) {
   let said = null;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { said = await request(rt.socket, { op: 'stop' }); } catch (e) {
+      if (e.code === 'client-blocked') throw e;
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     }
   }

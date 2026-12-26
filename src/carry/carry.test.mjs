@@ -444,8 +444,8 @@ test('who needs help: an offer to me with the command that joins it, and a crew 
   const lines = workLines({ crews: crewsIn(r), rows: r, mine: [id(6)], offers: [{ crew: id(30), from: ada }], nameOf: (b) => names[b],
     metres: (b) => at[b], needs: (t) => crewNeeds(r.get(t)?.kind === 'mars:rack_upright_6m' ? six : null), nearest: (c) => (c === id(30) ? 'rack frame 1' : null) });
   assert.deepEqual(lines, [
-    `Ada offers you a place in a carry crew near rack frame 1 (${id(30)}): carry accept Ada`,
-    `a carry crew (${id(31)}, 6 m) holds 6 m upright: Bo, Cy, 2 of 4 hands: 2 more wanted; to help, ask Bo: say --to Bo "I can help"`,
+    `Ada offers you a place in a carry crew near "rack frame 1" (${id(30)}): carry accept Ada`,
+    `a carry crew (${id(31)}, 6 m) holds "6 m upright": Bo, Cy, 2 of 4 hands: 2 more wanted; to help, ask Bo: say --to Bo "I can help"`,
   ], 'the crew 90 m away is not near');
   // soulsimulation#7793: a crew the world formed for joined work (a holder at a frame) wants nobody's help
   const run = new Map(r);
@@ -462,8 +462,8 @@ test('soulsimulation#10059: in a crew of a build, the part it holds or holds up 
       [part, { id: part, name: 'frame 1', kind: 'mars:rack_upright', parent: partIn }], [bo, { id: bo, name: 'Bo' }]]);
   };
   const said = (rows, mine = [ada]) => { const w = crewWork(rows, mine); return w && crewWorkText(w); };
-  assert.equal(said(at()), `holding frame 1 (${part}) with Bo, for rack bay`);
-  assert.equal(said(at({ on: part, partIn: site })), `in the crew that holds up frame 1 (${part}) with Bo, for rack bay`);
+  assert.equal(said(at()), `holding frame 1 (${part}) with Bo, for "rack bay"`);
+  assert.equal(said(at({ on: part, partIn: site })), `in the crew that holds up frame 1 (${part}) with Bo, for "rack bay"`);
   assert.deepEqual([said(at(), [id(9)]), said(at({ partIn: id(1) })), said(at({ run: false }))], [null, null, null], 'not in it; nothing in hand; a crew the Souls formed themselves');
 });
 
@@ -472,9 +472,9 @@ test('each step says what comes next; a seated part says what is left of its bay
   assert.match(nextStep({ do: 'grip' }), /carry offer <name>.*carry accept/);
   assert.match(nextStep({ do: 'offer', crew }), new RegExp(`part take ${crew}`));
   assert.match(nextStep({ do: 'accept', crew }), /carry grip <load> back.*the whole crew walks, each in its place/);
-  assert.match(nextStep({ do: 'offer', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`wait for an accept.*holds rack frame 1, and you hold it once you stand at its end with your hands free.*carry grip ${id(4)} <left\\|right>`), 'the offerer of a hold crew too: nothing to take');
-  assert.match(nextStep({ do: 'accept', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`holds rack frame 1: you hold it once you stand at its end with your hands free.*\`carry grip ${id(4)} <left\\|right>\`: your hands go on when you arrive$`), 'a hold crew: its hands go on in reach, as it accepts or when it arrives');
-  assert.match(nextStep({ kind: 'part', do: 'take', crew }, { load: 'rack frame 1' }), new RegExp(`rack frame 1 is up: say where it goes; any of you sends carry to ${crew}`));
+  assert.match(nextStep({ do: 'offer', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`wait for an accept.*holds "rack frame 1", and you hold it once you stand at its end with your hands free.*carry grip ${id(4)} <left\\|right>`), 'the offerer of a hold crew too: nothing to take');
+  assert.match(nextStep({ do: 'accept', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`holds "rack frame 1": you hold it once you stand at its end with your hands free.*\`carry grip ${id(4)} <left\\|right>\`: your hands go on when you arrive$`), 'a hold crew: its hands go on in reach, as it accepts or when it arrives');
+  assert.match(nextStep({ kind: 'part', do: 'take', crew }, { load: 'rack frame 1' }), new RegExp(`"rack frame 1" is up: say where it goes; any of you sends carry to ${crew}`));
   assert.match(nextStep({ do: 'to', crew }), /part put/);
   assert.match(nextStep({ do: 'leave', crew }), /^you let go: `look` shows the crews/);
   assert.match(nextStep({ do: 'leave', crew }, { load: 'joist 4' }), /^you let go; the others still hold joist 4, and it may have to come down where you stand: walk clear of it, then `look`/);

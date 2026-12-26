@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
+import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
@@ -178,9 +179,10 @@ async function launch(pw, profile, size) {
     }
   }
   // The driver's own line names a terminal command when no browser is there; the answer says only what is missing.
-  if (/lock|in use|SingletonLock/i.test(last ?? '')) throw fail('no-browser', `another picture is being drawn on this computer, and one is drawn at a time. ${SOON}`);
-  const why = /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '') ? 'no Chrome, Edge or Chromium found' : last;
-  throw fail('no-browser', `${NO_BROWSER} (${why})`);
+  // (asked of what went wrong, not of the program's own path, which may hold the word)
+  const none = /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '');
+  if (!none && /lock|in use|SingletonLock/i.test(last ?? '')) throw fail('no-browser', `another picture is being drawn on this computer, and one is drawn at a time. ${SOON}`);
+  throw fail('no-browser', `${NO_BROWSER} (${none ? 'no Chrome, Edge or Chromium found' : last})`);
 }
 
 /**
@@ -238,10 +240,10 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     if (!aimed) {
       const known = await page.evaluate(() => globalThis.v2.capture.where().slice(0, 12).map((s) => s.name));
-      throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.join(', ')}`);
+      throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
     }
-    if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --eyes takes a Soul`);
-    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --face takes a Soul`);
+    if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
+    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --face takes a Soul`);
     // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
     await settle(page);
     const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);

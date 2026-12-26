@@ -12,6 +12,7 @@
 //                   soulsimulation#9535: a line that would be cut leaves out what is as usual first, never its end. Where
 //                   the lines do not fit the answer, each is the short one, so ten Souls are all shown
 //   cast --json     the same facts as data
+//   Mira,Bo cast    those Souls alone (soulsimulation#9535)
 //
 // A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
 // nothing and sends nothing to a world, and a Soul whose client is down is never started: its last known place and
@@ -212,9 +213,18 @@ export function castLines(view, now, homeClient = null) {
   return a;
 }
 
-/** `cast [--json]`. `souls` are the home's Souls (commands.mjs listSouls). */
+/** `cast [--json]`. `souls` are the home's Souls (commands.mjs listSouls). `Mira cast`, `Mira,Bo cast`: those alone, arriving
+ *  as `--soul <id>,<id>` (soulsimulation#9535). */
 export async function castCommand(home, args, { souls, ...rest }) {
-  if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) return { ok: false, code: 'cast-usage', detail: 'cast [--json]' };
+  const usage = { ok: false, code: 'cast-usage', detail: 'cast [--json] | <name>,<name> cast [--json]' }, k = args.indexOf('--soul');
+  if (k >= 0) {
+    const named = args[k + 1] ?? '', one = (w) => souls.filter((s) => s.id === w || s.name?.toLowerCase() === w.toLowerCase());
+    const found = one(named).length === 1 ? [one(named)] : named.split(',').map(one);
+    if (!found.every((f) => f.length === 1)) return { ok: false, code: 'no-such-soul', detail: 'choose Souls from list' };
+    args = [...args.slice(0, k), ...args.slice(k + 2)];
+    souls = souls.filter((s) => found.some(([f]) => f.id === s.id));
+  }
+  if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) return usage;
   const now = rest.now ?? Date.now(), view = await castView({ home, souls, ...rest, now });
   return args[0] === '--json' ? view : castLines(view, now, readJson(join(home, 'config.json')).client ?? null);
 }

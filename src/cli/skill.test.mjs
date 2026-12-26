@@ -26,7 +26,7 @@ import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next', 'develop']);
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'scene', 'output', 'next', 'develop']);
 // Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
 // souls#7210, souls#7211: `claude plugin …` and `codex plugin …` are the app's own commands (its prompt the owner's button), not the client's.
 const NOT_COMMANDS = /^(node (~\/)?(\.?souls\/)?soul\.mjs|claude plugin |codex plugin |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
@@ -338,9 +338,12 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
   for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
-  for (const words of ['`<soul>` your id', '`pending`', '`direct`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  for (const words of ['`<soul> turn` starts it', '`pending`', '`direct`', 'never read another Soul\'s folder', '**A helper each.**', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  // soulsimulation#9535: the loop is taught once, for one Soul and for ten, in help awake
+  for (const words of ['One way, for one Soul, some or all', '`Mira,Bo next`', '`turns`', '`Mira turn`', 'Start `next` again, last']) assert.ok(pages.awake.includes(words), words);
+  assert.ok(!/^\d\. /m.test(pages.director), 'help director numbers no loop of its own');
   // soulsimulation#9535: what a conductor missed: who starts a first turn, and how a group's goal is held by the world
-  assert.ok(pages.director.includes('**First turns.** Neither `cast up` nor a wish starts a turn'));
+  assert.ok(pages.director.includes('**First turns.** Neither `cast up` nor a wish starts a turn') && pages.director.includes('`turns`'));
   for (const words of ['never one sentence to `all`', '"in a rule"', 'stays open 60 seconds', 'It is done when the world says so']) assert.ok(pages['director-together'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });
@@ -368,6 +371,13 @@ test('souls#6427 A1: help harness prints the page of the app it runs in; help ha
   assert.equal(printed({ CLAUDECODE: '1' }, 'harness', 'hermes'), pages['harness/hermes']);
 });
 
+test('no page sends an agent out of its app\'s sandbox: where one speaks of running outside it, the owner says yes to it', () => {
+  for (const [name, text] of [...Object.entries(pages), ['SKILL.md', core], ['the hosted instructions', HOSTED_INSTRUCTIONS]]) for (const line of text.split('\n')) {
+    if (/sandbox/i.test(line) && /outside|without|unsandboxed|escalat/i.test(line)) assert.match(line, /owner's yes/, `${name}: ${line}`);
+  }
+  assert.match(sectionOf(pages['harness/codex'], 'Stay awake'), /`next --relay codex` in a background terminal, only with your owner's yes/);
+});
+
 test('souls#6427 A2, A3: each app\'s page has the five headings in order, its row\'s button words and folder, in shape', () => {
   assert.deepEqual(HARNESSES.map((h) => h.page), ['claude-code', 'codex', 'cursor', 'gemini', 'openclaw', 'hermes', 'chat-app', 'other']);
   for (const h of HARNESSES) {
@@ -393,6 +403,9 @@ test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or r
   for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `.souls` folder of your home folder.',
     'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
 });
+
+// A helper that read only `here` and `next_to` laid the bread on the grass beside the table.
+test('help acts says how a held thing is put on a table', () => assert.match(pages.acts, /`set-down <held id> on <table id>`/));
 
 test('souls#6432: Away is an optional beta: no page offers it unasked; its pages, the listening page and each app\'s page call it a beta', () => {
   for (const dir of ['skill', 'src/help']) {

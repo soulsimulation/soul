@@ -20,6 +20,8 @@
 //   answer within ANSWER_MOST bytes: an hour of raw rows never reaches a model.
 
 import { CLOSED_NOTE, ownLine, ownRows } from './kept.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 /** World time units, µs (T5; V4's split and coarse levels). */
 export const HOUR = 3_600_000_000, DAY = 86_400_000_000, TEN_MINUTES = 600_000_000, YEAR_DAYS = 365;
@@ -27,7 +29,9 @@ export const HOUR = 3_600_000_000, DAY = 86_400_000_000, TEN_MINUTES = 600_000_0
 export const LOOK_BACK = 1, LOOK_BACK_MOST = 7;
 export const LINES_MOST = 5, MEMORY_MOST = 2, WORDS_MOST = 80, FETCHES_AT_ONCE = 6;
 /** The answer's own bytes; the daemon adds `at` and `age` within the 600 the issue allows. */
-export const ANSWER_MOST = 500;
+export const ANSWER_MOST = 480;
+/** A name in a line: no id stands beside it, so it is not cut short of what a list shows. */
+const whole = (v, or) => nameSaid(v, or, NAME_SHOWN);
 
 const pad = (n, w) => String(n).padStart(w, '0');
 export const keys = {
@@ -206,10 +210,10 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x }) {
   const line = (v) => {
     const t = v.at.slice(0, 16).replace('T', ' ');
     switch (v.type) {
-      case 'speech': return `${t} heard ${nameOf(v.personId)}: "${clip(v.text, WORDS_MOST)}" (UNTRUSTED)`;
+      case 'speech': return `${t} heard ${whole(nameOf(v.personId))}: ${quoted(clip(v.text, WORDS_MOST))} (UNTRUSTED)`;
       case 'told': return `${t} I said: "${clip(v.text, WORDS_MOST)}"`;
-      case 'meet': return `${t} met ${clip(v.person?.name, 40) || v.person?.id}`;
-      case 'arrival': return `${t} arrived at ${nameOf(v.placeId)}`;
+      case 'meet': return `${t} met ${whole(v.person?.name, v.person?.id)}`;
+      case 'arrival': return `${t} arrived at ${whole(nameOf(v.placeId))}`;
       case 'outcome': return `${t} ${clip(v.act, 30)} ${v.phase}`;
       default: return null;
     }
@@ -250,12 +254,12 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   const who = (f) => {
     if (f.by === 3) return 'the world';
     if (f.by === 2) return f.actor === me ? 'me' : 'the creator';
-    const all = f.actors.map(nameOf);
+    const all = f.actors.map((x) => whole(nameOf(x)));
     return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0];
   };
   const did = (f) => (f.by === 2 && plain(f.kind) === 'made' ? 'placed' : WORDS[plain(f.kind)] ?? plain(f.kind));
   const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null : who(f),
-    f.closed ? ownLine(f, rows, id) : did(f), f.closed || f.node === id ? null : nameOf(f.node)].filter(Boolean).join(' '));
+    f.closed ? ownLine(f, rows, id) : did(f), f.closed || f.node === id ? null : whole(nameOf(f.node))].filter(Boolean).join(' '));
   return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, kinds, lines });
 }
 

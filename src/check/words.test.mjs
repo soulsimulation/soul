@@ -92,13 +92,13 @@ test('every local refusal reason reads as words: fixes, waits, links, slots and 
 });
 
 test('the kind\'s own words for a need follow what is wrong, as the world says them', () => {
-  const kind = { ...FEEDER, text: { full: 'the trough is full to the brim' },
+  const kind = { ...FEEDER, text: { full: 'the trough is "full" to the brim' },
     forms: { feed: { ...FEEDER.forms.feed, needs: [{ ...FEEDER.forms.feed.needs[0], says: 'full' }] } } };
   const v = judge(r.rules_decide, { verb: 'eden:feed', this: 'f1', form: 'feed' }, { kinds: { ...kinds, [kind.kind]: kind }, state: state({ fed: 2 }), asker: { sees: [] }, seen: SEEN_ALL });
   assert.equal(v.says, 'full'); // R2's, by its key
-  assert.equal(canOf(v, true, { form: 'feed' }).detail, 'its fed is 2; it must be 0: the trough is full to the brim');
+  assert.equal(canOf(v, true, { form: 'feed' }).detail, 'its fed is 2; it must be 0: "the trough is \'full\' to the brim"');
   // An entry with no text for the key: the key itself.
-  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 } }, says: 'full' }), 'its fed is 2; it must be 0: full');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 } }, says: 'full' }), 'its fed is 2; it must be 0: "full"');
 });
 
 test('a form the world starts that will be refused on the way is said, with its values as the world gives them', () => {
@@ -156,7 +156,7 @@ test('soulsimulation#9904: one who has what an act gives is not sent to the act 
   };
   assert.deepEqual(say('look_in'), ['close', 'you are already its looker; next: choose another act']);
   assert.deepEqual(say('sort'), ['close', 'you are already its looker; next: close']);
-  assert.deepEqual(say('sit_in'), ['leave', 'you are already its player: to start afresh, leave, then sit in; next: leave']);
+  assert.deepEqual(say('sit_in'), ['leave', 'you are already its player: "to start afresh, leave, then sit in"; next: leave']);
 });
 
 test('#8435: a thing in another body\'s hand: a local not_held names its holder, as the world does, and no take is the next step', () => {
@@ -199,11 +199,11 @@ test('an amount refused says what it holds, what the act asks, and the act that 
   // the pool full and the creel full: each act that would empty the other is refused now, so neither is the way on
   const caught = v('p1', 'catch', { creel: 'c1' });
   assert.equal(caught.reason, 'no_room');
-  assert.equal(caught.words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: find another like c1 with room for fish");
+  assert.equal(caught.words, "c1's fish has room for 0; the act puts in 1: \"This creel already holds one fish.\"; next: find another like c1 with room for fish");
   assert.equal(v('p1', 'release', { creel: 'c1' }).words, 'its fish has room for 0; the act puts in 1; next: find another like it with room for fish');
   // the pool with room: release empties the creel and is not refused now
   nodes.p1.fields.fish = 2;
-  assert.equal(v('p1', 'catch', { creel: 'c1' }).words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: release");
+  assert.equal(v('p1', 'catch', { creel: 'c1' }).words, "c1's fish has room for 0; the act puts in 1: \"This creel already holds one fish.\"; next: release");
   nodes.p1.fields.fish = 3;
   const bored = v('d1', 'bore', { press: 'x1' });
   assert.equal(bored.reason, 'not_enough');
@@ -231,15 +231,15 @@ test('#8531: an amount refused on real kinds reads as the world reads it, never 
     [{ this: 'd1', form: 'bore_cell_4', args: { press: 'p1' } }, { d1: { kind: 'eden:drilling_panel', fields: { cell_1: true, cell_2: true, cell_3: true } }, p1: { kind: 'eden:camp_drill_press', fields: { cutter_uses: 0 } }, b1: hands },
       "p1's cutter uses is 0; the act takes 1; next: fit_new_cutter on p1"],
     [{ this: 'a1', form: 'catch', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
-      "c1's fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: find another like c1 with room for fish"],
+      "c1's fish has room for 0; the act puts in 1: \"This creel already holds one fish; release it before catching again.\"; next: find another like c1 with room for fish"],
     [{ this: 'a1', form: 'release', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
-      "its fish has room for 0; the act puts in 1: The pool's fish stock is already full.; next: find another like it with room for fish"],
+      "its fish has room for 0; the act puts in 1: \"The pool's fish stock is already full.\"; next: find another like it with room for fish"],
     [{ this: 'a1', form: 'catch', args: { creel: 'c1' } }, { a1: pool(2), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
-      "c1's fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: release"],
+      "c1's fish has room for 0; the act puts in 1: \"This creel already holds one fish; release it before catching again.\"; next: release"],
     [{ this: 'a1', form: 'release', args: { creel: 'c1' } }, { a1: pool(2), c1: { kind: 'eden:creel', fields: { fish: 0 } }, b1: hands },
-      "c1's fish is 0; the act takes 1: Release needs one caught fish in the creel.; next: catch"],
+      "c1's fish is 0; the act takes 1: \"Release needs one caught fish in the creel.\"; next: catch"],
     [{ this: 'm1', form: 'turn' }, { m1: { kind: 'eden:marshmallow_skewer', fields: { heat: 0, back: 0 } }, b1: { hands: { left: 'm1', right: null } } },
-      "its heat is 0; the act takes 1: Toast the side facing the fire before turning the skewer.; next: toast, an act of eden:marshmallow_fire (find one)"],
+      "its heat is 0; the act takes 1: \"Toast the side facing the fire before turning the skewer.\"; next: toast, an act of eden:marshmallow_fire (find one)"],
   ];
   const seen = new Set([...SEEN_ALL, 'not_enough']);
   for (const [act, nodes, says] of cases) {

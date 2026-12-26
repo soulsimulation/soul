@@ -235,7 +235,6 @@ test('a proxy named in the environment is used where Node\'s own requests use it
 const PLAIN = {
   'account/photo.mjs': 'a page\'s code, run by the browser', 'home/automation-page.mjs': 'a page\'s code', 'home/dashboard-app.mjs': 'a page\'s code',
   'home/log-app.mjs': 'a page\'s code', 'shoot/clip.mjs': 'a page\'s code',
-  'daemon/ops-creator.mjs': 'a HEAD: no body', 'shoot/moments.mjs': 'a HEAD: no body',
   'home/cast-up.mjs': 'a local world\'s approval, a short answer', 'home/commands.mjs': 'whether the home\'s own page answers, a short answer',
   'shoot/shoot.mjs': 'a picture sent, a short answer',
 };

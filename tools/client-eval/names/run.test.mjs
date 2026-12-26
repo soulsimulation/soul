@@ -2,7 +2,7 @@
 // checks only what it counts, and that the set is whole: forty queries a world, ten a group, each with its answers.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { counts, GROUPS, judge, nameOf, score, SET } from './run.mjs';
+import { counts, GROUPS, judge, nameOf, questionsOf, score, SET } from './run.mjs';
 
 test('right is the first row: by id, or by kind where any of a kind will do', () => {
   const q = { accept: [{ id: 'w-1', name: 'Bench' }], acceptKinds: ['eden:sink'] };
@@ -48,7 +48,7 @@ test('score: hits per group and the times', () => {
 
 test('the set: forty queries a world, ten a group, each with what is right', () => {
   for (const world of Object.keys(SET.worlds)) {
-    const qs = SET.queries.filter((q) => q.world === world);
+    const qs = questionsOf(world);
     assert.equal(qs.length, 40, world);
     for (const g of GROUPS) assert.equal(qs.filter((q) => q.group === g).length, 10, `${world} ${g}`);
     for (const q of qs) {

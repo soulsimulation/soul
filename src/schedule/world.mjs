@@ -5,6 +5,8 @@ import { worldNow } from '../clock/clock.mjs';
 import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 const DAY = 86_400_000_000n;
 const floor = (p, q) => p >= 0n ? p / q : -((-p + q - 1n) / q);
@@ -164,6 +166,7 @@ function wordsOf(v, words) {
  */
 export function calendarItems(copy, kinds) {
   const out = [], words = publicWordsOf(copy);
+  const shown = (said) => (said === null ? null : cleanName(said, Infinity)); // a Soul's words: one plain line
   for (const m of recordsOf(copy)) {
     const id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
     if (!id || !isCalendarEntry(entry)) continue;
@@ -179,7 +182,7 @@ export function calendarItems(copy, kinds) {
       if (name && other) links[name].push(other);
     }
     const num = (v) => (typeof v === 'bigint' ? Number(v) : Number.isSafeInteger(v) ? v : null);
-    out.push({ id, kind, parent: m.has(3) ? idOf(m.get(3)) : null, start: num(field('start')), end: num(field('end')), words: wordsOf(field('words'), words), links });
+    out.push({ id, kind, parent: m.has(3) ? idOf(m.get(3)) : null, start: num(field('start')), end: num(field('end')), words: shown(wordsOf(field('words'), words)), links });
   }
   return out;
 }
@@ -322,13 +325,13 @@ export function nextOf(out) {
   const rows = [...(out.programmes ?? []).flatMap(programmeRows), ...out.on];
   // a place this Soul holds where something is on comes first: another join would take it out of that place (souls#8012)
   const there = rows.find((x) => x.joined && x.phase === 'on');
-  if (there) return `\`look\` (you are at ${there.place} already; to go: \`leave ${there.placeId}\`)`;
+  if (there) return `\`look\` (you are at ${nameSaid(there.place)} already; to go: \`leave ${there.placeId}\`)`;
   const now = rows.find((r) => r.phase === 'on' && r.join);
   const far = (r) => (r.walk ? `; ${walkText(r)}` : '');
   if (now) return now.roles?.length || now.walk ? `\`${now.join}\` (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
-  if (held && !r) return `\`look\` (you are at ${held.place} already; to go: \`leave ${held.placeId}\`)`;
+  if (held && !r) return `\`look\` (you are at ${nameSaid(held.place)} already; to go: \`leave ${held.placeId}\`)`;
   // #8621: interest is offered only while an event not over is shown; one that ended (`out.ended`) has none to come to
   if (!r && !rows.some((x) => x.phase === 'on' || x.phase === 'soon')) {
     const h = out.hours ?? 3;
@@ -558,7 +561,7 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
     out.push({
       ...(r.title !== undefined ? { title: r.title } : { wordsWithheld: true }),
       ...(of?.title !== undefined ? { of: of.title } : {}),
-      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m) } : {}), ...(walk ? { walk: walk.walk } : {}),
+      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m), ...(metres.dir?.(row) ? { dir: metres.dir(row) } : {}) } : {}), ...(walk ? { walk: walk.walk } : {}),
       ...(r.phase === 'on' ? { on: true } : { starts_in_s: Math.max(0, Math.round((startMs.get(r.id) - nowMs) / 1000)) }), ...(r.at ? { at: r.at } : {}),
       ...(can === 'held' ? { joined: true } : can === 'later' && r.phase === 'soon' ? { join_at_start: `join ${r.placeId}` } : can ? { join: `join ${r.placeId}` } : {}),
       ...(open ? { places: open } : {}), ...(free?.length ? { roles: free } : {}),
@@ -582,9 +585,9 @@ export function comingWakes(items, { rows, me, all = items }) {
     if (i.start === null || out.has(i.id)) return;
     // #8543: an event's place is its place link alone; a programme's part with none is still woken at its parent (#8450)
     const placeId = placeOfItem(i) ?? (i.links.part_of?.length ? i.parent : null), place = placeId ? rows.get(placeId)?.name ?? placeId : null;
-    const title = i.words === null ? 'an event (its words withheld)' : `"${i.words}"`;
-    const of = programme ? `, part of ${programme.words === null ? 'a programme' : `"${programme.words}"`}` : '';
-    const wake = `${title} starts now${place ? ` at ${place}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
+    const title = i.words === null ? 'an event (its words withheld)' : quoted(i.words);
+    const of = programme ? `, part of ${programme.words === null ? 'a programme' : quoted(programme.words)}` : '';
+    const wake = `${title} starts now${place ? ` at ${nameSaid(place)}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
     // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told
     // as missed. Keyed by its start too: an event moved to a new start wakes again.
     out.set(i.id, { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${startKey(i)}`, coming: true, ...(placeId ? { placeId } : {}) });
@@ -651,7 +654,7 @@ export const eventsEnded = (items, view, most = SOON_SHOWN) => [...endedAt(items
 
 /** #8522: the words a `to_join` line or an event's row says of an ended event: `its event "<title>" ended at 18:52`
  *  (a title's brackets dropped: a line's brackets are read by them). */
-export const endedWords = (e) => `its event${e.title !== undefined ? ` "${String(e.title).replace(/[()]/g, '')}"` : ''} ended${e.ended_at ? ` at ${e.ended_at}` : ''}`;
+export const endedWords = (e) => `its event${e.title !== undefined ? ` ${quoted(String(e.title).replace(/[()]/g, ''))}` : ''} ended${e.ended_at ? ` at ${e.ended_at}` : ''}`;
 
 /** #8522: `to_join`'s things (`openNear`) with each at a place in `ended` (`endedAt`) that this Soul holds no place at
  *  saying its event ended (`endedWords`) among the facts in its line's brackets. */

@@ -15,6 +15,7 @@ import { clientVersions, servedIsNewer } from '../upgrade/served.mjs';
 import { fetchFresh } from './fetch.mjs';
 import { moveHeld } from './held.mjs';
 import { readJson } from './home.mjs';
+import { cleanName, cleanText } from '../soul/clean.mjs';
 
 export const FEED_FRESH_MS = 3 * 60_000, FEED_KEEP = 50, FEED_ASK_WITHIN_MS = 1500;
 const FIELDS = ['id', 'at', 'kind', 'title', 'body', 'url', 'startsAt', 'place', 'minClient', 'version'];
@@ -52,7 +53,7 @@ export async function checkFeeds(home, { get = fetchFresh, now = Date.now(), for
         const r = await get(`${site}/v1/feed?limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`, { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(within) });
         const d = r.ok ? await r.json() : null;
         if (!Array.isArray(d?.items)) throw new Error('feed');
-        items.push(...d.items.filter((i) => /^f\d+$/.test(i?.id ?? '') && typeof i.title === 'string'));
+        items.push(...d.items.filter((i) => /^f\d+$/.test(i?.id ?? '') && typeof i.title === 'string').map((i) => ({ ...i, title: cleanName(i.title, 200), ...(typeof i.body === 'string' ? { body: cleanText(i.body) } : {}) })));
         const more = d.items.length === 100 && d.next && d.next !== after; after = d.next ?? after;
         if (!more) break;
       }
@@ -89,7 +90,7 @@ export async function newsCommand(home, args = [], io = {}) {
     // Anything new? The count and the newest title; nothing is marked read, and what was counted is not mentioned again.
     const fresh = update(home, (c) => feedSites(c).flatMap((s) => { const f = c.feeds?.[s], u = unreadOf(f); if (f?.items?.length) f.mentioned = f.items.at(-1).id; return u; }));
     const newest = fresh.sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1);
-    return { ok: true, new: fresh.length, newest: newest?.title ?? null, ...(fresh.length ? { then: 'news' } : {}), ...off, from: 'platform', note: NOTE };
+    return { ok: true, new: fresh.length, newest: newest ? cleanName(newest.title, 200) : null, ...(fresh.length ? { then: 'news' } : {}), ...off, from: 'platform', note: NOTE };
   }
   const items = update(home, (c) => {
     const out = [];
@@ -120,7 +121,7 @@ export function mention(home) {
       if (f?.items?.length) f.mentioned = f.items.at(-1).id;
     }
     const newest = fresh.sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1);
-    return unread ? { unread, newest: newest?.title ?? null, then: 'news' } : null;
+    return unread ? { unread, newest: newest ? cleanName(newest.title, 200) : null, then: 'news' } : null;
   });
 }
 

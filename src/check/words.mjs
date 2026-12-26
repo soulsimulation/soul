@@ -7,6 +7,8 @@
 // `at` is what R2 decided on, as `judge` has it: `form` and `args` (the act), `need` (the form's need R2 refused, the
 // object), `entry` (the thing's kind entry), `state` (R2's input: `actor`, `nodes`) and `kinds`.
 
+import { saidWords } from '../soul/clean.mjs';
+
 /** An id in its short form, `aa:3`, as every refusal shows one; any other text as it is (worldd `needs::short`). */
 function short(s) {
   const m = /^([0-9a-fA-F]{32}):(\d+)$/.exec(s);
@@ -351,11 +353,18 @@ function staysAsItIs(v, at, a) {
   return effects.some((e) => e?.change === 'link') && effects.every(noMore);
 }
 
-/** A local `no` verdict in words: what is wrong, the kind's own words, then the next step (`needs::words`). */
+/** A local `no` verdict in words: what is wrong, the kind's own words in quotes, then the next step (`needs::words`). */
 export function refusalWords(v, at = {}) {
+  const { said, next: step } = refusalParts(v, at);
+  return step === undefined ? said : `${said}; next: ${step}`;
+}
+const split = (words) => { const cut = words.lastIndexOf('; next: '); return cut < 0 ? { said: words } : { said: words.slice(0, cut), next: words.slice(cut + 8) }; };
+
+/** The same as `{said, next?}`: the step as it was worked out, never read back out of the words. */
+export function refusalParts(v, at = {}) {
   const reason = String(v?.reason ?? 'refused');
-  if (typeof v?.detail === 'string' && v.detail) return v.detail;
-  if (MOVES[reason] && (v.detail === undefined || v.detail === null)) return MOVES[reason];
+  if (typeof v?.detail === 'string' && v.detail) return split(v.detail);
+  if (MOVES[reason] && (v.detail === undefined || v.detail === null)) return split(MOVES[reason]);
   const d = v?.detail ?? undefined, a = asked(at);
   const ownSlot = reason === 'slot_taken' && a.isAmong(a.ends(d?.node, 'slots', text(d?.slot)));
   const way = { step: null };
@@ -364,19 +373,15 @@ export function refusalWords(v, at = {}) {
   const need = at.need && typeof at.need === 'object' ? at.need : null;
   if (typeof v?.says === 'string' && !(reason === 'not_linked' && need?.need === 'state')) {
     const t = at.entry?.text?.[v.says];
-    out += `: ${typeof t === 'string' ? t : v.says}`;
+    out += `: ${saidWords(typeof t === 'string' ? t : v.says)}`;
   }
-  const step = ownSlot ? null : way.step ?? (staysAsItIs(v, at, a) ? 'choose another act' : next(v?.fix, at, a));
-  if (step) out += `; next: ${step}`;
+  let step = (ownSlot ? null : way.step ?? (staysAsItIs(v, at, a) ? 'choose another act' : next(v?.fix, at, a))) || undefined;
   // #8532: no form of any kind held sets it, so it stays so: the act cannot be done on this thing
-  else if (v?.final === true) out += '; nothing any act does makes it so: it cannot be done on this one; next: use another one';
+  if (!step && v?.final === true) { out += '; nothing any act does makes it so: it cannot be done on this one'; step = 'use another one'; }
   // The world's own change after the words (`with_wait`): one `next:`, last, the fix's step and then the wait.
   const when = reason === 'field_differs' ? changesSaid(text(d?.field) || 'state', d?.changes) : null;
-  if (!when) return out;
-  const [words, fixStep] = out.includes('; next: ') ? [out.slice(0, out.indexOf('; next: ')), out.slice(out.indexOf('; next: ') + 8)] : [out, null];
-  if (fixStep && when.wait) return `${words}${when.said}; next: ${fixStep}, or ${when.wait}`;
-  if (fixStep) return `${words}${when.said}; next: ${fixStep}`;
-  return when.wait ? `${words}${when.said}; next: ${when.wait}` : `${words}${when.said}`;
+  if (when) { out += when.said; if (when.wait) step = step ? `${step}, or ${when.wait}` : when.wait; }
+  return step ? { said: out, next: step } : { said: out };
 }
 
 /**
