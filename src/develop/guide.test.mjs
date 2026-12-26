@@ -31,15 +31,15 @@ test('develop prints the steps as text, and each step has a short page', async (
     assert.deepEqual(await developCommand(['guide', step], { env: {} }), { text });
     assert.ok(Buffer.byteLength(text) <= PAGE_MOST, `${step} is ${Buffer.byteLength(text)} bytes, over ${PAGE_MOST}`);
     assert.ok(text.startsWith(`# develop guide ${step}\nWhen: `), `${step}: its title and when`);
-    assert.ok(journey.includes(`\`develop guide ${step}\``), `the first page names ${step}`);
+    assert.ok(coded(journey).some((c) => c === step || c === `develop guide ${step}`), `the first page names ${step}`);
   }
   await assert.rejects(developCommand(['guide', 'nothing'], { env: {} }), { code: 'develop-usage' });
   await assert.rejects(developCommand(['guide'], { env: {} }), { code: 'develop-usage' });
   await assert.rejects(developCommand([], { env: { SOULS_AWAY_TURN_ID: 't' } }), { code: 'develop-owner-only' });
-  // Every row of the first page is a page or a command the client answers.
-  const rows = [...journey.matchAll(/^\| (\w+) \| .* \| `([^`]+)` \|$/gm)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(rows.map(([step]) => step), ['setup', 'case', 'known', 'request', 'work', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
-  for (const [step, run] of rows) assert.ok(run.startsWith(STEPS.includes(step) ? `develop guide ${step}` : `develop ${step}`), `${step}: ${run}`);
+  // The way in for everybody, in its order: each is a page, or a command the client answers.
+  const way = [...journey.slice(journey.indexOf('**The way in, in this order:**')).split('. For the official core')[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  assert.deepEqual(way.map((c) => c.replace(/^develop (\w+).*$/, '$1')), ['case', 'known', 'request', 'work', 'built', 'claim', 'rehearse', 'change', 'judge', 'submit', 'review', 'release']);
+  for (const c of way) assert.ok(STEPS.includes(c) || USAGE.includes(c.split(' ').slice(0, 2).join(' ')), c);
 });
 
 test('the command line prints a page as it is', () => {
@@ -102,7 +102,7 @@ test('play reads none of it: no help page but help develop names the guide', () 
   const naming = PAGES.filter((p) => p !== 'develop' && /`develop(?: [^`]*)?`/.test(helpPage(p)));
   assert.deepEqual(naming, []);
   const door = helpPage('develop');
-  assert.match(door, /`develop` prints them/);
+  assert.match(door, /\*\*Go to `develop`\.\*\*/);
   for (const c of coded(door).filter((x) => x.startsWith('develop '))) assert.ok(USAGE.includes(c.split(' ').slice(0, 2).join(' ')), c);
   assert.ok(!/\bdevelop\b/.test(readFileSync(join(root, 'served/instructions.md'), 'utf8')));
   // The core has one line, the front door (soulsimulation/soulsimulation#8664): on the owner's ask only, with their yes.
@@ -179,17 +179,31 @@ test('every public write, and every use of the owner\'s signed-in gh, names thei
 // the guide began at a fault and a public claim, and the command that starts a world was on no page of it.
 test('"set me up" leads to one question and one command, before any claim, and the claim guards the official core only', () => {
   const one = (text) => text.replace(/\s+/g, ' ');
-  assert.ok(journey.indexOf('**"Set me up", or a change of their own: `develop guide setup`.** No fault, no claim: the compute yes.') < journey.indexOf('| Step |'));
+  assert.match(journey, /^1\. \*No world on this computer yet\* \("set me up", [^`]*`develop guide setup`\. No fault, no claim: the compute yes\.$/m);
   assert.match(one(pages.setup), /1\. \*\*One question, if they have not said: "What do you want to change\?"\*\* Wait for the answer\./);
   assert.equal(pages.setup.match(/\?"\*\*/g).length, 1, 'one question');
-  assert.match(pages.setup, /`v2\/tools\/dev\/run\.sh --copy pond-village`/);
+  assert.match(pages.setup, /`v2\/tools\/dev\/run\.sh --copy pond-village --dir <f>`/);
   // What it takes is said, and their yes asked, before the first download.
-  assert.ok(pages.setup.indexOf('compute yes** (`develop`, rule 2)') < pages.setup.indexOf('`git clone --depth 1 https://github.com/soulsimulation/soulsimulation`'));
-  assert.match(one(pages.setup), /the sources alone are not a world/);
+  assert.ok(pages.setup.indexOf('compute yes** (`develop`, rule 2)') < pages.setup.indexOf('`git clone --depth 1 --branch <that tag> https://github.com/soulsimulation/soulsimulation`'));
   assert.match(one(pages.setup), /For everyone in Souls: `develop guide claim` comes first\./);
   // A fork is a local folder until its owner says otherwise, and the page says what does not work.
   assert.match(one(pages.fork), /A fork on GitHub, and any push to it, is publishing: only on their yes\./);
   assert.match(pages.fork, /\*\*What does not work yet\*\*/);
+});
+
+// soulsimulation/soulsimulation#10892: one entry leads an owner's wish to the smallest step that does it.
+test('the entry is a ladder, smallest step first, and each rung leads to its page', () => {
+  const rungs = journey.slice(0, journey.indexOf('Four rules, at every step:')).split('\n').filter((l) => /^\d\. \*/.test(l));
+  assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', 'engine', undefined]);
+  assert.match(journey, /Something went wrong: `develop guide tips`\./);
+  // What needs no build says so, and a world is made from a release: main has no published programs once it has moved on.
+  assert.match(pages.own, /All of it is data\. Nothing is built/);
+  assert.match(pages.setup, /Not plain main:/);
+  // The activity on the page is whole: it is read as JSON.
+  const example = JSON.parse(/```json\n([^]*?)```/.exec(pages.own)[1]);
+  assert.equal(example.format, 'souls-activity/1');
+  // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
+  for (const step of ['bench', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step]), step);
 });
 
 // soulsimulation/soulsimulation#8664: what a fresh agent had to guess, or did in the wrong order.

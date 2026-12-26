@@ -1,28 +1,26 @@
 # develop guide setup
-When: your owner wants to change Souls, or says "set me up". It needs no fault and no claim.
+When: your owner wants a world of their own here, or to change Souls. It needs no fault and no claim.
 
-The goal: a small world of their own on this computer, run by their own copy of the engine, with a test Soul walking
+The goal: a small world on this computer, run by their own copy of the engine, with a test Soul walking
 in it. No account, no model; nothing leaves the computer, and their real Souls are not touched.
 
-1. **One question, if they have not said: "What do you want to change?"** Wait for the answer. Souls may do it already
-   (`help acts`), or it needs no code (`develop guide built`): say so. Never put somebody else's task in its place.
-2. **Say what it takes, and wait for their compute yes** (`develop`, rule 2). Look, install nothing: `git`,
-   `node`, `caddy` 2.10; for a build `rustup` and a C compiler. Tell them what is missing, and:
-   - a first world: on Linux x64 under a minute, from published programs (100 MB); on a small Mac about 15 minutes,
-     since the engine is built here (3 GB with Rust and its packages); each measured once;
-   - each change to the engine: a build here, 5 to 12 minutes, on Linux those 3 GB too.
-   Your app refuses one of these? Say which, and stop there: the sources alone are not a world.
-3. **Get the sources** in a new folder, outside any that holds a `.souls` (34 MB to download, 175 MB on disk):
-   `git clone --depth 1 https://github.com/soulsimulation/soulsimulation`
-4. **Start the world** from there, in the background, and wait for its line `end`:
-   `v2/tools/dev/run.sh --copy pond-village`; without a build: `docs/development.md` there, "A first copy without
-   a build". Its line `soul` names `<folder>/soul`. Run `<folder>/soul act life:join --wait`, `<folder>/soul look`,
-   `<folder>/soul act bank-bench --wait`: it walks there. Tell your owner that it did.
-5. **Is it there at all?** `docs/how-souls-is-built.md` there says where to look. A number may be there that only tests
-   use: then their small wish is a larger change. Say so, and ask again.
-6. **Change it** on a branch, stop the world, start it again, do the same acts; tell them both answers, and what you
-   did not see (how it looks). Where a body is: `<folder>/god describe <body>`, its name from `<folder>/soul status`. Faults: `<folder>/logs`.
-   A thing (`content/kinds`): `pnpm install --frozen-lockfile` (700 MB), then `node tools/entry/prove.mjs <file>`.
-7. **It is theirs, and may stay here.** For everyone in Souls: `develop guide claim` comes first.
-
-More of a copy: `develop guide engine`. A change in the client: `develop folder`.
+1. **One question, if they have not said: "What do you want to change?"** Wait for the answer. Only a world, to look
+   at or play with: that is an answer too. Souls may do it already (`help acts`), or it needs no code (`develop guide own`).
+   Never put somebody else's task in its place.
+2. **Say what it takes, and wait for their compute yes** (`develop`, rule 2). You need `git` and `node` 22.18 or newer.
+   - The world: 190 MB of sources and about 250 MB more, ready in 1 to 3 minutes on Linux x64 and on a Mac with Apple
+     silicon, from published programs. Another computer builds the engine first: Rust, a C compiler, 3 GB, 4 to 14 minutes.
+   - To see it drawn, 900 MB more and `pnpm` 10.
+3. **Get the sources** of the newest release, in a new folder outside any that holds a `.souls`. Its number is the first line of
+   `git ls-remote --tags --refs --sort=-v:refname https://github.com/soulsimulation/soulsimulation "v0.*"`. Then
+   `git clone --depth 1 --branch <that tag> https://github.com/soulsimulation/soulsimulation`.
+   Not plain main: hours after a release its engine has no published programs, and is built.
+4. **Start it,** from that folder, in the background; it runs until stopped. First the same line with `--plan`: it says what will be
+   fetched, or why it can't start. `<f>` is a new folder of the world's own, a full path without a space, 68 characters at most:
+   `v2/tools/dev/run.sh --copy pond-village --dir <f>`
+   To see it: `pnpm install --frozen-lockfile`, `pnpm assets:pull`, then the same line with `--page`.
+   Wait for its line `end`.
+5. **A Soul walks:** `<f>/soul act life:join --wait`, `<f>/soul look`, `<f>/soul act bank-bench --wait` (half a
+   minute). Tell your owner, with the address on the line `page`, and that `<f>` keeps the world.
+6. **What they wanted:** `develop guide bench` (run, watch, film), `develop guide own` (things, activities, paces). A rule of the
+   engine: `develop guide engine`. For everyone in Souls: `develop guide claim` comes first.

@@ -1,0 +1,26 @@
+# develop guide bench
+When: a world runs here (`develop guide setup`): stop it, see it, film it, more Souls, a second world.
+
+`<f>` is the world's folder, `<a>` its address on the line `world`. `run.sh` is `v2/tools/dev/run.sh`, from the sources.
+
+- **Stop:** Ctrl-C, or `kill <pid of run.sh>`; wait till it has ended. The folder stays.
+- **Go on, any day:** `run.sh --dir <f>`, with `--page` to see it. The world catches up on the time it was off.
+- **See it:** the line `page`, in a browser. Its time bar goes back to any minute the world ran.
+- **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
+- **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z>`, `<f>/god undo`. The rest of a
+  creator's work: `<f>/god help`.
+- **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"height": 1.6}}]}`, then
+  `<f>/soul cast up <file> --world <a>`. Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
+- **Together:** send each its own act, side by side. One comes later:
+  `<f>/soul Noor rule add "in 1m" act sit:<id>`. Who sits there: `<f>/god describe <id>`, `holds`.
+- **A picture** (needs `--page`, and a browser with a graphics card): `<f>/soul recordings setup` says what is missing; on your
+  owner's yes `<f>/soul recordings setup --yes`. Then `<f>/soul shoot <name> --page <a> --out <file.png>`.
+- **A film of what happened:** `<f>/soul recordings on`; `<f>/soul moments` lists moments, each with its id `m...`;
+  `<f>/soul recordings clip <id> --page <a>`: 10 s, `--seconds 30` at most. Again with `--camera wide`: the same moment from another
+  side. The answer's `path` is the file.
+- **What went on:** `<f>/god history --thing <id>`, or `--soul <name>`; `<f>/logs/worldd.log`.
+- **A second world beside it,** or one without your change to compare: `run.sh --copy pond-village --dir <other> --port 7500`.
+- **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
+  made on soul.game; models somebody uploaded are not in it.
+
+Files by full path: the commands run in `<f>`, not where you are. Trouble: `develop guide tips`.
