@@ -83,13 +83,14 @@ function homeFor(name, seats) {
 }
 
 const worlds = {};
-async function worldOf(name, seed) {
+async function worldOf(name, seed, given = null) {
   const base = join(dir, name), lib = join(base, 'lib'), creator = `${randomBytes(16).toString('hex')}-1`, folder = join(base, 'world');
   mkdirSync(lib, { recursive: true });
   const made = await run(bin('testworld'), ['--seed', String(seed), '--things', '0', '--out', base]);
   assert.equal(made.code, 0, made.out);
   for (const [to, from] of entries()) cpSync(from, join(lib, to));
   const facts = readdirSync(base).find((f) => f.endsWith('.facts.json'));
+  if (given) writeFileSync(join(base, facts), JSON.stringify({ ...JSON.parse(readFileSync(join(base, facts), 'utf8')), ...given }));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(base, facts), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', lib, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const token = `creator-${creator}.${randomBytes(32).toString('hex')}`;
@@ -107,11 +108,21 @@ async function worldOf(name, seed) {
   worlds[name] = { name, creator, seat: `c_${creator}`, token, gateway, souls };
 }
 
+/** What a world opened from a creator's file (`god export`) starts with, as the engine's `v2/tools/dev/export-file.mjs` writes it: the
+ *  file's nodes, their words as the SHA-256 of each, and the words beside them. Two things a creator named, one the template did. */
+function opened() {
+  const names = {}, w = (t) => { const hex = createHash('sha256').update(t).digest('hex'); names[hex] = t; return { hex }; }, id = (k) => `${'ab'.repeat(16)}-${k}`, full = (k) => `${k}@${`1220${'0'.repeat(64)}`}`;
+  const at = (k, kind, x, fields) => ({ id: id(k), kind: full(kind), parent: id(1), fields, pose: { frame: id(1), at: [x * 1e6, 0, 6e6], orientation: [2 ** 30, 0, 0, 0], support: { which: 1, node: id(1), height: 0 } } });
+  const nodes = [{ id: id(0), kind: full('souls:place'), parent: null, fields: {} }, { id: id(1), kind: full('eden:ground'), parent: id(0), fields: { 1: { hex: Buffer.from('ground').toString('hex') } } },
+    at(2, 'eden:bench', 6, { 4: w('Mia\u2019s garden 1') }), at(3, 'eden:bench', 9, { 4: w('Mia\u2019s garden 2'), 101: w('the old seat'), 106: w('She sat here every evening.') }), at(4, 'eden:chair', 12, { 4: w('hall-chair-2') })];
+  return { nodes, names };
+}
+
 let godHome;
 const god = (world, ...words) => cli(GOD, godHome, [...words, '--world', world]);
 const groundOf = (world) => god(world, 'describe').nodes.find((n) => /:ground$/.test(n.kind)).id;
 before(async () => {
-  await Promise.all([worldOf('north', 1), worldOf('south', 2)]);
+  await Promise.all([worldOf('north', 1), worldOf('south', 2), worldOf('opened', 3, opened())]);
   godHome = homeFor('god', Object.fromEntries(Object.values(worlds).map((w) => [w.seat, { world: w.name, token: w.token, gateway: w.gateway }])));
   for (const w of Object.values(worlds)) {
     daemons.push(runtimeOf(godHome, w.seat));
@@ -292,6 +303,25 @@ test('a pack with one bad part changes nothing and names the part', async () => 
   assert.equal(thing.code, 'pack.kind-left-out');
   const code = await bad('code', (p) => { p.script = 'x'; });
   assert.equal(code.code, 'pack.format');
+});
+
+test('from a world opened from a file: the titles come along, each counted in the next world, and what stays behind is said with its reason', async () => {
+  const stands = god('opened', 'describe').nodes.filter((n) => /^eden:(bench|chair)$/.test(n.kind)), named = (nodes) => nodes.map((n) => n.name).filter((n) => /Mia/.test(n ?? '')).sort();
+  assert.equal(stands.length, 3, JSON.stringify(stands));
+  assert.equal(named(stands).length, 2);
+  const said = await packIn('opened', 'save', 'garden', '--around', ...stands.map((n) => n.id), '--what', 'Two benches and a chair');
+  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.equal(said.things, 3);
+  assert.deepEqual(said.left_out.map((l) => [l.what.split(',')[0], l.things.length]).sort(), [['its description', 1], ['its other names', 1], ['its template name', 1]], JSON.stringify(said.left_out));
+  assert.ok(said.left_out.every((l) => l.why));
+  assert.equal(said.say, 'Saved 3 things. Left behind: the other names of 1; the description of 1; the template name of 1. `left_out` says why.');
+  assert.equal(Object.keys(said)[1], 'say', 'the first thing read');
+  const was = god('south', 'describe').nodes.length, added = await addIn('south', 'garden', '--at', '30,30');
+  assert.equal(added.ok, true, JSON.stringify(added));
+  const now = god('south', 'describe').nodes;
+  assert.equal(now.length, was + 3, 'as many as were saved');
+  assert.deepEqual(named(now), named(stands), 'under the same titles');
+  assert.equal(god('south', 'undo').ok, true);
 });
 
 test('list: what another world of theirs has, by a word for it', async () => {
