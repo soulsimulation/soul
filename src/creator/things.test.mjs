@@ -36,7 +36,7 @@ test('clone copies a thing and all in it, with its doorway, one step away, as an
   assert.equal(copies.length, 6);
   const tops = copies.filter((n) => n.parent === 'g');
   assert.deepEqual(tops.map((n) => n.pose.at), [[46_000_000, 1_006_000, 0], [52_000_000, 1_012_000, 0]]);
-  const plan = importOf(made.file, { nodes });
+  const plan = importOf(made.file, { nodes }, { copy: true });
   const first = plan.next();
   assert.deepEqual(first.map((o) => [o.op, o.kind, o.in]), [['place', 'eden:house@1', 'g'], ['place', 'eden:house@1', 'g']]);
   plan.took({ 1: 'H1', 2: 'H2' });
@@ -50,6 +50,9 @@ test('clone copies a thing and all in it, with its doorway, one step away, as an
   plan.took({});
   assert.equal(plan.next(), null);
   assert.equal(plan.left(), 0);
+  // the only one of its kind, onto its own place: a copy is a copy, and what stays is found by its number
+  const one = importOf(cloneFile(nodes, 'b', { at: [10, 5] }).file, { nodes }, { copy: true });
+  assert.deepEqual([one.next().map((o) => [o.op, o.kind, o.in]), one.counts.matched, one.left()], [[['place', 'eden:bench@1', 'g']], 3, 0]);
   assert.equal(cloneFile(nodes, 'b', { at: [1, 2] }).file.nodes.find((n) => n.id === 'clone-0-b').pose.at[0], 1_000_000);
   assert.equal(cloneFile(nodes, 'b', { count: 101 }).code, 'clone.count');
   assert.equal(cloneFile(nodes, 'w').code, 'clone.where');
