@@ -441,6 +441,8 @@ function elsewhere(copy, g, a, metres, all) {
 
 /** A record with its keys in one order, so that two of the same content are the same text. */
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+/** A definition's record, or null: one the world wrote itself, for a kind a release gave it, holds none. */
+const recordIn = (bytes) => { try { return JSON.parse(Buffer.from(bytes).toString('utf8')); } catch { return null; } };
 /** The waters on the open ground `id`, with their outlines, in metres; and the full names of the creator's kinds that hold `record`. */
 function watersAndKinds(copy, id) {
   const read = (h) => heldRecord(copy, h), waters = [], records = new Map();
@@ -448,7 +450,7 @@ function watersAndKinds(copy, id) {
     const m = read(root);
     for (const h of m ? childrenOf(copy, m, read) : []) {
       const c = read(h);
-      if (c && plainKind(c.get(2)) === 'souls:kind') { const f = allFields(copy, c), r = f.get(2); if (r) records.set(JSON.stringify(sorted(JSON.parse(Buffer.from(r).toString('utf8')))), String(f.get(1))); }
+      if (c && plainKind(c.get(2)) === 'souls:kind') { const f = allFields(copy, c), r = recordIn(f.get(2)); if (r) records.set(JSON.stringify(sorted(r)), String(f.get(1))); }
     }
   }
   const ground = groundNode(copy, read);
@@ -506,7 +508,7 @@ export function landOps(copy, a, plans = null) {
     try { level = a.level !== undefined ? n(a.level, 'level', -100, 400) : w.level / 1000 + n(a.by, 'by', -60, 60); } catch (e) { return no(e.code, e.message); }
     return { ops: [{ op: 'set', node: a.ref, field: F.WATER_LEVEL, value: Math.round(level * 1000) }], says: `the water's level is ${r2(level)} m` };
   }
-  if (a.in !== undefined && String(a.in) !== g.id) return no('land.in', `water lies in the open ground itself, not in ${a.in}`);
+  if (a.in !== undefined && String(a.in) !== g.id) return no('land.in', `${a.land === 'bridge' ? 'a bridge' : 'water'} lies in the open ground itself, not in ${a.in}`);
   if (a.land === 'bridge') return bridgeOps(copy, g, a, metres, plans);
   let made;
   try { made = landformOf(a.land, a, metres, `l_${Date.now().toString(36)}`); } catch (e) { return no(e.code ?? 'land.flag', e.message); }

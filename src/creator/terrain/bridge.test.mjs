@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { requestOf } from '../souls-god.mjs';
 import { layBridge } from './water.mjs';
 import { bridgeOf, bridgeRecord, endsAt } from './bridge.mjs';
+import { drawable } from '../kit.mjs';
 
 const river = { outline: [[-50, -3], [50, -3], [50, 3], [-50, 3]], level: -0.2 }, flat = { ground: () => 0, waters: [river] };
 const refusal = (a, w = flat) => { try { bridgeOf(a, w); } catch (e) { return [e.code, e.message]; } return null; };
@@ -20,6 +21,10 @@ test('a bridge has its floor and flights from end to end, and a tread or board d
   assert.deepEqual(g.solids_mm.map((s) => [Math.abs(s[0]) > 1200, s[5], s[6]]), [[true, 900, 1900], [true, 900, 1900]]);
   assert.match(b.says, /0.98 m clear over the water, too low for a boat, which needs 1.6 \(--height 1.6\)/);
   assert.match(bridgeOf({ path: [[0, -9], [0, 9]], height: 1.6 }, flat).says, /a boat passes under it/);
+});
+
+test('a page draws a bridge of every length and height that is laid', () => {
+  for (const over of [0.45, 0.9, 1.6, 4]) for (const rise of [0, 1, -1]) for (let length = Math.ceil((2 * over + Math.abs(rise)) / 0.45 + 1); length <= 60; length++) drawable(bridgeRecord({ length, width: 2.4, over, rise }));
 });
 
 test('one size is one kind; banks of two heights are taken by the flights', () => {

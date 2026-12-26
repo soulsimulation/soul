@@ -15,7 +15,7 @@ const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
 /** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
-function world({ dug = true } = {}) {
+function world({ dug = true, defs = [] } = {}) {
   const records = new Map();
   const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const id = (c) => [SCOPE, c];
@@ -49,7 +49,7 @@ function world({ dug = true } = {}) {
   const ground = put(new Map([[0, [[25, tilesRecord]]], [1, id(GROUND)], [2, 'eden:ground@1220ee'], [3, id(1)], [6, new Map([[24, TILE_MM]])], [10, chunks]]));
   // another child of the root, with a thing of its own: never read for the ground
   const room = put(new Map([[1, id(3)], [2, 'eden:room@1220ff'], [3, id(1)], [10, [put(new Map([[1, id(4)], [2, 'eden:cup@1220aa'], [3, id(3)], [7, pose(0, 0, 0)]]))]]]));
-  const root = put(new Map([[1, id(1)], [2, 'souls:place@1220ab'], [10, [room, ground]]]));
+  const root = put(new Map([[1, id(1)], [2, 'souls:place@1220ab'], [10, [room, ground, ...defs.map(([name, record], k) => put(new Map([[1, id(5000 + k)], [2, 'souls:kind@1220ac'], [3, id(1)], [6, new Map([[1, name], [2, record]])]])))]]]));
   return { roots: () => JSON.stringify({ local: Buffer.from(root).toString('hex') }), record: (h) => records.get(h) ?? null };
 }
 
@@ -191,4 +191,9 @@ test('#11069: a bridge does not come down on a thing; a boat on the water stays 
   assert.equal(landOps(copy, { ...a, only: 'kind' }, at([55, 45], [1, 1])).code, 'bridge.things-there', 'said before its kind is made');
   assert.ok(landOps(copy, a, at([55, 53], [1, 0.5])).ops, 'a boat on the water');
   assert.equal(landOps(copy, a, at([55, 55], [1, 10])).code, 'bridge.things-there', 'another bridge there');
+});
+
+test('#11069: a bridge is laid in a world that a release gave a kind, whose definition holds no record', () => {
+  const given = world({ defs: [[`eden:table_hand@1220${'a'.repeat(64)}`, new Uint8Array(0)]] }), laid = landOps(given, { land: 'bridge', path: '[[55,45],[55,65]]', width: 2, height: 2 }, () => ({ space: { planOf: () => ({ centre: [500, 500], half: [0.2, 0.2], yaw: 0, solid: true, outline: null, line: null, off: 0 }) }, entries: {} }));
+  assert.deepEqual(laid.ops?.map((o) => o.op), ['define', 'place'], JSON.stringify(laid));
 });

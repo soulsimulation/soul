@@ -5,6 +5,8 @@
 //
 // In the thing's own frame, z runs along the bridge from its first end to its second, y is 0 at the lower bank.
 
+import { SHAPES_MOST } from '../kit.mjs';
+
 /** A flight rises this much for each metre it runs. */
 const SLOPE = 0.45;
 /** The deck's height over the higher bank, metres: a short bridge's, and one from LONG metres on. */
@@ -25,22 +27,27 @@ const mm = (v) => Math.round(v * 1000);
 /** To the nearest 50 mm, so bridges of nearly one size are one kind. */
 const to50 = (v) => Math.round(v * 20) / 20;
 
+/** The record of a bridge, its boards, posts and uprights as far apart as the most shapes a page draws of one kind need
+ *  (`SHAPES_MOST`): of a kind with more it draws nothing but one box of its whole size. */
+export function bridgeRecord(b) {
+  for (let far = 1; ; far *= 1.1) { const r = recordOf(b, far); if (r.looks.shape.shapes.length <= SHAPES_MOST) return r; }
+}
 /** The record of a bridge: `length` m between its ends, `width` m to walk on, its deck `over` m over the higher bank,
  *  its second end `rise` m over its first (below it, when negative). */
-export function bridgeRecord({ length, width, over, rise }) {
+function recordOf({ length, width, over, rise }, far) {
   const L = mm(length), W = mm(width), top = mm(over + Math.abs(rise)), from = [rise < 0 ? mm(-rise) : 0, rise > 0 ? mm(rise) : 0];
   const run = from.map((b) => Math.round((top - b) / SLOPE)), z = [-L / 2 + run[0], L / 2 - run[1]].map(Math.round), deck = z[1] - z[0], mid = Math.round((z[0] + z[1]) / 2);
   const side = W / 2 + RAIL / 2, shapes = [];
   const add = (at, size, tint, more = {}) => shapes.push({ kind: 'box', at: at.map(Math.round), size: size.map(Math.round), tint, ...more });
   // the deck's boards across it, over two beams
-  const boards = Math.max(2, Math.round(deck / 400));
+  const boards = Math.max(2, Math.round(deck / (400 * far)));
   for (let i = 0; i < boards; i++) add([0, top - 25, z[0] + (deck * (i + 0.5)) / boards], [W, 50, deck / boards - 12], i % 2 ? 'board' : 'plank');
   for (const x of [-1, 1]) add([x * (W / 2 - 100), top - 85, mid], [120, 70, deck], 'beam');
   // posts from the deck down into the ground at its ends, and on a long deck between them
-  const rows = Math.max(1, Math.round(deck / 4000));
+  const rows = Math.max(1, Math.round(deck / (4000 * far)));
   for (let i = 0; i <= rows; i++) for (const x of [-1, 1]) add([x * (W / 2 - 100), (top - 120 - 1500) / 2, z[0] + 100 + ((deck - 200) * i) / rows], [140, top - 120 + 1500, 140], 'beam');
   // a rail along each side of the deck, on uprights
-  const ups = Math.max(1, Math.round(deck / 1500));
+  const ups = Math.max(1, Math.round(deck / (1500 * far)));
   for (const x of [-side, side]) {
     for (const y of [500, RAIL_TOP - 30]) add([x, top + y, mid], [60, 60, deck], 'rail');
     for (let i = 0; i <= ups; i++) add([x, top + RAIL_TOP / 2, z[0] + 40 + ((deck - 80) * i) / ups], [70, RAIL_TOP, 70], 'rail');
