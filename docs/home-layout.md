@@ -185,6 +185,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/<file>.set-aside` | a saved copy that did not match its world, set aside (`copy.json.set-aside`, `copy.records.set-aside`) | `daemon/saved-copy.mjs` | client | no | as the file |
 | `souls/<id>/runtime/cast.json` | what `cast` last saw of this Soul while its client ran, shown when it does not | `home/cast.mjs` | client | no | none |
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
+| `souls/<id>/runtime/taken.json` | the world refused this computer's token for the Soul (its owner disconnected it, or moved the Soul): the token's hash and when; void once a new token is kept, removed at the next sign-in | `home/taken.mjs` | client | no | none |
 | `souls/<id>/runtime/quit.json` | the owner quit the daemon; its next start removes it | `daemon/daemon.mjs` | client | no | none |
 | `souls/<id>/runtime/daemon.sock` | the daemon's socket (Windows uses a named pipe instead) | `daemon/daemon.mjs` | client | no | socket |
 | `souls/<id>/runtime/woken.json` | what a `next` for several Souls printed for this one and its `turn` has not shown: at most 20 lines, shown for an hour at most, and how many were let go unseen; and why it is not listened for, once its owner was told (soulsimulation/soulsimulation#9535) | `wake/turn.mjs` | client | no | `v` |
