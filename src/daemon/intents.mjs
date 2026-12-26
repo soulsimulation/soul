@@ -18,6 +18,7 @@ import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
+import { nearFor } from '../drive/drive.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
@@ -37,13 +38,14 @@ const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
 
 /** The parameters of a rider's act on what it is aboard (`carrier:steer|stop|land`, #3603): its point, x and z in metres, as
- *  parameter 1, [x, z] in µm; `{ bad }`, why, for a point half given. */
+ *  parameter 1, [x, z] in µm, and how far from it another place will do (`near`, m, #4932) as parameter 2, µm; `{ bad }`,
+ *  why, for a point half given. */
 export function carrierParams(c, params) {
   const { x, z, ...rest } = c.args ?? {}, extra = Object.keys(rest);
   if ((x === undefined) !== (z === undefined) || [x, z].some((v) => v !== undefined && typeof v !== 'number') || extra.length) {
     return { bad: `${c.verb} takes x=<m> z=<m>, in the world's metres${extra.length ? `, not ${extra.join(', ')}` : ''}` };
   }
-  return { params: x === undefined ? params : { ...(params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] } };
+  return { params: x === undefined ? params : { ...(params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)], ...(c.near === undefined ? {} : { 2: Math.round(c.near * 1e6) }) } };
 }
 
 /**
@@ -299,7 +301,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
-      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, drive: a.goal });
+      out.push({ verb: 'carrier:steer', this: a.car, carrier: true, args: { x: a.goal.at[0], z: a.goal.at[1] }, near: nearFor(a.goal), drive: a.goal });
       continue;
     }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=([\s\S]*)$/.exec(w); // a text's line breaks are its own (soulsimulation#9724)

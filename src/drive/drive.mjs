@@ -14,6 +14,9 @@ import { nameSaid } from '../soul/clean.mjs';
 export const LEAD_S = 8;
 /** How near its goal a thing that was put down counts as there, m. */
 export const THERE_M = 6;
+/** How far from `goal` another place will do for its steer, m: a place by its name is come to where there is room by it, so
+ *  several can come to one (the world picks the spot, `carrier:steer`'s parameter 2); a point in metres is that point. */
+export const nearFor = (goal) => (goal?.id === undefined ? undefined : THERE_M);
 /** A steer the world takes in a moment (somebody getting on, it is just stopping): asked again so often, after so long. */
 const AGAIN = new Set(['somebody-getting-on', 'stopping', 'way-search-off']), AGAIN_MOST = 5, AGAIN_MS = 2500;
 /** How often one drive goes to the nearest place a way was found to instead. */
@@ -61,7 +64,8 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /**
  * The one drive this Soul has under way. `kept()` and `keep(drive|null)` read and write it with the daemon's state, so a
- * drive goes on over a restart; `steer(car, [x, z])` sends a steer and gives its sequence; `look(car)` is how the thing is now,
+ * drive goes on over a restart; `steer(car, [x, z], near)` sends a steer and gives its sequence (`near`: how far from there another
+ * place will do, m, or undefined); `look(car)` is how the thing is now,
  * `{ moving, at, steer, endsInS, aboard }`, or null while the copy cannot say; `legs(from, to)` the way in legs; `going(sequence, seconds)`
  * says it is on its way, `ended(sequence, { kind, reason, detail })` ends the act; `name(id)` is a thing's name,
  * `standing(car)` where it stands in words. `aboard(car)`: the others in it, `[{ id, name }]`; `gotOut(car, id)`: that one is
@@ -74,7 +78,10 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
   const own = new Set(); // steers and stops the keeper sent for a drive that is over: their answers are nobody's news
   const halt = (car) => { const s = brake(car); if (s !== undefined) own.add(s); };
   const riders = (d) => { for (const r of aboard(d.car)) if (!(d.with ??= []).some((w) => w.id === r.id)) d.with.push(r); };
-  const ask = (d, to, more = {}) => { riders(d); Object.assign(d, { asked: steer(d.car, to), askedAt: now(), to, ...more }); log(`drive ${d.sequence}: steer ${d.asked} to ${to.map((v) => Math.round(v))}, ${d.legs?.length ?? 0} legs after it, ${look(d.car)?.moving ? `${look(d.car).endsInS} s before the end of this one` : 'from a stand'}`); keep(d); };
+  /** The end of a leg is that point. The last stretch ends as near as the goal allows; and once the world has named the
+   *  nearest place instead of the goal, whoever else was named it goes there too. */
+  const nearAt = (d, { legs = d.legs, near = d.near }) => (legs?.length ? undefined : near ? THERE_M : nearFor(d.goal));
+  const ask = (d, to, more = {}) => { riders(d); Object.assign(d, { asked: steer(d.car, to, nearAt(d, more)), askedAt: now(), to, ...more }); log(`drive ${d.sequence}: steer ${d.asked} to ${to.map((v) => Math.round(v))}, ${d.legs?.length ?? 0} legs after it, ${look(d.car)?.moving ? `${look(d.car).endsInS} s before the end of this one` : 'from a stand'}`); keep(d); };
   const short = (d, v) => (v?.at ? `${Math.round(far(v.at, d.goal.at))} m short of ${place(d)}` : `short of ${place(d)}`);
   const place = (d) => nameSaid(d.goal.name);
   const again = (d) => `act drive:${d.goal.id ?? d.goal.at.join(',')}`; // by its id: a second place may go by the name
@@ -230,7 +237,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (d.legs?.length && held(d)) return;
       if (d.legs?.length) { log(`drive ${d.sequence}: it stands between two legs`); next(d); return; }
       if (left !== null && left > THERE_M && !d.near) { end(d, 4, 'stopped-short', `it stands ${m}. Next: ${again(d)} to go on, or act rise to get out here`); return; }
-      end(d, 4, 'completed', left !== null && left > THERE_M ? `it stands ${left} m from ${place(d)}, as near as it has room for. Next: act rise to get out, or act drive:<the next place>` : `at ${place(d)}. Next: act rise to get out, or act drive:<the next place>`);
+      end(d, 4, 'completed', left !== null && left > THERE_M ? `it stands ${left} m from ${place(d)}, as near as it has room for. Next: act rise to get out, or act drive:<the next place>` : `at ${place(d)}${left > 1 ? `, ${left} m from its own spot, as near as it has room for` : ''}. Next: act rise to get out, or act drive:<the next place>`);
     },
   };
 }
