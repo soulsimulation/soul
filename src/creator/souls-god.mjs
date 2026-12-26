@@ -155,6 +155,13 @@
 //   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'
 //                                                those things and what is in or on them, as a scene of this home
 //                                                (<home>/scenes), placed and listed before the shipped (souls#6580)
+//   souls-god.mjs pack list [<words>]            the packs of this home, and the kinds of their own each world here has
+//   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
+//                                                those things, or kinds of the creator's own, with their models, colours
+//                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
+//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes <mark>]
+//                                                what would come into this world, its texts and its mark; with --yes and that
+//                                                mark brings it: one edit, all or none, one undo (soulsimulation/soulsimulation#10890)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
@@ -370,6 +377,7 @@ import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
+import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
@@ -420,6 +428,7 @@ export const VERBS = [
   'names',
   'own',
   'pair',
+  'pack',
   'pending',
   'place',
   'prayers',
@@ -454,8 +463,8 @@ export const VERBS = [
   'zone',
   'zone-suggest',
 ];
-/** souls#6465: a scene's refusals and their fixes, with the rest. */
-const withScenes = () => Object.assign(FIX, SCENE_FIX);
+/** souls#6465: a scene's refusals and their fixes, and a pack's, with the rest. */
+const withScenes = () => Object.assign(FIX, SCENE_FIX, PACK_FIX);
 /** The world's verbs (#3695): the daemon makes their sets on the world node from its copy (`world.mjs`). */
 export const WORLD_VERBS = ['weather', 'sky', 'ground', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
@@ -1447,6 +1456,7 @@ export function requestOf(argv) {
   if (verb === 'status' || verb === 'stop' || verb === 'describe') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
   if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
+  if (verb === 'pack') return { pack: packArgs(rest), creator };
   if (verb === 'apply-batch') {
     const t = rest.indexOf('--terrain'), terrain = t >= 0 ? rest[t + 1] : undefined;
     const files = rest.filter((w, i) => w !== '--dry-run' && (t < 0 || (i !== t && i !== t + 1)));
@@ -2164,7 +2174,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
@@ -2422,6 +2432,16 @@ if (isMain(import.meta.url)) {
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
       out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.pack) {
+      // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
+      withScenes();
+      const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+        worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
