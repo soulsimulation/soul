@@ -199,8 +199,8 @@ test('#11069: a bridge is laid in a world that a release gave a kind, whose defi
 });
 
 test('#11069: a path with a bend lays the world\'s own bridge where the world walks it along its line, and is refused elsewhere', () => {
-  const copy = world(), g = groundOf(copy), t = g.things[0], far = { centre: [500, 500], half: [0.2, 0.2], yaw: 0, solid: true, outline: null, line: null, off: 0 }, bridge = (deck) => ({ 'eden:bridge': { kind: 'eden:bridge', geometry: { bounds_mm: [10_000, 1000, 3000], ...(deck ? { deck } : {}) } } });
-  const plans = (deck, centre = [500, 500]) => () => ({ space: { planOf: (id) => (id === t.id ? { ...far, centre } : far) }, entries: bridge(deck) }), deck = { width_mm: 3000, rise_mm: 1400 };
+  const copy = world(), g = groundOf(copy), t = g.things[0], far = { centre: [500, 500], half: [0.2, 0.2], yaw: 0, solid: true, outline: null, line: null, off: 0 }, entries = { 'eden:bridge': { kind: 'eden:bridge', geometry: { bounds_mm: [10_000, 1000, 3000], deck: { width_mm: 3000, rise_mm: 1400 } } } }; // the home's file, which another world of it may have written
+  const plans = (deck, centre = [500, 500]) => () => ({ space: { planOf: (id) => (id === t.id ? { ...far, centre } : far) }, entries, walks: deck ? ['eden:bridge'] : [] }), deck = true;
   const a = waterOf(['eden:bridge', '--path', '[[55,45],[57,55],[55,65]]', '--width', '2']), laid = landOps(copy, { ...a, only: 'bridge' }, plans(deck)), [op] = laid.ops;
   assert.deepEqual([laid.ops.length, op.op, op.kind, op.in, op.atUm, op.fields[16], op.fields[17], op.fields[4]], [1, 'place', 'eden:bridge', g.id, [0, 0, 0], [[55_000, 45_000], [57_000, 55_000], [55_000, 65_000]], 2000, { words: 'bridge' }]);
   assert.match(laid.says, /along 3 points, 2 m wide, which Souls walk along its bends/);
@@ -215,8 +215,8 @@ test('#11069: a path with a bend lays the world\'s own bridge where the world wa
 });
 
 test('#11069: on ground without heights a bridge is one edit and one bridge, and says whether it is walked', () => {
-  const flat = world({ dug: false }), a = waterOf(['eden:bridge', '--path', '[[0,0],[4,6],[0,12]]', '--in', 'g-1']), plans = (deck) => () => ({ entries: { 'eden:bridge': { geometry: deck ? { deck } : {} } } });
+  const flat = world({ dug: false }), a = waterOf(['eden:bridge', '--path', '[[0,0],[4,6],[0,12]]', '--in', 'g-1']), plans = (deck) => () => ({ entries: {}, walks: deck ? ['eden:bridge'] : [] });
   assert.equal(landOps(flat, { ...a, only: 'kind' }, plans()).code, 'bridge.kind-here');
   assert.match(landOps(flat, { ...a, only: 'bridge' }, plans()).says, /a picture that carries nobody/);
-  assert.match(landOps(flat, { ...a, only: 'bridge' }, plans({ width_mm: 3000, rise_mm: 1400 })).says, /Souls walk it along its line/);
+  assert.match(landOps(flat, { ...a, only: 'bridge' }, plans(true)).says, /Souls walk it along its line/);
 });

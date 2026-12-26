@@ -464,8 +464,8 @@ function watersAndKinds(copy, id) {
 }
 
 const BRIDGE = 'eden:bridge';
-/** Whether this world walks its own bridge along the line it is laid on (soulsimulation/soulsimulation#11070). */
-const walksItsLine = (plans) => Boolean(plans?.().entries?.[BRIDGE]?.geometry?.deck);
+/** Whether this world walks its own bridge along the line it is laid on (soulsimulation/soulsimulation#11070; `walks`: `walksServed`). */
+const walksItsLine = (plans) => Boolean(plans?.().walks?.includes(BRIDGE));
 /** `line` with `by` metres more at each of its ends. */
 const longer = (line, by) => {
   const on = (p, q) => { const k = by / Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + (p[0] - q[0]) * k, p[1] + (p[1] - q[1]) * k]; };

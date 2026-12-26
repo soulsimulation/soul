@@ -37,6 +37,7 @@ import { paintedOps } from '../creator/painted.mjs';
 import { F_TINT } from '../creator/recolor.mjs';
 import { kindChoices, matching, wordsOf } from '../creator/kind-choices.mjs';
 import { libraryOf } from '../creator/catalog.mjs';
+import { walksServed } from '../pair/pair.mjs';
 import { byPiece, isFull, isPiece, lineageOf, madeAt, newestOf, revisionOf, shortOf } from '../creator/revisions.mjs';
 import { entriesOf, keptWords, toldEdit, turnedBy } from '../history/kept.mjs';
 import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
@@ -1089,7 +1090,7 @@ async function worldBatch(req) {
     try { land = await import('../creator/terrain/land.mjs'); } catch (e) {
       return { ok: false, code: 'land.unavailable', detail: `the land verbs need Node 22.18 or later, and packages/ground and zod beside this client: ${String(e.message ?? e).slice(0, 160)}` };
     }
-    return land.landOps(copy, req.world, () => ({ space: copySpace(planRows([...rowsOf(copy).values()])), entries: heldKinds() }));
+    return land.landOps(copy, req.world, () => ({ space: copySpace(planRows([...rowsOf(copy).values()])), entries: heldKinds(), walks: walksServed(home, seat.world) }));
   }
   if (req.world.verb === 'place' && (req.world.each !== undefined || req.world.scatter !== undefined)) return manyBatch(req.world, req.claim, req.op === 'check' || req.check === true);
   // #3728: a road or an area, laid on the open ground (`creator/shapes.mjs`).

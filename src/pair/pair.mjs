@@ -77,6 +77,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // soulsimulation#9218: and a mark from before the world's rule for decks of slides was kept.
   if (held.slides === undefined || (held.slides && !existsSync(slidesFile(home, world)))) held = { files: held.files };
   if (held.bindings === undefined) held = { files: held.files }; // pre-binding caches must fetch one complete response
+  if (held.walks === undefined) held = { files: held.files }; // soulsimulation/soulsimulation#11070: and one from before `walksServed`
   const r = await fetchFresh(entriesOf(gateway), {
     headers: { authorization: `Bearer ${token}`, ...(held.etag ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
@@ -98,6 +99,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   const records = list.filter((e) => e?.format === 'souls-kind-bindings/1');
   const bindings = records.length === 1 && records[0].bindings && typeof records[0].bindings === 'object'
     && !Array.isArray(records[0].bindings) ? records[0].bindings : null;
+  const walks = list.filter((e) => e?.format === 'souls-entry/1' && typeof e.kind === 'string' && e.geometry?.deck).map((e) => e.kind);
   let written = 0;
   const activities = list.find((e) => e?.format === 'souls-activities/1' && Array.isArray(e.activities));
   // #6345: each file goes through a temporary name of this process's own: a pairing and a daemon started the moment
@@ -122,7 +124,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
-  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach), slides: Boolean(slides), bindings }) + '\n');
+  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach), slides: Boolean(slides), bindings, walks }) + '\n');
   await renameOver(`${mark}${tmp}`, mark);
   return { entries: files.length, changed: true, written, ...(bindings ? { bindings } : {}) };
 }
@@ -156,6 +158,12 @@ const noReachFile = (home, world) => join(home, 'kinds', `.no-reach-${encodeURIC
  *  kept (a world from before it, souls#7365). `check/no-reach.mjs` reads it. */
 export function noReachServed(home, world) {
   try { return cleanEntry(JSON.parse(readFileSync(noReachFile(home, world), 'utf8'))); } catch { return null; }
+}
+
+/** soulsimulation/soulsimulation#11070: the kinds this very world walks along the line they are laid on (`geometry.deck` in the
+ *  entries it sent, `refreshEntries`). The files of the entries are one for all worlds of a home, so they can't say it. */
+export function walksServed(home, world) {
+  try { return cleanEntry(JSON.parse(readFileSync(join(home, 'kinds', `.entries-${encodeURIComponent(world)}.json`), 'utf8'))).walks ?? []; } catch { return []; }
 }
 
 const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComponent(world)}.json`);

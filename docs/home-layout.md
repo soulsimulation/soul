@@ -103,7 +103,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `bin/lib/node_modules/playwright-core/**` | the browser driver pictures are drawn with, installed by `recordings setup --yes` at its pinned version (`.part` while it is unpacked, `.old` while it replaces one) | `shoot/setup.mjs` | client | no | the package's |
 | `bin/lib/browsers/**` | the driver's own browser, fetched by `recordings setup --yes --browser` | `shoot/setup.mjs` | client | no | the browser's |
 | `kinds/<kind>.json` | one of a world's entries, kept so the client's own checks know them | `pair/pair.mjs` | client | no (fetched again from the world) | the world's |
-| `kinds/.entries-<world>.json` | the tag and files of the entries kept, so an unchanged world sends nothing | `pair/pair.mjs` | client | no | none |
+| `kinds/.entries-<world>.json` | the tag and files of the entries kept, so an unchanged world sends nothing; which kinds this world walks along their line | `pair/pair.mjs` | client | no | none |
 | `kinds/.activities-<world>.json` | the activities a world serves; removed when it serves none | `pair/pair.mjs` | client | no | the world's |
 | `kinds/<world>.kinds` | a world's kinds, as text | `pair/pair.mjs` | client | no | the world's |
 | `kinds/.kinds-<world>.json` | the tag of the kinds kept | `pair/pair.mjs` | client | no | none |

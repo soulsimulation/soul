@@ -3,8 +3,9 @@
 // flights is walked, over water too. So `place` of a bridge makes the kind of that length and width, once for each
 // size, and puts it at the height of its banks: one edit, and one `undo`. Straight and level only.
 //
-// Since soulsimulation/soulsimulation#11070 a world may walk its own `eden:bridge` along the line it is laid on (its entry
-// says so with `geometry.deck`). There a path with a bend lays that one (`bentBridge`); elsewhere it is refused.
+// Since soulsimulation/soulsimulation#11070 a world may walk its own `eden:bridge` along the line it is laid on (the entry
+// that world sent says so with `geometry.deck`, `walksServed`). There a path with a bend lays that one (`bentBridge`);
+// elsewhere it is refused.
 //
 // In the thing's own frame, z runs along the bridge from its first end to its second, y is 0 at the lower bank.
 
