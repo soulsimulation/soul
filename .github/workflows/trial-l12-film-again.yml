@@ -1,0 +1,57 @@
+# Trial, never merged (soulsimulation/soulsimulation#10889): one moment of a real local world filmed from three places, on
+# a hosted Mac (it has a GPU and Chrome), with the engine's published release; and the tests the change touches.
+name: trial l12 film again
+on: { push: { branches: [trial/l12-film-again] } }
+permissions: { contents: read }
+env: { BRAIN_MODE: fake }
+defaults: { run: { shell: 'bash -eo pipefail {0}' } }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund; node tools/kit.mjs fetch
+      - run: node tools/test.mjs src/shoot/again.test.mjs src/shoot/clip.test.mjs src/shoot/recall.test.mjs src/shoot/shoot.test.mjs src/shoot/moments.test.mjs src/home/layout.test.mjs src/home/fetch.test.mjs src/home/commands.test.mjs src/soul/clean.test.mjs test/guard.test.mjs src/cli/commands.test.mjs src/cli/command-flags.test.mjs src/cli/flags.test.mjs src/daemon/proxy.test.mjs src/soul/day-answer.test.mjs src/home/dashboard-data.test.mjs src/creator/space.test.mjs
+  films:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, path: soul }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, repository: soulsimulation/soulsimulation, ref: v0.200, path: engine }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { dest: '${{ runner.temp }}/setup-pnpm', package_json_file: engine/package.json }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: cd engine; pnpm install --frozen-lockfile > /dev/null; pnpm assets:pull --quiet --set web,runtime | tail -2
+      - run: mkdir -p "$RUNNER_TEMP/pw"; cd "$RUNNER_TEMP/pw"; npm init -y > /dev/null; npm install --no-audit --no-fund playwright-core@1.65.1; ls -d "/Applications/Google Chrome.app"; sysctl -n machdep.cpu.brand_string hw.ncpu; system_profiler SPDisplaysDataType | head -20
+      - name: The world test
+        run: |
+          unset CI; ulimit -n 10240 || true
+          SOULS_CHECKOUT="$GITHUB_WORKSPACE/engine" SOULS_PLAYWRIGHT="$RUNNER_TEMP/pw" AGAIN_OUT="$GITHUB_WORKSPACE/films" node --test soul/src/shoot/again.world.test.mjs
+      - if: always()
+        run: ls -l films; cat films/answers.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: films, path: films, retention-days: 30, if-no-files-found: warn }
+  beside:
+    needs: films
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read }
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n films -D films
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -yqq ffmpeg > /dev/null; cd films
+          for f in side above behind; do ffmpeg -v error -y -i $f.webm -vf "fps=30,scale=1280:720" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart $f.mp4; ffprobe -v error -show_entries stream=nb_frames,duration -of csv=p=0 $f.mp4; done
+          ffmpeg -v error -y -i side.mp4 -i above.mp4 -i behind.mp4 -filter_complex "[0]scale=960:540[a];[1]scale=960:540[b];[2]scale=960:540[c];[a][b][c]hstack=3" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart three.mp4
+          ffmpeg -v error -y -i three.mp4 -vf "select='eq(mod(n,60),15)',scale=1920:-1,tile=1x5" -frames:v 1 same-moments.png; ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: films-beside, path: films, retention-days: 30 }
