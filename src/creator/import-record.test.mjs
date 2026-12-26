@@ -63,3 +63,15 @@ test('what an unanswered edit made is found by its place and the order of its op
   assert.deepEqual(foundIn(ask, [...before, thing(20, [1, 0, 0]), thing(21, [2, 0, 0]), thing(22, [3, 0, 0])]), { [`${F}-1`]: `${W}-20`, [`${F}-2`]: `${W}-21`, [`${F}-3`]: `${W}-22` });
   assert.deepEqual(foundIn(ask, [...before, thing(20, [9, 0, 9]), thing(22, [3, 0, 0])]), { [`${F}-1`]: `${W}-20`, [`${F}-3`]: `${W}-22` }, 'one moved since is known, one taken away is not there');
 });
+
+test('what an older client took to be the same, by number alone, is found anew; what it placed stands', (t) => {
+  const home = folder(t), a = recordOf(home, 'w1', Buffer.from('file'));
+  a.matches([[`${F}-0`, `${W}-0`]]); a.asks({ sequence: 5, actor: 'x', seen: {}, rows: [] }); a.took({ [`${F}-1`]: `${W}-7` });
+  const path = join(home, 'imports', readdirSync(join(home, 'imports'))[0]);
+  writeFileSync(path, readFileSync(path, 'utf8').replace(',"rule":2', ''));
+  const old = recordOf(home, 'w1', Buffer.from('file'));
+  assert.deepEqual([old.begun(), old.matched.size, [...old.placed]], [true, 0, [[`${F}-1`, `${W}-7`]]]);
+  old.matches([[`${F}-0`, `${W}-0`]], true);
+  const next = recordOf(home, 'w1', Buffer.from('file'));
+  assert.deepEqual([next.matched.size, next.land], [1, true]);
+});

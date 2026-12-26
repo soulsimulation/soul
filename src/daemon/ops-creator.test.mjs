@@ -807,6 +807,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
     writeFileSync(join(home, 'kinds', `${name}.kinds`), 'x');
     const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0 };
     let next = 3, records = new Map();
+    w.next = (n) => { next = n; };
     const make = (n) => {
       const { kind, up, at, fields } = things.get(n), kids = [...things].filter(([, x]) => x.up === n).map(([k]) => make(k));
       const b = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(up ? [[3, [SCOPE, up]]] : []), ...(fields ? [[6, new Map(Object.entries(fields).map(([k, v]) => [Number(k), v]))]] : []), ...(at ? [[7, new Map([[1, [[SCOPE, up]]], [2, at], [3, [1, 0, 0, 0]], [4, new Map([[1, 1], [2, [SCOPE, up]], [3, 0]])]])]] : []), [10, kids]]));
@@ -839,6 +840,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
             sent.push(ops);
             if (ops[0].op === 'remove') answers.set(sequence, { answer: 2, reason: 'edit.node-unknown' });
             else if (++w.edits === w.refuse) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0 });
+            else if (w.through?.(ops)) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: w.through(ops) });
             else { const names = {}; for (const o of ops) { if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
             if (w.lose && w.edits === w.lose) { w.lose = 0; w.lost?.(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
           }
@@ -862,6 +864,17 @@ test('an import that stopped goes on by the same command, after a refusal and af
     put(2, PINS[2], 1, [5, 0, 5]), put(3, PINS[2], 1, [5, 0, 5]), put(4, PINS[3], 2, [1, 0, 0]), put(5, PINS[3], 3, [1, 0, 0]), put(6, PINS[3], 4, [0, 1, 0]), put(7, PINS[3], 5, [0, 1, 0])] }));
   const stands = (w) => [...w.things.values()].map((x) => `${short(x.kind)} ${short(w.things.get(x.up)?.kind)} ${x.at ?? ''}`).sort();
   const whole = ['eden:bench eden:ground 5,0,5', 'eden:bench eden:ground 5,0,5', 'eden:cup eden:bench 1,0,0', 'eden:cup eden:bench 1,0,0', 'eden:cup eden:cup 0,1,0', 'eden:cup eden:cup 0,1,0', 'eden:ground souls:place ', 'souls:place  '];
+
+  // a cup of the owner's stands where the file's first bench would: that bench stays away with its cups, and the rest comes
+  const full = worldIn('full'), intoFull = await full.client('');
+  full.things.set(3, { kind: PINS[3], up: 2, at: [5, 0, 5] }); full.next(4);
+  full.through = (ops) => (ops.length > 1 && short(ops[0].kind) === 'eden:bench' ? `the edit's place ${ops[0].name} would stand through "a (${W}-1) at (0.00, 0.00, 0.00) m" (${W}-3) at (5.00, 0.00, 5.00) m; no free spot within 5 m` : null);
+  const some = await intoFull();
+  assert.deepEqual([some.ok, some.edits, some.placed, some.no_room], [true, 3, 3, [{ kind: 'eden:bench', at: '0,0', thing: `${W}-3`, with_in_it: 2 }]], JSON.stringify(some));
+  // two of the file's own through each other: nothing stands there, so it stops, and says so
+  const own = worldIn('own'), intoOwn = await own.client('');
+  own.through = () => 'the edit\'s place 1 would stand through the edit\'s place 2 at (5.00, 0.00, 5.00) m; no free spot within 5 m';
+  assert.deepEqual([(await intoOwn()).code, own.sent.length], ['edit.overlaps-thing', 1]);
 
   const a = worldIn('refused'), bring = await a.client('');
   a.refuse = 3;
@@ -981,6 +994,31 @@ test('an import names the kinds this world lacks and sends nothing; a file over 
   truncateSync(big, (400 << 20) + 1);
   const large = await creatorOp({ op: 'import', file: big });
   assert.deepEqual([large.code, large.sent, large.detail], ['import.too-large', false, 'the file is 401 MB, and an import takes at most 400 MB. Nothing changed']);
+});
+
+test('soulsimulation/soulsimulation#11040: an export and an import say which weather rule stays behind and how it is added; nothing for a world without one', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-weather-rule-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const HERE = Uint8Array.from(Buffer.alloc(16, 0x4d)), put = new Map(), rec = (m) => { const b = encode(m), h = createHash('sha256').update(b).digest('hex'); put.set(h, b); return h; };
+  /** A world of its open root alone, its weather by `rule`, by none any more (null), or never by one. */
+  const rooted = (rule, program = 7) => rec(new Map([[1, [HERE, 1]], [2, 'souls:place@1220dd'], ...(rule === undefined ? [] : [[6, new Map([[170, new Map([[1, new Map(rule ? [[1, [`rule:${rule}`, Uint8Array.from([0x12, 32, program])]]] : [])], [2, 5]])]])]])]));
+  let root;
+  bind({
+    ageAfter: async () => ({}), answer: () => assert.fail('nothing is sent'), closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => put.get(h) ?? null }, creatorTrace: { add() {} }, home, note() {}, queued: [], save() {}, scope: '',
+    seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, wire: { editKinds: () => '{}', definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const file = join(home, 'w.json'), adds = 'Only a world on your own computer runs such a rule: `worldd addon --dir <the world\'s folder> --weather evening_rain.wasm` adds it, with the file from whoever made that world';
+  const taken = async (rule) => { root = rooted(rule); return creatorOp({ op: 'export', file }); };
+  const brought = async (rule, program) => { root = rooted(rule, program); return creatorOp({ op: 'import', file }); };
+  for (const none of [undefined, null]) {
+    const out = await taken(none), into = await brought('evening_rain');
+    assert.deepEqual([out.ok, 'weather_rule' in out, into.ok, 'weather_rule' in into], [true, false, true, false], JSON.stringify([out, into]));
+  }
+  assert.equal((await taken('evening_rain')).weather_rule, `This world's weather comes from a rule of its creator, "evening_rain", which is not in the file: a copy has the engine's own weather. ${adds}`);
+  const into = await brought(undefined);
+  assert.deepEqual([into.ok, into.edits, into.weather_rule], [true, 0, `The weather of the file's world comes from a rule of its creator, "evening_rain", which did not come along: this world's weather is as it was. ${adds}`]);
+  assert.equal('weather_rule' in await brought('evening_rain'), false, 'the world it came from has it');
+  assert.match((await brought('evening_rain', 8)).weather_rule, /did not come along: this world has another program of that name, and its weather is as it was\. Only a world/);
 });
 
 // soulsimulation/soulsimulation#9775: a ferry under way read as standing at the place it was put

@@ -82,7 +82,7 @@ test('two Souls at a table, one moment from four places, in a home with no Soul:
     one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 3}s`, '--from', '-7.6,1.5,-7.4', '--look', 'Picnic table', '--out', 'front.webm');
     if (one.ok || Date.now() > end) break;
     assert.equal(one.code, 'moment-not-kept', JSON.stringify(one));
-    assert.match(one.detail, /Ask again in a minute/);
+    assert.match(one.try, /^recordings clip --time /);
   }
   assert.equal(one.ok, true, JSON.stringify(one));
   const above = film('--time', one.time.from, '--from', '-4.2,4.6,-6.6', '--look', 'Picnic table', '--out', 'above.webm');

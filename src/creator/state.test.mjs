@@ -74,11 +74,12 @@ test('soulsimulation/soulsimulation#9878: a state\'s own values still go: true, 
   const fire = setAs('eden:campfire'), sign = setAs('eden:sign');
   for (const [set, field, value, n, sent] of [
     [fire, 'lit', 'true', 28, true], [fire, 'lit', 'false', 28, false], [fire, 'lit', '1', 28, 1], [fire, 'lit', '0', 28, 0], [fire, 'fuel', '0', 29, 0], [fire, 'fuel', '6', 29, 6],
-    [sign, 'side', 'back', 28, 'back'], [sign, 'side', 'eden:back', 28, 'eden:back'], [sign, 'passes', '400', 29, 400], [sign, 'height', '-20', 30, -20], [sign, 'since', '0', 31, 0],
+    [sign, 'side', 'back', 28, 'eden:back'], [sign, 'side', 'eden:back', 28, 'eden:back'], [sign, 'passes', '400', 29, 400], [sign, 'height', '-20', 30, -20], [sign, 'since', '0', 31, 0],
     [sign, 'text', 'souls:none', 32, 'souls:none'], [sign, 'damp', '40', 33, 40],
     [fire, '28', 'yes', 28, 'yes'], [fire, '29', '99', 29, 99],
   ]) assert.deepEqual(set(field, value), { op: 'set', node: 'aa-7', field: n, value: sent });
   assert.deepEqual(stateOps([{ op: 'set', node: 'aa-7', field: 'text', value: { words: 'Closed today' } }], valued, () => 'eden:sign')[0].value, { words: 'Closed today' });
+  assert.deepEqual(stateOps([{ op: 'set', node: 'aa-7', field: 'text', value: 'Coffee, tea' }], valued, () => 'eden:sign')[0].value, { words: 'Coffee, tea' }, 'soulsimulation/soulsimulation#10091: plain words for a text are its words');
 });
 
 test('A2: place --stocked fills each count field the stock section names, to its max or n; stock <id> [n] does it to a thing there', () => {

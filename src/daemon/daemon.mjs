@@ -190,6 +190,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
@@ -248,7 +249,7 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
-import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -2370,7 +2371,7 @@ function remember(entries, { named = false } = {}) {
 const MEMORY_UNREAD = 'What you remember could not be read this time.';
 function remembered(rows, metres) {
   try {
-    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id) });
+    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id), over: overLines(scheduleNow(), state.schedule.marks) });
     return memory ? { memory } : {};
   } catch (e) {
     log(`memory not read: ${String(e.message ?? e).slice(0, 200)}`);
@@ -2940,7 +2941,7 @@ function rideNow(rows) {
       waits: v?.moving && v.steer?.does === 'waits' ? nameSaid(rows.get(v.steer.who)?.name, 'something in its way') : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
-  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal(), driver: (row) => lineDriver(row, c) });
 }
 
 // soulsimulation/soulsimulation#4932: the drive this Soul has under way (`act drive:<place>`), one act from its first steer to
@@ -3504,7 +3505,9 @@ const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has
 // the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
 // (intent_limits.txt), and a placed world's key is its 67-byte instance name (place-world.sh), which no verb fits.
 const NS_MOST = 32;
-const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
+// soulsimulation/soulsimulation#11090: a world called like a prefix of the engine's own acts (`carry:turn`, `activity:join`) lends its name to none.
+const ENGINE_NS = new Set(['souls', 'life', 'hands', 'activity', 'carry', 'carrier', 'part']);
+const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && !ENGINE_NS.has(seat.world) ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
 const PASSIVE = new Set(['bind-acts', 'told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
@@ -4452,7 +4455,7 @@ async function answer(req, conn = null) {
         // when this Soul can get off (on a refusal), worked out from the copy (`check/aboard.mjs`).
         const on = rideNow(rows), aboard = aboardWords(on, { refused });
         // soulsimulation/soulsimulation#10182: off a thing on a course, where this Soul stands and that it goes on
-        const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows })) : null;
+        const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows }), rows.get(r.rodeIn) && lineDriver(rows.get(r.rodeIn), driveCtx())) : null;
         // A dance or a workout with something in hand is refused `hand_not_empty`: name it and how to put it down.
         const held = refused && r.answers.at(-1)?.reason === 'hand_not_empty' ? holdingOf(rows, () => false).holding?.[0] : null;
         const why = aboard ?? (held ? `holding ${nameSaid(held.name)} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
@@ -4827,6 +4830,7 @@ function startRoutine(e, now, late) {
   try {
     const r = plans.op({ do: 'set', steps: e.plan, by: ruleMaker(e), routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
     s.marks[e.key].plan = r.plan.id;
+    runOver(s.marks, plans.plan);
     log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
   } catch (err) {
     s.marks[e.key] = { at: now, failed: err.code ?? 'refused' };
@@ -5096,8 +5100,10 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
     save();
   },
   served: (id, state, outcome) => { if (mail.has(id)) closeMail(id, state, outcome); },
+  over: (plan) => { if (runOver(state.schedule.marks, plan)) save(); }, // a rule's run is over: `rule` and `look` say so
   log,
 });
+if (runsOver(state.schedule.marks, plans.plan)) save(); // what ended as the client went down, or under an older one
 plans.resume();
 
 /** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */
