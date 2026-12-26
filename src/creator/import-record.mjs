@@ -3,7 +3,9 @@
 // belongs to one file (by its bytes) and one world; it goes when the import is whole.
 //
 //   { "format": "souls-import/1" }
-//   { "matched": { <the file's id>: <the world's> } }    what the world held already, as the first run found it
+//   { "matched": { <the file's id>: <the world's> }, "rule": 2, "land"?: true }    what the world held already, as the first
+//                                                           run found it, and whether the file's land comes too. One
+//                                                           without this rule took things alike by number alone: it is found anew
 //   { "ask": { sequence, actor, seen, rows, sets } }     an edit, before it is sent: what it makes, in the order of its operations
 //   { "took": { <the file's id>: <the world's> } }       its answer; null for one that was not made
 //
@@ -14,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const FORMAT = 'souls-import/1';
+const FORMAT = 'souls-import/1', RULE = 2;
 const split = (id) => { const k = id.lastIndexOf('-'); return [id.slice(0, k), Number(id.slice(k + 1))]; };
 /** The highest number of each scope among `ids`, over those in `seen`: an id made later is above them, or of another scope. */
 export function highest(ids, seen = {}) {
@@ -29,14 +31,15 @@ export function recordOf(home, world, bytes) {
   const name = createHash('sha256').update(String(world)).update('\0').update(createHash('sha256').update(bytes).digest()).digest('hex').slice(0, 32);
   const path = join(home, 'imports', `${name}.jsonl`), placed = new Map(), matched = new Map(), set = new Set();
   const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); for (const f of ask?.sets ?? []) set.add(f); } ask = null; };
-  let ask = null, text = null;
+  let ask = null, text = null, land = false;
   try { text = readFileSync(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw refused(e.message, UNREAD); }
   const lines = text === null ? [] : text.split('\n'), torn = lines.pop();
   try {
     lines.forEach((l, k) => {
       const r = JSON.parse(l);
       if (k === 0 && r.format !== FORMAT) throw new Error('another format');
-      for (const [s, t] of Object.entries(r.matched ?? {})) matched.set(s, t);
+      if (r.rule === RULE && r.land) land = true;
+      if (r.rule === RULE) for (const [s, t] of Object.entries(r.matched ?? {})) matched.set(s, t);
       if (r.ask) { ask = r.ask; if (!Number.isSafeInteger(ask.sequence) || !Array.isArray(ask.rows) || !ask.seen) throw new Error('an edit that is no edit'); }
       if (r.took !== undefined) tookIt(r.took);
     });
@@ -53,7 +56,8 @@ export function recordOf(home, world, bytes) {
   };
   return {
     placed, matched, set, begun: () => begun, asked: () => ask,
-    matches(pairs) { if (matched.size) return; for (const [s, t] of pairs) matched.set(s, t); write({ matched: Object.fromEntries(pairs) }); },
+    get land() { return land; },
+    matches(pairs, withLand = false) { if (matched.size) return; land = withLand; for (const [s, t] of pairs) matched.set(s, t); write({ matched: Object.fromEntries(pairs), rule: RULE, ...(land ? { land } : {}) }); },
     asks(a) { if (stopped) throw stopped; ask = a; write({ ask: a }); },
     /** The asked edit's outcome: what of the file became what, or null for one that was not made. */
     took(ids) { tookIt(ids); if (!stopped) write({ took: ids ?? null }); },

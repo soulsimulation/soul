@@ -1,7 +1,7 @@
 // What becomes of a rule's act from the moment it is due (a walk planned for later, due while the Soul sits). The daemon looked it up and checked it; here it gets up first where the world would refuse it, as a walk
 // sent at once does, and an act that does not happen is told, never left as `sent`. The daemon gives what it needs as `deps`:
 //
-//   marks()                    the schedule's marks, kept on disk: `{at, late, rising | sequence, refused?}` or `{at, failed}` by an entry's key
+//   marks()                    the schedule's marks, kept on disk: `{at, late, rising | sequence, refused?, over?}` or `{at, failed}` by an entry's key
 //   now()                      the clock, ms
 //   next()                     the number the next intent takes: written in the mark by the same save that takes it
 //   send(acts, listed)         sends them as one automatic intent, `{sequence}`; throws by name
@@ -83,7 +83,7 @@ export function dueActs(deps) {
       const key = Object.keys(deps.marks()).find((k) => deps.marks()[k].sequence === sequence && deps.marks()[k].refused === undefined);
       if (key === undefined) return;
       const u = under.get(key);
-      if (done) { under.delete(key); deps.worked(key, u?.e ?? null); return; }
+      if (done) { under.delete(key); deps.marks()[key].over = 'done'; deps.save(); deps.worked(key, u?.e ?? null); return; }
       if (deps.replaced(sequence, reason)) { under.delete(key); return; }
       if (!u || u.rose || !HELD.includes(reason)) { refuse(key, why, detail); return; }
       u.rose = true; // the copy did not say that it sits

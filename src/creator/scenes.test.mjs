@@ -252,7 +252,13 @@ test('soulsimulation/soulsimulation#8254: the spot free gives, scene place takes
 
 test('scene place: one edit, all or none; scene.kind-missing and scene.no-room send nothing', async () => {
   const entries = library(), sent = [];
-  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: copied() } : { ok: true, names: Object.fromEntries(r.ops.map((o) => [o.name, `id-${o.name}`])) }; };
+  let made = []; // the kinds the creator defined in this world
+  const ask = async (r) => {
+    sent.push(r);
+    if (r.op === 'describe') return { ok: true, nodes: made.map((_, i) => ({ id: `k-${i}`, kind: 'souls:kind@1' })) };
+    if (r.op === 'fields') { const e = made[Number(r.node.slice(2))]; return { ok: true, fields: { 1: `${e.kind}@1220${'a'.repeat(64)}`, 2: Buffer.from(JSON.stringify(e)).toString('hex') } }; }
+    return r.op === 'space' ? { ok: true, nodes: copied() } : { ok: true, names: Object.fromEntries(r.ops.map((o) => [o.name, `id-${o.name}`])) };
+  };
   const a = await runScene({ act: 'place', scene: 'games-table', at: [0, 10] }, ask, { entries, suffix: 'cafe' });
   assert.equal(a.ok, true, JSON.stringify(a));
   assert.deepEqual(sent.map((r) => r.op), ['space', 'edit'], 'one edit');
@@ -266,7 +272,12 @@ test('scene place: one edit, all or none; scene.kind-missing and scene.no-room s
   const { 'eden:card_table': _, ...lacking } = entries;
   const missing = await runScene({ act: 'place', scene: 'games-table', at: [0, 10] }, ask, { entries: lacking });
   assert.deepEqual([missing.ok, missing.code, missing.kinds], [false, 'scene.kind-missing', ['eden:card_table']]);
-  assert.deepEqual(sent, [], 'nothing asked, nothing sent');
+  assert.deepEqual(sent.map((r) => r.op), ['describe'], 'the copy is read for the creator\'s own kinds; nothing sent');
+  sent.length = 0;
+  made = [entries['eden:card_table']];
+  const own = await runScene({ act: 'place', scene: 'games-table', at: [0, 10] }, ask, { entries: lacking });
+  assert.deepEqual([own.ok, sent.at(-1).op], [true, 'edit'], `soulsimulation/soulsimulation#10091: a kind the creator made is one the world has: ${JSON.stringify(own).slice(0, 200)}`);
+  sent.length = 0;
   const full = await runScene({ act: 'place', scene: 'dance-hall', at: [0, -3] }, ask, { entries });
   assert.deepEqual([full.ok, full.code], [false, 'scene.no-room']);
   assert.ok(full.nearest?.at);
@@ -552,7 +563,7 @@ test('soulsimulation/soulsimulation#9634: scene save keeps heights over the grou
   const daemon = askOf(nodes.map((n) => (/^t-/.test(n.id) && n.parent === 's-0' ? { ...n, over: n.pos[1] - slope(n.pos[0]) } : n)), asked);
   const saved = await runScene({ act: 'save', name: 'hillside', around: ['t-1', 't-4', 't-9'], what: 'Tea on a hill.' }, daemon, { mine: dir });
   assert.equal(saved.ok, true, JSON.stringify(saved));
-  assert.deepEqual(asked[0], { op: 'space', over: true });
+  assert.deepEqual(asked[0], { op: 'space', over: true, written: true });
   const tops = loadScene('hillside', [dir]).ops.filter((o) => o.in === 'spot');
   assert.deepEqual(tops.map((o) => [o.kind, o.at[1]]), [['eden:table', 0], ['eden:chair', 0], ['eden:desk_lamp', 1.8]]);
 

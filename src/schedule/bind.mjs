@@ -19,7 +19,9 @@ const ownArg = (word) => /^(?!gait=)[a-z_]+=/.test(word);
  * hold is left to the world. A rule that is kept is never judged again: one whose thing changes is told when it is due.
  */
 export function wrongPlace(candidates, words, entryOf, nameOf) {
-  for (const { this: id, form, args } of candidates) {
+  for (const { this: id, verb, form: said, args } of candidates) {
+    // a sit or a lie is a move, read with no form; with an argument it is its thing's own act (a bench's `sit seat=left`)
+    const form = said ?? (args && /:(sit|lie)$/.test(verb ?? '') ? verb.split(':').at(-1) : null);
     const entry = id && form && words.some((w) => String(w).includes(id)) ? entryOf(id) : null, places = Object.keys(entry?.slots ?? {});
     for (const [name, value] of Object.entries(args ?? {})) {
       const t = entry?.forms?.[form]?.takes?.[name];

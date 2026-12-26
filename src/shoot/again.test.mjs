@@ -136,7 +136,13 @@ test('a time before the world\'s past, not saved yet, or in a hole: one line, an
   assert.deepEqual([old.code, old.detail], ['before-the-past', 'the world\'s past begins at d0 04:49:35.00, and you asked for a time before that: nothing was filmed']);
   // The page would draw a minute that is not saved yet as one in which nothing happened, with the right time on it.
   const soon = await none(['--ago', '54s', ...THERE]);
-  assert.deepEqual([soon.code, soon.detail], ['moment-not-kept', 'd3 14:04:06.00 is not saved yet: it is d3 14:05:00.00 there now, and the past is saved a little later. Ask again in a minute']);
+  assert.deepEqual([soon.code, soon.detail], ['moment-not-kept', 'd3 14:04:06.00 is not saved yet: it is d3 14:05:00.00 there now, and the past is saved a little later. Send the command in `try` in 1 s: it names this very moment, where --ago would ask for a later one each time']);
+  // What it says to send names that very moment, so it works once the time is over; `--ago` again never would.
+  assert.ok(soon.try.startsWith('recordings clip --time "d3 14:04:06.00" --seconds 10 --from '), soon.try);
+  const args = [...soon.try.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).slice(2);
+  assert.equal(args.includes('--out'), false);
+  assert.equal((await film(args, { fetchFn: files({ 'bundles/00000003/index': index([NOW - 90e6, NOW - 30e6]) }) })).time.from, 'd3 14:04:06.00');
+  assert.match((await none(['--ago', '20s', ...THERE, '--out', 'mine.webm'])).try, / --out mine\.webm$/);
   assert.equal((await film(['--ago', '55s', ...THERE])).ok, true, 'what happened by then is saved, and nothing did');
   assert.equal((await film(['--ago', '40s', ...THERE], { fetchFn: files({ 'bundles/00000003/index': index([NOW - 90e6, NOW - 30e6]) }) })).ok, true, 'a later minute is saved');
   assert.match((await none(['--time', String(NOW - 5e6), ...THERE])).detail, /d3 14:05:05\.00, the film's end, has not come yet: it is d3 14:05:00\.00 there now/);
