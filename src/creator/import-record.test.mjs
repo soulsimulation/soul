@@ -41,18 +41,28 @@ test('a line the client did not finish writing was never written; a record that 
 
 test('the build of an import is in its record\'s first line only; taken back whole, its record goes and no other\'s', (t) => {
   const home = folder(t), pair = [[`${F}-0`, `${W}-0`]], of = (name) => recordOf(home, 'w1', Buffer.from(name));
-  undone(home, 'import-a'); // no folder yet
+  undone(home, 'import-a', [1]); // no folder yet
   of('file').matches(pair, false, 'import-a'); of('other').matches(pair, false, 'import-b');
   // begun by a client that named none: part of it is in no build, so none is said
   of('old').asks({ sequence: 5, actor: 'x', seen: {}, rows: [] }); of('old').matches(pair, false, 'import-c');
   assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).build()), ['import-a', 'import-b', null]);
   // its edits are numbered as they are made, over a stop; taken back but for the first, it goes on from there
-  of('file').took({ [`${F}-1`]: `${W}-7` }); of('file').took(null); of('file').took({ [`${F}-2`]: `${W}-8` });
-  assert.equal(of('file').step(), 'import 3');
-  undone(home, 'import-a', 1);
-  assert.deepEqual([of('file').step(), of('file').begun(), of('other').step()], ['import 2', true, 'import 1']);
+  const edit = (n, ids) => { const r = of('file'); r.asks({ sequence: n, actor: 'x', seen: {}, rows: [], sets: [`g ${n}`] }); r.took(ids); };
+  edit(1, { [`${F}-1`]: `${W}-7` }); edit(2, null); edit(3, { [`${F}-2`]: `${W}-8` });
+  assert.deepEqual([of('file').step(), [...of('file').set]], ['import 3', ['g 1', 'g 3']]);
+  // what an edit taken back had set is set again when the import goes on
+  undone(home, 'import-a', [2]);
+  assert.deepEqual([of('file').step(), [...of('file').set], of('other').step()], ['import 3', ['g 1'], 'import 1']);
+  // the client ended before the answer to the third: made, taken back with the rest, and then settled
+  of('file').asks({ sequence: 4, actor: 'x', seen: {}, rows: [], sets: ['g 4'] });
+  undone(home, 'import-a', [3]);
+  of('file').took({});
+  assert.deepEqual([of('file').step(), [...of('file').set]], ['import 4', ['g 1']]);
+  edit(5, {});
+  undone(home, 'import-a', [4]);
+  assert.deepEqual([[...of('file').set], of('file').begun()], [['g 1'], true]);
   assert.deepEqual(['import 12', 'import', 'houses', undefined].map(editOf), [12, null, null, null]);
-  undone(home, 'import-a');
+  undone(home, 'import-a', [1]);
   assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).begun()), [false, true, true]);
 });
 
