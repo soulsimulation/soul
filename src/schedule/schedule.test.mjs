@@ -166,6 +166,7 @@ test('A1: three entries with an intent written in advance are each sent within 5
   for (const [id, t] of Object.entries(ms)) assert.ok(t < 5000, `${id}: ${t} ms`);
   // No model turn sent them, and each was sent once. This stand-in refuses every act: each refusal was told, once, to the `wait`s above.
   assert.deepEqual((await ask({ op: 'wake' })).queued, []);
+  await waitFor(() => Object.values(marks()).filter((m) => m.refused).length === 3);
   assert.deepEqual((await souls('schedule', 'list')).entries.map((e) => e.status), ['refused', 'refused', 'refused']);
   assert.deepEqual(told.map((w) => w.intentionId).sort(), [lamp, maya, dusk].map((r) => r.added.id).sort());
   for (const w of told) assert.match(w.why, /^what you planned did not happen \(.+\): ./);
@@ -216,6 +217,7 @@ test('A3: after two hours off, the next answer lists what was missed', async () 
   assert.equal(first.missed.entries[0].off.length, 2);
   assert.ok(first.missed.entries[0].lateMs >= 3_600_000);
   assert.equal((await ask({ op: 'status' })).missed, undefined, 'listed once');
+  await waitFor(() => Object.entries(marks()).find(([k]) => k.startsWith('s92@'))?.[1].refused);
   const list = await souls('schedule', 'list');
   assert.deepEqual(['s90', 's91', 's92'].map((id) => list.entries.find((e) => e.id === id).status), ['missed', 'missed', 'refused'], 's92 went late, as asked, and this stand-in refuses every act');
 });
@@ -232,6 +234,7 @@ test('E14b: a scheduled act sends a slot of another thing as the act path does; 
   assert.equal(failed.sequence, undefined, 'the failed one holds no sequence');
   assert.match(String(failed.failed), /^param/, JSON.stringify(failed));
   assert.equal(JSON.parse(readFileSync(rt.state, 'utf8')).sequence, before + 1, 'only the sent one took a sequence');
+  await waitFor(() => Object.entries(marks()).find(([k]) => k.startsWith(`${good.added.id}@`))?.[1].refused);
   const list = await souls('schedule', 'list');
   const of = (id) => list.entries.find((e) => e.id === id);
   assert.equal(of(good.added.id).status, 'refused', 'sent, and refused by this stand-in');
