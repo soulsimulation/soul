@@ -4,7 +4,7 @@ When: an export into a world.
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
   here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
   or has its number too and still stands partly in its old place. Every other goes in as a new one.
-- `--dry` first: `say` tells what would come and stay away; nothing is sent.
+- `--dry` first: `say` tells what would come; nothing is sent. The world may still refuse single things.
 - `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
   takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) or of its own
   (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
@@ -13,9 +13,9 @@ When: an export into a world.
   which stayed away; its things stand on your ground. `take_land` says whether `--with-land` can take them. Where
   nothing stands yet, all of it comes. `import.no-ground`: things with no land here, or
   ground too uneven for a house; nothing changed.
-- `undo_all` takes it all back but what was edited since, until the world restarts.
+- `undo_all` takes it all back but what was edited since, until a restart.
 - `new_kinds`: kinds the release has and this world had not, which came with their things. `as_released`: the file has
-  them otherwise; they look as the release's. `no_look`: stayed away, as the file has no look the release knows.
+  them otherwise; they look as the release's. `no_look`: stayed away; the file has no look the release knows.
 - The looks its things need come too. Of two under one name the world's stays (`looks_kept`).
 - `import.kind-missing`: kinds this world lacks, each with how many things. `--without-them` brings the rest:
   `left_out`, `left_out_with_them`. Nothing changed, nor at `import.kind`, `import.model`,
