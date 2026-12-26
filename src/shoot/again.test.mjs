@@ -125,9 +125,10 @@ test('a time before the world\'s past, not saved yet, or in a hole: one line, an
   const old = await none(['--ago', '9d', ...THERE]);
   assert.deepEqual([old.code, old.detail], ['before-the-past', 'the world\'s past begins at d0 04:49:35.00, and you asked for a time before that: nothing was filmed']);
   // The page would draw a minute that is not saved yet as one in which nothing happened, with the right time on it.
-  const soon = await none(['--ago', '99s', ...THERE]);
-  assert.deepEqual([soon.code, soon.detail], ['moment-not-kept', 'd3 14:03:21.00 is not saved yet: it is d3 14:05:00.00 there now, and the last minutes are saved as they pass. Ask again in a minute']);
-  assert.equal((await film(['--ago', '100s', ...THERE])).ok, true, 'it ends where the newest saved minute begins');
+  const soon = await none(['--ago', '54s', ...THERE]);
+  assert.deepEqual([soon.code, soon.detail], ['moment-not-kept', 'd3 14:04:06.00 is not saved yet: it is d3 14:05:00.00 there now, and the past is saved a little later. Ask again in a minute']);
+  assert.equal((await film(['--ago', '55s', ...THERE])).ok, true, 'what happened by then is saved, and nothing did');
+  assert.equal((await film(['--ago', '40s', ...THERE], { fetchFn: files({ 'bundles/00000003/index': index([NOW - 90e6, NOW - 30e6]) }) })).ok, true, 'a later minute is saved');
   assert.match((await none(['--time', String(NOW - 5e6), ...THERE])).detail, /d3 14:05:05\.00, the film's end, has not come yet: it is d3 14:05:00\.00 there now/);
   // Nor can it tell an hour of which only the first minute is kept.
   const pw2 = fakePw();
@@ -149,8 +150,8 @@ test('a name nobody has there, an older page, a computer that cannot draw it: sa
   assert.equal((await film([...at, ...THERE], { pw: null })).code, 'cannot-draw');
   // A world whose files say nothing of its beginning is asked through its page alone.
   const offline = async () => { throw new Error('offline'); };
-  assert.equal((await film([...at, '--seconds', '10', ...THERE], { fetchFn: offline })).code, 'moment-not-kept', 'its last minutes are not known to be saved');
-  assert.equal((await film(['--ago', '1h', ...THERE], { fetchFn: offline })).ok, true);
+  assert.equal((await film(['--ago', '50s', ...THERE], { fetchFn: offline })).code, 'moment-not-kept', 'not known to be saved');
+  assert.equal((await film([...at, ...THERE], { fetchFn: offline })).ok, true);
 });
 
 test('when a past begins: a world on its own clock, and one on the wall clock\'s', async () => {

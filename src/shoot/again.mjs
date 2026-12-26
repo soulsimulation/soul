@@ -26,8 +26,8 @@ export const OFF_US = 100_000;
 export const EYE_UP = 1.6;
 /** How long what the camera looks at is waited for until it is drawn, ms. */
 const DRAWN_MS = 15_000;
-/** The past is kept by the minute; one is saved well within this of its end, µs, unless nothing happened in it. */
-const MINUTE = 60e6, SAVED_BY = 3 * MINUTE;
+/** The past is kept by the minute, and what happens is saved within this, µs (a running world writes it every 5 s). */
+const MINUTE = 60e6, SAVED_BY = 45e6;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 const pad = (n) => String(n).padStart(2, '0');
@@ -189,7 +189,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
       if (past && (await past.thinned(us) || await past.thinned(end - 1))) return ['moment-not-kept', `of the hour of ${asked} the world keeps only the first minute by now: nothing was filmed`];
       if (now === null) return null;
       if (end > now) return ['moment-not-kept', `${timeWord(end)}, the film's end, has not come yet: it is ${timeWord(now)} there now`];
-      if (now - end < SAVED_BY && !(past && await past.savedTo(end))) return ['moment-not-kept', `${asked} is not saved yet: it is ${timeWord(now)} there now, and the last minutes are saved as they pass. Ask again in a minute`];
+      if (now - end < SAVED_BY && !(past && await past.savedTo(end))) return ['moment-not-kept', `${asked} is not saved yet: it is ${timeWord(now)} there now, and the past is saved a little later. Ask again in a minute`];
     } catch { /* its files cannot be read just now: the page alone says */ }
     return null;
   };
