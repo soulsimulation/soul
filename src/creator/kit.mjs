@@ -143,6 +143,16 @@ export function drawable(record) {
   return record;
 }
 
+/** `record` without what a page takes and draws nothing of (`pattern`, `faces` on a single shape, most `arc`): what is made from
+ *  a kind that has them looks as that kind does, and its maker cannot mend another's shapes (soulsimulation/soulsimulation#11032). */
+export function asDrawn(record) {
+  const bare = (s) => { if (!s || !KINDS.has(s.kind)) return s; const { pattern: _p, faces: _f, arc, ...rest } = s; return arc !== undefined && PAGE.kinds[s.kind].includes('arc') ? { ...rest, arc } : rest; };
+  const { looks, geometry } = record;
+  return { ...record,
+    ...(Array.isArray(looks?.shape?.shapes) ? { looks: { ...looks, shape: { ...looks.shape, shapes: looks.shape.shapes.map(bare) } } } : {}),
+    ...(Array.isArray(geometry?.parts) ? { geometry: { ...geometry, parts: geometry.parts.map(bare) } } : {}) };
+}
+
 /** The kit as a record: `{ entry, not_carried }`. */
 export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
