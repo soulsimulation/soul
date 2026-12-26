@@ -590,7 +590,7 @@ test('soulsimulation/soulsimulation#9634: a street whose copy runs off the groun
 test('a saved scene keeps each thing\'s colours and size, placed alone and along a street: a size goes as a set in the edit that places its thing', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'scenes-home-')), 'scenes'), entries = library(), base = askOf(mine());
   const FIELDS = { 't-1': { 23: 1_500_000, 145: [['tint:whole', 0xcc2211]], 144: 1 }, 't-4': { 23: 1_000_000 } };
-  const saved = await runScene({ act: 'save', name: 'big-tea', around: ['t-1', 't-4'], what: 'A large red table.' }, async (r) => (r.op === 'fields' ? { ...await base(r), fields: FIELDS[r.node] ?? {} } : base(r)), { mine: dir });
+  const saved = await runScene({ act: 'save', name: 'big-tea', around: ['t-1', 't-4'], what: 'A large red table.' }, async (r) => (r.op === 'describe' ? { ok: true, nodes: [], kinds: {} } : r.op === 'fields' ? { ...await base(r), fields: FIELDS[r.node] ?? {} } : base(r)), { mine: dir });
   assert.equal(saved.ok, true, JSON.stringify(saved));
   const scene = loadScene('big-tea', [dir, SCENES_DIR]), of = (k) => scene.ops.find((o) => o.name === k).fields;
   assert.deepEqual([of('table-1'), of('chair-1')], [{ 23: 1_500_000, 145: [['tint:whole', 0xcc2211]] }, undefined], 'its colours and its size, no owner\'s mark; a kind\'s own size is not said');
@@ -607,4 +607,15 @@ test('a saved scene keeps each thing\'s colours and size, placed alone and along
   const all = sent.at(-1).ops, tables = all.filter((o) => o.kind === 'eden:table');
   assert.deepEqual(all.filter((o) => o.op === 'set').map((o) => o.node), tables.map((o) => o.name), 'each copy\'s own table');
   assert.equal(new Set(tables.map((o) => o.fields[1].hex)).size, 3);
+  assert.equal(saved.without_size, undefined);
+  // the same table of a kind the creator made: at its kind's own size, and the answer says so
+  const S = 'ab'.repeat(16), full = `mine:table@1220${'c'.repeat(64)}`, record = Buffer.from('{"kind":"mine:table"}').toString('hex');
+  const of2 = mine().map((n) => (n.id === 't-1' ? { ...n, kind: 'mine:table' } : n));
+  const own = await runScene({ act: 'save', name: 'own-tea', around: ['t-1', 't-4'], what: 'A large table of mine.' }, async (r) => {
+    if (r.op === 'describe') return { ok: true, nodes: [{ id: `${S}-5`, kind: 'souls:kind' }, { id: 't-1', kind: 'mine:table', revision: 'mine:table@cccccccc' }], kinds: {} };
+    if (r.op === 'fields') return r.node === `${S}-5` ? { ok: true, fields: { 1: full, 2: record } } : { ok: true, fields: FIELDS[r.node] ?? {} };
+    return { ok: true, nodes: of2 };
+  }, { mine: dir });
+  assert.deepEqual([own.ok, own.without_size], [true, ['"Oak table"']], JSON.stringify(own));
+  assert.deepEqual(loadScene('own-tea', [dir, SCENES_DIR]).ops[0].fields, { 145: [['tint:whole', 0xcc2211]] }, 'its colours alone');
 });

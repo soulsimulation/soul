@@ -1,5 +1,5 @@
 # god help packs
-When: something another of the creator's worlds has is wanted here: a thing, an activity, a small place.
+When: a thing of yours from another world.
 
 Think of it before you build: "the chair from my other world", or a common thing you may have made there already.
 
@@ -7,7 +7,7 @@ Think of it before you build: "the chair from my other world", or a common thing
    creator's worlds here has, by name, synonym and card; `one` is a thing of that kind, where it stands.
 2. `node ~/.souls/soul.mjs god pack save <name> --around <id> [<id> ...] --what '<one line>' --world <where it is>`:
    one file, `packs/<name>.pack.json`, with the place those things make and all they need: their kinds, their models,
-   their colours, sizes and names, and the kinds their records name. `--kind <kind>` (again for more) saves a kind
+   their colours and names, and the kinds their records name. A size of their own is left out (`without_size`). `--kind <kind>` (again for more) saves a kind
    without a place. It changes nothing there.
 3. `node ~/.souls/soul.mjs god pack add <name or file> --at x,z --world <where it is wanted>` (or `--in <room or named
    place>`, `--yaw r`): says what would come, how large it is and what this world refuses, and changes nothing. The same

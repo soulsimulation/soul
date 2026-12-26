@@ -1,5 +1,5 @@
 // Packs (soulsimulation/soulsimulation#10890): what a creator built in one world, as one file that another world takes. A thing asked
-// for that another of their worlds has comes with its look (its model, its colours, its size) and its use (its forms, its
+// for that another of their worlds has comes with its look (its model, its colours) and its use (its forms, its
 // roles, the names Souls find it by).
 //
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
@@ -39,7 +39,7 @@ import { modelsNamed, OPS_MOST } from './genesis.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { byPiece, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
-import { checkScene, sceneEdit, sceneNodes, saveScene, toldOf } from './scenes.mjs';
+import { checkScene, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
 import { copySpace } from './space.mjs';
 
 export const PACK_FORMAT = 'souls-pack/1';
@@ -122,6 +122,7 @@ export function checkPack(p, label = 'the pack') {
     for (const o of p.scene.ops) {
       if (String(o.kind).includes('@') && !own.has(o.kind)) bad(`${cleanName(o.name)}: a kind of ${said(o.kind)} that is not in it`);
       if (o.furnish !== undefined || Object.keys(o.fields ?? {}).some((k) => ![F_TINT, F_SCALE].includes(Number(k)))) bad(`${cleanName(o.name)}: a thing of a pack carries its words, its colours and its size`);
+      if (own.has(o.kind) && o.fields?.[F_SCALE] !== undefined) bad(`${cleanName(o.name)}: a thing of a creator's own kind carries no size`);
     }
   }
   if (!p.kinds.length && !p.scene) bad('it is empty');
@@ -153,19 +154,6 @@ export const markOf = (p) => createHash('sha256').update(JSON.stringify([p.name,
 
 /** An answer, or its refusal thrown as it is. */
 const sure = (a) => { if (a?.ok === false) throw refused(a.code, a.detail ?? a.code, { answer: a }); return a; };
-
-/** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
- *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
- *  with no record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. */
-export async function madeIn(ask, d) {
-  const out = new Map();
-  for (const n of d.nodes ?? []) {
-    if (plainOf(n.kind) !== 'souls:kind') continue;
-    const f = sure(await ask({ op: 'fields', node: String(n.id), apart: true })).fields ?? {}, record = Buffer.from(typeof f[2] === 'string' ? f[2] : '', 'hex'); // bytes come as hex
-    if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
-  }
-  return out;
-}
 
 /** The full name `asked` means among a creator's own (`made`): full, with a piece of its hash, or plain, the newest. */
 export function ownKind(asked, made, d) {
@@ -238,19 +226,15 @@ const notYours = (n) => (n.marks?.owner !== undefined && !['none', 'god'].includ
 async function saveOnce(a, ask, { mine, gateway }) {
   await askedAsCreator(ask);
   const d = sure(await ask({ op: 'describe' })), made = await madeIn(ask, d), wanted = new Set(a.kinds.map((k) => ownKind(k, made, d)));
-  let scene;
+  let scene, left = {};
   if (a.around.length) {
     const nodes = sure(await ask({ op: 'space', over: true })).nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around);
     const marks = new Map(d.nodes.map((n) => [String(n.id), n])), theirs = things.map((t) => marks.get(String(t.node.id))).filter((n) => n && notYours(n));
     if (theirs.length) throw refused('pack.not-yours', `${theirs.slice(0, 5).map((n) => `${said(n.name ?? n.kind)} (${n.id})`).join(', ')}: marked as a Soul's or a group's own, or private`);
-    const full = new Map(), fulls = [...made.keys()];
-    for (const { node } of things) {
-      const its = fulls.filter((f) => plainOf(f) === plainOf(node.kind)), at = marks.get(String(node.id))?.revision;
-      const f = its.length > 1 && at ? byPiece(its, at)[0] : its[0];
-      if (f) full.set(String(node.id), f);
-    }
-    scene = saveScene(nodes, a.around, { name: a.name, what: a.what, full, ...sure(await toldOf(ask, nodes, a.around)) });
-    for (const f of full.values()) wanted.add(f);
+    const own = ownThings(d, made), told = sure(await toldOf(ask, nodes, a.around, own));
+    scene = saveScene(nodes, a.around, { name: a.name, what: a.what, full: own, ...told });
+    for (const { node } of things) if (own.has(String(node.id))) wanted.add(own.get(String(node.id)));
+    left = sizesLeft(told, nodes);
   }
   const kinds = definitionsOf(made, wanted);
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
@@ -262,7 +246,7 @@ async function saveOnce(a, ask, { mine, gateway }) {
   const file = join(mine, `${a.name}.pack.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, packText(pack));
-  return { ok: true, pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size,
+  return { ok: true, pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size, ...left,
     add: `${commandPrefix()} god pack add ${a.name}${scene ? ' --at <x,z>' : ''} --world <the other world>` };
 }
 

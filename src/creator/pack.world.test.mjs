@@ -171,6 +171,7 @@ test('saved in one file: three kinds, one model, the place; a helper and a Soul 
   assert.equal(said.ok, true, JSON.stringify(said));
   assert.deepEqual(said.kinds.map((k) => k.kind).sort(), ['garden:birdbath', 'mine:chair', 'mine:story_bench']);
   assert.equal(said.models, 1);
+  assert.equal(said.without_size?.length, 1, 'the birdbath\'s size is not kept, and that is said');
   assert.equal(said.things, 3);
   const file = JSON.parse(readFileSync(said.file, 'utf8'));
   assert.deepEqual(file.words, { 'garden:birdbath': ['bird pool'] });
@@ -216,6 +217,8 @@ test('in the second world: said first and nothing changed; then one edit, the sa
   for (const [name, id] of [['chair-1', placed.chair], ['story_bench-1', placed.bench], ['birdbath-1', placed.bath]]) {
     const [a, b] = [await whatIs('north', id), await whatIs('south', there[name])];
     console.log(name, JSON.stringify(a), JSON.stringify(b));
+    // a thing of an own kind goes over at its kind's own size: at another the page draws it from the library (scenes.mjs)
+    delete a.fields[23];
     assert.deepEqual(b, a, name);
     const [p, q] = [fromTo('north', placed.chair, id), fromTo('south', there['chair-1'], there[name])];
     assert.ok(p.every((v, i) => i === 1 || Math.abs(v - q[i]) <= 0.002), `${name}: ${p} there, ${q} here`);

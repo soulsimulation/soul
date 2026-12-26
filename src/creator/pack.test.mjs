@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkPack, definitionsOf, homePacks, inIt, loadPack, madeIn, markOf, ownKind, PACK_FIX, PACK_FORMAT, packArgs, runPack, uploadUrl } from './pack.mjs';
+import { madeIn } from './scenes.mjs';
+import { checkPack, definitionsOf, homePacks, inIt, loadPack, markOf, ownKind, PACK_FIX, PACK_FORMAT, packArgs, runPack, uploadUrl } from './pack.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const code = (c, more = {}) => (e) => { assert.equal(e.code, c, e.message); for (const [k, v] of Object.entries(more)) assert.match(e[k], v); return true; };
@@ -22,7 +23,7 @@ const whole = () => ({
   format: PACK_FORMAT, name: 'corner', what: 'A corner.',
   kinds: [define(CHAIR, record('mine:chair', { looks: { model: `upload:${MODEL}` } })), define(BENCH, record('mine:bench', { roles: { teller: {} } })), define(BATH, record('garden:bath'))],
   models: [{ hash: MODEL, base64: 'Z2xURg==' }], words: { 'garden:bath': ['bird pool'] },
-  scene: scene([thing('chair-1', CHAIR), thing('bath-1', BATH, { fields: { 145: [['tint:whole', 255]], 23: 1_500_000 } }), thing('table-1', 'eden:table')]),
+  scene: scene([thing('chair-1', CHAIR), thing('bath-1', BATH, { fields: { 145: [['tint:whole', 255]] } }), thing('table-1', 'eden:table', { fields: { 23: 1_500_000 } })]),
 });
 
 test('a whole pack is taken, and says what is in it', () => {
@@ -46,6 +47,7 @@ test('a pack holds kinds, their models, their words and one place: anything else
   bad(/names for its own kinds/, (p) => { p.words = { 'eden:table': ['desk'] }; });
   bad(/that is not in it/, (p) => { p.scene.ops[0].kind = `mine:chair@${H('f')}`; });
   bad(/its words, its colours and its size/, (p) => { p.scene.ops[0].fields = { 143: 1 }; });
+  bad(/carries no size/, (p) => { p.scene.ops[1].fields[23] = 1_500_000; });
   bad(/its place/, (p) => { p.scene.schema = 'other'; });
   bad(/empty/, (p) => { p.kinds = []; delete p.models; delete p.words; delete p.scene; });
 });

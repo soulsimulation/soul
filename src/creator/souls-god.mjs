@@ -153,8 +153,8 @@
 //                                                (<home>/scenes), placed and listed before the shipped (souls#6580)
 //   souls-god.mjs pack list [<words>]            the packs of this home, and the kinds of their own each world here has
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
-//                                                those things, or kinds of the creator's own, with their models, colours,
-//                                                sizes and names, as one file (<home>/packs); sends nothing (pack.mjs)
+//                                                those things, or kinds of the creator's own, with their models, colours
+//                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
 //   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes]
 //                                                what would come into this world; with --yes brings it: one edit, all or
 //                                                none, one undo (soulsimulation/soulsimulation#10890)
