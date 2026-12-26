@@ -14,9 +14,9 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
 3. **Get the sources** of the newest release, into a new folder (`~/souls-dev`, say; never inside `~/.souls`). Its number is the first line of
    `git ls-remote --tags --refs --sort=-v:refname https://github.com/soulsimulation/soulsimulation "v0.*"`. Then
    `git clone --depth 1 --branch <that tag> https://github.com/soulsimulation/soulsimulation`.
-   Not plain main: hours after a release its engine has no published programs, and is built.
+   Not plain main: its engine is mostly built.
 4. **Start it,** from that folder, in the background; it runs until stopped. First the same line with `--plan`: it says what will be
-   fetched, or why it can't start. `<f>` is a new folder of the world's own (`~/my-world`, written as a full path without a space, 68 characters at most):
+   fetched, or why it can't start. If it builds the engine and you have not named that, ask again. `<f>` is a new folder of the world's own (`~/my-world`, written as a full path without a space, 68 characters at most):
    `v2/tools/dev/run.sh --copy pond-village --dir <f>`
    To see it: `pnpm install --frozen-lockfile`, `pnpm assets:pull`, then the same line with `--page`.
    Wait for its line `end`.

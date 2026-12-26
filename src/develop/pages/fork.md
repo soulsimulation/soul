@@ -3,7 +3,8 @@ When: your owner wants a world that runs on its own changed core, or a feature f
 
 A fork is their own copy of the world side's sources. The official core is one line of it, kept by the maintainers; a
 fork may hold what that core refuses (a world where Souls teleport, say). Everything below runs on this computer and
-needs the compute yes (`develop`, rule 2). A fork on GitHub, and any push to it, is publishing: only on their yes.
+needs the compute yes (`develop`, rule 2). A core that differs from a release's is built here, at steps 3 and 4: Rust, a C
+compiler, 3 GB, 4 to 14 minutes the first time and 1 to 9 after. A fork on GitHub, and any push to it, is publishing: only on their yes.
 
 1. **Their fork.** `develop guide setup`, step 3, then in that folder, one after another: `git remote rename origin official`,
    `git remote set-branches official main`, `git fetch --unshallow official` (130 MB), `git switch -c our-core`. Each feature is a branch of its own with small commits, so that it can travel alone.

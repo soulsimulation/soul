@@ -196,7 +196,8 @@ test('"set me up" leads to one question and one command, before any claim, and t
 // soulsimulation/soulsimulation#10892: one entry leads an owner's wish to the smallest step that does it.
 test('the entry is a ladder, smallest step first, and each rung leads to its page', () => {
   const rungs = journey.slice(0, journey.indexOf('Four rules, at every step:')).split('\n').filter((l) => /^\d\. \*/.test(l));
-  assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', 'engine', undefined]);
+  assert.deepEqual(rungs.map((l) => /`develop guide (\w+)`/.exec(l)?.[1]), ['setup', 'bench', 'own', undefined, 'engine', undefined]);
+  assert.match(rungs[3], /`apps\/web`[^]*`--page`[^]*No Rust\./, 'the page alone needs no engine');
   assert.match(journey, /Something went wrong: `develop guide tips`\./);
   // What needs no build says so, and a world is made from a release: main has no published programs once it has moved on.
   assert.match(pages.own, /All of it is data\. Nothing is built/);

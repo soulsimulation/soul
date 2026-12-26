@@ -20,7 +20,7 @@ When: something at home did not go as you thought. What our own agents learned t
 - The page draws about half of the kinds by an older drawing of its own: a changed shape of a chair or a house may not show.
 
 **A picture or a film with nothing in it**
-- The site's front page, or "no capture hook": `--page <a>` was left out. `recordings film` has no such word: use `clip`.
+- The site's front page, or "no capture hook": `--page <a>` was left out. `recordings film` does not take `--page`: use `clip`.
 - "drew no world within 20 s": the world was started without `--page`, or there is no graphics card. Say so; the address still shows the
   world in your owner's own browser.
 - Look at the picture before you say that it shows something.

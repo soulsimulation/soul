@@ -21,8 +21,9 @@ All of it is data. Nothing is built, and Souls use it at once. `<f>` is the worl
 - **How fast Souls walk** (this world only, metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
   `<bin>/worldd pace --dir <f>/world --walk 2.8 --jog 3.2 --run 4`, then `kill -USR1 <pid of run.sh>`: it counts from then on.
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
-- **To another world of theirs, or a friend's:** give the files (the model, the activity) and run the same `adopt` or
-  `define-activity` line there. The same file under the same name is the same thing.
+- **To another world of theirs, or a friend's:** give the files (the model, the activity; to a friend only on your owner's yes: they
+  leave this computer) and run the same `adopt` or `define-activity` line there. The same file under the same name is the same thing.
 
 **Not without code yet:** weather by a rule, another gravity, a new movement of the body: `develop guide engine`.
-On soul.game, all but the pace is done by that world's creator, with the same words after `god`.
+On soul.game, all but the pace is done by that world's creator, with the same words after `god`. Others see it there at
+once: only on your owner's ask for that world.
