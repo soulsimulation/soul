@@ -32,6 +32,19 @@ export function openGlb(b) {
   return { json, bin: bin ?? Buffer.alloc(0) };
 }
 
+/** The same of a glTF file: its description alone, the data lies in or beside it. */
+export function describedIn(b) {
+  let json = null;
+  try {
+    json = JSON.parse(b.toString('utf8'));
+  } catch {
+    throw problem('file.unreadable', 'the glTF file is not JSON');
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw problem('file.unreadable', 'it has no description');
+  if (!String(json.asset?.version ?? '').startsWith('2')) throw problem('file.old-gltf', 'only glTF 2 is read');
+  return { json, bin: Buffer.alloc(0) };
+}
+
 /** How many numbers may still be read out of a file: counted before the memory for them is taken. */
 export class Room {
   constructor(left = READS.values) {
