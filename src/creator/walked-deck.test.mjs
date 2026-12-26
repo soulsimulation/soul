@@ -4,7 +4,7 @@ import { SAID_MOST, deckWalked, walkedIn } from './walked-deck.mjs';
 
 /** Planks a metre long and 2 m wide, one after another along x, at `ys` mm. */
 const planks = (ys) => ys.map((y, i) => [BigInt(y), [[i * 1000, 0], [i * 1000, 2000], [(i + 1) * 1000, 2000], [(i + 1) * 1000, 0]]]);
-const laid = (parent, ys, key = Number) => ({ parent, kind: 'eden:floor@1', fields: new Map([[key(14), planks(ys)], [key(171), 1]]) });
+const laid = (parent, ys, key = Number) => ({ parent, kind: 'eden:floor@1', fields: new Map([[key(14), planks(ys)], [key(173), 1]]) });
 
 test('soulsimulation/soulsimulation#11070: how a bridge, a pier and a level path are walked', () => {
   const say = (ys) => deckWalked(planks(ys));
@@ -26,7 +26,7 @@ test('soulsimulation/soulsimulation#11070: an edit says it of the things it lays
   // its ends may lie up to 20 cm over the ground: only the steps on it are spoken of
   assert.deepEqual([deckWalked(planks([170, 300, 430])).step_m, deckWalked(planks([180, 180])).step_m], [0.13, 0]);
   // a marked floor of another form, brought by a file: passed over, never an error for an edit that stands
-  const odd = new Map([['t', { kind: 'way:odd', parent: 'g' }], ['f', { parent: 't', fields: new Map([[14, [[120, [[0, 0], [1, 0], [0, 1]]], [130]]], [171, 1]]) }]]);
+  const odd = new Map([['t', { kind: 'way:odd', parent: 'g' }], ['f', { parent: 't', fields: new Map([[14, [[120, [[0, 0], [1, 0], [0, 1]]], [130]]], [173, 1]]) }]]);
   assert.deepEqual(walkedIn(odd, ['t']), {});
   const many = new Map(Array.from({ length: SAID_MOST + 3 }, (_, i) => [[`t${i}`, { kind: 'eden:pier', parent: 'g' }], [`f${i}`, laid(`t${i}`, [120, 120])]]).flat());
   const all = walkedIn(many, [...many.keys()]);
