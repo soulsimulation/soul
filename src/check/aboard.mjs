@@ -75,12 +75,15 @@ export function callsOf(row) {
  * Where this Soul is aboard, or null: `rows` the copy's rows, `me` this Soul (its body is the row with `soul: me`),
  * `courseAt` the replica's, `now` world µs. → `{id, name, atStop, takesOffInS?, backInS?}`: at its stop, how long until
  * it leaves; away, how long until it is back at its stop (null when not within LOOK_US). A line's says its stops too, and `mayLeave`: a rise gets off now.
- * `drives(row, body)`: whether `body` sits where `row` is driven from; then it is told so.
+ * `driver(row)`: the body that sits where `row` is driven from, or null. This Soul: it is told that it drives (`drives`).
+ * Somebody else, and yet the line says nobody drives it (`alone`): they have its wheel and are `away`, by name.
  */
-export function aboardOf({ rows, me, courseAt, now, drives = null }) {
+export function aboardOf({ rows, me, courseAt, now, driver = null }) {
   const body = [...rows.values()].find((r) => r.id === me || r.soul === me), on = body?.parent ? rows.get(body.parent) : null;
   const a = onCourse(on, { courseAt, now, rows });
-  return a?.line && drives?.(on, body) ? { ...a, drives: true } : a;
+  const at = a?.line ? driver?.(on) : null;
+  if (!at) return a;
+  return at.id === body.id ? { ...a, drives: true } : a.alone ? { ...a, away: nameSaid(at.name, 'somebody') } : a;
 }
 
 /** Line `on` (`said`, its `callsOf`) at `now`, as `onCourse` answers, with its stops: `first` finds a time, `here` is where it is. */
@@ -171,12 +174,19 @@ export function aboardWords(a, { refused = false } = {}) {
   return refused ? `aboard ${nameSaid(a.name)}; you can get off ${back} (rise then)` : `aboard ${nameSaid(a.name)}, under way; you can get off ${back}`;
 }
 
+/** Why a line stands though somebody has its wheel: they are away. `it`: what it does meanwhile. */
+export const awayWords = (who, it, wheel = 'its wheel') => `${who} has ${wheel} and is away, so it ${it} until they are back or leave it`;
+
 /** `aboardWords` of a line: where it stands or which stop is next and in how long, and where this Soul can get off. */
 function lineWords(a, refused) {
   const next = a.next?.stop ? `next stop ${nameSaid(a.next.stop)}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
   const drives = a.drives ? 'you sit at its wheel, and it goes from stop to stop while you do' : null;
   const say = (...parts) => [...parts, drives].filter(Boolean).join('; ');
-  if (a.atStop && a.alone) return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, `nobody drives it, so it stands here until somebody does: rise, then act drive:${a.id}`);
+  if (a.atStop && a.alone) {
+    // Whoever sits at the wheel is told that alone; the line says `alone` a moment longer when they sit down or are back.
+    const why = a.drives ? null : a.away ? awayWords(a.away, 'stands here') : `nobody drives it, so it stands here until somebody does: rise, then act drive:${a.id}`;
+    return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, why);
+  }
   if (a.atStop) {
     const stays = a.waits ? `it waits for ${a.waits.for}${a.waits.upToS === undefined ? '' : `, ${a.waits.upToS} s at most`}` : a.takesOffInS == null ? null : `it leaves in ${a.takesOffInS} s`;
     return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, stays, next);
@@ -185,21 +195,22 @@ function lineWords(a, refused) {
     const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
     return say(`aboard ${nameSaid(a.name)}, which stands on its way for ${a.waits.for}`, off, next);
   }
-  if (a.alone) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: at that stop, rise to get off; from the ground, act drive:${a.id} takes the wheel`);
+  if (a.alone && a.away) return say(`aboard ${nameSaid(a.name)}, under way`, next, `${awayWords(a.away, 'stays at that stop')}: rise there to get off`);
+  if (a.alone && !a.drives) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: at that stop, rise to get off; from the ground, act drive:${a.id} takes the wheel`);
   return say(`aboard ${nameSaid(a.name)}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 
 /**
  * What a rise off thing `a` on a course answers (soulsimulation/soulsimulation#10182), `onCourse`'s answer for it: where
- * this Soul stands now, and that the thing goes on without it.
+ * this Soul stands now, and that the thing goes on without it. `driver`: who has the wheel of a line, where somebody does.
  */
-export function offWords(a) {
+export function offWords(a, driver = null) {
   if (!a) return null;
   const to = a.next?.stop ? ` to ${nameSaid(a.next.stop)}` : '';
   if (a.between) return `off ${nameSaid(a.name)}, on the ground between two stops; it goes on${to} once its way is free`;
   if (!a.atStop) return `off ${nameSaid(a.name)}, on the ground; it has gone on${to}`;
   const on = `off ${nameSaid(a.name)}, on the ground at ${a.line ? nameSaid(a.stop, 'its stop') : 'its stop'}`;
-  if (a.alone) return `${on}; nobody drives it, so it stands there`;
+  if (a.alone) return `${on}; ${driver ? awayWords(nameSaid(driver.name, 'somebody'), 'stands there') : 'nobody drives it, so it stands there'}`;
   if (a.waits) return `${on}; it waits for ${a.waits.for}, then goes on${to}`;
   return a.takesOffInS == null ? on : `${on}; it goes on${to} in ${a.takesOffInS} s`;
 }

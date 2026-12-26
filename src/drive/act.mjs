@@ -3,7 +3,7 @@
 // who does.
 
 import { pointOf } from '../carry/carry.mjs';
-import { callsOf } from '../check/aboard.mjs';
+import { awayWords, callsOf } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
@@ -41,6 +41,11 @@ export const lineDriver = (row, ctx) => {
 };
 /** From another seat of a thing on a line to its wheel: over the ground, a step from seat to seat does not reach it. */
 const wheelFromSeat = (e, id) => steps('rise', wheelAct(e, id));
+/** Somebody has the wheel of `row`, a thing on a line, and is away (the line says nobody drives it): why it stands; null otherwise. */
+function driverAway(row, driver) {
+  const said = callsOf(row);
+  return said?.alone === undefined ? null : awayWords(nameSaid(driver.name), said.at === null ? 'stays at its next stop' : 'stands at its stop', `the wheel of ${nameSaid(row.name)}`);
+}
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
 function onLine(on, at, name, ctx) {
   const driver = lineDriver(on, ctx), bus = nameSaid(on.name);
@@ -49,6 +54,9 @@ function onLine(on, at, name, ctx) {
   const rise = stops.length && at ? `rise at ${nameSaid(stops[0].name)}, its stop nearest to ${nameSaid(name)}` : `rise at the stop nearest to ${nameSaid(name)}`;
   if (!driver) throw refuse('drive-wheel-free', `nobody drives ${bus}, and its wheel is free: rise, then take it, and it goes to its stops; ${rise}`, wheelFromSeat(ctx.entryOf(on), on.id));
   if (driver.id === ctx.me.id) throw refuse('drive-line', `you sit at the wheel of ${bus}, and it goes from stop to stop by itself while you do: ${rise}`, { command: 'look' });
+  // Its driver is away: it comes to no other stop, so the rest of the way is on foot.
+  const away = driverAway(on, driver);
+  if (away) throw refuse('drive-line', `${away}: rise at that stop and walk from there`, { command: 'look' });
   throw refuse('drive-line', `${nameSaid(driver.name)} drives ${bus}, which goes from stop to stop: ${rise}`, { command: 'look' });
 }
 /** The act that takes the wheel of a thing with entry `e` (its form that sits where it is driven from). */
@@ -92,6 +100,9 @@ export function driveAct(said, ctx) {
   if (row && !beside && lineWheel(ctx.entryOf(row))) {
     const driver = lineDriver(row, ctx);
     if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });
+    const away = driver ? driverAway(row, driver) : null;
+    if (away) throw refuse('drive-passenger', away, { command: 'look' });
+    if (driver && ctx.me.parent === row.id) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}, and you are aboard: it goes from stop to stop, rise at one to get off`, { command: 'look' });
     if (driver) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}: get on as a passenger where it stops`, { act: `board:${row.id}` });
     if (ctx.me.parent === row.id) throw refuse('drive-wheel-free', `nobody drives ${nameSaid(row.name)}, and you are in another seat: rise at a stop, then take the wheel`, wheelFromSeat(ctx.entryOf(row), row.id));
     return { word: wheelAct(ctx.entryOf(row), row.id) };
