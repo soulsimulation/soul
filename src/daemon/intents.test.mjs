@@ -111,7 +111,7 @@ test('soulsimulation#9748: say --to makes the turn wherever the world does, and 
 test('soulsimulation/soulsimulation#8359: a command sent as an act, with its words, is refused with that exact command to send', () => {
   bind({ NS: 'eden', ME: 's_x-0', heldKinds: () => ({}), copy: { roots: () => JSON.stringify({}), record: () => undefined }, findRows: () => [], findOne: () => null });
   const refusal = (words) => { try { actsOf(words); return null; } catch (e) { return { code: e.code, try: e.try, said: e.message }; } };
-  for (const [words, command] of [[['say hello there'], 'say hello there'], [['join ab-1'], 'join ab-1'], [['leave  ab-1 '], 'leave ab-1'], [['set-down ab-1 on ab-2'], 'set-down ab-1 on ab-2']]) {
+  for (const [words, command] of [[['say hello there'], 'say hello there'], [['join ab-1'], 'join ab-1'], [['leave  ab-1 '], 'leave ab-1'], [['set-down ab-1 on ab-2'], 'set-down ab-1 on ab-2 --wait']]) {
     const r = refusal(words);
     assert.deepEqual([r?.code, r?.try], ['act-is-a-command', { command }], JSON.stringify(words));
     assert.ok(r.said.includes(`send \`${command}\` alone`), r.said);

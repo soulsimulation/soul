@@ -155,12 +155,19 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
 const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), away: arrivalNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA, hands: HANDS }; };
 
+/** The refusal that names the command itself. A `set-down` is named with `--wait`: only then does the body walk to the
+ *  table it is still too far from. */
+function aCommand(name, words) {
+  const said = name === 'set-down' && !/ --wait\b/.test(words) ? `${words} --wait` : words;
+  return Object.assign(new Error(`${name} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+}
+
 /** soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act (`act "join <id>"`,
  *  the join `whatson` names): refused as that command, said exactly, never a walk to a thing by those words. The world
  *  has no part in it, so an act that waits for the first copy is held to it first. */
 export function notACommand(w) {
   const said = String(w).trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
-  if (said !== first && !said.includes(':') && COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+  if (said !== first && !said.includes(':') && COMMANDS.has(first)) throw aCommand(first, said);
 }
 
 /**
@@ -368,7 +375,7 @@ export function actsOf(words, { resolve = false } = {}) {
           if (e.code === 'act-word-unknown' && COMMANDS.has(w)) {
             const own = []; for (let j = i + 1; j < list.length && !/[:=]/.test(list[j]) && !list[j].startsWith('--'); j++) own.push(list[j]);
             const said = [w, ...own].join(' ');
-            throw Object.assign(new Error(`${w} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+            throw aCommand(w, said);
           }
           // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
           const act = e.code === 'act-word-unknown' ? named('walk', w) : null;

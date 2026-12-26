@@ -179,7 +179,7 @@ export function sceneNow(home, words, now = Date.now()) {
   const missed = step ? scene.steps.filter((s) => s.n < step.n && !scene.begun.some((b) => b.n === s.n)).map((s) => s.n) : [];
   keep(home, { ...scene, begun: [...scene.begun, begun] });
   return { ok: true, now: begun.n ? `${begun.n}. ${begun.words}` : begun.words, ...(begun.n ? {} : { onPage: false }), who: begun.who, ...(missed.length ? { notBegun: missed } : {}), turns: turnsOf(scene, begun.who),
-    then: 'each its turn now, side by side; their last words, or `next`, wake you: then `scene` says what the world has taken. No `sleep` and no loop: held in a command you wake nobody' };
+    then: 'each its turn now, side by side. Then end your call if your app wakes you, else wait for your helpers; then `scene` says what the world has taken. No `sleep` and no loop: held in a command you wake nobody' };
 }
 
 /** `scene change "<what, and why>"`. */
@@ -203,7 +203,7 @@ export function partOf(home, soul, now = Date.now()) {
   if (!me) return null;
   const mine = scene.begun.filter((b) => b.who.includes(me.name)), last = mine.at(-1), changes = scene.changes.filter((c) => c.who.includes(me.name)).slice(-2);
   return { from: 'the director of this scene', title: scene.title, where: scene.where, ...(me.part ? { you: me.part } : {}), with: scene.cast.filter((c) => c !== me).map((c) => c.name),
-    ...(last ? { now: last.words, since_s: Math.round((now - last.at) / 1000) } : { now: 'not begun: stand ready where your part begins, take no seat and no thing yet; your part comes as your next turn' }),
+    ...(last ? { now: last.words, since_s: Math.round((now - last.at) / 1000) } : { now: 'not begun: stand ready where your part begins, take no seat and no thing yet unless `you` says so; your part comes as your next turn' }),
     ...(changes.length ? { changed: changes.map((c) => c.words) } : {}), how: 'Your owner\'s own messages and wishes go first. Carry your part out your own way, and you may say no; what the world refuses, do another way. The page and `scene` are the director\'s, not a turn\'s.' };
 }
 
