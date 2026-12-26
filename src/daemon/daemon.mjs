@@ -189,7 +189,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
-import { drivenAt, driveKeeper, drivenWords, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
+import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
 import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
@@ -262,7 +262,7 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -2828,7 +2828,7 @@ function rideNow(rows) {
   const c = driveCtx(), on = c.me ? drivenAt(rows, c.me.id, c) : null;
   if (on) {
     const v = lookAtDriven(on.row.id), d = driving.current(), left = d ? receipts.get(d.sequence)?.answers.findLast((a) => a.expected_by)?.expected_by : null;
-    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), fresh: ridden?.car === on.row.id && ridden.went && v?.steer?.does !== 'short', by: standsBy(rows, v?.at, c.placeAt),
+    return { id: on.row.id, name: on.row.name, atStop: !v?.moving, mayLeave: !v?.moving, words: drivenWords(on, { moving: Boolean(v?.moving), fresh: riding.now()?.car === on.row.id && riding.now().went && v?.steer?.does !== 'short', by: standsBy(rows, v?.at, c.placeAt),
       waits: v?.moving && v.steer?.does === 'waits' ? nameSaid(rows.get(v.steer.who)?.name, 'something in its way') : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
@@ -2898,23 +2898,18 @@ function driveSaid(c) {
   const metres = Math.round(legs.reduce((s, p, k) => s + Math.hypot(p[0] - (legs[k - 1] ?? at ?? p)[0], p[1] - (legs[k - 1] ?? at ?? p)[1]), 0));
   return { drive: { car: car?.name ?? c.this, to: c.drive.name, metres, about_s: driveSeconds(car, at ?? c.drive.at, legs) } };
 }
-/** A thing driven by another that this Soul rides in came to stand: said once, with where. The world puts it down at the end of a
- *  leg as at the end of the way, and only a stop leaves a word on it (`short`): with none, it is said once it has stood
- *  longer than it does between two legs, since who gets out there is left behind (soulsimulation/soulsimulation#4932). */
-const STOPPED_MS = 2500, STOOD_MS = 12_000;
-let ridden = null, riddenAt = null;
+/** A thing driven by another that this Soul rides in came to stand: said once, with where (`rideWatch`). */
+let riddenAt = null;
+const riding = rideWatch({
+  ride: () => { const c = driveCtx(), on = c.me ? drivenAt(c.rows, c.me.id, c) : null; return on && { car: on.row.id, wheel: on.wheel, moving: Boolean(on.row.moving), short: steerOf(on.row.steer, idText)?.does === 'short', driver: on.driver?.name ?? null, name: on.row.name }; },
+  current: () => refresh(true),
+  stands: (on) => { const c = driveCtx(); note({ kind: 'ride-stands', car: on.name, id: on.car, at: standsBy(c.rows, metresAt(c.rows, on.car), c.placeAt), driver: on.driver }); },
+});
 function rideSeen(now) {
   // looked at only when the copy changed, or while a thing just put down has not stood long enough
-  if (!ridden?.since && riddenAt === copyAt()) return;
+  if (!riding.now()?.since && riddenAt === copyAt()) return;
   riddenAt = copyAt();
-  const c = driveCtx(), on = c.me ? drivenAt(c.rows, c.me.id, c) : null;
-  if (!on || on.wheel) { ridden = null; return; }
-  if (on.row.moving) { ridden = { car: on.row.id, went: true, since: null }; return; }
-  if (!ridden?.went || ridden.car !== on.row.id) return;
-  ridden.since ??= now;
-  if (now - ridden.since < (steerOf(on.row.steer, idText)?.does === 'short' || !on.driver ? STOPPED_MS : STOOD_MS)) return;
-  ridden = { car: on.row.id, went: false };
-  note({ kind: 'ride-stands', car: on.row.name, id: on.row.id, at: standsBy(c.rows, metresAt(c.rows, on.row.id), c.placeAt), driver: on.driver?.name ?? null });
+  riding.look(now).catch((e) => log(`ride: ${String(e?.message ?? e).slice(0, 200)}`));
 }
 
 function meNow(rows) {
@@ -4037,6 +4032,8 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       // soulsimulation#8796: the things the act was on, for a refusal's next step (`suggestionFor`); no field of the answer
       if (keep[0].args) Object.defineProperty(receipts.get(sequence), 'args', { value: keep[0].args });
+      // soulsimulation#4932: an act that is over once this Soul sits: its `--wait` waits for that (`actEnd`); no field of the answer
+      if (keep.some(placesFor)) Object.defineProperty(receipts.get(sequence), 'places', { value: true });
       noteReplaced(serving, replacedBy, sequence, keep[0].verb); // #5670: before this act itself serves
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
       const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
@@ -4271,7 +4268,7 @@ async function answer(req, conn = null) {
         // long act can answer at once and leave its end to that listener.
         const l = listenerOf();
         return { ...got, ...(got.receipt.going ? wayOf(r) : {}), mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
-          ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), listener: l.streams > 0 || l.next !== undefined, ...ageNow() };
+          ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), listener: l.streams > 0 || l.next !== undefined, ...(r.places ? { places: true } : {}), ...ageNow() };
       }
       // D7: an act that ended with its receipt names which of its ranked targets now holds this Soul's body (a seat a
       // fallback took), read from the copy brought current.

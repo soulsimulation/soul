@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { nameSaid } from '../soul/clean.mjs';
+import { worldPage } from './recordings.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -55,10 +56,19 @@ export function faceClip(aim, [w, h], fov = PAGE_FOV) {
   return side < 32 ? null : { x: Math.max(0, Math.min(w - side, x)), y: Math.max(0, Math.min(h - side, Math.round(top[1]))), width: side, height: side };
 }
 
-/** A shot waits at most this long for the page's first drawn frame, ms. */
+/** A page that does not say it is loading, or whose world stays away with nothing new coming, is given up after this long, ms. */
 const READY_MS = 20_000;
+/**
+ * A page that says it is still loading (every world page's title is `loading` until its picture is drawn, `?shot=1`)
+ * is waited for this long in all, ms. Measured until it was drawn: with a graphics card 3 to 25 s (a large world seen
+ * for the first time), without one 21 to 50 s in a small world and 41 to 64 s in a large one. The picture itself comes
+ * on top: without a card 80 to 157 s in all.
+ */
+const LOADING_MS = 90_000;
+/** After this long a shot says, once, why it is still waiting, ms. */
+const SAY_MS = 10_000;
 
-const fail = (code, detail) => Object.assign(new Error(detail), { code });
+const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 
 /** The arguments as a shot, or `picture`'s upload. Throws the usage on anything it does not know. */
 export function parseShoot(args) {
@@ -102,13 +112,13 @@ export function anonymous(page) {
   return u.href;
 }
 
-/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the `page` (or `url`) of the home's only world. */
+/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the page of the home's only world. */
 export function pageOf(o, home, env = {}) {
   if (o.page) return o.page;
   if (env.SOULS_PAGE) return env.SOULS_PAGE;
   let worlds = {};
   try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
-  const all = Object.values(worlds).map((w) => w.page ?? w.url).filter(Boolean);
+  const all = Object.entries(worlds).map(([key, w]) => worldPage(key, w)).filter(Boolean);
   if (all.length === 1) return all[0];
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }
@@ -152,9 +162,13 @@ async function launch(pw, profile, size) {
         viewport: { width: size[0], height: size[1] }, deviceScaleFactor: 1,
       });
       const page = ctx.pages()[0] ?? await ctx.newPage();
-      if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) {
+      const gl = await page.evaluate(() => {
+        const g = document.createElement('canvas').getContext('webgl2');
+        return !!g && (String((g.getExtension?.('WEBGL_debug_renderer_info') && g.getParameter(37446)) || '') || 'webgl2');
+      });
+      if (gl) {
         await ctx.clearCookies();
-        return { ctx, page, browser: t.channel ?? 'default' };
+        return { ctx, page, browser: t.channel ?? 'default', noCard: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gl) };
       }
       last = 'no WebGL';
       await ctx.close();
@@ -165,17 +179,55 @@ async function launch(pw, profile, size) {
     }
   }
   // The driver's own line names a terminal command when no browser is there; the answer says only what is missing.
-  const why = /lock|in use|SingletonLock/i.test(last ?? '') ? 'the shot profile is in use by another shot' : /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '') ? 'no Chrome, Edge or Chromium found' : last;
-  throw fail('no-browser', `${NO_BROWSER} (${why})`);
+  // (asked of what went wrong, not of the program's own path, which may hold the word)
+  const none = /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '');
+  if (!none && /lock|in use|SingletonLock/i.test(last ?? '')) throw fail('no-browser', `another picture is being drawn on this computer, and one is drawn at a time. ${SOON}`);
+  throw fail('no-browser', `${NO_BROWSER} (${none ? 'no Chrome, Edge or Chromium found' : last})`);
+}
+
+/**
+ * Runs in the page (serialized: it uses nothing from this module): is `id` drawn, and in the picture? For a page that is
+ * still loading: a thing by the page's own record of what it built (the box it draws for a missing model does not count),
+ * a body by what is drawn where it stands, a place by any thing in it. What the page draws as part of something else (a
+ * window, a floor, a pond in the ground) is on no such record and never counts. `true`, or why not.
+ */
+export function inPicture(id) {
+  const e = globalThis.__soulsEntity, world = globalThis.v2?.world, built = e?.layer?.drawn, c = e?.camera;
+  if (!world?.nodes?.get?.(id) || typeof built?.get !== 'function' || !e.scene?.traverseVisible || !c) return 'the page does not say whether it is drawn yet';
+  const P = c.position.constructor, holds = [...world.nodes.values()].filter((n) => n.parent === id).map((n) => n.id);
+  const at = (n) => { const m = world.frame(n).elements; return [m[12], m[13], m[14]]; };
+  const near = ([x, y, z]) => { // a mesh, or one of many drawn as one, that stands here
+    let hit = false;
+    const here = (m, k = 0) => Math.hypot(m[k + 12] - x, m[k + 14] - z) < 1 && Math.abs(m[k + 13] - y) < 2.5;
+    e.scene.traverseVisible((o) => { if (hit || !o.isMesh || o.name === 'asset frame hook') return; if (!o.isInstancedMesh) hit = here(o.matrixWorld.elements); else for (let i = 0; i < o.count && !hit; i++) hit = here(o.instanceMatrix.array, i * 16); });
+    return hit;
+  };
+  // the page's own name for a node: a template's thing by its `origin`, else made from its id (apps/web/src/v2-engine/entity-id.ts)
+  const own = (n) => { if (/^[eh]_[a-z0-9]{4,12}$/.test(n)) return n; let h = 2166136261; for (let i = 0; i < n.length; i++) h = Math.imul(h ^ n.charCodeAt(i), 16777619); let g = h ^ 0x9e3779b9; for (let i = n.length - 1; i >= 0; i--) g = Math.imul(g ^ n.charCodeAt(i), 16777619); return `e_v${((h >>> 0).toString(36) + (g >>> 0).toString(36)).slice(0, 11)}`; };
+  const drawn = (n) => {
+    const node = world.nodes.get(n), key = built.has(node.origin) ? node.origin : own(n), d = built.get(key);
+    if (node.soul || /:(humanoid|body)(@.*)?$/.test(node.kind)) return near(at(n));
+    if (!d || d.shown === false) return false;
+    if (d.inst) return true;
+    const model = e.layer.model, thing = model?.entities?.get?.(key), make = thing && model.resolvedDef?.(thing.def)?.make, stage = globalThis.__assetStages;
+    if (make?.kind === 'mesh' && stage) return [make.asset, make.lod1].some((f) => f && stage[f] === 'done');
+    let some = false, none = false;
+    d.obj.traverse((o) => { if (o.isMesh && o.name !== 'asset frame hook') { if (o.name === 'asset missing') none = true; else some = true; } });
+    return !none && (some || near(at(n)));
+  };
+  c.updateMatrixWorld();
+  const seen = (n) => { const p = new P(...at(n)); p.y += 0.5; p.project(c); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1; };
+  if ([id, ...holds].some((n) => drawn(n) && seen(n))) return true;
+  return [id, ...holds].some(drawn) ? 'it is out of the picture' : 'the page does not list it as drawn';
 }
 
 /**
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
  * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given).
  */
-export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]) }) {
+export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
   const started = Date.now();
-  return withWorld({ address, profile, size: o.size, pw, fallback: true }, async (page, drawn) => {
+  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: true, waits }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
       if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
@@ -195,11 +247,13 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
     await settle(page);
     const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
+    const there = drawn.ready === 'loading' ? await page.evaluate(inPicture, aimed.spot.id) : true;
+    if (there !== true) throw fail('page-not-drawing', `${drawn.note.replace(/:.*/, '')}, and ${aimed.spot.name} cannot be shown: ${there}. ${AGAIN}`, { aimed: true });
     const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
     const at = await picture(page, out, clip);
     const mode = o.eyes ? 'eyes' : 'aimed';
     const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
-    return { ok: true, picture: out, spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
+    return { ok: true, picture: out, ...(drawn.note ? { note: drawn.note } : {}), spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
   });
 }
 
@@ -216,49 +270,91 @@ export async function picture(page, out, clip = null) {
   return at;
 }
 
-/** A drawn page's picture is far larger than a blank one's: a JPEG at quality 50 of a world is tens of KB. */
-const DRAWN_BYTES = 20_000;
-/** How long a page with no readiness flag must stay drawn before its picture counts, ms. */
-const HELD_MS = 2_000;
+/** In the page: how it shows it has drawn the world, or that it has none; false while neither. */
+const DRAWN = () => {
+  const g = globalThis;
+  if (g.document?.title === 'no-entity-world') return 'no-world';
+  if (g.v2?.capture?.ready()) return 'capture';
+  return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
+};
+/** What to do after a refusal: every one of them ends with a next step. */
+const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Ask again once: what the page fetched is kept. ${ONCE}`, SOON = `Ask again in a minute. ${ONCE}`;
+/** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
+ *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
+ *  not fetched before: one asked for again and again is nothing new), ms; `seen`: its opening card is gone and it can
+ *  aim, though it still waits for some of its things. */
+const LOADING = () => {
+  const files = new Map(), steps = performance.getEntriesByType('mark').filter((m) => m.name.startsWith('sim:'));
+  for (const f of performance.getEntriesByType('resource')) { const name = f.name.split(/[?#]/)[0]; if (!files.has(name)) files.set(name, f.responseEnd); }
+  return { loading: ['loading', 'ready'].includes(document.title), here: steps.some((m) => m.name === 'sim:snapshot-model-ready'),
+    seen: steps.some((m) => m.name === 'sim:card-done') && !!globalThis.v2?.capture,
+    quiet: performance.now() - Math.max(0, ...files.values(), ...steps.map((m) => m.startTime)) };
+};
+/** What the page says of its loading; `busy` when it does not answer `within` (it is computing), null when it cannot. */
+async function loadingOf(page, within = 2_000) {
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(r, within, { busy: true }); });
+  try { return await Promise.race([Promise.resolve(page.evaluate(LOADING)).then((v) => v ?? null, () => null), late]); } finally { clearTimeout(timer); }
+}
+const goesOn = (at, within) => !!at && (at.busy || (at.loading && (at.here || at.quiet < within)));
 
 /**
  * How the page at hand shows it has drawn the world (#5934): its capture hook ready (`capture`); else, with
- * `fallback`, the `?shot=1` flag every page sets once drawn (`shot-ready`); else a canvas that has drawn a world
- * picture for 2 s (`canvas`). `{capture, why, ready}`, or refused `page-not-drawing`.
+ * `fallback`, the `?shot=1` flag every world page sets once drawn (`shot-ready`). `{capture, why, ready}`, or refused
+ * `page-not-drawing`: after `within` when the page does not say it is loading, or its world stays away and nothing new
+ * comes; a page still loading is waited for up to `upTo`, and `say` hears once, after `sayAt`, why it takes long. Then,
+ * with `nearly`, a page whose world is on screen counts all the same (`ready` 'loading', with a `note` that something may
+ * be missing): the caller looks whether what it wants is drawn (`inPicture`).
+ * What a page looks like never counts: a site's front page is a large picture too, and no world's.
  */
-export async function drawnOf(page, { fallback = false, within = READY_MS, held = HELD_MS } = {}) {
-  const how = await page.waitForFunction(() => {
-    const g = globalThis;
-    if (g.v2?.capture?.ready()) return 'capture';
-    return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
-  }, null, { timeout: within, polling: 100 }).then((h) => (typeof h?.jsonValue === 'function' ? h.jsonValue() : 'capture'), () => null);
+export async function drawnOf(page, { fallback = false, nearly = false, within = READY_MS, upTo = LOADING_MS, sayAt = SAY_MS, noCard = false, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+  const t0 = Date.now();
+  const drawn = (ms) => page.waitForFunction(DRAWN, null, { timeout: ms, polling: 100 }).then((h) => (typeof h?.jsonValue === 'function' ? h.jsonValue() : 'capture'), () => null);
+  let how = null, at = null, over = false;
+  const saying = setTimeout(async () => {
+    const now = await loadingOf(page);
+    if (over || !goesOn(now, within)) return;
+    say(`Still waiting for the picture: ${noCard ? 'this computer draws without a graphics card, so one can take up to 3 minutes'
+      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}.`);
+  }, sayAt);
+  try {
+    how = await drawn(within);
+    while (!how && goesOn(at = await loadingOf(page), within) && Date.now() - t0 < upTo) how = await drawn(Math.max(1, Math.min(within / 4, upTo - (Date.now() - t0))));
+  } finally { over = true; clearTimeout(saying); }
   if (how === 'capture') return { capture: true, ready: 'capture' };
-  if (!fallback) throw fail('page-not-drawing', `the page drew no world within ${within / 1000} s`);
-  const why = 'this page has no capture hook (an older world page), so the picture is the page\'s own camera';
-  if (how === 'shot-ready') return { capture: false, ready: 'shot-ready', why };
-  // No flag at all: a picture of the page that stays a drawn world's size for `held` ms.
-  const big = async () => { try { return (await page.screenshot({ type: 'jpeg', quality: 50 })).length > DRAWN_BYTES; } catch { return false; } };
-  if (await big()) { await page.waitForTimeout(held); if (await big()) return { capture: false, ready: 'canvas', why }; }
-  throw fail('page-not-drawing', `the page drew no world within ${within / 1000} s`);
+  if (how === 'shot-ready' && fallback) return { capture: false, ready: 'shot-ready', why: 'this page has no capture hook (an older world page), so the picture is the page\'s own camera' };
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  if (!how && nearly && goesOn(at, within) && (await loadingOf(page, within))?.seen) return { capture: true, ready: 'loading', note: `the page was still loading after ${seconds} s: something may be missing in the picture` };
+  throw fail('page-not-drawing', how === 'no-world' ? `the page has no world to draw: the world may be starting. ${SOON}`
+    : goesOn(at, within) ? `the page was still loading the world after ${seconds} s. ${AGAIN}`
+      : at?.loading ? `the page says it is loading, but its world did not come and nothing new did for ${Math.round(at.quiet / 1000)} s: the connection or the world may be down. ${SOON}` : `the page drew no world within ${within / 1000} s, and does not say it is loading. ${AGAIN}`);
 }
+
+/** The world a page's address names (`/w/<world>/`), or null. */
+const worldIn = (address) => /^\/w\/([^/]+)/.exec(new URL(address).pathname)?.[1] ?? null;
 
 /**
  * The page at `address`, anonymous, in the headless browser on `profile`, once it has drawn the world: `f(page, drawn)`'s
  * answer, the browser closed after. `shoot` and `view` (#3687) both look through it. With `fallback` (#5934), a page
  * with no capture hook still counts once drawn, and `drawn.capture` is false: `f` takes the page's own camera.
- * `prepare(page)` runs before the page loads (K57's clip: its routes and init script).
+ * `nearly`: as `drawnOf`'s. `prepare(page)` runs before the page loads (K57's clip: its routes and init script).
+ * `waits`: other limits than `drawnOf`'s own, for a test.
  */
-export async function withWorld({ address, profile, size, pw, fallback = false, timings = null, prepare = null }, f) {
+export async function withWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {} }, f) {
   if (!pw) throw fail('no-browser', NO_BROWSER);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const t0 = Date.now(), { ctx, page, browser } = await launch(pw, profile, size);
+  const t0 = Date.now(), { ctx, page, browser, noCard } = await launch(pw, profile, size);
   if (timings) timings.launchMs = Date.now() - t0;   // #6086: what a picture costs, step by step
   try {
     if (prepare) await prepare(page);
     await page.goto(anonymous(address), { waitUntil: 'domcontentloaded', timeout: READY_MS })
-      .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}`); });
+      .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}. ${SOON}`); });
     if (timings) timings.loadMs = Date.now() - t0 - timings.launchMs;
-    const drawn = await drawnOf(page, { fallback });
+    // the site may answer a world it does not have with another page of its own: never a picture of that
+    const itsOwn = () => { const asked = worldIn(address), shown = page.url?.() ?? address; if (asked !== null && worldIn(shown) !== asked) throw fail('page-not-drawing', `the site answered with another page than the world ${asked}'s (${new URL(shown).pathname}): the world may be gone, renamed or not open to visitors. Ask your owner for the address of its page and give it as --page <url>`); };
+    itsOwn();
+    const drawn = await drawnOf(page, { fallback, nearly, noCard, ...waits });
+    itsOwn();
     if (timings) timings.drawnMs = Date.now() - t0 - timings.launchMs - timings.loadMs;
     return await f(page, { ...drawn, browser });
   } finally {
