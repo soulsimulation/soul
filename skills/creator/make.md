@@ -14,5 +14,5 @@ When: a thing like one there is, in another size or colour.
     middle, turned by degrees. It is only a look: that lantern does not light by itself.
   - `--card '<what it is>'`, `--alias '<other name>'`: how Souls find it. Give both.
   - `--place --at x,z` or `--place --near <id>`; or `--instead <id>`: where that thing stands, which goes, in one edit.
-- The answer: `like` (what it began from), `size_m`, `parts`, `seats`. Look at it once: `look <id>`.
+- The answer: `like` (what it began from), `size_m`, `parts`, `seats`, `left_out` (what only the first can do). Look at it once: `look <id>`.
 - Things that belong together (a table and its chairs) are things of their own: a `batch`, or a `scene`.

@@ -265,7 +265,8 @@ export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}
   const spots = spotsOn(record);
   if (Object.keys(spots).length) record.slots = spots;
   drawable(record);
-  return { record, size_m: record.geometry.bounds_mm.map((v) => v / 1000) };
+  const own = asOwn(record);
+  return { ...own, size_m: record.geometry.bounds_mm.map((v) => v / 1000) };
 }
 
 const SPOT_MM = 350, SPOTS_MOST = 9, SHOULDER_MM = 1400, WALKED = ['floors', 'stairs', 'ladders'];
@@ -282,6 +283,18 @@ export function spotsOn(e) {
   const stand = Object.entries(e.points ?? {}).find(([, p]) => p.role === 'stand')?.[0];
   const at = row(top.x).flatMap((x) => row(top.z).map((z) => [x, z])).sort((p, q) => far(p) - far(q)).slice(0, SPOTS_MOST);
   return Object.fromEntries(at.map(([x, z], i) => [`top_${i + 1}`, { admits: 'thing', most: 1, at_mm: [x, Math.round(top.y), z], fits_mm: [SPOT_MM - 10, 600, SPOT_MM - 10], ...(stand ? { stand } : {}) }]));
+}
+
+/** What the library's record may say and a creator's may not (the world's `kind.invalid`), in words. */
+const LIBRARY_ONLY = { areas: 'a Soul cannot sit or lie anywhere on it', stock: 'it hands nothing out', closed: 'what is in it is seen by all' };
+/** `e` without them, and without the forms that would hand out a stock it no longer has; `left_out`: what that means. */
+export function asOwn(e) {
+  const gone = Object.keys(LIBRARY_ONLY).filter((k) => e[k] !== undefined);
+  if (!gone.length) return { record: e, left_out: [] };
+  const takes = new Set(Object.values(e.stock ?? {}).map((s) => s.take).filter(Boolean));
+  const kept = Object.fromEntries(Object.entries(e).filter(([k]) => !gone.includes(k)));
+  if (kept.forms) kept.forms = Object.fromEntries(Object.entries(kept.forms).filter(([n]) => !takes.has(n)));
+  return { record: kept, left_out: gone.map((k) => LIBRARY_ONLY[k]) };
 }
 
 /** `record` with each kind its forms make named in full (`eden:tomato@hash`), as the world asks of a creator's own; `full`: the names it has. */
@@ -326,10 +339,10 @@ export async function runMake(a, { home, ask, library, place, instead, near }) {
     if (Array.isArray(rows)) tint = Object.fromEntries(rows.filter((r) => Array.isArray(r) && Number.isInteger(r[1])).map(([p, c]) => [p === WHOLE ? '*' : String(p).slice(5), hex(c)]));
   }
   if (!like) throw unknown(a.like, near);
-  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written } = makeRecord(a, like, { other, tint, near });
+  const { kinds } = await ask({ op: 'describe' }), { size_m, record: written, left_out } = makeRecord(a, like, { other, tint, near });
   const record = withFullNames(written, Object.keys(kinds ?? {}));
   const saved = `kinds-own/${a.kind.replace(':', '.')}.json`, [width, height, depth] = size_m;
-  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}) };
+  const said = { kind: a.kind, like: { kind: plainOf(like.kind), ...(of ? { thing: of } : {}) }, size_m: { width, height, depth }, parts: paletteOf(record), ...(a.seats ? { seats: a.seats } : {}), ...(record.slots?.top_1 ? { spots_on_top: Object.keys(record.slots).length } : {}), ...(left_out.length ? { left_out } : {}) };
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
   writeFileSync(ownRecord(home, a.kind), JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });

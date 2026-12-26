@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { boxOf, shapesOf } from './kind.mjs';
-import { insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
+import { asOwn, insteadOps, makeOf, makeRecord, runMake, sized, spotsOn, withFullNames } from './make.mjs';
 
 const slat = (z) => ({ kind: 'extrude', at: [0, 433, z], polygon: [[-785, -50], [785, -50], [785, 50], [-785, 50]], h: 15, tint: 'wood' });
 const leg = (x) => ({ kind: 'box', at: [x, 220, 0], size: [40, 420, 470], tint: 'iron' });
@@ -111,4 +111,12 @@ test('soulsimulation/soulsimulation#10091: what its forms make is named in full,
   const named = withFullNames(bed, ['eden:tomato@1220ab', 'eden:bed@1220cd']);
   assert.deepEqual(named.forms.pick.effects, [{ do: 'create', kind: 'eden:tomato@1220ab' }, { do: 'set', field: 'stage' }]);
   assert.deepEqual(withFullNames(bed, []).forms, bed.forms, 'one the world has not is left for the world to refuse');
+});
+
+test('soulsimulation/soulsimulation#10091: what a creator\'s record may not say is left out, and said', () => {
+  const shelf = { kind: 'mine:shelf', stock: { books: { kind: 'eden:book', count: 'books', take: 'take' } }, areas: {}, forms: { take: {}, dust: {} } };
+  const own = asOwn(shelf);
+  assert.deepEqual(own.record, { kind: 'mine:shelf', forms: { dust: {} } });
+  assert.equal(own.left_out.length, 2);
+  assert.deepEqual(asOwn({ kind: 'mine:a' }).left_out, []);
 });
