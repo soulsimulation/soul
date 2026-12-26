@@ -256,6 +256,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { TAKEN, takenFrom } from '../home/taken.mjs';
 import { worldOf } from '../pair/address.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
@@ -449,14 +450,14 @@ function directCommand(home, words) {
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
-async function pairing(home, url, { name, words, look } = {}) {
+async function pairing(home, url, { name, words, look, soul } = {}) {
   const { pairAsk } = await import('../pair/here.mjs');
   if (!url) throw Object.assign(new Error('pair <world url> --name "<Name>"'), { code: 'pair-names-a-world' });
   // souls#7561: the look's params, as `look set` reads them; one that does not read is named and left out, and the
   // pairing goes on (the Soul arrives with its seeded look)
   const asked = look === undefined ? {} : lookParams(look);
   // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
-  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
+  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(soul ? { soul } : {}), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
     say: (v) => process.stderr.write(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : '')) });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code
@@ -714,6 +715,8 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
     return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
       say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e)} \`${again}\` tries again.` } };
   }
+  // soulsimulation/soulsimulation#11063: its owner took it from this computer: never `Already running`
+  if (s.ok === false && s.code === TAKEN) return { exit: 1, paired, soul, name, answer: { ok: false, step: 'disconnected', code: s.code, soul, ...(name ? { name } : {}), say: s.detail, try: s.try } };
   // souls#7892: approved here, the answer starts with who and where the Soul is (where once its body is in), and its link
   const you = paired ? whereLine({ name: name ?? s.where?.name, spot: s.where ?? {}, world: worldNameIn(home, paired.world) ?? s.worldName ?? paired.world, see: seeOf(home, soul, paired.world) }) : null;
   return { exit: 0, paired, soul, name, answer: { ok: s.ok !== false, ...(you ? { you } : {}), step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
@@ -1227,20 +1230,23 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // if it is down), another name refused `soul-here` unless `--another` is said; nothing is asked of the world.
       // souls#6418: with --another, only a Soul of that name answers (the same call at every stage); a name another
       // Soul of the home has is refused name-here. Both before anything is asked of the world.
+      // soulsimulation/soulsimulation#11063: one its owner took from this computer is asked for again, itself, on a card
+      let back = null;
       {
         const here = await soulHere(home, req.url ?? await waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
         // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
         // that answer, once; a Soul that has had it is answered `here`.
         const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
-        if (here && req.wait && firstStartOwed(home, here.soul)) {
+        if (here && takenFrom(home, here.soul)) back = { ...here, grant: `soul-${here.soul.slice('s_'.length)}` };
+        else if (here && req.wait && firstStartOwed(home, here.soul)) {
           const { exit, answer } = await startSoul(home, here, sameCommand(req));
           if (exit !== 0) { out(answer); process.exit(exit); }
           out(await startedAnswer(home, { soul: here.soul, name: here.name, world: listSouls(home).find((r) => r.id === here.soul)?.world ?? null }));
           markStarted(home, here.soul); process.exit(0);
         }
-        if (here) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
+        if (here && !back) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
       }
-      if (req.as || hasAccount(home)) {
+      if (!back && (req.as || hasAccount(home))) {
         const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true, look: req.look });
         if (req.wait && paired?.look_refused) process.stderr.write(`${JSON.stringify({ look_refused: paired.look_refused })}\n`);
         // Paired at once by the account: its name now, so its first join carries it.
@@ -1254,7 +1260,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       }
       if (!req.wait) {
         // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
-        out(await pairing(home, req.url, { name: req.name, look: req.look })); process.exit(0);
+        out(await pairing(home, req.url, back ? { name: back.name, soul: back.grant } : { name: req.name, look: req.look })); process.exit(0);
       }
       // souls#6416: pair, then start, in one process: the request asked (or the one waiting given again), its link and
       // code on stderr at once, then the wait; approved, the client starts and one answer says where the Soul is.

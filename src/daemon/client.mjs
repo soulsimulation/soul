@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { taggedRequest } from '../away/owner.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
+import { ASK_AGAIN_MS, takenAnswer, takenFrom } from '../home/taken.mjs';
 import { proxySettings } from '../home/fetch.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -234,6 +235,9 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  */
 export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
   const rt = runtimeOf(home, soul);
+  // soulsimulation/soulsimulation#11063: its owner took this Soul from this computer; asked again of the world now and then
+  const taken = req?.op === 'stop' ? null : takenFrom(home, soul);
+  if (taken && Date.now() - taken.at < ASK_AGAIN_MS) return takenAnswer(home, soul);
   let why = null;
   // soulsimulation/soulsimulation#9267: named, so that the process knows a request asked again and carries it out once
   req = named(req);
