@@ -82,8 +82,13 @@ test('what was there before is neither sent nor taken away', async () => {
 });
 
 test('one that nobody answered may have come in, so it is taken away too', async () => {
-  const w = uploadsOf({ refuses: { 2: { ok: false, code: 'upload.unreachable', kept: true } } });
-  assert.deepEqual([(await bringModels([A, B, C], w.ask)).code, w.has.size], ['upload.unreachable', 0]);
+  for (const code of ['upload.unreachable', 'upload.http-502', 'upload.http-504']) {
+    const w = uploadsOf({ refuses: { 2: { ok: false, code, kept: true } } });
+    assert.deepEqual([(await bringModels([A, B, C], w.ask)).code, w.has.size], [code, 0]);
+  }
+  const k = uploadsOf({ refuses: { 1: { ok: false, code: 'upload.http-504', kept: true } }, keeps: [A.hash] }), a = await bringModels([A], k.ask);
+  assert.deepEqual(a.uploads_left, [A.hash]);
+  assert.match(a.then, /^uploads remove <hash> takes a model away/);
 });
 
 test('what waits for the host stays, the rest goes; the next time it is not sent again', async () => {
