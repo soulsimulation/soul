@@ -57,7 +57,7 @@ const STARTS = {
     asks: '/w/garden/history/',
     async start(home) {
       const at = new Date(Date.now() - 3_600_000).toISOString(), place = { placeId: 'garden-7', seen: { 's_bo': 'Bo', 'garden-7': 'Music hall' } };
-      put(join(home, 'config.json'), { worlds: { garden: { page: `${SITE}/`, history: `${SITE}/history/` } }, souls: { [SOUL]: { name: 'Ada', world: 'garden' } } });
+      put(join(home, 'config.json'), { worlds: { garden: { url: new URL(SITE).origin, history: `${SITE}/history/` } }, souls: { [SOUL]: { name: 'Ada', world: 'garden' } } });
       put(join(home, 'souls', SOUL, 'memory/log/memory-events.jsonl'), `${JSON.stringify({ version: 'eden-memory-folder/1', kind: 'event', value: { id: 'meet:garden:bo', at, world: 'garden', type: 'meet', person: { id: 's_bo', name: 'Bo' }, ...place } })}\n`);
       const page = await homeCommand(home, 'dashboard'), url = new URL(page.url), token = url.hash.slice(1);
       assert.equal(page.ok, true, JSON.stringify(page));

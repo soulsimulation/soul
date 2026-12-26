@@ -95,7 +95,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |
 | `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | none | 0.1.0 |
 | `listening` | `[<name>[,<name>]...] listening [yes\|no]` | `soul`, `answer`, `offer`, `next`; for several `souls` | help awake | 0.1.0 |
-| `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
+| `login` | `login [--as <alias>] [--operator] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `away_held`, `room`, `place`, `seat`, `doing`, `ride`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `build`, `take_down`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
@@ -147,7 +147,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
-| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut` | none | 0.1.0 |
+| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut`, `next` | none | 0.1.0 |
 | `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say`, `moved` | none | 0.1.0 |
 | `walk` | `walk <x>,<z>\|<name>\|[<n> m] <side> of <name> [--wait]` | as `act`; a place by a side: `resolved.place`, the same in compass words | none | 0.1.0 |
 | `wear` | `wear <preset> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |

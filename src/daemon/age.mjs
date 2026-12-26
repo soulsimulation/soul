@@ -70,6 +70,7 @@ function ageWords(ms) {
 /** Why the world cannot confirm the kept copy, and what helps, by the reason: `look --fresh` only where it can. */
 const NOT_CONFIRMED = {
   'token-refused': ['the world refused this client\'s login: it moved to another device, or was retired or revoked', 'Asking again does not help; `status` says more.'],
+  'not-an-operator': ['this account is no operator of this site (or no more), so the world lets this client in no longer', 'Asking again does not help while that is so.'],
   'client-too-old': ['the world accepts only a newer client than this one', 'Run `upgrade`.'],
   replaced: ['another client of this Soul is connected in place of this one', 'This one signs in again at its next command.'],
   'world-archived': ['this world is archived: it was taken down on purpose', 'This client checks now and then, and goes on by itself once the world is back.'],

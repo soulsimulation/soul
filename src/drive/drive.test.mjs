@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
 import { driveAct, driveWords, lineDriver } from './act.mjs';
-import { drivenAt, drivenWords, driveKeeper, nearerOf, roadsOf, standsBy, steerOf } from './drive.mjs';
+import { drivenAt, drivenWords, driveKeeper, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
 const CAR = { slots: { driver: { admits: 'body', posture: 'sit' }, front: { admits: 'body', posture: 'sit' }, back: { admits: 'body', posture: 'sit' } }, vehicle: { drive: 'driver', steer: 'steer', ground: 'level', speed_mm_s: 9000 },
@@ -280,6 +280,36 @@ test('between two legs nobody is told that it stands: the driver reads that it g
   const theirs = drivenWords(rider, { moving: false, by: 'on Main Road', fresh: true });
   assert.match(theirs, /came to stand just now on Main Road; Ada drives and may go on in a moment: stay in it/);
   assert.match(drivenWords(rider, { moving: false }), /which stands; Ada drives: act rise gets out/);
+});
+
+// The outing of 25 December (soulsimulation/soulsimulation#4932): the driver was thinking for some seconds, the car set off,
+// and half a second later both riders were told to get out here.
+test('a rider is told that it stands only while it does: the world is asked first, and one that has set off says nothing', async () => {
+  const told = [], on = { car: 'car', wheel: false, moving: true, short: false, driver: 'Ada' };
+  let world = () => true;
+  const w = rideWatch({ ride: () => ({ ...on }), current: async () => world(), stands: (r) => told.push(r.driver) });
+  await w.look(0);
+  on.moving = false;
+  for (const t of [1000, 6000, 12_900]) await w.look(t);
+  assert.deepEqual(told, [], 'a stand between two legs is none');
+  // it set off a moment ago, and the copy does not say so before it has asked
+  world = () => { on.moving = true; return true; };
+  await w.look(13_100);
+  assert.deepEqual(told, [], 'it goes: nothing to get out of');
+  on.moving = false; world = () => false;
+  await w.look(20_000); await w.look(32_100);
+  assert.deepEqual(told, [], 'the world was not heard');
+  world = () => true;
+  await w.look(32_600); await w.look(33_000);
+  assert.deepEqual(told, ['Ada'], 'told once, as it stands');
+  // stopped short: at once, and to nobody who got out while the world was asked
+  on.moving = true; await w.look(40_000); Object.assign(on, { moving: false, short: true });
+  await w.look(41_000); await w.look(43_600);
+  assert.deepEqual(told, ['Ada', 'Ada']);
+  on.moving = true; await w.look(50_000); on.moving = false; await w.look(51_000);
+  world = () => { on.wheel = true; return true; };
+  await w.look(53_600);
+  assert.equal(told.length, 2, 'who took the wheel meanwhile is told nothing');
 });
 
 test('the next leg is given once the copy shows the one just taken, not by the end of the one before', () => {
