@@ -531,7 +531,7 @@ export const FIX = {
   'edit.root': 'the world\'s root is never moved or removed',
   'edit.stale': 'something you changed was changed by someone else first: describe, then send again',
   'edit.checker-busy': 'the world is still checking 8 edits sent before this one: wait for their answers, then send it again',
-  'edit.too-many-operations': 'split the batch: at most 256 operations',
+  'edit.too-many-operations': 'send it as several edits: at most 256 operations in one, and fewer when they place houses, as each counts with its floors, rooms and doors; if the world says how many fit, send that many first',
   'edit.too-many-nodes': 'remove less at once',
   // souls#8066: a batch refused over a place's `name` says what it is and gives a batch that works
   'edit.batch-name': 'a place\'s "name" is a number you choose (1, 2, ...) that a later op can use as its "in" or "node", or leave it out; the name Souls see it by goes in "title": god batch \'[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]\'',
