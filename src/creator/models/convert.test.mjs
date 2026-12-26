@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { ball, shapeGlb } from '../../../test/shape-glb.mjs';
 import { glbFacts, overLimit, runAdopt } from '../adopt.mjs';
 import { convert } from './convert.mjs';
@@ -18,7 +19,7 @@ import { takeAnswers } from './index.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-10670-make-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
-const HERE = new URL('.', import.meta.url).pathname;
+const HERE = fileURLToPath(new URL('.', import.meta.url));
 const picture = (W, H, at) => {
   const data = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...at(x, y), 255], (y * W + x) * 4);

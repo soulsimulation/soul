@@ -1,3 +1,5 @@
+import { cleanName } from '../../soul/clean.mjs';
+
 /** A plain refusal: a code for the words (words.mjs), and the numbers behind it. */
 export const problem = (code, detail, more = {}) => Object.assign(new Error(detail), { code, model: true, ...more });
 /** More than the workshop opens (limits.mjs, READS). */
@@ -16,7 +18,6 @@ export function reading(read) {
   }
 }
 /** A name out of a file as one short line: no signs that steer a screen, nothing long enough to be more than a name. */
-export const nameOf = (x, otherwise) =>
-  (typeof x === 'string' ? x.slice(0, 200).replace(/[\p{C}\p{Z}]+/gu, ' ').trim().slice(0, 60) : '') || otherwise;
+export const nameOf = (x, otherwise) => (typeof x === 'string' ? cleanName(x.slice(0, 200), 60) : '') || otherwise;
 /** One thing found in a file: `fixed_by_convert` is true, false, or 'ask' when only the owner knows; `answer` is the word that answers it. */
 export const finding = (code, measured, more = {}) => ({ code, measured, fixed_by_convert: true, ...more });

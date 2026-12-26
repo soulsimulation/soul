@@ -156,22 +156,22 @@ export function modelOf(json, bin) {
       const lead = Object.values(used).find(Boolean),
         way = (t) => {
           const x = t?.extensions?.KHR_texture_transform ?? {};
-          return JSON.stringify([
+          return [
             number(x.texCoord ?? t?.texCoord, 0),
             numbersOf(x.offset, [0, 0]),
             numbersOf(x.scale, [1, 1]),
             number(x.rotation, 0),
-          ]);
+          ];
         };
       for (const [k, t] of Object.entries(used)) {
         if (!t) continue;
-        if (way(t) !== way(lead)) {
+        if (`${way(t)}` !== `${way(lead)}`) {
           notes.push(finding('picture.second-layout', 1, { where: o.name }));
           continue;
         }
         o.pictures[k] = pictureOf(t);
       }
-      layouts.push(lead ? JSON.parse(way(lead)) : null);
+      layouts.push(lead ? way(lead) : null);
       return o;
     });
   let plain = -1;

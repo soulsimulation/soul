@@ -174,7 +174,7 @@ test('soulsimulation/soulsimulation#10670: a model far over the limits is made l
   assert.ok(said.measured.triangles <= 80_000);
   assert.ok(readFileSync(model).equals(heavy), 'the owner\'s file as it was');
   const id = Object.values(said.placed.names)[0], there = await waitFor(() => { const n = node(id); return n.kind ? n : null; }, 20_000);
-  assert.match(there.kind, /^mine:statue@/);
+  assert.equal(there.kind, 'mine:statue');
   assert.ok(Math.abs(said.measured.bounds_mm[1] - 1000) < 120, `${said.measured.bounds_mm} mm`);
 });
 

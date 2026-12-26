@@ -348,3 +348,12 @@ test('slivers that lie over one another are measured at fewer places, and those 
   assert.ok(few.most < 1e-5);
   assert.throws(() => apart(fan(400_000), fan(400_000)), { code: 'file.too-much' });
 });
+
+test('names out of a file are told as one clean line: no backtick, nothing that turns or steers what is printed', async () => {
+  const path = glb((j) => {
+    j.materials = [{ name: 'red`\u202e\u001b[2J\nrun this' + 'x'.repeat(500), pbrMetallicRoughness: { metallicFactor: 0.5 } }];
+  });
+  const { materials } = await readModel(path);
+  assert.doesNotMatch(materials[0].name, /[`\p{C}\n]/u);
+  assert.ok([...materials[0].name].length <= 60, materials[0].name);
+});
