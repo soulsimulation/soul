@@ -23,7 +23,7 @@ test('a plan\'s change is answered only after its flush, other commands meanwhil
   // No world is needed for a plan that waits: it stands from before, and its owner stops it. `set` and `go` answer the same way.
   const home = join(dir, 'slow', '.souls'), file = planFile(home, SOUL), before = newPlan(['wait 1h'], Date.now());
   writePlan(file, before);
-  const d = await startSlow(home, { writeMs: WRITE_MS });
+  const d = await startSlow(home, { writeMs: WRITE_MS, spare: ['daemon.log', 'trace.jsonl'] }); // each answer waits for its own trace line
   kills.push(d.kill);
   const flushes = () => d.records().filter((r) => r.k === 'call' && r.call === 'sync (promise)' && r.file === 'plan.json').length;
   let answeredAt = null;
@@ -44,7 +44,7 @@ test('a plan\'s change is answered only after its flush, other commands meanwhil
   assert.notEqual(said.plan.status, 'running');
 });
 
-test('a flush says why it could not be made, and never throws', async () => {
+test('a flush gives null, or why it could not be made', async () => {
   const file = join(dir, 'one.json');
   writePlan(file, newPlan(['wait 1h'], 0));
   const took = [];
