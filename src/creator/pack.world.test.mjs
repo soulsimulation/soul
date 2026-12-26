@@ -272,7 +272,7 @@ test('a pack with one bad part changes nothing and names the part', async () => 
   const before = (await askOf('south')({ op: 'uploads' })).files;
   const bad = async (name, change) => {
     const p = JSON.parse(JSON.stringify(good)), file = join(dir, `${name}.pack.json`);
-    p.name = name;
+    p.name = p.scene.name = name;
     change(p);
     writeFileSync(file, JSON.stringify(p));
     const said = await addIn('south', file, '--at', '14,14');
