@@ -322,6 +322,15 @@ function withLight(a, file) {
     ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : [])].join(' ');
 }
 
+/** What to ask the owner for, when the command didn't say it. What stands keeps its words, and the same command places another: so `stands`, the thing just placed, goes first. */
+const advice = (a, record, stands) => {
+  const again = `${stands ? `\`remove ${stands}\` (what stands keeps its words), then ` : ''}the same command`;
+  return {
+    ...(a.about ? {} : { about: `Souls read of it: "${record.text[record.card.text]}" Ask your owner how it looks, then ${again} with --about '<one line>'` }),
+    ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, ${again} with --alias '<other name>'` }),
+  };
+};
+
 /**
  * `adopt`, in order: the file read and held to the limits; `--like`'s kind found and fitted (adopt.no-seat stops here,
  * nothing sent); uploaded; the record's tops and model written; saved; defined; placed when asked. `io`: `ask` (the
@@ -375,12 +384,11 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
-    ...(a.about ? {} : { about: `Souls read of it: "${record.text[record.card.text]}" Ask your owner how it looks, then the same command with --about '<one line>'` }),
-    ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, the same command with --alias '<other name>'` }) };
+    ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {
     const placed = await place(a.kind, record, a.place);
-    return { ...said, ok: placed?.ok !== false, placed, ...(placed?.ok === false ? { code: placed.code, detail: placed.detail } : {}) };
+    return { ...said, ...advice(a, record, placed?.ok === false ? undefined : placed?.names?.[1]), ok: placed?.ok !== false, placed, ...(placed?.ok === false ? { code: placed.code, detail: placed.detail } : {}) };
   }
   return said;
 }

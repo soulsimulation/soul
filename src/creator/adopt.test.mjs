@@ -190,6 +190,13 @@ test('A4: the record is printed and saved in kinds-own, as defined; a held uploa
   assert.equal(JSON.parse(named.asked[1].ops[0].entry).text.also_deck_chair, 'deck chair', 'the other names reach the card that is defined');
   assert.equal(n.names, undefined);
 
+  // soulsimulation/soulsimulation#11101: what stands keeps its words, so the thing just placed goes first, by its id
+  const placing = async (extra, placed) => runAdopt({ file, kind: 'mine:placed', like: 'eden:chair', place: { at: [1, 1] }, ...extra }, { home, ask: standIn(allowed).ask, library: [kindOf('seating/chair.json')], keepUpload, withTops, place: () => placed });
+  const stands = await placing({}, { ok: true, names: { 1: 'w-17' } });
+  for (const line of [stands.about, stands.names]) assert.match(line, /`remove w-17` \(what stands keeps its words\), then the same command with --/);
+  assert.doesNotMatch(said.about + said.names, /remove/, 'nothing was placed');
+  const none = await placing({}, { ok: false, code: 'in-the-way' }); assert.equal(none.ok, false); assert.doesNotMatch(none.about + none.names, /remove/);
+  const both = await placing({ about: 'a red enamel chair', aliases: ['stool'] }, { ok: true, names: { 1: 'w-17' } }); assert.equal(both.about ?? both.names, undefined);
   const held = standIn({ ...allowed, state: 'held', reason: 'held for the owner\'s review' });
   const h = await runAdopt({ file, kind: 'mine:held', like: 'eden:chair' }, { home, ask: held.ask, library: [kindOf('seating/chair.json')], keepUpload, withTops });
   assert.deepEqual([h.ok, h.code, h.hash], [false, 'adopt.held', HASH]);
