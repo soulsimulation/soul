@@ -10,7 +10,7 @@ import { help } from '../cli/souls.mjs';
 import { runLook } from '../creator/space.mjs';
 import { runView } from '../view/view.mjs';
 import { pageFor, worldPage } from './recordings.mjs';
-import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, inPicture, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
+import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, inPicture, lookFrom, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
   const o = parseShoot(['the', 'west', 'chair', '--out', 'c.jpg', '--size', '640x360']);
@@ -320,4 +320,26 @@ test('--face: a Soul\'s head and shoulders, drawn large and cut to its face band
   assert.deepEqual([framed.face.framed, framedShots.at(-1).clip], ['page', undefined], 'a page that frames the face is taken whole');
   await assert.rejects(shoot(parseShoot(['lamp', '--face']), { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) }), { code: 'face-is-a-souls' });
   await assert.rejects(shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'shot-ready' }) }), { code: 'face-needs-capture' });
+});
+
+test('look --message: the page\'s own shot camera is put where the owner\'s stood, and a thing is found where it is drawn', async () => {
+  // the page worlds serve: `v2` has `capture`, `world` and `director.t` alone (apps/web/src/v2-engine/capture.ts); the camera is `__soulsEntity`'s
+  const was = [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight], put = [];
+  class P { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } project() { return new P(this.x / 10, this.y / 10, 0.5); } }
+  const camera = { position: new P(), updateMatrixWorld: () => put.push('drawn') }, at = { 's.1': [5, 4, 0], 's.2': [20, 0, 0] };
+  const v2 = { capture: { ready: () => true, aim: () => null, where: () => [] }, director: { t: 7 }, world: { nodes: new Map(Object.keys(at).map((k) => [k, {}])), frame: (k) => ({ elements: [...Array(12).fill(0), ...at[k], 1] }) } };
+  const shotCamera = (eye, to) => { put.push([eye, to]); return { eye, at: to, lifted: 0, closer: 1.25, raised: 0 }; };
+  Object.assign(globalThis, { innerWidth: 1000, innerHeight: 500, v2, __soulsEntity: { camera, shotCamera } });
+  try {
+    assert.deepEqual(lookFrom([[1, 2, 3], [4, 5, 6], [['s-1', 1], ['s-2', 0], ['s-9', 0]]]), { eye: [1, 2, 3], target: [4, 5, 6], closer: 1.25, at: { 's-1': [750, 125], 's-2': 'out of the picture', 's-9': 'not on this page' } });
+    assert.deepEqual(put, [[[1, 2, 3], [4, 5, 6]], 'drawn']);
+    // the whole shot on that page; and one whose camera cannot be put anywhere is refused, for words
+    const home = mkdtempSync(join(tmpdir(), 'g10-')), page = { goto: async () => {}, screenshot: async () => Buffer.alloc(9), waitForFunction: async () => ({ jsonValue: async () => 'capture' }), evaluate: async (fn, args) => (String(fn).includes('webgl2') ? true : args ? fn(args) : String(fn).includes('requestAnimationFrame') ? undefined : fn()) };
+    const pw = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+    const o = { ...parseShoot(['message']), view: { from: [1, 2, 3], to: [4, 5, 6] }, things: [['s-1', 1]] }, how = { page: 'https://soul.example/w/local', out: join(home, 'm.png'), profile: join(home, 'p'), pw };
+    const seen = await shoot(o, how);
+    assert.deepEqual([seen.ok, seen.camera.eye, seen.camera.closer, seen.in_picture, seen.at], [true, [1, 2, 3], 1.25, { 's-1': [750, 125] }, 7]);
+    delete globalThis.__soulsEntity.shotCamera;
+    await assert.rejects(shoot(o, how), { code: 'page-not-drawing' });
+  } finally { [globalThis.v2, globalThis.__soulsEntity, globalThis.innerWidth, globalThis.innerHeight] = was; }
 });
