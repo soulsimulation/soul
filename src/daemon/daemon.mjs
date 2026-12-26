@@ -180,6 +180,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
+import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
@@ -1834,10 +1835,52 @@ function refreshKinds() {
     .catch((e) => log(`kinds text: not fetched (${e.code ?? 'unreachable'})`));
 }
 
+/**
+ * An operator's seat (`account/operator.mjs`) holds a token of some minutes: one good for a while is taken before each
+ * sign-in, and this connection is let go for the next before its own ends, or ended for good when no command came for
+ * long. A site that says no is asked again as after a refused sign-in: minutes apart, or at the next command.
+ */
+const operating = operatorWorldOf(home) !== null;
+const OPERATOR_IN_MS = 10_000; // what a command waits for the first copy, inside the least it is given (`souls-god.mjs`, 15 s)
+let taking = false, tokenTimer = null;
 function connect() {
   clearTimeout(retryTimer);
   retryTimer = null;
   dropRetry = false;
+  if (!operating) { dial(); return; }
+  if (taking || stopping) return;
+  taking = true;
+  operatorToken(home, refusals > 0 ? { most: 0 } : {}).then(({ token, until }) => {
+    taking = false;
+    seat.token = token;
+    clearTimeout(tokenTimer);
+    const next = () => {
+      if (Date.now() - lastCommand > IDLE_MS) { log('no command for long: an operator\'s client ends'); stop(null); return; }
+      if (state.unanswered.length && until - Date.now() > LEFT_MS / 2) { tokenTimer = setTimeout(next, 1000); return; } // an edit under way is answered first
+      if (ws) ws.giveUp('the operator\'s token is nearly over: signing in with the next'); else connect();
+    };
+    tokenTimer = setTimeout(next, Math.max(1000, until - LEFT_MS - Date.now()));
+    dial();
+  }, (e) => {
+    taking = false;
+    if (stopping) return;
+    if (Date.now() - lastCommand > IDLE_MS) { log('no command for long: an operator\'s client ends'); stop(null); return; }
+    log(`no operator's token: ${e.code ?? 'failed'}: ${String(e.message ?? e).slice(0, 160)}`);
+    cutWhy = e.code === 'not-an-operator' ? 'not-an-operator' : cutWhy;
+    downSince ??= Date.now();
+    if (e.code !== 'operator-unreachable') refusals++;
+    dropRetry = true;
+    retryTimer = setTimeout(connect, reconnectWait(attempt++, refusals, Math.random, Date.now() - downSince));
+  });
+}
+/** Whether an operator's client is not in its world yet, or holds no copy of it that the world has confirmed. */
+const operatorOut = () => operating && (!signedIn || confirmedAt === null);
+/** A command of such a client waits for that while it signs in: unlike a creator's, whose pairing ends connected, its
+ *  first command is often the first the world hears of it, and an empty world is no answer. */
+async function operatorIn() {
+  for (const end = performance.now() + (confirmedAt === null ? OPERATOR_IN_MS : REFRESH_WITHIN); operatorOut() && (taking || ws) && !stopping && performance.now() < end;) await sleep(20);
+}
+function dial() {
   if (stopping) return; // a retry due while the daemon stops opens nothing
   counts.connects++;
   let step = 'hello', ended = false;
@@ -2064,7 +2107,7 @@ function connect() {
     attempt++;
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
-    dropRetry = refusals === 0;
+    dropRetry = refusals === 0 || operating; // an operator's command has just asked whether it still is one
     // A client that has not signed in since it was started asks at its first failed dial: its world may have been archived
     // while this computer was off, and an owner looks right after the start. Not archived, it goes on as one that lost its socket.
     const atStart = archivedDue === null && signedInAt === 0;
@@ -4437,7 +4480,8 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        const run = () => requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))

@@ -106,6 +106,10 @@
 //                                                0.44 m up only with a stair or ladder declared, else listed back
 //                                                (walk.top-too-high); refused define.no-solids (no solids_mm) or
 //                                                define.no-tops (no kept answer: upload it again from here)
+//   souls-god.mjs <verb> ... --world <name> --as-operator [--as <alias>]   the verb as an operator of the site, in
+//                                                that world of it (account/operator.mjs), after `login <world url>
+//                                                --operator`: under an id of its own, never the creator's, and said
+//                                                so in every answer (`acting`); never without the word
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
 //   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
@@ -327,6 +331,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { asOperator, operatorMay } from '../account/operator.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
@@ -2172,9 +2177,12 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
-  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v)) + '\n');
+  let operator = null; // the world's operator home, when the command says --as-operator: every answer says so first
+  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
   try {
-    const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
+    const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
+    if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
+    let inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.help !== undefined) {
@@ -2187,8 +2195,16 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
-    const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
+    let home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     splitSeats(home);
+    if (inOperators >= 0) {
+      operatorMay(asked);
+      if (asked.creator !== undefined) throw usage('--as-operator acts as nobody else: leave --creator out');
+      operator = await asOperator(home, inWorld, { as });
+      ({ home } = operator);
+      answersFor = operator.world;
+      inWorld = undefined;
+    }
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
@@ -2250,7 +2266,7 @@ if (isMain(import.meta.url)) {
     const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
+      if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
