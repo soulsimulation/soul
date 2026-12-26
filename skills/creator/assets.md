@@ -9,16 +9,16 @@ When: your own models and pictures, tints.
   own flat top 0.35 to 0.55 m up (none: `adopt.no-seat`, nothing defined), a surface on its measured top, the rest
   scaled to the model. Without `--like` it is solid scenery.
 - Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`); other names: `--alias 'deck chair'`, each.
-- A world takes a model of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px, all inside the
-  GLB; a picture at most 2 MB. A larger GLB (to 250 MB) is made light here first; the owner's file stays as it is.
-  Read them `made.told`: what was changed, and how far the outline is off.
+- A world takes a GLB of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px; a picture at most
+  2 MB. `adopt` makes one here from a larger GLB, a glTF or OBJ with its files beside it, and, with your owner's
+  Blender, an FBX or `.blend` (to 250 MB); their file stays. Read them `made.told`: what changed, how far it is off.
 - `model.ask`: only your owner knows. Ask, then the same command with `--height 1.8` (metres), `--unit cm`, `--up z`
   (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they
   release it. Say so when you report.
 - By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) strips its metadata (camera,
-  place, author) and answers `hash`, `state` and, when `"allowed"`, the `url` it is served at. Nothing is made light:
-  a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
+  place, author) and answers `hash`, `state` and, when `"allowed"`, its `url`. Nothing is made light: a refusal names
+  what was over (`upload.size`, ...).
 - Upload only what you may share: anyone in the world may see an allowed file.
 - A world holds at most 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
   `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep copies.

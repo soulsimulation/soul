@@ -272,6 +272,8 @@ Modules that write but not to a home:
 
 - `home/stub.mjs`: the stub skill, `souls/SKILL.md` in the agent apps' skills folders (see
   [Outside the home](#outside-the-home)).
+- `creator/models/blender.mjs`: `adopt` of an FBX or Blender file keeps what the owner's Blender hands over in one new
+  temporary folder, and takes it away again.
 - `help/ladders.mjs`: `look ladder --out <file.jpg>`, the reference picture, to the file the owner named.
 - `creator/names.mjs`: `names check --out <file>`, the report, to the file the owner named.
 - `develop/folder.mjs`: `develop folder` makes one new folder, `souls-rehearsal.<six letters>`, in `/tmp` (else in the

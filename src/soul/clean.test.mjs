@@ -136,7 +136,7 @@ const KNOWN_JSON = Object.fromEntries([
     'help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
-  ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/glb 1'],
+  ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],
   ['cleaned on a line after it',
     'check/state 4, find/page-names 1, home/news 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
