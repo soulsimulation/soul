@@ -68,6 +68,7 @@ import { OPS_MOST } from './genesis.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { leftOut, linesOf, saidFirst, SCENE_MARK, WORDS, wordsOf } from './left-out.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { byPiece, isFull } from './revisions.mjs';
@@ -94,8 +95,6 @@ export const EDGE_M = 0.5;
 export const UNEVEN_MOST_MM = 20;
 /** How many free spots are held against the ground at a time in the search for a flat one. */
 const FLAT_BATCH = 400;
-/** The fields a thing's words go in (souls-god.mjs `ABOUT`): title, aliases, description, uses. */
-const WORDS = { title: 4, aliases: 101, what: 106, uses: 109 };
 
 /** What to do about each refusal of a scene (merged into souls-god.mjs FIX). */
 export const SCENE_FIX = {
@@ -432,8 +431,8 @@ export function saveScene(nodes, ids, { name, what, words = new Map(), fields = 
     counts.set(short, n);
     opName.push(`${short}-${n}`);
     const { at, yaw } = poses[k];
-    const w = words.get(String(node.id)) ?? {}, lines = (f) => String(w[f] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const aliases = lines(WORDS.aliases).filter((a) => !/^scene-[a-z0-9-]+-[0-9a-f]+-\d+$/.test(a)).slice(0, ALIASES_MOST - 1), uses = lines(WORDS.uses);
+    const w = words.get(String(node.id)) ?? {};
+    const aliases = linesOf(w[WORDS.aliases]).filter((a) => !SCENE_MARK.test(a)).slice(0, ALIASES_MOST - 1), uses = linesOf(w[WORDS.uses]);
     const said = String(w[WORDS.what] ?? '').trim(), looks = keptFields(fields.get(String(node.id)), own.has(String(node.id)));
     return {
       op: 'place', name: opName[k], kind, in: up === null ? 'spot' : opName[up],
@@ -783,7 +782,7 @@ export async function toldOf(ask, nodes, around, known = null) {
   for (const { node } of sceneNodes(copySpace(nodes), nodes, around).things) {
     const f = await ask({ op: 'fields', node: node.id });
     if (f.ok === false) return f;
-    words.set(String(node.id), f.words ?? {});
+    words.set(String(node.id), wordsOf(node, f));
     fields.set(String(node.id), f.fields ?? {});
   }
   let own = known ?? new Map();
@@ -799,10 +798,23 @@ export function sizesLeft({ fields, own }, nodes) {
   const names = new Map(nodes.map((n) => [String(n.id), n.name])), left = [...fields].filter(([id, f]) => own.has(id) && sized(f)).map(([id]) => nameSaid(names.get(id) ?? id));
   return left.length ? { without_size: left, about_sizes: 'things of kinds you made are saved at their kind\'s own size: the page would draw them wrong at another. For another size define another kind' } : {};
 }
+/** What a save (`scene`) of the things `around` leaves behind of them, `{ say, left_out }`, or `{}`: `told` as `toldOf` gives it. */
+export function leftOf(told, nodes, around, scene) {
+  const { things } = sceneNodes(copySpace(nodes), nodes, around), kept = new Set(things.map(({ node }) => String(node.id))), byId = new Map(nodes.map((n) => [String(n.id), n])), inside = new Map();
+  for (const n of nodes) {
+    if (kept.has(String(n.id)) || !keeps(n) || plainKind(n.kind) === 'eden:door') continue; // a building brings its doors
+    let up = byId.get(String(n.parent));
+    while (up && !kept.has(String(up.id))) up = byId.get(String(up.parent));
+    if (up) inside.set(String(up.id), (inside.get(String(up.id)) ?? 0) + 1);
+  }
+  const left = leftOut(things.map(({ node }, k) => ({ node, op: scene.ops[k] })), { ...told, inside });
+  const say = saidFirst(things.length, left, { sizes: sizesLeft(told, nodes).without_size?.length, inside: [...inside.values()].reduce((a, b) => a + b, 0) });
+  return { ...(say ? { say } : {}), ...(left.length ? { left_out: left } : {}) };
+}
 /** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */
 async function saveOnce(a, ask, { mine, dir }) {
   if (!mine) throw refused('no-home', 'no home to save the scene in');
-  const s = await ask({ op: 'space', over: true });
+  const s = await ask({ op: 'space', over: true, written: true });
   if (s.ok === false) return s;
   const nodes = s.nodes ?? [], told = await toldOf(ask, nodes, a.around);
   if (told.ok === false) return told;
@@ -810,10 +822,10 @@ async function saveOnce(a, ask, { mine, dir }) {
   const file = join(mine, `${scene.name}.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, sceneText(scene));
-  const over = sceneList(dir).some((x) => x.name === scene.name);
+  const over = sceneList(dir).some((x) => x.name === scene.name), { say, ...left } = leftOf(told, nodes, a.around, scene);
   return {
-    ok: true, scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
-    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}), ...sizesLeft(told, nodes),
+    ok: true, ...(say ? { say } : {}), scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
+    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}), ...sizesLeft(told, nodes), ...left,
     place: `${commandPrefix()} god scene place ${scene.name} --at <x,z>`,
   };
 }

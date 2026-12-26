@@ -563,7 +563,7 @@ test('soulsimulation/soulsimulation#9634: scene save keeps heights over the grou
   const daemon = askOf(nodes.map((n) => (/^t-/.test(n.id) && n.parent === 's-0' ? { ...n, over: n.pos[1] - slope(n.pos[0]) } : n)), asked);
   const saved = await runScene({ act: 'save', name: 'hillside', around: ['t-1', 't-4', 't-9'], what: 'Tea on a hill.' }, daemon, { mine: dir });
   assert.equal(saved.ok, true, JSON.stringify(saved));
-  assert.deepEqual(asked[0], { op: 'space', over: true });
+  assert.deepEqual(asked[0], { op: 'space', over: true, written: true });
   const tops = loadScene('hillside', [dir]).ops.filter((o) => o.in === 'spot');
   assert.deepEqual(tops.map((o) => [o.kind, o.at[1]]), [['eden:table', 0], ['eden:chair', 0], ['eden:desk_lamp', 1.8]]);
 
