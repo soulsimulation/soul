@@ -573,8 +573,8 @@ const lineOf = (e) => ({ i: e.i, op: e.op, node: e.node, ...(e.id ? { id: e.id }
 export function heldOf(rows, names, ix) {
   const want = new Set(names), out = new Map();
   for (const r of rows) {
-    if (ix.byId.has(r.id) || !Array.isArray(r.aliases)) continue;
-    for (const a of r.aliases) if (want.has(a.trim()) && !out.has(a.trim())) out.set(a.trim(), { id: r.id, kind: r.kind });
+    if (ix.byId.has(r.id) || !(r.aliases ?? r.called)) continue;
+    for (const a of [...(r.aliases ?? []), ...(r.called ?? [])]) if (want.has(a.trim()) && !out.has(a.trim())) out.set(a.trim(), { id: r.id, kind: r.kind });
   }
   return out;
 }
@@ -615,7 +615,7 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
   const missing = batch.ops.filter((o) => o?.op === 'place' && typeof o.name === 'string' && resolveName(ix, o.name.trim()).status === 'unresolved').map((o) => o.name.trim());
   const unseen = batch.ops.filter((o) => o?.op === 'about' && o.id !== undefined && aboutNode(ix, o).status === 'unresolved').map((o) => String(o.id));
   if (missing.length || unseen.length) {
-    const s = await ask({ op: 'space' });
+    const s = await ask({ op: 'space', written: true });
     if (s.ok === false) return s;
     held = heldOf(s.nodes ?? [], missing, ix);
     heldIds = heldIdsOf(s.nodes ?? [], unseen, ix);

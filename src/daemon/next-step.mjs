@@ -13,6 +13,8 @@ const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 /** An id as the engine reads one (replica effects.rs `read_id`), as text; null for anything else. */
 const idOf = (v) => (Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array && v[0].length === 16 && Number.isSafeInteger(num(v[1])) && num(v[1]) >= 0 ? idText(v) : null);
 const WORD = /^[\w.:/@-]{1,100}$/;
+/** An act's name and an argument's, as a command is written with them. */
+const PLAIN = /^[a-z][a-z0-9_]{0,99}$/;
 /** What a step may hold, whoever runs the world: arguments, and a wait in seconds (a day). More is not read. */
 const ARGS_MOST = 16, WAIT_MOST_S = 86_400;
 /** The most kinds a thing to look for is told by, and where the act then takes it from: the Soul's hand, its hand or near, or
@@ -37,16 +39,31 @@ export function nextOf(bytes) {
   const wait = num(s.get(4));
   if (wait !== undefined) return !s.has(1) && Number.isSafeInteger(wait) && wait >= 0 && wait <= WAIT_MOST_S ? { wait_s: wait } : null;
   const act = s.get(1), on = idOf(s.get(2)), given = s.get(3) ?? [], args = {};
-  if (typeof act !== 'string' || !WORD.test(act) || !on || !Array.isArray(given) || given.length > ARGS_MOST) return null;
+  if (typeof act !== 'string' || !PLAIN.test(act) || !on || !Array.isArray(given) || given.length > ARGS_MOST) return null;
   for (const one of given) {
     const [k, v] = Array.isArray(one) && one.length === 2 ? one : [];
     const value = typeof v === 'string' && WORD.test(v) ? v : Number.isSafeInteger(num(v)) ? num(v) : idOf(v);
     // `k in args`: one given twice, or a name every object has (`__proto__`), which would be lost without a word
-    if (typeof k !== 'string' || !/^\w{1,100}$/.test(k) || k in args || value === null) return null;
+    if (typeof k !== 'string' || !PLAIN.test(k) || k in args || value === null) return null;
     args[k] = value;
   }
   return { act, this: on, ...(given.length ? { args } : {}) };
 }
+
+/** The answer frame `bytes`' words in their parts (a refusal's field 13, `{1: what, 2: own, 3: then, 4: step}`), `{what, own, then, step}`, each `''` where
+ *  it has none: the world's words, the kind's own, what changes by itself, and what to do next. Null where the answer gives none, or not all as text. */
+export function partsOf(bytes) {
+  let frame;
+  try { frame = decode(bytes); } catch { return null; }
+  const a = frame instanceof Map ? frame.get(2) : null, p = a instanceof Map && num(a.get(3)) === 2 ? a.get(13) : null;
+  if (!(p instanceof Map)) return null;
+  const parts = [1, 2, 3, 4].map((n) => p.get(n) ?? new Uint8Array());
+  if (!parts.every((v) => v instanceof Uint8Array)) return null;
+  const [what, own, then, step] = parts.map((v) => new TextDecoder().decode(v));
+  return what ? { what, own, then, step } : null;
+}
+/** The daemon's read of them: a refusal's (`code` 2); else none. */
+export const answerParted = (code, bytes) => (Number(code) === 2 ? partsOf(bytes) : null);
 
 /** The `try` of refused act `r` (its receipt) from its answer's `step` (`nextOf`), or undefined when it has none: that
  *  act, then the refused one again unless the step is it with another choice; or the wait, then it again. What was sent is

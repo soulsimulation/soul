@@ -101,7 +101,7 @@ test('"X by Y": the Xs that stand near a Y, nearest first, when no row holds eve
   const pos = { 'p-1': at(0, 0), 'p-2': at(0, 12), 'p-3': at(0, -6), 'p-4': at(200, 0) };
   const r = ready('a free bench by the pond', park, { spot: (id) => pos[id] });
   assert.deepEqual(r.found.map((f) => f.id), ['p-3', 'p-2'], 'the far bench is left out, the nearest first');
-  assert.deepEqual(r.read, ['near duck pond']);
+  assert.deepEqual(r.read, ['near "duck pond"']);
   assert.deepEqual(ready('a free bench by the pond', park).found, [], 'with no positions, nothing is near');
 });
 

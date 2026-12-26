@@ -4,6 +4,7 @@
 // says as facts too (its field 12, soulsimulation/soulsimulation#10439), which an answer carries as `stays`.
 
 import { idText } from '../brief/copy.mjs';
+import { cleanText } from '../soul/clean.mjs';
 
 /** The most different notes one answer repeats; the rest are counted. */
 export const NOTES_MOST = 8;
@@ -13,7 +14,7 @@ export const STAYS_MOST = 32;
 /** `{ note }` of the answer frame `frame` when the world says something beside its receipt, else `{}`. */
 export function noteIn(frame) {
   const words = frame?.get(2)?.get(8);
-  return words instanceof Uint8Array && words.length ? { note: new TextDecoder().decode(words) } : {};
+  return words instanceof Uint8Array && words.length ? { note: cleanText(new TextDecoder().decode(words)) } : {};
 }
 
 /** `{ note }` of several edits' answers as one, each different note once, or `{}`. */

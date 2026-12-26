@@ -34,7 +34,7 @@ function listener({ parts = 9 } = {}) {
 test('its first part is told as it is carried, the later ones only once they are in; each once', () => {
   const l = listener();
   assert.deepEqual(l.at(0).reads(), []);
-  assert.deepEqual(l.at(5, { carry: 1 }).reads(), ['you carry beam 1 with Bo, for rack bay; 0 of 9 places filled']);
+  assert.deepEqual(l.at(5, { carry: 1 }).reads(), ['you carry beam 1 with Bo, for "rack bay"; 0 of 9 places filled']);
   assert.deepEqual(l.at(9, { carry: 1 }).reads(), []);
   const [line] = l.at(30, { placed: [1] }).calls();
   assert.deepEqual([needsTurn(line), line.in, line.activity, unchargedWhy([line])], [true, [part(1)], BUILD, 'a part it carries in a build']);
@@ -64,5 +64,5 @@ test('a part held up, one set down on the way, another build, and none', () => {
   l.at(120, { carry: 3, placed: [1, 2] }).at(125, { placed: [1, 2, 3] });
   assert.deepEqual(l.reads(null), [], 'left, or over: its end is said by itself');
   assert.deepEqual(l.out().at(126, { carry: 3, placed: [1, 2] }).reads(), [], 'the same build again: no first part');
-  assert.deepEqual(l.at(130, { carry: 4, build: id(7) }).reads(), ['you carry beam 4 with Bo, for rack bay; 0 of 9 places filled'], 'a new build begins anew');
+  assert.deepEqual(l.at(130, { carry: 4, build: id(7) }).reads(), ['you carry beam 4 with Bo, for "rack bay"; 0 of 9 places filled'], 'a new build begins anew');
 });

@@ -13,6 +13,7 @@
 
 import { laidSlot, onOutline } from '../brief/laid.mjs';
 import { SIDE_REACH, turn } from './carry.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 const M = 1_000_000;
 const ONE = 2 ** 30;
@@ -96,7 +97,7 @@ export function toSpot(req, ctx, spot) {
   const things = (ctx.loose?.() ?? []).filter((id) => id !== held && id !== spot).map((id) => ({ id, p: placeOf(id) })).filter((t) => t.p);
   const takenBy = (bay) => things.find((t) => inside(bay, [t.p.pos[0], t.p.pos[2]]));
   const bay = fits.find((x) => !takenBy(x));
-  if (!bay) return no('carry-spot-full', `every bay of ${spot} that takes ${kind} is taken: ${fits.map((x) => `${x.name} by ${takenBy(x).id}`).join(', ')}`);
+  if (!bay) return no('carry-spot-full', `every bay of ${spot} that takes ${kind} is taken: ${fits.map((x) => `${nameSaid(x.name)} by ${takenBy(x).id}`).join(', ')}`);
   // The crew turned about the load's middle so its length lies along the bay (the nearer way), then moved onto it.
   const ends = ctx.crewEnds?.(req.crew)?.at, a = ends ? unit([ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]]) : null;
   let u = bay.axis;

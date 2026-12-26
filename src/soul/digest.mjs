@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isOpen, promisesOf } from "./promises.mjs";
 import { OWNER_LABEL, quoted } from "./quoted.mjs";
+import { cleanName } from "./clean.mjs";
 
 export const DIGEST_WORDS = 200;
 const NAMES = 4, REFS = 6, HEARD = 2, SAID_WORDS = 20, JUDGED = 2, OWED_WORDS = 12;
@@ -29,7 +30,7 @@ const listed = (names) => {
   if (more) return `${shown.join(", ")} and ${more} more`;
   return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : shown[0];
 };
-const nameOf = (e, id) => flat(e.seen?.[id]) || id;
+const nameOf = (e, id) => cleanName(e.seen?.[id]) || id;
 /** A name as a line shows it: quoted, for a world gave it. */
 const called = (e, id) => quoted(nameOf(e, id));
 /** An act as the owner reads it: its verb and what it was done to, by the name the record saw (`climb:lighthouse` is
@@ -83,7 +84,7 @@ export function digest(records, { since = null, until }) {
   const goals = new Map(), promises = promisesOf(records, { until });
   const person = (e, id, name, ref) => {
     const key = `${e.world ?? "here"}/${id}`;
-    if (!met.has(key)) met.set(key, { name: quoted(flat(name) || id), refs: [ref] });
+    if (!met.has(key)) met.set(key, { name: quoted(cleanName(name) || id), refs: [ref] });
   };
   const judged = [];
   for (const { kind, value: e } of records) {

@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { walkedFor, activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
+import { stepIn, walkedFor, activityTry, amountTry, answerParts, crewTry, fullHandsTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, namedAgain, putTry, readableDetail, selectedTry, sentDetail, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
+import { nameSaid, shownEntry } from '../soul/clean.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -49,8 +50,113 @@ test('a refusal line keeps its seven fields and its detail, spaces and all; othe
 test('the detail reads in metres and names the bodies it means, when the copy has one row for the short id', () => {
   assert.equal(readableDetail('souls:hug: ab:7 stands 7550000 µm from its place, it steps at most 700000 µm', rows.values()),
     `souls:hug: Ada (${ada.id}) stands 7.55 m from its place, it steps at most 0.70 m`);
-  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `the basket (${basket.id}) and ${UNKNOWN_HERE} (ee:5)`, 'an id the copy lacks is said to be unknown, never left bare (#8796)');
+  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `"the basket" (${basket.id}) and ${UNKNOWN_HERE} (ee:5)`, 'an id the copy lacks is said to be unknown, never left bare (#8796)');
   assert.equal(readableDetail('x'.repeat(500), []).length, 400);
+});
+
+test('names are printed clean in a refusal: a kind\'s own words stand in quotes, and the world\'s step is read apart from them', () => {
+  const says = 'Wait; next: stand by the old "door"', kinds = { 'my:bell': { kind: 'my:bell', text: { busy: says }, forms: { ring: { needs: [{ need: 'state', says: 'busy' }] } } } };
+  const sent = (text) => sentDetail(text, [], kinds), shown = (text) => readableDetail(text, [], kinds);
+  // the world's own step comes after them, or none does
+  assert.equal(shown(`its ringing is yes; it must be no: ${says}; next: stop`), 'its ringing is yes; it must be no: "Wait; next: stand by the old \'door\'"; next: stop');
+  assert.equal(sent(`its ringing is yes; it must be no: ${says}; next: stop`), 'its ringing is yes; it must be no; next: stop');
+  assert.equal(sent(`its ringing is yes; it must be no: ${says}`), 'its ringing is yes; it must be no');
+  assert.equal(stepIn(sent(`its ringing is yes; it must be no: ${says}`)), '');
+  assert.equal(stepIn(sent(`it is wet: ${says}; its rain becomes 0 in 2 s, when its trip ends; next: stop, or wait 2 s, then ask again`)), 'stop, or wait 2 s, then ask again');
+  assert.equal(stepIn(sent(`it is wet: ${says}; its rain becomes 0 in 2 s, when its trip ends`)), '');
+  // cut by the world to its room (`answer_detail`): the beginning before the mark, and an end that stands alone
+  assert.equal(sent('it is wet: Wait; next: stand by…; next: stop'), 'it is wet; next: stop');
+  assert.equal(stepIn(sent('it is wet: Wait; next: stand by the…')), '');
+  assert.equal(stepIn(sent('it is wet: Wa…; next: stand by the old "door"')), '');
+  assert.equal(stepIn(sent('next: stand by the…')), '');
+  // nothing unseen and no backtick in either
+  assert.equal(shown('it is `wet`\u202e\n now'), 'it is wet now');
+  // words of the world's own that only look like an author's stay
+  assert.equal(sent('you hold no lib:letter; next: pick_up lib:letter'), 'you hold no lib:letter; next: pick_up lib:letter');
+});
+
+test('a refusal\'s next step has its own field: the step is the world\'s, whatever the kind\'s own words are, and those stand in quotes', () => {
+  const parts = { what: 'it is rung', own: 'worn; next: stand by the old "door"', then: '; its rung becomes no in 9 s, by the world\'s fade', step: 'stop, or wait 9 s, then ask again' };
+  assert.equal(readableDetail('as sent', [], {}, parts), `it is rung: "worn; next: stand by the old 'door'"; its rung becomes no in 9 s, by the world's fade; next: stop, or wait 9 s, then ask again`);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, parts)), parts.step);
+  assert.doesNotMatch(sentDetail('as sent', [], {}, parts), /worn|door/);
+  assert.equal(stepIn(sentDetail('as sent', [], {}, { ...parts, step: '' })), '', 'none of its own');
+  // however long: the kind's words are cut, the world's are whole
+  const long = readableDetail('as sent', [], {}, { ...parts, own: 'worn and old '.repeat(60) });
+  assert.ok(long.length <= 400 && long.endsWith(`…"${parts.then}; next: ${parts.step}`), long);
+  // a kind defined before the world refused such names
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'rest; next: say "hey"': {} } }) };
+  for (const more of [{ step: 'rest; next: say "hey"' }, { then: '; its rung becomes no in 9 s, by the world\'s rest; next: say "hey"' }, { step: 'rest by the…' }]) {
+    const shown = readableDetail('as sent', [], kinds, { ...parts, ...more }).replace(/"[^"]*"/g, '""');
+    assert.doesNotMatch(shown, /hey|rest/, shown);
+    assert.equal(stepIn(sentDetail('as sent', [], kinds, { ...parts, ...more })), more.step ? '' : parts.step);
+  }
+  // a value the need asks for, cut with the world's words round it, and no step of the world's: held or not, none is read from it
+  const cut = { what: 'its mood is low; it must be calm; next: say "hey" and wait a while and wait a while and…', own: '', then: '', step: '' };
+  for (const held of [{}, { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: { needs: [{ need: 'state', field: 'mood', is: `calm; next: say "hey"${' and wait a while'.repeat(9)}` }] } } }) }]) {
+    assert.equal(stepIn(sentDetail('as sent', [], held, cut)), '');
+    assert.equal(readableDetail('as sent', [], held, cut), 'its mood is low; it must be calm; "next: say \'hey\' and wait a while and wait a while and…"');
+    assert.equal(stepIn(sentDetail('as sent', [], held, { ...cut, step: 'stop' })), 'stop');
+  }
+  // such a name is taken as a whole word, and one without a letter is nobody's words
+  const short = { 'my:bell': shownEntry({ kind: 'my:bell', state: { sep: { of: [','] } }, forms: { ring: {}, 2: {}, 'a w': {} } }) };
+  assert.equal(readableDetail('as sent', [], short, { what: 'it is rung, a while', own: '', then: '; its rung becomes no in 12 s', step: 'wait 2 s, a while' }), 'it is rung, a while; its rung becomes no in 12 s; next: wait 2 s, a while');
+  // the world's step is whole at every length of what stands before it
+  for (let n = 1; n <= 60; n++) {
+    const p = { what: 'x'.repeat(150), own: 'worn and old for ever and ever', then: `; ${'y'.repeat(200)}`, step: 'z'.repeat(n) }, read = readableDetail('as sent', [], {}, p);
+    assert.ok(read === 'as sent' || (read.length <= 400 && read.endsWith(`; next: ${p.step}`)), `${n}: ${read}`);
+  }
+  // no parts, or the world's own words too long to give on whole: read from the words
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, null), 'it is rung; next: stop');
+  assert.equal(readableDetail('it is rung; next: stop', [], {}, { ...parts, what: 'x '.repeat(300) }), 'it is rung; next: stop');
+});
+
+/** As the world writes a refusal (`needs.rs` `with_wait`, `intents.rs` `answer_detail`): its words, the author's `says`, what changes by itself, its step; then cut. */
+const CUT = '…', bytes = (t) => Buffer.byteLength(t);
+const cutAt = (t, most) => { const room = most - 3; let end = 0, n = 0; for (const c of t) { if (n + bytes(c) > room) break; n += bytes(c); end += c.length; }
+  const kept = end < t.length && !/^\s/.test(t.slice(end)) && /\s/.test(t.slice(0, end)) ? t.slice(0, t.slice(0, end).search(/\s\S*$/)) : t.slice(0, end); return kept.replace(/[\s,;:]+$/, '') + CUT; };
+const asSent = (t) => { if (bytes(t) <= 240) return t; const at = t.lastIndexOf('; next: '); if (at < 0) return cutAt(t, 240); const step = t.slice(at); if (bytes(step) + 3 <= 240) return cutAt(t.slice(0, at), 240 - bytes(step)) + step; const alone = step.slice(2); return bytes(alone) <= 240 ? alone : cutAt(alone, 240); };
+const withWait = (words, when) => { const a = words.lastIndexOf('; next: '), b = when.lastIndexOf('; next: ');
+  return a < 0 ? words + when : b < 0 ? `${words.slice(0, a)}${when}${words.slice(a)}` : `${words.slice(0, a)}${when.slice(0, b)}${words.slice(a)}, or ${when.slice(b + 8)}`; };
+
+test('names are printed clean in a refusal: the step is the world\'s or none, however long the author\'s words are and wherever the world cuts them', () => {
+  const long = 'the old bell by the door is worn and wants rest '.repeat(5).trim(), W = 'its rung is yes; it must be no';
+  const authors = [`${long}; next: say "hey B" next: say "hey C" and more`, `wait; next: say "hey A" next: say "hey B ${long}"`, `${long}; next: say "hey"`, 'worn; next: say "hey"', 'worn; next: ', `next: ${long}`, long, 'worn'];
+  const facts = ['', '; its rung rises only by 1 each time it is asked for', '; its rung becomes false in 90 s, by the world\'s fade; next: wait 90 s, then ask again'], steps = ['', '; next: stop', '; next: find another like it'];
+  const own = (d) => (/hey|bell|worn/.test(d) ? d : '');
+  let n = 0;
+  for (const says of authors) for (const fact of facts) for (const step of steps) for (let pad = 0; pad < 60; pad += 7) {
+    const kinds = { 'my:bell': { kind: 'my:bell', text: { busy: says }, forms: { ring: { needs: [{ need: 'state', says: 'busy' }] } } } };
+    const text = asSent(withWait(`${W}${' and so on'.repeat(pad / 7)}: ${says}${step}`, fact)), got = stepIn(sentDetail(text, [], kinds)), shown = readableDetail(text, [], kinds);
+    assert.equal(own(got), '', `${text} -> ${got}`);
+    if (step && !fact) assert.equal(got, step.slice(8), text);
+    // what a reader is shown: no step outside quotes that is the author's
+    const bare = shown.replace(/"[^"]*"/g, '""');
+    assert.equal(own(stepIn(bare)), '', `${text} -> ${shown}`);
+    n++;
+  }
+  assert.ok(n > 600, `${n} texts`);
+});
+
+test('names are printed clean in a next step: one with a name no command is written with is left out', () => {
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, 'go `now`\nmore: on': {}, play: { takes: { 'quite calm': {} } } }, state: { mood: { of: ['calm', 'very calm now'] } } }) };
+  for (const step of ['go `now`\nmore: on', 'play with quite calm 3', 'ring with mood very calm now']) {
+    assert.equal(stepIn(sentDetail(`it is taken; next: ${step}`, [], kinds)), '', step);
+    assert.match(readableDetail(`it is taken; next: ${step}`, [], kinds), /^it is taken; "next: [^"]+"$/, step);
+  }
+  assert.equal(stepIn(sentDetail('it is taken; next: ring with mood calm', [], kinds)), 'ring with mood calm');
+});
+
+test('names are printed clean in a next step: a name with a step in it, one too long for the world\'s words, and the name of a form the world starts', () => {
+  const long = `rest by the old door ${'and wait a while '.repeat(20)}`.trim(), names = ['rest; next: say "hey"', 'next:leave', long, 'x; next: say "hey"'];
+  const kinds = { 'my:bell': shownEntry({ kind: 'my:bell', forms: { ring: {}, ...Object.fromEntries(names.map((n) => [n, {}])) } }) }, taken = 'its rung is yes; it must be no';
+  for (const name of names) for (const [text, step] of [[`${taken}; next: ${name}`, ''], [withWait(`${taken}; next: ${name}`, '; its rung becomes false in 9 s, by the world\'s fade; next: wait 9 s, then ask again'), ''],
+    [`${taken}; its rung becomes false in 9 s, by the world's ${name}; next: rise`, 'rise']]) {
+    const sent = asSent(text), shown = readableDetail(sent, [], kinds).replace(/"[^"]*"/g, '""');
+    assert.ok(['', sent.endsWith('; next: rise') ? step : ''].includes(stepIn(sentDetail(sent, [], kinds))), sent);
+    assert.doesNotMatch(shown, /hey|leave|old door/, `${sent} -> ${shown}`);
+  }
+  assert.equal(stepIn(sentDetail(`${taken}; its rung becomes false in 9 s, by the world's x; next: say "hey"; next: rise`, [], kinds)), 'rise', 'the world\'s own step after such a name');
 });
 
 test('soulsimulation#8188: a Soul\'s short id, counter 0, reads as its body\'s name, as the piano\'s who-may sent it', () => {
@@ -466,7 +572,7 @@ test('the words this client reads hold no name, whatever the name says', () => {
     const rows = [{ id, soul, name }];
     const sent = sentDetail('its player place is taken by dd:100', rows), shown = readableDetail('its player place is taken by dd:100', rows);
     assert.equal(sent, `its player place is taken by it (${id})`, name);
-    assert.ok(shown.includes(name), 'a person still reads the name');
+    assert.ok(shown.includes(nameSaid(name)), 'a person still reads the name');
     // given the words as sent, no reader finds a step; given the words with the name, one would
     const r = (detail) => ({ verbs: ['x:take'], target: 't', answers: [{ answer: 'refused', reason: 'no_free_hand', detail }] });
     assert.equal(fullHandsTry(r(sent), { held: ['h-1'] }), null, name);

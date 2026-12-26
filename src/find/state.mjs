@@ -22,6 +22,7 @@
 
 import { activityWord } from '../together/members.mjs';
 import { placeOf } from '../daemon/reads.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** A field the copy holds by number, or by number as a big integer. */
 const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
@@ -109,9 +110,9 @@ function soulOf(row, rows, around, posture) {
  *  each only when its fact is there, joined by `; `; null for none. */
 export function doingOf(s) {
   const out = [];
-  if (s.on) out.push(`${POSTURE[s.on.posture] ? `${POSTURE[s.on.posture]} ` : ''}on ${s.on.name}`);
-  if (s.holding) out.push(`holding ${s.holding.map((h) => h.name).join(', ')}`);
-  for (const a of s.activity ?? []) out.push(`in ${/^[aeiou]/.test(a.word) ? 'an' : 'a'} ${a.word}${a.with.length ? ` with ${a.with.join(', ')}` : ''}`);
+  if (s.on) out.push(`${POSTURE[s.on.posture] ? `${POSTURE[s.on.posture]} ` : ''}on ${nameSaid(s.on.name)}`);
+  if (s.holding) out.push(`holding ${s.holding.map((h) => nameSaid(h.name)).join(', ')}`);
+  for (const a of s.activity ?? []) out.push(`in ${/^[aeiou]/.test(a.word) ? 'an' : 'a'} ${a.word}${a.with.length ? ` with ${a.with.map((n) => nameSaid(n)).join(', ')}` : ''}`);
   return out.length ? out.join('; ') : null;
 }
 const POSTURE = { sit: 'sitting', lie: 'lying' };
@@ -127,10 +128,10 @@ export function stateWordsOf(s) {
       const way = v.claimed ? `; ${v.claimed} claimed by ${v.claimed === 1 ? 'a Soul' : 'Souls'} on the way` : '';
       out.push(v.free > 0 ? { word: 'free', said: `free (${v.free} of ${v.of} places${way})` } : { word: 'taken', said: `taken (all ${v.of} places${way})` });
     }
-    else if (name === 'heldBy') out.push({ word: 'held', said: `held by ${v.name}` });
+    else if (name === 'heldBy') out.push({ word: 'held', said: `held by ${nameSaid(v.name)}` });
     else if (name === 'moving') out.push({ word: 'moving', said: 'moving' });
-    else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${v.name}` }); }
-    else if (name === 'holding') { const said = `holding ${v.map((h) => h.name).join(', ')}`; out.push({ word: 'holding', said }, { word: 'carrying', said }); }
+    else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${nameSaid(v.name)}` }); }
+    else if (name === 'holding') { const said = `holding ${v.map((h) => nameSaid(h.name)).join(', ')}`; out.push({ word: 'holding', said }, { word: 'carrying', said }); }
     else if (name === 'activity') continue;
     else if (name === 'alone') out.push({ word: 'alone', said: `alone (no one within ${ALONE_M} m, in no activity)` });
     else if (v === true) out.push({ word: name, said: name });

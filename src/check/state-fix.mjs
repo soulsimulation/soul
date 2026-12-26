@@ -27,7 +27,7 @@
 // `times` or `again` when once is not enough, `first` with its own refusal now. Generic: no kind is named; what a
 // kind's forms do is read from its entry.
 
-import { refusalWords } from './words.mjs';
+import { refusalParts } from './words.mjs';
 
 const MOST_TIMES = 8;
 const STATE_NEEDS = new Set(['state', 'sum', 'any']);
@@ -167,9 +167,8 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
     const r = JSON.parse(decide(JSON.stringify({ kinds, act, state, asker })));
     // not refused, or refused only for an argument the agent gives with it
     if (r.verdict !== 'no' || r.reason === 'bad_input') return null;
-    const e = kinds[target.kind], words = refusalWords(r, { ...act, need: Number.isInteger(r.need) ? e.forms?.[act.form]?.needs?.[r.need] : undefined, entry: e, state, kinds });
-    const cut = words.indexOf('; next: ');
-    return cut < 0 ? { said: words } : { said: words.slice(0, cut), next: words.slice(cut + 8) };
+    const e = kinds[target.kind];
+    return refusalParts(r, { ...act, need: Number.isInteger(r.need) ? e.forms?.[act.form]?.needs?.[r.need] : undefined, entry: e, state, kinds });
   };
 
   // A form's effects on this thing's fields as a step, for the fields `tg` a refusal wants as `want`. `args`: what
@@ -320,9 +319,8 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
         return r && r.times === 1 && !r.nearer;
       });
       if (!met) continue;
-      const words = refusalWords({ ...no, fix: before }, { this: c.this, form: name, need: f.needs[no.need], entry, state, kinds });
-      const cut = words.indexOf('; next: ');
-      late.push({ from: 'forms', form: name, first: cut < 0 ? { said: words } : { said: words.slice(0, cut), next: words.slice(cut + 8) } });
+      const first = refusalParts({ ...no, fix: before }, { this: c.this, form: name, need: f.needs[no.need], entry, state, kinds });
+      late.push({ from: 'forms', form: name, first });
     }
   }
   if (!found.length && late.length) return late[0];

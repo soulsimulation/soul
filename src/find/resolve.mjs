@@ -42,11 +42,11 @@ function readied(f, { rows, kinds, kids, self, unreached }) {
   // a named part: its thing's place, its state and the act that uses it
   if (f.scale === 'part') {
     return { id: f.id, name: f.name, scale: 'part', of: f.of, ...(f.path ? { path: f.path } : {}), ...(f.in ? { in: f.in } : {}),
-      ...(f.metres !== undefined ? { metres: f.metres } : {}), ...(f.state ? { state: [f.by ? `${f.state} (${f.by})` : f.state] } : {}), acts: [`act ${f.act}`] };
+      ...(f.metres !== undefined ? { metres: f.metres, ...(f.dir ? { dir: f.dir } : {}) } : {}), ...(f.state ? { state: [f.by ? `${f.state} (${f.by})` : f.state] } : {}), acts: [`act ${f.act}`] };
   }
   const row = rows.get(f.id);
   const base = { id: f.id, name: f.name, kind: f.kind, ...(row?.scale ? { scale: row.scale } : {}), ...(f.path ? { path: f.path } : {}), ...(f.in ? { in: f.in } : {}),
-    ...(f.metres !== undefined ? { metres: f.metres } : {}), ...(f.apart ? { apart: f.apart } : {}) };
+    ...(f.metres !== undefined ? { metres: f.metres, ...(f.dir ? { dir: f.dir } : {}) } : {}), ...(f.apart ? { apart: f.apart } : {}) };
   // an activity: who is in it and how to join it
   if (f.members) {
     return { ...base, scale: 'activity', ...(f.activity ? { activity: f.activity } : {}), members: f.members, started: f.started,
@@ -89,7 +89,7 @@ export function meantOf(found, words, { forId = null, most = MEANT_MOST } = {}) 
     const sendable = (f.acts ?? []).map((a) => a.replace(/\s+\[[^\]]*\]/g, '')).filter((a) => !a.includes('<'));
     const pick = sendable.find(asked) ?? sendable[0] ?? null;
     const act = pick && pick.startsWith('act ') ? `${pick}${forId ? ` --for ${forId}` : ''} --wait` : pick;
-    return { id: f.id, name: f.name, ...(f.scale ? { scale: f.scale } : {}), ...(f.in ? { in: f.in } : {}), ...(f.metres !== undefined ? { metres: f.metres } : {}),
+    return { id: f.id, name: f.name, ...(f.scale ? { scale: f.scale } : {}), ...(f.in ? { in: f.in } : {}), ...(f.metres !== undefined ? { metres: f.metres, ...(f.dir ? { dir: f.dir } : {}) } : {}),
       ...(f.on ? { on: f.on.name } : {}), ...(f.doing ? { doing: f.doing } : {}), ...(f.state?.length ? { state: f.state } : {}), ...(act ? { act } : {}) };
   });
 }

@@ -20,6 +20,7 @@ import { byName } from '../brief/brief.mjs';
 import { askable, chainOf, find, inOf, isKindRow, upOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { middleOn, placeIn } from '../brief/laid.mjs';
+import { dirOf } from '../view/where.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
 /** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
@@ -115,11 +116,14 @@ const measuredAt = (r, f) => {
   return m ? { ...f, pos: turn(f.rot, [m[0], 0, m[1]]).map((c, k) => c + f.pos[k]), posed: true } : f;
 };
 /** How far each row is from node `id`, metres (`row => metres`), or null when the copy lacks it. `placed`: `find`'s
- *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there). */
+ *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there).
+ *  `dir(row)`: which way it is, a compass word (`../view/where.mjs`), or undefined where there is none to speak of. */
 export function metresFrom(rows, id, { placed = false } = {}, memo = new Map()) {
   const at = id ? measuredAt(rows.get(id), placeOf(rows, id, memo))?.pos : null;
   if (!at) return null;
-  return (r) => { const o = measuredAt(rows.get(r.id), placeOf(rows, r.id, memo)), p = o && (o.posed || !placed) ? o.pos : null; return p ? Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6 : undefined; };
+  const spot = (r) => { const o = measuredAt(rows.get(r.id), placeOf(rows, r.id, memo)); return o && (o.posed || !placed) ? o.pos : null; };
+  return Object.assign((r) => { const p = spot(r); return p ? Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) / 1e6 : undefined; },
+    { dir: (r) => { const p = spot(r); return p ? dirOf((p[0] - at[0]) / 1e6, (p[2] - at[2]) / 1e6) : undefined; } });
 }
 /** The ids within `metres` of the anchor, by distance; `{error}` when the anchor is not in the copy. */
 function around(rows, q, me) {

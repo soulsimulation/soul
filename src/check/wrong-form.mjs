@@ -5,12 +5,14 @@
 //
 // `ctx` is `{ rows, kinds, me, find, findOne, extra }`: the copy's rows by id, the kind entries held here, this Soul's
 // body row (or null), `find(words, verb)` → found rows as the `find` command gives them (nearest first), `findOne` the
-// same search's whole answer (`found`, `tied`, `unmatched`, `read`), and `extra`, the act words no kind names (the
-// world's moves, the hands' words).
+// same search's whole answer (`found`, `tied`, `unmatched`, `read`), `extra`, the act words no kind names (the
+// world's moves, the hands' words), and `hands`, the everyday words for the body's hand acts (`take`: `pick_up`).
 
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
-import { rolesOf } from '../together/join.mjs';
+import { buildOf, rolesOf } from '../together/join.mjs';
+import { metresText } from '../view/where.mjs';
+import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The most choices a refusal names. */
@@ -21,6 +23,33 @@ export const CODES = ['act-needs-an-id', 'act-missing-colon', 'act-not-offered']
 export function isActWord(w, { kinds, extra }) {
   const snake = String(w).replace(/-/g, '_');
   return extra.has(snake) || extra.has(String(w)) || Object.values(kinds).some((k) => Object.hasOwn(k?.forms ?? {}, snake));
+}
+
+/**
+ * soulsimulation/soulsimulation#9535: word `verb` as an act of the Soul's own body on a thing: `{form, arg}`, the body's form (`hands`: `take`
+ * is its `pick_up`) and the argument the thing goes in; null for any other. No thing's kind offers such an act, so what
+ * its words name is looked for among all things, not among those that offer it (`oneMatch`, `phraseAct`).
+ */
+export function bodyActOn(verb, { kinds, me, hands = {} }) {
+  const form = hands[verb] ?? String(verb).replace(/-/g, '_'), takes = kinds[me?.entry ?? me?.kind]?.forms?.[form]?.takes;
+  const arg = Object.entries(takes ?? {}).find(([, t]) => t?.type === 'thing' && !t.select)?.[0];
+  return arg ? { form, arg } : null;
+}
+
+/** Find's answer to `words` for act `verb`: among the things that offer it, or among all for an act of the body's own
+ *  (`bodyActOn`) that none of them offers: a Soul that holds a lamp offers its own `look_at`, and is not the lamp. */
+function meantBy(verb, words, ctx) {
+  const form = String(verb).replace(/-/g, '_'), a = ctx.findOne?.(words, form === 'walk' ? null : form) ?? null;
+  return form !== 'walk' && bodyActOn(verb, ctx) && noThing(a) ? ctx.findOne?.(words, null) ?? null : a;
+}
+const noThing = (a) => (a?.found ?? []).every((r) => r.soul !== undefined);
+
+/** The things `words` name for an act of the body's own, by the same rule (`meantBy`), each with that act on its id: the
+ *  choices of its refusal. Null when a thing's own kind offers the act, or none is named. */
+export function bodyChoices(verb, words, ctx) {
+  if (verb === 'walk' || !bodyActOn(verb, ctx) || !noThing(ctx.findOne?.(words, String(verb).replace(/-/g, '_')))) return null;
+  const a = ctx.findOne?.(words, null), rows = (a?.found ?? []).slice(0, a?.tied || CHOICES_MOST).filter((r) => ID.test(String(r.id)) && r.id !== ctx.me?.id);
+  return rows.length ? rows.map(({ id, name, metres, dir, in: at }) => ({ id, name, ...(metres !== undefined ? { metres } : {}), ...(dir ? { dir } : {}), ...(at ? { in: at } : {}), act: `${verb}:${id}` })) : null;
 }
 
 /** A refusal by name, with the first of `acts` ({act, name}) as its `try` and the rest as `choices`. `reason`: the
@@ -59,12 +88,12 @@ function actsOnFound(verb, words, { find, me }, only = false) {
  * verb takes a row whose kind offers it, and never one of several. `resolved` says what was meant, and how a forgiven
  * word was read (`read`).
  */
-export function oneMatch(verb, words, { findOne, me }) {
-  const form = String(verb).replace(/-/g, '_');
-  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
+export function oneMatch(verb, words, ctx) {
+  const form = String(verb).replace(/-/g, '_'), { me } = ctx;
+  const a = String(words ?? '').trim() ? meantBy(verb, words, ctx) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
-  return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
+  return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres, ...(row.dir ? { dir: row.dir } : {}) } : {}),
     ...(row.in ? { in: row.in } : {}), ...(a.read?.length ? { read: a.read } : {}) } };
 }
 
@@ -92,15 +121,17 @@ export function nearestOf(a) {
  */
 export function phraseAct(words, ctx) {
   const m = /^([a-z][a-z_-]*)\s+(\S[\s\S]*)$/i.exec(String(words).trim()), verb = m?.[1].toLowerCase();
-  if (!m || verb === 'walk' || !isActWord(verb, ctx) || !actsOnFound(verb, m[2], ctx, true).length) return null;
+  if (!m || verb === 'walk' || !isActWord(verb, ctx)) return null;
+  const a = actsOnFound(verb, m[2], ctx, true).length ? null : bodyActOn(verb, ctx) ? meantBy(verb, m[2], ctx) : { found: [] };
+  if (a && (!a.found?.length || a.unmatched?.length)) return null;
   const whole = nearestOf(ctx.findOne?.(String(words).trim(), null));
   return String(whole?.name ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(verb) ? null : `${verb}:${m[2]}`;
 }
 
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
-const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${a.metres} m` : ''})`).join('; ');
-const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})`
-    : `: nothing in the copy goes by those words${near.length ? `; nearest names: ${near.join(', ')}` : ''}; look, or find it by other words`);
+const line = (acts) => acts.map((a) => `${a.act} (${nameSaid(a.name)}${typeof a.metres === 'number' ? `, ${metresText(a.metres, a.dir)}` : ''})`).join('; ');
+const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${nameSaid(acts[0].name)})`
+    : `: nothing in the copy goes by those words${near.length ? `; nearest names: ${near.map((n) => nameSaid(n, '', NAME_SHOWN)).join(', ')}` : ''}; look, or find it by other words`);
 
 /**
  * `<verb>:<words>` where the words are not an id. The world refuses it as sent: a verb on no node. `ready` (souls#7288):
@@ -108,7 +139,7 @@ const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0
  * the act on its id, in one line; with none, the names nearest the words.
  */
 export function needsAnId(verb, words, ctx, ready = []) {
-  const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres })) : actsOnFound(verb, words, ctx);
+  const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: r.act ?? `${verb}:${r.id}`, name: r.name, metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) })) : actsOnFound(verb, words, ctx);
   const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
   // several: the candidates in one line, the act on each id, short enough to be read whole (`answerOf` keeps 300)
@@ -128,6 +159,12 @@ function nearNames(words, { findOne }) {
  */
 export function noSuchAct(verb, words, ctx) {
   const a = ctx.findOne?.(words, null), row = nearestOf(a) ?? a?.found?.[0];
+  // `act join:<name>` is run as the `join` command (`joinOfAct`): of two things that go by the name none is taken, each is named with its id
+  if (/^(join|leave)$/.test(verb) && a?.tied > 1) {
+    const acts = a.found.slice(0, Math.min(a.tied, CHOICES_MOST)).filter((r) => ID.test(String(r.id))).map((r) => ({ command: `${verb} ${r.id}`, name: r.name, ...(typeof r.metres === 'number' ? { metres: r.metres } : {}) }));
+    const e = helped('act-needs-an-id', `${verb}:${words} names ${a.tied} things, so nothing was sent; send one: ${line(acts.map((x) => ({ ...x, act: x.command })))}`, acts, 'intent.not-a-form-on-a-node');
+    delete e.try; return e;
+  }
   if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return null;
   return notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
 }
@@ -152,19 +189,20 @@ export function missingColon(verb, rest, ctx) {
  *  other offers are named as what it offers, never as the act that was meant (soulsimulation#9749); and a Soul with no
  *  body in the world (`ctx.away`) is told how to come in, since the act may be its body's own. A `join` or
  *  `leave` of a thing with roles (souls#7325: what `to_join` lists, from the same roles, `rolesOf`) is the `join` or
- *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. */
+ *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. So is one of an open
+ *  activity, and of a thing Souls build together (a rack bay: `buildOf`), whose `join` joins its build or begins it. */
 export function notOffered(form, id, ctx) {
   const row = ctx.rows.get(id), name = row?.name ?? id, entry = ctx.kinds[row?.entry ?? row?.kind];
-  const roles = rolesOf(entry);
-  if ((form === 'join' || form === 'leave') && roles.length) {
+  const roles = rolesOf(entry), asked = form === 'join' || form === 'leave';
+  if (asked && (roles.length || row?.members || buildOf(row, { kinds: ctx.kinds, entryOf: (r) => ctx.kinds[r.entry ?? r.kind] }))) {
     const cmds = form === 'leave' ? [`leave ${id}`] : [`join ${id}`, ...roles.map((r) => `join ${id} ${r.role}`)];
     const acts = cmds.slice(0, CHOICES_MOST).map((command) => ({ command, name }));
-    return Object.assign(new Error(`${form}:${id} is not an act: ${name} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {
+    return Object.assign(new Error(`${form}:${id} is not an act: ${nameSaid(name)} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {
       code: 'act-not-offered', reason: 'bad_input', try: { command: cmds[0], name }, ...(acts.length > 1 ? { choices: acts } : {}) });
   }
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
-  const near = nearActs(own, form, entry, ctx.kinds), offers = `${name} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})`;
+  const near = nearActs(own, form, entry, ctx.kinds), offers = `${nameSaid(name)} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})`;
   const mine = (o) => ({ act: o.act, name });
   const acts = [...near.map(mine), ...elsewhere, ...own.filter((o) => !near.includes(o)).map(mine)].slice(0, CHOICES_MOST);
   if (!near.length && !elsewhere.length) {
@@ -172,7 +210,7 @@ export function notOffered(form, id, ctx) {
     delete e.try; return e;
   }
   // whose each act is: another thing's is said to be, since two things may go by one name
-  const other = elsewhere[0] && `${elsewhere[0].act} (another thing, ${elsewhere[0].name})`;
+  const other = elsewhere[0] && `${elsewhere[0].act} (another thing, ${nameSaid(elsewhere[0].name)})`;
   const tries = !other ? said(acts) : near.length ? `${said(acts)}; or ${other}` : `: try ${other}`;
   return helped('act-not-offered', `${offers}${tries}`, acts, 'bad_input');
 }

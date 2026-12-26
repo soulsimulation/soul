@@ -32,7 +32,7 @@ test('A1: in Eden\'s busiest room and busiest place, the brief is under 2,000 by
     assert.ok(bytes(b) < BRIEF_MOST, `${what}: ${bytes(b)} bytes`);
     const named = b.here.length;
     assert.ok(named > 0);
-    if (named < cap.things) assert.equal(b.left[0], `${cap.things - named} more things in ${b.room.name}: find them by name`);
+    if (named < cap.things) assert.equal(b.left[0], `${cap.things - named} more things in "${b.room.name}": find them by name`);
     assert.equal(b.left.at(-1), 'the world beyond these places: search it with find');
     assert.ok(!NO_COORDINATES.test(JSON.stringify(b)), 'no coordinates');
     if (process.env.R7_REPORT) console.log(JSON.stringify({ eden: what, room: b.room.name, things: cap.things, named, bytes: bytes(b) }));
@@ -46,7 +46,7 @@ test('A1: in a hall of 1,000 things and 200 bodies, under 2,000 bytes; the bodie
   assert.equal(b.bodies, 200);
   assert.ok(b.here.every((n) => n.startsWith('long table chair')), 'no body named, nor me');
   assert.equal(b.here[0], 'long table chair 0');
-  assert.equal(b.left[0], `${1000 - b.here.length} more things in Great Hall: find them by name`);
+  assert.equal(b.left[0], `${1000 - b.here.length} more things in "Great Hall": find them by name`);
   if (process.env.R7_REPORT) console.log(JSON.stringify({ hall: 1000, bodies: 200, named: b.here.length, bytes: bytes(b) }));
 });
 
@@ -196,7 +196,7 @@ test('a held titled book has one name in look, find and inspect, and its title f
   assert.deepEqual(look, ['The Eden Breakfast Book'], 'look: holding');
   assert.equal(inspect, 'The Eden Breakfast Book', 'inspect: name');
   assert.deepEqual([byTitle.id, byTitle.name], ['b', 'The Eden Breakfast Book'], 'find <title>: the book');
-  assert.deepEqual([bea.id, bea.doing], ['bea', 'holding The Eden Breakfast Book'], 'find: the Soul holding it');
+  assert.deepEqual([bea.id, bea.doing], ['bea', 'holding "The Eden Breakfast Book"'], 'find: the Soul holding it');
   assert.equal(find(named, 'book 18', { kinds, self: 's-me' }).found[0].id, 'b', 'its old name finds it still');
   assert.equal(named.get('b').words[29], 'The Eden Breakfast Book', 'its words kept, unprinted');
   assert.equal(titledRows(named, kinds), named, 'titled once: the same rows back');
@@ -261,7 +261,7 @@ test('a Soul standing on a building\'s floor sees the room it stands in, or whos
   const b = look(rows);
   assert.equal(b.room.name, 'Shop', 'in the Shop\'s doorway: the Shop, not the floor');
   assert.deepEqual(b.here.map((h) => h.split(' (')[0]), ['shop-counter', 'shop-bench', 'shop-shelf-2'], 'what is in it, nearest first');
-  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m\)$/);
+  assert.match(b.here[0], /^shop-counter \(counter, 3\.8 m N\)$/);
   assert.equal(b.bodies, 1, 'Bo stands on the floor in the Shop');
   // In the middle of the room, the same; well outside its outline (a landing, a balcony), the floor as before.
   const inside = new Map(rows), away = new Map(rows);
@@ -296,4 +296,10 @@ test('a body standing on a floor is in the room it stands in by find, as by look
   // Outside every room's outline (a landing), the building as before.
   const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
   assert.equal(find(landing, 'Dot').found[0].in, 'eden-house-1-kitchen, place-eden-housing');
+});
+
+test('soulsimulation#9535: look says beside each distance which way the thing is', () => {
+  const rows = hall(2, 1), metres = Object.assign(() => 2, { dir: () => 'NE' });
+  const b = brief(rows, { me: 'me', metres, souls: [{ id: 'b0', name: 'body 0', m: 2, dir: 'NE' }] });
+  assert.deepEqual([b.here[0], b.souls_near[0]], ['long table chair 0 (t0, 2 m NE)', 'body 0 (2 m NE)']);
 });

@@ -20,6 +20,7 @@ import { readLog } from '../soul/digest.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { momentAddress, pageFor, placeOfRecord, readRecordings } from './recordings.mjs';
 import { DAY, keys } from '../history/history.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 export const USAGE = 'moments [--day YYYY-MM-DD] [--days n] [--json]';
 /** Events at one place this close to a row's last are that row, ms. */
@@ -43,7 +44,7 @@ function placesOf(soulDir) {
     const place = placeOfRecord(v);
     if (!place) continue;
     const world = typeof v.world === 'string' ? v.world : null;
-    const row = { place, world, name: flat(v.seen?.[place]) || null, at: v.at };
+    const row = { place, world, name: cleanName(v.seen?.[place]) || null, at: v.at };
     byId.set(v.id, row); placed.push(row);
   }
   placed.sort((a, b) => a.at.localeCompare(b.at));

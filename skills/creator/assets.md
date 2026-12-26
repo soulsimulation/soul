@@ -8,7 +8,8 @@ When: your own models and pictures, tints.
 - `--like <kind>` borrows that kind's forms, state and card (`find <words>` names kinds): a seat sits at the model's
   own flat top 0.35 to 0.55 m up (none: `adopt.no-seat`, nothing defined), a surface on its measured top, the rest
   scaled to the model. Chairs, benches, tables, shelves, lamps and beds fit so. Without `--like` it is solid scenery.
-- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`).
+- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`), and add what else
+  people call it, once per name: `--alias 'deck chair'`.
 - Within budget first: a model at most 3,000,000 bytes and 80,000 triangles, self-contained (every texture inside the
   GLB), textures at most 2,048 px; a picture at most 2 MB. Over one: `adopt.too-large`, `adopt.too-many-triangles` or
   `adopt.texture-too-large`, with the limit and yours.

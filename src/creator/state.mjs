@@ -93,6 +93,8 @@ function stocked(entries, kind, count) {
   return out;
 }
 
+/** Whether `stateOps` reads any kind's record for `ops`: state by its name, or stock. The other edits go without. */
+export const needsEntries = (ops) => needsKinds(ops) || (Array.isArray(ops) && ops.some((o) => o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))));
 /** Whether the batch names a state of a thing already there (a `set` by name, a `stock`): its kind is read first. */
 export const needsKinds = (ops) => Array.isArray(ops) && ops.some((o) => o?.op === 'stock' || (o?.op === 'set' && !isNumber(o.field)));
 
