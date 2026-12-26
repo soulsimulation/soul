@@ -219,6 +219,7 @@ import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leav
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
+import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
@@ -589,6 +590,7 @@ const replacedBy = new Map(); // #5670: a serving act → the agent's newer move
 const endedOf = new Map(); // #5920: the latest own acts' ends, {kind, reason}: a replacer's end may come before the one it replaced
 const mailGot = new Map(); // #5670: a message → when this daemon was given it (ms, this machine's clock)
 const replyOf = new Map(); // C15: a message's reply, sent with its close
+const saidOf = new Map(); // what a creator's last messages were about (id → `said`), kept past their close for `look --message`
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
@@ -1502,6 +1504,7 @@ function onText(text, sock) {
     return;
   }
   if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
+  if (m.said) { saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -3584,6 +3587,19 @@ async function answer(req, conn = null) {
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
   switch (req.op) {
+    // `look --message <id>`: what the owner's message was about, in full, open or closed
+    case 'about': {
+      const id = String(req.id ?? ''), said = mail.get(id)?.said ?? saidOf.get(id);
+      if (said) {
+        // the middle of each thing selected, metres over the spot it stands on: where a picture shows it
+        const about = aboutFor({ said }).about ?? {}, rows = rowsOf(copy), kinds = heldKinds();
+        const up = (s) => { const r = rows.get(s.id), tall = kinds[r?.entry ?? r?.kind]?.geometry?.bounds_mm?.[1]; return r?.soul ? 1 : tall > 0 ? tall / 2000 : 0; };
+        return { ok: true, id, about, middle: Object.fromEntries((about.selected ?? []).map((s) => [s.id, up(s)])) };
+      }
+      if (!mail.has(id) && closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} is answered, and what it was about is no longer kept, or it said nothing of it` };
+      if (mail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
+      return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
+    }
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
       // sends nothing and takes nothing. A daemon just signed in waits for the gateway's first read of the mailbox
@@ -3730,6 +3746,7 @@ async function answer(req, conn = null) {
         busy: { ...busy.snapshot(), saver: saver.snapshot() },
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
