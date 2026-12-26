@@ -15,7 +15,7 @@ import { argDefaults, drivenOf, isGesture, repeatsOf } from '../check/offers.mjs
 import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
-import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct } from '../check/wrong-form.mjs';
+import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
 /** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
  *  the `try`, never read as a thing's name. */
@@ -162,6 +162,14 @@ function aCommand(name, words) {
   return Object.assign(new Error(`${name} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
 }
 
+/** `wrongCtx` for one reading of an act's words, made when first asked for, each search in it made once: a phrase is looked up in several
+ *  ways, and one search of a world of 10,000 things takes a tenth of a second. */
+function searchedOnce() {
+  let ctx = null;
+  const seen = new Map(), findIt = (words, verb) => { const k = JSON.stringify([words, verb]); if (!seen.has(k)) seen.set(k, findOne(words, verb)); return seen.get(k); };
+  return () => (ctx ??= { ...wrongCtx(), find: (words, verb) => findIt(words, verb)?.found ?? [], findOne: findIt });
+}
+
 /** soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act (`act "join <id>"`,
  *  the join `whatson` names): refused as that command, said exactly, never a walk to a thing by those words. The world
  *  has no part in it, so an act that waits for the first copy is held to it first. */
@@ -184,7 +192,7 @@ export function notACommand(w) {
  * it, such a refusal is marked `resolvable`.
  */
 export function actsOf(words, { resolve = false } = {}) {
-  const out = [];
+  const out = [], wrong = searchedOnce();
   let kinds = null, rows = null, body = null;
   // soulsimulation#8277: a bare word several things offer, beside other acts: kept for the list to go on without it
   let aside = null;
@@ -201,10 +209,15 @@ export function actsOf(words, { resolve = false } = {}) {
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
   const list = words.map(String), kindSits = new Map();
   const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS }))).get(w);
+  // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
+  if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {
+    const phrase = phraseAct(list.join(' '), wrong(), { together: COMMANDS.has(list[0]) ? 'command' : 'list' });
+    if (phrase) list.splice(0, list.length, phrase);
+  }
   // souls#6429: a name read as `<verb>:<id>` (`meant`), sent back through the loop; its candidate says what was meant
   let meant = null;
   const named = (verb, said) => {
-    const one = resolve ? oneMatch(verb, said, wrongCtx()) : null;
+    const one = resolve ? oneMatch(verb, said, wrong()) : null;
     if (one) meant = { at: out.length, resolved: one.resolved };
     return one?.act ?? null;
   };
@@ -317,7 +330,7 @@ export function actsOf(words, { resolve = false } = {}) {
     else if (/^sit:/.test(w) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
     // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`): the one thing
     // they name (souls#6429), else refused with the choices
-    else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrongCtx())) {
+    else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrong())) {
       // souls#7288: a name of several words not quoted (`act walk:tea house`) comes as several words: they are one name
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
@@ -325,8 +338,8 @@ export function actsOf(words, { resolve = false } = {}) {
       if (act) { list.splice(i, 1, act); i--; continue; }
       // souls#7175, souls#7288: the things meant, ready, each with its act (`meant`'s shape), when the copy names any;
       // the refusal names each as the act on its id, in one line
-      const ready = said ? bodyChoices(verb, said, wrongCtx()) ?? readyChoices?.(verb, said) ?? [] : [];
-      const e = needsAnId(verb, said, wrongCtx(), ready);
+      const ready = said ? bodyChoices(verb, said, wrong()) ?? readyChoices?.(verb, said) ?? [] : [];
+      const e = needsAnId(verb, said, wrong(), ready);
       if (ready.length) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {
@@ -334,7 +347,7 @@ export function actsOf(words, { resolve = false } = {}) {
       // that thing's missing act, with what it offers; words that name nothing here go to the world as they are
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
-      const e = noSuchAct(w.slice(0, k), tail.trim(), wrongCtx());
+      const e = noSuchAct(w.slice(0, k), tail.trim(), wrong());
       if (e) throw resolvable(e);
       out.push({ verb: w });
     } else if (k > 0 && ID.test(tail) && CARRIER.test(w.slice(0, k))) out.push({ verb: w.slice(0, k), this: tail, carrier: true });
@@ -350,8 +363,10 @@ export function actsOf(words, { resolve = false } = {}) {
       // creator's kind (a row with an `entry`, #3697) is the world's to refuse, as a built-in kind's unknown form is
       // (`refused bad_input`): its receipt then carries this help (`formHelp`), so only that path checks it here.
       const checked = helping || !(rows ??= rowsOf(copy)).get(tail)?.entry;
-      if (checked && theirs && !theirs[snake] && !theirs[form] && !(HANDS[form] && theirs[HANDS[form]])) throw notOffered(form, tail, wrongCtx());
-      out.push({ verb: verb.includes(':') ? verb : `${NS}:${verb}`, this: tail, ...(MOVES.has(form) ? {} : { form }) });
+      if (checked && theirs && !theirs[snake] && !theirs[form] && !(HANDS[form] && theirs[HANDS[form]])) throw notOffered(form, tail, wrong());
+      // an act spelled with hyphens (`put-out:<fire>`) goes by the name the thing gives it: the world knows no other
+      const name = theirs && !theirs[form] && theirs[snake] ? snake : form;
+      out.push({ verb: verb.includes(':') ? verb : `${NS}:${name}`, this: tail, ...(MOVES.has(form) ? {} : { form: name }) });
     } else {
       // Q1: a bare word that names an act of the Soul's own body (`wave`, `clap`, `lie_down`, `pick_up`): that act on
       // the body, its thing arguments after it as for any act
@@ -367,7 +382,7 @@ export function actsOf(words, { resolve = false } = {}) {
         let b;
         // K49: refused as a word alone and followed by a thing (`walk pond`, `sit <id>`): a missing `:`
         try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS, unreached: unreachedNow?.() }); } catch (e) {
-          const m = isActWord(w, wrongCtx()) ? missingColon(w, list.slice(i + 1), wrongCtx()) : null;
+          const m = isActWord(w, wrong()) ? missingColon(w, list.slice(i + 1), wrong()) : null;
           if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
           // souls#7903: one of this client's own commands sent as an act (`act wait`) is that command, never a walk to
           // a thing its word happens to name (a member walked out of a party to the chess table)
@@ -385,14 +400,17 @@ export function actsOf(words, { resolve = false } = {}) {
         }
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}), ...(b.bodiless ? { bodiless: true } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
-        notACommand(w);
-        // soulsimulation#10337: `act "take the blue cup"` is that act on the thing the rest names, never a walk to it
-        const phrase = phraseAct(w, wrongCtx());
+        // soulsimulation#10337: `act "take the blue cup"` is that act on the thing the rest names, never a walk to it;
+        // soulsimulation#10850: an act of several words too, before its first is read as a command (`act "look around"`)
+        const ctx = wrong(), phrase = phraseAct(w, ctx, { together: COMMANDS.has(w.trim().split(/\s/)[0]) ? 'command' : null });
         if (phrase) { list.splice(i, 1, phrase); i--; continue; }
+        notACommand(w);
+        const unmet = unmetAct(w, ctx);
+        if (unmet) throw resolvable(unmet);
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
-        throw resolvable(unreadArg(w, out.length) ?? needsAnId('walk', w.trim(), wrongCtx()));
+        throw resolvable(unreadArg(w, out.length) ?? needsAnId('walk', w.trim(), wrong()));
       } else {
         const e = unreadArg(w, out.length);
         if (e) throw e;
