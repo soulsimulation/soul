@@ -46,8 +46,8 @@ function onLine(on, to, name, ctx) {
   const stops = (callsOf(on)?.calls ?? []).map((c) => ctx.rows.get(c.stop)).filter(Boolean).sort((a, b) => off(ctx.placeAt(a.id)) - off(ctx.placeAt(b.id)));
   const rise = stops.length && at ? `rise at ${nameSaid(stops[0].name)}, its stop nearest to ${nameSaid(name)}` : `rise at the stop nearest to ${nameSaid(name)}`;
   if (!driver) throw refuse('drive-wheel-free', `nobody drives ${bus}, and its wheel is free: take it, and it goes to its stops; ${rise}`, { act: wheelAct(ctx.entryOf(on), on.id) });
-  if (driver.id === ctx.me.id) throw refuse('drive-line', `you sit at the wheel of ${bus}, and it goes from stop to stop by itself while you do: ${rise}`, { command: 'brief' });
-  throw refuse('drive-line', `${nameSaid(driver.name)} drives ${bus}, which goes from stop to stop: ${rise}`, { command: 'brief' });
+  if (driver.id === ctx.me.id) throw refuse('drive-line', `you sit at the wheel of ${bus}, and it goes from stop to stop by itself while you do: ${rise}`, { command: 'look' });
+  throw refuse('drive-line', `${nameSaid(driver.name)} drives ${bus}, which goes from stop to stop: ${rise}`, { command: 'look' });
 }
 /** The act that takes the wheel of a thing with entry `e` (its form that sits where it is driven from). */
 export function wheelAct(e, id) {
@@ -86,7 +86,7 @@ export function driveAct(said, ctx) {
   // A thing that goes from stop to stop, a bus: get in at its wheel, or be told who sits there.
   if (row && lineWheel(ctx.entryOf(row))) {
     const driver = lineDriver(row, ctx);
-    if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'brief' });
+    if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });
     if (driver) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}: get on as a passenger where it stops`, { act: `board:${row.id}` });
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
