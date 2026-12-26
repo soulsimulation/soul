@@ -25,7 +25,7 @@ test('standing: the act goes at once, and one that is done calls nobody', async 
   assert.deepEqual([s.sent, s.marks.k], [['eden:walk'], { at: 5, late: 0, sequence: 11 }]);
   await s.answers(11, 3);
   await s.answers(11, 4, 'completed');
-  assert.deepEqual([s.told, s.worked, s.sent.length], [[], ['k'], 1]);
+  assert.deepEqual([s.told, s.worked, s.sent.length, s.marks.k.over], [[], ['k'], 1, 'done']);
 });
 
 test('sitting: it gets up, and the act goes once it stands; two acts due at once wait for one rise', async () => {
