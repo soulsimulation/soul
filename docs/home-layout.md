@@ -49,6 +49,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/<job>.service` | the Linux systemd user service of the start entry | `away/install.mjs` | client | no | systemd |
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
 | `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, or by `make` from a kind there is, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs` | owner | no | the world's |
+| `models-made/<namespace>.<name>/` | the light file `adopt` made from a model of the owner's that was too heavy, `rich.glb`, and `report.json`; made again by the next `adopt` | `creator/models/index.mjs` | owner | no | the world's |
 | `scenes/<name>.json` | a scene a world creator saved (`scene save`) | `creator/scenes.mjs` | owner | no | `souls-scene/1` |
 | `imports/<file and world>.jsonl` | how far a `god import` came, a line at a time: which thing of the file became which here (ids alone), so the same command goes on where it stopped; removed when the import is whole | `creator/import-record.mjs` | client | no | `souls-import/1` |
 | `packs/<name>.pack.json` | kinds of a world creator's own with their models, and a place of them, for another world (`pack save`) | `creator/pack.mjs` | owner | no | `souls-pack/1` |
@@ -247,8 +248,9 @@ Every module of the client that writes to disk, and where. The test checks this 
 that writes and is not here fails it.
 
 - `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
-  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/make.mjs`, `creator/pack.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
-  `creator/import-record.mjs`, `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
+  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/pack.mjs`,
+  `creator/scenes.mjs`, `creator/session.mjs`,
+  `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/held.mjs`, `home/home.mjs`, `home/keeps.mjs`, `home/lock.mjs`, `home/map-read.mjs`,

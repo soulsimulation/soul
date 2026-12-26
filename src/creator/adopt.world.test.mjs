@@ -19,6 +19,7 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { boxesGlb } from '../../test/boxes-glb.mjs';
+import { ball, shapeGlb } from '../../test/shape-glb.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -161,6 +162,23 @@ test('A1, the lamp: adopted like eden:floor_lamp, the Soul switches it on', asyn
   assert.notEqual(on.ok, false, JSON.stringify(on));
   await waitFor(() => { const f = node(lamp.id).fields ?? {}; return f['28'] === 3 || f.level === 3; }, 20_000)
     .catch(() => assert.fail(`the lamp is not on: ${JSON.stringify(node(lamp.id))}`));
+});
+
+test('soulsimulation/soulsimulation#10670: a model far over the limits is made light here, taken by the world, and stands in it at its own size', async () => {
+  const model = join(dir, 'statue.glb'), heavy = shapeGlb([ball(300)], [{ name: 'stone', pbrMetallicRoughness: { baseColorFactor: [0.6, 0.55, 0.5, 1], metallicFactor: 0 } }]);
+  writeFileSync(model, heavy);
+  assert.ok(heavy.length > 6e6, `${heavy.length} bytes`);
+  const first = cli(GOD, godHome, ['adopt', model, '--name', 'mine:statue', '--alias', 'stone ball', '--place', '--at', '9,9']);
+  assert.deepEqual([first.ok, first.sent, first.hash], [true, false, undefined], JSON.stringify(first));
+  assert.match(first.made.told, /^Made light on this computer: .* triangles.* Your own file is unchanged\.$/);
+  assert.match(first.next, / god adopt \S+rich\.glb"? --name mine:statue --alias "stone ball" --place --at 9,9$/);
+  const said = cli(GOD, godHome, ['adopt', first.made.file, '--name', 'mine:statue', '--alias', 'stone ball', '--place', '--at', '9,9']);
+  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.ok(said.measured.triangles <= 80_000);
+  assert.ok(readFileSync(model).equals(heavy), 'the owner\'s file as it was');
+  const id = Object.values(said.placed.names)[0], there = await waitFor(() => { const n = node(id); return n.kind ? n : null; }, 20_000);
+  assert.equal(there.kind, 'mine:statue');
+  assert.ok(Math.abs(said.measured.bounds_mm[1] - 1000) < 120, `${said.measured.bounds_mm} mm`);
 });
 
 test('A4: the kept record, edited and defined again, is a new revision', () => {
