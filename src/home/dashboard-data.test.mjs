@@ -165,8 +165,9 @@ test('the page\'s data carries the unattended Souls, the items waiting and since
 
 // souls#6440: the first screen's Moments, from the same reader as `moments`. Two Souls of the home met at the hall.
 const memory = (home, soul, rows) => put(join(home, 'souls', soul, 'memory', 'log', 'memory-events.jsonl'), rows.map((value) => JSON.stringify({ version: 'eden-memory-folder/1', kind: 'event', value: { world: 'garden', ...value } })).join('\n') + '\n');
-function metHome(t, page) {
-  const home = fixture(t, { worlds: { garden: { page } }, souls: { [A]: { name: 'Mira', world: 'garden' }, [B]: { name: 'Say', world: 'garden' } } });
+/** `url`: the site's address, all that pairing keeps of a world's page. */
+function metHome(t, url = 'https://soul.example') {
+  const home = fixture(t, { worlds: { garden: { url } }, souls: { [A]: { name: 'Mira', world: 'garden' }, [B]: { name: 'Say', world: 'garden' } } });
   const today = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10), at = (hhmm) => `${today}T${hhmm}.000Z`;
   memory(home, A, [{ id: 'arrival:garden:9:hall', at: at('09:00:00'), type: 'arrival', placeId: 'garden-7', seen: { 'garden-7': 'Music hall' } },
     { id: 'meet:garden:say', at: at('09:01:00'), type: 'meet', person: { id: B, name: 'Say' }, placeId: 'garden-7', seen: { [B]: 'Say', 'garden-7': 'Music hall' } }]);
@@ -177,7 +178,7 @@ function metHome(t, page) {
 const hall = async (home, opts) => { const m = await homeMoments(home, listSouls(home), { served: async () => 'yes', ...opts }); return { m, row: m.rows.find((r) => r.place === 'Music hall') }; };
 
 test('souls#6440 A1: two Souls of the home that met are one row of the first screen naming both, with its link', async (t) => {
-  const page = 'https://soul.example/w/garden/', home = metHome(t, page);
+  const page = 'https://soul.example/w/garden/', home = metHome(t);
   const { m, row } = await hall(home);
   assert.equal(m.rows.filter((r) => r.place === 'Music hall').length, 1, JSON.stringify(m.rows.map((r) => r.place)));
   assert.deepEqual(row.souls.map((s) => s.name).sort(), ['Mira', 'Say']);
@@ -188,7 +189,7 @@ test('souls#6440 A1: two Souls of the home that met are one row of the first scr
 });
 
 test('souls#6440 A3: recordings off, the link only; on with no browser, the one sentence and the link; on with one, a clip to make', async (t) => {
-  const home = metHome(t, 'https://soul.example/w/garden/');
+  const home = metHome(t);
   let { m, row } = await hall(home, { browser: true });
   assert.deepEqual([row.make, row.cannot, !!row.link], [false, null, true], 'off: the link only');
   assert.deepEqual(m.off.map((s) => s.name).sort(), ['Mira', 'Say'], 'the Souls whose owner has not said yes, for the one click');
@@ -203,20 +204,20 @@ test('souls#6440 A3: recordings off, the link only; on with no browser, the one 
 });
 
 test('souls#6440 A5: a row whose day the world no longer serves offers neither the link nor a clip, and says so', async (t) => {
-  const home = metHome(t, 'https://soul.example/w/garden/');
+  const home = metHome(t);
   for (const id of [A, B]) setRecordings(join(home, 'souls', id), { on: true });
   const { row } = await hall(home, { browser: true, served: async () => 'no' });
   assert.deepEqual([row.gone, row.link, row.make, row.cannot], [true, null, false, null]);
 });
 
 test('souls#6440: the page opens only an https: address, or a world on this machine', async (t) => {
-  assert.equal((await hall(metHome(t, 'http://soul.example/w/garden/'))).row.link, null);
+  assert.equal((await hall(metHome(t, 'http://soul.example'))).row.link, null);
   assert.equal((await hall(metHome(t, 'javascript:alert(1)//'))).row.link, null);
-  assert.match((await hall(metHome(t, 'http://127.0.0.1:9/w/garden/'))).row.link, /^http:\/\/127\.0\.0\.1:9\//);
+  assert.match((await hall(metHome(t, 'http://127.0.0.1:9'))).row.link, /^http:\/\/127\.0\.0\.1:9\/w\/garden\//);
 });
 
 test('souls#6440: the page started by `dashboard` lists the moments, makes a clip only on the owner\'s yes, and gives a kept one', async (t) => {
-  const home = metHome(t, 'https://soul.example/w/garden/');
+  const home = metHome(t);
   const page = await cli(home, 'dashboard'); stop(t, page.pid);
   const u = new URL(page.url), token = u.hash.slice(1);
   const ask = (path, body) => fetch(new URL(path, u.origin), { method: body ? 'POST' : 'GET', headers: { 'x-souls-dashboard': token, origin: u.origin, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });

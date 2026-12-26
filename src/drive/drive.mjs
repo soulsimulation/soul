@@ -255,6 +255,44 @@ export function standsBy(rows, at, placeAt) {
   return [on && `on ${nameSaid(on.name)}`, by && `by ${nameSaid(by.name)}`].filter(Boolean).join(', ') || null;
 }
 
+/** How long a thing stands before who rides in it is told, ms: stopped for good (the world says `short`, or nobody drives it),
+ *  and longer than it stands between two legs, since who gets out there is left behind. */
+const STOPPED_MS = 2500, STOOD_MS = 12_000;
+
+/**
+ * Tells a Soul that rides in a thing somebody else drives once that it stands, and may be got out of. The world puts it down
+ * at the end of a leg as at the end of the way, and only a stop leaves a word on it. `ride()` is what this Soul is in, `{ car,
+ * wheel, moving, short, driver }`, or null; `current()` brings the copy level with the world, false when it cannot; `stands(on)`
+ * tells. The copy is up to a second behind: before it tells, it asks how the thing is now, since one that has just set off
+ * lets nobody out.
+ */
+export function rideWatch({ ride, current, stands }) {
+  let ridden = null; // `{ car, went, since, asks }`: it went, since when it stands, and whether the world is being asked
+  /** Whether it has stood long enough at `now`; what it is in then. */
+  const stood = (now) => {
+    const on = ride();
+    if (!on || on.wheel) { ridden = null; return null; }
+    if (on.moving) { ridden = { car: on.car, went: true, since: null }; return null; }
+    if (!ridden?.went || ridden.car !== on.car) return null;
+    ridden.since ??= now;
+    return now - ridden.since < (on.short || !on.driver ? STOPPED_MS : STOOD_MS) ? null : on;
+  };
+  return {
+    now: () => ridden,
+    async look(now) {
+      if (!stood(now) || ridden.asks) return;
+      const asked = ridden;
+      asked.asks = true;
+      const sure = await Promise.resolve(current()).catch(() => false);
+      asked.asks = false;
+      const on = sure && ridden === asked ? stood(now) : null;
+      if (!on) return; // it goes on, or this Soul got out; or the world was not heard: asked again at the next look
+      ridden = { car: on.car, went: false };
+      stands(on);
+    },
+  };
+}
+
 /** What `me` says to a Soul in a driven thing: `on` (`drivenAt`), whether it is under way (`moving`), where it stands
  *  (`by`), and this Soul's own drive (`drive`, with `left_s`); `fresh`: it came to stand just now, and the world does not say
  *  whether that is the end of its way or of a leg. */

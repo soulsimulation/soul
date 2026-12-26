@@ -32,8 +32,10 @@ test('left and right are as the one who asks sees the thing: two who face each o
   assert.deepEqual(placeWords('2.1 m W and 0.8 metres north of the cup'), { off: [-2.1, -0.8], of: 'the cup' });
   near(pointOfPlace(placeWords('2 m W of the cup'), { at, me: [10, 6] }).point, south.point, 'what the one is told by the other');
   near(pointOfPlace(placeWords('2 m right of the cup'), { at, me: [14, 10] }).point, [10, 8]);
-  // standing on it, or of the Soul itself, only a compass word says a side: which way it faces is not in the record
+  // standing on it, or of the Soul itself where the way it faces is not known, only a compass word says a side
   for (const words of ['2 m left of the cup', '2 m left of me', '2 m ahead', 'behind me']) assert.equal(pointOfPlace(placeWords(words), { at, me: at }), null, words);
+  const facingSouth = (words) => { const p = pointOfPlace(placeWords(words), { at, me: at, front: [0, 3] }); return [p.point.map((v) => Math.round(v * 10) / 10), p.said]; };
+  assert.deepEqual(['2 m ahead', '2 m left of me', '2 m right', '2 m back'].map(facingSouth), [[[10, 12], '2 m S'], [[12, 10], '2 m E'], [[8, 10], '2 m W'], [[10, 8], '2 m N']]);
   near(pointOfPlace(placeWords('2 m N of me'), { at, me: at }).point, [10, 8]);
   assert.equal(pointOfPlace(placeWords('2 m left of the cup'), { at }), null);
 });

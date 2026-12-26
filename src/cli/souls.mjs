@@ -579,7 +579,12 @@ export async function runViews(args, shootOne) {
   const file = (i) => (!out ? [] : ['--out', names.length === 1 ? out : out.replace(/(\.[a-z]+)?$/i, (ext) => `-${i + 1}${ext || '.png'}`)]);
   const views = [];
   for (const [i, name] of names.entries()) {
-    try { views.push({ name, ...(await shootOne([name, ...file(i)])) }); } catch (e) { views.push({ name, ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }); }
+    try { views.push({ name, ...(await shootOne([name, ...file(i)])) }); } catch (e) {
+      const refused = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 400) };
+      views.push({ name, ...refused });
+      // the same page for every name: one that drew nothing is not waited for again; one that drew all but this name's thing is
+      if (e.code === 'page-not-drawing' && !e.aimed) { views.push(...names.slice(i + 1).map((n) => ({ name: n, ...refused }))); break; }
+    }
   }
   return { ok: views.some((v) => v.ok !== false), views, source: 'drawn here from the public stream, as a visitor sees it' };
 }
