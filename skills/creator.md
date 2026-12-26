@@ -90,7 +90,7 @@ of the index below: stop here; come back for what a task needs.
 
 ## Pages
 
-`god help <topic>` prints one; `god help` lists them.
+`god help <topic>` prints one.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `kinds`: shapes of your own (a kit); the library's.
@@ -99,7 +99,7 @@ of the index below: stop here; come back for what a task needs.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file; a reviewed batch; a naming pass.
-- `import`: a world's file, as `export` wrote it, into the world you are paired with.
+- `import`: that file into a world.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: steps, helpers, held edits.

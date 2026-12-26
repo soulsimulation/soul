@@ -451,7 +451,8 @@ async function editOnce(req) {
     }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
-  if (!a || (asked && ['intent.stale-seq', 'agent.replaced'].includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  // the gateway says these by itself while the world is away or silent, so they tell nothing of an edit that went out
+  if (!a || (asked && ['intent.stale-seq', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) || (!check && a.answer !== 1 && LATE.includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
@@ -652,7 +653,7 @@ async function runPlan(plan, under = {}, record = null) {
     }
     // a definition refused by a rule this client's kit lacks: its kind is named
     const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
-    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
+    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
     plan.took(a.names);
     made.push(a);
     edits++;
@@ -670,6 +671,9 @@ const kindsSaid = (by) => { const all = Object.entries(by); return Object.fromEn
 const REACHED_WITHIN = 20_000;
 const UNREACHED = 'this world is not reached now';
 let importing = null; // the record of the import under way
+/** What a gateway answers by itself (engine `gatewayd/src/world_link.rs`), late: the edit went out, and may be made yet. */
+const LATE = ['act.timed-out', 'intent.expired'];
+const NOT_ITS_WORD = [...LATE, 'world.restarting', 'agent.slow-down'];
 const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
 /** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
 function askAgain(sequence) {
@@ -681,7 +685,7 @@ function askAgain(sequence) {
  *  number, and the world answers a number once. So this is that edit's own answer, now or when it is done, or, when it
  *  never came, the refusal of this one, and it can never come any more. → its `names`, null when it was not made, `{ old: true }`
  *  when the world keeps that answer no longer, `{ why }` when nobody can say now. */
-async function outcomeOf(sequence) {
+async function outcomeOf(sequence, again = false) {
   if (!daemon.signedIn || !daemon.copyVersion) return { why: UNREACHED };
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, EDIT_BULK_WITHIN);
@@ -689,7 +693,9 @@ async function outcomeOf(sequence) {
   });
   askAgain(sequence);
   const a = await got;
-  if (!a || ['intent.seq-in-use', 'agent.replaced'].includes(a.reason)) return { why: 'the world did not say yet whether the last edit of this import was made' };
+  // a world can keep `act.timed-out` as its own last word for a number: said twice, what stands is looked at instead
+  if (a && a.answer !== 1 && LATE.includes(a.reason)) return again ? { old: true } : outcomeOf(sequence, true);
+  if (!a || ['intent.seq-in-use', 'agent.replaced', ...NOT_ITS_WORD].includes(a.reason)) return { why: 'the world did not say yet whether the last edit of this import was made' };
   return a.answer === 1 ? { names: a.names ?? {} } : a.reason === 'intent.stale-seq' ? { old: true } : null;
 }
 /** Settles the edit an earlier run asked and had no answer for; why it cannot be, or null. */

@@ -829,6 +829,10 @@ test('an import that stopped goes on by the same command, after a refusal and af
           queueMicrotask(() => tell(sequence)); return null;
         },
         send: (bytes, sequence) => queueMicrotask(() => {
+          // the gateway's own word, while the world is away; `gone`: the edit was made, and the world went before it said so
+          const alone = (reason) => editsWaiting.get(sequence)?.({ kind: 'answer', sequence, answer: 2, reason }, new Map([[2, new Map([[3, 2]])]]));
+          if (w.away && bytes.ops[0].op === 'remove') { const reason = w.away; w.away = 0; return alone(reason); }
+          if (w.gone && w.edits + 1 === w.gone) { w.gone = 0; make1(bytes, sequence); return alone('act.timed-out'); }
           if (!answers.has(sequence)) {
             const { ops } = bytes;
             if (ops[0].op !== 'remove' && w.edits + 1 === w.drop) { w.drop = 0; w.lost(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
@@ -898,6 +902,22 @@ test('an import that stopped goes on by the same command, after a refusal and af
   await stopped;
 
   // an edit over the socket's limit goes by an upload: when only the upload's answer is lost the world is asked, not the edit sent again
+  // what a gateway answers by itself while the world is away says nothing of the edit: never "not made", so never twice
+  for (const reason of ['world.restarting', 'act.timed-out', 'agent.slow-down', 'intent.expired']) {
+    const d = worldIn(`away-${reason}`); d.most = 4; d.cut = 1; d.away = reason;
+    const go = await d.client(''), a = await go();
+    assert.deepEqual([a.ok, a.code], [false, 'edit.unanswered'], reason);
+    assert.match(a.detail, /edit 1 was not answered/);
+    assert.equal((await go()).ok, true, reason); assert.deepEqual(stands(d), whole, reason);
+    const e = worldIn(`ended-${reason}`), ended = await e.client(''), lost = new Promise((ok) => { e.lost = ok; });
+    e.lose = 1; ended(); await lost; e.away = reason;
+    const next = await e.client('again'), b = await next();
+    if (!b.ok) { assert.equal(b.code, 'import.unsettled', reason); assert.equal((await next()).ok, true, reason); }
+    assert.deepEqual(stands(e), whole, reason); e.end();
+  }
+  const g = worldIn('gone'); g.gone = 1;
+  const goG = await g.client('');
+  assert.equal((await goG()).code, 'edit.unanswered'); assert.equal((await goG()).ok, true); assert.deepEqual(stands(g), whole);
   for (const at of [1, 2, 3]) {
     const d = worldIn(`cut${at}`); d.most = 4; d.cut = at;
     const said = await (await d.client(''))();
