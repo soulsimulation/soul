@@ -27,6 +27,7 @@ import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { waterCommand } from './terrain/water.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
 const STOP = new Set('corner a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over like ones side second another full'.split(' '));
@@ -75,6 +76,8 @@ export function rowOf(e) {
     ...(Object.keys(e.forms ?? {}).length ? { forms: Object.keys(e.forms) } : {}),
     ...(Object.keys(e.state ?? {}).length ? { state: Object.keys(e.state) } : {}),
     card: card.text ? said(e, card.text) : '',
+    // #11054: water is dug into the ground
+    ...(waterCommand(e.kind) ? { dig: `${commandPrefix()} god ${waterCommand(e.kind)}` } : {}),
   };
 }
 
@@ -243,10 +246,11 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   }
   const seen = new Set();
   const firsts = needs.map((n) => n.picks[0].kind).filter((k) => !seen.has(k) && seen.add(k));
-  const ops = firsts.map((kind, i) => ({ op: 'place', name: i + 1, kind, in: root }));
+  const dig = firsts.map(waterCommand).filter(Boolean).map((c) => `${commandPrefix()} god ${c}`);
+  const ops = firsts.filter((kind) => !waterCommand(kind)).map((kind, i) => ({ op: 'place', name: i + 1, kind, in: root }));
   const unmatched = qw.filter((w, i) => (!used.has(i) || (sort.has(i) && !LOOKS.has(w) && !search(entries, w, { limit: 1, undrawn: true }).length)) && !STOP.has(w) && !(plain && LOOKS.has(w)) && w.length >= 3 && !/^\d+$/.test(w) && !needs.some((n) => n.for === w));
   const scene = sceneFor(scenes, intent);
-  return { intent, ...(scene ? { scene } : {}), needs, example: ops, unmatched, left_out: left.size };
+  return { intent, ...(scene ? { scene } : {}), needs, example: ops, ...(dig.length ? { dig } : {}), unmatched, left_out: left.size };
 }
 
 /** What a place of a kind the page does not draw carries: a note, after the one its `answer` has already, if any. A kind
@@ -282,7 +286,7 @@ export function taxonomy(entries) {
 
 const leftOut = (n) => (n ? ` (${n} not drawn left out; --undrawn shows them)` : '');
 const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')).join('x');
-const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
+const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` Dig it: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries, { scenes = [] } = {}) {
@@ -313,8 +317,9 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
       `for "${q}"${leftOut(d.left_out)}:`,
       ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
+      ...(d.dig ?? []).map((c) => `water is dug, an edit of its own: ${c}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
-      `example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`,
+      ...(d.example.length ? [`example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`] : []),
     ].join('\n');
   }
   if (verb === 'taxonomy') {
