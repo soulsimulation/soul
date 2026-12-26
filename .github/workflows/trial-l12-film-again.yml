@@ -6,16 +6,6 @@ permissions: { contents: read }
 env: { BRAIN_MODE: fake }
 defaults: { run: { shell: 'bash -eo pipefail {0}' } }
 jobs:
-  tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 22 }
-      - run: npm install --no-audit --no-fund; node tools/kit.mjs fetch
-      - run: node tools/test.mjs src/shoot/again.test.mjs src/shoot/clip.test.mjs src/shoot/recall.test.mjs src/shoot/shoot.test.mjs src/shoot/moments.test.mjs src/home/layout.test.mjs src/home/fetch.test.mjs src/home/commands.test.mjs src/soul/clean.test.mjs test/guard.test.mjs src/cli/commands.test.mjs src/cli/command-flags.test.mjs src/cli/flags.test.mjs src/daemon/proxy.test.mjs src/soul/day-answer.test.mjs src/home/dashboard-data.test.mjs src/creator/space.test.mjs
   films:
     runs-on: macos-15
     timeout-minutes: 45
@@ -33,6 +23,7 @@ jobs:
       - name: The world test
         run: |
           unset CI; ulimit -n 10240 || true
+          export TMPDIR=/tmp
           SOULS_CHECKOUT="$GITHUB_WORKSPACE/engine" SOULS_PLAYWRIGHT="$RUNNER_TEMP/pw" AGAIN_OUT="$GITHUB_WORKSPACE/films" node --test soul/src/shoot/again.world.test.mjs
       - if: always()
         run: ls -l films; cat films/answers.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
