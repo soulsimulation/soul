@@ -1,7 +1,7 @@
 // What becomes of a rule's act from the moment it is due (a walk planned for later, due while the Soul sits). The daemon looked it up and checked it; here it gets up first where the world would refuse it, as a walk
 // sent at once does, and an act that does not happen is told, never left as `sent`. The daemon gives what it needs as `deps`:
 //
-//   marks()                    the schedule's marks, kept on disk: `{at, late, rising | sequence, refused?}` by an entry's key
+//   marks()                    the schedule's marks, kept on disk: `{at, late, rising | sequence, refused?}` or `{at, failed}` by an entry's key
 //   next()                     the number the next intent takes: written in the mark by the same save that takes it
 //   send(acts, listed)         sends them as one automatic intent, `{sequence}`; throws by name
 //   seated(acts)               the rise these acts wait for on the copy as it is, as acts for `send`, or null
@@ -19,9 +19,10 @@ export function dueActs(deps) {
   const under = new Map(); // key → {e, keep, listed, late, at, rose}: the acts under way, in memory only
   let rising = null; // the one rise under way, {sequence, keys}: two acts due at once wait for the same one
 
-  const refuse = (key, reason, detail) => {
+  /** `as`: `refused` by the world, or `failed`, never sent. */
+  const refuse = (key, reason, detail, as = 'refused') => {
     const marks = deps.marks(), { rising: _, ...mark } = marks[key] ?? {}, e = under.get(key)?.e ?? null;
-    marks[key] = { ...mark, refused: reason };
+    marks[key] = as === 'failed' ? { at: mark.at, failed: reason } : { ...mark, refused: reason };
     under.delete(key);
     deps.save();
     deps.log(`schedule: ${e?.id ?? key} did not happen (${reason})`);
@@ -31,8 +32,7 @@ export function dueActs(deps) {
     const { at, late } = under.get(key);
     deps.marks()[key] = { at, late, [as]: deps.next() };
     try { return deps.send(acts, listed); } catch (err) {
-      delete deps.marks()[key][as];
-      refuse(key, err.code ?? (/^[a-z][a-z.-]*$/.test(err.message) ? err.message : 'refused'));
+      refuse(key, err.code ?? (/^[a-z][a-z.-]*$/.test(err.message) ? err.message : 'refused'), undefined, 'failed');
       return null;
     }
   };

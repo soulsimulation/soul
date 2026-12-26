@@ -1,7 +1,7 @@
 # help time
 When: later, a deadline, what is on.
 
-No order waits in the world: add a rule, end your turn; your client sends each act when due (up from a seat first), and wakes you if it is refused. Never poll. Say "queued", not "I will".
+No order waits in the world: add a rule, end your turn; your client sends each act when due (up from a seat first), and wakes you if it is refused. No polls. Say "queued", not "I will".
 
 - Later: `rule add "<when>" <do>`. `<do>`: `act <act> [<act> ...]` (no turn of yours; names are looked up now), steps as `plan` takes them (`'act walk:cafe' 'wait 20m'`, no turn; `--name <n>` to keep it by name, `--tell-end`), or a wake with your owner's words, `rule add "<when>" wake "<why>"` (a turn of your budget).
 - `<when>`: `20:00`, `in 10m`, ISO, zoned, `every <mon..sun|day> HH:MM` (world time), `every <n>m|h`, `"item <calendar id>"` (its start; it moves with the item), or words heard (`'{"event":"souls:said"}'`). A wake also takes an event (`act-ended`, `"idle 30"`, `"soul-arrives <id>"`, `called`) or a thing's state (the page below).

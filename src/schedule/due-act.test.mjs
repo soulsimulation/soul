@@ -63,7 +63,7 @@ test('what does not happen is told once: refused by the world, a rise refused, o
   const wrong = soul();
   wrong.fails = 'act-needs-an-id';
   wrong.due();
-  assert.deepEqual([wrong.told, wrong.marks.k], [[['k', 'rule k', 'act-needs-an-id', undefined]], { at: 5, late: 0, refused: 'act-needs-an-id' }]);
+  assert.deepEqual([wrong.told, wrong.marks.k], [[['k', 'rule k', 'act-needs-an-id', undefined]], { at: 5, failed: 'act-needs-an-id' }]);
   const held = soul();
   held.due();
   await held.answers(11, 2, 'resource-held');
