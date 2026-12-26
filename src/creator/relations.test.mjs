@@ -318,12 +318,13 @@ test('soulsimulation/soulsimulation#9634: a relation gives no height: on the ope
 
 test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on the ground, at x,z or near a thing', async () => {
   const home = mkdtempSync(join(tmpdir(), 'souls-adopt-place-')), record = { kind: 'mine:post', geometry: { bounds_mm: [300, 3000, 300] } };
-  for (const where of [{ at: [3, 4] }, { near: 't-2' }]) {
+  for (const where of [{ at: [3, 4] }, { near: 't-2' }, { at: [3, 4], facing: 'e' }, { near: 't-2', facing: 'e' }]) {
     const sent = [], ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: WORLD.nodes, kinds: WORLD.kinds } : r.op === 'space' ? { ok: true, nodes: SPACE } : { ok: true, names: { 1: 'n-1' } }; };
     const a = await placeAdopted('mine:post', record, where, ask, home);
     assert.equal(a.ok, true, JSON.stringify(a));
     const [op] = sent.at(-1).ops;
     assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', 'g-1', 0, true], JSON.stringify(where));
+    if (where.facing) assert.equal(op.yaw, 90_000, 'turned east (soulsimulation/soulsimulation#11101)');
   }
   rmSync(home, { recursive: true, force: true });
 });

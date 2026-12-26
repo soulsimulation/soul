@@ -155,9 +155,13 @@ test('A1, the table: adopted like eden:table, the Soul sets a cup down on its to
 });
 
 test('A1, the lamp: adopted like eden:floor_lamp, the Soul switches it on', async () => {
-  const lamp = adopt('lamp', LAMP, 'mine:lamp', 'eden:floor_lamp', '3,5', '--alias', 'Café beacon');
+  const lamp = adopt('lamp', LAMP, 'mine:lamp', 'eden:floor_lamp', '3,5', '--alias', 'Café beacon', '--about', 'a green beacon of cast glass', '--facing', 'e');
   const found = await waitFor(() => { const f = cli(SOULS, soulHome, ['find', 'café beacon']); return f.found?.length ? f.found : null; }, 20_000).catch(() => []);
   assert.equal(found[0]?.id, lamp.id, 'the Soul finds it by its other name');
+  const told = JSON.stringify([found[0], cli(SOULS, soulHome, ['inspect', lamp.id])]);
+  assert.match(told, /a green beacon of cast glass/, 'told in its owner\'s words');
+  const [q, , t] = (await request(daemons[1].socket, { op: 'space' })).nodes.find((n) => n.id === lamp.id).rot;
+  assert.equal(Math.round((2 * Math.atan2(t, q) * 180) / Math.PI), 90, 'and it faces east');
   const on = cli(SOULS, soulHome, ['act', `switch_on:${lamp.id}`, '--wait']);
   assert.notEqual(on.ok, false, JSON.stringify(on));
   await waitFor(() => { const f = node(lamp.id).fields ?? {}; return f['28'] === 3 || f.level === 3; }, 20_000)

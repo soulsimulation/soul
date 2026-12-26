@@ -1982,6 +1982,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
     if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
     words = ['place', kind, '--in', ground.id, '--at', where.at.join(',')];
   }
+  if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);
   let req = p.req, chose;
   try {
