@@ -22,7 +22,7 @@ When: an export into a world.
   `import.looks-too-large` (4 MB) and `import.too-large` (400 MB).
 - It stopped (a refusal, no answer, the client ended): the same command goes on from there and places nothing twice.
   What you changed meanwhile stays; what you took away of the file's is placed again.
-- `kinds_twice`: you have another kind of that name. Both stay; yours may act by the newer.
+- `renamed`: kinds of the file you have otherwise, with their names here. Yours stay as they are.
 - `weather_rule`: the file's weather rule did not come along; how it is added.
 - A load carried together when the file was written lies where it first lay (`loads_laid`), or is left out if that
   place is not in the file (`loads_left`).

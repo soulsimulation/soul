@@ -13,7 +13,8 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { checkFile, exportOf, importOf, keptSaid, kindsTwice, viewOf, weatherRuleOf, awaySaid, cameSaid } from '../creator/genesis.mjs';
+import { ownNames } from '../creator/own-names.mjs';
+import { checkFile, exportOf, importOf, keptSaid, viewOf, weatherRuleOf, awaySaid, cameSaid } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
@@ -764,7 +765,7 @@ function halves(nodes) {
  *  the first; stopped for any reason, the same command goes on. */
 async function importFile(req) {
   const from = String(req.file ?? '');
-  let bytes, file, plan, record, twice, says, ruleLeft, ruleHere; // the weather rules of the file's world, where this one has not the same, and of this one
+  let bytes, file, plan, record, says, ruleLeft, ruleHere; // the weather rules of the file's world, where this one has not the same, and of this one
   try {
     const { size } = statSync(from);
     if (size > IMPORT_MOST) return { ok: false, code: 'import.too-large', sent: false, detail: `the file is ${inMB(size)}, and an import takes at most ${inMB(IMPORT_MOST)}. Nothing changed` };
@@ -781,13 +782,15 @@ async function importFile(req) {
     const why = await settled(record) ?? (record.begun() && (await ageAfter({ newer: true })).stale ? UNREACHED : null);
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
-    const { liftOf: heightsOf } = await import('../creator/named.mjs'), half = halves(file.nodes);
-    const kinds = pinned(), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
+    const { liftOf: heightsOf } = await import('../creator/named.mjs'), kinds = pinned(), apart = ownNames(file, target, { pinned: Object.keys(kinds), nameOf: (entry) => { try { return definedKind({ entry }); } catch { return null; } } });
+    file = apart.file;
+    const half = halves(file.nodes), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
     // a helper under a claim defines no kind
     const known = req.claim === undefined ? knownHeld() : new Map(), slots = new Map([...slotsIn(knownHere(known, [...known.values()].map((k) => k.full))), ...slotsIn(kinds)]);
     plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, known, definition: wire.definitionKind?.(), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
-    twice = kindsTwice(plan.placing(), target);
+    const renamed = Object.entries(apart.renamed);
+    if (renamed.length) Object.assign(plan.said, { renamed: Object.fromEntries(renamed.slice(0, KINDS_SAID).map((of) => of.map((k) => cleanName(k, 64)))), ...(renamed.length > KINDS_SAID ? { more_renamed: renamed.length - KINDS_SAID } : {}) });
     says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);
     [ruleLeft, ruleHere] = [file, target].map((w) => weatherRuleOf(w.nodes));
     if (ruleLeft?.name === ruleHere?.name && ruleLeft?.program === ruleHere?.program) ruleLeft = null;
@@ -814,7 +817,7 @@ async function importFile(req) {
   if (!dry) try { record.matches(plan.matched(), plan.withLand, req.build === undefined ? `import-${Date.now().toString(36)}` : null); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
   const build = dry ? null : record.build(), made = await (dry ? runPlan(plan, {}, null, taken()) : runPlan(plan, build ? { ...req, build, step: record.step } : req, record)), { now, of, stood } = plan.stands();
   const { left_out, loads_left, with_the_land, new_kinds, as_released, no_look, ...rest } = plan.said;
-  const said = { ...(build && (made.edits || stood) ? { undo_all: `god undo --build ${build}` } : {}), ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...Object.fromEntries([['new_kinds', new_kinds], ['as_released', as_released], ['left_out', left_out]].filter(([, by]) => by).map(([k, by]) => [k, kindsSaid(by)])), ...(no_look ? { no_look: no_look.slice(0, KINDS_SAID).map((k) => cleanName(k, 64)) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? { ...says(), ...(twice.length ? { kinds_twice: twice.slice(0, KINDS_SAID) } : {}) } : {}), ...(plan.looks_new ? { looks: plan.looks_new } : {}), ...(plan.withLand ? { land: true } : {}), ...(made.edits && !build && !dry ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
+  const said = { ...(build && (made.edits || stood) ? { undo_all: `god undo --build ${build}` } : {}), ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...Object.fromEntries([['new_kinds', new_kinds], ['as_released', as_released], ['left_out', left_out]].filter(([, by]) => by).map(([k, by]) => [k, kindsSaid(by)])), ...(no_look ? { no_look: no_look.slice(0, KINDS_SAID).map((k) => cleanName(k, 64)) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? says() : {}), ...(plan.looks_new ? { looks: plan.looks_new } : {}), ...(plan.withLand ? { land: true } : {}), ...(made.edits && !build && !dry ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
   if (dry) return { ok: made.ok, say: cameSaid(plan, true), dry: true, sent: false, ...made, ...said, ...(said.twins ? { twins: said.twins.map(({ new: _, ...t }) => t) } : {}) };
   if (made.ok) { record.end(); return { ok: true, say: cameSaid(plan), ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';

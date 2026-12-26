@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
+import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { setsAsked } from './import-record.mjs';
 import { knownHere, knownKinds, textOf } from './known-kinds.mjs';
@@ -437,11 +437,6 @@ test('the land stays, so a thing stands on this one\'s ground, a house with all 
   assert.deepEqual(no((x) => (x > 13e6 ? 5.6e6 : 5e6)), ['eden:house@1'], 'a step of 0.6 m under its corner');
   assert.deepEqual(no((x) => (x > 15e6 ? null : 5e6)), ['eden:table@1', 'eden:cup@1']);
   assert.deepEqual(importOf(file, mine, { land: true, half, heights: { there, here: () => null } }).nowhere, []);
-});
-
-test('a kind with the plain name of one here and another record is named', () => {
-  const kind = (id, scope, h) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `mine:chair@1220${h}`, 2: { hex: h } }), mine = world(T, [kind(`${T}-7`, T, 'aa')]);
-  assert.deepEqual([['aa'], ['bb']].map(([h]) => kindsTwice(importOf(world(S, [kind(`${S}-8`, S, h)]), mine).placing(), mine)), [[], ['mine:chair']]);
 });
 
 test('what a friend pushed a little, or made wider, is the owner\'s, and stays; two close together are never taken for each other', () => {

@@ -138,21 +138,17 @@ export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld 
 /** Why the kinds `no_look` stay away though this world's release knows them, in a sentence. */
 export const lookSaid = (no_look) => `${no_look.length === 1 ? 'One of these kinds has' : `${no_look.length} of these kinds have`} no look in the file that this world's release knows (\`no_look\`).`;
 /** The kinds a world gets for an import's things, and those it has otherwise than the file, in a sentence each. */
-function kindsSaid({ new_kinds: fresh, as_released: other }, dry) {
+function kindsSaid({ new_kinds: fresh, as_released: other, renamed, more_renamed: more = 0 }, dry) {
   const sum = (by) => things(Object.values(by).reduce((n, v) => n + v, 0)), kinds = (by) => { const n = Object.keys(by).length; return n === 1 ? 'one kind' : `${n} kinds`; };
   return [...(fresh ? [`${sum(fresh)} of the file ${dry ? 'would bring' : 'brought'} ${kinds(fresh)} this world did not have (\`new_kinds\`).`] : []),
-    ...(other ? [`Of these, ${sum(other)} of ${kinds(other)} ${dry ? 'would look' : 'look'} as this world's release has them, not as the file does (\`as_released\`).`] : [])];
+    ...(other ? [`Of these, ${sum(other)} of ${kinds(other)} ${dry ? 'would look' : 'look'} as this world's release has them, not as the file does (\`as_released\`).`] : []),
+    ...(renamed ? [`${((n) => (n === 1 ? 'One kind of the file has' : `${n} kinds of the file have`))(Object.keys(renamed).length + more)} another name here, for you have your own (\`renamed\`).`] : [])];
 }
 /** What an import did, or `dry` would do, in its answer's first words: how many of the file's things came, and how many stayed away. */
 export function cameSaid(plan, dry = false) {
   const { stood } = plan.stands(), here = plan.here_already;
   return [`${things(plan.counts.placed)} of the file ${dry ? 'would come' : 'came'} in${stood ? `, after ${stood} before it stopped` : ''}${here ? `; ${here} ${here === 1 ? 'was' : 'were'} here already` : ''}.`,
     ...kindsSaid(plan.said, dry), awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(plan.said.no_look ? [lookSaid(plan.said.no_look)] : []), ...(dry ? ['Nothing was sent. That is this client\'s count: the world may still refuse single things, which then stay away too and are named.'] : [])].join(' ');
-}
-/** The kinds a file defines of which this world has another under the same plain name: both are there after an import. */
-export function kindsTwice(placing, target) {
-  const here = Map.groupBy(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]), (n) => plainKind(n.fields[1]));
-  return [...new Set(placing.filter((n) => definesKind(n) && here.has(plainKind(n.fields?.[1] ?? ''))).map((n) => cleanName(plainKind(n.fields[1]), 64)))];
 }
 
 /** The uploads the kinds defined among `nodes` are drawn by (`looks.model`, "upload:<hash>"): each hash, and those kinds. */
@@ -241,7 +237,7 @@ export function weatherRuleOf(nodes) {
   return name ? { name, program: row[1]?.hex ?? null } : null;
 }
 /** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
-const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
+export const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
 /** Whether a node is the open ground. */
 const isGround = (n) => plainKind(n.kind).endsWith(':ground');
 /** The only one of `nodes` that is such, or undefined. */
@@ -256,7 +252,7 @@ const UNEVEN = 500_000;
 const TOUCH = 10_000;
 /** Whether the engine wrote a definition itself, by the name alone: a kind of the library that a release gave a running
  *  world, or what Souls do together by an entry (`<kind>_activity`), which the entry's own definition brings anew. */
-const byEngine = (n) => n.fields?.[2]?.hex === '';
+export const byEngine = (n) => n.fields?.[2]?.hex === '';
 /** Where a load first lay, before Souls took it up together (`sim::activity::carry::F_ORIGIN`): `[its pose]`, or `[]`. */
 const F_ORIGIN = 161;
 const asInt = (v) => v?.int ?? v;
