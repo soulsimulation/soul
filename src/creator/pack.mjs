@@ -1,5 +1,5 @@
 // Packs (soulsimulation/soulsimulation#10890): what a creator built in one world, as one file that another world takes. A thing asked
-// for that another of their worlds has comes with its look (its model, its colours, its size) and its use (its forms, its
+// for that another of their worlds has comes with its look (its model, its colours) and its use (its forms, its
 // roles, the names Souls find it by).
 //
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
@@ -17,38 +17,39 @@
 // **What a creator may take.** Only out of a world they are the creator of, and it is the world that says so: before anything
 // is read, `pack save` asks it for its uploads, which it tells to its creator's own login alone, no Soul's and no helper's. A
 // thing marked as a Soul's or a group's own, or as private, is refused (`pack.not-yours`). A model is read where the world shows it to
-// everybody, with no login, so one it holds back or took away can't be taken. A kind of the library is named and not copied:
+// everybody, with no login, so one it holds back or took away can't be taken. A helper's seat is refused by the home's own list too,
+// for a world that takes no uploads does not say whose login it is. An operator of the site passes as a creator does: that is the gateway's rule. A kind of the library is named and not copied:
 // every world has its own.
 //
 // **One edit.** `pack add` says what would come and changes nothing; with `--yes` it sends the models the world lacks, then one
 // edit with every definition and every thing, which the world takes whole or not at all, so one `undo` takes all of it back. A
-// model or a record that comes out with another hash than the pack names it by is refused before that edit; the models of a refused pack are
-// removed again. What the world has already (a kind by its full name, the place by the pack's mark on its things) is not sent.
+// model with another hash than the pack names it by is refused as the file is read, a record before that edit; the models of a
+// refused pack are removed again (uploads.mjs). What it says first has every text of the pack, for Souls will read them there. What the world has already (a kind by its full name, the place by the pack's mark on its things) is not sent.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
-import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { cleanName, nameSaid, otherNameWrong } from '../soul/clean.mjs';
 import { glbFacts, overLimit } from './adopt.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { modelsNamed, OPS_MOST } from './genesis.mjs';
 import { F_SCALE } from './painted.mjs';
 import { F_TINT } from './recolor.mjs';
 import { byPiece, inOrder, isFull, isPiece, madeAt } from './revisions.mjs';
-import { checkScene, sceneEdit, sceneNodes, saveScene, toldOf } from './scenes.mjs';
+import { checkScene, madeIn, ownThings, sceneEdit, sceneNodes, saveScene, sizesLeft, toldOf } from './scenes.mjs';
 import { copySpace } from './space.mjs';
+import { bringModels, uploadHash } from './uploads.mjs';
 
 export const PACK_FORMAT = 'souls-pack/1';
 /** The packs a creator saved, in their home. */
 export const homePacks = (home) => join(home, 'packs');
 /** The most bytes of models one pack carries, and of the file. */
 export const MODELS_MOST = 48_000_000, FILE_MOST = 80_000_000;
-/** The world's own words for its kinds, at most, bytes (souls-god.mjs KIND_WORDS_BYTES). */
-const WORDS_MOST = 2000;
+/** The world's own words for its kinds, at most: bytes, and names a kind (souls-god.mjs KIND_WORDS_BYTES, KIND_WORDS_MOST). */
+const WORDS_MOST = 2000, NAMES_MOST = 8;
 const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/, HASH = /^1220[0-9a-f]{64}$/, MARKED = /^scene-[a-z0-9-]+-([0-9a-f]{8})-\d+$/;
 /** A kind named in full inside a record. */
 const FULL_IN = /[a-z][a-z0-9_-]*:[a-z0-9_]+@1220[0-9a-f]{64}/g;
@@ -111,17 +112,21 @@ export function checkPack(p, label = 'the pack') {
   for (const m of models) {
     if (!HASH.test(m?.hash ?? '') || typeof m.base64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(m.base64)) bad('a model is {hash, base64}');
     if (held.has(m.hash) || !named.has(m.hash)) bad('a model no kind of it names');
+    if (uploadHash(Buffer.from(m.base64, 'base64')) !== m.hash) { const k = said(named.get(m.hash)[0]); throw refused('pack.model', `${label}: the model of ${k} is another than its kind names. Nothing was changed`, { part: k }); }
     held.add(m.hash);
   }
   for (const [hash, kinds] of named) if (!held.has(hash)) bad(`the model of ${said(kinds[0])} is not in it`);
   for (const [kind, words] of Object.entries(p.words ?? {})) {
-    if (![...own].some((k) => plainOf(k) === kind) || !Array.isArray(words) || !words.every((w) => line(w) && !/[=,]/.test(w))) bad('words are names for its own kinds');
+    if (![...own].some((k) => plainOf(k) === kind) || !Array.isArray(words)) bad('words are names for its own kinds');
+    if (words.length > NAMES_MOST) bad(`${said(kind)}: at most ${NAMES_MOST} other names a kind, not ${words.length}`);
+    for (const w of words) { const wrong = typeof w === 'string' ? otherNameWrong(w) : 'another name is words'; if (wrong) bad(`${said(kind)}: ${wrong}`); }
   }
   if (p.scene !== undefined) {
     try { checkScene(p.scene, 'its place'); } catch (e) { bad(e.message); }
     for (const o of p.scene.ops) {
       if (String(o.kind).includes('@') && !own.has(o.kind)) bad(`${cleanName(o.name)}: a kind of ${said(o.kind)} that is not in it`);
       if (o.furnish !== undefined || Object.keys(o.fields ?? {}).some((k) => ![F_TINT, F_SCALE].includes(Number(k)))) bad(`${cleanName(o.name)}: a thing of a pack carries its words, its colours and its size`);
+      if (own.has(o.kind) && o.fields?.[F_SCALE] !== undefined) bad(`${cleanName(o.name)}: a thing of a creator's own kind carries no size`);
     }
   }
   if (!p.kinds.length && !p.scene) bad('it is empty');
@@ -146,6 +151,23 @@ export function loadPack(asked, mine) {
   return checkPack(p, basename(file));
 }
 
+/** A word for programs: a kind, a field's value, a colour. One of more than three parts could be a sentence, and is shown all the same. */
+const FOR_PROGRAMS = /^(?=.{0,40}$)(?:[a-z][a-z0-9_-]*:)?[#-]?[a-z0-9]*(?:[_./-][a-z0-9]+){0,2}$|^(?:upload:|[a-z][a-z0-9_-]*:[a-z0-9_]+@)1220[0-9a-f]{64}$/i;
+/** Every text of a pack that Souls or creators will read in the world it goes to, each once and cleaned, with whose it is: all a
+ *  kind's record says in `text`, whatever else in a record is no word for programs, a kind's other names, a thing's own words. */
+export function textsOf(p) {
+  const out = new Map();
+  const add = (of, t) => { const text = cleanName(t, Infinity); if (text && !out.has(text)) out.set(text, { of, text }); };
+  const walk = (of, v, all) => {
+    if (typeof v === 'string') { if (all || !FOR_PROGRAMS.test(v)) add(of, v); } else if (Array.isArray(v)) for (const x of v) walk(of, x, all);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!FOR_PROGRAMS.test(k)) add(of, k); walk(of, x, all || k === 'text'); }
+  };
+  for (const d of p.kinds) walk(`the kind ${said(d.fields[1])}`, JSON.parse(recordOf(d)), false);
+  for (const [k, w] of Object.entries(p.words ?? {})) walk(`the kind ${said(k)}`, w, true);
+  for (const o of p.scene?.ops ?? []) walk(`the thing ${nameSaid(cleanName(o.name))}`, [o.title, o.aliases, o.what, o.uses], true);
+  return [...out.values()];
+}
+
 /** What tells this pack from any other, whoever wrote its file: the mark its things carry where it was put down. */
 export const markOf = (p) => createHash('sha256').update(JSON.stringify([p.name, p.kinds.map((d) => d.fields[1]), p.words ?? null, p.scene ?? null])).digest('hex').slice(0, 8);
 
@@ -153,19 +175,6 @@ export const markOf = (p) => createHash('sha256').update(JSON.stringify([p.name,
 
 /** An answer, or its refusal thrown as it is. */
 const sure = (a) => { if (a?.ok === false) throw refused(a.code, a.detail ?? a.code, { answer: a }); return a; };
-
-/** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
- *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
- *  with no record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. */
-export async function madeIn(ask, d) {
-  const out = new Map();
-  for (const n of d.nodes ?? []) {
-    if (plainOf(n.kind) !== 'souls:kind') continue;
-    const f = sure(await ask({ op: 'fields', node: String(n.id), apart: true })).fields ?? {}, record = Buffer.from(typeof f[2] === 'string' ? f[2] : '', 'hex'); // bytes come as hex
-    if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
-  }
-  return out;
-}
 
 /** The full name `asked` means among a creator's own (`made`): full, with a piece of its hash, or plain, the newest. */
 export function ownKind(asked, made, d) {
@@ -223,8 +232,10 @@ async function modelsOf(kinds, gateway) {
 
 // ---------------------------------------------------------------- save
 
-/** The world itself says that this seat is its creator's own (its uploads are told to nobody else): its uploads, by hash. */
-async function askedAsCreator(ask) {
+/** The world itself says that this seat is its creator's own (its uploads are told to nobody else): its uploads, by hash. `helper`: the
+ *  home knows the seat as a helper's, which a world without uploads would not say. */
+async function askedAsCreator(ask, helper) {
+  if (helper) throw refused('pack.not-the-creator', 'this login is a helper\'s, not the world\'s creator\'s own');
   const u = await ask({ op: 'uploads' });
   if (u.ok !== false) return u;
   if (u.code === 'upload.not-the-creator' || u.code === 'token.refused') throw refused('pack.not-the-creator', 'this login is not the world\'s creator\'s own');
@@ -235,34 +246,31 @@ async function askedAsCreator(ask) {
 /** Whether a node is marked as somebody's own (`own`, `access`): a Soul's or a group's, or private. */
 const notYours = (n) => (n.marks?.owner !== undefined && !['none', 'god'].includes(plainOf(n.marks.owner).replace(/^souls:/, ''))) || n.marks?.access === 2;
 
-async function saveOnce(a, ask, { mine, gateway }) {
-  await askedAsCreator(ask);
+async function saveOnce(a, ask, { mine, gateway, helper }) {
+  await askedAsCreator(ask, helper);
   const d = sure(await ask({ op: 'describe' })), made = await madeIn(ask, d), wanted = new Set(a.kinds.map((k) => ownKind(k, made, d)));
-  let scene;
+  let scene, left = {};
   if (a.around.length) {
     const nodes = sure(await ask({ op: 'space', over: true })).nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around);
     const marks = new Map(d.nodes.map((n) => [String(n.id), n])), theirs = things.map((t) => marks.get(String(t.node.id))).filter((n) => n && notYours(n));
     if (theirs.length) throw refused('pack.not-yours', `${theirs.slice(0, 5).map((n) => `${said(n.name ?? n.kind)} (${n.id})`).join(', ')}: marked as a Soul's or a group's own, or private`);
-    const full = new Map(), fulls = [...made.keys()];
-    for (const { node } of things) {
-      const its = fulls.filter((f) => plainOf(f) === plainOf(node.kind)), at = marks.get(String(node.id))?.revision;
-      const f = its.length > 1 && at ? byPiece(its, at)[0] : its[0];
-      if (f) full.set(String(node.id), f);
-    }
-    scene = saveScene(nodes, a.around, { name: a.name, what: a.what, full, ...sure(await toldOf(ask, nodes, a.around)) });
-    for (const f of full.values()) wanted.add(f);
+    const own = ownThings(d, made), told = sure(await toldOf(ask, nodes, a.around, own));
+    scene = saveScene(nodes, a.around, { name: a.name, what: a.what, full: own, ...told });
+    for (const { node } of things) if (own.has(String(node.id))) wanted.add(own.get(String(node.id)));
+    left = sizesLeft(told, nodes);
   }
   const kinds = definitionsOf(made, wanted);
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
   const list = [...kinds.values()], names = new Set([...kinds.keys()].map(plainOf));
-  if (list.length + (scene?.ops.length ?? 0) > OPS_MOST - 1) throw refused('pack.too-large', `${list.length} kinds and ${scene?.ops.length ?? 0} things: at most ${OPS_MOST - 1} together, one edit`);
-  const words = Object.fromEntries([...kindWordsIn(sure(await ask({ op: 'fields' })).words?.[F_KIND_WORDS])].filter(([k]) => names.has(k)));
+  const sizes = scene?.ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length ?? 0;
+  if (list.length + (scene?.ops.length ?? 0) + sizes > OPS_MOST - 1) throw refused('pack.too-large', `${list.length} kinds and ${scene?.ops.length ?? 0} things${sizes ? `, ${sizes} of them with a size of their own, which counts as one more` : ''}: at most ${OPS_MOST - 1} together, one edit`);
+  const words = Object.fromEntries([...kindWordsIn(sure(await ask({ op: 'fields' })).words?.[F_KIND_WORDS])].filter(([k]) => names.has(k)).map(([k, w]) => [k, w.filter((x) => !otherNameWrong(x)).slice(0, NAMES_MOST)]).filter(([, w]) => w.length));
   const models = await modelsOf(list, gateway);
   const pack = checkPack({ format: PACK_FORMAT, name: a.name, what: a.what.trim(), kinds: list, ...(models.length ? { models } : {}), ...(Object.keys(words).length ? { words } : {}), ...(scene ? { scene } : {}) });
   const file = join(mine, `${a.name}.pack.json`), replaced = existsSync(file);
   mkdirSync(mine, { recursive: true });
   writeFileSync(file, packText(pack));
-  return { ok: true, pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size,
+  return { ok: true, pack: a.name, file, ...(replaced ? { replaced: true } : {}), ...inIt(pack), bytes: statSync(file).size, ...left,
     add: `${commandPrefix()} god pack add ${a.name}${scene ? ' --at <x,z>' : ''} --world <the other world>` };
 }
 
@@ -350,8 +358,8 @@ async function namedPart(v, e, ask) {
   return { ok: false, code: 'pack.refused', why: v.code, ...(part ? { part } : {}), detail: `${part ? `${part}: ` : ''}${why.detail ?? why.code}. Nothing was changed`, sent: false };
 }
 
-async function addOnce(a, ask, { entries = {}, mine }) {
-  const p = loadPack(a.pack, mine), all = inIt(p), up = await askedAsCreator(ask), holds = new Map((up.uploads ?? []).map((u) => [u.hash, u]));
+async function addOnce(a, ask, { entries = {}, mine, helper }) {
+  const p = loadPack(a.pack, mine), all = inIt(p), up = await askedAsCreator(ask, helper), holds = new Map((up.uploads ?? []).map((u) => [u.hash, u]));
   const d = sure(await ask({ op: 'describe' })), mark = markOf(p);
   // its place put down before, by the mark its things carry
   const nodes = p.scene ? sure(await ask({ op: 'space' })).nodes ?? [] : [];
@@ -363,7 +371,7 @@ async function addOnce(a, ask, { entries = {}, mine }) {
   if (!e.ops.length) return { ok: true, ...what, sent: false, changed: false, say: 'this world has all of it already: nothing was sent', ...placeSaid };
 
   // the models this world lacks: each within its limits, and all within its quota
-  const lacks = [...modelsNamed(e.kinds)].filter(([hash]) => holds.get(hash)?.state !== 'allowed').map(([hash, [kind]]) => ({ hash, kind, body: Buffer.from(p.models.find((m) => m.hash === hash).base64, 'base64') }));
+  const lacks = [...modelsNamed(e.kinds)].filter(([hash]) => holds.get(hash)?.state !== 'allowed').map(([hash, [kind]]) => { const { base64 } = p.models.find((m) => m.hash === hash); return { hash, kind, base64, body: Buffer.from(base64, 'base64') }; });
   if (lacks.length && up.off) throw refused('pack.model', 'this world takes no uploads, and kinds of the pack are drawn by models of their own', { part: said(lacks[0].kind) });
   for (const m of lacks) {
     let over;
@@ -379,37 +387,24 @@ async function addOnce(a, ask, { entries = {}, mine }) {
   if (changed) throw refused('pack.format', `the kind ${said(changed.fields[1])}: its record was changed after the pack was saved. Nothing was changed`, { part: `the kind ${said(changed.fields[1])}` });
   const sent = new Set(e.kinds.map((k) => k.fields[1])), had = p.kinds.filter((k) => !sent.has(k.fields[1])).length;
   const comes = { kinds: all.kinds.filter((_, i) => sent.has(p.kinds[i].fields[1])), ...(had ? { kinds_here: had } : {}), models: lacks.length, models_bytes: bytes, things: e.place?.things.length ?? 0, ...(e.place ? { at: e.place.said.at, in: e.place.said.in } : {}), ...placeSaid };
-  if (!a.yes) return { ok: true, ...what, sent: false, changed: false, would: comes, say: `nothing was changed: the same command with --yes brings it, one edit, and one undo takes it back` };
+  if (!a.yes) return { ok: true, ...what, sent: false, changed: false, would: comes, texts: textsOf(p), say: `nothing was changed; Souls will read each of its texts in this world, so read them first: the same command with --yes brings it, one edit, and one undo takes it back` };
 
-  const gone = [], dir = lacks.length ? mkdtempSync(join(tmpdir(), 'souls-pack-')) : null;
-  // the models just sent, taken away again; one an edit named the world keeps for an hour, and the answer says so
-  const back = async () => {
-    const left = [];
-    for (const hash of gone) if ((await ask({ op: 'uploads', remove: hash }).catch(() => ({ ok: false }))).ok === false) left.push(hash);
-    return left.length ? { uploads_left: left, then: 'uploads remove <hash> takes a model away again an hour after an edit named it' } : {};
-  };
-  try {
-    for (const m of lacks) {
-      const path = join(dir, m.hash);
-      writeFileSync(path, m.body);
-      const u = await ask({ op: 'upload', path }, 60_000), before = holds.has(u.hash);
-      if (u.ok !== false && u.state === 'held') return { ok: false, code: 'pack.held', ...what, part: said(m.kind), sent: false, detail: `this world holds the model of ${said(m.kind)} for its host to look at, and nothing was built` };
-      if (u.ok !== false && !before) gone.push(u.hash);
-      if (u.ok === false || u.hash !== m.hash) {
-        const left = await back();
-        return { ok: false, code: 'pack.model', ...what, ...left, part: said(m.kind), sent: false, detail: `the model of ${said(m.kind)}: ${u.ok === false ? u.detail ?? u.code : 'the file holds another than its kind names'}. Nothing was changed` };
-      }
-    }
-  } finally { if (dir) rmSync(dir, { recursive: true, force: true }); }
-  const answer = await ask({ op: 'edit', ops: e.ops });
+  const b = await bringModels(lacks, ask);
+  if (!b.ok) {
+    const { ok: _, code, kind, detail, ...left } = b;
+    return { ok: false, code: { 'upload.held': 'pack.held', 'upload.unreachable': code }[code] ?? 'pack.model', ...what, ...left, part: said(kind), sent: false, detail: `the model of ${said(kind)}: ${detail}. Nothing was built` };
+  }
+  let answer;
+  try { answer = await ask({ op: 'edit', ops: e.ops }); } catch (x) { answer = { ok: false, code: x.code ?? 'edit.unanswered', detail: String(x.message ?? x).slice(0, 200), sent: true }; }
   if (answer.ok === false) {
-    // one that nobody answered may have gone in: its models stay
-    if (answer.code === 'edit.unanswered' || answer.sent === true) return { ...answer, ...what };
-    return { ...await namedPart(answer, e, ask), ...what, ...await back() };
+    // one that nobody answered may have gone in: its models stay, and the answer names them
+    if (answer.code === 'edit.unanswered' || answer.sent === true) return { ...answer, ...what, ...(b.sent.length ? { uploaded: b.sent } : {}), then: 'it may have gone in: the same command again sends only what this world lacks' };
+    const left = await b.back();
+    return { ...await namedPart(answer, e, ask), ...what, ...left, ...(left.uploads_left ? { then: 'uploads remove <hash> takes a model away again an hour after an edit named it' } : {}) };
   }
   const things = e.place ? Object.fromEntries(e.place.things.map((o, i) => [cleanName(o.name), answer.names?.[e.base + i + 1] ?? null])) : null;
   return { ok: true, ...what, changed: true, ...comes, ...(things ? { things: Object.keys(things).length, ids: things } : {}), ...(answer.sequence !== undefined ? { sequence: answer.sequence } : {}), ...(answer.note ? { note: answer.note } : {}),
-    undo: `one undo takes all of it back${gone.length ? `; its ${gone.length === 1 ? 'model stays an upload' : 'models stay uploads'} of this world: uploads remove <hash>, an hour later` : ''}`, ...(gone.length ? { uploaded: gone } : {}) };
+    undo: `one undo takes all of it back${b.sent.length ? `; its ${b.sent.length === 1 ? 'model stays an upload' : 'models stay uploads'} of this world: uploads remove <hash>, an hour later` : ''}`, ...(b.sent.length ? { uploaded: b.sent } : {}) };
 }
 
 // ---------------------------------------------------------------- the verb
@@ -446,7 +441,7 @@ export function packArgs(words) {
 
 /**
  * One pack command through `ask` (the creator's daemon). `io`: `mine` the home's folder of packs, `gateway` the world's address,
- * `entries` the home's library, `worlds` the creator's worlds for `list`: `[{ world, ask }]`. The answer, or the refusal by name.
+ * `helper` whether the home knows this seat as a helper's, `entries` the home's library, `worlds` the creator's worlds for `list`: `[{ world, ask }]`. The answer, or the refusal by name.
  */
 export async function runPack(a, ask, io) {
   try {

@@ -58,7 +58,7 @@ of the index below: stop here; come back for what a task needs.
 - Use a kind the world has that does what Souls should do; else `help make`. A short
   name works only when it names one kind; else copy the full name.
 
-## The first verbs
+## The first hour's verbs
 
 | Verb | What it does |
 | --- | --- |
@@ -66,7 +66,7 @@ of the index below: stop here; come back for what a task needs.
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, an example batch |
 | `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
-| `remove <id>` | it and everything in it |
+| `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
 | `check <verb> ...` | the same, on your copy: nothing is sent |
@@ -82,10 +82,10 @@ of the index below: stop here; come back for what a task needs.
 
 ## Good habits
 
-- `describe` first; `check` anything unsure (it costs nothing); then send.
+- `describe` first; `check` what is unsure (it is free); then send.
 - Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
-- After building, `describe` once: is each id where you meant? Report each thing's kind and id.
+- After building, `describe` once: is each id where you meant? Report each kind and id.
 - Name by `help names`; `names check <file>` checks a pass.
 
 ## Pages
@@ -98,7 +98,7 @@ of the index below: stop here; come back for what a task needs.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
-- `packs`: a thing, an activity or a place from another world of yours.
+- `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.

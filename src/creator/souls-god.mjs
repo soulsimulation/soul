@@ -158,8 +158,8 @@
 //                                                (<home>/scenes), placed and listed before the shipped (souls#6580)
 //   souls-god.mjs pack list [<words>]            the packs of this home, and the kinds of their own each world here has
 //   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
-//                                                those things, or kinds of the creator's own, with their models, colours,
-//                                                sizes and names, as one file (<home>/packs); sends nothing (pack.mjs)
+//                                                those things, or kinds of the creator's own, with their models, colours
+//                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
 //   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes]
 //                                                what would come into this world; with --yes brings it: one edit, all or
 //                                                none, one undo (soulsimulation/soulsimulation#10890)
@@ -2449,7 +2449,7 @@ if (isMain(import.meta.url)) {
       // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
       withScenes();
       const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
-      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
         worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
       out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;

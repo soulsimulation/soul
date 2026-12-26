@@ -152,6 +152,10 @@ test('the first world: a chair from a model, a bench for two, a red birdbath, an
   const bathed = await askOf('north')({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'garden:birdbath', in: ground, at: [12000, 0, 15000], fields: { 1: { hex: Buffer.from('e_00000001').toString('hex') } } }, { op: 'set', node: 1, field: 23, value: 1_500_000 }] });
   assert.equal(bathed.ok, true, JSON.stringify(bathed));
   placed.bath = bathed.names['1'];
+  // and a bench of the library at that size
+  const large = await askOf('north')({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:bench', in: ground, at: [15500, 0, 15500], fields: { 1: { hex: Buffer.from('e_00000002').toString('hex') } } }, { op: 'set', node: 1, field: 23, value: 1_500_000 }] });
+  assert.equal(large.ok, true, JSON.stringify(large));
+  placed.large = large.names['1'];
   assert.equal(god('north', 'recolor', placed.bath, '#cc2211').ok, true);
   assert.equal(god('north', 'about', placed.bath, '--alias', 'the red bowl').ok, true);
   assert.equal(god('north', 'kind-words', 'garden:birdbath', '--alias', 'bird pool').ok, true);
@@ -167,11 +171,12 @@ async function whatIs(world, id) {
 const fromTo = (world, from, id) => { const d = god(world, 'describe').nodes, at = (x) => d.find((n) => n.id === x).at; return at(id).map((v, i) => Math.round((v - at(from)[i]) * 1000) / 1000); };
 
 test('saved in one file: three kinds, one model, the place; a helper and a Soul cannot, and what is a Soul\'s own stays', async () => {
-  const said = await packIn('north', 'save', 'story-corner', '--around', placed.chair, placed.bench, placed.bath, '--what', 'A corner for stories, with a red birdbath');
+  const said = await packIn('north', 'save', 'story-corner', '--around', placed.chair, placed.bench, placed.bath, placed.large, '--what', 'A corner for stories, with a red birdbath');
   assert.equal(said.ok, true, JSON.stringify(said));
   assert.deepEqual(said.kinds.map((k) => k.kind).sort(), ['garden:birdbath', 'mine:chair', 'mine:story_bench']);
   assert.equal(said.models, 1);
-  assert.equal(said.things, 3);
+  assert.equal(said.without_size?.length, 1, 'the birdbath\'s size is not kept, and that is said');
+  assert.equal(said.things, 4);
   const file = JSON.parse(readFileSync(said.file, 'utf8'));
   assert.deepEqual(file.words, { 'garden:birdbath': ['bird pool'] });
   assert.equal(file.models[0].hash, placed.hash);
@@ -188,6 +193,7 @@ test('saved in one file: three kinds, one model, the place; a helper and a Soul 
   await waitFor(async () => (await request(runtimeOf(godHome, helper).socket, { op: 'status' })).connected);
   const not = await runPack(packArgs(['save', 'x', '--around', placed.chair, '--what', 'x']), askOf('north', godHome, helper), { mine: join(dir, 'none'), gateway: worlds.north.gateway });
   assert.equal(not.code, 'pack.not-the-creator', JSON.stringify([not, from.code]));
+  assert.equal(god('north', 'pack', 'save', 'x', '--around', placed.chair, '--what', 'x', '--creator', helper).code, 'pack.not-the-creator');
   assert.equal(god('north', 'build', 'release', claim.claim.id).ok, true);
 });
 
@@ -199,9 +205,10 @@ test('in the second world: said first and nothing changed; then one edit, the sa
   assert.equal(first.ok, true, JSON.stringify(first));
   assert.equal(first.changed, false);
   assert.equal(first.would.models, 1);
+  for (const w of ['The story bench', 'the red bowl', 'bird pool', 'reading chair']) assert.ok(first.texts.some((t) => t.text === w), `${w}: ${JSON.stringify(first.texts)}`);
   assert.deepEqual(god('south', 'describe').nodes.filter((n) => n.kind !== 'souls:body').map((n) => n.id).sort(), before2.nodes);
   assert.equal((await askOf('south')({ op: 'uploads' })).files, 0, 'no model was sent');
-  // a model that is not the one its kind names: nothing is built, and the file sent is taken away again
+  // a model that is not the one its kind names: refused as the file is read
   const other = JSON.parse(readFileSync(join(homePacks(godHome), 'story-corner.pack.json'), 'utf8')), file = join(dir, 'other-model.pack.json');
   other.models[0].base64 = boxesGlb([[-0.3, 0, -0.3, 0.3, 0.6, 0.3]]).toString('base64');
   writeFileSync(file, JSON.stringify(other));
@@ -213,9 +220,11 @@ test('in the second world: said first and nothing changed; then one edit, the sa
   assert.equal(said.ok, true, JSON.stringify(said));
   there = said.ids;
   assert.deepEqual(said.uploaded, [placed.hash], 'the same model under the same hash');
-  for (const [name, id] of [['chair-1', placed.chair], ['story_bench-1', placed.bench], ['birdbath-1', placed.bath]]) {
+  for (const [name, id] of [['chair-1', placed.chair], ['story_bench-1', placed.bench], ['birdbath-1', placed.bath], ['bench-1', placed.large]]) {
     const [a, b] = [await whatIs('north', id), await whatIs('south', there[name])];
     console.log(name, JSON.stringify(a), JSON.stringify(b));
+    // a thing of an own kind goes over at its kind's own size: at another the page draws it from the library (scenes.mjs)
+    if (name === 'bench-1') assert.equal(b.fields[23], 1_500_000, 'the library\'s keeps it'); else delete a.fields[23];
     assert.deepEqual(b, a, name);
     const [p, q] = [fromTo('north', placed.chair, id), fromTo('south', there['chair-1'], there[name])];
     assert.ok(p.every((v, i) => i === 1 || Math.abs(v - q[i]) <= 0.002), `${name}: ${p} there, ${q} here`);
@@ -244,10 +253,11 @@ test('the second adding sends nothing; one undo takes all of it back; it comes a
   const was = withoutSouls(), again = await packIn('south', 'add', 'story-corner', '--at', '30,30', '--yes');
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(again.changed, false);
-  assert.equal(again.things.length, 3);
+  assert.equal(again.things.length, 4);
   assert.deepEqual(withoutSouls(), was);
   assert.equal(god('south', 'undo').ok, true);
   assert.deepEqual(mineIn('south'), []);
+  assert.ok(!withoutSouls().some((id) => Object.values(there).includes(id)), 'none of its things is left');
   assert.ok(!Object.keys(god('south', 'describe').kinds).some((k) => /^(garden:|mine:(chair|story_bench)@)/.test(k)), 'no kind of it is left');
   const third = await packIn('south', 'add', 'story-corner', '--at', '14,14', '--yes');
   assert.equal(third.ok, true, JSON.stringify(third));
