@@ -297,7 +297,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
-      const said = driveWords(w), ctx = driveCtx();
+      const said = driveWords(w), ctx = { ...driveCtx(), beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
