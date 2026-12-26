@@ -95,8 +95,9 @@ const KNOWN = {
   'src/creator/catalog.mjs': [1, 'each word is cleaned as it is said (`said`)'],
   'src/creator/first-build.mjs': [1, 'kinds\' forms and sizes, no words'],
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
-  'src/creator/genesis.mjs': [1, 'an export: the words as they were written'],
+  'src/creator/genesis.mjs': [2, 'an export: the words as they were written; a kind\'s model and name, cleaned where they are said (`ops-creator.mjs`)'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
+  'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
   'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
@@ -124,12 +125,12 @@ const KNOWN_JSON = Object.fromEntries([
     'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/moments 1, shoot/recordings 2, shoot/setup 1, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 1, creator/scenes 3, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 1, creator/pack 5, creator/scenes 3, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/souls-god 15, daemon/ops-creator 12'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/souls-god 16, daemon/ops-creator 12'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
