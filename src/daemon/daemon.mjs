@@ -263,6 +263,7 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
+import { ARRIVES_MS, joinStands } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
@@ -1744,7 +1745,7 @@ function syncAnswer(sock, n, refused, bytes) {
   log(`synced (${done.kind}): ${done.fetched} of ${done.held} records in ${done.rounds} rounds, ${done.got} B, ${done.ms} ms`);
   note({ ...done, kind: 'synced', sync: done.kind }); // its own kind, which wakes no `wait`; `sync` is snapshot or resync
   firstSynced = true;
-  arrive();
+  arrive(true);
   current();
 }
 
@@ -1755,32 +1756,39 @@ function givenName() {
 const hasBody = () => [...rowsOf(copy).values()].some((r) => r.soul === ME);
 let firstSynced = false;
 let joinedAt = null; // when the client's own join went, until the body is seen: words may go right behind it (`firstCopy`)
-const ARRIVES_MS = 30_000;
 const FIRST_COPY_MS = 5000; // what an act waits for the first copy (`firstCopy`)
 
 /** A Soul newly paired stands in the world without being told to (C3 births a body only on a Soul's first intent):
  *  once the copy is synced, a Soul seat with no body linked to it in the copy that has never sent an intent sends
  *  `life:join` once, carrying its name, so it is born named. Once only, kept in the state: a Soul that later leaves
  *  (`life:leave`) is not joined again by a restart. With no name yet it waits (`look` says so); a creator's seat has
- *  no body. Called after a sync and on `look` and `status`, so a name given later is joined with at once. */
-function arrive() {
-  if (!firstSynced || state.arrived || seat.grant.actor === 'creator') return;
-  if (state.sequence > 0 || hasBody()) { state.arrived = true; save(); return; } // born by its own first intent, or left
+ *  no body. Called after a sync (`synced`) and on `look` and `status`, so a name given later is joined with at once.
+ *  A join that was lost goes again by itself: the world, or this client, stopped before it was taken. */
+function arrive(synced = false) {
+  if (!firstSynced || seat.grant.actor === 'creator') return;
+  if (state.arrival && hasBody()) { delete state.arrival; save(); } // seen here: it may leave from now on
+  const again = (synced || signedIn) && ownJoin() === 'lost';
+  if (state.arrived && !again) return;
+  if (!again && (state.sequence > 0 || hasBody())) { state.arrived = true; save(); return; } // born by its own first intent, or left
   const name = givenName();
   if (!name) return;
   state.arrived = true;
   state.arrival = sendIntent(['life:join'], { words: name }).sequence;
   joinedAt = performance.now();
-  log(`arrived: life:join sent as ${JSON.stringify(name)}: the Soul had no body in the world`);
+  log(`arrived: life:join sent as ${JSON.stringify(name)}${again ? ', again' : ''}: the Soul had no body in the world`);
   save();
 }
+/** How this client's own join stands (`joinStands`), while nothing else ever went for the Soul and it has no body; else null. */
+const ownJoin = () => (state.arrival && state.sequence === state.arrival && !hasBody() ? joinStands({
+  held: queued.some((q) => q.sequence === state.arrival), here: !!ws?.sent?.some((x) => x.sequence === state.arrival),
+  answer: receipts.get(state.arrival)?.answers.at(-1)?.answer, ms: joinedAt === null ? null : performance.now() - joinedAt }) : null);
 
 /** soulsimulation/soulsimulation#9749: whether an act must wait for the first copy. Until it is here nobody knows whether
  *  the Soul has a body: a new Soul would be born by that act, with no name, as the client's own join (`arrive`) goes
  *  only first; and a bare word (`wave`) cannot be read as the act of the body it is. A Soul that has been in the world
  *  before still has an act that names its thing held, a thing's id alone among them (a walk to it), and a world known to be archived answers as it does. */
 const actNeedsCopy = (acts) => !firstSynced && !archived && seat.grant.actor !== 'creator' && !hasBody()
-  && (!state.arrived || readOnTheCopy(acts));
+  && (!state.arrived || ownJoin() || readOnTheCopy(acts));
 async function firstCopy(acts) {
   const until = performance.now() + FIRST_COPY_MS;
   while (actNeedsCopy(acts) && !stopping && performance.now() < until) await new Promise((ok) => setTimeout(ok, 25));
@@ -1827,7 +1835,7 @@ function nameFirst(unsaid) {
 function arrival() {
   if (seat.grant.actor === 'creator' || hasBody()) { joinedAt = null; return null; }
   if (!firstSynced) return { in_world: false, say: 'Approved: your Soul is arriving. The client is getting the world; it stands in it within seconds. Look again.' };
-  if (state.arrival && (state.sequence === state.arrival || (joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS))) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
+  if (['held', 'going', 'lost'].includes(ownJoin()) || (state.arrival && state.sequence > state.arrival && joinedAt !== null && performance.now() - joinedAt < ARRIVES_MS)) return { in_world: false, say: 'Approved: your Soul is arriving. It was sent into the world and stands there within seconds. Look again.' };
   if (!state.arrived && !givenName()) return { in_world: false, say: 'Your Soul is not in the world yet: it needs a name first. Ask your owner what to call it (or choose one), then run: profile name "<Name>". It arrives at once.' };
   return { in_world: false, say: 'Your Soul is not in the world. Run: act life:join, to come in.' };
 }
@@ -4104,7 +4112,7 @@ async function answer(req, conn = null) {
       // A plain `act life:join`: while the client's own arrival join is on its way it is that join (one birth), and
       // otherwise it carries the Soul's given name, so no join of this client births a nameless body.
       const plainJoin = keep.length === 1 && keep[0].verb === 'life:join' && !args && !params && !target;
-      if (plainJoin && state.arrival && state.sequence === state.arrival && !hasBody()) return closing({ ok: true, sequence: state.arrival, sent: true, arriving: true, basis: sequenceOf(basis) }, null, { now: true });
+      if (plainJoin && ['held', 'going'].includes(ownJoin())) return closing({ ok: true, sequence: state.arrival, sent: true, arriving: true, basis: sequenceOf(basis) }, null, { now: true });
       const words = plainJoin ? givenName() ?? undefined : undefined;
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       // soulsimulation#8796: the things the act was on, for a refusal's next step (`suggestionFor`); no field of the answer
