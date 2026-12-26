@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { foundIn, highest, recordOf, rowsAsked } from './import-record.mjs';
+import { editOf, foundIn, highest, recordOf, rowsAsked, undone } from './import-record.mjs';
 
 const W = 'a'.repeat(32), F = 'b'.repeat(32);
 const folder = (t) => { const home = mkdtempSync(join(tmpdir(), 'souls-import-')); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
@@ -37,6 +37,33 @@ test('a line the client did not finish writing was never written; a record that 
   assert.equal(recordOf(home, 'w1', Buffer.from('file')).placed.size, 2);
   writeFileSync(path, readFileSync(path, 'utf8').replace('{"took"', '{"to'));
   assert.throws(() => recordOf(home, 'w1', Buffer.from('file')), { code: 'import.record-unread' });
+});
+
+test('the build of an import is in its record\'s first line only; taken back whole, its record goes and no other\'s', (t) => {
+  const home = folder(t), pair = [[`${F}-0`, `${W}-0`]], of = (name) => recordOf(home, 'w1', Buffer.from(name));
+  undone(home, 'import-a', [1]); // no folder yet
+  of('file').matches(pair, false, 'import-a'); of('other').matches(pair, false, 'import-b');
+  // begun by a client that named none: part of it is in no build, so none is said
+  of('old').asks({ sequence: 5, actor: 'x', seen: {}, rows: [] }); of('old').matches(pair, false, 'import-c');
+  assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).build()), ['import-a', 'import-b', null]);
+  // its edits are numbered as they are made, over a stop; taken back but for the first, it goes on from there
+  const edit = (n, ids) => { const r = of('file'); r.asks({ sequence: n, actor: 'x', seen: {}, rows: [], sets: [`g ${n}`] }); r.took(ids); };
+  edit(1, { [`${F}-1`]: `${W}-7` }); edit(2, null); edit(3, { [`${F}-2`]: `${W}-8` });
+  assert.deepEqual([of('file').step(), [...of('file').set]], ['import 3', ['g 1', 'g 3']]);
+  // what an edit taken back had set is set again when the import goes on
+  undone(home, 'import-a', [2]);
+  assert.deepEqual([of('file').step(), [...of('file').set], of('other').step()], ['import 3', ['g 1'], 'import 1']);
+  // the client ended before the answer to the third: made, taken back with the rest, and then settled
+  of('file').asks({ sequence: 4, actor: 'x', seen: {}, rows: [], sets: ['g 4'] });
+  undone(home, 'import-a', [3]);
+  of('file').took({});
+  assert.deepEqual([of('file').step(), [...of('file').set]], ['import 4', ['g 1']]);
+  edit(5, {});
+  undone(home, 'import-a', [4]);
+  assert.deepEqual([[...of('file').set], of('file').begun()], [['g 1'], true]);
+  assert.deepEqual(['import 12', 'import', 'houses', undefined].map(editOf), [12, null, null, null]);
+  undone(home, 'import-a', [1]);
+  assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).begun()), [false, true, true]);
 });
 
 test('after a write that failed this run writes nothing more, and the next reads what stood before it', (t) => {
