@@ -244,6 +244,7 @@ function joined(e, other, at, yaw) {
  * `tint`: the colours a thing stands there in, `{ part: '#rrggbb' }`, `*` the whole of it.
  */
 export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}) {
+  if (like.owner === 'place') throw refused('make.place', `${plainOf(like.kind)} is a place, and the ground takes only the library's own places: place it as it is, or draw your own (help shapes)`);
   let e = placesFor(structuredClone(like));
   if (!shapesOf(e).length) throw refused('make.no-shape', `${plainOf(like.kind)} has no shapes of its own to change (it is drawn from a model, or not at all): find <words> names others`);
   // a colour a thing was given that its kind has no part for shows nowhere: left out

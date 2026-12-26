@@ -121,6 +121,10 @@ test('soulsimulation/soulsimulation#10091: what a creator\'s record may not say 
   assert.deepEqual(asOwn({ kind: 'mine:a' }).left_out, []);
 });
 
+test('soulsimulation/soulsimulation#10091: a copy of a place, which no ground would take, is refused before it is defined', () => {
+  assert.throws(() => makeRecord(makeOf(['--name', 'mine:footbridge', '--like', 'bridge', '--width', '6']), { ...bench, kind: 'eden:bridge', owner: 'place' }), (e) => e.code === 'make.place' && /place it as it is/.test(e.message));
+});
+
 test('soulsimulation/soulsimulation#10091: a place its forms walk to that only the library may call an area is a standing place', () => {
   const tree = { ...bench, kind: 'eden:tree', slots: undefined, areas: { shade: { at_mm: [0, 0, 1500], radius_mm: 3000 }, top: { at_mm: [0, 800, 0], radius_mm: 100 } }, forms: { go_to_shade: { who: 'anyone', steps: [{ step: 'walk_to', point: 'shade' }] } } };
   const { record, left_out } = makeRecord(makeOf(['--name', 'mine:oak', '--like', 'tree', '--depth', '1.1']), tree);
