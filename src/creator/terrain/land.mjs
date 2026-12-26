@@ -29,6 +29,7 @@
 import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
 import { shapeOps } from '../shapes.mjs';
+import { overlap } from '../space.mjs';
 import { courseOutline } from './water.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
 
@@ -364,52 +365,70 @@ export function extentOps(g, a) {
   return { ops, says: `the world reaches [${b.join(', ')}] m: ${added.length} new tile(s) of ${side} m, ${g.tiles.length + added.length} in all` };
 }
 
-/** What stands on the ground inside `ring`, of the things `ids` that a water's bed would take down: `[{ id, kind, x, z }]`.
- *  Not a thing laid along a line or over an area (a road, a meadow): it stands at no one place. */
-function standing(copy, g, ids, ring) {
-  const at = new Map(g.things.filter((t) => ids.has(t.id)).map((t) => [t.id, [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]])), out = [];
-  if (!at.size) return out;
-  const read = (h) => heldRecord(copy, h);
+const boxAt = ([x, z], [hx, hz], yaw) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([u, k]) => [x + u * Math.cos(yaw) + k * Math.sin(yaw), z - u * Math.sin(yaw) + k * Math.cos(yaw)]);
+/** The pieces of `line`, as boxes `half` metres to either side of it. */
+const along = (line, half) => line.slice(1).map((b, i) => { const a = line[i], v = [b[0] - a[0], b[1] - a[1]]; return boxAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], [half, Math.hypot(...v) / 2], Math.atan2(v[0], v[1])); });
+/** The ground a thing takes, as outlines ([[x, z], ...] m): its boxes as it is turned; along its line, for a hedge or a fence;
+ *  by its kind's own size where it has no boxes; else half a metre about its middle. None for what is laid flat along a line
+ *  or over an area (a road, a meadow). `plan`: `space.mjs`'s `planOf`. */
+export function footprints(plan, entry) {
+  if (plan.line) return plan.solid ? along(plan.line, Math.max(plan.off, 0.1)) : [];
+  if (plan.solid) return [boxAt(plan.centre, plan.half, plan.yaw)];
+  if (plan.outline) return [];
+  const size = entry?.geometry?.bounds_mm;
+  return [boxAt(plan.centre, Array.isArray(size) ? [size[0] / 2000, size[2] / 2000] : plan.half, plan.yaw)];
+}
+/** What is on the open ground: `[{ id, kind, x, z, prints, laid }]`: `prints` as `footprints` gives them, `laid` the outlines
+ *  of what is laid flat (a road, a court, a water that is a thing), but not of what grows as cover. `plans()` is the copy's
+ *  plan and the kinds' entries; without it a thing is half a metre about its middle. */
+function standing(copy, g, plans) {
+  const { space, entries } = plans?.() ?? {}, entryOf = new Map(Object.values(entries ?? {}).map((e) => [plainKind(e?.kind), e])), read = (h) => heldRecord(copy, h), out = [];
+  const at = new Map(g.things.map((t) => [t.id, t.position])), metres = (f, n) => { const p = f.get(n); return p?.length > 1 ? p.map(([x, z]) => [num(x) / 1000, num(z) / 1000]) : null; };
   for (const hash of new Set(childrenOf(copy, groundNode(copy, read).m, read))) {
     const c = childOf(copy, hash), p = c && at.get(c.id);
-    if (!p || !inRing(ring, ...p)) continue;
-    const m = read(hash);
-    if (holds(m, F.OUTLINE) || holds(m, LINE)) continue;
-    at.delete(c.id);
-    out.push({ id: c.id, kind: plainKind(m.get(2)), x: p[0], z: p[1] });
+    if (!p) continue;
+    const m = read(hash), kind = plainKind(m.get(2)), entry = entryOf.get(kind), flat = holds(m, F.OUTLINE) || holds(m, LINE), f = flat ? allFields(copy, m) : null;
+    const plan = space?.planOf(c.id) ?? { centre: [Number(p[0]) / 1e6, Number(p[2]) / 1e6], half: [0.25, 0.25], yaw: 0, solid: false, off: 0, outline: flat ? metres(f, F.OUTLINE) : null, line: flat ? metres(f, LINE) : null };
+    const cover = entry?.ground && !(flat && f.has(F.WATER_LEVEL));
+    out.push({ id: c.id, kind, x: plan.centre[0], z: plan.centre[1], prints: footprints(plan, entry), laid: cover ? [] : [...(plan.outline ? [plan.outline] : []), ...(plan.line ? along(plan.line, 1) : [])] });
   }
   return out;
 }
+const inWay = (all, ring) => all.filter((t) => t.prints.some((p) => overlap(p, ring)));
+/** `ring` with a metre round it, about its middle: the ground the bed's edge may change. */
+const wider = (ring) => { const c = [0, 1].map((i) => ring.reduce((s, p) => s + p[i], 0) / ring.length); return ring.map((p) => { const v = [p[0] - c[0], p[1] - c[1]], l = Math.hypot(...v) || 1; return [p[0] + v[0] / l, p[1] + v[1] / l]; }); };
 /** The words of a water asked for `dx`, `dz` metres further on: `[words of the request, the command]`. */
 function furtherOn(a, dx, dz) {
   const by = ([x, z]) => [r2(x + dx), r2(z + dz)], words = { ...a }, said = [a.kind ? `place ${a.kind}` : `land ${a.land}`];
   if (a.path !== undefined) said.push(`--path '${words.path = JSON.stringify(list(a.path, 'path', 2).map(by))}'`);
   else if (a.area !== undefined) { words.area = JSON.stringify(list(a.area, 'area', 3).map(by)); said.push(a.spot === undefined ? `--area '${words.area}'` : `--at ${by(pt(a.spot, 'at'))} --size ${a.span}`); }
   else for (const f of ['rect', 'circle']) if (a[f] !== undefined) { const [x, z, ...size] = String(a[f]).split(',').map(Number); said.push(`--${f} ${words[f] = [...by([x, z]), ...size].join(',')}`); }
-  for (const f of ['width', 'depth', 'level']) if (a[f] !== undefined) said.push(`--${f} ${a[f]}`);
+  for (const f of ['width', 'depth', 'level', 'edge']) if (a[f] !== undefined) said.push(`--${f} ${a[f]}`);
   if (typeof a.title === 'string' && a.title !== a.land) said.push(`--title '${a.title.replaceAll("'", "'\\''")}'`);
   return [words, said.join(' ')];
 }
 /** The command for the same water at the nearest free ground, or null: level enough, on the ground's tiles, with no thing,
- *  Soul or other water in it. */
-function elsewhere(copy, g, a, metres) {
+ *  road, Soul or other water in it. */
+function elsewhere(copy, g, a, metres, all) {
   const read = (h) => heldRecord(copy, h), rings = childrenOf(copy, groundNode(copy, read).m, read).map((h) => childOf(copy, h)?.place?.ring).filter((r) => r?.length > 2);
   const tiles = new Set(g.tiles.map((t) => `${t.tx},${t.tz}`)), side = g.tileMm / 1000, on = ([x, z]) => tiles.has(`${Math.floor(x / side)},${Math.floor(z / side)}`);
-  const points = [...g.things, ...g.bodies].map((t) => [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]);
+  const points = g.bodies.map((t) => [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]);
   for (let far = 4; far <= 80; far += 4) for (let k = 0; k < 16; k++) {
     const [words, said] = furtherOn(a, Math.round(far * Math.cos((k * Math.PI) / 8)), Math.round(far * Math.sin((k * Math.PI) / 8)));
     let ring;
     try { ring = landformOf(a.land, { ...words, banks: 'even' }, metres, 'l').outline; } catch { continue; }
     if (!ring.every(on) || points.some(([x, z]) => inRing(ring, x, z))) continue;
-    if (rings.some((w) => ring.some((p) => inRing(w, ...p)) || w.some((p) => inRing(ring, ...p)))) continue;
+    const room = wider(ring);
+    if (inWay(all, room).length || all.some((t) => t.laid.some((p) => overlap(p, room)))) continue;
+    if (rings.some((w) => overlap(w, room))) continue;
     return said;
   }
   return null;
 }
 
 /** The batch a land verb makes on `copy` (`a` its flags, `a.land` the verb and `a.ref`), or `expand`'s (`a.verb`,
- *  `a.extent`); or a refusal by name. */
-export function landOps(copy, a) {
+ *  `a.extent`); or a refusal by name. `plans`: as `standing` takes them. */
+export function landOps(copy, a, plans = null) {
   const g = groundOf(copy);
   if (!g || !g.tiles.length || !g.tileMm) {
     if (!a.kind) return no('land.no-ground', 'this world has no open ground with tiles');
@@ -442,14 +461,14 @@ export function landOps(copy, a) {
   if (made.water && typeof a.title === 'string' && a.title.trim()) out.ops[0].fields[NAME] = { words: a.title.trim() };
   const moves = out.ops.filter((o) => o.op === 'move'), moved = moves.length;
   // what rested where the water is now goes down with the bed: said, so that it is taken out
-  const sunk = made.water ? standing(copy, g, new Set(moves.map((o) => o.node)), made.outline) : [];
+  const all = made.water ? standing(copy, g, plans) : [], sunk = inWay(all, made.outline ?? []);
   if (sunk.length && !a.flood) {
-    const c = [0, 1].map((i) => made.outline.reduce((s, p) => s + p[i], 0) / made.outline.length), far = Math.max(...made.outline.map((p) => p[0])) + 2 - Math.min(...sunk.map((t) => t.x));
-    const free = elsewhere(copy, g, a, metres), near = sunk.map((t) => ({ ...t, m: Math.hypot(t.x - c[0], t.z - c[1]) })).sort((s, t) => s.m - t.m);
+    const c = [0, 1].map((i) => made.outline.reduce((s, p) => s + p[i], 0) / made.outline.length), far = Math.max(...made.outline.map((p) => p[0])) + 2 - Math.min(...sunk.flatMap((t) => t.prints.flat().map((p) => p[0])));
+    const free = elsewhere(copy, g, a, metres, all), near = sunk.map((t) => ({ ...t, m: Math.hypot(t.x - c[0], t.z - c[1]) })).sort((s, t) => s.m - t.m);
     return no('land.things-there', `${sunk.length} thing(s) stand where the water would be: ${near.slice(0, 4).map((t) => `${t.kind} ${t.id}, ${Math.round(t.m * 10) / 10} m from its middle`).join('; ')}${sunk.length > 4 ? '; ...' : ''}. ${free ? `Free ground: ${free}. ` : ''}${sunk.length <= 6 ? `Or first: move ${sunk.map((t) => t.id).join(' ')} --by ${Math.ceil(far)},0. ` : ''}--flood digs it here and lets them sink`);
   }
   if (out.ops.length > OPS_MOST) {
     return no('land.too-many-things', `this landform would move ${moved} things resting on the ground; one edit moves at most ${OPS_MOST - 2}: shape a smaller area`);
   }
-  return { ops: out.ops, says: `${made.says}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now: ${sunk.slice(0, 6).map((t) => `${t.kind} ${t.id}`).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}` };
+  return { ops: out.ops, says: `${made.says}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now, or standing in it: ${sunk.slice(0, 6).map((t) => `${t.kind} ${t.id}`).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}` };
 }

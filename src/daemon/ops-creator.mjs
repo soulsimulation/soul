@@ -1061,7 +1061,7 @@ async function worldBatch(req) {
     try { land = await import('../creator/terrain/land.mjs'); } catch (e) {
       return { ok: false, code: 'land.unavailable', detail: `the land verbs need Node 22.18 or later, and packages/ground and zod beside this client: ${String(e.message ?? e).slice(0, 160)}` };
     }
-    return land.landOps(copy, req.world);
+    return land.landOps(copy, req.world, () => ({ space: copySpace(planRows([...rowsOf(copy).values()])), entries: heldKinds() }));
   }
   if (req.world.verb === 'place' && (req.world.each !== undefined || req.world.scatter !== undefined)) return manyBatch(req.world, req.claim, req.op === 'check' || req.check === true);
   // #3728: a road or an area, laid on the open ground (`creator/shapes.mjs`).
