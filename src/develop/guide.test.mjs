@@ -19,6 +19,8 @@ const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '../..')
 const PAGE_MOST = 2500;
 const journey = pageText('journey'), pages = Object.fromEntries(STEPS.map((s) => [s, pageText(s)]));
 const all = [journey, ...Object.values(pages)].join('\n');
+/** The four rules on the first page, below its ladder. */
+const rules = journey.slice(journey.indexOf('Four rules, at every step:'));
 /** Files of the world side's repository that `develop guide built` names (there on its main, 22 Dec 2026). */
 const WORLD_SIDE = ['docs/README.md', 'docs/glossary.md', 'docs/testing.md', 'docs/development.md', 'docs/how-souls-is-built.md'];
 const coded = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
@@ -217,7 +219,7 @@ test('the guide says what comes first, what a compute yes covers, who else is on
 // soulsimulation/soulsimulation#8641, the sixth trial: its owner had said "mend it", the first page called "fix and test it"
 // a yes and another page said "go on" is none. It cloned and installed, and told nobody how it had read those words.
 test('what counts as a compute yes stands in one place, and every page that needs one points there', () => {
-  const rule = journey.slice(journey.indexOf('\n2. '), journey.indexOf('\n3. ')).replace(/\s+/g, ' ');
+  const rule = rules.slice(rules.indexOf('\n2. '), rules.indexOf('\n3. ')).replace(/\s+/g, ' ');
   assert.match(rule, /Say first what you will download and run, and wait for a yes\. Only an answer that agrees is that yes;/);
   assert.match(rule, /words from before it \("fix and test it", "mend it", "go on"\) are not\./);
   assert.match(rule, /Say in one line how you read their answer\./);
@@ -232,7 +234,7 @@ test('what counts as a compute yes stands in one place, and every page that need
 // soulsimulation/soulsimulation#8664, the seventh trial: its agent asked for compute and for the claim in one message, was
 // told "Yes, go ahead", read that as compute alone, and changed the code with its claim written and not posted.
 test('one question at a time, and no edit before the claim is posted or the owner clearly said no to posting it', () => {
-  const one = (text) => text.replace(/\s+/g, ' '), rule = one(journey.slice(journey.indexOf('\n2. '), journey.indexOf('\n3. ')));
+  const one = (text) => text.replace(/\s+/g, ' '), rule = one(rules.slice(rules.indexOf('\n2. '), rules.indexOf('\n3. ')));
   assert.match(rule, /\*\*One question at a time, the claim's first:\*\* a yes to two at once is a yes to neither\./);
   const claim = one(pages.claim), steps = pages.claim.split(/\n(?=\d\. )/).map(one);
   assert.match(claim, /publishing yes to its exact words\. Ask that alone, before the compute yes \(`develop`, rule 2\)\./);
