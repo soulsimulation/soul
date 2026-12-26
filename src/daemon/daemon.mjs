@@ -243,7 +243,7 @@ import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, buildAt, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, takeDownLine, takesApart, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
-import { BuildWaits, waitLine } from './build-waits.mjs';
+import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -932,7 +932,40 @@ const saidToThem = saidTo(); // #8719: each `say --to` waiting to be told whethe
 let overUntil = 0; // #8306: a `wait` gives the world as long as `next` does to let this Soul out (GATHERING_WAKE_MS)
 /** soulsimulation#9141: events told at the next reading that end no `wait` (a turn passed that is not this Soul's to wait for). */
 const quietly = new WeakSet();
+/**
+ * Whether `e` is only a step of the build the world runs for this Soul: its crews form and part, and the walks between
+ * them end, many times a minute. Told at the next reading, it ends no `wait`; what is in the way, and the end, do.
+ */
+function worldsStep(e) {
+  if (e.kind !== 'activity' && e.kind !== 'followed' && e.kind !== 'build') return false;
+  const rows = rowsOf(copy), run = workGoesOn(rows, mineIn(rows));
+  if (!run) return false;
+  if (e.kind === 'build') return e.what === 'going-on';
+  if (e.kind === 'followed') return e.what === 'ended' && e.why === 'souls:order-replaced';
+  if (e.activity === run.row.id) return e.what === 'joined' || e.what === 'started';
+  return CREW_STEPS.has(e.what) && (activityParents.get(e.activity) === run.row.id || !rows.has(e.activity));
+}
+const CREW_STEPS = new Set(['joined', 'started', 'ready', 'left', 'ended']);
+/** The build or take-down the world goes on with by itself while this Soul is in it (`worldRunIn`'s), else null: full, or its leave asked. */
+function workGoesOn(rows, mine) {
+  const run = worldRunIn(rows, mine, runCtx());
+  return run?.assembly && !buildFull(rows, run.row) && !runLeaving(run.row) ? run : null;
+}
+/** The waits by hand since this Soul last sent an act (`sequence`: that act's), so that an agent who only waits is told what costs it no turn. */
+const waitsHeld = { sequence: null, n: 0 }, WAITS_ENOUGH = 3;
+function waitEnough() {
+  if (waitsHeld.sequence !== state.sequence) Object.assign(waitsHeld, { sequence: state.sequence, n: 0 });
+  waitsHeld.n++;
+  const rows = rowsOf(copy), mine = mineIn(rows), l = listenerOf(), by = l.next || l.streams ? 'your listener wakes you' : '`next`, run in the background, wakes you';
+  const run = workGoesOn(rows, mine);
+  if (run) {
+    const why = waitLine(rows, run.row, mine, workWord(run.row, heldKinds())), mend = ownWay(rows, run.row, mine);
+    return mend ? `${why}: ${mend}` : `${why ?? 'the work goes on by itself'}: end your turn, with no more \`wait\`; ${by} for what is in the way or missing, and when it is over`;
+  }
+  return waitsHeld.n >= WAITS_ENOUGH ? `${waitsHeld.n} waits in a row, each a turn of yours: end your turn; ${by} for what needs you` : null;
+}
 const note = (e) => {
+  if (worldsStep(e)) quietly.add(e);
   // soulsimulation#9141: of one thing's turn only the newest unread note is kept: the ones before it are no longer so
   if (e.kind === 'turn') { const i = events.findIndex((x) => x.kind === 'turn' && x.thing === e.thing); if (i >= 0) events.splice(i, 1); }
   events.push(e);
@@ -3766,7 +3799,8 @@ async function answer(req, conn = null) {
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       const parts = partsTold(); // soulsimulation#9254
-      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(timedOut ? { timedOut: true } : {}) },
+      const enough = ms > 0 ? waitEnough() : null; // each is counted; said only by one that ran out with nothing to tell
+      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inboxShown(req) } : {}), ...(timedOut ? { timedOut: true, ...(enough ? { next: enough } : {}) } : {}) },
         (rows) => ({ events: got.map((e) => shownOf(rows, e)) }));
     }
     case 'listen': {

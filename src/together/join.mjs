@@ -247,7 +247,7 @@ export function leaveStatus(receipt) {
 
 /**
  * souls#6498: the line `look` and the brief say for the activity the world runs that this Soul is in (`run`:
- * `worldRunIn`'s): its assembly's filled places, its members and the next command. Give the leave command when full, `wait` while the world runs
+ * `worldRunIn`'s): its assembly's filled places, its members and the next command. Give the leave command when full, the end of the turn while the world runs
  * it, or, its leave asked and not answered yet (`leaving`: that leave's sequence), that it is in it until then.
  * `filled`: `N of M places filled`, or null.
  */
@@ -1886,8 +1886,9 @@ export function memberNext(rows, id, what, { mine, opened = () => null, entryOf,
   return load && rows.has(load) ? `every hand is in: take it: \`part take ${id} ${load}\`` : null;
 }
 
-/** What a member of an activity the world runs does next: the world walks it to its place and runs its steps. */
-export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: hold `wait`';
+/** What a member of an activity the world runs does next: nothing, for the world walks it to its place and runs its
+ *  steps. A member told to hold `wait` called it 359 times in an hour, a turn each time; what needs it comes by `next`. */
+export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way or missing, and when it is over';
 
 /**
  * soulsimulation/soulsimulation#9233: a join of what the world runs, sent (`take`) and refused as too far with the
