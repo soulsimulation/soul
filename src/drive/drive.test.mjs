@@ -514,6 +514,8 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
   const there = refusal(() => driveAct('the inn', street({ 11: 2 })));
   assert.deepEqual([there.code, there.message], ['drive-line', 'you sit at the wheel of "Round Bus", and it goes from stop to stop by itself while you do: rise at "Beach Stop", its stop nearest to "The Inn"']);
   assert.equal(there.try.command, 'look', 'where it goes and when, a command there is');
+  assert.match(refusal(() => driveAct('88,20', street({ 11: 2 }))).message, /^you sit at the wheel of "Round Bus", .* rise at "Beach Stop", its stop nearest to /, 'a point is a place too');
+  assert.equal(refusal(() => driveAct('88,20', street({ 11: 1 }))).code, 'drive-wheel-free');
   const rider = refusal(() => driveAct('the inn', street({ 11: 1 })));
   assert.deepEqual([rider.code, rider.try.act], ['drive-wheel-free', `take_the_wheel:${id(30)}`]);
   assert.match(refusal(() => driveAct('the inn', street({ 11: 1, 12: 2 }))).message, /^Bo drives "Round Bus", which goes from stop to stop: rise at "Beach Stop"/);

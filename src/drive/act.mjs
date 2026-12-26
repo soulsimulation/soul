@@ -39,9 +39,9 @@ export const lineDriver = (row, ctx) => {
   const e = ctx.entryOf(row), place = lineWheel(e), n = place ? Object.keys(e.slots).indexOf(place) + 1 : null;
   return n === null ? null : [...ctx.rows.values()].find((r) => r.parent === row.id && r.soul !== undefined && ctx.slotOf(r.id) === n) ?? null;
 };
-/** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for `to`. */
-function onLine(on, to, name, ctx) {
-  const driver = lineDriver(on, ctx), bus = nameSaid(on.name), at = ctx.placeAt(to) ?? null;
+/** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
+function onLine(on, at, name, ctx) {
+  const driver = lineDriver(on, ctx), bus = nameSaid(on.name);
   const off = (p) => (p && at ? Math.hypot(p[0] - at[0], p[1] - at[1]) : Infinity);
   const stops = (callsOf(on)?.calls ?? []).map((c) => ctx.rows.get(c.stop)).filter(Boolean).sort((a, b) => off(ctx.placeAt(a.id)) - off(ctx.placeAt(b.id)));
   const rise = stops.length && at ? `rise at ${nameSaid(stops[0].name)}, its stop nearest to ${nameSaid(name)}` : `rise at the stop nearest to ${nameSaid(name)}`;
@@ -94,7 +94,7 @@ export function driveAct(said, ctx) {
   if (ctx.drives === false) throw refuse('drive-not-here', `this world drives nothing on the ground yet: ${at ? 'rise, then walk there' : 'walk there'}`, { act: at ? 'rise' : `walk:${to}` });
   if (!at) {
     const on = ctx.rows.get(ctx.me.parent);
-    if (on && row && lineWheel(ctx.entryOf(on))) onLine(on, row.id, name, ctx);
+    if (on && lineWheel(ctx.entryOf(on))) onLine(on, (point ? point.map((v) => v / 1e6) : ctx.placeAt(row.id)) ?? null, name, ctx);
     const car = nearestFree(ctx);
     throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${nameSaid(car.name)} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
   }

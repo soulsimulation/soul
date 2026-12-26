@@ -185,7 +185,7 @@ function lineWords(a, refused) {
     const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
     return say(`aboard ${nameSaid(a.name)}, which stands on its way for ${a.waits.for}`, off, next);
   }
-  if (a.alone) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: rise there to get off, or act drive:${a.id}`);
+  if (a.alone) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: at that stop, rise to get off, or act drive:${a.id} to take the wheel`);
   return say(`aboard ${nameSaid(a.name)}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 
