@@ -289,7 +289,7 @@ test('a pack with one bad part changes nothing and names the part', async () => 
   const other = await bad('changed-record', bath((r) => { r.geometry.parts[0].h = 900; }));
   assert.deepEqual([other.code, other.part], ['pack.format', 'the kind "garden:birdbath"'], JSON.stringify(other));
   const thing = await bad('bad-thing', (p) => { p.scene.ops.find((o) => o.name === 'birdbath-1').kind = 'eden:no_such_thing'; });
-  assert.equal(thing.code, 'pack.kind-missing');
+  assert.equal(thing.code, 'pack.kind-left-out');
   const code = await bad('code', (p) => { p.script = 'x'; });
   assert.equal(code.code, 'pack.format');
 });
