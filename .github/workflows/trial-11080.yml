@@ -1,0 +1,30 @@
+# Trial, never merged (soulsimulation/soulsimulation#11080): pack save and pack list with a real 0.6.39 daemon, with the change and without it.
+name: trial 11080 older daemon
+on: { push: { branches: [trial/11080-older-daemon] } }
+permissions: { contents: read }
+concurrency: { group: trial-11080, cancel-in-progress: true }
+jobs:
+  older:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { BRAIN_MODE: fake, OLD_GOD: '${{ github.workspace }}/old/src/creator/souls-god.mjs' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: v0.6.39, path: old }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: main, path: was }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && node tools/kit.mjs fetch && (cd old && npm install --no-audit --no-fund)
+      - name: with the change
+        run: node tools/test.mjs src/creator/pack.world.test.mjs src/creator/pack.test.mjs src/creator/scenes.test.mjs
+      - name: main's client, the same steps, to see the fault
+        if: always()
+        run: |
+          cp was/src/creator/pack.mjs src/creator/pack.mjs; cp was/src/creator/scenes.mjs src/creator/scenes.mjs
+          EXPECT_OLD_FAULT=1 node tools/test.mjs src/creator/pack.world.test.mjs || true
+      - name: main's client under the new tests, which must be red
+        if: always()
+        run: if node tools/test.mjs src/creator/pack.test.mjs; then echo "green without the change"; exit 1; else echo "red without the change, as it must be"; fi

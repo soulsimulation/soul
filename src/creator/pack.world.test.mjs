@@ -299,3 +299,27 @@ test('list: what another world of theirs has, by a word for it', async () => {
   assert.deepEqual(said.packs.map((p) => p.pack), ['story-corner']);
   assert.deepEqual(said.worlds.find((w) => w.world === 'north').kinds.map((k) => [k.kind, k.one]), [['mine:story_bench', placed.bench]]);
 });
+
+// Appended to pack.world.test.mjs on the trial branch only: a real 0.6.39 daemon reads the first world for the creator.
+const OLD = process.env.OLD_GOD;
+test('a real older daemon: refused with the command that helps, and after it the pack is whole', async () => {
+  const quit = god('north', 'quit');
+  assert.equal(quit.ok, true, JSON.stringify(quit));
+  const old = cli(OLD, godHome, ['status', '--world', 'north']);
+  await waitFor(async () => (await request(runtimeOf(godHome, worlds.north.seat).socket, { op: 'status' })).connected);
+  const before = god('north', 'pack', 'save', 'older', '--around', placed.bench, '--what', 'x');
+  console.log('RIGHT? save', JSON.stringify(before), 'old daemon', old.client ?? '');
+  const list = god('south', 'pack', 'list');
+  console.log('RIGHT? list', JSON.stringify(list.worlds));
+  if (process.env.EXPECT_OLD_FAULT) { assert.deepEqual([before.ok, before.kinds], [true, []], 'the fault, as it was'); return; }
+  assert.deepEqual([before.ok, before.code], [false, 'daemon.older'], JSON.stringify(before));
+  assert.match(before.fix, /god quit/);
+  assert.ok(!existsSync(join(godHome, 'packs', 'older.pack.json')));
+  const north = list.worlds.find((w) => w.world === 'north');
+  assert.equal(north.unread, 'daemon.older');
+  const words = /`([^`]*)`/.exec(north.fix)[1].split(' ');
+  console.log('RIGHT? fix', words.join(' '));
+  assert.equal(cli(GOD, godHome, words.slice(words.indexOf('god') + 1)).ok, true);
+  const again = god('north', 'pack', 'save', 'older', '--around', placed.bench, '--what', 'x');
+  assert.deepEqual([again.ok, again.kinds?.map((k) => k.kind)], [true, ['mine:story_bench']], JSON.stringify(again));
+});
