@@ -573,5 +573,7 @@ test('a kind the file has otherwise than this world\'s release is never taken fo
   // one the page draws by its name comes as the page draws it, is named, and the file's look of it stays away
   const other = [2, 0, { new_kinds: { 'eden:rug': 1 }, as_released: { 'eden:rug': 1 } }];
   assert.deepEqual(come('eden:rug', 'core-rug@1', []), [2, 0, { new_kinds: { 'eden:rug': 1 } }]);
-  for (const [ref, looks] of [['core-rug@1', [rug]], ['core-rug@7', []], ['mine-rug@1', []]]) assert.deepEqual(come('eden:rug', ref, looks), other, ref);
+  for (const [ref, looks] of [['core-rug@1', [rug]], ['core-rug@7', []]]) assert.deepEqual(come('eden:rug', ref, looks), other, ref);
+  // one that names another kind's look would be drawn as that kind: it stays away
+  for (const ref of ['core-house@1', 'rug']) assert.deepEqual(come('eden:rug', ref, []), [0, 0, { no_look: ['eden:rug'], left_out: { 'eden:rug': 1 } }], ref);
 });

@@ -51,11 +51,12 @@ export function looksNamed(nodes, looks, not = new Set()) {
   for (const n of nodes) for (let ref = lookNamed(n); ref && !not.has(ref) && !out.has(ref); ref = looks.get(ref)?.on) out.add(ref);
   return out;
 }
-/** The version a thing is of `kind`, as the release counts them: `<version>`, with its look's hash where there is one; null for a look
- *  that is not the kind's own, by its name, or that is not whole. */
-function versionOf(ref, kind, look) {
-  const [name, version] = ref.split('@'), word = name.toLowerCase().replace(/^(core|eden)-/, '').replace(/[^a-z0-9_]/g, '_');
-  if (word !== kind.split(':').pop() || !/^\d+$/.test(version ?? '')) return null;
+/** Whether a look's name is one of `kind`'s own. */
+const isOf = (ref, kind) => /^[^@]+@\d+$/.test(ref) && ref.split('@')[0].toLowerCase().replace(/^(core|eden)-/, '').replace(/[^a-z0-9_]/g, '_') === kind.split(':').pop();
+/** The version a thing is of its kind, as the release counts them: `<version>`, with its look's hash where there is one; null for a look
+ *  that is not whole. */
+function versionOf(ref, look) {
+  const version = ref.split('@')[1];
   const own = look(ref);
   for (let on = own?.on, k = 0; on; on = look(on).on) if (!look(on) || ++k > 9) return null;
   return own ? `${version}=${own.hash}` : version;
@@ -71,10 +72,11 @@ export function kindsAsked(nodes, known, lacks, looks, here) {
     if (!k || !lacks(n.kind)) continue;
     more(asked, k.full);
     const ref = lookNamed(n);
-    if (ref ? k.versions.has(versionOf(ref, plainKind(n.kind), look)) : k.by === 'page') continue;
+    if (ref ? isOf(ref, plainKind(n.kind)) && k.versions.has(versionOf(ref, look)) : k.by === 'page') continue;
     if (ref) not.add(ref);
-    if (k.by === 'page') more(other, k.full); else no_look.add(k.full);
+    // the page takes a thing by the look it names, then by its kind: one that names another kind's would be drawn as that
+    if (k.by === 'page' && isOf(ref, plainKind(n.kind))) more(other, k.full); else no_look.add(k.full);
   }
-  for (const full of no_look) asked.delete(full);
+  for (const full of no_look) { asked.delete(full); other.delete(full); }
   return { asked, other, no_look, not };
 }

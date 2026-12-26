@@ -136,7 +136,7 @@ export function awaySaid({ said, no_room: room, off_land: off, not_held: unheld 
   return why.length ? `${things(why.reduce((n, [k]) => n + k, 0))} ${would} away: ${why.map(([n, w, key]) => `${n} ${w} (\`${key}\`)`).join(', ')}.` : '';
 }
 /** Why the kinds `no_look` stay away though this world's release knows them, in a sentence. */
-export const lookSaid = (no_look) => `${no_look.length === 1 ? 'One kind' : `${no_look.length} kinds`} of these ${no_look.length === 1 ? 'is' : 'are'} drawn only by a look that comes with the file, and the file has none of this world's release (\`no_look\`).`;
+export const lookSaid = (no_look) => `${no_look.length === 1 ? 'One of these kinds has' : `${no_look.length} of these kinds have`} no look in the file that this world's release knows (\`no_look\`).`;
 /** The kinds a world gets for an import's things, and those it has otherwise than the file, in a sentence each. */
 function kindsSaid({ new_kinds: fresh, as_released: other }, dry) {
   const sum = (by) => things(Object.values(by).reduce((n, v) => n + v, 0)), kinds = (by) => { const n = Object.keys(by).length; return n === 1 ? 'one kind' : `${n} kinds`; };

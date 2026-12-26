@@ -15,7 +15,7 @@ When: an export into a world.
   ground too uneven for a house; nothing changed.
 - `undo_all` takes it all back but what was edited since, until a restart.
 - `new_kinds`: kinds the release has and this world had not, brought by their things. `as_released`: the file has
-  another; they look as the release's. `no_look`: stayed away; its look is not one the release knows.
+  another; they look as the release's. `no_look`: stayed away; the release knows no such look.
 - Looks its things need come too. Of two under one name the world's stays (`looks_kept`).
 - `import.kind-missing`: kinds this world lacks, each with how many things. `--without-them` brings the rest:
   `left_out`, `left_out_with_them`. Nothing changed, nor at `import.kind`, `import.model`,
