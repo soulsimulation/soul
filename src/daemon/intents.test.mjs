@@ -218,7 +218,7 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     const [c, ...more] = actsOf(words, { resolve: true });
     assert.deepEqual([c.verb, c.this, c.args, more.length], ['carrier:steer', id(2), { x: 100, z: 0 }, 0], words.join(' '));
     assert.equal(c.drive.id, id(3));
-    assert.deepEqual(carrierParams(c).params, { 1: [100_000_000, 0] });
+    assert.deepEqual(carrierParams(c).params, { 1: [100_000_000, 0], 2: 6_000_000 }, 'a place by its name is come to where there is room by it');
   }
   assert.throws(() => actsOf(['drive:the inn']), (e) => e.resolvable === true, 'a name is looked up on the current copy');
   // the form that only turns the wheel is answered done with the car still: no words send it, and no route of the client does

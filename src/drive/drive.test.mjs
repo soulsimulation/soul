@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
 import { driveAct, driveWords } from './act.mjs';
-import { drivenAt, drivenWords, driveKeeper, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
+import { THERE_M, drivenAt, drivenWords, driveKeeper, nearFor, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
 const CAR = { slots: { driver: { admits: 'body', posture: 'sit' }, front: { admits: 'body', posture: 'sit' }, back: { admits: 'body', posture: 'sit' } }, vehicle: { drive: 'driver', steer: 'steer', ground: 'level', speed_mm_s: 9000 },
@@ -95,14 +95,14 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 });
 
 /** A keeper on a thing the test moves: `sent` its steers, `said` what the act was told. */
-function drive({ legs = (a, b) => [b] } = {}) {
+function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] } } = {}) {
   let kept = null, t = 0, n = 1;
-  const sent = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
+  const sent = [], nears = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
   const braked = [], inIt = new Map(), logged = [];
-  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to) => { sent.push(to); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
     going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
-  k.begin({ sequence: 1, car: 'car', goal: { name: 'the inn', at: [100, 0] } });
-  return { k, v, sent, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
+  k.begin({ sequence: 1, car: 'car', goal });
+  return { k, v, sent, nears, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
 
 test('a drive ends when the thing is put down at its goal, not when it sets off', () => {
@@ -144,6 +144,34 @@ test('no room at the goal: it goes to the nearest place the world names, and say
   d.k.answered(d.last(), 1, '-', '');
   d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [80, 0] }); d.tick();
   assert.match(d.said.at(-1)[2], /20 m from "the inn", as near as it has room for/);
+});
+
+test('a place by its name is come to where there is room by it, a point in metres and the end of a leg are that point', () => {
+  const inn = { name: 'the inn', id: id(2), at: [100, 0] }, far = 'more than 1200 m';
+  assert.deepEqual([nearFor(inn), nearFor({ name: '100,0', at: [100, 0] })], [THERE_M, undefined]);
+  for (const [goal, last] of [[inn, THERE_M], [{ name: '100,0', at: [100, 0] }, undefined]]) {
+    const d = drive({ goal, legs: () => [[40, 0], [100, 0]] });
+    d.k.answered(1, 2, 'out-of-bounds', far); d.k.answered(d.last(), 1, '-', '');
+    Object.assign(d.v, { moving: true, endsInS: 7, steer: { does: 'goes' } }); d.tick();
+    assert.deepEqual([d.sent, d.nears], [[[40, 0], [100, 0]], [undefined, last]], goal.name);
+    // Asked again after a moment it is the same steer.
+    d.k.answered(d.last(), 2, 'somebody-getting-on', 'wait'); Object.assign(d.v, { moving: false, at: [40, 0], steer: null }); d.tick(3000);
+    assert.deepEqual([d.sent.at(-1), d.nears.at(-1)], [[100, 0], last]);
+  }
+  // Another stood nearer: it is there all the same, and says how far off it stands.
+  const d = drive({ goal: inn });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [96, 0] }); d.tick();
+  assert.deepEqual(d.said.at(-1).slice(0, 2), [1, 'completed']);
+  assert.match(d.said.at(-1)[2], /^at "the inn", 4 m from its own spot, as near as it has room for\. Next: act rise/);
+});
+
+test('others came there first: it goes to the nearest place with room the world names, or the drive is refused as the world says it', () => {
+  const inn = { name: 'the inn', id: id(2), at: [100, 0] }, d = drive({ goal: inn });
+  d.k.answered(1, 2, 'place-taken', 'others come to stand there; next: carrier:steer to the nearest place farther off, if it can come to (90.0, 3.0) m');
+  assert.deepEqual([d.sent, d.nears], [[[90, 3]], [THERE_M]], 'near that one too: another may be told the same');
+  const e = drive({ goal: inn });
+  e.k.answered(1, 2, 'place-taken', 'others come to stand there; next: carrier:steer to another place');
+  assert.deepEqual([e.sent, e.said], [[], [[1, 'place-taken', 'others come to stand there; next: carrier:steer to another place']]]);
 });
 
 test('a refusal that no nearer place mends is the act\'s own, and one that passes is asked again', () => {
