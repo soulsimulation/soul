@@ -153,7 +153,7 @@ test('K12: inspect shows what each act needs before it can be taken, in plain wo
   assert.deepEqual(byName.take, ['a free hand']);
   assert.deepEqual(byName.drink, ['it in your hand', 'its water_g is at least 1']);
   assert.deepEqual(byName.fill, ["within reach of the tap's outlet"]);
-  assert.deepEqual(needsOf({ forms: { pick_up: { needs: [{ need: 'within_reach', point: { arg: 'thing' } }] } } }, 'pick_up'), ['within reach of the thing']);
+  assert.deepEqual(needsOf({}, { needs: [{ need: 'within_reach', point: { arg: 'thing' } }] }), ['within reach of the thing']);
   assert.deepEqual(byName.clink, ['a hand holding a cup']);
   assert.equal(byName.walk, undefined, 'the walk needs nothing of the entry');
   assert.equal(offersOf(ID, garden).find((o) => o.name === 'brush').needs, undefined, 'a form with no needs carries none');
