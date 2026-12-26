@@ -134,8 +134,10 @@
 //   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
 //                                                copies already served may stay in caches for up to a year
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
-//   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
-//   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
+//   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
+//                                                with the models its own kinds are drawn by
+//   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first; before
+//                                                them the models it lacks
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -603,6 +605,7 @@ export const FIX = {
   'furnish.too-many': 'furnish one room at a time',
   'strike.off-the-ground': 'strike somewhere on the world\'s ground',
   'import.file': 'import <file>: a file export wrote, readable here',
+  'import.model': 'the model a kind of the file is drawn by is neither in the file nor in this world: export again with this client where the kind comes from, then import that file',
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
   'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
@@ -2330,7 +2333,7 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {

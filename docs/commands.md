@@ -147,7 +147,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
-| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut` | none | 0.1.0 |
+| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut`, `next` | none | 0.1.0 |
 | `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say`, `moved` | none | 0.1.0 |
 | `walk` | `walk <x>,<z>\|<name>\|[<n> m] <side> of <name> [--wait]` | as `act`; a place by a side: `resolved.place`, the same in compass words | none | 0.1.0 |
 | `wear` | `wear <preset> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
@@ -163,7 +163,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `about` | `about <id> [--title '<t>'] [--alias '<a>'...] [--what '<w>']` \| `--set '<json>'` \| `--clear` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `access` | `access <id> private\|public\|none` | `names` | skills/creator.md | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `next`, `after` | skills/creator.md | 0.1.0 |
-| `adopt` | `adopt <file.glb\|gltf\|obj\|fbx\|blend> --name <namespace:name> [--alias <other name>]... [--like <kind>] [--place (--at <x,z>\|--near <id>)] [--height <metres>\|--unit <u>] [--up <axis>] [--still] [--without-pictures]` | `kind`, `hash`, `made`, `found`, `also`, `size`, `kept`, `then`, `saved`, `measured`, `fitted`, `floors_written`, `not_written`, `tops`, `defined`, `record`, `edit`, `placed`, `names`, `limit`, `yours` | skills/creator.md | 0.1.0 |
+| `adopt` | `adopt <file.glb\|gltf\|obj\|fbx\|blend> --name <namespace:name> [--alias <other name>]... [--like <kind>] [--place (--at <x,z>\|--near <id>)] [--height <metres>\|--unit <u>] [--up <axis>] [--still] [--without-pictures]` | `kind`, `sent`, `made`, `next`, `note`, `found`, `also`, `size`, `hash`, `kept`, `then`, `saved`, `measured`, `fitted`, `floors_written`, `not_written`, `tops`, `defined`, `record`, `edit`, `placed`, `names`, `limit`, `yours` | skills/creator.md | 0.1.0 |
 | `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks`, `note` | skills/creator.md | 0.1.0 |
@@ -180,7 +180,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `describe` | `describe [<id>]` | `nodes`, `kinds`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `export` | `export [<file>]` | `file`, `nodes`, `bodies` | skills/creator.md | 0.1.0 |
+| `export` | `export [<file>]` | `file`, `nodes`, `bodies`, `models`, `without_model` | skills/creator.md | 0.1.0 |
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches` | skills/creator.md | 0.1.0 |
 | `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -189,7 +189,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `note` | skills/creator.md | 0.1.0 |
+| `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `models`, `note`; refused: `uploads_left`, `then` | skills/creator.md | 0.1.0 |
 | `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
 | `label` | `label '<name>' --here <soul>\|--at <x,y,z> --in <id> [--yaw <r>] [--box <w,h,d> [--ahead <m>]] [--alias] [--what] [--as <kind>]` | `names`, `did`, `part` | skills/creator.md | 0.1.0 |
 | `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |

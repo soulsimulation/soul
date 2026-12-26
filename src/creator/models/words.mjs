@@ -25,6 +25,14 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 /** What pictures of so many points take on a graphics card, with their smaller copies. */
 export const onCard = (points) => Math.round((points * 4 * 4) / 3);
 
+const gb = (v) => `${n(Math.ceil(v / 1e9))} GB`;
+/** Said before the work starts, when it is long (limits.mjs `needsOf`): null for what takes a few seconds. */
+export function ahead({ seconds, memory }) {
+  if (seconds < 15 && memory < 2e9) return null;
+  const time = seconds < 60 ? `${Math.max(Math.ceil(seconds / 10) * 10, 10)} seconds` : many(Math.ceil(seconds / 60), 'minute');
+  return `Making it light on this computer takes about ${time} and up to ${gb(memory)} of memory, longer on a slow computer: let this command run to its end. Nothing is sent meanwhile.`;
+}
+
 /** By code: `found(finding)`, and `next` for each answer `fixed_by_convert` may give. */
 export const WORDS = {
   'file.bytes': {
@@ -234,6 +242,10 @@ export const WORDS = {
   'file.circle': {
     found: (f) => `Node ${f.where} of the model holds itself through the nodes below it, and nodes may not go round in a circle.`,
     false: 'Export it again.',
+  },
+  'file.memory': {
+    found: (f) => `Making it light takes about ${gb(f.measured)} of memory; this computer has ${gb(f.limit)}.`,
+    false: 'Export it with fewer triangles or smaller pictures, cut it into parts, or do this on a larger computer.',
   },
   'file.too-much': {
     found: (f) => `The file asks for more than the tool opens on this computer: ${f.where} (${n(f.measured)}, at most ${n(f.limit)}).`,

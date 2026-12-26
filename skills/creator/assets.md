@@ -11,7 +11,7 @@ When: your own models and pictures, tints.
 - Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`); other names: `--alias 'deck chair'`, each.
 - A world takes a GLB of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px; a picture at most
   2 MB. `adopt` makes one here from a larger GLB, a glTF or OBJ with its files beside it, and, with your owner's
-  Blender, an FBX or `.blend` (to 250 MB); their file stays. Read them `made.told`: what changed, how far it is off.
+  Blender, an FBX or `.blend` (to 250 MB); nothing is sent: read them `made.told` (what changed, how far off), then run `next`.
 - `model.ask`: only your owner knows. Ask, then the same command with `--height 1.8` (metres), `--unit cm`, `--up z`
   (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they

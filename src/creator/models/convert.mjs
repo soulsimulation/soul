@@ -1,9 +1,10 @@
 // The workshop's own work: a model as read, made into a rich and a light GLB that a world takes, with what it cost in numbers.
+import { totalmem } from 'node:os';
 import { openGlb } from './glb.mjs';
-import { LIGHT, LIMITS, RICH } from './limits.mjs';
+import { LIGHT, LIMITS, needsOf, READS, RICH } from './limits.mjs';
 import { apart, Shape } from './measure.mjs';
 import { boxOf, moved } from './model.mjs';
-import { finding, problem, reading } from './problem.mjs';
+import { finding, problem, reading, tooMuch } from './problem.mjs';
 import { average, filed, hasHoles, rasterOf, smaller } from './raster.mjs';
 import { answersOf, inspected } from './inspect.mjs';
 import { modelOf } from './read-gltf.mjs';
@@ -266,7 +267,13 @@ export async function convert(path, options = {}) {
 async function converted(from, options) {
   const given = answersOf(options),
     { facts, findings, asks } = inspected(from, given);
+  // Before a picture is opened: small files can hold very large ones. One that hides its size counts as the largest there is.
+  const points = from.pictures.reduce((s, p) => s + (p.width * p.height || (['png', 'jpeg'].includes(p.kind) ? 2 ** 28 : 0)), 0);
+  if (points > READS.points) throw tooMuch('the points of all its pictures together', points, READS.points);
+  const need = needsOf(facts.triangles, from.pictures), there = options.memory ?? totalmem();
+  if (need.memory > there) throw problem('file.memory', 'more memory than this computer has', { measured: Math.round(need.memory), limit: there });
   if (asks.length) throw problem('ask.owner', asks.map((a) => a.code).join(', '), { asks, facts, findings });
+  options.ahead?.(need);
   const notes = [],
     source = new Pictures(from.pictures, notes),
     clear = (i) => {
