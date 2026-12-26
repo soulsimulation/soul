@@ -370,7 +370,7 @@ import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
-import { noPaintedWater, waterOf } from './terrain/water.mjs';
+import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -628,6 +628,14 @@ export const FIX = {
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
   'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
+  'bridge.things-there': 'move them first (move <id> --by dx,dz), or lay it beside them',
+  'bridge.kind-late': 'send the same command again',
+  'bridge.bent': 'lay it straight from bank to bank; round a bend, two bridges with ground between them',
+  'bridge.banks': 'cross where the banks are of nearly one height, or level one first (land flatten)',
+  'bridge.short': 'set its ends farther back from the water, or give a lower --height',
+  'bridge.long': 'cross where the water is narrower, or in two bridges with an island between them',
+  'bridge.wet-end': 'set that end farther back on the bank',
+  'bridge.ground': 'give a greater --height, or cross where the ground is lower',
   'land.over-bank': 'leave out --level, or give one below the lowest bank',
   'land.course': 'fewer or wider bends, or a smaller --width',
   'land.in': 'leave out --in',
@@ -1370,7 +1378,7 @@ export function worldVerbOf(verb, words) {
     out.ref = args.shift();
   }
   if (verb === 'land') {
-    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
+    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|bridge|water> [flags]');
     out.land = args.shift();
     if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
@@ -2570,7 +2578,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;

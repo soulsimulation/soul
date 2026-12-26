@@ -14,6 +14,7 @@
 //   land cliff --path '[[x,z],...]' [--height m] [--side 1|-1] [--face m] [--steps n] [--width m]
 //   land pond|lake (an area as plateau) [--level m] [--depth m]          a water over a carved bed
 //   land river|channel --path '[[x,z],...]' | an area [--width m] [--level m] [--depth m]    a water along a course
+//   land bridge --path '[[x,z],[x,z]]' | --at x,z [--metres length] [--width m] [--height m]    a bridge Souls walk
 //   land water <id> --level m | --by m                                 an existing water's level
 //
 //   land extend --toward n|s|e|w|ne|nw|se|sw --metres m | --bounds x0,z0,x1,z1      the ground grows that way
@@ -30,7 +31,9 @@ import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
 import { shapeOps } from '../shapes.mjs';
 import { overlap } from '../space.mjs';
+import { bridgeOf } from './bridge.mjs';
 import { courseOutline } from './water.mjs';
+import { quatOfYaw } from '../named.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
 
 /** A body's radius and margin on the open ground (`sim::ground::HUMAN_RADIUS + MARGIN`), µm: the world's own. */
@@ -301,7 +304,7 @@ export function landformOf(verb, a, ground, id) {
     }
     case 'smooth': throw Object.assign(new Error('smooth samples its neighbours and is not folded onto the tiles: use flatten'), { code: 'land.smooth' });
     case 'move': throw Object.assign(new Error('a landform is not moved: remove its place and shape the land again'), { code: 'land.move' });
-    default: throw Object.assign(new Error(`land raise, lower, flatten, knoll, hill, mountain, plateau, terrace, valley, ditch, cliff, pond, lake, river, channel, water or extend, not ${verb}`), { code: 'land.verb' });
+    default: throw Object.assign(new Error(`land raise, lower, flatten, knoll, hill, mountain, plateau, terrace, valley, ditch, cliff, pond, lake, river, channel, bridge, water or extend, not ${verb}`), { code: 'land.verb' });
   }
 }
 
@@ -436,6 +439,55 @@ function elsewhere(copy, g, a, metres, all) {
   return null;
 }
 
+/** A record with its keys in one order, so that two of the same content are the same text. */
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+/** A definition's record, or null: one the world wrote itself, for a kind a release gave it, holds none. */
+const recordIn = (bytes) => { try { return JSON.parse(Buffer.from(bytes).toString('utf8')); } catch { return null; } };
+/** The waters on the open ground `id`, with their outlines, in metres; and the full names of the creator's kinds that hold `record`. */
+function watersAndKinds(copy, id) {
+  const read = (h) => heldRecord(copy, h), waters = [], records = new Map();
+  for (const root of Object.values(JSON.parse(copy.roots()))) {
+    const m = read(root);
+    for (const h of m ? childrenOf(copy, m, read) : []) {
+      const c = read(h);
+      if (c && plainKind(c.get(2)) === 'souls:kind') { const f = allFields(copy, c), r = recordIn(f.get(2)); if (r) records.set(JSON.stringify(sorted(r)), String(f.get(1))); }
+    }
+  }
+  const ground = groundNode(copy, read);
+  for (const h of childrenOf(copy, ground.m, read)) {
+    const c = read(h);
+    if (!c || idText(c.get(3) ?? []) !== id || !holds(c, F.WATER_LEVEL)) continue;
+    const f = allFields(copy, c), ring = f.get(F.OUTLINE);
+    if (ring?.length > 2) waters.push({ outline: ring.map(([x, z]) => [num(x) / 1000, num(z) / 1000]), level: num(f.get(F.WATER_LEVEL)) / 1000 });
+  }
+  return { waters, records };
+}
+
+/** #11069: the batch that lays a bridge. Its kind first, as an edit of its own (`only: 'kind'`; `bridge.kind-here` when the
+ *  world has this very one): the engine gives a thing its floor only when its kind stood in the world before. A check takes
+ *  both together. */
+function bridgeOps(copy, g, a, ground, plans) {
+  let b, records, waters;
+  try {
+    const found = watersAndKinds(copy, g.id);
+    ({ records, waters } = found);
+    b = bridgeOf({ ...(a.path !== undefined ? { path: list(a.path, 'path', 2) } : { at: pt(a.at, 'at') }), ...(a.metres !== undefined ? { length: n(a.metres, 'metres', 1, 60) } : {}),
+      ...(a.width !== undefined ? { width: n(a.width, 'width', 0, 100) } : {}), ...(a.height !== undefined ? { height: n(a.height, 'height', 0, 100) } : {}) }, { ground, waters: found.waters });
+  } catch (e) { return no(e.code ?? 'land.flag', e.message); }
+  // what stands on its way, with a metre to step on it at each end; what floats on the water stays under it
+  const centre = [b.at[0], b.at[2]], way = boxAt(centre, [b.width / 2, b.length / 2 + 1], b.yaw), floats = (t) => t.prints.every((p) => waters.some((w) => p.every(([x, z]) => inRing(w.outline, x, z))));
+  const on = inWay(standing(copy, g, plans), way).filter((t) => !floats(t));
+  if (on.length) return no('bridge.things-there', `${on.length} thing(s) stand on its way: ${on.slice(0, 4).map((t) => `${t.kind} ${t.id}, at ${r2(t.x)},${r2(t.z)}`).join('; ')}${on.length > 4 ? '; ...' : ''}`);
+  const entry = JSON.stringify(b.record), has = records.get(JSON.stringify(sorted(b.record))), title = typeof a.title === 'string' && a.title.trim() ? a.title.trim() : 'bridge';
+  if (a.only === 'kind') return has ? no('bridge.kind-here', has) : { ops: [{ op: 'define', name: 1, entry }], says: `the kind ${b.record.kind}` };
+  if (a.only === 'bridge' && !has) return no('bridge.kind-late', `${b.record.kind} is made, and this copy of the world has not got it yet`);
+  return {
+    ops: [...(has ? [] : [{ op: 'define', name: 2, entry }]),
+      { op: 'place', name: 1, kind: has ?? { defined: 2 }, in: g.id, atUm: b.at.map((v) => Math.round(v * 1e6)), orientation: quatOfYaw(b.yaw), fields: { [NAME]: { words: title } } }],
+    says: b.says,
+  };
+}
+
 /** The batch a land verb makes on `copy` (`a` its flags, `a.land` the verb and `a.ref`), or `expand`'s (`a.verb`,
  *  `a.extent`); or a refusal by name. `plans`: as `standing` takes them. */
 export function landOps(copy, a, plans = null) {
@@ -445,7 +497,7 @@ export function landOps(copy, a, plans = null) {
     // no ground to dig: laid as a mark on the ground, as it always was there, and said
     const f = ['path', 'area', 'rect', 'circle'].find((k) => a[k] !== undefined), title = typeof a.title === 'string' && a.title.trim() && a.title !== a.land ? a.title.trim() : null;
     const laid = shapeOps(a.kind, { [f]: a[f], ...(f === 'path' ? { width: a.width ?? 6 } : {}), ...(a.in !== undefined ? { in: a.in } : {}), ...(title ? { fields: { [NAME]: { words: title } } } : {}) }, g?.id);
-    return laid.ok === false ? laid : { ...laid, says: `${laid.says}: a mark on the ground and no water, for this world's ground cannot be dug, and Souls walk across it` };
+    return laid.ok === false ? laid : { ...laid, says: `${laid.says}: ${a.land === 'bridge' ? 'a picture that carries nobody, for this world\'s ground has no heights to stand a bridge on' : 'a mark on the ground and no water, for this world\'s ground cannot be dug, and Souls walk across it'}` };
   }
   if (a.verb === 'expand' || a.land === 'extend') return extentOps(g, a);
   const metres = (x, z) => Number(heightAt(g.tiles, g.tileMm, BigInt(Math.round(x * 1e6)), BigInt(Math.round(z * 1e6))) ?? 0n) / 1e6;
@@ -456,7 +508,8 @@ export function landOps(copy, a, plans = null) {
     try { level = a.level !== undefined ? n(a.level, 'level', -100, 400) : w.level / 1000 + n(a.by, 'by', -60, 60); } catch (e) { return no(e.code, e.message); }
     return { ops: [{ op: 'set', node: a.ref, field: F.WATER_LEVEL, value: Math.round(level * 1000) }], says: `the water's level is ${r2(level)} m` };
   }
-  if (a.in !== undefined && String(a.in) !== g.id) return no('land.in', `water lies in the open ground itself, not in ${a.in}`);
+  if (a.in !== undefined && String(a.in) !== g.id) return no('land.in', `${a.land === 'bridge' ? 'a bridge' : 'water'} lies in the open ground itself, not in ${a.in}`);
+  if (a.land === 'bridge') return bridgeOps(copy, g, a, metres, plans);
   let made;
   try { made = landformOf(a.land, a, metres, `l_${Date.now().toString(36)}`); } catch (e) { return no(e.code ?? 'land.flag', e.message); }
   let out;
