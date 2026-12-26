@@ -266,7 +266,7 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { ARRIVES_MS, joinStands } from './arrival.mjs';
+import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
@@ -1777,11 +1777,9 @@ function arrive(synced = false) {
   if (!again && (state.sequence > 0 || hasBody())) { state.arrived = true; save(); return; } // born by its own first intent, or left
   const name = givenName();
   if (!name) return;
-  state.arrived = true;
-  state.arrival = sendIntent(['life:join'], { words: name }).sequence;
+  sendJoin(state, () => sendIntent(['life:join'], { words: name })); // it is written down as it is sent, whole
   joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}${again ? ', again' : ''}: the Soul had no body in the world`);
-  save();
 }
 /** How this client's own join stands (`joinStands`), while nothing else ever went for the Soul and it has no body; else null. */
 const ownJoin = () => (state.arrival && state.sequence === state.arrival && !hasBody() ? joinStands({
