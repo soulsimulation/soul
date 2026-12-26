@@ -171,7 +171,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `batch` | `batch '<json list>' [--build <b> --step <s>]` | `names`, `defines`, `build`, `step`, `note` | skills/creator.md | 0.1.0 |
 | `build` | `build start <name> --steps <a,b> [--brief]` \| `build step\|show\|done ...` \| `build district\|claim\|claims\|release\|rewind ...` | `build`, `brief`, `started`, `step`, `closed`, `steps`, `districts`, `district`, `claims`, `claim`, `then`, `helper`, `to`, `dry`, `would`, `names`, `undone`; a rewind's are as `undo` | skills/creator.md | 0.1.0 |
 | `catalog` | `catalog [--category <c>] [--has <slot:sit\|form:f\|point:r\|state:f>] [--lines]` | `count`, `rows` | skills/creator.md | 0.1.0 |
-| `check` | `check <any edit's words>` \| `check batch '<json>'` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
+| `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |

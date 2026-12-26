@@ -15,4 +15,5 @@ When: a thing like one there is, in another size or colour.
   - `--card '<what it is>'`, `--alias '<other name>'`: how Souls find it. Give both.
   - `--place --at x,z` or `--place --near <id>`; or `--instead <id>`: where that thing stands, which goes, in one edit.
 - The answer: `like` (what it began from), `size_m`, `parts`, `seats`, `left_out` (what only the first can do). Look at it once: `look <id>`.
+- Not sure yet? `check make ...` says the size and parts, and makes nothing.
 - Things that belong together (a table and its chairs) are things of their own: a `batch`, or a `scene`.
