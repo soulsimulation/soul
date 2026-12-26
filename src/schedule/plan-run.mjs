@@ -4,10 +4,11 @@
 //
 //   now()                        the clock, ms
 //   paused()                     true while nothing automatic may be sent (automation paused, the owner's stop)
-//   check(acts)                  async: the ranked acts sifted by the local check, `{keep, dropped, resolved}`, as `act`
+//   check(acts)                  async: the ranked acts sifted by the local check, `{keep, dropped, resolved, listed}`, as `act`
 //                                reads them (a name as the one thing it names, `resolved`: what it meant); throws a
 //                                wrong form by name (`code`, `try`, `choices`), handed back as the step refused
-//   send(keep)                   sends the kept acts as one automatic intent; `{sequence}`; throws by name
+//   send(keep, listed)           sends the kept acts as one automatic intent (`listed`: with the dropped ones, whose
+//                                pace counts too); `{sequence}`; throws by name
 //   rise(keep, {refused})        async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
 //                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null.
 //                                `refused`: the world has just refused them as held (soul#196), so no local check asks
@@ -167,7 +168,7 @@ export function planRunner(file, self, deps) {
       return false;
     }
     copyWait = null;
-    const { keep, dropped, resolved } = checked;
+    const { keep, dropped, resolved, listed } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
     // #8435: each dropped act in words, by its form; the reasons as they are in `reasons`
     if (!keep.length) { refused({ reason: 'stopped-locally', detail: stoppedWords(dropped), reasons: dropped.map((d) => d.reason) }, now); return false; }
@@ -197,7 +198,7 @@ export function planRunner(file, self, deps) {
     cur.sequence = deps.numbers().sequence + 1;
     save();
     try {
-      const { sequence } = deps.send(keep);
+      const { sequence } = deps.send(keep, listed);
       cur.sequence = sequence;
       cur.sentAt = deps.now();
       save();
