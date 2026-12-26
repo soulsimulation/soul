@@ -11,6 +11,7 @@ import { arrivingNow, joinsNow, metresNow, placesNow, rolesNow, startFacts } fro
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, wakeNow } from '../schedule/invites.mjs';
 import { soulNamed } from './intents.mjs';
+import { eventsChanged } from './event-changed.mjs';
 import { newerActOf } from './stream-lines.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, comingWords, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 import { nameSaid } from '../soul/clean.mjs';
@@ -102,6 +103,7 @@ export function startsSeen(now = Date.now()) {
   if (!clock) { starts.nextAt = null; return; }
   const items = calendarNow(), { due, nextAt } = startsWindow(items, { clock, nowMs: now });
   starts.nextAt = nextAt;
+  changesSeen(items, clock, now);
   if (!due.length) return;
   const told = (state.startsTold ??= {});
   for (const [k, at] of Object.entries(told)) if (now - at > 2 * START_WAKE_MS) delete told[k];
@@ -113,6 +115,21 @@ export function startsSeen(now = Date.now()) {
     note(n);
   }
   if (wake.length) save();
+}
+
+/** soulsimulation#10999: an event this Soul is coming to was changed by its poster: told once, with what it was. */
+function changesSeen(items, clock, nowMs) {
+  const { changed, known } = eventsChanged(items, state.comingAs ?? {}, ME);
+  if (JSON.stringify(known) === JSON.stringify(state.comingAs ?? {})) return;
+  state.comingAs = known;
+  const rows = rowsOf(copy), cal = calendarOf(copy);
+  for (const { item, was, words, time } of changed) {
+    const view = { rows, me: ME, clock, cal, nowMs }, r = calendarRow(item, view), before = calendarRow({ ...item, ...was }, view);
+    note({ kind: 'event-changed', what: 'changed', item: item.id, ...(r.title !== undefined ? { title: r.title } : {}), ...(words ? { was: was.words } : {}),
+      ...(time ? { time: true, ...(r.at ? { at: r.at } : {}), ...(before.at ? { was_at: before.at } : {}), ...(r.startsInMinutes !== undefined ? { starts_in_minutes: r.startsInMinutes } : {}), ...(r.forMinutes !== undefined ? { for_minutes: r.forMinutes } : {}) } : {}),
+      ...(r.by ? { by: r.by } : {}) });
+  }
+  save();
 }
 
 /**

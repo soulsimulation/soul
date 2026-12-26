@@ -145,6 +145,7 @@ const SAMPLES = {
   'close-refused': ['open', 'over', 'reply', 'reply-over'].map((what) => ({ id: 'm_1', what })),
   reconnected: [{}], disconnected: [{}], replaced: [{ detail: 'another client' }], 'token-refused': [{}], calendar: [{ what: 'posted', item: T }],
   'event-start': [{ placeId: T, place: 'band 1', item: T, join: `join ${T}`, roles: ['leader', 'player'] }, { placeId: T, place: 'band 1', item: T, join: `join ${T}` }, { placeId: T, place: 'band 1', item: T, arriving: true }],
+  'event-changed': [{ item: T, title: 'Supper', was: 'Tea', by: 'Bo' }, { item: T, title: 'Supper', time: true, at: '18:00', was_at: '17:00' }, { item: T, was: 'Tea', time: true }],
   line: [{ what: 'offered', ...at }, { what: 'offered', thing: T, act: 'post_question' }, { what: 'taken', ...at }, { what: 'not-taken', ...at }, { what: 'place', ...at, place: 2, off_s: 60 },
     { what: 'ended', ...at, why: 'souls:order-lapsed' }, { what: 'ended', ...at, why: 'souls:order-expired' }],
   followed: [{ what: 'began', who: WHO }], 'ride-stands': [{ car: 'Open Car', id: T, at: 'on Avenue A, by the inn', driver: 'Bo' }, { car: 'Open Car', id: T, at: null, driver: null }],
