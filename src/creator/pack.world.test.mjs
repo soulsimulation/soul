@@ -305,10 +305,13 @@ const OLD = process.env.OLD_GOD;
 test('a real older daemon: refused with the command that helps, and after it the pack is whole', async () => {
   const quit = god('north', 'quit');
   assert.equal(quit.ok, true, JSON.stringify(quit));
-  const old = cli(OLD, godHome, ['status', '--world', 'north']);
+  // its own library, as a home of 0.6.39 has
+  const was = spawnSync(process.execPath, [OLD, 'status', '--world', 'north'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: godHome, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
+  console.log('old status', was.stdout.slice(-600), was.stderr.slice(-300));
+  if (/not-started/.test(was.stdout)) console.log('old log', readFileSync(runtimeOf(godHome, worlds.north.seat).log, 'utf8').slice(-2500));
   await waitFor(async () => (await request(runtimeOf(godHome, worlds.north.seat).socket, { op: 'status' })).connected);
   const before = god('north', 'pack', 'save', 'older', '--around', placed.bench, '--what', 'x');
-  console.log('RIGHT? save', JSON.stringify(before), 'old daemon', old.client ?? '');
+  console.log('RIGHT? save', JSON.stringify(before));
   const list = god('south', 'pack', 'list');
   console.log('RIGHT? list', JSON.stringify(list.worlds));
   if (process.env.EXPECT_OLD_FAULT) { assert.deepEqual([before.ok, before.kinds], [true, []], 'the fault, as it was'); return; }
