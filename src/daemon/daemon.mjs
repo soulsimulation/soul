@@ -181,7 +181,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
@@ -3740,11 +3740,11 @@ async function answer(req, conn = null) {
       const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
-    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld(), ...standAt() }, lookRecovered = recoveredOnce('look');
+    const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
