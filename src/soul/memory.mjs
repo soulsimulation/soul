@@ -440,11 +440,11 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     /** The pre-turn brief, within `bytes`. A Soul with no memory has none, and nothing is opened or made for it. `near`: the
      *  ids of those near now, nearest first, where the caller's own copy of the world has them; else as last seen. It is
      *  read on a daemon's own thread, so it never waits: while another writer holds the log's lock it throws, at once. */
-    brief({ bytes, near = null } = {}) {
+    brief({ bytes, near = null, over = null } = {}) {
       if (!existsSync(join(soulDir, "memory", "log", "memory-events.jsonl"))) return "";
       presence = readPresence() ?? presence;   // another process may be the one watching the world
       const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }), { wait: false });
-      const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/, Infinity).filter((l) => l.startsWith("- ")).map(planOf);
+      const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/, Infinity).filter((l) => l.startsWith("- ") && !over?.has(l.trimEnd())).map(planOf);
       return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), pinned }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
     },
     /** Consolidate under the log's lock is not needed: a pass reads projections and writes only its own files. Reopen after it. */

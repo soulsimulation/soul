@@ -47,6 +47,25 @@ test('recommend splits a purpose into needs, names what no kind answers, and giv
   assert.deepEqual(d.example.map((o) => [o.op, o.kind, o.in]), [['place', 'eden:lamp_post', 7], ['place', 'eden:campfire', 7], ['place', 'eden:camp_chair', 7]]);
 });
 
+test('soulsimulation/soulsimulation#10091: two words are read as people write them, and how a thing looks asks for no kind', () => {
+  const all = [...ENTRIES,
+    entry('eden:postbox', 'street', 'A red box for letters.', { synonyms: ['letter_box'], text: { letter_box: 'letter box' } }),
+    entry('eden:bookcase', 'furniture', 'Shelves of books.'), entry('eden:coffee_mug', 'food', 'A mug.', { synonyms: ['coffee'] }), entry('eden:table', 'furniture', 'A table.'),
+    entry('eden:sealed_letter', 'post', 'A red letter.'), entry('eden:wooden_blank', 'craft', 'A blank.'), entry('eden:tram_stop', 'street', 'A shelter where trams halt.', { synonyms: ['bus_stop'] })];
+  const firsts = (q) => recommend(all, q).needs.map((n) => n.picks[0].kind.slice(5));
+  assert.deepEqual(firsts('a red letter box'), ['postbox']);
+  assert.deepEqual(firsts('a wooden table and two chairs'), ['table', 'camp_chair']);
+  assert.deepEqual(firsts('a coffee table'), ['table'], 'the last word says what it is');
+  assert.deepEqual(firsts('bus shelter'), ['tram_stop']);
+  assert.deepEqual(firsts('coffee, table'), ['coffee_mug', 'table'], 'a comma parts them');
+  assert.equal(search(all, 'book case')[0].row.kind, 'eden:bookcase');
+  assert.equal(search(all, 'a green table')[0].row.kind, 'eden:table');
+  assert.equal(search(all, 'wooden')[0].row.kind, 'eden:wooden_blank', 'alone, it is what is looked for');
+  const undrawn = { ...entry('eden:coffee_table', 'furniture', 'A low table.'), looks: undefined };
+  assert.equal(search([undrawn, ...all], 'a coffee table')[0].row.kind, 'eden:table', 'one nothing draws yet does not hide the tables');
+  assert.deepEqual(search([entry('eden:cafe', 'food', 'A cafe.')], 'Café').map((h) => h.row.kind), ['eden:cafe']);
+});
+
 test('taxonomy counts categories and what kinds offer', () => {
   const t = taxonomy(ENTRIES);
   assert.equal(t.kinds, 4);

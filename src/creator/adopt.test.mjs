@@ -190,8 +190,8 @@ test('A2, A3 at the command: refused before anything is sent or saved', () => {
   writeFileSync(many, sayingGlb({ triangles: 90_000 }));
   writeFileSync(table, boxesGlb(TABLE));
   const t = god(home, 'adopt', many, '--name', 'mine:many');
-  assert.deepEqual([t.ok, t.code, t.limit, t.yours], [false, 'adopt.too-many-triangles', 80_000, 90_000], JSON.stringify(t));
-  assert.match(t.fix, /decimate/);
+  // Too heavy, it is made light first (models/convert.test.mjs); this one only says that it has 90,000 triangles and holds none.
+  assert.deepEqual([t.ok, t.code], [false, 'file.unreadable'], JSON.stringify(t));
   const s = god(home, 'adopt', table, '--name', 'mine:seat', '--like', 'eden:chair');
   assert.deepEqual([s.ok, s.code], [false, 'adopt.no-seat'], JSON.stringify(s));
   assert.equal(existsSync(join(home, 'kinds-own')), false, 'nothing saved');

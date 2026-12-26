@@ -13,7 +13,7 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { checkFile, exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { checkFile, exportOf, importOf, keptSaid, kindsTwice, viewOf, weatherRuleOf } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { foundIn, highest, recordOf, rowsAsked, setsAsked } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
@@ -632,6 +632,8 @@ function kindsRefused(nodes) {
 const wordsSaid = (v) => saidWords(cleanName(v, 300));
 const refusedSaid = (list) => `${list.slice(0, 3).map((k) => `${nameSaid(k.kind)} (${k.id}): ${k.detail}`).join('; ')}${list.length > 3 ? `; and ${list.length - 3} more in \`kinds\`` : ''}`;
 
+/** What the world says of a thing the edit places where another stands: which place, and the other's id (never read from a name). */
+const THROUGH = /^the edit's place (\d+) would stand through .*\(([0-9a-f]{32}-\d+)\) at \([^()]*\) m(?:;|$)/;
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
  *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
  *  any edit does (#3701, #3694). */
@@ -651,6 +653,8 @@ async function runPlan(plan, under = {}, record = null) {
       try { record.took(a.ok ? Object.fromEntries([...plan.names()].map(([name, src]) => [src, a.names?.[name]]).filter(([, id]) => id)) : null); } catch { /* as said */ }
       if (a.ok) { seen = highest(Object.values(a.names ?? {}), seen); record.edits = edits + 1; }
     }
+    const inWay = record && a.code === 'edit.overlaps-thing' ? THROUGH.exec(String(a.detail)) : null;
+    if (inWay && plan.leave(Number(inWay[1]), inWay[2])) continue;
     // a definition refused by a rule this client's kit lacks: its kind is named
     const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
     if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made) };
@@ -660,6 +664,10 @@ async function runPlan(plan, under = {}, record = null) {
   }
   return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made) };
 }
+
+/** soulsimulation/soulsimulation#11040: what a copy of a world whose weather comes from a rule of its creator's is without, and
+ *  how it is added (`worldd addon`). */
+const ruleAdded = ({ name }) => `Only a world on your own computer runs such a rule: \`worldd addon --dir <the world's folder> --weather ${name}.wasm\` adds it, with the file from whoever made that world`;
 
 /** The most of an export an import reads, as the copy at home does (`v2/tools/dev/export-file.mjs`). */
 const IMPORT_MOST = 400 << 20;
@@ -709,12 +717,21 @@ async function settled(record) {
   else { if (was && (await ageAfter({ newer: true })).stale) return UNREACHED; record.took(was ? foundIn(ask, exportOf(copy, { tiles: false }).nodes) : null); }
   return null;
 }
+/** Half the width and depth of a kind and its height, µm, by its entry in this home or the file's own definition of it; null when neither says. */
+function halves(nodes) {
+  const held = kindsIn(join(home, 'kinds')), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
+  return (kind) => {
+    let b = held[String(kind).split('@')[0]]?.geometry?.bounds_mm;
+    if (made.has(kind)) try { b = JSON.parse(Buffer.from(made.get(kind), 'hex').toString('utf8')).geometry?.bounds_mm; } catch { /* no record of its own */ }
+    return Array.isArray(b) && b.length === 3 && b.every(Number.isFinite) ? [b[0] * 500, b[2] * 500, b[1] * 1000] : null;
+  };
+}
 /** #3728, soulsimulation/soulsimulation#10986: a file's nodes into this world, one edit at a time (each answered before the
  *  next is planned, so a level's places name the nodes the level above became). What this world cannot take is said before
  *  the first; stopped for any reason, the same command goes on. */
 async function importFile(req) {
   const from = String(req.file ?? '');
-  let bytes, file, plan, record;
+  let bytes, file, plan, record, twice, says, ruleLeft, ruleHere; // the weather rules of the file's world, where this one has not the same, and of this one
   try {
     const { size } = statSync(from);
     if (size > IMPORT_MOST) return { ok: false, code: 'import.too-large', sent: false, detail: `the file is ${inMB(size)}, and an import takes at most ${inMB(IMPORT_MOST)}. Nothing changed` };
@@ -731,7 +748,13 @@ async function importFile(req) {
     const why = await settled(record) ?? (record.begun() && (await ageAfter({ newer: true })).stale ? UNREACHED : null);
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
-    plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, had: record });
+    const { liftOf: heightsOf } = await import('../creator/named.mjs'), half = halves(file.nodes);
+    plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
+      heights: { here: await heightsOf(target), there: await heightsOf(file) } });
+    twice = kindsTwice(plan.placing(), target);
+    says = () => keptSaid(plan, file, target, (flag) => `god import ${JSON.stringify(from)} ${flag}`);
+    [ruleLeft, ruleHere] = [file, target].map((w) => weatherRuleOf(w.nodes));
+    if (ruleLeft?.name === ruleHere?.name && ruleLeft?.program === ruleHere?.program) ruleLeft = null;
     record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
   } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   if (plan.missing.length && !plan.said.left_out) {
@@ -741,12 +764,17 @@ async function importFile(req) {
   }
   const refused = kindsRefused(plan.placing());
   if (refused.length) return { ok: false, code: 'import.kind', sent: false, kinds: refused, detail: `this world does not take ${refused.length === 1 ? 'a kind' : `${refused.length} kinds`} the file defines: ${refusedSaid(refused)}. Nothing changed` };
+  if (req.land === true && !plan.land_fits) return { ok: false, code: 'import.land-under-things', sent: false, detail: 'the file\'s land would change the height of the ground under what stands in this world. Nothing changed' };
+  if (plan.nowhere.length) {
+    const kinds = Object.groupBy(plan.nowhere, (n) => cleanName(String(n.kind).split('@')[0], 64)), some = Object.entries(kinds).slice(0, 5).map(([k, of]) => `${nameSaid(k)} (${of.length})`).join(', ');
+    return { ok: false, code: 'import.no-ground', sent: false, kinds: kindsSaid(kinds), detail: `${plan.nowhere.length} of the file's things cannot stand here: this world has no land there, or the ground under a building is too uneven for it: ${some}${Object.keys(kinds).length > 5 ? ', and more in `kinds`' : ''}. Nothing changed` };
+  }
   const models = await modelsSent(plan.placing(), file.models, modelAllowed, answer);
   if (models.ok === false) return models;
-  try { record.matches(plan.matched()); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
+  try { record.matches(plan.matched(), plan.withLand); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
   const made = await runPlan(plan, req, record), { now, of, stood } = plan.stands();
-  const { left_out, loads_left, ...rest } = plan.said;
-  const said = { ...(stood ? { stood } : {}), ...rest, ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
+  const { left_out, loads_left, with_the_land, ...rest } = plan.said;
+  const said = { ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? { ...says(), ...(twice.length ? { kinds_twice: twice.slice(0, KINDS_SAID) } : {}) } : {}), ...(made.edits ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
   if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';
   // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
@@ -1028,7 +1056,7 @@ async function clonePlan(w) {
   if (made.ok === false) return made;
   let plan;
   // #5006 row 33: a copy keeps its titles and calendar words, as an import of an export does
-  try { plan = importOf({ ...made.file, words: target.words }, target); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
+  try { plan = importOf({ ...made.file, words: target.words }, target, { copy: true }); } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   return { plan, says: made.says, copies: made.file.nodes.filter((n) => n.parent === src.parent && n.id.startsWith('clone-')).map((n) => n.id) };
 }
 
@@ -1061,7 +1089,7 @@ async function worldBatch(req) {
     try { land = await import('../creator/terrain/land.mjs'); } catch (e) {
       return { ok: false, code: 'land.unavailable', detail: `the land verbs need Node 22.18 or later, and packages/ground and zod beside this client: ${String(e.message ?? e).slice(0, 160)}` };
     }
-    return land.landOps(copy, req.world);
+    return land.landOps(copy, req.world, () => ({ space: copySpace(planRows([...rowsOf(copy).values()])), entries: heldKinds() }));
   }
   if (req.world.verb === 'place' && (req.world.each !== undefined || req.world.scatter !== undefined)) return manyBatch(req.world, req.claim, req.op === 'check' || req.check === true);
   // #3728: a road or an area, laid on the open ground (`creator/shapes.mjs`).
@@ -1146,12 +1174,13 @@ export async function creatorOp(req) {
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
-      const { models, without } = await modelsTaken(out.nodes, uploadBytes);
+      const { models, without } = await modelsTaken(out.nodes, uploadBytes), rule = weatherRuleOf(out.nodes);
       writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
       if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
       return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, ...(models.length ? { models: models.length } : {}), at: out.at,
-        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}), ...age };
+        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}),
+        ...(rule ? { weather_rule: `This world's weather comes from a rule of its creator, "${rule.name}", which is not in the file: a copy has the engine's own weather. ${ruleAdded(rule)}` } : {}), ...age };
     }
     case 'import': {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };

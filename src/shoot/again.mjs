@@ -188,6 +188,14 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
   let us = o.timeUs;
   const link = () => momentPage(page, us), refuse = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
   const past = await pastAt(page, fetchFn);
+  /** The command that films this very moment, whenever it is sent. */
+  const again = () => `recordings clip --time "${timeWord(us)}" --seconds ${o.seconds} --from ${typed(o.from)} --look ${typed(o.look)}${o.page ? ` --page ${typed(momentPage(page, null))}` : ''}${o.soul ? ` --soul ${typed(o.soul)}` : ''}`;
+  /** For a moment that is not saved yet: when it will be, and the command for then. `--ago` sent again would ask for a later
+   *  moment each time, and never get there. */
+  const later = (now, end) => {
+    const s = Math.ceil((SAVED_BY - (now - end)) / 1e6);
+    return [`Send the command in \`try\` in ${s} s: it names this very moment${o.agoUs === null ? '' : ', where --ago would ask for a later one each time'}`, { try: `${again()}${o.out ? ` --out ${typed(o.out)}` : ''}` }];
+  };
   /** Why the past does not hold the film's span, or null: what can be told before the page is opened, and with the world's
    *  own time `now` the rest. */
   const without = async (now = null) => {
@@ -197,8 +205,8 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
     try {
       if (past && (await past.thinned(us) || await past.thinned(end - 1))) return ['moment-not-kept', `of the hour of ${asked} the world keeps only the first minute by now: nothing was filmed`];
       if (now === null) return null;
-      if (end > now) return ['moment-not-kept', `${timeWord(end)}, the film's end, has not come yet: it is ${timeWord(now)} there now`];
-      if (now - end < SAVED_BY && !(past && await past.savedTo(end))) return ['moment-not-kept', `${asked} is not saved yet: it is ${timeWord(now)} there now, and the past is saved a little later. Ask again in a minute`];
+      if (end > now) return ['moment-not-kept', `${timeWord(end)}, the film's end, has not come yet: it is ${timeWord(now)} there now. ${later(now, end)[0]}`, later(now, end)[1]];
+      if (now - end < SAVED_BY && !(past && await past.savedTo(end))) return ['moment-not-kept', `${asked} is not saved yet: it is ${timeWord(now)} there now, and the past is saved a little later. ${later(now, end)[0]}`, later(now, end)[1]];
     } catch { /* its files cannot be read just now: the page alone says */ }
     return null;
   };
@@ -258,7 +266,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
     ok: true, path, bytes: statSync(path).size, seconds: take.seconds, fps: take.fps, size: take.size,
     time: { from: timeWord(take.worldFrom), to: timeWord(take.worldTo), fromUs: take.worldFrom, toUs: take.worldTo },
     camera: { from: round(put.eye), look: round(put.at), ...(put.seen ? { at: cleanName(put.seen.name) } : {}) },
-    again: `recordings clip --time "${timeWord(us)}" --seconds ${o.seconds} --from ${typed(o.from)} --look ${typed(o.look)}${o.page ? ` --page ${typed(momentPage(page, null))}` : ''}${o.soul ? ` --soul ${typed(o.soul)}` : ''}`,
+    again: again(),
     ...(notes.length ? { note: notes.join(' ') } : {}), link: link(), cost,
   };
 }
