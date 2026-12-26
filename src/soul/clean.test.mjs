@@ -138,6 +138,8 @@ const KNOWN_JSON = Object.fromEntries([
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
   ['cleaned on a line after it',
     'check/state 4, find/page-names 1, home/news 2'],
+  ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',
+    'account/operator 2'],
   ['this Soul\'s own memory, cleaned or quoted where it is told',
     'soul/consolidate 2, soul/digest 1, soul/memory-folder 2, soul/memory 3'],
   ['state, locks and commands; events, whose names come from the clean copy and whose words `shown.mjs` and `inbox.mjs` clean', 'daemon/daemon 16'],
