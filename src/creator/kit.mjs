@@ -9,7 +9,7 @@
 
 import { boxOf } from './kind.mjs';
 
-const KINDS = new Set(['box', 'wedge', 'rbox', 'cyl', 'cone', 'capsule', 'sphere', 'ring', 'torus', 'arch', 'lathe', 'extrude', 'loft', 'sweep']);
+const KINDS = new Set(['box', 'wedge', 'rbox', 'cyl', 'cone', 'capsule', 'sphere', 'ring', 'torus', 'arch', 'lathe', 'extrude', 'sweep']);
 /** A shape's keys that are lengths (one number, a point or a list of points), angles, or carried as written. */
 const LENGTH = ['at', 'size', 'r', 'r2', 'h', 'round', 'profile', 'polygon', 'holes', 'top', 'path', 'from', 'to', 'pivot'];
 const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
@@ -23,9 +23,8 @@ export const SHAPES_MOST = 96;
 /** What gives each shape its size and form. Every shape takes `at`, the turns and the colours besides. */
 const FORM = {
   box: 'size [w,h,d], round', wedge: 'size [w,h,d], round', rbox: 'size [w,h,d], round', cyl: 'r (foot), r2 (top), h, segments', cone: 'r, h, segments',
-  capsule: 'r, h (without its round ends), segments 6 to 10', sphere: 'r, segments', ring: 'r, r2 (its thickness), segments, arc', torus: 'r, r2 (its thickness), segments, arc',
-  arch: 'size [w,h,d], segments, arc', lathe: 'profile [[radius, height], ...], segments', extrude: 'polygon [[x, z], ...], holes, h (upwards), round',
-  loft: 'polygon and top [[x, z], ...] with as many corners, h', sweep: 'path [[x,y,z], ...], r or a profile',
+  capsule: 'r, h (without its round ends), segments', sphere: 'r, segments', ring: 'r, r2 (its thickness), segments, arc', torus: 'r, r2 (its thickness), segments, arc',
+  arch: 'size [w,h,d], segments, arc', lathe: 'profile [[radius, height], ...], segments', extrude: 'polygon [[x, z], ...], h (upwards), round', sweep: 'path [[x,y,z], ...], r',
 };
 /** Words people write for a field that mean only one thing, and what the others are. */
 const SAME = { radius: 'r', height: 'h', colour: 'color', position: 'at', pos: 'at' };
@@ -67,6 +66,8 @@ export function part(s, i) {
     else if (AS_IS.includes(k)) out[k] = v;
     else throw refuse('kit.invalid', noField(where, k, s.kind, 'radians'));
   }
+  const why = notDrawn(out);
+  if (why) throw refuse('kit.invalid', `${where}.${why}`);
   return out;
 }
 
@@ -80,6 +81,33 @@ export function kindName(ns, name) {
 
 const tooMany = (n) => `${n} shapes: a page draws a kind of at most ${SHAPES_MOST}, and nothing at all of one with more. Use fewer, larger shapes`;
 
+/** What a shape may be made of, as a page knows it. A colour's name in the palette goes in `tint`. */
+const MATERIALS = ['wood', 'stone', 'plaster', 'brick', 'glass', 'metal', 'fabric', 'thatch', 'tile', 'ceramic', 'grass', 'water', 'sand', 'gravel', 'asphalt', 'cobble', 'dirt', 'rock', 'moss', 'mud', 'snow', 'leaf', 'bark', 'fur', 'feather', 'paint', 'plastic', 'paper', 'rubber', 'emissive'];
+const PATTERNS = ['marble', 'ashlar', 'planks', 'shingles', 'stripes', 'none'];
+const HEX = /^#[0-9a-f]{6}$/i, whole = (v) => Number.isInteger(v);
+const numbers = (n) => (v) => Array.isArray(v) && v.length === n && v.every(Number.isFinite), list = (least, one) => (v) => Array.isArray(v) && v.length >= least && v.length <= 64 && v.every(one);
+const over0 = [(v) => Number.isFinite(v) && v > 0, 'is more than 0'], from0 = [(v) => Number.isFinite(v) && v >= 0, 'is 0 or more'], word = [(v) => typeof v === 'string', 'is a word'];
+/** What each field of a kept shape (mm, millidegrees, thousandths) has to be for a page to draw it. One that is not
+ *  leaves the kind a plain box, or, worse, stops the page drawing whatever comes after it, for everybody who watches. */
+const FIELD = {
+  at: [numbers(3), 'is [x, y, z]'], from: [numbers(3), 'is [x, y, z]'], to: [numbers(3), 'is [x, y, z]'], pivot: [numbers(3), 'is [x, y, z]'], size: [numbers(3), 'is [w, h, d]'], scale: [numbers(3), 'is [x, y, z]'],
+  r: over0, h: over0, arc: over0, r2: from0, round: from0, segments: [(v) => whole(v) && v >= 3 && v <= 32, 'is a whole number, 3 to 32'], glow: [(v) => v >= 0 && v <= 1000, 'is from none to full: 0 to 1 in a kit, 0 to 1000 in a record'],
+  color: [(v) => HEX.test(v), "is '#rrggbb'"], tint: [(v) => typeof v === 'string' && v.length <= 32, 'is the name of a colour of the palette'], role: word, when: word,
+  material: [(v) => MATERIALS.includes(v), `is one of ${MATERIALS.join(', ')} (a colour of the palette is named by tint)`], pattern: [(v) => PATTERNS.includes(v), `is one of ${PATTERNS.join(', ')}`],
+  profile: [list(2, numbers(2)), 'is 2 to 64 points [radius, height]'], polygon: [list(3, numbers(2)), 'is 3 to 64 corners [x, z]'], path: [list(2, numbers(3)), 'is 2 to 64 points [x, y, z]'],
+};
+/** Fields the page has no drawing for in a creator's kind, and what to do instead. */
+const UNDRAWN = { holes: 'a page draws no holes: put the pieces round the gap', top: 'a page draws no loft: use a cyl with r2, or an extrude for each step' };
+/** Why a page does not draw the kept shape `s`, in words; null when it does. */
+function notDrawn(s) {
+  if (s.kind === 'sweep' && s.profile) return 'profile: a page draws a sweep round: give it r';
+  for (const [k, v] of Object.entries(s)) {
+    if (UNDRAWN[k]) return `${k}: ${UNDRAWN[k]}`;
+    if (FIELD[k] && !FIELD[k][0](v)) return `${k} ${FIELD[k][1]}, not ${String(JSON.stringify(v)).slice(0, 60)}`;
+  }
+  return null;
+}
+
 /**
  * Whether a page draws a record's own shapes, before it is defined: a kind it cannot draw stands in the world unseen,
  * or as a plain box, and the world does not say so. Refused `kind.not-drawn` with the shape and what it may have.
@@ -92,6 +120,8 @@ export function drawable(record) {
       const at = `${where}[${i}]`;
       if (!s || !KINDS.has(s.kind)) throw refuse('kind.not-drawn', `${at}.kind ${JSON.stringify(s?.kind)} is not one of ${[...KINDS].join(', ')}`);
       for (const k of Object.keys(s)) if (![...LENGTH, ...ANGLE, ...AS_IS, 'glow', 'scale'].includes(k)) throw refuse('kind.not-drawn', noField(at, k, s.kind, 'millidegrees; lengths in mm, scale and glow in thousandths'));
+      const why = notDrawn(s);
+      if (why) throw refuse('kind.not-drawn', `${at}.${why}`);
     }
   }
   return record;
