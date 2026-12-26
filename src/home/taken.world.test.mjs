@@ -88,7 +88,7 @@ test('disconnected by its owner: every command says so, the client is gone, and 
   const soul = first.answer.soul, rt = runtimeOf(home, soul);
   const connected = () => waitFor(async () => { const s = (await say('status')).answer; return s.connected && s; });
   const pid = (await connected()).pid, alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
-  await say('remember', 'the kettle is in the blue house');
+  assert.equal((await say('rule', 'add', 'in 5h', 'wake', 'water the plants')).answer.ok, true);
 
   // The gateway away and back: the same client goes on.
   door.p.kill('SIGTERM');
@@ -128,5 +128,5 @@ test('disconnected by its owner: every command says so, the client is gone, and 
   assert.deepEqual([back.code, back.answer.step, back.answer.soul, back.answer.name], [0, 'started', soul, 'Fern'], back.out + back.err);
   await connected();
   assert.equal(existsSync(note), false);
-  assert.match((await say('memory', 'kettle')).out, /blue house/, 'its notes are kept');
+  assert.match((await say('rule')).out, /water the plants/, 'what it had planned is kept');
 });
