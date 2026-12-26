@@ -2557,7 +2557,8 @@ if (isMain(import.meta.url)) {
     }
     if (asked.map) {
       const d = await ask({ op: 'describe' }, 15_000), root = d.ok === false ? null : await ask({ op: 'fields' }, 15_000);
-      const said = d.ok === false ? d : mapOf(d, root?.ok === false ? {} : root?.fields ?? {}, kindsIn(join(home, 'kinds')));
+      const plan = d.ok === false ? null : await ask({ op: 'space', now: true }, 15_000); // where what is laid along a line or over an area is
+      const said = d.ok === false ? d : mapOf(d, root?.ok === false ? {} : root?.fields ?? {}, kindsIn(join(home, 'kinds')), { shapes: plan.nodes ?? [] });
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
