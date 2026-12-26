@@ -198,7 +198,7 @@ import { STREAM_KINDS, closeRefusedSay, lineOf, listeningOf, mailLine, markNewer
 import { GATHERING_WAKE_MS, HAND_AGAIN_MS, NextQueue, cutToFit, moveOver, turnOver } from './next-queue.mjs';
 import { Errand } from './errand.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
-import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
+import { dropUnnamed, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
@@ -206,14 +206,13 @@ import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { byId } from '../view/where.mjs';
 import { browse } from './browse.mjs';
-import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
+import { climbNamed, nothingToStandOn, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, courseSpot, nextReturn, offWords, onCourse } from '../check/aboard.mjs';
-import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
@@ -263,7 +262,7 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { actsOf, carrierParams, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
@@ -3291,7 +3290,7 @@ const unreachedNow = () => unreachedOf(noReachServed(home, seat.world));
 const ageNow = () => sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false }));
 
 const ME = `${seat.grant.scope}-${seat.grant.counter}`;
-const ACT_MOST = 5, WAIT_MOST_S = 600, REFRESH_WITHIN = 2000;
+const ACT_MOST = 5, BIND_WORDS_MOST = 24, WAIT_MOST_S = 600, REFRESH_WITHIN = 2000;
 /** A copy confirmed this recently answers a command at once (`refresh`): R8's bound for a copy current enough to
  *  refuse an act, so a check made on it is still made. */
 const RECENT_MS = CURRENT_MS;
@@ -3322,6 +3321,7 @@ setInterval(() => updateCheck(), CHECK_TICK_MS).unref();
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 
 const OPS = new Set([
+  'bind-acts',
   'away', 'presence', 'bell',
   'moment',
   'carry',
@@ -3402,7 +3402,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['bind-acts', 'told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -3919,6 +3919,16 @@ async function answer(req, conn = null) {
       for (const w of streamStops.splice(0)) w();
       return { ok: true, stopped: ended.length, listener: listenerOf() };
     }
+    case 'bind-acts': {
+      // A rule's acts with their names as ids (`../schedule/bind.mjs`): it only reads, and says nothing of whether they
+      // could be done now. Words, not acts: a name of several is one act of the ACT_MOST the rule may have.
+      if (!Array.isArray(req.acts) || !req.acts.length || req.acts.length > BIND_WORDS_MOST) return { ok: false, code: 'act-ranked-list' };
+      if (!await firstCopy(req.acts)) return noCopyYet();
+      const bound = [];
+      const { candidates } = await namedActs(req.acts, bound);
+      return { ok: true, acts: bound.length ? bound : req.acts,
+        resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
+    }
     case 'can': {
       // soulsimulation/soulsimulation#4932: a drive asked about: what the copy knows; the way itself is the world's to find
       if (Array.isArray(req.acts) && /^(drive|(carrier:)?steer:)/i.test(String(req.acts[0] ?? ''))) {
@@ -4004,33 +4014,21 @@ async function answer(req, conn = null) {
       }
       // Each candidate on its own target (C10), else all on `target`; the first one's thing arguments in parameter 1.
       const target = Array.isArray(req.acts) ? keep.map((c) => c.this ?? '').join(' ') : req.target;
-      // #5919: a walk's gait from whichever walk names it; an argument a fallback would lose is refused by name.
-      const ranked = rankedArgs(listed, keep);
-      if (ranked.code) return closing({ ok: false, code: ranked.code, sent: false, detail: ranked.detail }, null, { now: true });
-      // #3603: a carrier verb's point goes as parameter 1, [x, z] in µm; a point half given is refused here.
+      let encoded;
+      try { encoded = intentArgs(keep, { listed, params: req.params }); }
+      catch (e) {
+        if (!e.code) throw e;
+        return closing({ ok: false, code: e.code, sent: false, detail: e.message }, null, { now: true });
+      }
+      const { args, params, gait } = encoded;
       if (keep[0].carrier) {
-        const { bad, params } = carrierParams(keep[0], req.params);
-        if (bad) return closing({ ok: false, code: 'steer-needs-a-point', sent: false, detail: bad }, null, { now: true });
         const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), params, basis, expiry: req.expiry });
         if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
         const drives = beginDrive(sequence, keep[0]);
         if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence, car: keep[0].this });
         return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), ...(drives ?? { params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args) }), ...closesOf(req.for), ...endLine(req, sequence) }, null, { now: true });
       }
-      // FOR-FABLE 14: a walk to a point goes as parameter 1, [x, 0, z] µm on the open ground; the intent's parameters
-      // are its first act's, so only the first may be one (its fallbacks walk to things).
-      if (keep.slice(1).some((c) => c.point)) return closing({ ok: false, code: 'act-walk-point-first', sent: false, detail: 'walk:<x>,<z> goes first: a fallback walks to a thing (an id), not a point' }, null, { now: true });
-      if (keep[0].point) req.params = { ...(req.params ?? {}), 1: [keep[0].point[0], 0, keep[0].point[1]] };
-      // 0.135 G1: a walk's `gait=walk|jog|run` goes as parameter 2, `gait:<name>`; the world refuses any other by name.
-      const gait = /:walk$/.test(keep[0].verb) ? ranked.gait : undefined;
-      if (gait !== undefined) req.params = { ...(req.params ?? {}), 2: `gait:${gait}` };
-      // A number or words go as they are, so a form's arguments then go as parameter 1's pairs (#3686, #3712).
-      // A part's place (`../view/ways.mjs`): the walk goes to its floor node with the place's own point, as the engine's
-      // climb test sends it.
-      const place = keep.length === 1 && keep[0].verb === `${NS}:walk` && !keep[0].form && req.params?.[1] === undefined ? placeAt(rowsOf(copy), heldKinds(), keep[0].this) : null;
-      if (place) req.params = { ...(req.params ?? {}), 1: place.point };
       const lasts = repeatsFor(keep[0]);
-      const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy), req.params);
       // A plain `act life:join`: while the client's own arrival join is on its way it is that join (one birth), and
       // otherwise it carries the Soul's given name, so no join of this client births a nameless body.
       const plainJoin = keep.length === 1 && keep[0].verb === 'life:join' && !args && !params && !target;
@@ -4448,7 +4446,7 @@ const server = createServer((c) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
           // souls#7173: nor the log page's `log`.
-          const check = op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
+          const check = op === 'bind-acts' || op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
           // souls#7257: the turn-end hook's `status` with `keep` (a turn it may let end) takes nothing handed once
           // either, so that is served at the next turn's start or by the listener; the owner's words still ride in it.
           const takes = !check && !(op === 'status' && asked?.keep === true);
@@ -4574,18 +4572,24 @@ function checkOf(e, current, candidates = actsOf(e.acts)) {
   return sift(candidates, current ? verdicts(candidates) : [], current);
 }
 
+/** A world moment's acts, read and sifted on the copy as it is: a name in them is looked up only on a `current` one. */
+function checkNamed(e, current) {
+  const listed = actsOf(e.acts, { resolve: current });
+  return { ...checkOf(e, current, listed), listed };
+}
+
 /**
  * souls#6429, souls#6651: `acts` as the act op reads them: an act that names its thing (`walk:library`) is looked up on
  * the copy brought current first (`named`: its age); a copy still stale is not searched, and the refusal stands.
  */
-async function namedActs(acts) {
+async function namedActs(acts, bound) {
   try { return { candidates: actsOf(acts), named: null }; } catch (e) {
     if (!e.resolvable) throw e;
     const named = await ageAfter();
     // souls#7441: marked `stale`: refused for the copy's age, not the name; a plan's step waits and checks again
     const stale = notLookedUp(e, named);
     if (stale) throw stale;
-    return { candidates: actsOf(acts, { resolve: true }), named };
+    return { candidates: actsOf(acts, { resolve: true, bound }), named };
   }
 }
 
@@ -4612,14 +4616,15 @@ async function fireEntry(e, now, late, moment = false) {
     }
     if (e.plan) { startRoutine(e, now, late); return; }
     awayControl.authorize(null, true);
-    let keep, dropped;
+    let keep, dropped, listed;
     if (moment) {
       const r = ready.get(e.key);
-      ({ keep, dropped } = r?.version === copyAt() ? r : checkOf(e, !syncing && isCurrent(ageNow(), CURRENT_MS)));
+      ({ keep, dropped, listed } = r?.version === copyAt() ? r : checkNamed(e, !syncing && isCurrent(ageNow(), CURRENT_MS)));
     } else {
-      const candidates = actsOf(e.acts);
-      const current = candidates.some((c) => c.form) && isCurrent(await ageAfter(), CURRENT_MS);
-      ({ keep, dropped } = checkOf(e, current));
+      // A name still in it (a drive's place, a line the owner wrote by hand) is looked up now, as a plan's step is
+      const { candidates, named } = await namedActs(e.acts);
+      const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
+      ({ keep, dropped, listed } = { ...checkOf(e, current, candidates), listed: candidates });
     }
     if (state.schedule.marks[e.key]) return;
     if (keep.length === 0) {
@@ -4632,13 +4637,13 @@ async function fireEntry(e, now, late, moment = false) {
     awayControl.authorize(null, true);
     state.schedule.marks[e.key] = { at: now, sequence: state.sequence + 1, late };
     const target = keep.map((c) => c.this ?? '').join(' ');
-    // Its arguments as the act path sends them: a number, words or a slot of another thing as parameter 1 (E14b).
-    const { args, params } = keep[0].carrier ? carrierParams(keep[0]) : wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
+    const { args, params } = intentArgs(keep, { listed });
     const { sequence } = sendIntent(keep.map((c) => c.verb), { target, args, params, basis: state.cursor, automatic: true });
     beginDrive(sequence, keep[0]);
     trace.write({ k: 'scheduled', id: e.id, seq: sequence, late });
     log(`schedule: ${e.id} sent as ${sequence} (${late} ms after its moment)`);
   } catch (err) {
+    if (err.stale) return; // the copy, not the name: the next beat asks again, till its time is past (then it is told as missed)
     // A mark whose reserved sequence never went (its intent did not encode) is this failure's, by name.
     const mark = state.schedule.marks[e.key];
     if (!mark || (mark.sequence !== undefined && mark.sequence > state.sequence)) {
@@ -4809,7 +4814,9 @@ function scheduleWorld(now = Date.now(), off = null) {
   if (prepared === next && isCurrent(ageNow(), CURRENT_MS)) {
     for (const e of scheduleNow()) {
       const k = markKey(e, s.targets[e.key]);
-      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyAt(), ...checkOf(e, true) });
+      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) {
+        try { ready.set(k, { version: copyAt(), ...checkNamed(e, true) }); } catch { /* a wrong word: its moment says so (`failed`) */ }
+      }
     }
   }
   const prepare = () => { prepared = next; refresh(); };
@@ -4912,10 +4919,10 @@ const plans = planRunner(planFile(home, soul), soul, {
   check: async (acts) => {
     const { candidates, named } = await namedActs(acts);
     const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
-    return { ...checkOf({ acts }, current, candidates), resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
+    return { ...checkOf({ acts }, current, candidates), listed: candidates, resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
-  send: (keep) => {
-    const { args, params } = keep[0].carrier ? carrierParams(keep[0]) : wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
+  send: (keep, listed) => {
+    const { args, params } = intentArgs(keep, { listed });
     const sent = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
     beginDrive(sent.sequence, keep[0]);
     if (keep[0].verb === 'carrier:stop' && drivenOf(driveCtx().entryOf(rowsOf(copy).get(keep[0].this) ?? {}))) driving.stops({ sequence: sent.sequence, car: keep[0].this });

@@ -44,6 +44,16 @@ test('`walk 2 m left of the blue cup` goes to its left as this Soul sees it, and
   assert.throws(() => actsOf(['walk:2 m ahead'], { resolve: true }), (e) => e.code === 'place-no-side' && /can't be told of yourself: say N, E, S or W$/.test(e.message));
 });
 
+test('a rule keeps the names it was given as ids, and a said place as its point: neither is asked again when it is due', () => {
+  ground([10, 14], [CUP, BENCH]);
+  const kept = (...words) => { const bound = []; actsOf(words, { resolve: true, bound }); return bound; };
+  assert.deepEqual(kept('walk:blue', 'cup', 'gait=jog'), [`walk:${id(2)}`, 'gait=jog']);
+  assert.deepEqual(kept('walk:blue cup', 'walk:bench'), [`walk:${id(2)}`, `walk:${id(3)}`]);
+  assert.deepEqual(kept('walk:2 m left of the blue cup', 'gait=run'), ['walk:8,10', 'gait=run']);
+  assert.deepEqual(actsOf(['walk:8,10'])[0].point, [8e6, 10e6], 'read when due, with nothing looked up');
+  assert.deepEqual(kept(`walk:${id(2)}`), [], 'no name in it: the words stay the rule\'s own');
+});
+
 test('a thing with a front has its own front and back, turned as it stands; one with none has the side toward the Soul', () => {
   const walk = ground([0, -5], [CUP, BENCH]); // turned a quarter: its front looks east, its ends lie north and south
   assert.deepEqual([walk('2 m in front of the bench')[2], walk('2 m behind the bench')[2]], [[2, 0], [-2, 0]]);
