@@ -249,7 +249,7 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
-import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -476,7 +476,7 @@ const counts = { apply: null, sent: 0, answered: 0, connects: 0, resumed: 0, can
 const viewKinds = [];
 let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
-const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
+const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, took: (keys) => { if (rung(state.schedule.marks, keys)) save(); }, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
@@ -862,7 +862,7 @@ function printedOf(listener, at, { again = at === null } = {}) {
     wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
     for (const l of back) u.untell.get(l)?.();
   }
-  wakes.taken(of(shown, 'wakeId')); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
+  wakes.taken(of(shown, 'wakeId'), { told: at !== null }); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
   if (shown.length) {
     for (const l of shown) if (l.kind === 'mail') handMail(l.id);
     if (!of(shown, 'wakeId').length) listDelivery(shown.filter((l) => !u.untell.has(l)));
@@ -5107,6 +5107,7 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
   log,
 });
 if (runsOver(state.schedule.marks, plans.plan)) save(); // what ended as the client went down, or under an older one
+if (rungBefore(state.schedule, wakes, awayControl.data.claims)) save(); // the same for a wake an older client rang
 plans.resume();
 
 /** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */
