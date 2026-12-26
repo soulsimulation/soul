@@ -120,12 +120,12 @@ test('the client is stopped before the world took the join: started again, its S
   proxy.swallow = false;
   await cli(s, 'status');
   assert.equal(await seen('Wren'), 1);
-  assert.equal((await ask(s, { op: 'status' })).sent, 2, 'one join more');
+  assert.equal((await ask(s, { op: 'status' })).sequence, 2, 'one join more');
   await until('its body here', async () => (await ask(s, { op: 'status' })).body);
   await stop(s);
   await cli(s, 'status');
   await until('signed in again', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing && r.body; });
-  assert.deepEqual([(await ask(s, { op: 'status' })).sent, kept(s).arrival], [2, undefined], 'and none at the next start');
+  assert.deepEqual([(await ask(s, { op: 'status' })).sequence, kept(s).arrival], [2, undefined], 'and none at the next start');
 });
 
 test('the connection is cut before the world took the join: the Soul comes in by itself, with no command', { timeout: 120_000 }, async () => {
@@ -133,7 +133,7 @@ test('the connection is cut before the world took the join: the Soul comes in by
   proxy.cut();
   proxy.swallow = false;
   assert.equal(await seen('Rook'), 1);
-  assert.equal((await ask(s, { op: 'status' })).sent, 2);
+  assert.equal((await ask(s, { op: 'status' })).sequence, 2);
 });
 
 test('a home an older client left with a lost join: `act life:join`, or its first words, bring the Soul in with its name', { timeout: 120_000 }, async () => {
