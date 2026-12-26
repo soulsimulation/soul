@@ -1,6 +1,6 @@
 // soulsimulation/soulsimulation#10889 on a real local world with fake minds: a copy of a small village that keeps its
 // past (`v2/tools/dev/run.sh --copy … --page --dir …`, as a player starts one). Its creator puts a picnic table there, two
-// Souls sit down at it, and one waves. Then that moment is filmed again from three places with this checkout's
+// Souls sit down at it and wave to each other. Then that moment is filmed again from three places with this checkout's
 // `recordings clip`, by a home that has no Soul in it: the three films show the same world time to a tenth of a second,
 // each from where it was asked. A time before the world began is refused in one line.
 //
@@ -71,26 +71,26 @@ test('two Souls at a table, one moment from three places, in a home with no Soul
   for (const say of souls) { const sat = say('act', `sit:${table}`, '--wait'); assert.equal(sat.phase, 'done', JSON.stringify(sat)); }
   await wait(4000);
   const waved = wren('say', '--gesture', 'wave', 'Hello Bo!'), wavedAt = Date.now();
-  bo('say', 'Hello Wren!');
+  bo('say', '--gesture', 'wave', 'Hello Wren!');
   assert.ok(waved.ok !== false, JSON.stringify(waved));
   await wait(20_000);
 
   // The first by how long ago: asked again until its minute is saved, as its refusal says. The next two by the first's time.
   let one;
   for (const end = Date.now() + 4 * 60_000; ; await wait(10_000)) {
-    one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 5}s`, '--from', '-6,1.7,-0.2', '--look', 'Picnic table', '--out', 'side.webm');
+    one = film('--ago', `${Math.round((Date.now() - wavedAt) / 1000) + 5}s`, '--from', '-7.6,1.5,-7.4', '--look', 'Picnic table', '--out', 'front.webm');
     if (one.ok || Date.now() > end) break;
     assert.equal(one.code, 'moment-not-kept', JSON.stringify(one));
     assert.match(one.detail, /Ask again in a minute/);
   }
   assert.equal(one.ok, true, JSON.stringify(one));
-  const above = film('--time', one.time.from, '--from', '-3,6.5,-1.5', '--look', '-6,0.6,-4', '--out', 'above.webm');
-  const eyes = film('--time', one.time.from, '--from', '-9.5,1.4,-6', '--look', 'Wren', '--out', 'behind.webm');
-  for (const [r, from] of [[one, [-6, 1.7, -0.2]], [above, [-3, 6.5, -1.5]], [eyes, [-9.5, 1.4, -6]]]) {
+  const above = film('--time', one.time.from, '--from', '-4.2,4.6,-6.6', '--look', 'Picnic table', '--out', 'above.webm');
+  const eyes = film('--time', one.time.from, '--from', 'Bo', '--look', 'Wren', '--out', 'eyes.webm');
+  for (const [r, from] of [[one, [-7.6, 1.5, -7.4]], [above, [-4.2, 4.6, -6.6]], [eyes, null]]) {
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(Math.abs(r.time.fromUs - one.time.fromUs) <= 100_000, `the same world time: ${r.time.from} and ${one.time.from}`);
     assert.ok(Math.abs(r.time.toUs - r.time.fromUs - 10e6) < 1e6, `ten seconds of the world: ${JSON.stringify(r.time)}`);
-    assert.deepEqual([r.camera.from, r.size], [from, [1280, 720]]);
+    assert.deepEqual([r.camera.from, r.size], [from ?? r.camera.from, [1280, 720]]);
     assert.ok(statSync(r.path).size > 100_000 && readFileSync(r.path).subarray(0, 4).toString('hex') === '1a45dfa3', `a film: ${statSync(r.path).size} bytes`);
   }
 

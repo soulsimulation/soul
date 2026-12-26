@@ -27,6 +27,9 @@ export const FLAGS = ['--time', '--ago', '--from', '--look', '--out'];
 export const OFF_US = 100_000;
 /** A camera that stands at a thing or a place by name is this far above its foot, m. */
 export const EYE_UP = 1.6;
+/** What holds others (a table with Souls at it, a room) is looked at this far above its foot at least, as the page looks at a
+ *  thing, m: the page's own aim is the middle of what it holds, and Souls who sit there have their feet on the ground. */
+export const LOOK_UP = 0.8;
 /** How long what the camera looks at is waited for until it is drawn, ms. */
 const DRAWN_MS = 15_000;
 /** The past is kept by the minute, and what happens is saved within this, µs (a running world writes it every 5 s). */
@@ -146,12 +149,12 @@ async function pastAt(page, get) {
 
 /** In the page: puts the camera where it is asked to stand and look, by its own shot camera (which lifts one that is
  *  under the ground). A Soul's name is its eyes, any other name EYE_UP above its foot. */
-function stand({ from, look, up }) {
+function stand({ from, look, up, lookUp }) {
   const v = globalThis.v2, e = globalThis.__soulsEntity;
   if (typeof e?.shotCamera !== 'function' || !v?.capture) return { cannot: true };
   const nobody = (name) => ({ unknown: name, there: v.capture.where().slice(0, 12).map((s) => s.name) });
   let at = look, eye = from, seen = null;
-  if (typeof look === 'string') { const hit = v.capture.aim(look); if (!hit) return nobody(look); at = hit.aim.target; seen = hit.spot; }
+  if (typeof look === 'string') { const hit = v.capture.aim(look); if (!hit) return nobody(look); at = [...hit.aim.target]; seen = hit.spot; if (seen.role === 'place') at[1] = Math.max(at[1], v.world.frame(seen.id).elements[13] + lookUp); }
   if (typeof from === 'string') {
     const hit = v.capture.aim(from);
     if (!hit) return nobody(from);
@@ -175,8 +178,8 @@ function freeFile(cwd, us) {
 
 /** `recordings clip --time|--ago …`: one film, or a refusal that keeps nothing. `world` is the config.json key of the
  *  world whose page is filmed when `--page` names none (a home with one world needs neither). */
-export async function filmAgain({ home, args, world = null, env = {}, cwd = process.cwd(), pw, fetchFn = fetchFresh }) {
-  const o = parseAgain(args), page = pageFor(home, world, { page: o.page, env });
+export async function filmAgain({ home, args, world = null, env = {}, cwd = process.cwd(), pw, fetchFn = fetchFresh, wall = Date.now }) {
+  const began = wall(), o = parseAgain(args), page = pageFor(home, world, { page: o.page, env });
   try { momentPage(page, null); } catch { throw fail('page-not-a-url', 'the world page is not an address'); }
   if (o.out && !existsSync(dirname(resolve(cwd, o.out)))) throw fail('no-such-folder', `there is no folder ${dirname(o.out)} for the film`);
   let us = o.timeUs;
@@ -210,7 +213,8 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
       ready: async (p) => {
         const now = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
         if (!Number.isFinite(now)) return { refused: ['page-cannot-replay', 'this world\'s page does not say what time it is there, so no past moment can be filmed'] };
-        us ??= Math.round((now - o.agoUs) / TICK_US) * TICK_US;
+        // So long ago when it was asked, not when the page was open: that takes some seconds.
+        us ??= Math.round((now - o.agoUs - (wall() - began) * 1000) / TICK_US) * TICK_US;
         const no = await without(now);
         if (no) return { refused: no };
         settle(rangeTrack(us, o.seconds));
@@ -219,7 +223,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
       aim: async (p) => {
         const drawn = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
         if (off(drawn)) return null; // `wrong` says so
-        const put = await p.evaluate(stand, { from: o.from, look: o.look, up: EYE_UP });
+        const put = await p.evaluate(stand, { from: o.from, look: o.look, up: EYE_UP, lookUp: LOOK_UP });
         if (put.cannot) return { refused: ['page-cannot-aim', 'this world\'s page is older than cameras put at a place: nothing was filmed'] };
         if (put.unknown) return { refused: ['nothing-by-that-name', `no Soul, place or thing was called "${put.unknown}" at ${timeWord(us)}; some there: ${put.there.map((n) => cleanName(n)).join(', ')}`] };
         if (put.same) return { refused: ['usage', '--from and --look are the same point: the camera looks at nothing'] };

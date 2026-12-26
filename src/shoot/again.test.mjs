@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { encode } from '../history/day.mjs';
 import { DAY } from '../history/history.mjs';
 import { homeCommand } from '../home/commands.mjs';
-import { EYE_UP, agoOf, filmAgain, parseAgain, pastIn, spotOf, timeOf, timeWord } from './again.mjs';
+import { EYE_UP, LOOK_UP, agoOf, filmAgain, parseAgain, pastIn, spotOf, timeOf, timeWord } from './again.mjs';
 import { BPS_MOST, CHUNK_PATH, TICK_US, TRACK_PATH } from './clip.mjs';
 
 const PAIRED = await pairedHome({ world: 'garden' }), PAGE = PAIRED.page;
@@ -44,11 +44,12 @@ function fakePw({ shows = (us) => us, fps = 30, aims = true } = {}) {
   const seen = { launches: 0, urls: [], tracks: [], pins: [] }, routes = [];
   const hit = (path) => routes.find(([m]) => m(new URL(path, PAGE)))?.[1];
   let t = NOW, track = null;
-  const spots = { 'table-4': { spot: { id: 'n4', name: 'Table 4', role: 'thing' }, at: [10, 0, -3] }, Wren: { spot: { id: 'n9', name: 'Wren', role: 'soul' }, at: [11, 0, -3] } };
+  const spots = { 'table-4': { spot: { id: 'n4', name: 'Table 4', role: 'thing' }, at: [10, 0, -3] }, Wren: { spot: { id: 'n9', name: 'Wren', role: 'soul' }, at: [11, 0, -3] },
+    'Picnic table': { spot: { id: 'n5', name: 'Picnic table', role: 'place' }, at: [20, 1, 5] } };
   const v2 = {
     get director() { return { t }; },
     world: { frame: (id) => { const at = Object.values(spots).find((s) => s.spot.id === id).at; return { elements: [...Array(12).fill(0), ...at, 1] }; } },
-    capture: { where: () => Object.values(spots).map((s) => s.spot), aim: (name, eyes) => { const s = spots[name]; return s ? { spot: s.spot, aim: { eye: eyes ? [s.at[0], 1.7, s.at[2]] : [0, 9, 0], target: [s.at[0], 0.8, s.at[2]] } } : null; } },
+    capture: { where: () => Object.values(spots).map((s) => s.spot), aim: (name, eyes) => { const s = spots[name]; return s ? { spot: s.spot, aim: { eye: eyes ? [s.at[0], 1.7, s.at[2]] : [0, 9, 0], target: [s.at[0], s.spot.role === 'place' ? s.at[1] : 0.8, s.at[2]] } } : null; } },
   };
   const entity = aims ? { shotCamera: (eye, at) => { const pin = { eye: eye[1] < 0.2 ? [eye[0], 0.4, eye[2]] : eye, at }; seen.pins.push(pin); return pin; } } : {};
   const inPage = (fn, args) => { Object.assign(globalThis, { v2, __soulsEntity: entity }); try { return fn(args); } finally { delete globalThis.v2; delete globalThis.__soulsEntity; } };
@@ -74,7 +75,7 @@ function fakePw({ shows = (us) => us, fps = 30, aims = true } = {}) {
   };
   return { seen, chromium: { launchPersistentContext: async () => (seen.launches++, routes.length = 0, { pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
 }
-const film = (args, { pw = fakePw(), fetchFn = files(), cwd = folder(), home = homeWith() } = {}) => filmAgain({ home, args, pw, fetchFn, cwd });
+const film = (args, { pw = fakePw(), fetchFn = files(), cwd = folder(), home = homeWith(), wall = () => 0 } = {}) => filmAgain({ home, args, pw, fetchFn, cwd, wall });
 
 test('the time, as an answer says it or in world microseconds, and how long ago', () => {
   assert.equal(timeWord(T), 'd3 14:02:11.50');
@@ -112,9 +113,14 @@ test('one moment from three places: the same world time in each answer, and the 
   assert.deepEqual(readdirSync(cwd).sort(), ['clip-d3-14-02-11-2.webm', 'clip-d3-14-02-11.webm', 'eyes.webm']);
 });
 
-test('so long ago is by the world\'s own clock; at a thing the camera stands at eye height, and under the ground it is lifted', async () => {
+test('so long ago is by the world\'s own clock and from when it was asked; at a thing the camera stands at eye height, looks at what holds Souls above their feet, and is lifted out of the ground', async () => {
   const pw = fakePw(), r = await film(['--ago', '5m', '--from', 'table-4', '--look', 'Wren'], { pw });
   assert.deepEqual([r.time.from, r.camera.from], [timeWord(NOW - 300e6), [10, EYE_UP, -3]]);
+  // The page takes nine seconds to open here: so long ago is still counted from when it was asked.
+  const times = [0], slow = await film(['--ago', '5m', '--from', 'table-4', '--look', 'Wren'], { wall: () => times.pop() ?? 9000 });
+  assert.equal(slow.time.from, timeWord(NOW - 309e6));
+  // Souls sit at that table, and the page's own aim is at their feet.
+  assert.deepEqual((await film(['--ago', '5m', '--from', '20,2,9', '--look', 'Picnic table'])).camera, { from: [20, 2, 9], look: [20, 1 + LOOK_UP, 5], at: 'Picnic table' });
   const low = await film(['--ago', '5m', '--from', '4,-2,0', '--look', 'Wren']);
   assert.deepEqual([low.camera.from, /lifted it/.test(low.note)], [[4, 0.4, 0], true]);
 });
@@ -145,7 +151,7 @@ test('a time before the world\'s past, not saved yet, or in a hole: one line, an
 test('a name nobody has there, an older page, a computer that cannot draw it: said, and no file', async () => {
   const at = ['--time', String(T)];
   const who = await film([...at, '--from', '1,2,3', '--look', 'the well']);
-  assert.deepEqual([who.code, who.detail], ['nothing-by-that-name', 'no Soul, place or thing was called "the well" at d3 14:02:11.50; some there: Table 4, Wren']);
+  assert.deepEqual([who.code, who.detail], ['nothing-by-that-name', 'no Soul, place or thing was called "the well" at d3 14:02:11.50; some there: Table 4, Wren, Picnic table']);
   assert.equal((await film([...at, ...THERE], { pw: fakePw({ aims: false }) })).code, 'page-cannot-aim');
   assert.equal((await film([...at, ...THERE], { pw: fakePw({ fps: 3 }) })).code, 'cannot-draw');
   assert.equal((await film([...at, ...THERE], { pw: null })).code, 'cannot-draw');
