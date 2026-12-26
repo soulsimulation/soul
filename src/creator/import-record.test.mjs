@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { foundIn, highest, recordOf, rowsAsked, undone } from './import-record.mjs';
+import { editOf, foundIn, highest, recordOf, rowsAsked, undone } from './import-record.mjs';
 
 const W = 'a'.repeat(32), F = 'b'.repeat(32);
 const folder = (t) => { const home = mkdtempSync(join(tmpdir(), 'souls-import-')); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
@@ -46,6 +46,12 @@ test('the build of an import is in its record\'s first line only; taken back who
   // begun by a client that named none: part of it is in no build, so none is said
   of('old').asks({ sequence: 5, actor: 'x', seen: {}, rows: [] }); of('old').matches(pair, false, 'import-c');
   assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).build()), ['import-a', 'import-b', null]);
+  // its edits are numbered as they are made, over a stop; taken back but for the first, it goes on from there
+  of('file').took({ [`${F}-1`]: `${W}-7` }); of('file').took(null); of('file').took({ [`${F}-2`]: `${W}-8` });
+  assert.equal(of('file').step(), 'import 3');
+  undone(home, 'import-a', 1);
+  assert.deepEqual([of('file').step(), of('file').begun(), of('other').step()], ['import 2', true, 'import 1']);
+  assert.deepEqual(['import 12', 'import', 'houses', undefined].map(editOf), [12, null, null, null]);
   undone(home, 'import-a');
   assert.deepEqual(['file', 'other', 'old'].map((f) => of(f).begun()), [false, true, true]);
 });

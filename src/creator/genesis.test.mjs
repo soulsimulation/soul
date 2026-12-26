@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
+import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -457,4 +457,53 @@ test('--over-mine takes the name of a lake, not its level, while the land is the
   assert.deepEqual([sets({}), sets({ land: true })], [[4], [4, 18]]);
   const level = importOf(lake('My lake', -1200), lake('My lake', -200)), says = keptSaid(level, world(S), world(T), (f) => f);
   assert.deepEqual([says.yours_kept[0].differs, says.take_theirs], [['field 18'], undefined], 'what the word does not take, it is not offered for');
+});
+
+test('soulsimulation/soulsimulation#11065: in worlds of any make, what an import would bring is what it brings, and every thing of the file is accounted for', () => {
+  const A = '0'.repeat(32), G = `${A}-1`;
+  let seed = 7; // the same worlds every time
+  const R = (n) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n);
+  const node = (id, kind, parent, at, fields = {}) => ({ id, kind, parent, fields, pose: { frame: parent, at: at.map((v) => v * 1e6), orientation: [1073741824, 0, 0, 0], support: { which: 1, node: parent, height: 0 } } });
+  const base = () => [{ id: `${A}-0`, kind: 'souls:place@1', parent: null, fields: {} }, node(G, 'eden:ground@1', `${A}-0`, [0, 0, 0], { 25: [[0, 0, { hex: '00' }]] })];
+  const grow = (nodes, many, from) => { for (let k = 0; k < many; k++) {
+    const houses = nodes.filter((n) => n.kind === 'eden:house@1'), what = R(8), id = `${A}-${from + k}`;
+    if (what < 2) nodes.push(node(id, 'eden:house@1', G, [R(4) * 20, 0, R(3) * 20]));
+    else if (what === 2) nodes.push(node(id, 'eden:lake@1', G, [0, 0, 0], { 11: [[R(3), 0], [9, 0], [9, 9]] }));
+    else nodes.push(node(id, 'eden:chair@1', houses.length && what > 3 ? houses[R(houses.length)].id : G, [R(3), 0, R(3)], { 5: R(2) }));
+  } return nodes; };
+  const solid = (kind) => /house|chair/.test(kind), at = (n) => String(n.pose.at), total = { no_room: 0, off_land: 0, land: 0 };
+  // a world that takes no thing through another, and no house at its east edge; it names the pair, but not which is past the edge
+  const refuses = (nodes, ops, stood) => {
+    if (ops.some((o) => o.kind === 'eden:house@1' && o.atUm[0] === 60e6)) return 'edge';
+    const here = (id) => stood?.some(([f, n]) => { const by = Number(id.slice(33)) - Number(f.slice(33)); return by >= 0 && by < n; });
+    for (const o of ops) if (o.op === 'place' && solid(o.kind)) {
+      const other = nodes.find((n) => n.parent === o.in && solid(n.kind) && at(n) === String(o.atUm) && !here(n.id))?.id ?? (stood ? undefined : ops.find((x) => x.name < o.name && x.in === o.in && solid(x.kind) && String(x.atUm) === String(o.atUm))?.name);
+      if (other !== undefined) return [o.name, other];
+    }
+    return null;
+  };
+  let made = 1000;
+  for (let world = 0; world < 300; world++) {
+    const both = grow(base(), R(8), 20), mine = grow(structuredClone(both), R(6), 100), theirs = grow(structuredClone(both), R(12), 200), file = { format: FORMAT, nodes: theirs };
+    for (const marked of [false, true]) {
+      const nodes = structuredClone(mine), plan = () => importOf(file, { format: FORMAT, nodes: structuredClone(mine) }, { heights: { here: () => 0, there: () => 0 } }), look = plan(), real = plan();
+      for (let ops; (ops = look.next());) look.took(Object.fromEntries(ops.map((o) => [o.name, `${A}-${made++}`])));
+      for (let ops; (ops = real.next());) {
+        const no = refuses(nodes, ops, marked ? real.stoodHere() : null);
+        if (no) { assert.ok(no === 'edge' ? real.narrow() : real.leave(...no)); continue; }
+        const names = {};
+        for (const o of ops) { names[o.name] = `${A}-${made++}`; nodes.push({ id: names[o.name], kind: o.kind, parent: o.in, pose: { at: o.atUm } }); }
+        real.took(names);
+      }
+      const away = [...real.no_room, ...real.off_land].reduce((n, x) => n + 1 + x.inside, 0), land = (p) => Object.values(p.said.with_the_land ?? {}).flat().length + (p.said.with_the_land_in_them ?? 0), why = `world ${world}`;
+      assert.equal(look.counts.placed, real.counts.placed + away, why);
+      assert.deepEqual([look.counts.matched, look.said, look.left(), real.left()], [real.counts.matched, real.said, 0, 0], why);
+      assert.equal(real.counts.matched + real.counts.placed + away + land(real), theirs.length, why);
+      assert.equal(cameSaid(real).startsWith(`${real.counts.placed} thing`), true);
+      assert.equal(/Nothing stayed away/.test(cameSaid(real)), away + land(real) === 0, why);
+      if (marked) assert.ok(real.no_room.every((x) => !x.beside), why); // its own things stand through each other, as they did there
+      total.no_room += real.no_room.length; total.off_land += real.off_land.length; total.land += land(real);
+    }
+  }
+  assert.ok(Object.values(total).every((n) => n > 50), JSON.stringify(total)); // each of them came up
 });
