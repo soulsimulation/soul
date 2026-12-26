@@ -145,7 +145,7 @@ test('two Souls told only `join <plan id> down` at the same moment are in one ta
   const parts = ['timber_bent', 'timber_bent', 'timber_rail', 'timber_rail', 'shade_cloth'].map((k, n) => ({ op: 'place', name: n + 1, kind: `mars:${k}`, in: plan, slot: n + 1 }));
   const whole = cli(GOD, godHome, ['batch', JSON.stringify(parts)]);
   assert.equal(whole.ok, true, JSON.stringify(whole).slice(0, 400));
-  const says = `to take it down together: \`join ${plan} down\``;
+  const says = `to take it down together, where Souls built it (what its creator set up stays, and so does a part that takes four): \`join ${plan} down\``;
   assert.equal(await waitFor(() => page().take_down, 20_000), says);
   assert.equal(await waitFor(() => cli(SOULS, homes[1], ['inspect', plan]).take_down, 20_000), says);
   assert.doesNotMatch(JSON.stringify(cli(SOULS, homes[0], ['look'])), /join \S+ down/, 'look itself offers no take-down');

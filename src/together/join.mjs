@@ -199,7 +199,7 @@ const othersIn = (rows, open, mine) => andList(open.members.filter((m) => !mine.
  */
 export function takeDownLine(rows, row, mine, ctx) {
   const open = isAssembly(row, ctx.entryOf) ? buildAt(rows, row, mine, ctx) : null, run = open && memberSteps(open, ctx.kinds) === 'assembly' ? open : null;
-  const inIt = holdsMe(run, mine), by = run ? othersIn(rows, run, mine) : '', cmd = `\`join ${row?.id} down\``, ask = 'to take it down together';
+  const inIt = holdsMe(run, mine), by = run ? othersIn(rows, run, mine) : '', cmd = `\`join ${row?.id} down\``, ask = 'to take it down together, where Souls built it (what its creator set up stays, and so does a part that takes four)';
   if (run && takesApart(run, ctx.kinds)) {
     if (inIt || workDone(rows, row, run, ctx)) return null;
     return `${by ? `${by} ${run.members.length === 1 ? 'is' : 'are'} taking it down` : 'its take-down is open'}: to help: ${cmd}`;

@@ -1770,7 +1770,7 @@ test('a thing whose entry names a take-down says how on its own page alone: a pl
     const w = siteOf(kind);
     assert.equal(takeDownOf(w.rows.get(w.site), w.ctx()), 'mars:take_apart', kind);
     assert.equal(buildOf(w.rows.get(w.site), w.ctx()), 'mars:carry');
-    assert.equal(w.line(), `to take it down together: \`join ${w.site} down\``);
+    assert.equal(w.line(), `to take it down together, where Souls built it (what its creator set up stays, and so does a part that takes four): \`join ${w.site} down\``);
     assert.deepEqual(w.listed(), [], 'nothing in look\'s own list');
     assert.equal(w.plan().code, 'assembly-built');
     assert.doesNotMatch(w.plan().detail, /down/);
@@ -1831,7 +1831,7 @@ test('while others build, `down` is one refusal with its next step; done and lef
   // every place filled, its builders still joined: the page says what comes first
   const full = siteOf('mars:shade_site');
   full.work(30, [adaIn, meIn], false);
-  assert.match(full.line(), /^to take it down together: `leave \S+` first .* then `join \S+ down`, once everyone has left that build$/);
+  assert.match(full.line(), /^to take it down together, where Souls built it \([^)]+\): `leave \S+` first .* then `join \S+ down`, once everyone has left that build$/);
   assert.match(full.plan('down').detail, /is done, and you are still joined to it: `leave \S+` first/);
   full.work(30, [adaIn], false);
   assert.match(full.line(), /`join \S+ down`, once Ada has left its build, which is done$/);
