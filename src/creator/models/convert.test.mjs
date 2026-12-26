@@ -178,7 +178,8 @@ test('adopt makes a heavy file light first, and stops at a question with nothing
       },
     };
   const said = await runAdopt({ file: glb('heavy.glb', [ball(240)], [paint(0.6, 0.2, 0.1)]), kind: 'mine:ball' }, io);
-  assert.equal(said.ok, true, JSON.stringify(said).slice(0, 300));
+  assert.deepEqual([said.ok, said.sent, sent.length], [true, false, 0], JSON.stringify(said).slice(0, 300));
+  assert.equal((await runAdopt({ file: said.made.file, kind: 'mine:ball' }, io)).ok, true);
   assert.equal(overLimit(glbFacts(readFileSync(sent[0].path))), null);
   assert.match(sent[0].path, /models-made.*rich\.glb$/);
   assert.ok(said.made.changed.length && said.made.true_to);
