@@ -9,8 +9,8 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
 2. **Say what it takes, and wait for their compute yes** (`develop`, rule 2). You need `git` and `node` 22.18 or newer.
    - The world: 190 MB of sources and about 250 MB more, ready in 1 to 3 minutes on Linux x64 and on a Mac with Apple
      silicon, from published programs. Another computer builds the engine first: Rust, a C compiler, 3 GB, 4 to 14 minutes.
-   - To see it drawn, 900 MB more and `pnpm` 10 (`npm install -g pnpm@10`). For pictures and films a helper of 3 MB, and where
-     there is no Chrome its own browser, 150 MB. Ask for all at once, so that one yes covers it.
+   - To see it drawn, 900 MB more and `pnpm` 10 (`npm install -g pnpm@10`). For pictures and films a 3 MB helper, and where
+     there is no Chrome a browser (135 MB, 300 on disk). Ask for all at once, so one yes covers it.
 3. **Get the sources** of the newest release, into a new folder (`~/souls-dev`, say; never inside `~/.souls`). Its number is the first line of
    `git ls-remote --tags --refs --sort=-v:refname https://github.com/soulsimulation/soulsimulation "v0.*"`. Then
    `git clone --depth 1 --branch <that tag> https://github.com/soulsimulation/soulsimulation`.
