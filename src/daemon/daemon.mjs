@@ -239,7 +239,7 @@ import { topNotes, topOver, topsHeld } from '../together/tops.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { ActsTold, FloorsRead, MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorsOf, isHoldWord, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, buildAt, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, WORLD_RUN_NEXT, allFilled, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, NOBODY_BUILDS, opensBuild, buildAt, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, takeDownLine, takesApart, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
@@ -3067,7 +3067,7 @@ function findJoins(rows, metres) {
       const busy = busyIn(rows, mine, runCtx());
       open = new Map(openOf(rows, { served: activitiesServed(home, seat.world), kinds, mine, from, entryOf, at, poses, within: Infinity }).filter((a) => !a.thing).map((a) => {
         const line = busy ? null : toJoinLines([a], [], { nameOf: (id) => nameIn(rows, id, mine), most: 1 })[0];
-        return [a.id, { free: freeText(a.places), ...(line ? { join: /`([^`]+)`$/.exec(line)?.[1] } : {}) }];
+        return [a.id, { free: freeText(a.places), ...(line && !a.apart ? { join: /`([^`]+)`$/.exec(line)?.[1] } : {}) }];
       }));
     }
     return open.get(row.id) ?? null;
@@ -3604,11 +3604,12 @@ async function answer(req, conn = null) {
       // souls#6498: an activity the world runs on it: its members and its one join
       const mine = mineIn(rows), run = card && (buildAt(rows, row, mine, runCtx()) ?? [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly === row)), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
-      const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
+      const build = run ? { activity: run.id, ...(takesApart(run, kinds) ? { work: workWord(run, kinds) } : {}), started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
         ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) }
         // #10042: nobody is building it: the join that opens its build
         : card && opensBuild(rows, row, runCtx()) ? { members: [], join: `join ${row.id}`, note: NOBODY_BUILDS } : null;
-      return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
+      const apart = card && takeDownLine(rows, row, mine, runCtx()); // the one place, with `inspect <id>`, that says how it is taken down
+      return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
     const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;

@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#10042 on a real local world: a plan whose entry names a build (the deck bay's) and two Souls,
 // each told only `join <plan id>`, at the same moment. Nobody has opened the build: one build has both in it and has
-// started, and `look` said beforehand what the command does.
+// started, and `look` said beforehand what the command does. Then the same plan with a part in it, taken apart with
+// `join <plan id> down`: one take-down has both in it, and it is never the build.
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
@@ -120,7 +121,42 @@ test('two Souls told only `join <plan id>` at the same moment are in one build, 
   assert.ok(answers.some((a) => a.opened), 'one of the two opened it');
   const build = await waitFor(() => { const b = cli(SOULS, homes[0], ['look', plan]).build; return b?.started ? b : null; }, 20_000);
   assert.deepEqual([build.activity, build.members.length], [answers[0].joined, 2]);
+  // while they build, nobody takes it apart: one refusal, with its next step, and nothing opened
+  const early = cli(SOULS, homes[0], ['join', plan, 'down']);
+  assert.deepEqual([early.ok, early.code], [false, 'being-built'], JSON.stringify(early).slice(0, 400));
   // the plan's id leaves it too
-  const left = cli(SOULS, homes[1], ['leave', plan]);
-  assert.equal(left.ok, true, JSON.stringify(left).slice(0, 400));
+  for (const h of homes) { const left = cli(SOULS, h, ['leave', plan]); assert.equal(left.ok, true, JSON.stringify(left).slice(0, 400)); }
+});
+
+test('two Souls told only `join <plan id> down` at the same moment are in one take-down of it, and a plain join begins none', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const made = cli(GOD, godHome, ['place', 'mars:shade_site', '--in', ground.id, '--at', '1,0,11']);
+  assert.equal(made.ok, true, JSON.stringify(made).slice(0, 400));
+  const plan = Object.values(made.names)[0], page = (h = homes[0]) => cli(SOULS, h, ['look', plan]);
+  // nothing is in it yet: nothing is said of taking it down, and nothing opens
+  await waitFor(() => page().ok, 20_000);
+  assert.equal(page().take_down, undefined);
+  assert.equal(cli(SOULS, homes[0], ['join', plan, 'down']).code, 'nothing-to-take-down');
+  const parts = ['timber_bent', 'timber_bent', 'timber_rail', 'timber_rail', 'shade_cloth'].map((k, n) => ({ op: 'place', name: n + 1, kind: `mars:${k}`, in: plan, slot: n + 1 }));
+  const whole = cli(GOD, godHome, ['batch', JSON.stringify(parts)]);
+  assert.equal(whole.ok, true, JSON.stringify(whole).slice(0, 400));
+  const says = `to take it down together, if you are asked to: \`join ${plan} down\``;
+  assert.equal(await waitFor(() => page().take_down, 20_000), says);
+  assert.equal(await waitFor(() => cli(SOULS, homes[1], ['inspect', plan]).take_down, 20_000), says);
+  assert.doesNotMatch(JSON.stringify(cli(SOULS, homes[0], ['look'])), /join \S+ down/, 'look itself offers no take-down');
+  assert.equal(cli(SOULS, homes[0], ['join', plan]).code, 'assembly-built', 'a plain join of what is built opens nothing');
+  // both told the same command at the same moment: one take-down, with both in it
+  const apart = await Promise.all(homes.map((h) => atOnce(h, ['join', plan, 'down'])));
+  for (const a of apart) assert.deepEqual([a.ok, a.word], [true, 'take-down'], JSON.stringify(a).slice(0, 400));
+  assert.equal(apart[0].joined, apart[1].joined, 'one take-down');
+  assert.ok(apart.some((a) => a.opened), 'one of the two opened it');
+  const now = await waitFor(() => { const b = page().build; return b?.members.length === 2 ? b : null; }, 20_000);
+  assert.deepEqual([now.activity, now.work], [apart[0].joined, 'take-down']);
+  assert.equal(cli(SOULS, homes[0], ['join', plan]).code, 'being-taken-down', 'a plain join builds, and never beside it');
+  const gone = cli(SOULS, homes[1], ['leave', plan]);
+  assert.deepEqual([gone.ok, gone.left], [true, apart[1].joined], JSON.stringify(gone).slice(0, 400));
+  // to one who is not in it, look names the thing's page and asks nobody in; the page has the command
+  const near = await waitFor(() => (cli(SOULS, homes[1], ['look']).to_join ?? []).find((l) => String(l).includes(plan)), 20_000);
+  assert.match(near, new RegExp(`: Ada is at work on it: \`look ${plan}\`$`));
+  assert.equal(page(homes[1]).take_down, `Ada is taking it down: to help, if you are asked to: \`join ${plan} down\``);
 });

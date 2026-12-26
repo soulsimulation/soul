@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { crewPin, placer } from '../carry/carry.mjs';
-import { ARRIVE_M, buildOf, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, turnAnswer } from '../together/join.mjs';
+import { ARRIVE_M, buildOf, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, takeDownOf, turnAnswer } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -340,8 +340,8 @@ export async function joinActivity(req) {
     }
     return closing({ ok: true, sequence, ...(lines.places.has(row.id) ? { place: lines.places.get(row.id) } : {}), basis: sequenceOf(basis) }, null, { now: true });
   }
-  // soulsimulation/soulsimulation#10042: the build an assembly's entry names, opened on it (`buildOf`)
-  const builds = req.step === 'open' ? buildOf(row, options) : null;
+  // soulsimulation/soulsimulation#10042: the build an assembly's entry names, opened on it (`buildOf`), or, asked `down`, its take-down
+  const builds = req.step === 'open' ? (req.down === true ? takeDownOf : buildOf)(row, options) : null;
   if (builds) {
     const basis = daemon.shownVersion ?? state.cursor;
     const { sequence } = sendIntent(['activity:propose'], { target: row.id, params: { 1: crewPin([builds, kinds[builds]], served) }, basis });
