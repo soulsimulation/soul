@@ -1,0 +1,22 @@
+# A trial, never merged: the first picture and film on computers without Chrome or Edge.
+name: trial first film
+on: { push: { branches: ['trial/l1-windows-film'] } }
+permissions: { contents: read }
+jobs:
+  film:
+    strategy: { fail-fast: false, matrix: { os: [windows-2025, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - if: runner.os == 'macOS'
+        run: for a in "Google Chrome" "Microsoft Edge"; do [ ! -d "/Applications/$a.app" ] || sudo mv "/Applications/$a.app" "$RUNNER_TEMP/"; done
+      - run: node tools/trial/first-film.mjs out
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "film-${{ matrix.os }}", path: out, retention-days: 3 }
