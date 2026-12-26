@@ -11,18 +11,33 @@ export const CLOSED_NOTE = 'edits in closed containers: told to you alone, while
 const short = (kind) => String(kind).replace(/@.*$/, '').replace(/^.*:/, '').replace(/[_-]/g, ' ');
 const nameIn = (rows) => (id, kind) => nameSaid(rows.get(id)?.name, short(kind), NAME_SHOWN);
 
-/** What an edit did, its things by name: `placed coffee mug in chest; moved bench`. One that is gone goes by its kind. More than
- *  three are counted, those of one kind in one place together: `placed 16 pine; changed 2 bench and 5 more`. */
+/** Last words of kinds' names whose plural follows no rule of `pluralWord`. */
+const PLURALS = new Map(Object.entries({ person: 'people', child: 'children', foot: 'feet', goose: 'geese', mouse: 'mice', quiz: 'quizzes', gas: 'gases', tomato: 'tomatoes', potato: 'potatoes', sheep: 'sheep', fish: 'fish', koi: 'koi', litter: 'litter', bunting: 'bunting', firewood: 'firewood' }));
+const pluralWord = (w) => PLURALS.get(w) ?? (/\d|[^su]s$/.test(w) ? w // a measure, or a name that is many already: stairs, wildflowers
+  : /^(snow|wo|fisher)?man$/.test(w) ? w.replace(/an$/, 'en')
+  : /^((book)?shelf|half|loaf|leaf|calf|wolf)$/.test(w) ? w.replace(/f$/, 'ves')
+  : /knife$/.test(w) ? w.replace(/fe$/, 'ves')
+  : /[^aeiou]y$/.test(w) ? w.replace(/y$/, 'ies')
+  : /(s|x|z|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
+/** `n` things of a kind by its short name: `12 chairs`, `2 cups of coffee`, `chair`. */
+export function countOf(n, name) {
+  if (n === 1) return name;
+  const [, one, of] = /^(\S+)( of .*)$/.exec(name) ?? [null, name, ''];
+  return `${n} ${one.replace(/\S+$/, pluralWord)}${of}`;
+}
+
+/** What an edit did, its things by name: `placed coffee mug in chest; moved bench`. One that is gone goes by its kind. Those
+ *  of one kind in one place are counted when they have no names, and always when there are more than three: `placed 16 pines;
+ *  changed 2 benches`. The world names the first eight things of an edit and counts the others, whose kinds it does not say,
+ *  so those stay a count: `changed 8 chairs and 4 more things`. */
 export function keptWords(e, rows = new Map()) {
   const name = nameIn(rows), where = (t) => (t.did === 'changed' || !t.in || /:ground(@|$)/.test(t.in_kind ?? '') ? '' : ` ${t.did === 'removed' ? 'from' : t.did === 'moved' ? 'to' : 'in'} ${name(t.in, t.in_kind)}`);
-  let all = e.things.map((t) => ({ words: `${t.did} ${name(t.id, t.kind)}${where(t)}`, n: 1 }));
-  if (all.length > 3) {
-    const by = new Map();
-    for (const t of e.things) { const k = JSON.stringify([t.did, t.kind, t.in ?? null]); by.set(k, [...(by.get(k) ?? []), t]); }
-    all = [...by.values()].sort((a, b) => b.length - a.length).map((g) => ({ words: g.length === 1 ? `${g[0].did} ${name(g[0].id, g[0].kind)}${where(g[0])}` : `${g[0].did} ${g.length} ${short(g[0].kind)}${where(g[0])}`, n: g.length }));
-  }
+  const many = e.things.length > 3, by = new Map();
+  for (const t of e.things) { const k = JSON.stringify([t.did, t.kind, t.in ?? null, !many && rows.get(t.id)?.name ? t.id : null]); by.set(k, (by.get(k) ?? new Map()).set(t.id, t)); }
+  const all = [...by.values()].map((g) => { const [t] = g.values(); return { words: `${t.did} ${g.size === 1 ? name(t.id, t.kind) : countOf(g.size, short(t.kind))}${where(t)}`, n: g.size }; });
+  if (many) all.sort((a, b) => b.n - a.n);
   const rest = all.slice(3).reduce((s, g) => s + g.n, 0) + (e.more ?? 0);
-  return `${all.slice(0, 3).map((g) => g.words).join('; ')}${rest > 0 ? ` and ${rest} more` : ''}` || 'edited';
+  return `${all.slice(0, 3).map((g) => g.words).join('; ')}${rest > 0 ? ` and ${rest} more thing${rest === 1 ? '' : 's'}` : ''}` || 'edited';
 }
 
 /** How long before `now` (µs of world time, as an edit's `at`): `4 min ago`. */
