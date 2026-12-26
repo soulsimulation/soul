@@ -16,7 +16,7 @@ const known = (kind) => { const plain = String(kind ?? '').split('@')[0]; const 
 /** The command that makes the water `kind` names, or null for a kind that is none. */
 export function waterCommand(kind) {
   const w = known(kind);
-  return w ? `land ${w.land} ${w.course ? "--path '[[x,z],[x,z]]' --width m" : '--circle x,z,r'}` : null;
+  return w ? `place eden:${w.land} ${w.course ? "--path '[[x,z],[x,z]]' --width m" : `--at x,z --size ${w.size.join('x')}`}` : null;
 }
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
@@ -29,14 +29,15 @@ export function waterOf(words) {
     const w = String(words[i]);
     if (!w.startsWith('--')) { plain.push(w); continue; }
     const f = w.slice(2), next = words[i + 1], has = next !== undefined && !String(next).startsWith('--');
-    if (TAKES.includes(f) && has) flags[f] = words[++i];
+    if (f === 'flood') flags.flood = true;
+    else if (TAKES.includes(f) && has) flags[f] = words[++i];
     else { other.push(w); if (has) i++; }
   }
   const w = known(plain[0]);
   if (!w) return null;
   const how = `water is dug into the ground: ${waterCommand(plain[0])}`;
-  if (plain.length > 1 || other.length) throw refused('place.water', `${how}; \`place\` of one takes --at x,z with --size, --path, --area, --rect or --circle, and --level, --depth, --title, not ${[...plain.slice(1), ...other].join(' ')}`);
-  const { at, size, in: into, ...rest } = flags, out = { verb: 'land', land: w.land, title: w.land, ...rest, ...(w.course ? {} : { banks: 'even' }), ...(into !== undefined ? { in: into } : {}) };
+  if (plain.length > 1 || other.length) throw refused('place.water', `${how}; \`place\` of one takes --at x,z with --size, --path, --area, --rect or --circle, and --level, --depth, --title, --flood, not ${[...plain.slice(1), ...other].join(' ')}`);
+  const { at, size, in: into, ...rest } = flags, out = { verb: 'land', land: w.land, kind: `eden:${w.land}`, title: w.land, ...rest, ...(w.course ? {} : { banks: 'even' }), ...(into !== undefined ? { in: into } : {}) };
   const shaped = ['path', 'area', 'rect', 'circle'].filter((f) => flags[f] !== undefined);
   if (shaped.length > 1 || (shaped.length && (at !== undefined || size !== undefined))) throw refused('place.water', `${how}: one shape, or --at x,z with --size`);
   if (w.course ? flags.circle !== undefined : flags.path !== undefined) throw refused('place.water', `${how}: a ${w.land} is laid ${w.course ? 'along a --path or over an area' : 'over an area, not along a path'}`);
@@ -53,7 +54,7 @@ export function waterOf(words) {
     return { ...out, path: JSON.stringify(along), width: String(flags.width ?? Math.min(a, b)) };
   }
   const oval = Array.from({ length: 24 }, (_, i) => [x + (a / 2) * Math.cos((2 * Math.PI * i) / 24), z + (b / 2) * Math.sin((2 * Math.PI * i) / 24)].map((v) => Math.round(v * 100) / 100));
-  return { ...out, area: JSON.stringify(oval) };
+  return { ...out, spot: `${x},${z}`, span: `${a}x${b}`, area: JSON.stringify(oval) };
 }
 
 /** Refuses a batch's operations that would put a water kind down as a thing. */

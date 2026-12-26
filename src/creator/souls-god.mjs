@@ -624,6 +624,7 @@ export const FIX = {
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
+  'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
   'land.over-bank': 'leave out --level, or give one below the lowest bank',
   'land.course': 'fewer or wider bends, or a smaller --width',
@@ -1304,6 +1305,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
+  if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
@@ -1367,6 +1369,7 @@ export function worldVerbOf(verb, words) {
     if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
     out.land = args.shift();
     if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
+    if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.land === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
   }

@@ -28,6 +28,7 @@
 
 import { endianness } from 'node:os';
 import { allFields, childrenOf, decodeKeys, heldRecord, idText, plainKind } from '../../brief/copy.mjs';
+import { shapeOps } from '../shapes.mjs';
 import { courseOutline } from './water.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
 
@@ -40,6 +41,8 @@ const OPS_MOST = 256;
 const EDIT_BYTES = (8 << 20) - (64 << 10);
 /** What a place that is the world's extent is derived from (field 20): data, as `eden:landform` is. */
 const EXTENT = 'eden:extent';
+/** A laid thing's line (field 16). */
+const LINE = 16;
 /** A thing's name (field 4). */
 const NAME = 4;
 /** The most the banks of a water along a course may differ in height, metres. */
@@ -79,7 +82,7 @@ function childOf(copy, hash) {
   let c = { id, parent };
   if (plainKind(kind) === 'eden:place') {
     const f = allFields(copy, heldRecord(copy, hash));
-    c.place = { kind, ...(f.has(F.WATER_LEVEL) ? { water: num(f.get(F.WATER_LEVEL)) } : {}),
+    c.place = { kind, ...(f.has(F.WATER_LEVEL) ? { water: num(f.get(F.WATER_LEVEL)), ring: (f.get(F.OUTLINE) ?? []).map(([x, z]) => [num(x) / 1000, num(z) / 1000]) } : {}),
       ...(f.get(F.PLACE_OF) === EXTENT ? { extent: (f.get(F.OUTLINE) ?? []).map(([x, z]) => [num(x) / 1000, num(z) / 1000]) } : {}) };
   } else {
     const pose = m.get(7), frame = pose instanceof Map ? pose.get(1) : null;
@@ -361,11 +364,60 @@ export function extentOps(g, a) {
   return { ops, says: `the world reaches [${b.join(', ')}] m: ${added.length} new tile(s) of ${side} m, ${g.tiles.length + added.length} in all` };
 }
 
+/** What stands on the ground inside `ring`, of the things `ids` that a water's bed would take down: `[{ id, kind, x, z }]`.
+ *  Not a thing laid along a line or over an area (a road, a meadow): it stands at no one place. */
+function standing(copy, g, ids, ring) {
+  const at = new Map(g.things.filter((t) => ids.has(t.id)).map((t) => [t.id, [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]])), out = [];
+  if (!at.size) return out;
+  const read = (h) => heldRecord(copy, h);
+  for (const hash of new Set(childrenOf(copy, groundNode(copy, read).m, read))) {
+    const c = childOf(copy, hash), p = c && at.get(c.id);
+    if (!p || !inRing(ring, ...p)) continue;
+    const m = read(hash);
+    if (holds(m, F.OUTLINE) || holds(m, LINE)) continue;
+    at.delete(c.id);
+    out.push({ id: c.id, kind: plainKind(m.get(2)), x: p[0], z: p[1] });
+  }
+  return out;
+}
+/** The words of a water asked for `dx`, `dz` metres further on: `[words of the request, the command]`. */
+function furtherOn(a, dx, dz) {
+  const by = ([x, z]) => [r2(x + dx), r2(z + dz)], words = { ...a }, said = [a.kind ? `place ${a.kind}` : `land ${a.land}`];
+  if (a.path !== undefined) said.push(`--path '${words.path = JSON.stringify(list(a.path, 'path', 2).map(by))}'`);
+  else if (a.area !== undefined) { words.area = JSON.stringify(list(a.area, 'area', 3).map(by)); said.push(a.spot === undefined ? `--area '${words.area}'` : `--at ${by(pt(a.spot, 'at'))} --size ${a.span}`); }
+  else for (const f of ['rect', 'circle']) if (a[f] !== undefined) { const [x, z, ...size] = String(a[f]).split(',').map(Number); said.push(`--${f} ${words[f] = [...by([x, z]), ...size].join(',')}`); }
+  for (const f of ['width', 'depth', 'level']) if (a[f] !== undefined) said.push(`--${f} ${a[f]}`);
+  if (typeof a.title === 'string' && a.title !== a.land) said.push(`--title '${a.title.replaceAll("'", "'\\''")}'`);
+  return [words, said.join(' ')];
+}
+/** The command for the same water at the nearest free ground, or null: level enough, on the ground's tiles, with no thing,
+ *  Soul or other water in it. */
+function elsewhere(copy, g, a, metres) {
+  const read = (h) => heldRecord(copy, h), rings = childrenOf(copy, groundNode(copy, read).m, read).map((h) => childOf(copy, h)?.place?.ring).filter((r) => r?.length > 2);
+  const tiles = new Set(g.tiles.map((t) => `${t.tx},${t.tz}`)), side = g.tileMm / 1000, on = ([x, z]) => tiles.has(`${Math.floor(x / side)},${Math.floor(z / side)}`);
+  const points = [...g.things, ...g.bodies].map((t) => [Number(t.position[0]) / 1e6, Number(t.position[2]) / 1e6]);
+  for (let far = 4; far <= 80; far += 4) for (let k = 0; k < 16; k++) {
+    const [words, said] = furtherOn(a, Math.round(far * Math.cos((k * Math.PI) / 8)), Math.round(far * Math.sin((k * Math.PI) / 8)));
+    let ring;
+    try { ring = landformOf(a.land, { ...words, banks: 'even' }, metres, 'l').outline; } catch { continue; }
+    if (!ring.every(on) || points.some(([x, z]) => inRing(ring, x, z))) continue;
+    if (rings.some((w) => ring.some((p) => inRing(w, ...p)) || w.some((p) => inRing(ring, ...p)))) continue;
+    return said;
+  }
+  return null;
+}
+
 /** The batch a land verb makes on `copy` (`a` its flags, `a.land` the verb and `a.ref`), or `expand`'s (`a.verb`,
  *  `a.extent`); or a refusal by name. */
 export function landOps(copy, a) {
   const g = groundOf(copy);
-  if (!g || !g.tiles.length || !g.tileMm) return no('land.no-ground', 'this world has no open ground with tiles');
+  if (!g || !g.tiles.length || !g.tileMm) {
+    if (!a.kind) return no('land.no-ground', 'this world has no open ground with tiles');
+    // no ground to dig: laid as a mark on the ground, as it always was there, and said
+    const f = ['path', 'area', 'rect', 'circle'].find((k) => a[k] !== undefined), title = typeof a.title === 'string' && a.title.trim() && a.title !== a.land ? a.title.trim() : null;
+    const laid = shapeOps(a.kind, { [f]: a[f], ...(f === 'path' ? { width: a.width ?? 6 } : {}), ...(a.in !== undefined ? { in: a.in } : {}), ...(title ? { fields: { [NAME]: { words: title } } } : {}) }, g?.id);
+    return laid.ok === false ? laid : { ...laid, says: `${laid.says}: a mark on the ground and no water, for this world's ground cannot be dug, and Souls walk across it` };
+  }
   if (a.verb === 'expand' || a.land === 'extend') return extentOps(g, a);
   const metres = (x, z) => Number(heightAt(g.tiles, g.tileMm, BigInt(Math.round(x * 1e6)), BigInt(Math.round(z * 1e6))) ?? 0n) / 1e6;
   if (a.land === 'water') {
@@ -390,9 +442,14 @@ export function landOps(copy, a) {
   if (made.water && typeof a.title === 'string' && a.title.trim()) out.ops[0].fields[NAME] = { words: a.title.trim() };
   const moves = out.ops.filter((o) => o.op === 'move'), moved = moves.length;
   // what rested where the water is now goes down with the bed: said, so that it is taken out
-  const sunk = made.water ? moves.filter((o) => o.atUm[1] < made.water.level * 1e6 && inRing(made.outline, o.atUm[0] / 1e6, o.atUm[2] / 1e6)).map((o) => o.node) : [];
+  const sunk = made.water ? standing(copy, g, new Set(moves.map((o) => o.node)), made.outline) : [];
+  if (sunk.length && !a.flood) {
+    const c = [0, 1].map((i) => made.outline.reduce((s, p) => s + p[i], 0) / made.outline.length), far = Math.max(...made.outline.map((p) => p[0])) + 2 - Math.min(...sunk.map((t) => t.x));
+    const free = elsewhere(copy, g, a, metres), near = sunk.map((t) => ({ ...t, m: Math.hypot(t.x - c[0], t.z - c[1]) })).sort((s, t) => s.m - t.m);
+    return no('land.things-there', `${sunk.length} thing(s) stand where the water would be: ${near.slice(0, 4).map((t) => `${t.kind} ${t.id}, ${Math.round(t.m * 10) / 10} m from its middle`).join('; ')}${sunk.length > 4 ? '; ...' : ''}. ${free ? `Free ground: ${free}. ` : ''}${sunk.length <= 6 ? `Or first: move ${sunk.map((t) => t.id).join(' ')} --by ${Math.ceil(far)},0. ` : ''}--flood digs it here and lets them sink`);
+  }
   if (out.ops.length > OPS_MOST) {
     return no('land.too-many-things', `this landform would move ${moved} things resting on the ground; one edit moves at most ${OPS_MOST - 2}: shape a smaller area`);
   }
-  return { ops: out.ops, says: `${made.says}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now, move or remove: ${sunk.slice(0, 6).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}` };
+  return { ops: out.ops, says: `${made.says}: ${out.patched} tile(s) change${moved ? `, ${moved} resting thing(s) moved with the ground` : ''}${sunk.length ? `; under water now: ${sunk.slice(0, 6).map((t) => `${t.kind} ${t.id}`).join(', ')}${sunk.length > 6 ? ` and ${sunk.length - 6} more` : ''}` : ''}` };
 }

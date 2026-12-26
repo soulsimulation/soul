@@ -15,9 +15,9 @@ test('place of a water kind is the land verb that digs it, at a point, along a l
   const pond = world('place', 'eden:pond', '--at', '10,-5', '--in', 'g-1');
   assert.deepEqual([pond.verb, pond.land, pond.title, pond.in], ['land', 'pond', 'pond', 'g-1']);
   const ring = JSON.parse(pond.area); assert.deepEqual([Math.min(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[0]))], [4, 16]);
-  assert.deepEqual(world('place', 'eden:river@1220ab', '--at', '0,1.5,10', '--size', '6x30'), { verb: 'land', land: 'river', title: 'river', path: '[[0,-5],[0,25]]', width: '6' });
-  assert.deepEqual(world('place', 'river', '--path', '[[0,0],[20,0]]', '--width', '5', '--title', 'The Brook'), { verb: 'land', land: 'river', title: 'The Brook', path: '[[0,0],[20,0]]', width: '5' });
-  assert.deepEqual(world('place', 'eden:channel', '--rect', '0,0,30,4'), { verb: 'land', land: 'channel', title: 'channel', rect: '0,0,30,4' });
+  assert.deepEqual(world('place', 'eden:river@1220ab', '--at', '0,1.5,10', '--size', '6x30'), { verb: 'land', land: 'river', kind: 'eden:river', title: 'river', path: '[[0,-5],[0,25]]', width: '6' });
+  assert.deepEqual(world('place', 'river', '--path', '[[0,0],[20,0]]', '--width', '5', '--title', 'The Brook'), { verb: 'land', land: 'river', kind: 'eden:river', title: 'The Brook', path: '[[0,0],[20,0]]', width: '5' });
+  assert.deepEqual(world('place', 'eden:channel', '--rect', '0,0,30,4'), { verb: 'land', land: 'channel', kind: 'eden:channel', title: 'channel', rect: '0,0,30,4' });
   assert.equal(requestOf(['check', 'place', 'eden:lake', '--circle', '0,0,30']).req.op, 'check');
   // a kind that is no water is placed as before
   assert.equal(waterOf(['eden:pine', '--at', '1,2']), null);
@@ -29,7 +29,7 @@ test('place of a water kind is the land verb that digs it, at a point, along a l
 test('no form of place leaves a name where water was meant: the rest is refused with the command', () => {
   for (const words of [['--row', '3', '--at', '0,0'], ['--beside', 'g-4'], [], ['--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--circle', '0,0,4']]) {
     const [code, said] = refusal(() => requestOf(['place', 'eden:pond', ...words]));
-    assert.equal(code, 'place.water', words.join(' ')); assert.match(said, /land pond --circle x,z,r/);
+    assert.equal(code, 'place.water', words.join(' ')); assert.match(said, /place eden:pond --at x,z --size 12x12/);
   }
   assert.equal(refusal(() => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:river', in: 'g-1' }])]))[0], 'place.water');
 });
@@ -60,8 +60,8 @@ test('a river has one level, under its lowest bank; a steep course is refused wi
 test('find and recommend say how water is dug, and no example batch holds one', () => {
   const entry = (kind, card, synonyms) => ({ kind, owner: 'place', looks: {}, text: { card }, card: { text: 'card', category: 'water', synonyms } });
   const entries = [entry('eden:river', 'A river.', ['stream']), entry('eden:pine', 'A pine.', ['tree'])];
-  assert.match(rowOf(entries[0]).dig, /god land river --path/); assert.equal(rowOf(entries[1]).dig, undefined);
-  assert.match(answer('find', ['stream', '--lines'], entries), /Dig it: .*land river/);
+  assert.match(rowOf(entries[0]).dig, /god place eden:river --path/); assert.equal(rowOf(entries[1]).dig, undefined);
+  assert.match(answer('find', ['stream', '--lines'], entries), /Dig it: .*place eden:river/);
   const r = answer('recommend', ['a river and a pine'], entries);
   assert.deepEqual([r.example.map((o) => o.kind), r.dig.length], [['eden:pine'], 1]);
   assert.doesNotMatch(answer('recommend', ['a river', '--lines'], entries), /example batch/);

@@ -8,13 +8,14 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { encode } from '../../history/day.mjs';
 import { groundOf, heightsOn, landOps } from './land.mjs';
+import { waterOf } from './water.mjs';
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const N = 8, TILE_MM = 24_000;
 
 /** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
-function world() {
+function world({ dug = true } = {}) {
   const records = new Map();
   const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
   const id = (c) => [SCOPE, c];
@@ -27,7 +28,7 @@ function world() {
       tiles.push([tx, tz, new Uint8Array(h.buffer), Uint8Array.from({ length: N * N }, (_, k) => (k + tx + 4) % 3)]);
     }
   }
-  const tilesRecord = put(new Map([[6, new Map([[25, tiles]])]]));
+  const tilesRecord = put(new Map([[6, new Map([[25, dug ? tiles : []]])]]));
   const GROUND = 2;
   const pose = (x, y, z, extra = []) => new Map([[2, [x, y, z]], [3, [1_000_000, 0, 0, 0]], ...extra]);
   const children = [];
@@ -57,7 +58,7 @@ const text = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? `${x}n`
 const digest = (v) => createHash('sha256').update(text(v)).digest('hex').slice(0, 16);
 
 /** An answer without the words #11054 added after the ones it had (what stands under water now). */
-const asBefore = (r) => (r.says ? { ...r, says: r.says.replace(/; under water now, .*$/, '') } : r);
+const asBefore = (r) => (r.says ? { ...r, says: r.says.replace(/; under water now: .*$/, '') } : r);
 
 const CASES = [
   { land: 'hill', at: '10,-20', height: '8', radius: '30' },
@@ -100,7 +101,7 @@ test('#8466: the ground and every land verb\'s ops are the ones the client made 
   Date.now = () => 1_797_000_000_000; // a landform's id is from the clock
   try {
     const got = { ground: digest(groundOf(copy)) };
-    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(asBefore(landOps(copy, a)));
+    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(asBefore(landOps(copy, ['pond', 'lake'].includes(a.land) ? { ...a, flood: true } : a)));
     assert.deepEqual(got, BEFORE);
   } finally {
     Date.now = now;
@@ -129,11 +130,29 @@ test('heightsOn: the ground\'s id and heights as groundOf has them, its tiles re
   assert.ok(read.every((n) => n < most), 'the tiles\' record is not read again');
 });
 
-test('#11054: what rests where a water is dug is named, a title is the water\'s, and it lies in the open ground alone', () => {
+test('#11054: a water is refused where a thing stands, with free ground named; --flood digs it and says what sank', () => {
   const copy = world(), g = groundOf(copy), [x, , z] = g.things[0].position.map((v) => Number(v) / 1e6);
-  const a = { land: 'pond', circle: `${x},${z},6`, title: 'Duck pond' }, made = landOps(copy, a);
-  assert.deepEqual(made.ops[0].fields[4], { words: 'Duck pond' });
-  assert.match(made.says, new RegExp(`under water now, move or remove: .*${g.things[0].id}`));
-  assert.equal(landOps(copy, { ...a, in: g.id }).ops.length, made.ops.length);
-  assert.equal(landOps(copy, { ...a, in: '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-3' }).code, 'land.in');
+  for (const a of [{ land: 'pond', circle: `${x},${z},6`, title: 'Duck pond' }, waterOf(['eden:pond', '--at', `${x},${z}`]), waterOf(['eden:river', '--path', `[[${x - 9},${z}],[${x + 9},${z}]]`])]) {
+    const no = landOps(copy, a); assert.equal(no.code, 'land.things-there', JSON.stringify(no));
+    assert.match(no.detail, new RegExp(`${g.things[0].id}, \\d[\\d.]* m from its middle`));
+    assert.match(no.detail, /--flood digs it here/);
+    // the command it gives is one that goes
+    const free = /Free ground: (place|land) (.+?)\. (?:Or first|--flood)/.exec(no.detail); assert.ok(free, no.detail);
+    const words = free[2].match(/'[^']*'|\S+/g).map((w) => w.replace(/^'|'$/g, ''));
+    const again = free[1] === 'place' ? waterOf(words) : { land: words[0], circle: words[2], title: words[4] }, made = landOps(copy, again);
+    assert.ok(made.ops, `${free[0]}: ${JSON.stringify(made)}`);
+    const sunk = landOps(copy, { ...a, flood: true });
+    assert.match(sunk.says, new RegExp(`under water now: .*${g.things[0].id}`));
+    assert.deepEqual(sunk.ops[0].fields[4], a.title && { words: a.title });
+  }
+  const at = { land: 'pond', circle: `${x},${z},6`, flood: true };
+  assert.equal(landOps(copy, { ...at, in: g.id }).ops.length, landOps(copy, at).ops.length);
+  assert.equal(landOps(copy, { ...at, in: '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-3' }).code, 'land.in');
+});
+
+test('#11054: where the ground cannot be dug, a pond asked for by its kind is laid as before, and the answer says it is no water', () => {
+  const copy = world({ dug: false }), a = waterOf(['eden:pond', '--circle', '0,0,7', '--in', 'g-1']), made = landOps(copy, a);
+  assert.deepEqual([made.ops.length, made.ops[0].kind, made.ops[0].in], [1, 'eden:pond', 'g-1']);
+  assert.match(made.says, /a mark on the ground and no water/);
+  assert.equal(landOps(copy, { land: 'pond', circle: '0,0,7' }).code, 'land.no-ground');
 });
