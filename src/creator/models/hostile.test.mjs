@@ -7,8 +7,10 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { runAdopt } from '../adopt.mjs';
+import { shapeGlb } from '../../../test/shape-glb.mjs';
 import { convert } from './convert.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
+import { apart } from './measure.mjs';
 import { readPng, writePng } from './png.mjs';
 import { readModel } from './read.mjs';
 import { tell } from './words.mjs';
@@ -317,4 +319,32 @@ test('corners that are no numbers are refused, directions that are none are work
     }, { bin: towards }),
     'file.unreadable',
   );
+});
+
+test('forty thousand triangles that all meet at one corner, with no directions given, take no longer than others', async () => {
+  const at = [], index = [];
+  for (let i = 0; i < 40_000; i++) {
+    at.push(0, 0, 0, 1, 0, 0, 0, 1, 0);
+    index.push(i * 3, i * 3 + 1, i * 3 + 2);
+  }
+  const path = join(dir, 'one-corner.glb'), from = Date.now();
+  writeFileSync(path, shapeGlb([{ at, index }], [{ name: 'paint' }]));
+  const { report } = await convert(path, { light: false });
+  assert.equal(report.rich.triangles, 1);
+  assert.ok(Date.now() - from < 20_000, `${Date.now() - from} ms`);
+});
+
+test('slivers that lie over one another are measured at fewer places, and those are counted; too many are refused', () => {
+  const fan = (n) => {
+    const at = [0, 1, 0], index = [];
+    for (let i = 0; i < n; i++) {
+      at.push(Math.cos(i / n * 2 * Math.PI), 0, Math.sin(i / n * 2 * Math.PI));
+      index.push(0, 1 + (i + 1) % n, 1 + i);
+    }
+    return { at: Float32Array.from(at), index: Uint32Array.from(index) };
+  };
+  const few = apart(fan(60_000), fan(60_000));
+  assert.ok(few.asked >= 4_000 && few.asked < 40_000, `${few.asked} places`);
+  assert.ok(few.most < 1e-5);
+  assert.throws(() => apart(fan(400_000), fan(400_000)), { code: 'file.too-much' });
 });

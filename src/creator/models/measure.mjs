@@ -1,5 +1,6 @@
 // How far a finished model stands from its original: measured on the two shapes themselves, both ways, never taken from the
 // tool that reduced it. Points are laid over each surface evenly and always the same way, so the same files give the same numbers.
+import { tooMuch } from './problem.mjs';
 
 /** A shape to ask: `nearest(x, y, z)` puts the distance, the triangle and the place on it into `out`. */
 export class Shape {
@@ -83,6 +84,7 @@ export class Shape {
     this.stack = new Uint32Array(256);
     this.far = new Float64Array(256);
     this.out = { d: 0, t: 0, a: 1, b: 0, c: 0 };
+    this.looks = 0; // triangles looked at so far, over all questions
   }
   nearest(x, y, z) {
     const { at, index, order, box, out, stack, far } = this;
@@ -112,6 +114,7 @@ export class Shape {
         }
         continue;
       }
+      this.looks += this.many[id];
       for (let i = this.from[id], e = i + this.many[id]; i < e; i++) {
         const t = order[i] * 3, A = index[t] * 3, B = index[t + 1] * 3, C = index[t + 2] * 3, d = close(x, y, z, at, A, B, C);
         if (d < best) {
@@ -220,16 +223,39 @@ export function spread({ at, index }, n) {
   return { t, a, b, area: total };
 }
 
+/** So many triangles are looked at for one list of points. A shape of slivers that all lie over one another would else take hours. */
+const LOOKS = 40_000_000;
+/** With fewer points than this nothing is said about a shape: it is refused. */
+const LEAST = 2_000;
+/**
+ * `each(i)` for the numbers under `n`, scattered (never the first part of them only), until `shape` has looked at LOOKS triangles:
+ * how many were done. Counted and not timed, so the same files give the same numbers on every computer.
+ */
+function through(n, shape, each) {
+  const from = shape.looks, shared = (a, b) => (b ? shared(b, a % b) : a);
+  let step = Math.max(Math.floor(n * 0.618), 1);
+  while (shared(step, n) !== 1) step++;
+  for (let i = 0, k = 0; i < n; i++, k = (k + step) % n) {
+    if (shape.looks - from > LOOKS) {
+      if (i < LEAST) throw tooMuch('its triangles that lie over one another', shape.index.length / 3, Math.floor(LOOKS / LEAST));
+      return i;
+    }
+    each(k);
+  }
+  return n;
+}
+
 /**
  * `{ most, usual, nearly, turned, other }`: the largest distance found between the two surfaces, the middle one, the one 99 of 100
- * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material.
+ * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material;
+ * `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
  */
 export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now) } = {}) {
-  const d = new Float32Array(points * 2);
+  let d = new Float32Array(points * 2), asked = 0, there = 0;
   let turn = 0, seen = 0, other = 0;
   [[was, now, nowShape], [now, was, wasShape]].forEach(([one, two, shape], way) => {
     const s = spread(one, points);
-    for (let i = 0; i < points; i++) {
+    const done = through(points, shape, (i) => {
       const t = s.t[i] * 3,
         A = one.index[t] * 3,
         B = one.index[t + 1] * 3,
@@ -239,9 +265,9 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
         a = 1 - b - c,
         on = (p, k) => a * p[A + k] + b * p[B + k] + c * p[C + k],
         q = shape.nearest(on(one.at, 0), on(one.at, 1), on(one.at, 2));
-      d[way * points + i] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
+      d[asked++] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
       if (!way && one.skin && two.skin && one.skin[one.index[t]] !== two.skin[two.index[q.t * 3]]) other++;
-      if (way || !one.towards || !two.towards) continue;
+      if (way || !one.towards || !two.towards) return;
       const u = q.t * 3,
         D = two.index[u] * 3,
         E = two.index[u + 1] * 3,
@@ -253,22 +279,25 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
         turn += Math.acos(Math.min(Math.abs(m[0] * n[0] + m[1] * n[1] + m[2] * n[2]) / l, 1));
         seen++;
       }
-    }
+    });
+    if (!way) there = done;
   });
   // Small things cover too little to be met by even points: the original's own corners are asked too, so a lost one is seen.
   let far = 0;
   const n = was.at.length / 3, step = Math.max(Math.floor(n / points), 1);
-  for (let v = 0; v < n; v += step) {
+  through(Math.ceil(n / step), nowShape, (i) => {
+    const v = i * step;
     const q = nowShape.nearest(was.at[v * 3], was.at[v * 3 + 1], was.at[v * 3 + 2]);
     const x = was.reach ? Math.min(q.d, was.reach[v]) : q.d;
     if (x > far) far = x;
-  }
-  d.sort();
+  });
+  d = d.subarray(0, asked).sort();
   return {
     most: Math.max(d[d.length - 1], far),
     usual: d[d.length >> 1],
     nearly: d[Math.floor(d.length * 0.99)],
-    other: other / points,
+    asked,
+    other: other / there,
     turned: seen ? turn / seen * 180 / Math.PI : 0,
   };
 }

@@ -232,6 +232,7 @@ async function made(whole, wasShape, model, source, target, name) {
               nearly_all_mm: mm(off.nearly),
               usual_mm: mm(off.usual),
               directions_deg: Math.round(off.turned * 100) / 100,
+              places: off.asked,
             },
             unseen_from_m: Math.ceil(off.nearly / LINE * 10) / 10,
             ...(mesh.rough ? { coarse: true } : {}),
