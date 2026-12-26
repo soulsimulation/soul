@@ -2013,7 +2013,7 @@ test('soulsimulation#7793: a take-down starts with every place filled: its membe
   const ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
   const rows = rowsOf([buildRow([member])]), run = worldRunIn(rows, mine, ctx), card = { id: bay, status: 'built', filled: '8 of 8 places filled' };
   assert.equal(worldRunNext(run.row, { kinds: wk, card }), WORLD_RUN_NEXT);
-  assert.match(worldRunLine(rows, run, { mine, kinds: wk, card }), /8 of 8 places still filled.*hold `wait`/);
+  assert.match(worldRunLine(rows, run, { mine, kinds: wk, card }), /8 of 8 places still filled.*end your turn; `next` wakes you/);
   const over = { ...run, row: { ...run.row, wait: { name: 'member.parts-out' } } };
   assert.equal(worldRunNext(over.row, { kinds: wk, card }), `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${crew}\``);
 });
