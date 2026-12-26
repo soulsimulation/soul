@@ -143,7 +143,7 @@ test('#8526: with no spot clear of the stand points, the post is refused in word
   assert.ok(programmeNear(programmeOps({ title: 'Games night', parts: [{ title: 'Chess' }], places: ['c-2'], at: [[1, 2]], into: 'g-1' }), ['c-2'], { ...world, entries: { 'eden:calendar_entry': NOTICE } }).length);
   assert.throws(() => programmeNear(programmeOps({ title: 'Games night', parts: [{ title: 'Chess' }], places: ['c-2'], at: [[1, 2]], into: 'g-1' }), ['c-2'], world), (e) => {
     assert.equal(e.code, 'place.blocks-stand');
-    assert.match(e.message, /^Games night: .*Chess table \(c-2\)'s (white_seat|black_seat).*nothing was placed$/);
+    assert.match(e.message, /^Games night: .*"Chess table" \(c-2\)'s (white_seat|black_seat).*nothing was placed$/);
     assert.ok(e.blocks.every((b) => b.id === 'c-2' && b.stand.slots.length === 1), JSON.stringify(e.blocks));
     return true;
   });

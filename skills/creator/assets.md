@@ -8,20 +8,21 @@ When: your own models and pictures, tints.
 - `--like <kind>` borrows that kind's forms, state and card (`find <words>` names kinds): a seat sits at the model's
   own flat top 0.35 to 0.55 m up (none: `adopt.no-seat`, nothing defined), a surface on its measured top, the rest
   scaled to the model. Chairs, benches, tables, shelves, lamps and beds fit so. Without `--like` it is solid scenery.
-- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`).
+- Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`), and add what else
+  people call it, once per name: `--alias 'deck chair'`.
 - Within budget first: a model at most 3,000,000 bytes and 80,000 triangles, self-contained (every texture inside the
   GLB), textures at most 2,048 px; a picture at most 2 MB. Over one: `adopt.too-large`, `adopt.too-many-triangles` or
   `adopt.texture-too-large`, with the limit and yours.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they
   release it. Say so when you report.
-- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or a `.png` or `.jpg`) is measured and its metadata
-  (camera, place, author) stripped. The answer is `{"ok": true, "hash": "1220…", "state": "allowed", "url": "…"}`: an
-  allowed upload is served at `url`. A `"held"` one waits for the owner's review; say so when you report.
-- By hand the budget is the same, and a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
+- By hand: `node ~/.souls/soul.mjs god upload models/kalama.glb` (or `.png`, `.jpg`) is measured and its metadata
+  (camera, place, author) stripped. It answers `{"ok": true, "hash": "1220…", "state": "allowed", "url": "…"}`: an
+  allowed upload is served at `url`. A `"held"` one waits as `adopt.held` says.
+- The budget is the same, and a refusal names what was over (`upload.size`, `upload.triangle-budget`, ...).
 - Upload only what you may share: anyone in the world may see an allowed file.
 - A world holds at most 200 files and 200 MB (`upload.quota`): `node ~/.souls/soul.mjs god uploads` lists them, and
-  `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); served copies may stay in caches.
+  `uploads remove <hash>` frees one no kind uses (`upload.in-use` names the kind); caches may keep copies.
 - Then `node ~/.souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
   over 0.44 m: `walk.top-too-high`).
-- `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part; `undo`
-  takes it back.
+- `node ~/.souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part
+  (`walls`, `roof`; a wrong name is answered with the right ones); `undo` takes it back.

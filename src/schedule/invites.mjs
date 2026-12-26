@@ -19,6 +19,8 @@
 // Each function here is plain: it reads the state it is given (`{sent, got, hosts, guests, asked}`) and the calendar's items.
 
 import { isPosted } from './world.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 const ID = '[0-9a-f]{32}-\\d+';
 const MARK = new RegExp(`\\[souls:(invited|not-coming) (${ID}) (\\d+)\\]\\s*$`);
@@ -36,7 +38,7 @@ const KEPT = 200;
 export const emptyInvites = () => ({ sent: {}, got: {}, hosts: {}, guests: {}, asked: [] });
 
 /** The whisper that asks a Soul to an event, and the one that says no: words a person can read, and the mark. */
-export const invitationWords = (item) => `Will you come to ${item.words ? `"${String(item.words).slice(0, 300)}"` : 'an event of mine'}? It is on the calendar. [souls:invited ${item.id} ${item.start}]`;
+export const invitationWords = (item) => `Will you come to ${item.words ? quoted(String(item.words).slice(0, 300)) : 'an event of mine'}? It is on the calendar. [souls:invited ${item.id} ${item.start}]`;
 export const refusalWords = (item) => `I am not coming. [souls:not-coming ${item.id} ${item.start}]`;
 
 /** What a whisper marks: `{what: 'invited' | 'not-coming', event, start}`, or null for an ordinary one. */
@@ -85,14 +87,14 @@ export function take(state, mark, from, { items, me, now, at = now, over = () =>
 /** Whether this Soul may ask `guest` to `item` now: null, or `{code, detail, may_ask_at?}` (ms). `unattended`: nobody attends.
  *  `items`: the calendar's, for whether the event it was asked to earlier today still stands. */
 export function mayAsk(state, item, guest, { me, now, name, unattended = false, items = null }) {
-  if (item.links.interested?.includes(guest)) return { code: 'invite.already-coming', detail: `${name} has said they are coming` };
+  if (item.links.interested?.includes(guest)) return { code: 'invite.already-coming', detail: `${nameSaid(name)} has said they are coming` };
   const before = askedTo(state, item, me)?.[guest], g = state.guests[guest] ?? {};
-  if (before) return { code: 'invite.already-asked', detail: `${name} was asked already and ${before.no !== undefined ? 'said no' : 'has not answered'}: one invitation each for an event` };
-  if (now - (g.no ?? -Infinity) < HOST_ASK_MS) return { code: 'invite.said-no', detail: `${name} said no to an event of yours within the last day`, may_ask_at: g.no + HOST_ASK_MS };
+  if (before) return { code: 'invite.already-asked', detail: `${nameSaid(name)} was asked already and ${before.no !== undefined ? 'said no' : 'has not answered'}: one invitation each for an event` };
+  if (now - (g.no ?? -Infinity) < HOST_ASK_MS) return { code: 'invite.said-no', detail: `${nameSaid(name)} said no to an event of yours within the last day`, may_ask_at: g.no + HOST_ASK_MS };
   if (now - (g.at ?? -Infinity) < HOST_ASK_MS) {
     // taken down since, or moved: the guest may still expect it as it was
     const stands = items?.find((i) => i.id === g.event && posterOf(i) === me), gone = items && stands?.start !== g.start;
-    return { code: 'invite.asked-today', detail: `you asked ${name} to another event within the last day: one invitation a day to one Soul${gone ? `. That event is no longer as you asked: an ordinary whisper to ${name} ${stands ? 'with the new time' : 'to tell them so'} is open to you` : ''}`, may_ask_at: g.at + HOST_ASK_MS };
+    return { code: 'invite.asked-today', detail: `you asked ${nameSaid(name)} to another event within the last day: one invitation a day to one Soul${gone ? `. That event is no longer as you asked: an ordinary whisper to ${nameSaid(name)} ${stands ? 'with the new time' : 'to tell them so'} is open to you` : ''}`, may_ask_at: g.at + HOST_ASK_MS };
   }
   if (!unattended) return null;
   const free = (ms, most) => { const t = state.asked.filter((a) => now - a < ms); return t.length < most ? null : t[t.length - most] + ms; };

@@ -66,3 +66,10 @@ test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is 
   assert.deepEqual(withFix({ ok: true, undone: true }, { undo: true }), { ok: true, undone: true });
   assert.match(FIX['undo.not-the-build'], /by hand; else undo/, 'to keep the newer edit comes first');
 });
+
+test('undo --list, undo --edit <n>, redo --edit <n>: the words, and what is no number', async () => {
+  const { requestOf } = await import('./souls-god.mjs'), req = (...words) => requestOf(words).req;
+  assert.deepEqual([req('undo'), req('redo'), req('undo', '--build', 'hut')], [{ op: 'undo' }, { op: 'redo' }, { op: 'undo', build: 'hut' }]);
+  assert.deepEqual([req('undo', '--list'), req('undo', '--list', '5'), req('undo', '--edit', '412'), req('redo', '--edit', '0')], [{ op: 'kept', told: 20 }, { op: 'kept', told: 5 }, { op: 'undo', of: '412' }, { op: 'redo', of: '0' }]);
+  for (const bad of [['undo', '--edit', 'x'], ['undo', '--edit'], ['undo', '--edit', '4', '--build', 'hut'], ['undo', '--list', '0'], ['undo', '--list', '5', '6'], ['undo', '412'], ['redo', '--build', 'hut'], ['redo', 'x']]) assert.throws(() => requestOf(bad), { code: 'usage' }, bad.join(' '));
+});

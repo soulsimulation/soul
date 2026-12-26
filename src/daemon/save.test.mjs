@@ -115,7 +115,7 @@ for (const slowMs of [0, 1200]) {
       assert.ok(notices.length >= 1, 'the slowed writes are noticed');
       for (const n of notices) assert.ok(tookMs(n) >= slowMs, n);
     }
-    assert.equal(ended(), null);
+    assert.equal(ended(), null, `the daemon ended (${ended()}): ${readFileSync(rt.log, 'utf8').slice(-1500)}`);
   });
 
   test(`every rename fails (EPERM): the daemon answers, and the failure is logged once${disk}`, async () => {
@@ -133,6 +133,6 @@ for (const slowMs of [0, 1200]) {
       assert.ok(notices.length >= 1, 'the slowed writes, failed too, are noticed');
       for (const n of notices) assert.ok(tookMs(n) >= slowMs, n);
     }
-    assert.equal(ended(), null);
+    assert.equal(ended(), null, `the daemon ended (${ended()}): ${readFileSync(rt.log, 'utf8').slice(-1500)}`);
   });
 }

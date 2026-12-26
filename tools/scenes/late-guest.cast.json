@@ -1,0 +1,26 @@
+{
+  "format": "souls-cast/1",
+  "story": "Four neighbours, one supper table and a warm loaf.",
+  "souls": [
+    {
+      "name": "Mira",
+      "character": "Mira bakes, and is happiest when everybody sits at one table. Mira speaks warmly and in short lines.",
+      "look": "woman"
+    },
+    {
+      "name": "Bo",
+      "character": "Bo is always hungry and always joking, never at anybody's cost.",
+      "look": "casual"
+    },
+    {
+      "name": "Cass",
+      "character": "Cass sees what others need before they say it.",
+      "look": "casual"
+    },
+    {
+      "name": "Dov",
+      "character": "Dov is late for everything and truly sorry each time.",
+      "look": "punk"
+    }
+  ]
+}

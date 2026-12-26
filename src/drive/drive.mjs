@@ -8,6 +8,7 @@
 
 import { drivenOf } from '../check/offers.mjs';
 import { LANES, nearestOn } from './route.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** How long before the end of a leg the next one is given, s: the world goes on without a stand from 10 s before it. */
 export const LEAD_S = 8;
@@ -68,14 +69,14 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  */
 export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, going, ended, name, now, standing = () => null, aboard = () => [], gotOut = () => false, log = () => {} }) {
   const end = (d, kind, reason, detail) => { keep(null); log(`drive ${d.sequence}: ${reason}`); ended(d.sequence, { kind, reason, detail, ...(kind === 4 ? { there: standing(d.car) ?? place(d) } : {}) }); };
-  const over = (d, by) => { log(`drive ${d.sequence}: replaced by ${by.sequence}`); ended(d.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive to ${by.goal.name} now`, by: by.sequence }); };
+  const over = (d, by) => { log(`drive ${d.sequence}: replaced by ${by.sequence}`); ended(d.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive to ${nameSaid(by.goal.name)} now`, by: by.sequence }); };
   let stop = null; // the stop this Soul asked for, open until the thing stands: `{ sequence, car, at }`; `brake(car)` sends one of the drive's own
   const own = new Set(); // steers and stops the keeper sent for a drive that is over: their answers are nobody's news
   const halt = (car) => { const s = brake(car); if (s !== undefined) own.add(s); };
   const riders = (d) => { for (const r of aboard(d.car)) if (!(d.with ??= []).some((w) => w.id === r.id)) d.with.push(r); };
   const ask = (d, to, more = {}) => { riders(d); Object.assign(d, { asked: steer(d.car, to), askedAt: now(), to, ...more }); log(`drive ${d.sequence}: steer ${d.asked} to ${to.map((v) => Math.round(v))}, ${d.legs?.length ?? 0} legs after it, ${look(d.car)?.moving ? `${look(d.car).endsInS} s before the end of this one` : 'from a stand'}`); keep(d); };
   const short = (d, v) => (v?.at ? `${Math.round(far(v.at, d.goal.at))} m short of ${place(d)}` : `short of ${place(d)}`);
-  const place = (d) => d.goal.name;
+  const place = (d) => nameSaid(d.goal.name);
   const again = (d) => `act drive:${d.goal.id ?? d.goal.at.join(',')}`; // by its id: a second place may go by the name
   /** Whether this Soul's own stop for `d`'s thing is open: nothing is asked for it then. */
   const held = (d) => stop?.car === d.car;
@@ -127,7 +128,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     begin({ sequence, car, goal }) {
       const had = kept(), old = had && had.sequence !== sequence ? had : null, was = old && !old.off && old.was ? old.was : old;
       if (old && was !== old) over(old, { sequence, goal });
-      if (stop?.car === car) { ended(stop.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive on, to ${goal.name}`, by: sequence }); stop = null; }
+      if (stop?.car === car) { ended(stop.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive on, to ${nameSaid(goal.name)}`, by: sequence }); stop = null; }
       const d = { sequence, car, goal, asked: sequence, askedAt: now(), to: goal.at, ...(was ? { was } : {}) };
       riders(d); keep(d);
     },
@@ -193,7 +194,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       // At the place itself getting out is what one does there: that drive is over as any.
       const there = (v) => Boolean(v?.at) && far(v.at, d.goal.at) <= THERE_M;
       if (d.out && look(d.car)?.moving === false && !there(look(d.car))) {
-        const who = d.out.length > 1 ? `${d.out.slice(0, -1).join(', ')} and ${d.out.at(-1)}` : d.out[0];
+        const names = d.out.map((n) => nameSaid(n)), who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
         end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on. Next: ask ${who} by name to get in again, then ${again(d)}; or, if ${who} ${d.out.length > 1 ? 'stay' : 'stays'} here, ${again(d)} now`);
         return;
       }
@@ -220,7 +221,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (!d.seen && now() - d.offAt < SEEN_MS) return;
       const left = v.at ? Math.round(far(v.at, d.goal.at)) : null, m = left === null ? '' : `${left} m short of ${place(d)}`;
       if (v.steer?.does === 'short') {
-        const who = v.steer.who ? name(v.steer.who) ?? 'somebody' : null;
+        const who = v.steer.who ? nameSaid(name(v.steer.who), 'somebody') : null;
         // Where a leg was cut short beside its own end it goes on; else it was stopped, and that is the agent's to decide on.
         end(d, 4, 'stopped-short', `it stands ${m || `short of ${place(d)}`}: ${who ? `${who} was in its way` : d.none ? `it braked for the way to ${d.none}, and there is none` : 'a rider told it to stop, or its way stayed blocked'}. Next: ${again(d)} to go on, or act rise to get out here`);
         return;
@@ -251,7 +252,7 @@ export function standsBy(rows, at, placeAt) {
       if (d <= BY_M && (!by || d < by.d)) by = { name: r.name, d };
     }
   }
-  return [on && `on ${on.name}`, by && `by ${by.name}`].filter(Boolean).join(', ') || null;
+  return [on && `on ${nameSaid(on.name)}`, by && `by ${nameSaid(by.name)}`].filter(Boolean).join(', ') || null;
 }
 
 /** How long a thing stands before who rides in it is told, ms: stopped for good (the world says `short`, or nobody drives it),
@@ -296,15 +297,15 @@ export function rideWatch({ ride, current, stands }) {
  *  (`by`), and this Soul's own drive (`drive`, with `left_s`); `fresh`: it came to stand just now, and the world does not say
  *  whether that is the end of its way or of a leg. */
 export function drivenWords(on, { moving, by = null, drive = null, waits = null, fresh = false } = {}) {
-  const car = on.row.name, stop = `act carrier:stop:${on.row.id}`, place = by ? ` ${by}` : '';
+  const car = nameSaid(on.row.name), stop = `act carrier:stop:${on.row.id}`, place = by ? ` ${by}` : '';
   const held = waits ? `; it waits for ${waits} to be out of its way` : '';
   if (on.wheel) {
-    if (moving) return `at the wheel of ${car}${drive ? `, driving to ${drive.name}${drive.left_s == null ? '' : `, about ${drive.left_s} s left`}` : ', under way'}${place && `, now${place}`}${held}; to go elsewhere, act drive:<place>; to stop, ${stop}`;
+    if (moving) return `at the wheel of ${car}${drive ? `, driving to ${nameSaid(drive.name)}${drive.left_s == null ? '' : `, about ${drive.left_s} s left`}` : ', under way'}${place && `, now${place}`}${held}; to go elsewhere, act drive:<place>; to stop, ${stop}`;
     // Between two legs, or before the first: it goes by itself in a moment, and who takes that for the stop is left behind.
-    if (drive) return `at the wheel of ${car}, driving to ${drive.name}: it waits a moment for the way${place && `, now${place}`}, and drives on by itself. To let somebody out here, ${stop} first; to go elsewhere, act drive:<place>`;
+    if (drive) return `at the wheel of ${car}, driving to ${nameSaid(drive.name)}: it waits a moment for the way${place && `, now${place}`}, and drives on by itself. To let somebody out here, ${stop} first; to go elsewhere, act drive:<place>`;
     return `at the wheel of ${car}, which stands${place}: act drive:<place> drives there; act rise gets out`;
   }
-  const who = on.driver ? `${on.driver.name} drives` : `nobody sits at the wheel${moving ? '' : ` (act ride:${on.row.id} takes it)`}`;
+  const who = on.driver ? `${nameSaid(on.driver.name)} drives` : `nobody sits at the wheel${moving ? '' : ` (act ride:${on.row.id} takes it)`}`;
   if (moving) return `in ${car}, under way${place && `, now${place}`}; ${who}${held}; to get out, ask for a stop or ${stop}, then rise once it stands`;
   if (fresh && on.driver) return `in ${car}, which came to stand just now${place}; ${who} and may go on in a moment: stay in it, or say that you get out here, then act rise`;
   return `in ${car}, which stands${place}; ${who}: act rise gets out; to ride on, stay in it`;

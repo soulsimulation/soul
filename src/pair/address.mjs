@@ -36,7 +36,7 @@ export async function pairAddress(text, get = fetchFresh) {
     res = await get(bootstrap, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(30_000) });
     if (res.redirected || (res.url && res.url !== bootstrap)) throw new Error('redirected bootstrap');
     if (res.ok) data = await res.json();
-  } catch { throw Object.assign(new Error('world bootstrap is unavailable or invalid; the home is unchanged'), { code: 'pair-world-routing' }); }
+  } catch (e) { throw Object.assign(new Error(e?.notConnected ? e.message : 'world bootstrap is unavailable or invalid; the home is unchanged'), { code: 'pair-world-routing' }); }
   if (!res.ok) throw Object.assign(new Error(`world bootstrap refused: ${res.status}`), { code: 'pair-world-routing' });
   if (data?.world !== address.world || data.directory !== '/' || data.gateway !== `${base}/v2/ws`) throw Object.assign(new Error('world bootstrap is invalid'), { code: 'pair-world-routing' });
   return address;

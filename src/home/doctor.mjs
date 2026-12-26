@@ -30,6 +30,9 @@
 //                      its lock `locks/credentials.lock`) cannot be written: a computer's rules (a sandbox, an agent
 //                      app's file rules) may keep the client from those names. Pairing then stops after the owner's
 //                      approval. The owner's to decide; doctor tries each write and leaves nothing behind
+//   client-blocked     this computer's rules (a chat app's sandbox) keep the command that ran doctor from a Soul's client:
+//                      its socket may not be asked, or, with no client running, none may be made. Every command but a few
+//                      then ends `client-blocked`. The owner's to decide; doctor tries both and leaves nothing behind
 //   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
 //                      older home than the one beside the client that was run, by its folder, its Souls' names and the
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
@@ -44,14 +47,15 @@
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { isAbsolute, join } from 'node:path';
-import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
+import { CREDENTIALS, KEPT_FROM, atSocket, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { loginFaults } from './keeps.mjs';
 import { processes, reachOf, reapable } from './daemons.mjs';
 import { holding } from './holder.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
-import { call } from '../daemon/client.mjs';
+import { call, request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 import { notStartedSinceBoot, startupOf } from './startup.mjs';
@@ -328,6 +332,8 @@ export async function diagnose(home, options = {}) {
     }
   }
 
+  problems.push(...await clientsKept(home, Object.keys(held).filter((s) => SOUL_ID.test(s) && !config.souls?.[s]?.retiredAt), config));
+
   const used = usedWorlds(config, held);
   const [checked, histories] = await Promise.all([
     Promise.all(Object.entries(worlds).map(async ([world, w]) => ({ world, at: where(w), answers: await answers(w, get, within), used: used.has(world) }))),
@@ -428,6 +434,31 @@ export function credentialsRefused(home) {
       fix: `This computer's rules (a sandbox, an agent app's file rules) may keep the client from files of that name: whether to allow it is your owner's to decide. Doctor changes nothing here.` });
   }
   return out;
+}
+
+/** Whether this computer's rules let a program here listen on a socket in `folder`: tried once, and gone again. */
+async function mayListen(folder) {
+  const server = createServer(), file = join(folder, `try-${process.pid}.sock`);
+  try {
+    await new Promise((ok, no) => { server.once('error', no); atSocket(file, (p) => server.listen(p, ok)); });
+    await new Promise((ok) => server.close(ok));
+    return true;
+  } catch (e) { return !KEPT_FROM.includes(e.code); } finally { rmSync(file, { force: true }); } // one bound by its bare name is not removed by its close
+}
+
+/** The Souls whose client this command may not ask, or, where none runs, may not start: one problem for all of them. */
+async function clientsKept(home, souls, config) {
+  const kept = [];
+  for (const soul of souls) {
+    const rt = runtimeOf(home, soul);
+    if (!existsSync(rt.dir)) continue;
+    const no = existsSync(rt.socket) ? await request(rt.socket, { op: 'status', peek: true }, 1000).then(() => false, (e) => e.code === 'client-blocked')
+      : process.platform !== 'win32' && !await mayListen(rt.dir);
+    if (no) kept.push(nameOf(config, soul));
+  }
+  return kept.length ? [{ case: 'client-blocked', subject: kept.join(', '), repair: 'owner',
+    say: `This computer's rules (a chat app's sandbox) keep the commands of this chat from the Souls client of ${kept.join(', ')}: they reach neither the Soul nor its world.`,
+    fix: `Whether to allow it, and how far, is your owner's to decide: tell them, and wait. Doctor changes nothing here.` }] : [];
 }
 
 /** A world is in use while a Soul holds a login there, a Soul here names it, or a creator's seat does. */

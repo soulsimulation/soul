@@ -8,6 +8,8 @@ import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
 import { bodySizes, SIZE_UNREAD } from '../carry/body-size.mjs';
 import { sendIntent, soulNamed } from './intents.mjs';
+import { nameSaid } from '../soul/clean.mjs';
+import { pointSaid, saidPlace } from './said-place.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
@@ -64,6 +66,13 @@ export async function carry(req, newer = false) {
   const busy = req.do === 'open' && busyIn(rows, mine, { kinds, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null) });
   if (busy) { const r = busyRefusal(busy); return closing({ ok: false, code: r.code, detail: r.detail }, null, { age }); }
   // A thing named by its name ("rack frame 1"), as look and find show it, is that thing's id.
+  // soulsimulation/soulsimulation#9535: `carry to <crew> 2 m left of the bench`: that point, and the place in compass words
+  const said = req.do === 'to' && req.slot === undefined ? saidPlace(req.where, rows) : null, there = said && byName({ thing: said.of === 'me' ? 'here' : said.of }, rows);
+  if (there?.code) return closing({ ok: false, code: there.code, detail: there.detail }, null, { age });
+  const spotSaid = said ? pointSaid(said, rows.get(there.thing) ?? null, { rows, kinds, me: rows.get(me) }) : null;
+  if (spotSaid?.code) return closing({ ok: false, code: spotSaid.code, detail: spotSaid.detail }, null, { age });
+  const place = spotSaid ? { place: spotSaid.place } : {};
+  if (spotSaid) req = { ...req, where: spotSaid.point.map((v) => (v / 1e6).toFixed(3)).join(',') };
   const named = byName(req, rows);
   if (named.code) return closing({ ok: false, code: named.code, detail: named.detail }, null, { age });
   req = named;
@@ -97,7 +106,7 @@ export async function carry(req, newer = false) {
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
   // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).
   const spot = req.plan && req.do === 'grip' ? intents.find((i) => /:walk$/.test(i.verb))?.params?.[1] : null;
-  if (req.plan) return closing({ ok: true, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}), ...(spot ? { to: spot.filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000), ...unread } : {}) }, null, { age });
+  if (req.plan) return closing({ ok: true, ...place, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}), ...(spot ? { to: spot.filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000), ...unread } : {}) }, null, { age });
   // `--go <time>`: sent at the moment the crew's leader named, so every carrier sets off together. Carriers that set off
   // a second apart (each its own command, on a busy machine) drift past the world's 1 m stretch and the carry breaks off.
   let late = 0;
@@ -120,7 +129,7 @@ export async function carry(req, newer = false) {
     const holder = rows.get(rows.get(req.load)?.parent), other = isCrew(holder?.kind) ? holder : [...rows.values()].find((r) => r.id !== req.crew && isCrew(r.kind) && r.members?.length && !childrenUnder(r.id)
       && ((r.load ? r.load === req.load : r.goal && crewLoad(rows, r, { at, entryOf: (x) => (x ? kinds[x.entry ?? x.kind] : null) })?.id === req.load) || (r.goal && r.goal.bay === req.into && r.goal.slot === slotNo)));
     if (other) {
-      const whose = `${nameIn(rows, other.members?.[0]?.body, mine)}'s crew (${other.id})`;
+      const whose = `${nameSaid(nameIn(rows, other.members?.[0]?.body, mine))}'s crew (${other.id})`;
       return closing({ ok: false, code: 'carry-load-claimed', detail: other === holder ? `${whose} holds it: \`look\` for another` : `${whose} is for it already`, ...(other === holder ? {} : { next: `join it: \`join ${other.id}\`` }) }, null, { age });
     }
   }
@@ -150,5 +159,5 @@ export async function carry(req, newer = false) {
   // a leave: what those who stay in the crew hold on to
   const held = req.do === 'leave' && rows.get(req.crew)?.members?.some((m) => !mine.includes(m.body)) ? heldBy(req.crew) : null;
   const next = nextStep(req, { load: rows.get(held ?? req.load ?? req.part)?.name ?? null, goal, via, on });
-  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, ...unread, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
+  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, ...place, ...unread, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }

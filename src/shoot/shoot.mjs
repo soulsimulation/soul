@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -187,10 +188,10 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     if (!aimed) {
       const known = await page.evaluate(() => globalThis.v2.capture.where().slice(0, 12).map((s) => s.name));
-      throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.join(', ')}`);
+      throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.map((n) => nameSaid(n)).join(', ')}`);
     }
-    if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --eyes takes a Soul`);
-    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --face takes a Soul`);
+    if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --eyes takes a Soul`);
+    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${nameSaid(aimed.spot.name)} is a ${aimed.spot.role}: --face takes a Soul`);
     // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
     await settle(page);
     const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);

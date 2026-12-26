@@ -1,0 +1,14 @@
+{
+  "schema": "souls-scene/1",
+  "name": "small-performance",
+  "what": "A little stage with a microphone, a drum kit beside it and two seats in front.",
+  "about": "A low stage with a microphone, a lamp each side, a drum kit beside it and two seats in front. The page asks for a guitar; there is none here.",
+  "footprint_m": [12, 9],
+  "ops": [
+    {"op": "place", "name": "stage", "kind": "eden:stage_floor", "in": "spot", "at": [0, 0, -1.8], "title": "Little stage"},
+    {"op": "place", "name": "microphone", "kind": "eden:microphone", "in": "spot", "at": [0, 0, -0.6], "title": "Microphone"},
+    {"op": "place", "name": "drums", "kind": "eden:drum_kit", "in": "spot", "at": [-4.4, 0, -1.8], "title": "Drum kit"},
+    {"op": "place", "name": "lamp", "kind": "eden:floor_lamp", "in": "spot", "at": [0, 0, -1.8], "title": "Floor lamp", "repeat": {"count": 2, "row_m": 5.2}},
+    {"op": "place", "name": "seat", "kind": "eden:chair", "in": "spot", "at": [0, 0, 2.4], "title": "Front seat", "yaw": 3.1416, "repeat": {"count": 2, "row_m": 1.2}}
+  ]
+}

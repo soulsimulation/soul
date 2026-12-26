@@ -3,6 +3,7 @@
 // walk), at the gap, catching up faster when it falls behind, and stops it by name where it cannot go on. `stop` (a
 // cancel) or any act of this Soul's own that takes its legs ends it. Here: the intent, and the lines a followed Soul's
 // owner and a follower read in the stream.
+import { nameSaid } from '../soul/clean.mjs';
 
 /** The order's verb (`replica::intents::ORDERS`). */
 export const FOLLOW = 'souls:follow';
@@ -71,6 +72,6 @@ const ENDS = {
 };
 /** Such a note with the other Soul's `name` and what happened as a `note`; its ids and the world's code (`why`) stay. `nameOf(id)`: null for one unknown. */
 export function followSaid(n, nameOf) {
-  const name = nameOf(n.who ?? n.whom), other = name ?? 'somebody', why = ENDS[n.why] ?? (n.why ? `the world ended it (${n.why})` : 'the world does not say why');
+  const name = nameOf(n.who ?? n.whom), other = nameSaid(name, 'somebody'), why = ENDS[n.why] ?? (n.why ? `the world ended it (${n.why})` : 'the world does not say why');
   return { ...n, ...(name ? { name } : {}), note: n.what === 'follows' ? `${other} follows you` : `${n.what === 'stopped' ? `${other} follows you` : `you follow ${other}`} no more: ${why}` };
 }

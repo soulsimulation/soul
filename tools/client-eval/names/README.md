@@ -30,13 +30,24 @@ The worlds are each built from its template and its creator's words as they are 
 | `eden` | `worlds/templates/eden-2026.json` | `worlds/patches/eden-2026-about-20261205/batch.json` (apply-batch) |
 | `mars` | `worlds/templates/mars-two.json` | `worlds/patches/mars-labels-20261205/labels.mjs`, then `worlds/patches/mars-about-20261205/batch.json` |
 
+| `bombay` | `worlds/templates/mars-bombay-beach.json` | the template's own words (`about.ts` writes them as a batch) |
+| `big` | Eden's, with Bombay Beach's town beside it ([`big.mjs`](big.mjs), 7,852 things) | Eden's; it is asked Eden's forty |
+
+A template that changed since the set was written is followed, not refused: each accepted row is found again by its import
+origin ([`../origins.json`](../origins.json), written by `../search/run.mjs --origins` at the commit the set is pinned
+to; Bombay's answers carry their origins themselves). A question whose every answer is gone is left out and named.
+
+**The number that must not fall** is `node tools/client-eval/words.mjs` ([`../words.mjs`](../words.mjs), held in
+[`../words.json`](../words.json)): the requests of all four worlds right at the first row, and the tokens of an answer.
+[`travel.mjs`](travel.mjs) measures how a creator's new word reaches a Soul that is there, and one that was away.
+
 Mars's labels go first: they find rows by their template names, which the about batch's titles replace (run the other
 way round, every label is unresolved). The batch keeps a field the labels gave other words.
 
 ## Running it
 
 ```
-SOULS_CHECKOUT=<a souls checkout> node tools/client-eval/names/run.mjs [--world eden|mars] [--misses] [--write <results.json>] [--keep]
+SOULS_CHECKOUT=<a souls checkout> node tools/client-eval/names/run.mjs [--world eden|mars|bombay|big] [--misses] [--rows <folder>] [--write <results.json>] [--keep]
 SOULS_CHECKOUT=<a souls checkout> node tools/client-eval/names/run.mjs --serve eden
 ```
 

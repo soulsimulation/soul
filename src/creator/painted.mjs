@@ -1,0 +1,195 @@
+// What of a thing the page paints. `recolor <id> '#rrggbb' --part <part>` takes a part by name, and the world keeps any
+// name (`edit.tint-malformed` is only for a row that does not read), so a part the thing has not was answered ok while
+// nobody saw a change. Here such a name is refused before anything is sent, with the names that do work.
+//
+//   library   a kind of the library is drawn by the page's own picture of it, whose parts can be named otherwise than its
+//             entry's: PAINTED lists those, measured by building each kind's picture with and without each part's colour.
+//   entry     every other kind (a creator's own too) by its entry: its palette's names, its shapes' tints and roles.
+//   unknown   a kind with no entry held here, or whose look is an uploaded model: any name passes.
+//   walls     a building's storeys are `level-0`, `level-1` and on: `walls` (or `wall`) is every one of them, those its kind
+//             comes with and those it has more of (an imported house can have six); a storey it has not is refused. The
+//             slabs over them, `slab-1` and on, are counted the same way.
+
+import { F_TINT, WHOLE } from './recolor.mjs';
+
+const NAME = /^[a-z][a-z0-9_-]{0,63}$/, LEVEL = /^level-\d$/, SLAB = /^slab-\d$/;
+/** `<kind> <part> <part> ...`: the library's kinds whose painted parts are not the ones their entries name. */
+const PAINTED = new Map(`
+eden:apple flesh leaf skin stem
+eden:arcade_cabinet dark iron marquee paint panel red screen
+eden:armchair fabric wood
+eden:balloon basket burner env rim rope stripe
+eden:barn level-0 roof slab-1
+eden:barrel iron wood
+eden:bathtub brass chrome fill inside porcelain water
+eden:bed frame linen quilt
+eden:bin band body lid rubbish
+eden:bird_table roof seed wood
+eden:birdbath stone water
+eden:blind_window blind cloth cloth2 cord frame glass plaster rod valve
+eden:bollard_light lamp post
+eden:book cover ink pages
+eden:bookcase b0 b1 b2 b3 b4 b5 back gilt vase wood
+eden:bookshelf wood
+eden:bowl glaze
+eden:bugbot
+eden:cabin level-0 roof slab-1
+eden:campfire ash flame flame2 log seatlog stone valve
+eden:car_lift arm base cap control post stripe
+eden:chair cushion wood
+eden:chapel level-0 roof slab-1
+eden:chess_table black dark light seat white wood
+eden:church level-0 roof slab-1
+eden:coffee_mug coffee glaze grounds
+eden:cottage level-0 roof slab-1
+eden:counter brass cab door top
+eden:crate band fruit fruit2 wood
+eden:cup bag glaze inside stain string tag tea
+eden:curtained_window blind cloth cloth2 cord curtain-l curtain-r frame glass plaster rod valve
+eden:dartboard board bull dart ring wood
+eden:desk handle legs top
+eden:desk_lamp bulb light metal shade
+eden:display_case body g0 g1 g2 glass shelf stone
+eden:door bolt brass door frame glass key leaf thumb trim
+eden:dresser brass front wood
+eden:drinking_fountain bowl brass stone water
+eden:drum_kit brass chrome head seat shell
+eden:firewood log log2 post roof
+eden:flagpole base flag gold pole
+eden:floor_lamp metal shade
+eden:flower_bed leaf soil stone
+eden:flute_stand ink paper stand
+eden:fridge body chrome gap
+eden:gold_seam_station ceramic crack gold wood
+eden:greenhouse level-0 roof
+eden:hall level-0 roof slab-1
+eden:hammock cloth rope stripe wood
+eden:harvest_basket band fruit wicker
+eden:hearth flame log stone
+eden:house level-0 level-1 roof slab-1 slab-2
+eden:jukebox dark dial grille trim valve wood
+eden:kettle dark shell steel switch
+eden:lamp_post glow iron
+eden:laundry_line c1 c2 c3 c4 line post
+eden:lectern page wood
+eden:letter flap paper seal stamp
+eden:lighthouse level-0 level-1 level-2 level-3 level-4 roof slab-1 slab-2 slab-3 slab-4 slab-5
+eden:litter bottle can can2 paper wrapper
+eden:loaf crust cut
+eden:locomotive brass frame glass iron lamp paint roof seat smoke
+eden:long_table legs top
+eden:lost_and_found b0 b1 back letters sign wood
+eden:market_stall awning basket crate fruit stripe table veg wood
+eden:mosaic_board wood
+eden:notebook_stand page wood
+eden:notice_board frame note1 note2 post roof
+eden:office_chair chrome iron pad
+eden:office_desk body case dark iron pad screen top
+eden:open_bus glass lamp paint roof seat sign stripe tyre
+eden:open_sign board flip kit-face post valve
+eden:parasol_table canopy chair metal pole top
+eden:pavilion level-0 roof
+eden:pew cushion wood
+eden:picnic_table dark wood
+eden:picture_frame frame
+eden:pool_table ball ball2 cue felt pocket rail wood
+eden:postbox base paint plate slot trim
+eden:poster cap pillar
+eden:poster_wall board post roof
+eden:potted_plant bloom leaf pot soil stem
+eden:radio cloth dark dial face jewel knob mark needle shelf tick tuner valve wood
+eden:record_player dark metal tuner valve wood
+eden:round_table legs top
+eden:roundhouse level-0 roof slab-1
+eden:rug border field
+eden:sack cloth cloth2 tie
+eden:sailboat deck hull jib mast sail
+eden:sandpit bucket sand spade wood
+eden:screen frame leg
+eden:shed level-0 roof slab-1
+eden:shop level-0 level-1 roof slab-1 slab-2
+eden:shop_counter beer body brass cake chrome glass machine panel screen tap till top
+eden:signup_sheet board frame
+eden:sink basin cab door metal top water
+eden:sofa fabric pillow wood
+eden:speaker box cone lamp stand
+eden:stair_flight level-0
+eden:stool seat wood
+eden:stove brass door iron plate top
+eden:street_cabinet door inside iron pad paint plate
+eden:string_lights bulb bulb2 off valve wire wood
+eden:table legs top
+eden:television frame knob screen wood
+eden:toilet chrome porcelain seat
+eden:tower level-0 level-1 level-2 roof slab-1 slab-2 slab-3
+eden:townhouse level-0 level-1 level-2 roof slab-1 slab-2 slab-3
+eden:toy_blocks blue green red yellow
+eden:tram_stop bench edge frame glass lamp paving roof sign
+eden:trough stone water
+eden:twinkle_lights
+eden:wall_board black chalk cork frame note paper white
+eden:washbasin chrome frame inside mirror porcelain
+eden:watering_can dark metal water
+eden:window bloom box door frame glass leaf sill
+eden:workbench board legs metal top
+mars:generator engine frame iron lamp paint panel
+mars:rack_upright brace upright
+mars:stair_flight level-0
+`.trim().split('\n').map((l) => { const [kind, ...names] = l.split(' '); return [kind, names]; }));
+/** Kinds the whole colour does not change: only their parts, or nothing. */
+const NOT_WHOLE = new Set(['eden:garment', 'eden:shore']);
+
+/** Field 23, a thing's scale. The world goes by it (how high a seat is, what is in the way) and the page draws a thing placed
+ *  here at its kind's own size, so a new one is refused. An import keeps the one its things came with: a thing that says
+ *  where it came from (field 1) is drawn at its size, so the edit that places it may set it (`bringsSize`). */
+export const F_SCALE = 23;
+const F_ORIGIN = 1;
+export const NO_SIZE = 'field 23 is a thing\'s size, and the page draws a new one on nothing placed here, and on an imported thing only once it is opened again: the world would go by a size that nobody sees. Nothing changed';
+const plainOf = (kind) => String(kind ?? '').split('@')[0];
+const refused = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
+
+/** The parts of `kind` the page paints by name, or null when that is not known here. `entry`: the kind's record. */
+export function partsOf(kind, entry) {
+  const listed = PAINTED.get(plainOf(kind));
+  if (listed) return listed;
+  const g = entry?.geometry, looks = entry?.looks, own = Array.isArray(g?.parts) && g.parts.length ? g.parts : looks?.shape?.shapes;
+  if (!Array.isArray(own) || !own.length || /^upload:/.test(String(looks?.model ?? ''))) return null;
+  const names = [...Object.keys(g?.palette ?? {}), ...Object.keys(looks?.shape?.palette ?? {}), ...own.flatMap((s) => [s?.tint, own === g?.parts ? null : s?.role])];
+  return [...new Set(names.filter((n) => typeof n === 'string').map((n) => n.toLowerCase()).filter((n) => NAME.test(n)))].sort();
+}
+
+/** The parts' names as a creator is told them: a building's storeys also as `walls`. */
+const told = (parts) => (parts.some((p) => LEVEL.test(p)) ? ['walls', ...parts] : parts);
+
+/** Whether `ops` itself places `node` as a thing brought from another world, with its origin: its size comes with it. */
+const bringsSize = (ops, node) => ops.some((o) => o?.op === 'place' && o.name !== undefined && o.name === node && o.fields?.[F_ORIGIN] !== undefined);
+
+/** `ops` with every colour set on a part made one the page paints: `{ ops }`, or the refusal of the first that is none.
+ *  `kindOf(node)`: a thing's kind; `storeysOf(node)`: how many floors it has in the copy; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
+ *  its record, when held here. A new size is refused whole (`set.size`), except on what this very edit brings from another world. Only sets are read:
+ *  a place or a copy brings what the thing had. */
+export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null }) {
+  if (Array.isArray(ops) && ops.some((o) => o?.op === 'set' && Number(o.field) === F_SCALE && !bringsSize(ops, o.node))) return refused('set.size', NO_SIZE);
+  if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'set' && Number(o.field) === F_TINT && Array.isArray(o.value))) return { ops };
+  const out = [];
+  for (const o of ops) {
+    if (o?.op !== 'set' || Number(o.field) !== F_TINT || !Array.isArray(o.value)) { out.push(o); continue; }
+    const kind = kindOf(o.node), own = kind ? partsOf(kind, entryOf(plainOf(kind))) : null;
+    if (!own) { out.push(o); continue; }
+    const was = heldOf(o.node), held = new Set((Array.isArray(was) ? was : []).map((r) => JSON.stringify(r)));
+    const its = own.filter((p) => LEVEL.test(p)), levels = its.length ? Array.from({ length: Math.min(10, Math.max(its.length, storeysOf(o.node))) }, (_, k) => `level-${k}`) : [];
+    const slabs = own.filter((p) => SLAB.test(p)), more = slabs.length ? Array.from({ length: Math.max(0, levels.length - its.length) }, (_, k) => `slab-${slabs.length + k + 1}`) : [];
+    const parts = [...levels, ...own.filter((p) => !LEVEL.test(p)), ...more], rows = new Map(), walls = [];
+    for (const r of o.value) {
+      if (!Array.isArray(r) || typeof r[0] !== 'string' || held.has(JSON.stringify(r))) { rows.set(r?.[0], r); continue; }
+      const name = r[0].startsWith('part:') ? r[0].slice(5) : null;
+      if (r[0] === WHOLE && NOT_WHOLE.has(plainOf(kind))) return refused('recolor.no-part', `${plainOf(kind)} (${o.node}) is not painted as a whole${parts.length ? `: name its part, ${parts.join(', ')}` : ', and has no part that is'}; nothing changed`, { names: parts });
+      if (name === null || parts.includes(name)) { rows.set(r[0], r); continue; }
+      if (levels.length && (name === 'wall' || name === 'walls')) { walls.push(...levels.map((l) => [`part:${l}`, r[1]])); continue; }
+      return refused('recolor.no-part', `${plainOf(kind)} (${o.node}) has no part ${name} that can be painted${parts.length ? `; it has ${told(parts).join(', ')}` : ', only the whole of it: leave --part out'}; nothing changed`, { names: told(parts) });
+    }
+    for (const r of walls) rows.set(r[0], r);
+    out.push({ ...o, value: [...rows.values()].sort((a, b) => (a[0] === WHOLE ? -1 : b[0] === WHOLE ? 1 : a[0] < b[0] ? -1 : 1)) });
+  }
+  return { ops: out };
+}

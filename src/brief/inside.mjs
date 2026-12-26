@@ -11,6 +11,7 @@
 // its own test and a few outlines (the places are kept in a grid of GRID_MM cells by their boxes), not the world's.
 
 import { middleOn, placeIn } from './laid.mjs';
+import { dirOf } from '../view/where.mjs';
 
 const ONE = 2 ** 30;
 /** A place's grid cell, mm; a place covering more than WIDE_CELLS cells is tested by its box for every row instead. */
@@ -43,15 +44,19 @@ export function inRing(pts, x, z) {
   return yes;
 }
 /** How far (x, z) is from the ring `pts`, the same units: 0 inside it. */
-export function fromRing(pts, x, z) {
-  if (inRing(pts, x, z)) return 0;
-  let d = Infinity;
+export const fromRing = (pts, x, z) => toRing(pts, x, z).d;
+/** That distance `d`, and the step there (`dx`, `dz`), in the outline's own unit; nothing inside. */
+export function toRing(pts, x, z) {
+  let best = { d: 0, dx: 0, dz: 0 };
+  if (inRing(pts, x, z)) return best;
+  best = { d: Infinity, dx: 0, dz: 0 };
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const [xi, zi] = pts[i], [xj, zj] = pts[j], dx = xj - xi, dz = zj - zi, l = dx * dx + dz * dz;
     const t = l ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / l)) : 0;
-    d = Math.min(d, Math.hypot(x - xi - t * dx, z - zi - t * dz));
+    const to = [xi + t * dx - x, zi + t * dz - z], d = Math.hypot(to[0], to[1]);
+    if (d < best.d) best = { d, dx: to[0], dz: to[1] };
   }
-  return d;
+  return best;
 }
 
 // Kept from the last read, by id, checked by value before each use (so any set of rows, a copy's or one `find` named
@@ -185,8 +190,8 @@ function placeGeo(r, f, rows) {
 }
 
 /**
- * The named places around row `id` (a Soul's body), nearest first, at most `most` within `metres`: `[{ place, m }]`, `m`
- * the distance in metres from its point to the outline (0 inside). A place named by its kind and counter ("place 7")
+ * The named places around row `id` (a Soul's body), nearest first, at most `most` within `metres`: `[{ place, m, dir }]`, `m`
+ * the distance in metres from its point to the outline (0 inside) and `dir` the way there. A place named by its kind and counter ("place 7")
  * is none; nor is one on another storey of the building the row is in.
  */
 export function placesAround(rows, id, { metres = 50, most = 4 } = {}) {
@@ -200,8 +205,8 @@ export function placesAround(rows, id, { metres = 50, most = 4 } = {}) {
       for (let p = rows.get(r.parent); p && n < 64; p = rows.get(p.parent), n++) { if (level === undefined && isFloor(p)) level = p.level; if (p.id === g.in) { mine = true; break; } }
       if (mine && level !== g.level) continue;
     }
-    const m = fromRing(g.ring, at[0], at[1]) / 1000;
-    if (m <= metres) out.push({ place: g, m });
+    const to = toRing(g.ring, at[0], at[1]), m = to.d / 1000;
+    if (m <= metres) out.push({ place: g, m, dir: dirOf(to.dx / 1000, to.dz / 1000) });
   }
   return out.sort((a, b) => a.m - b.m || nearer(a.place, b.place)).slice(0, most);
 }

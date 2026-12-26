@@ -139,7 +139,7 @@ test('#10005: an act of a round with no round on says deal first, and names deal
     for (const form of ['play_card', 'play_fourth_card', 'take_the_pile']) {
       const v = ask(CARDS, form, { fields, links, ...held });
       assert.deepEqual([v.verdict, v.reason, v.fix?.form], ['no', 'not_linked', 'deal'], `${when}: ${form}`);
-      assert.equal(v.words, 'it has no turn yet: no round is on: deal first; next: deal', `${when}: ${form}`);
+      assert.equal(v.words, 'it has no turn yet: "no round is on: deal first"; next: deal', `${when}: ${form}`);
       assert.equal(sift([{ verb: form, this: 't1', form }], [v], true).keep.length, 0, 'not sent');
       assert.equal(sift([{ verb: form, this: 't1', form }], [v], false).keep.length, 1, 'sent from a copy that is not current');
     }

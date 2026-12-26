@@ -20,7 +20,11 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.equal(sit.ends_by, limit.ends_by, 'the limit, as the latest it ends');
   // the world says nothing of its length: none is claimed, the limit is only a limit
   // (its deadline set as the world answers: one set before the first act's wait read 1798 s on a slow Windows runner)
-  const plain = await actEnd(ask(() => ({ left_s: 1800, ends_by: at(1800) })), { ok: true, sequence: 7, sent: true }, { early: true, sleep: async () => {} });
+  // it is waited for the first 20 s all the same: most such acts are done by then
+  let went = Date.now();
+  const began = went;
+  const plain = await actEnd(ask(() => ({ left_s: 1800, ends_by: at(1800) })), { ok: true, sequence: 7, sent: true }, { early: true, now: () => went, sleep: async (ms) => { went += ms; } });
+  assert.ok(went - began >= 20_000 && went - began < 21_000, `${went - began} ms`);
   assert.equal(plain.left_s, undefined, JSON.stringify(plain));
   assert.ok(Math.abs(plain.limit_s - 1800) <= 1);
   assert.match(plain.detail, /at the latest/);
@@ -35,22 +39,24 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
 // soulsimulation/soulsimulation#4932: with a listener open, `act board:<car> --wait` answered `ok` at once, on its way (the world
 // gives a sit no length, only a limit of half an hour). It was read as "in it", and the car drove off without its riders.
 test('#4932: an act that is over once the body sits is answered then, a listener open or not', async () => {
-  const run = async (sent, places) => {
+  const run = async (sent, places, ends = 30) => {
     let t = 0;
     const asked = [], ends_by = new Date(Date.now() + 1_800_000).toISOString();
     const ask = async (r) => {
       asked.push(r.op);
       if (r.op === 'act-end-line') return { ok: true, sequence: 7 };
-      const answers = [{ answer: 'accepted', left_s: 1800, ends_by }, ...(t >= 2800 ? [{ answer: 'receipt' }] : [])];
+      const answers = [{ answer: 'accepted', left_s: 1800, ends_by }, ...(t >= ends * 1000 ? [{ answer: 'receipt' }] : [])];
       return { ok: true, receipt: { sequence: 7, answers }, ...(r.quiet ? { mail: [], listener: true, ...(places ? { places } : {}) } : {}) };
     };
     const end = await actEnd(ask, { ok: true, sequence: 7, sent: true, ...sent }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
     return { phase: end.phase, running: end.stillRunning, after: t, lines: asked.filter((op) => op === 'act-end-line').length };
   };
-  assert.deepEqual(await run({}, true), { phase: 'done', running: undefined, after: 2800, lines: 0 });
+  assert.deepEqual(await run({}, true, 2.8), { phase: 'done', running: undefined, after: 2800, lines: 0 });
+  // also one that takes longer than any other act is waited for (somebody stands in the door)
+  assert.deepEqual(await run({}, true), { phase: 'done', running: undefined, after: 30_000, lines: 0 });
   // one that keeps something up for a time of its own is still answered at once
   assert.deepEqual(await run({ lasts_s: 45 }, true), { phase: 'running', running: true, after: 0, lines: 1 });
-  assert.deepEqual(await run({}, false), { phase: 'running', running: true, after: 0, lines: 1 });
+  assert.deepEqual(await run({}, false), { phase: 'running', running: true, after: 20_000, lines: 1 });
 });
 
 // The same act left running: from a seat far off (a walk of a minute and more, during which nothing else is heard), when the
@@ -71,7 +77,7 @@ test('#4932: an act that ends once the body sits says "not in it yet" whenever i
   assert.deepEqual(await run(true, () => 6, { mailAt: 2000 }), { ...left, after: 2, says: 'you are not in it yet: a new message from your owner came while this act runs' });
   // any other act is as it was
   const walk = await run(false, () => 50);
-  assert.deepEqual([walk.after, walk.seated, /^under way/.test(walk.says)], [0, undefined, true]);
+  assert.deepEqual([walk.after, walk.seated, /^under way/.test(walk.says)], [20, undefined, true]);
 });
 
 // soulsimulation/soulsimulation#8396. The wait has a sequence, so a lost read
