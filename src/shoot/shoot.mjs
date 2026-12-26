@@ -15,9 +15,10 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
+import { browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -124,22 +125,23 @@ export function pageOf(o, home, env = {}) {
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }
 
-/** souls#6569: the home's own folder for the driver `recordings setup --yes` installs (`node_modules/`) and its browser (`browsers/`). */
-export const homeLib = (home) => join(home, 'bin', 'lib');
-/** Where Playwright is looked for, in order: the home's `bin/lib`, SOULS_PLAYWRIGHT, the folder asked from, the home. */
-export const playwrightRoots = (home, env = {}, cwd = process.cwd()) => [home && homeLib(home), env.SOULS_PLAYWRIGHT, cwd, home];
+/** Where Playwright is looked for, in order: the client's own two folders (./driver.mjs), SOULS_PLAYWRIGHT, the folder asked from, the home. */
+export const playwrightRoots = (home, env = {}, cwd = process.cwd()) => [...ownLibs(home, { env }), env.SOULS_PLAYWRIGHT, cwd, home];
 
 /**
- * Playwright from the first of these folders that has it, else the global npm folder; null when none. From a home's
- * `bin/lib` with a `browsers/` (after `recordings setup --yes --browser`), its own browser is there, unless the
- * environment already names a folder for it.
+ * Playwright from the first of these folders that has it, else the global npm folder; null when none. Where a whole
+ * browser of the revision it drives is in one of these folders, the driver is told so, unless the folder the environment
+ * already names holds one.
  */
 export function findPlaywright(roots) {
-  for (const root of roots.filter(Boolean).map((r) => resolve(r))) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
+  const all = roots.filter(Boolean).map((r) => resolve(r));
+  for (const root of all) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
     const req = createRequire(join(root, 'noop.js'));
     try { req.resolve(name); } catch { continue; }
-    const own = join(root, 'browsers');
-    if (root.endsWith(join('bin', 'lib')) && !process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(own)) process.env.PLAYWRIGHT_BROWSERS_PATH = own;
+    let revision = null;
+    try { revision = revisionIn(dirname(req.resolve(`${name}/package.json`))); } catch { /* a package that hides it */ }
+    const at = browserAt(browserFolders(all, process.env), revision ?? undefined);
+    if (at) process.env.PLAYWRIGHT_BROWSERS_PATH = at;
     try { return req(name); } catch { /* not loadable here */ }
   }
   return null;
@@ -153,9 +155,11 @@ async function launch(pw, profile, size) {
   // souls#6569: the computer's own Chrome, else Edge, else Playwright's full Chromium, else its default (the headless
   // shell where only it is installed). The first two need only the driver.
   const tries = [{ channel: 'chrome' }, { channel: 'msedge' }, { channel: 'chromium' }, {}];
-  const gpu = [['--ignore-gpu-blocklist'], ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']];
+  // The headless shell on a Mac draws on the processor unless it is told of the graphics card: 80 ms a frame, 3 with it.
+  const card = (t) => ['--ignore-gpu-blocklist', ...(!t.channel && process.platform === 'darwin' ? ['--use-angle=metal'] : [])];
+  const software = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   let last = null;
-  for (const t of tries) for (const args of gpu) {
+  for (const t of tries) for (const args of [card(t), software]) {
     let ctx = null;
     try {
       ctx = await pw.chromium.launchPersistentContext(profile, {
