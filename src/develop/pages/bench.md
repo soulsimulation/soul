@@ -21,6 +21,6 @@ When: a world runs here already: stop it, see it, film it, more Souls, a second 
 - **What went on:** `<f>/god history --thing <id>`, or `--soul <name>`; `<f>/logs/worldd.log`.
 - **A second world beside it:** `run.sh --copy pond-village --dir <other> --port 7500`.
 - **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
-  made on soul.game; its line `from` says what was left out.
+  made on soul.game.
 
 Give files by full path: the commands run in `<f>`. Trouble: `develop guide tips`.
