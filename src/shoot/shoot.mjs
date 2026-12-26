@@ -320,7 +320,7 @@ const DRAWN = () => {
   return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
 };
 /** What to do after a refusal: every one of them ends with a next step. */
-const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Ask again once: what the page fetched is kept. ${ONCE}`, SOON = `Ask again in a minute. ${ONCE}`;
+const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`, SOON = `Give the same command again in a minute. ${ONCE}`;
 /** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
  *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
  *  not fetched before: one asked for again and again is nothing new), ms; `seen`: its opening card is gone and it can
@@ -357,7 +357,7 @@ export async function drawnOf(page, { fallback = false, nearly = false, within =
     const now = await loadingOf(page);
     if (over || !goesOn(now, within)) return;
     say(`Still waiting for the picture: ${noCard ? 'this computer draws without a graphics card, so one can take up to 3 minutes'
-      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}.`);
+      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}. If this command is cut off before it answers, give it once more, with more time.`);
   }, sayAt);
   try {
     how = await drawn(within);

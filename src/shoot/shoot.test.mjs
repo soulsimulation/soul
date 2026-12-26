@@ -182,8 +182,8 @@ test('a page still loading its world is waited for past the first limit, and one
   const card = await waits(slow), none = await waits(slow, { noCard: true });
   assert.deepEqual([card.d, none.d], [{ capture: true, ready: 'capture' }, { capture: true, ready: 'capture' }]);
   assert.equal(card.said.length, 1); assert.equal(none.said.length, 1);
-  assert.match(card.said[0], /^Still waiting for the picture: the world is there, .* longest the first time; this can take up to 1 s\.$/);
-  assert.match(none.said[0], /without a graphics card, so one can take up to 3 minutes\.$/);
+  assert.match(card.said[0], /^Still waiting for the picture: the world is there, .* longest the first time; this can take up to 1 s\. If this command is cut off before it answers, give it once more, with more time\.$/);
+  assert.match(none.said[0], /without a graphics card, so one can take up to 3 minutes\. If this command is cut off/);
   assert.deepEqual((await waits((ms) => ({ title: 'loading', steps: came, how: ms > 50 ? 'capture' : null }))).said, [], 'a quick one says nothing');
   const busy = await waits((ms) => ({ title: 'loading', steps: came, busy: ms > 60 && ms < 400, how: ms >= 400 ? 'capture' : null }));
   assert.equal(busy.d?.ready, 'capture', 'a page too busy to answer is still at it');
@@ -194,7 +194,7 @@ test('a page whose world is slow to come is waited for while something new comes
   const coming = await waits((ms) => ({ title: 'loading', files: files(Math.min(ms, 600)), how: ms > 600 ? 'capture' : null }));
   assert.equal(coming.d?.ready, 'capture'); assert.match(coming.said[0], /the world is still arriving/);
   const never = await waits(() => ({ title: 'loading', steps: came }), { fallback: true });
-  assert.equal(never.e.code, 'page-not-drawing'); assert.match(never.e.message, /still loading the world after 1 s\. Ask again once: .* go on without the picture/);
+  assert.equal(never.e.code, 'page-not-drawing'); assert.match(never.e.message, /still loading the world after 1 s\. Give the same command once more: .* go on without the picture/);
   assert.ok(never.ms >= 900 && never.ms < 1_900, `${never.ms} ms`);
   // its world on screen and some thing still missing: aimed at and said so, for a shot; a film or a measure waits for all of it or is refused
   const most = () => ({ title: 'loading', steps: [...came, ['card-done', 60]] });
@@ -261,7 +261,7 @@ test('a shot of a page still loading at the upper end names what it was aimed at
   assert.deepEqual([unsure.e?.message, unsure.shots.at(-1)], [undefined, out]); assert.match(unsure.r.note, /something may be missing in the picture.*; whether lamp is drawn yet the page does not say$/);
   const not = await late({});
   assert.equal(not.e?.code, 'page-not-drawing'); assert.deepEqual(not.shots, []);
-  assert.match(not.e.message, /^the page was still loading after \d s, and lamp cannot be shown: the page does not list it as drawn\. Ask again once: /);
+  assert.match(not.e.message, /^the page was still loading after \d s, and lamp cannot be shown: the page does not list it as drawn\. Give the same command once more: /);
 });
 
 test('a page that is not loading fails at the first limit: no word of loading, a world that stays away, a page gone; one with no world at once', async () => {
@@ -283,7 +283,7 @@ test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'
   assert.equal(await drew(['chrome', 'msedge', 'chromium']), 'default', 'only the headless shell: Playwright\'s default drew it');
   await assert.rejects(drew(['chrome', 'msedge', 'chromium', 'default']), (e) => e.code === 'no-browser' && e.message === `${NO_BROWSER} (no Chrome, Edge or Chromium found)`);
   const says = (line) => shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: { chromium: { launchPersistentContext: async () => { throw new Error(line); } } } }).then(() => null, (e) => e.message);
-  assert.match(await says('Failed to create a ProcessSingleton: the profile is already in use'), /^another picture is being drawn on this computer.* Ask again in a minute\./);
+  assert.match(await says('Failed to create a ProcessSingleton: the profile is already in use'), /^another picture is being drawn on this computer.* Give the same command again in a minute\./);
   assert.equal(await says("Executable doesn't exist at /home/lockwood/.cache/chrome"), `${NO_BROWSER} (no Chrome, Edge or Chromium found)`, 'a folder called so is no lock');
   assert.equal(NO_BROWSER, 'Pictures are not set up on this computer. `recordings setup` says what is missing.');
   assert.doesNotMatch(NO_BROWSER, /\bnp[mx]\b/);
