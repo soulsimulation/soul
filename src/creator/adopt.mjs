@@ -1,11 +1,12 @@
 // soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
-//   god adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]
+//   god adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]
 //       [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]
 //
 // - **Checked here first, and made light when it is too heavy.** The file is read in this client and held against the
 //   world's limits (the gateway's `assets::check::Limits`): its bytes, triangles, pictures. One within them goes as it is.
-//   A larger one is made to fit here, on the owner's computer (models/, soulsimulation/soulsimulation#10670): `made.told`
+//   A larger one, or a file of another kind (glTF with its files, OBJ, and Blender and FBX files through the owner's
+//   own Blender), is made to fit here, on the owner's computer (models/, soulsimulation/soulsimulation#10670): `made.told`
 //   says in one line what was changed and by how many millimetres the outline is off, and the light file is kept in
 //   `<home>/models-made/<namespace>.<name>/`. Nothing is sent then: `next` is the same command for the light file, once the
 //   owner has seen what was changed. What only the owner knows stops it (`model.ask`: its size, a movement that
@@ -46,7 +47,7 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "adopt <file.glb> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
+const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
 /** `adopt`'s words: `{ file, kind, like?, place? }`. */
 export function adoptOf(words) {
@@ -56,7 +57,7 @@ export function adoptOf(words) {
   for (const a of aliases) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
-  if (args.length !== 1 || !/\.glb$/i.test(args[0]) || !kind) throw usage(HOW);
+  if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
   if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
   if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
@@ -326,7 +327,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const folder = join(home, 'models-made', a.kind.replace(':', '.')), light = join(folder, 'rich.glb');
   const shown = !a.answers && existsSync(light) && realpathSync(light) === realpathSync(a.file);
   let file = a.file, made = null;
-  if (!shown && (a.answers || statSync(a.file).size > READS.file || !fits(readFileSync(a.file)))) {
+  if (!shown && (a.answers || !/\.glb$/i.test(a.file) || statSync(a.file).size > READS.file || !fits(readFileSync(a.file)))) {
     const done = await madeForWorld(a.file, folder, a.answers ?? {}, a.kind.split(':')[1]);
     if (done.stop) return done.stop;
     ({ file, made } = done);

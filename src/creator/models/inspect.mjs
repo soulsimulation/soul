@@ -25,7 +25,7 @@ export function inspected(model, given = answersOf()) {
     points = model.pictures.reduce((s, p) => s + p.width * p.height, 0),
     heavy = Math.max(0, ...model.pictures.map((p) => p.bytes.length)),
     largest = Math.max(...size);
-  const findings = [...model.notes],
+  const findings = model.notes.filter((f) => f.code !== 'up.assumed' || !given.up),
     over = (code, measured, limit, more) => {
       if (measured > limit) findings.push(finding(code, measured, { limit, ...more }));
     };
@@ -37,7 +37,7 @@ export function inspected(model, given = answersOf()) {
   over('picture.points', points, LIMITS.points);
   over('materials.many', used.size, 16);
   for (const p of model.pictures) {
-    if (p.kind !== 'png' && p.kind !== 'jpeg') {
+    if (p.bytes.length && p.kind !== 'png' && p.kind !== 'jpeg') {
       findings.push(finding('picture.kind', p.kind, { where: p.name, fixed_by_convert: 'ask', answer: '--without-pictures' }));
     }
   }
@@ -50,11 +50,13 @@ export function inspected(model, given = answersOf()) {
     'size.unlikely': given.height !== undefined || given.unit !== undefined,
     'movement.dropped': given.still,
     'picture.kind': given.without,
+    'picture.missing': given.without,
   };
   return {
     facts: {
       bytes: model.bytes,
       kind: model.kind,
+      ...(model.files?.length ? { files: model.files } : {}),
       size_m: size.map((x) => Math.round(x * 1000) / 1000),
       triangles,
       draws: model.pieces.length,

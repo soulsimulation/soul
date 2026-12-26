@@ -173,7 +173,7 @@ export const WORDS = {
   'file.none': { found: (f) => `There is no file ${f.where ? `"${f.where}"` : 'of that name'} here.`, false: 'Look at the name and the folder.' },
   'file.kind': {
     found: (f) => `${f.where ? `A .${f.where} file` : 'This file'} is not one the tool reads.`,
-    false: 'It reads GLB: export the model as one.',
+    false: 'It reads GLB, glTF, OBJ, Blender and FBX files: export the model as one of them, best as a GLB.',
   },
   'file.too-large': {
     found: (f) => `The file is ${mb(f.measured)}; the tool opens at most ${mb(f.limit)}.`,
@@ -185,8 +185,63 @@ export const WORDS = {
   },
   'file.unreadable': { found: () => 'The file is broken or cut short.', false: 'Copy or export it again.' },
   'file.old-gltf': { found: () => 'It is a glTF of the first version, which is no longer in use.', false: 'Export it again as glTF 2 or GLB.' },
+  'picture.missing': {
+    found: (f) => {
+      const name = f.where ? String(f.where).split(/[\\/]/).pop().slice(0, 60) : '';
+      return `The model names ${
+        /\.mtl$/i.test(name) ? `the list of its colours, "${name}"` : name ? `the picture "${name}"` : 'a picture'
+      }, and it is not beside it.`;
+    },
+    ask: 'Put it in the folder of the model and adopt it again, or go on without it (--without-pictures): what it covers is then plain.',
+  },
+  'picture.mask-apart': {
+    found: (f) => `${cap(material(f))} says in a picture of its own where it is see-through.`,
+    false: 'That picture is not read yet, so the part is solid. Export the model with the see-through parts inside the colour picture (PNG).',
+  },
+  'picture.bump': {
+    found: (f) => `${cap(material(f))} has a grey height picture for its fine relief.`,
+    false: 'It is not read yet, so that part is smooth. A relief picture of the usual blue kind (a normal map) is kept.',
+  },
+  'file.part-missing': {
+    found: (f) =>
+      `The model asks for ${f.where ? `"${String(f.where).split(/[\\/]/).pop().slice(0, 60)}"` : 'another file'}, and it is not beside it.`,
+    false: 'Put it in the folder of the model and adopt it again, or export the model with everything inside.',
+  },
+  'up.assumed': {
+    found: () => 'The file does not say which way is up; it was read with y up.',
+    false: 'Look at it in the world. If it lies on its side, adopt it again with --up z.',
+  },
+  'needs.blender': {
+    found: (f) => `${f.where ? `A .${f.where} file` : 'This file'} is read with Blender, and no Blender was found on this computer.`,
+    false: 'Install Blender (free, blender.org) and try again, or export the model as a GLB from the program it was made in.',
+  },
+  'blender.unknown-part': {
+    found: (f) => `Only what belongs to the model itself is taken from a Blender file, and of this in it that is not certain: ${f.where || 'a part'}.`,
+    false:
+      'In Blender, on a copy: turn what shapes it into plain surfaces (Object > Apply > Visual Geometry to Mesh; a text: Object > Convert > Mesh), take out the rest, save, and adopt that; or export a GLB.',
+  },
+  'blender.too-long': {
+    found: () => 'Blender took too long to read the file, and was stopped.',
+    false: 'Open it in Blender yourself, leave out what is not needed (hidden parts, fine modifiers), and export it as a GLB.',
+  },
+  'blender.failed': {
+    found: () => "Blender could not read the file; it may be damaged, or made by a newer Blender than this computer's.",
+    false: 'Open it in the program it was made in and export it as a GLB.',
+  },
+  'material.made-by-rule': {
+    found: (f) => `${cap(material(f))} makes its colours by a rule inside Blender, and no picture holds them.`,
+    false: 'It is one plain colour here. For the real look, bake it into a picture in Blender first, and adopt it again.',
+  },
+  'blender.stopped': {
+    found: () => 'Blender is on this computer, but it stopped by itself before it had read anything.',
+    false:
+      'In the closed-off place an agent often works in, Blender may not be able to start: your owner may allow this one command outside it. Else export the model as a GLB from Blender.',
+  },
   'file.outside': {
-    found: () => 'The model asks for another file, and the tool never follows such a name: only what is inside the GLB is read.',
+    found: (f) =>
+      `The model asks for ${
+        f.where ? `"${f.where}"` : 'another file'
+      } in a way the tool never follows: it reads only pictures and data in the model's own folder.`,
     false: 'Export it again as one GLB with everything inside.',
   },
   'file.circle': {
@@ -263,7 +318,7 @@ export function change(before, after) {
  * What was changed, for the owner, in one line: the file, its shape, its pictures, and by how much the outline is off.
  * Only what changed is named.
  */
-export function inOneLine(before, after) {
+export function inOneLine(before, after, sideways = false) {
   const { most_mm: most, nearly_all_mm: nearly } = after.outline,
     off = (v) => (v < 1 ? 'less than 1 mm' : v < 1000 ? `${n(+v.toPrecision(2))} mm` : `${n(+(v / 1000).toPrecision(2))} m`),
     parts = [`${bytes(before.bytes)} to ${bytes(after.bytes)}`];
@@ -275,9 +330,13 @@ export function inOneLine(before, after) {
       parts.push(`pictures at most ${n(side(after.pictures))} points a side, before ${n(side(before.pictures))}`);
     }
   }
-  return `Made light on this computer: ${parts.join('; ')}. The outline is ${off(nearly)} off nearly everywhere, ${
-    off(most)
-  } at worst. Your own file is unchanged.`;
+  const beside = before.files?.length
+      ? `, read with ${before.files.slice(0, 4).join(', ')}${before.files.length > 4 ? ` and ${before.files.length - 4} more` : ''}`
+      : '',
+    turn = sideways ? ' The file does not say which way is up: if it lies on its side, adopt it again with --up z.' : '';
+  return `Made ${before.kind === 'glb' || !before.kind ? 'light' : 'into a GLB'} on this computer${beside}: ${parts.join('; ')}. The outline is ${
+    off(nearly)
+  } off nearly everywhere, ${off(most)} at worst. Your own file is unchanged.${turn}`;
 }
 
 /** How true the result is, from its report: how far the outline moved, and from where nobody can see it. */
