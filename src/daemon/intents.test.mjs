@@ -46,6 +46,32 @@ test('soulsimulation#8277: a bare word several things offer stays in a list besi
   assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });
 
+// soulsimulation/soulsimulation#11090: in a world called `empty`, whose things offer the act `empty`, the client's own `empty:rise`
+// was read as that act on a thing called "rise": a seated Soul could not walk away.
+test('soulsimulation#11090: the world\'s own prefix before an act is read alike whatever the world is called, also like an act; that act on a thing is still read', () => {
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, children = [], links = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(9)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, links], [10, children]]);
+  const hall = node(9, 'eden:room', [node(1, 'eden:humanoid', [], [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]), node(2, 'eden:chair'), node(3, 'eden:bin'), node(4, 'eden:hammock')]);
+  const form = { steps: [{ step: 'move', move: 'open' }] }, humanoid = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/body/humanoid.json', import.meta.url), 'utf8'));
+  const kinds = { 'eden:humanoid': humanoid, 'eden:room': { forms: {} }, 'eden:chair': { forms: { sit: form }, slots: { seat: { admits: 'body', stances: ['sitting'] } } }, 'eden:bin': { forms: { empty: form, open: form, play: form } },
+    'eden:hammock': { forms: { sleep: form, settle: form, get_up: form } } };
+  const read = (ns, ...acts) => {
+    bind({ NS: ns, ME: id(101), arrivalNow: () => null, heldKinds: () => kinds, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, driveCtx: () => ({}), unreachedNow: () => null, findRows: () => [],
+      findOne: (words) => ({ found: /bin/.test(words) ? [{ id: id(3), name: 'bin' }] : [] }) });
+    return actsOf(acts.map((a) => a.replace('NS:', `${ns}:`)), { resolve: true }).map((c) => JSON.stringify(c).replaceAll(`"${ns}:`, '"NS:'));
+  };
+  const alike = [['NS:rise'], ['rise'], ['NS:walk'], [`NS:walk:${id(2)}`], [`walk:${id(2)}`], [`NS:sit:${id(2)}`], [`NS:lie:${id(2)}`], ['NS:lie_down'], ['NS:sit_down'], ['NS:wave'], ['NS:get_up'],
+    [`NS:sleep:${id(4)}`], [`NS:settle:${id(4)}`], [`NS:open:${id(3)}`], ['NS:rise', `NS:walk:${id(2)}`], ['NS:rise', 'NS:wave']];
+  assert.deepEqual(read('empty', 'NS:rise'), ['{"verb":"NS:rise"}']);
+  for (const ns of ['empty', 'open', 'play', 'drive', 'sit', 'walk', 'rise', 'dance', 'take', 'mars-camp']) {
+    for (const acts of alike) assert.deepEqual(read(ns, ...acts), read('dev', ...acts), `${ns}: ${acts.join(' ')}`);
+  }
+  // the act the world is called like, on a thing: by its id and by its name
+  assert.deepEqual(read('empty', `empty:${id(3)}`), [JSON.stringify({ verb: 'NS:empty', this: id(3), form: 'empty' })]);
+  assert.equal(JSON.parse(read('empty', 'empty:bin')[0]).this, id(3));
+});
+
 // soulsimulation/soulsimulation#9749: a Soul with no body yet that ran `act wave` first sent the bare word, and the world
 // answered `form-not-offered: nothing here offers wave`. It is told that it is not in the world yet, and how to come in.
 test('soulsimulation#9749: acts of a body the Soul does not have, with their arguments, are not sent and say how to come in; an act on a thing goes', () => {
