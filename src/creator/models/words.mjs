@@ -215,6 +215,11 @@ export const WORDS = {
     found: (f) => `${f.where ? `A .${f.where} file` : 'This file'} is read with Blender, and no Blender was found on this computer.`,
     false: 'Install Blender (free, blender.org) and try again, or export the model as a GLB from the program it was made in.',
   },
+  'blender.unknown-part': {
+    found: (f) => `Only what belongs to the model itself is taken from a Blender file, and of this in it that is not certain: ${f.where || 'a part'}.`,
+    false:
+      'In Blender, on a copy: turn what shapes it into plain surfaces (Object > Apply > Visual Geometry to Mesh; a text: Object > Convert > Mesh), take out the rest, save, and adopt that; or export a GLB.',
+  },
   'blender.too-long': {
     found: () => 'Blender took too long to read the file, and was stopped.',
     false: 'Open it in Blender yourself, leave out what is not needed (hidden parts, fine modifiers), and export it as a GLB.',

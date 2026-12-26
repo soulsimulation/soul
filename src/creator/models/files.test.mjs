@@ -1,12 +1,14 @@
 // soulsimulation/soulsimulation#10670: glTF with files beside it, OBJ, and what goes through the owner's own Blender. A model
 // from a stranger must not carry a file of the owner's into a world, nor hang or fill this computer.
 import { strict as assert } from 'node:assert';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ball, shapeGlb } from '../../../test/shape-glb.mjs';
 import { adoptOf } from '../adopt.mjs';
+import { DATA_KINDS, MODIFIERS, NODES } from './blender-known.mjs';
 import { blenderHere } from './blender.mjs';
 import { convert } from './convert.mjs';
 import { openGlb } from './glb.mjs';
@@ -204,9 +206,54 @@ test("Blender and FBX files: only through a Blender that is here, with the file'
       ['exit 0', 'blender.failed'],
       ['kill -SEGV $$', 'blender.stopped'],
       [`${told({ elsewhere: 'house.blend' })}`, 'file.part-missing'],
+      [`cp '${glb}' "$out"\n${told({ unknown: 'node Import Text' })}`, 'blender.unknown-part'],
       ['sleep 30', 'blender.too-long'],
     ]
   ) await assert.rejects(readModel(file, { blender: standIn(lines), minutes: 0.02 }), code(c), lines);
+});
+
+test('only what belongs to the model itself is taken from a .blend: the lists hold nothing else', () => {
+  const all = [NODES.GeometryNode, NODES.FunctionNode, NODES.ShaderNode, NODES.Node, MODIFIERS, DATA_KINDS].map((l) => l.trim().split(/\s+/));
+  assert.ok(all[0].length > 200 && all[4].length > 50 && all[5].length > 30);
+  assert.deepEqual(all.flat().filter((n) => /^Import|^Bake$|Simulation|CACHE|FLUID|OCEAN|^volumes$|^cache_files$/.test(n)), []);
+});
+
+test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {
+  const file = join(folder({ 'lamp.blend': 'BLENDER' }), 'lamp.blend'), read = new URL('./read.mjs', import.meta.url).href;
+  const there = (pid) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  const until = async (f) => {
+    for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    return f();
+  };
+  for (const sign of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    // A launcher that starts the real one, as on Linux: both must go.
+    const blender = standIn('sleep 60 &\necho "$$ $!" > "$0.pids.new"\nmv "$0.pids.new" "$0.pids"\nwait'), pids = `${blender}.pids`;
+    const work = `const { readModel } = await import(${JSON.stringify(read)}); await readModel(${JSON.stringify(file)}, { blender: ${JSON.stringify(blender)} });`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', work], { stdio: 'ignore' }), over = new Promise((r) => child.on('exit', (code, by) => r(by ?? code)));
+    assert.ok(await until(() => existsSync(pids)), 'the stand-in is at work');
+    const both = readFileSync(pids, 'utf8').trim().split(' ').map(Number), where = readFileSync(`${blender}.where`, 'utf8').trim();
+    assert.ok(existsSync(where));
+    child.kill(sign);
+    assert.equal(await over, sign, 'it ends as it would have without us');
+    assert.ok(await until(() => !both.some(there)), `${sign}: ${both.map(there)}`);
+    assert.equal(existsSync(where), false, sign);
+  }
+});
+
+test('the folder of a client that was killed outright goes with the next start, when it is an hour old', { skip: !posix }, async () => {
+  const file = join(folder({ 'lamp.blend': 'BLENDER' }), 'lamp.blend'), old = join(tmpdir(), 'souls-model-Old123'), young = join(tmpdir(), 'souls-model-New123');
+  after(() => rmSync(young, { recursive: true, force: true }));
+  for (const at of [old, young]) mkdirSync(at, { recursive: true });
+  const then = new Date(Date.now() - 2 * 3_600_000);
+  utimesSync(old, then, then);
+  await assert.rejects(readModel(file, { blender: standIn('exit 3') }), code('blender.failed'));
+  assert.deepEqual([existsSync(old), existsSync(young)], [false, true]);
 });
 
 test('Blender is looked for by whole paths alone, never in the folder one stands in', { skip: !posix }, () => {
