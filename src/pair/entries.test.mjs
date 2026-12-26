@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import test from 'node:test';
-import { activitiesServed, entriesOf, refreshEntries, refreshKindsText } from './pair.mjs';
+import { activitiesServed, entriesOf, refreshEntries, refreshKindsText, walksServed } from './pair.mjs';
 import { kindsIn } from '../check/state.mjs';
 
 test('the entries address is the socket address\'s, over http(s)', () => {
@@ -79,6 +79,26 @@ test('the served activities are kept beside the entries; a mark from before them
     assert.equal((await refreshEntries({ home, world: 'eden', gateway, token: 't' })).changed, true, 'its activities file gone: fetched again');
     assert.deepEqual(activitiesServed(home, 'eden'), served);
     assert.ok(readdirSync(join(home, 'kinds')).every((f) => !f.endsWith('.tmp')));
+  } finally {
+    server.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('soulsimulation/soulsimulation#11070: with two worlds in one home, each is asked whether it walks a bridge along its line', async () => {
+  const list = (deck) => JSON.stringify([{ format: 'souls-entry/1', kind: 'eden:bridge', owner: 'thing', geometry: { bounds_mm: [10_000, 3000, 4000], ...(deck ? { deck: { rise_mm: 1400 } } : {}) } }]);
+  const server = createServer((req, res) => {
+    const etag = req.url.startsWith('/new') ? '"new"' : '"old"';
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, { etag }).end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json', etag }).end(list(etag === '"new"'));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const home = mkdtempSync(join(tmpdir(), 'entries-'));
+  try {
+    for (const world of ['old', 'new', 'old', 'new']) {
+      await refreshEntries({ home, world, gateway: `ws://127.0.0.1:${server.address().port}/${world}/v2/ws`, token: 't' });
+      assert.deepEqual([walksServed(home, 'old'), walksServed(home, world)], [[], world === 'new' ? ['eden:bridge'] : []], 'whichever wrote the shared file last');
+    }
   } finally {
     server.close();
     rmSync(home, { recursive: true, force: true });
