@@ -8,6 +8,7 @@ import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
 import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
@@ -63,7 +64,7 @@ function heldEdits() {
     rows: () => rowsOf(copy),
     version: () => daemon.copyVersion,
     ready: () => Boolean(daemon.signedIn && daemon.copyVersion),
-    entries: () => kindsIn(join(home, 'kinds')),
+    entries: () => kindsIn(kindsDir(home, seat.world)),
     // The client's own check on the copy, as `check` runs it; then the ordinary edit path, brought current first.
     check: async (req) => { const w = await batchFor(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
     send: (req) => editOnce(req),
@@ -632,7 +633,7 @@ export const worldNowOrReal = () => worldNow(clockOf(copy)) ?? Date.now() * 1000
 /** #3728: today's furnish recipes on the copy (`creator/furnish.mjs`), as one edit, checked on the copy under the
  *  edit's claim (#3701). */
 function furnishBatch(w, claim) {
-  const out = furnishOps(viewOf(copy).nodes, w.ref, { style: w.style, kinds: pinned(), entries: kindsIn(join(home, 'kinds')) });
+  const out = furnishOps(viewOf(copy).nodes, w.ref, { style: w.style, kinds: pinned(), entries: kindsIn(kindsDir(home, seat.world)) });
   if (out.ok === false) return out;
   return checkedFurnish(out, (ops) => JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())));
 }
@@ -758,7 +759,7 @@ async function settled(record) {
 }
 /** Half the width and depth of a kind and its height, µm, by its entry in this home or the file's own definition of it; null when neither says. */
 function halves(nodes) {
-  const held = kindsIn(join(home, 'kinds')), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
+  const held = kindsIn(kindsDir(home, seat.world)), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
   return (kind) => {
     let b = held[String(kind).split('@')[0]]?.geometry?.bounds_mm;
     if (made.has(kind)) try { b = JSON.parse(Buffer.from(made.get(kind), 'hex').toString('utf8')).geometry?.bounds_mm; } catch { /* no record of its own */ }
@@ -986,7 +987,7 @@ async function selectBatch(w) {
     out = setOps(ids, w.set);
     if (out.ok !== false) {
       const kinds = new Map(nodes.map((n) => [n.id, n.kind]));
-      try { out = { ...out, ops: stateOps(out.ops, kindsIn(join(home, 'kinds')), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
+      try { out = { ...out, ops: stateOps(out.ops, kindsIn(kindsDir(home, seat.world)), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
     }
   }
   if (out.ok === false) return out;
@@ -1099,7 +1100,7 @@ async function clonePlan(w) {
   if (yaw !== undefined && !Number.isFinite(yaw)) return { ok: false, code: 'clone.flag', detail: `--yaw r in radians, not ${w.yaw}` };
   if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
   const target = viewOf(copy), src = target.nodes.find((n) => n.id === String(w.ref ?? ''));
-  const width = src ? kindsIn(join(home, 'kinds'))[String(src.kind).split('@')[0]]?.geometry?.bounds_mm?.[0] : undefined;
+  const width = src ? kindsIn(kindsDir(home, seat.world))[String(src.kind).split('@')[0]]?.geometry?.bounds_mm?.[0] : undefined;
   const lifted = await liftOf();
   if (lifted.ok === false) return lifted;
   const made = cloneFile(target.nodes, w.ref, { at, step, count, yaw, width, ...lifted });
@@ -1149,7 +1150,7 @@ async function worldBatch(req) {
     let kind = want;
     if (!want.includes('@') && !Object.keys(pinned()).length) for (const m of found.nodes.values()) if (String(m.get(2)).split('@')[0] === want) { kind = String(m.get(2)); break; }
     // K15: a labelled part, where a Soul stands to use it (`creator/parts.mjs`)
-    if (req.world.verb === 'label') return partOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], entries: kindsIn(join(home, 'kinds')) });
+    if (req.world.verb === 'label') return partOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], entries: kindsIn(kindsDir(home, seat.world)) });
     // K14: a named place, from things, a Soul or a shape (`creator/places.mjs`)
     if (req.world.verb !== 'place') return placeOps(kind, req.world, { nodes: viewOf(copy).nodes, rows: [...rowsOf(copy).values()], ground: found.ground?.id });
     return shapeOps(kind, req.world, found.ground?.id);
@@ -1195,7 +1196,7 @@ export async function creatorOp(req) {
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
     // only, so nothing goes to the world; souls#6453: `names todo`, what lacks names
     case 'names': {
-      const rows = rowsOf(copy), kinds = kindsIn(join(home, 'kinds'));
+      const rows = rowsOf(copy), kinds = kindsIn(kindsDir(home, seat.world));
       return req.todo ? todoRows(rows, kinds, req.todo) : checkRows(rows, kinds, Array.isArray(req.rows) ? req.rows : null, { spot: (id) => placeOf(rows, id)?.pos });
     }
     // souls#6455: the Souls in the world, from the copy: where each is, what it is on and holds; nothing asks the world
@@ -1203,7 +1204,7 @@ export async function creatorOp(req) {
       const from = req.near !== undefined ? metresFrom(rows, String(req.near)) : null;
       if (req.near !== undefined && !from) return { ok: false, code: 'who.near-unknown', detail: `--near ${req.near}: no such node in your copy, or it has no spot` };
       const within = req.within === undefined ? undefined : Number(req.within);
-      return { souls: whoRows(rows, { kinds: kindsIn(join(home, 'kinds')), metres: from, within }) };
+      return { souls: whoRows(rows, { kinds: kindsIn(kindsDir(home, seat.world)), metres: from, within }) };
     }, { now: true }); // a read: the copy as it is, its age said, never a wait on the world
     case 'space': {
       // soulsimulation/soulsimulation#9634: `over: true` adds how high each thing on the open ground stands over it, µm

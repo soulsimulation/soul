@@ -78,7 +78,7 @@ test('soulsimulation#9218: the rule is kept beside the entries, fetched once, an
     assert.deepEqual(slidesServed(home, 'eden'), served);
     assert.equal(whole.length, 1, 'held: not fetched again');
     // a client from before this kept the same tag and no rule: fetched whole once more
-    const mark = join(home, 'kinds', '.entries-eden.json'), { slides, ...older } = JSON.parse(readFileSync(mark, 'utf8'));
+    const mark = join(home, 'kinds', 'eden', '.entries.json'), { slides, ...older } = JSON.parse(readFileSync(mark, 'utf8'));
     assert.equal(slides, true);
     writeFileSync(mark, JSON.stringify(older));
     await refreshEntries(at);
