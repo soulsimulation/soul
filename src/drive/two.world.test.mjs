@@ -1,0 +1,133 @@
+// soulsimulation/soulsimulation#4932 on a real local world: two Souls drive two things to one place by its name, get out,
+// and drive on together. The kit's test world (`testworld`) with four driven things and three huts on its open ground,
+// seeded with two Souls, served by `worldd serve` behind the real gateway; each Soul acts by its own commands, as its
+// owner's agent does. Nobody thinks. Two cars, then two bicycles; six seconds apart in either order, at the same moment, and
+// once the first stands there.
+//
+// It needs a world that takes how near a steer may end (`carrier:steer`'s parameter 2): WORLDD, GATEWAYD and TESTWORLD name
+// one where the pinned kit is older.
+
+import { TEST_HOME } from '../../test/home.mjs';
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { DEFAULT_PKG, request } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { THERE_M } from './drive.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const CLI = join(root, 'src/cli/souls.mjs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Both are on foot again so long after the later drive's answer, and so long after the first got in, s. */
+const OUT_S = 20, ALL_S = 180;
+/** Name, kind, where (mm) and the box it is on the walkers' map, by its halves and height. */
+const DRIVEN = [['car-one', 'open_car', [20_000, 22_000], [850, 1850, 1400]], ['car-two', 'open_car', [23_200, 22_000], [850, 1850, 1400]],
+  ['bicycle-one', 'bicycle', [28_000, 22_000], [100, 850, 1000]], ['bicycle-two', 'bicycle', [28_900, 22_000], [100, 850, 1000]]];
+const HUTS = [['the north hut', [40_000, -20_000], [1000, 1000, 2500]], ['the long hut', [70_000, -50_000], [1500, 1000, 2500]], ['the far hut', [25_000, -80_000], [800, 1200, 2500]]];
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-4932-'));
+const procs = [], daemons = [], souls = [];
+
+function run(path, args, ready) {
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+  procs.push(p);
+  return new Promise((ok, fail) => {
+    let out = '';
+    const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m }); };
+    p.stdout.on('data', take); p.stderr.on('data', take);
+    p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out.slice(-2000)}`)) : ok({ code: c, out })));
+  });
+}
+
+/** One command of Soul `who`, as an agent's shell runs it: its last line, and when it came back. */
+function soul(who, ...args) {
+  const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: who.home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; p.stdout.on('data', (d) => { out += d; });
+  return new Promise((ok) => p.on('exit', () => { const last = out.trim().split('\n').at(-1); console.log(`${who.name} $ ${args.join(' ')}\n  ${last.slice(0, 700)}`); ok(JSON.parse(last)); }));
+}
+/** An act to its end: a long one gives back before that and is waited on again. */
+async function act(who, word) {
+  let r = await soul(who, 'act', word, '--wait');
+  for (let k = 0; k < 6 && r.phase === 'running'; k++) r = await soul(who, 'receipt', String(r.sequence ?? r.receipt?.sequence), '--wait');
+  return r;
+}
+
+before(async () => {
+  assert.equal((await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir])).code, 0);
+  const path = join(dir, 'testworld-s1-t0.facts.json'), facts = JSON.parse(readFileSync(path, 'utf8'));
+  for (const kind of ['open_car', 'bicycle']) {
+    const ref = `core-${kind.replace('_', '-')}@1`;
+    facts.kinds.push({ ref, hash: createHash('sha256').update(`souls/testworld/${ref}`).digest('hex'), name: `core:${kind}`, form: 'point' });
+  }
+  const put = (id, def, [x, z], [hx, hz, high]) => facts.things.push({ id, def, ref: def, parent: null, pose: [x, 0, z, 0], world: [x, 0, z, 0], scale_ppm: 1_000_000, name: id, solids: [[0, 0, hx, hz, 0, 0, high, 0, 0]] });
+  for (const [id, kind, at, box] of DRIVEN) put(id, `core-${kind.replace('_', '-')}@1`, at, box);
+  for (const [id, at, box] of HUTS) put(id, 'testworld-box@1', at, box);
+  writeFileSync(path, JSON.stringify(facts));
+  const folder = join(dir, 'world'), entries = join(dir, 'entries');
+  cpSync(join(root, 'kit/share/content/kinds'), entries, { recursive: true });
+  const seeded = await run(bin('worldd'), ['seed', '--facts', path, '--dir', folder, '--souls', '2', '--at', '24,26', '--entries', entries]);
+  assert.equal(seeded.code, 0, seeded.out);
+  await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
+  const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
+  const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
+  for (const [k, name] of ['Ada', 'Bo'].entries()) {
+    const id = `s_${tokens[k].split('.')[0].slice('soul-'.length)}`, home = join(dir, name, '.souls');
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${m[1]}/v2/ws` } }, souls: { [id]: { name, world: 'local' } } }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token: tokens[k] } } } }), { mode: 0o600 });
+    chmodSync(join(home, 'credentials.json'), 0o600);
+    const who = { name, id, home }; souls.push(who); daemons.push(runtimeOf(home, id));
+    await soul(who, 'status');
+    for (let n = 0; ; n++) { const s = await request(daemons[k].socket, { op: 'status' }).catch(() => null); if (s?.connected && !s.syncing) break; assert.ok(n < 300, 'the Soul signs in'); await sleep(100); }
+  }
+});
+after(async () => {
+  for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
+  await stopThenRemove(procs, dir);
+});
+
+const idOf = async (who, name) => { const r = (await soul(who, 'find', name, '--limit', '1')).found?.[0]; assert.equal(r?.name, name); return r.id; };
+const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** Both get in, drive to `hut` (`gap`: seconds between the two, or the first stands there already) and get out. */
+async function trip(things, hut, first, gap) {
+  const said = [], from = Date.now(), ids = await Promise.all(souls.map((who, k) => idOf(who, things[k])));
+  const goal = HUTS.find(([n]) => n === hut)[1].map((v) => v / 1000);
+  for (const [k, r] of (await Promise.all(souls.map((who, k) => act(who, `ride:${ids[k]}`)))).entries()) if (r.phase !== 'done') said.push(`${souls[k].name} does not get in: ${r.reason} ${r.detail}`);
+  const drive = (k) => act(souls[k], `drive:${hut}`), one = drive(first);
+  if (gap === 'parked') await one; else if (gap) await sleep(gap * 1000);
+  const [a, b] = await Promise.all([one, drive(1 - first)]), drives = first ? [b, a] : [a, b], answered = Date.now();
+  for (const [k, r] of drives.entries()) if (r.phase !== 'done' || r.reason !== 'completed') said.push(`${souls[k].name}'s drive: ${r.phase} ${r.reason} ${r.detail}`);
+  // Each sits in its own, which stands within reach of the hut.
+  for (const [k, who] of souls.entries()) {
+    const look = await soul(who, 'look'), thing = await soul(who, 'inspect', ids[k]);
+    if (look.seat?.id !== ids[k]) said.push(`${who.name} sits in ${JSON.stringify(look.seat)}`);
+    const at = thing.at ?? thing.place?.at; if (!at) { said.push(`${things[k]}: no place in ${JSON.stringify(thing).slice(0, 400)}`); continue; }
+    const off = far([at[0], at.at(-1)], goal); console.log(`${things[k]} stands ${off.toFixed(2)} m from ${hut}`);
+    if (off > THERE_M + 0.1) said.push(`${things[k]} stands ${off.toFixed(2)} m from ${hut}`);
+  }
+  for (const [k, r] of (await Promise.all(souls.map((who) => act(who, 'rise')))).entries()) if (r.phase !== 'done') said.push(`${souls[k].name} does not get out: ${r.reason} ${r.detail}`);
+  for (const who of souls) if ((await soul(who, 'look')).seat) said.push(`${who.name} still sits`);
+  const out = (Date.now() - answered) / 1000, all = (Date.now() - from) / 1000;
+  console.log(`out ${out.toFixed(1)} s after the later drive ended, ${all.toFixed(1)} s in all`);
+  if (out > OUT_S) said.push(`out only after ${out} s`);
+  if (all > ALL_S) said.push(`${all} s in all`);
+  return said.map((s) => `${hut}, ${souls[first].name} first, ${gap}: ${s}`);
+}
+
+for (const [what, things] of [['cars', ['car-one', 'car-two']], ['bicycles', ['bicycle-one', 'bicycle-two']]]) {
+  test(`#4932: two Souls drive two ${what} to one place, get out, and drive on from there together`, { timeout: 900_000 }, async () => {
+    const wrong = [];
+    for (const [hut, first, gap] of [['the north hut', 0, 6], ['the long hut', 1, 6], ['the far hut', 0, 0], ['the north hut', 1, 'parked']]) wrong.push(...await trip(things, hut, first, gap));
+    assert.deepEqual(wrong, []);
+  });
+}
