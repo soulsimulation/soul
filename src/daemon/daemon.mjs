@@ -189,6 +189,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
@@ -2833,7 +2834,7 @@ function rideNow(rows) {
       waits: v?.moving && v.steer?.does === 'waits' ? nameSaid(rows.get(v.steer.who)?.name, 'something in its way') : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
-  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal(), drives: (row, body) => lineDriver(row, c)?.id === body.id });
 }
 
 // soulsimulation/soulsimulation#4932: the drive this Soul has under way (`act drive:<place>`), one act from its first steer to

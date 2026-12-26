@@ -34,10 +34,10 @@ export function lineWheel(e) {
   const place = e?.ride?.line?.driver;
   return place && e.slots?.[place] ? place : null;
 }
-/** Who sits where `row` is driven from, a thing on a line: the body's row, or null. */
-const lineDriver = (row, ctx) => {
-  const e = ctx.entryOf(row), n = Object.keys(e.slots).indexOf(lineWheel(e)) + 1;
-  return [...ctx.rows.values()].find((r) => r.parent === row.id && r.soul !== undefined && ctx.slotOf(r.id) === n) ?? null;
+/** Who sits where `row` is driven from, a thing on a line: the body's row; null for nobody, or a thing with no such place. */
+export const lineDriver = (row, ctx) => {
+  const e = ctx.entryOf(row), place = lineWheel(e), n = place ? Object.keys(e.slots).indexOf(place) + 1 : null;
+  return n === null ? null : [...ctx.rows.values()].find((r) => r.parent === row.id && r.soul !== undefined && ctx.slotOf(r.id) === n) ?? null;
 };
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for `to`. */
 function onLine(on, to, name, ctx) {

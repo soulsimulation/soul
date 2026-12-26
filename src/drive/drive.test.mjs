@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
-import { driveAct, driveWords } from './act.mjs';
+import { driveAct, driveWords, lineDriver } from './act.mjs';
 import { drivenAt, drivenWords, driveKeeper, nearerOf, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
@@ -474,6 +474,8 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
     const { entryOf } = w;
     return Object.assign(w, { entryOf: (r) => (r.id === id(30) ? BUS : entryOf(r)), slotOf: (b) => seats[Number(b.split('-')[1])] ?? null });
   };
+  const at = (seats, row = 30) => { const w = street(seats); return lineDriver(w.rows.get(id(row)), w)?.id ?? null; };
+  assert.deepEqual([at({ 11: 2 }), at({ 11: 1 }), at({ 11: 2 }, 3), at({}, 31)], [id(11), null, null, null], 'who drives it; a car and a stop are no such thing');
   assert.deepEqual(driveAct(id(30), street({})), { word: `take_the_wheel:${id(30)}` });
   assert.deepEqual(driveAct(id(30), street({ 11: 1 })), { word: `take_the_wheel:${id(30)}` }, 'a rider moves up to the wheel');
   const taken = refusal(() => driveAct(id(30), street({ 12: 2 })));
