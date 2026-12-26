@@ -9,16 +9,17 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
 - **A thing from shapes,** or one that does something (rings, opens, lights): `<f>/god help kinds`, `<f>/god help acts`.
 - **Something Souls do together:** one short file, a role for each part:
   ```json
-  {"format": "souls-activity/1", "kind": "mine:story_bench", "card": "One tells a story; one listens.",
-   "category": "talk", "synonyms": ["story"], "geometry": {"bounds_mm": [2400, 900, 2400]},
+  {"format": "souls-activity/1", "kind": "mine:story_mat", "card": "One tells a story; one listens.",
+   "category": "talk", "synonyms": ["story"], "geometry": {"bounds_mm": [2400, 40, 2400]},
    "roles": {
-    "teller": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"front": {"at_mm": [0, 0, -900]}}}},
+    "teller": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"front": {"at_mm": [0, 40, 0]}}}},
     "listener": {"need": "optional", "most": 3, "places": {"in": "here", "posture": "sit", "within_mm": 4000}}}}
   ```
-  `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_bench --in <g> --at -6,8`; then
+  `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_mat --in <g> --at -10,12`; then
   `<f>/soul Noor join <its id> teller`, and `leave <its id>`. A synonym of two words is written `story_time`.
-  A listener needs a seat near it: `<f>/god place eden:chair --in <g> --at -5,9`.
-  Turns, a count, moves of its own: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources; examples in `content/activities/`.
+  A listener needs a seat near it: `<f>/god place eden:chair --in <g> --at -8,13 --facing <its id>`.
+  Without a model it is drawn as a plain block of its `bounds_mm`; a place in it lies at most 10 cm outside them.
+  Turns, a count, moves of its own: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources; examples: `content/activities/`.
 - **How fast Souls walk** (this world only, metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
   `<bin>/worldd pace --dir <f>/world --walk 2.8 --jog 3.2 --run 4`, then `kill -USR1 <pid of run.sh>`: it counts from then on.
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
