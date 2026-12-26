@@ -236,7 +236,7 @@ test('a build that lacks Souls or parts calls once, after it has stood for a min
   assert.deepEqual([c.see(few(2), undefined, 3600).next(), c.again().see(few(1)).see(few(1), undefined, 61).next()], [[], []], 'nor does it call again');
   assert.deepEqual(c.see({ name: 'member.part-missing' }).see({ name: 'member.part-missing' }, undefined, 60).next(), ['unnamed'], 'what else it lacks: once too');
   assert.deepEqual(c.see(body, 1, 1).next(), [], 'no two calls of a build in a minute');
-  assert.deepEqual([c.see(body, 1, 59).next(), client().see(bare).see(bare, undefined, 600).next()], [[BO], []]);
+  assert.deepEqual([c.see(body, 1, 59).next(), client().see({ name: 'member.support-missing' }).see({ name: 'member.support-missing' }, undefined, 600).next()], [[BO], []]);
   const flicker = client();
   for (let k = 0; k < 40; k++) assert.deepEqual(flicker.see(few(1), 1, 3).over().next(), [], 'said for a moment between two parts');
   const says = new BuildWaits(), rows = rowsWith(few(1));
