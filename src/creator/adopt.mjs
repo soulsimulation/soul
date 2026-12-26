@@ -1,6 +1,7 @@
 // soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
-//   god adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)]
+//   god adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>]
+//       [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]]
 //       [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]
 //
 // - **Checked here first, and made light when it is too heavy.** The file is read in this client and held against the
@@ -15,7 +16,7 @@
 // - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
 //   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
 //   souls#6468). Without `--like` it is solid scenery with a card.
-// - **`--like <kind>`** borrows that kind's forms, state, links, text and card, from the home's library, and fits its
+// - **`--like <kind>`** borrows that kind's forms, state, links and what `find` knows it by, from the home's library, and fits its
 //   slots and points to the model by what they are, never by the kind's name: each slot a body sits or lies in goes on
 //   the model's seat (its largest flat top 350 to 550 mm up, measured here from its triangles: SEATDEF, a seat's height
 //   comes from the model, never typed in), spread along the seat's length, its stand point 450 mm out the way the
@@ -31,6 +32,7 @@ import { otherNameWrong } from '../soul/clean.mjs';
 import { quotedWords } from '../cli/command-names.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { takeOpt, usage } from './flags.mjs';
+import { COMPASS } from './space.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn } from './models/problem.mjs';
@@ -47,14 +49,18 @@ const TOP_LEAST_MM2 = 20_000;
 const NOT_OWN = new Set(['eden', 'souls']);
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
-const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--like <kind>] [--place (--at x,z | --near <id>)] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
+const HOW = "adopt <file.glb|gltf|obj|fbx|blend> --name <namespace:name> [--alias '<other name>' ...] [--about '<one line>'] [--like <kind>] [--place (--at x,z | --near <id>) [--facing <n|e|s|w|id>]] [--height <metres> | --unit <m|cm|mm|in|ft>] [--up <y|z|x>] [--still] [--without-pictures]";
 
-/** `adopt`'s words: `{ file, kind, like?, place? }`. */
+/** `--about`'s line, as every Soul in the world reads it: one plain line. */
+const ABOUT_MOST = 200, ABOUT = /^[^\p{C}\p{Zl}\p{Zp}<>]+$/u;
+
+/** `adopt`'s words: `{ file, kind, like?, about?, place? }`. */
 export function adoptOf(words) {
   const args = [...words];
-  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), aliases = [], answers = takeAnswers(args);
+  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at'), about = takeOpt(args, '--about')?.trim(), facing = takeOpt(args, '--facing'), aliases = [], answers = takeAnswers(args);
   for (let a; (a = takeOpt(args, '--alias')) !== undefined;) aliases.push(a.trim().toLowerCase());
   for (const a of aliases) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
+  if (about !== undefined && (!ABOUT.test(about) || about.length > ABOUT_MOST)) throw usage(`--about is one plain line of at most ${ABOUT_MOST} characters, without < and >: --about 'a red enamel chair'`);
   const p = args.indexOf('--place');
   if (p >= 0) args.splice(p, 1);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
@@ -63,13 +69,16 @@ export function adoptOf(words) {
   if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
   if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
+  if (p < 0 && facing !== undefined) throw usage(`--facing goes with --place, for it turns the thing that is placed: ${HOW}`);
+  if (facing !== undefined && !COMPASS[facing] && !/\d/.test(facing)) throw usage(`--facing takes ${Object.keys(COMPASS).join(', ')} or a thing's id, not ${facing}`);
   let place;
   if (at !== undefined) {
     const xz = String(at).split(',').map(Number);
     if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
     place = { at: xz };
   } else if (near !== undefined) place = { near };
-  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}), ...(Object.keys(answers).length ? { answers } : {}) };
+  if (facing !== undefined) place.facing = facing;
+  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(about ? { about } : {}), ...(aliases.length ? { aliases } : {}), ...(place ? { place } : {}), ...(Object.keys(answers).length ? { answers } : {}) };
 }
 
 // ---------------------------------------------------------------- the model, read here
@@ -204,15 +213,19 @@ export function overLimit(f) {
 const round = (v) => Math.round(v);
 /**
  * The record of `kind` for the model `facts` (`glbFacts`), borrowing `like`'s forms when given: `{ record, fitted }`.
+ * How it looks is its owner's to say (`about`, soulsimulation/soulsimulation#11101): the borrowed kind's own description
+ * is never told of it. Without their line it is told by what is known: its name, its size and what one can do with it.
  * Pure. Refused `adopt.no-seat` when `like` has a slot a body sits or lies in and the model has no top in SEAT_MM.
  */
-export function fitRecord({ kind, facts, like = null, model = 'upload:pending' }) {
+export function fitRecord({ kind, facts, like = null, about, model = 'upload:pending' }) {
   const [w, h, d] = facts.bounds_mm, hw = round(w / 2), hd = round(d / 2);
   const name = kind.split(':')[1].replaceAll('_', ' ');
+  const cm = (v) => (v < 95 ? `${round(v) / 10}` : `${round(v / 10)}`), can = Object.keys(like?.forms ?? {}).map((f) => f.replaceAll('_', ' '));
+  const card = about ?? `${/^[aeiou]/.test(name) ? 'An' : 'A'} ${name}, ${cm(w)} cm wide, ${cm(h)} cm high and ${cm(d)} cm deep${like ? '' : ': solid, to look at'}.${can.length ? ` What one can do with it: ${can.join(', ')}.` : ''}`;
   const record = { format: 'souls-entry/1', kind, owner: 'thing',
     geometry: { bounds_mm: [w, h, d], solids_mm: [[0, 0, hw, hd, 0, 0, h]] }, looks: { model } };
   if (!like) {
-    return { record: { ...record, text: { card: `A ${name}, of the god's own model: solid, to look at.`, scenery: 'scenery' }, card: { text: 'card', category: 'scenery' } }, fitted: { like: null } };
+    return { record: { ...record, text: { card, scenery: 'scenery' }, card: { text: 'card', category: 'scenery' } }, fitted: { like: null } };
   }
   const lb = like.geometry?.bounds_mm ?? [w, h, d];
   const s = [w / (lb[0] || w), h / (lb[1] || h), d / (lb[2] || d)];
@@ -266,10 +279,10 @@ export function fitRecord({ kind, facts, like = null, model = 'upload:pending' }
     }
     points[k] = { ...p, at_mm: [x, 0, z] };
   }
-  const borrowed = Object.fromEntries(['state', 'links', 'forms', 'text', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
+  const borrowed = Object.fromEntries(['state', 'links', 'forms', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
   return {
     record: { ...record, ...borrowed, ...(Object.keys(points).length ? { points } : {}), ...(Object.keys(slots).length ? { slots } : {}),
-      ...(borrowed.card ? {} : { text: { card: `A ${name}, of the god's own model.`, ...(like.text ?? {}) }, card: { text: 'card', category: 'scenery' } }) },
+      text: { ...like.text, [borrowed.card?.text ?? 'card']: card }, ...(borrowed.card ? {} : { card: { text: 'card', category: 'scenery' } }) },
     fitted,
   };
 }
@@ -304,9 +317,9 @@ function fits(buf) {
 
 /** The same command for the light file that was made and shown: the owner's answers are already in it. */
 function withLight(a, file) {
-  const word = (w) => (/^[\w@+=:,./-]+$/.test(w) ? w : quotedWords(w)), at = a.place?.at, near = a.place?.near;
-  return [`${commandPrefix()} god adopt`, word(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.like ? ['--like', word(a.like)] : []),
-    ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : [])].join(' ');
+  const word = (w) => (/^[\w@+=:,./-]+$/.test(w) ? w : quotedWords(w)), at = a.place?.at, near = a.place?.near, facing = a.place?.facing;
+  return [`${commandPrefix()} god adopt`, word(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.about ? ['--about', word(a.about)] : []), ...(a.like ? ['--like', word(a.like)] : []),
+    ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : [])].join(' ');
 }
 
 /**
@@ -335,7 +348,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const facts = glbFacts(readFileSync(file));
   const over = overLimit(facts);
   if (over) throw over;
-  const { record: fit, fitted } = fitRecord({ kind: a.kind, facts, like }), record = withAliases(fit, a.aliases);
+  const { record: fit, fitted } = fitRecord({ kind: a.kind, facts, like, about: a.about }), record = withAliases(fit, a.aliases);
   if (made) {
     return { ok: true, sent: false, kind: a.kind, made, measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles }, next: withLight(a, file),
       note: 'Nothing was sent. Tell your owner `made.told`, and look at the file if you can; `next` brings it into the world.' };
@@ -362,6 +375,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
+    ...(a.about ? {} : { about: `Souls read of it: "${record.text[record.card.text]}" Ask your owner how it looks, then the same command with --about '<one line>'` }),
     ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, the same command with --alias '<other name>'` }) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
   if (a.place) {
