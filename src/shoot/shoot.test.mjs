@@ -232,6 +232,7 @@ test('on a page still loading, a thing counts once the page built it and it is i
   { // what the page never builds as a thing of its own: nobody can say; what it does build is refused until it is there
     const s = (id, builds, built = {}) => { const h = halfDrawn({ built }); h.__soulsEntity.layer.model = { entities: new Map(builds.map((k) => [k, {}])), resolvedDef: () => undefined }; return says(id, h); };
     assert.deepEqual([s('e_yard', ['e_lamp']), s('e_lamp', ['e_lamp']), s('e_oriel', [])], [null, 'the page does not list it as drawn', 'the page does not list it as drawn']);
+    { const h = halfDrawn({}); h.__soulsEntity.layer.model = { entities: new Map([['e_barn', { def: 'pond' }], ['e_lamp', { def: 'lamp' }]]), resolvedDef: (d) => ({ make: { kind: 'gen', gen: d === 'pond' ? 'lake/1' : 'lamp/1' } }) }; assert.deepEqual([says('e_barn', h), says('e_lamp', h)], [null, 'the page does not list it as drawn'], 'a pond is listed and drawn as ground'); }
     assert.equal(s('e_yard', ['e_yard'], { e_yard: { obj: obj(mesh(0, 0)) } }), true, 'laid over the land: its own spot is the world\'s middle');
   }
   { const h = halfDrawn({ built: { e_yard: { obj: obj(mesh(0, 0)) } } }); h.__soulsEntity.camera.position.constructor = class extends Point { project() { this.x = 9; return this; } }; assert.equal(says('e_yard', h), true, 'wherever the camera looks'); }

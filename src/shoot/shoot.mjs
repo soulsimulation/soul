@@ -189,7 +189,7 @@ async function launch(pw, profile, size) {
  * Runs in the page (serialized: it uses nothing from this module): is `id` drawn, and in the picture? For a page that is
  * still loading: a thing by the page's own record of what it built (the box it draws for a missing model does not count),
  * a body by what is drawn where it stands, a place by any thing in it. What the page draws as part of something else (a
- * window, a pond in the ground) or on a course of its own (a punt) is not among the things it builds: `null`, nobody can
+ * window, a pond or a hill in the ground) or on a course of its own (a punt) is not among the things it builds: `null`, nobody can
  * say. A thing laid over the land (a wood, a paving) has the world's middle for its own spot: the camera is on it
  * already, and that spot says nothing. `true`, `null`, or why not.
  */
@@ -221,7 +221,9 @@ export function inPicture(id) {
   const seen = (n) => { const spot = at(n), p = new P(...spot); if (spot.every((v) => v === 0)) return true; p.y += 0.5; p.project(c); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1; };
   if ([id, ...holds].some((n) => drawn(n) && seen(n))) return true;
   const node = world.nodes.get(id);
-  if (typeof builds?.has === 'function' && !node.soul && !/:(humanoid|body)(@.*)?$/.test(node.kind) && ![node.origin, own(id)].some((k) => built.has(k) || builds.has(k))) return null;
+  // on the page's list and built as a thing: not what shapes the ground (its generators of land and water build none)
+  const made = (k) => { if (built.has(k)) return true; const t = builds.get(k), make = t && e.layer.model.resolvedDef?.(t.def)?.make; return !!t && make?.kind !== 'none' && !/^(landform|lake|cliff|terrace|channel|brush)\//.test(make?.gen ?? ''); };
+  if (typeof builds?.get === 'function' && !node.soul && !/:(humanoid|body)(@.*)?$/.test(node.kind) && ![node.origin, own(id)].some(made)) return null;
   return [id, ...holds].some(drawn) ? 'it is out of the picture' : 'the page does not list it as drawn';
 }
 
