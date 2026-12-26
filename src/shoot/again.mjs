@@ -18,7 +18,7 @@ import { advertisedHistory } from '../pair/address.mjs';
 import { cleanName } from '../soul/clean.mjs';
 import { BPS_MOST, FPS_LEAST, MISSING, TICK_US, cannotDraw, clipSeconds, missingOf, rangeTrack, takeSpan } from './clip.mjs';
 import { pageFor } from './recordings.mjs';
-import { inPicture } from './shoot.mjs';
+import { SIGN_IN_PARAMS, inPicture } from './shoot.mjs';
 
 export const USAGE = 'recordings clip --time <world time, "d3 14:02:11.5"> | --ago <90s, 5m, 1h30m> --from <x,y,z | name> --look <x,y,z | name> [--seconds 10..30] [--out <file.webm>] [--page <url>]';
 /** The flags that say a clip is one of these: a moment by its time, a camera by its place, a file. */
@@ -88,12 +88,15 @@ export function parseAgain(args) {
   if (o.out !== undefined && extname(o.out).toLowerCase() !== '.webm') throw fail('usage', '--out is a .webm file');
   const seconds = clipSeconds(o.seconds), ago = o.ago === undefined ? null : agoOf(o.ago);
   if (ago !== null && ago < seconds * 1e6) throw fail('usage', `the film is ${seconds} s long, so --ago is ${seconds}s or more`);
-  return { timeUs: o.time === undefined ? null : timeOf(o.time), agoUs: ago, from: spotOf('--from', o.from), look: spotOf('--look', o.look), seconds, out: o.out ?? null, page: o.page ?? null };
+  return { timeUs: o.time === undefined ? null : timeOf(o.time), agoUs: ago, from: spotOf('--from', o.from), look: spotOf('--look', o.look), seconds, out: o.out ?? null, page: o.page ?? null, soul: o.soul ?? null };
 }
 
-/** The page at a moment, for a film and for whoever wants to look: its address with the time after `#t=`, nothing else. */
+/** The page at a moment, for a film and for whoever wants to look: its address with the time after `#t=`, and without what
+ *  signs somebody in: it is printed, and passed on. */
 export function momentPage(page, us) {
   const u = new URL(page);
+  for (const p of SIGN_IN_PARAMS) u.searchParams.delete(p);
+  u.username = u.password = '';
   u.hash = us === null ? '' : `t=${us}`;
   return u.href;
 }
@@ -255,7 +258,7 @@ export async function filmAgain({ home, args, world = null, env = {}, cwd = proc
     ok: true, path, bytes: statSync(path).size, seconds: take.seconds, fps: take.fps, size: take.size,
     time: { from: timeWord(take.worldFrom), to: timeWord(take.worldTo), fromUs: take.worldFrom, toUs: take.worldTo },
     camera: { from: round(put.eye), look: round(put.at), ...(put.seen ? { at: cleanName(put.seen.name) } : {}) },
-    again: `recordings clip --time "${timeWord(us)}" --seconds ${o.seconds} --from ${typed(o.from)} --look ${typed(o.look)}`,
+    again: `recordings clip --time "${timeWord(us)}" --seconds ${o.seconds} --from ${typed(o.from)} --look ${typed(o.look)}${o.page ? ` --page ${typed(momentPage(page, null))}` : ''}${o.soul ? ` --soul ${typed(o.soul)}` : ''}`,
     ...(notes.length ? { note: notes.join(' ') } : {}), link: link(), cost,
   };
 }

@@ -105,6 +105,9 @@ test('one moment from three places: the same world time in each answer, and the 
   assert.equal(one.again, 'recordings clip --time "d3 14:02:11.50" --seconds 10 --from 12.4,1.6,-3.1 --look table-4');
   assert.equal(one.link, `${PAGE}#t=${T}`);
   assert.equal(one.path, join(cwd, 'clip-d3-14-02-11.webm'));
+  // A world this home does not hold is named by its address, which both keep, without what signed somebody in.
+  const typed = await film(['--time', 'd3 14:02:11.5', ...THERE, '--page', `${PAGE.replace('://', '://ada:secret@')}?as=Ada&token=secret`, '--soul', 'Wren'], { cwd, home, pw });
+  assert.deepEqual([typed.again, typed.link], [`${one.again} --page "${PAGE}" --soul Wren`, one.link]);
   assert.equal(readFileSync(one.path).length, 1000);
   assert.deepEqual([pw.seen.tracks[0].fromTick, pw.seen.tracks[0].toTick, pw.seen.take.bps], [T / TICK_US, T / TICK_US + 200, BPS_MOST]);
   const two = await film(['--time', one.time.from, '--from', '10,7,-3.5', '--look', 'table-4'], { cwd, home, pw }), three = await film(['--time', one.time.from, '--from', 'Wren', '--look', '10,0,-3', '--out', 'eyes.webm'], { cwd, home, pw });
