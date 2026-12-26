@@ -97,6 +97,7 @@ of the index below: stop here; come back for what a task needs.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
+- `packs`: a thing, an activity or a place from another world of yours.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.

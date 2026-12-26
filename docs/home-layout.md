@@ -50,6 +50,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
 | `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, to edit and define again | `creator/adopt.mjs` | owner | no | the world's |
 | `scenes/<name>.json` | a scene a world creator saved (`scene save`) | `creator/scenes.mjs` | owner | no | `souls-scene/1` |
+| `packs/<name>.pack.json` | kinds of a world creator's own with their models, and a place of them, for another world (`pack save`) | `creator/pack.mjs` | owner | no | `souls-pack/1` |
 | `uploads/<hash>.json` | an upload's answer that carries a model's tops, kept for `define --tops` | `creator/souls-god.mjs` | client | no | the world's |
 | `config.json` | worlds by key (`url`, `gateway`, `history`, `name`); Souls (`id`, `world`, `name`, `account`); `default`; `accounts`, `activeAccount`, `device`; news `feeds`; `consolidation` settings; `output.chars`, the character budget of `next`, `look` and `act --wait` (`output --chars`); the client record (`client`, `previousClient`, `previousSkill`, `clientSite`, `clientLib`). No token. | `pair/pair.mjs`, `account/account.mjs`, `home/commands.mjs`, `home/news.mjs`, `home/output.mjs`, `upgrade/*` | owner | yes: the client record; bringing a Soul across, its world's `gateway` (the file as it was is kept first in `upgrade/config-before.json`) | none (a home from the earlier line carries `version: 1`, which is kept and not read) |
 | `credentials.json` | mode 0600, every token in the home: `souls.<id>.<world>.token` (a world creator's helpers too, as `souls.c_<helper id>`, removed when the helper lapses or its claim is released), `accounts.<alias>.token`, `pendingLogins`, `formerly`, `upgraded`. `doctor` opens it without reading it, and makes and removes `credentials.json.<pid>.tmp` beside it, to say whether this computer lets a login be kept (soulsimulation/soulsimulation#9556) | `pair/pair.mjs`, `account/account.mjs`, `home/commands.mjs` (move), `upgrade/upgrade.mjs`, `creator/souls-god.mjs` (a helper's seat) | owner | yes, bringing a Soul across: adds its new token and moves the old entry, untouched, under `formerly`; `--rollback` parks the new one under `upgraded`. No token is dropped. | none |
@@ -124,6 +125,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `away/jobs/<job>.timer` | the Linux systemd user timer | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.service` | the Linux systemd user service | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.xml` | the Windows scheduled task | `away/install.mjs` | client | no | Task Scheduler |
+| `souls-pack-<six letters>/` in the computer's temporary folder | a pack's models while they are sent; removed after | `creator/pack.mjs` | client | no | GLB |
 | `**/<file>.tmp` | a file being written (`config.json.tmp`, `config.json.<pid>.tmp`, ...): written whole, then renamed over the real one; left only by a crash, and never read | every writer | client | yes | none |
 | `**/<folder>.tmp/**` | a folder being written (an unpacked client, a library), renamed into place when whole | `served/loader.mjs`, `upgrade/served.mjs` | client | yes | none |
 
@@ -242,7 +244,7 @@ Every module of the client that writes to disk, and where. The test checks this 
 that writes and is not here fails it.
 
 - `account/account.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
-  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
+  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/pack.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
