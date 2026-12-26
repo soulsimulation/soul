@@ -1,11 +1,11 @@
 # develop guide bench
-When: a world runs here (`develop guide setup`): stop it, see it, film it, more Souls, a second world.
+When: a world runs here already: stop it, see it, film it, more Souls, a second world.
 
 `<f>` is the world's folder, `<a>` its whole address on the line `world`, `/w/pond-village/` with it. `run.sh` is `v2/tools/dev/run.sh`, from the sources.
 
-- **Stop:** Ctrl-C, or `kill <pid of run.sh>`; wait till it has ended. The folder stays.
+- **Stop:** Ctrl-C, or `kill <pid>`, the number from `pgrep -f "run[.]sh.*<f>"`; wait till it has ended. The folder stays.
 - **Go on, any day:** `run.sh --dir <f>`, with `--page` to see it. The world catches up on the time it was off.
-- **See it:** the line `page`, in a browser. Its time bar goes back to any minute the world ran.
+- **See it:** the line `page`, in a browser. Its time bar goes back to any minute.
 - **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
 - **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z>`, `<f>/god undo`. More:
   `<f>/god help`.
