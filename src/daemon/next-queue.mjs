@@ -96,6 +96,9 @@ export class NextQueue {
   /** soulsimulation#9773: which lines said to this Soul the items `qids` are, just handed: `[qid, said]`. */
   saidIn(qids) { return this.items.filter((i) => i.said && qids.includes(i.id)).map((i) => [i.id, i.said]); }
 
+  /** Whether a line said to this Soul with this `key` waits here, or was handed and not taken. */
+  hasSaid(key) { return this.items.some((i) => i.said?.key === key); }
+
   /** soulsimulation#9773: of the line `id` a reader was handed only the start: the `rest` waits, as its part `part`. */
   keepRest(id, rest, part) {
     const i = this.items.find((x) => x.id === id);

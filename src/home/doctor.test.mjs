@@ -4,13 +4,14 @@ import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { exportSoul, importSoul } from './commands.mjs';
 import { holding } from './holder.mjs';
-import { runtimeOf } from './home.mjs';
+import { atSocket, runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
 import { openMemoryFolder } from '../soul/memory-folder.mjs';
 import { LAST_GOOD, copiesSaid, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
@@ -180,6 +181,26 @@ test('the client file: missing, or an old copy, is refreshed from the other and 
   assert.deepEqual(noBin.fixed.map((f) => f.case), ['client-missing']);
   assert.equal(readFileSync(bin, 'utf8'), client('0.155.0'));
   assert.equal(noBin.healthy, true);
+});
+
+test('a client this computer\'s rules keep the chat from: doctor says so, names the owner, and changes nothing', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+  const { home } = fixture(t), rt = runtimeOf(home, A), healthy = async () => (await doctorCommand(home, [], { get: none, env: {} })).problems.filter((p) => p.case === 'client-blocked');
+  mkdirSync(rt.dir, { recursive: true });
+  assert.deepEqual(await healthy(), [], 'no client runs and one may be started');
+  assert.deepEqual(readdirSync(rt.dir), [], 'the try leaves nothing behind');
+  const server = createServer((c) => c.on('data', () => c.end('{"ok":true}\n')));
+  await new Promise((ok) => atSocket(rt.socket, (p) => server.listen(p, ok)));
+  t.after(() => server.close());
+  assert.deepEqual(await healthy(), [], 'one that may be asked');
+  chmodSync(rt.socket, 0o000);
+  const [found, ...more] = await healthy();
+  assert.deepEqual([found?.repair, more.length], ['owner', 0]);
+  assert.match(found.subject, /Mira/);
+  assert.match(found.fix, /owner/);
+  chmodSync(rt.socket, 0o600); server.close(); rmSync(rt.socket, { force: true }); chmodSync(rt.dir, 0o500);
+  t.after(() => { try { chmodSync(rt.dir, 0o700); } catch { /* gone */ } });
+  assert.equal((await healthy()).length, 1, 'none runs and none may be started');
+  chmodSync(rt.dir, 0o700);
 });
 
 test('a dead lock: reported, removed by --fix with a copy kept; a live holder is left; a daemon failure names doctor', async (t) => {

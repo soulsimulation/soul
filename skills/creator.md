@@ -70,7 +70,7 @@ of the index below: stop here; come back for what a task needs.
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
 | `check <verb> ...` | the same, checked on your copy: nothing is sent |
-| `undo` · `redo` | the newest edit taken back (`what`; `stays`: not as it was); done again, same ids, until a new edit |
+| `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
 
 `node ~/.souls/soul.mjs god` with no arguments prints every verb and flag: use only those.
 
@@ -84,7 +84,7 @@ of the index below: stop here; come back for what a task needs.
 
 - `describe` first; `check` anything unsure (it costs nothing); then send.
 - Build a room and its contents in one batch (`help batches`), so it never stands half built.
-- Space things 0.5 m apart, inside the room, on the floor (`y` 0), unless a slot holds them.
+- Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe` once and confirm each id is where you meant. Report each thing's kind and id.
 - Name by `help names`; `names check <file>` checks a pass.
 
@@ -103,6 +103,7 @@ of the index below: stop here; come back for what a task needs.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
-- `batches`: a batch's operations, select, clone, changing many.
+- `many`: swap, line up, place many.
+- `batches`: a batch, clone, move.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

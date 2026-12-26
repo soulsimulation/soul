@@ -155,7 +155,7 @@ async function get(site, path, within = 30_000) {
   try {
     r = await fetchFresh(`${site}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(within) });
   } catch (e) {
-    throw new Refused('upgrade.unreachable', `${path}: ${e.cause?.code ?? e.message}`);
+    throw new Refused('upgrade.unreachable', `${path}: ${e.notConnected ? e.message : e.cause?.code ?? e.message}`);
   }
   if (path === '/v1/config' && r.headers.get('x-souls-engine') === 'old') throw new Refused('world.previous-engine', `This world has rolled back to the previous engine. Run: ${commandPrefix()} upgrade --rollback`);
   if (r.status >= 300 && r.status < 400) throw new Refused('upgrade.redirect', `${path} answered ${r.status}; no redirect is followed`);

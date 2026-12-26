@@ -114,9 +114,14 @@ test('two Souls told only `join <plan id>` at the same moment are in one build, 
   assert.match(line, new RegExp(`nobody is building it yet.*: \`join ${plan}\`$`));
   assert.equal(cli(SOULS, homes[0], ['look', plan]).build.join, `join ${plan}`);
 
-  const answers = await Promise.all(homes.map((h) => atOnce(h, ['join', plan])));
+  // `inspect` takes the plan's name; `act join:<plan>` is refused by the check and run as the `join` it names
+  const named = cli(SOULS, homes[0], ['inspect', ...cli(SOULS, homes[0], ['inspect', plan]).name.split(' ')]);
+  assert.deepEqual([named.ok, named.id, named.resolved?.id], [true, plan, plan], JSON.stringify(named).slice(0, 400));
+
+  const answers = await Promise.all(homes.map((h, k) => atOnce(h, k ? ['act', `join:${plan}`, '--wait'] : ['join', plan])));
   for (const a of answers) assert.equal(a.ok, true, JSON.stringify(a).slice(0, 400));
   assert.equal(answers[0].joined, answers[1].joined, 'one build');
+  assert.equal(answers[1].as, `join ${plan}`, 'the command that was run in its place');
   assert.ok(answers.some((a) => a.opened), 'one of the two opened it');
   const build = await waitFor(() => { const b = cli(SOULS, homes[0], ['look', plan]).build; return b?.started ? b : null; }, 20_000);
   assert.deepEqual([build.activity, build.members.length], [answers[0].joined, 2]);

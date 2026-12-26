@@ -17,9 +17,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { momentAddress, pageFor, placeOfRecord, readRecordings } from './recordings.mjs';
 import { DAY, keys } from '../history/history.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 export const USAGE = 'moments [--day YYYY-MM-DD] [--days n] [--json]';
 /** Events at one place this close to a row's last are that row, ms. */
@@ -43,7 +45,7 @@ function placesOf(soulDir) {
     const place = placeOfRecord(v);
     if (!place) continue;
     const world = typeof v.world === 'string' ? v.world : null;
-    const row = { place, world, name: flat(v.seen?.[place]) || null, at: v.at };
+    const row = { place, world, name: cleanName(v.seen?.[place]) || null, at: v.at };
     byId.set(v.id, row); placed.push(row);
   }
   placed.sort((a, b) => a.at.localeCompare(b.at));
@@ -135,7 +137,7 @@ function historyBase(home, world) {
 }
 
 /** Whether a world still serves a day of its history: a HEAD of that day's public event index. yes, no or unknown. */
-export async function servedDay(base, day, { fetchFn = fetch, ms = ASK_MS } = {}) {
+export async function servedDay(base, day, { fetchFn = fetchFresh, ms = ASK_MS } = {}) {
   if (!base) return 'unknown';
   try {
     const r = await fetchFn(new URL(keys.events(day), base), { method: 'HEAD', signal: AbortSignal.timeout(ms) });

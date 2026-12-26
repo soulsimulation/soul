@@ -6,6 +6,7 @@
 import { handsOnCrew } from '../daemon/refusal.mjs';
 import { nameIn, UNKNOWN_HERE } from '../together/members.mjs';
 import { bodiesOf, shown } from './load-waits.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
@@ -14,7 +15,7 @@ const idIn = (v) => (ID.test(String(v ?? '')) ? v : null);
  *  `{note?, next?}`. A name is in `note` alone, and one the copy does not hold is not named; `next` is a command where
  *  there is one: none for a hold that others keep with this Soul (`mine`). */
 export function holdSaid(rows, n, f, mine = []) {
-  const known = (id) => (id !== null && nameIn(rows, id) !== UNKNOWN_HERE ? shown(nameIn(rows, id)) || null : null);
+  const known = (id) => (id !== null && nameIn(rows, id) !== UNKNOWN_HERE ? nameSaid(nameIn(rows, id)) || null : null);
   if (n.what === 'hold-out-of-reach') {
     const by = f[7] === undefined || f[7] === null ? [] : bodiesOf(f[7]), way = f[8] === undefined || f[8] === null ? undefined : idIn(f[8]);
     const names = by.map(known).filter(Boolean), more = by.length - names.length, holders = [...names, ...(more ? [more === 1 ? 'one other' : `${more} others`] : [])];

@@ -9,6 +9,7 @@
 // trying on foot. Routing a walk up such a stair is the engine's walk, not this.
 import { bodyOf } from '../brief/brief.mjs';
 import { metresFrom, placeOf } from '../daemon/reads.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** How far from the place's part a way up may stand, metres. */
 export const WAY_M = 8;
@@ -41,7 +42,7 @@ export function placeCheck(rows, kinds, me, id) {
   // Raised: every floor of it is above a step (a deck at 2 m; not a building whose ground floor is walked into).
   const high = floors.length && floors.every((f) => heightOf(f) >= RAISED_MM) ? Math.min(...floors.map(heightOf)) : null;
   if (high === null) return out;
-  const part = /:floor$/.test(target.kind) ? rows.get(target.parent) ?? target : target, name = part.name ?? part.id;
+  const part = /:floor$/.test(target.kind) ? rows.get(target.parent) ?? target : target, name = nameSaid(part.name, part.id);
   // Beside it: near the part where the copy places it, or near the body (a walk to it ends beside it); a deck placed
   // by its outline alone sits at its parent's origin, which says nothing of where it is (`reads.mjs` `placeOf`).
   const froms = [placeOf(rows, part.id)?.posed ? metresFrom(rows, part.id) : null, metresFrom(rows, body.id)].filter(Boolean);
@@ -57,7 +58,7 @@ export function placeCheck(rows, kinds, me, id) {
     return out;
   }
   out.why = up
-    ? `${name} is raised (${metresText(high)} up). ${up.r.id === part.id ? `${up.r.name} (${up.r.id}) is a stair` : `${up.r.name} (${up.r.id}) stands beside it`}, but the walk did not climb it: no way up on foot is known here`
+    ? `${name} is raised (${metresText(high)} up). ${up.r.id === part.id ? `${nameSaid(up.r.name)} (${up.r.id}) is a stair` : `${nameSaid(up.r.name)} (${up.r.id}) stands beside it`}, but the walk did not climb it: no way up on foot is known here`
     : `${name} is raised (${metresText(high)} up) and nothing beside it leads up: there is no way up on foot`;
   return out;
 }

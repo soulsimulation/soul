@@ -609,6 +609,7 @@ test('#4980: a socket given up over a stalled network is let go at once; an act 
     a = await request(rt.socket, { op: 'act', verb: 'r2:switch_on', target: LAMP });
     outputs.push(JSON.stringify(a));
     assert.equal(a.sent, false, `held while the socket is let go: ${JSON.stringify(a).slice(0, 300)}`);
+    assert.match(a.unsent, /^NOT sent: .*does not reach the world/, 'said in words, first');
     await sleep(3000);
     assert.equal((await status()).connected, false, 'still not connected while the network is stalled');
   } finally {

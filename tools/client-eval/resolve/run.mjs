@@ -27,7 +27,7 @@ import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
-import { engine, served, stopStarted } from '../search/run.mjs';
+import { engine, movedLine, served, stopStarted, todays } from '../search/run.mjs';
 import { atEnd } from '../ends.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -88,7 +88,10 @@ async function timed(way, p, ask) {
 
 async function up(dir) {
   const eng = await engine();
-  return served('eden', SET.world, join(dir, 'eden'), eng, { cast: process.argv.includes('--no-cast') ? [] : SET.world.cast });
+  const { world, queries, moved } = await todays('eden', SET.world, SET.phrases, join(dir, 'eden'), eng);
+  if (moved) console.log(`eden: the template changed since the set was pinned: ${movedLine(moved)}`);
+  SET.phrases = queries;
+  return served('eden', world, join(dir, 'eden'), eng, { cast: process.argv.includes('--no-cast') ? [] : world.cast });
 }
 
 async function main(argv) {

@@ -27,6 +27,30 @@
      "batch": "worlds/patches/mars-about-20261205/batch.json"
     }
    ]
+  },
+  "bombay": {
+   "template": "worlds/templates/mars-bombay-beach.json",
+   "map": "content/worlds/mars/map.json",
+   "factsSha256": null,
+   "rows": 1,
+   "steps": [
+    {
+     "about": "worlds/templates/mars-bombay-beach.json"
+    }
+   ]
+  },
+  "big": {
+   "template": "worlds/templates/eden-2026.json",
+   "town": "worlds/templates/mars-bombay-beach.json",
+   "questions": "eden",
+   "map": "content/worlds/eden/map.json",
+   "factsSha256": null,
+   "rows": 1,
+   "steps": [
+    {
+     "batch": "worlds/patches/eden-2026-about-20261205/batch.json"
+    }
+   ]
   }
  },
  "queries": [
@@ -818,6 +842,548 @@
    "q": "the low table with the floor cushions",
    "accept": [
     { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-129", "name": "Tool Library Low Table" }
+   ]
+  },
+  {
+   "id": "b01",
+   "world": "bombay",
+   "group": "name",
+   "q": "the café",
+   "accept": [
+    {
+     "origin": "e_a45d7244",
+     "name": "the-cafe"
+    },
+    {
+     "origin": "e_a45d7244/cafe",
+     "name": "Cafe"
+    }
+   ]
+  },
+  {
+   "id": "b02",
+   "world": "bombay",
+   "group": "name",
+   "q": "the church",
+   "accept": [
+    {
+     "origin": "e_47cd8906",
+     "name": "the-church"
+    }
+   ]
+  },
+  {
+   "id": "b03",
+   "world": "bombay",
+   "group": "name",
+   "q": "the pier",
+   "accept": [
+    {
+     "origin": "e_9576110f",
+     "name": "the-pier"
+    },
+    {
+     "origin": "e_9576110f.pier",
+     "name": "the-pier"
+    }
+   ]
+  },
+  {
+   "id": "b04",
+   "world": "bombay",
+   "group": "name",
+   "q": "the pub",
+   "accept": [
+    {
+     "origin": "e_78db1704",
+     "name": "the-inn"
+    }
+   ]
+  },
+  {
+   "id": "b05",
+   "world": "bombay",
+   "group": "name",
+   "q": "the drive-in cinema",
+   "accept": [
+    {
+     "origin": "e_3c31238f",
+     "name": "the-drive-in"
+    },
+    {
+     "origin": "e_c83cd912",
+     "name": "drive-in-screen"
+    }
+   ]
+  },
+  {
+   "id": "b06",
+   "world": "bombay",
+   "group": "name",
+   "q": "the main highway",
+   "accept": [
+    {
+     "origin": "e_22071312",
+     "name": "highway-111"
+    }
+   ]
+  },
+  {
+   "id": "b07",
+   "world": "bombay",
+   "group": "name",
+   "q": "the train station in town",
+   "accept": [
+    {
+     "origin": "e_094bfedc",
+     "name": "halt-town"
+    }
+   ]
+  },
+  {
+   "id": "b08",
+   "world": "bombay",
+   "group": "name",
+   "q": "the dojo",
+   "accept": [
+    {
+     "origin": "e_3d8d921c",
+     "name": "dojo"
+    }
+   ]
+  },
+  {
+   "id": "b09",
+   "world": "bombay",
+   "group": "name",
+   "q": "the Mimos building",
+   "accept": [
+    {
+     "origin": "e_5cb8f822",
+     "name": "mimos"
+    }
+   ]
+  },
+  {
+   "id": "b10",
+   "world": "bombay",
+   "group": "name",
+   "q": "the Freeside building",
+   "accept": [
+    {
+     "origin": "e_2f141d09",
+     "name": "freeside"
+    }
+   ]
+  },
+  {
+   "id": "b11",
+   "world": "bombay",
+   "group": "use",
+   "q": "a bed for the night",
+   "accept": [],
+   "acceptKinds": [
+    "eden:bed",
+    "eden:mars_freeside_mattress",
+    "eden:mars_freeside_mattress_2"
+   ]
+  },
+  {
+   "id": "b12",
+   "world": "bombay",
+   "group": "use",
+   "q": "something to cook dinner on",
+   "accept": [
+    {
+     "origin": "e_36bd67b1",
+     "name": "griddle-cart"
+    }
+   ],
+   "acceptKinds": [
+    "eden:campfire",
+    "eden:mars_fire_bowl_fire",
+    "eden:stove"
+   ]
+  },
+  {
+   "id": "b13",
+   "world": "bombay",
+   "group": "use",
+   "q": "somewhere to wash my hands",
+   "accept": [
+    {
+     "origin": "e_ea7ff9f0",
+     "name": "sink-counter-lip"
+    },
+    {
+     "origin": "e_8e213036",
+     "name": "sink-counter-lip-2"
+    }
+   ],
+   "acceptKinds": [
+    "eden:sink",
+    "eden:washbasin"
+   ]
+  },
+  {
+   "id": "b14",
+   "world": "bombay",
+   "group": "use",
+   "q": "I want to take a shower",
+   "accept": [
+    {
+     "origin": "e_3d7d4890",
+     "name": "showers"
+    },
+    {
+     "origin": "e_3d7d4890/shower-2",
+     "name": "Shower bay 2 (north-east bay)"
+    },
+    {
+     "origin": "e_3d7d4890/shower-1",
+     "name": "Shower bay 1 (south-west bay)"
+    }
+   ]
+  },
+  {
+   "id": "b15",
+   "world": "bombay",
+   "group": "use",
+   "q": "somewhere to play pool",
+   "accept": [
+    {
+     "origin": "e_046e9fb2",
+     "name": "bar-pool"
+    },
+    {
+     "origin": "e_78db1704",
+     "name": "the-inn"
+    }
+   ]
+  },
+  {
+   "id": "b16",
+   "world": "bombay",
+   "group": "use",
+   "q": "where can I buy groceries",
+   "accept": [
+    {
+     "origin": "e_4fc310dd",
+     "name": "the-market"
+    },
+    {
+     "origin": "e_c0cbf6e2",
+     "name": "shop-counter"
+    },
+    {
+     "origin": "e_cd4aab0c",
+     "name": "shop-shelf-w-1"
+    },
+    {
+     "origin": "e_9dd41af4",
+     "name": "shop-aisle-1"
+    }
+   ]
+  },
+  {
+   "id": "b17",
+   "world": "bombay",
+   "group": "use",
+   "q": "something to water the plants with",
+   "accept": [
+    {
+     "origin": "e_89b3fb97",
+     "name": "watering-can"
+    }
+   ]
+  },
+  {
+   "id": "b18",
+   "world": "bombay",
+   "group": "use",
+   "q": "where can I catch the bus",
+   "accept": [
+    {
+     "origin": "e_c1f24cf6",
+     "name": "bus-stop-inn"
+    },
+    {
+     "origin": "e_8a2d1c90",
+     "name": "bus-stop-beach"
+    },
+    {
+     "origin": "e_c5e18984",
+     "name": "bus-stop-cafe"
+    },
+    {
+     "origin": "e_c5582cd3",
+     "name": "bus-stop-camp"
+    },
+    {
+     "origin": "e_d33a795f",
+     "name": "the-bus"
+    }
+   ]
+  },
+  {
+   "id": "b19",
+   "world": "bombay",
+   "group": "use",
+   "q": "I need a toilet",
+   "accept": [],
+   "acceptKinds": [
+    "eden:mars_fidelity_toilet_1",
+    "eden:toilet"
+   ]
+  },
+  {
+   "id": "b20",
+   "world": "bombay",
+   "group": "use",
+   "q": "swings to play on",
+   "accept": [],
+   "acceptKinds": [
+    "eden:sea_swing",
+    "eden:swings"
+   ]
+  },
+  {
+   "id": "b21",
+   "world": "bombay",
+   "group": "place",
+   "q": "the lamp in the café",
+   "accept": [
+    {
+     "origin": "e_8a186150",
+     "name": "cafe-lamp"
+    }
+   ]
+  },
+  {
+   "id": "b22",
+   "world": "bombay",
+   "group": "place",
+   "q": "a fence around an empty lot",
+   "accept": [],
+   "acceptKinds": [
+    "eden:fence",
+    "eden:lot_fence",
+    "eden:lot_fence_boards",
+    "eden:lot_fence_wide"
+   ]
+  },
+  {
+   "id": "b23",
+   "world": "bombay",
+   "group": "place",
+   "q": "the bookshelf in the tool library",
+   "accept": [
+    {
+     "origin": "e_2eb25df6",
+     "name": "tool-library-bookshelf-timber"
+    }
+   ]
+  },
+  {
+   "id": "b24",
+   "world": "bombay",
+   "group": "place",
+   "q": "old pier posts sticking out of the water",
+   "accept": [],
+   "acceptKinds": [
+    "eden:pier_stump"
+   ]
+  },
+  {
+   "id": "b25",
+   "world": "bombay",
+   "group": "place",
+   "q": "the kettle on the tea table",
+   "accept": [
+    {
+     "origin": "e_40ea7af0",
+     "name": "table-kettle"
+    }
+   ]
+  },
+  {
+   "id": "b26",
+   "world": "bombay",
+   "group": "place",
+   "q": "the mattresses at Freeside",
+   "accept": [
+    {
+     "origin": "e_ac96f8d3",
+     "name": "freeside-mattress"
+    },
+    {
+     "origin": "e_15fb4210",
+     "name": "freeside-mattress-2"
+    }
+   ]
+  },
+  {
+   "id": "b27",
+   "world": "bombay",
+   "group": "place",
+   "q": "the mailboxes outside the pub",
+   "accept": [],
+   "acceptKinds": [
+    "eden:mailbox"
+   ]
+  },
+  {
+   "id": "b28",
+   "world": "bombay",
+   "group": "place",
+   "q": "the wagons behind the locomotive",
+   "accept": [
+    {
+     "origin": "e_80feb9f7",
+     "name": "train-wagon-1"
+    },
+    {
+     "origin": "e_3977b844",
+     "name": "train-wagon-2"
+    }
+   ]
+  },
+  {
+   "id": "b29",
+   "world": "bombay",
+   "group": "place",
+   "q": "the laptop next to the projector",
+   "accept": [
+    {
+     "origin": "e_695e0864",
+     "name": "presenter-laptop"
+    }
+   ]
+  },
+  {
+   "id": "b30",
+   "world": "bombay",
+   "group": "place",
+   "q": "a fire hydrant on the street",
+   "accept": [],
+   "acceptKinds": [
+    "eden:hydrant"
+   ]
+  },
+  {
+   "id": "b31",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a wall made of old TVs",
+   "accept": [
+    {
+     "origin": "e_a2e65a5e",
+     "name": "the-old-sets"
+    }
+   ]
+  },
+  {
+   "id": "b32",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a heap of old tyres",
+   "accept": [],
+   "acceptKinds": [
+    "eden:yard_heap_tyres"
+   ]
+  },
+  {
+   "id": "b33",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "an old boat left in a yard",
+   "accept": [
+    {
+     "origin": "e_d4a31bea",
+     "name": "boat"
+    },
+    {
+     "origin": "e_688ed489",
+     "name": "boat-2"
+    }
+   ],
+   "acceptKinds": [
+    "eden:yard_heap_boat"
+   ]
+  },
+  {
+   "id": "b34",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a rusty old car",
+   "accept": [],
+   "acceptKinds": [
+    "eden:old_car",
+    "eden:old_pickup"
+   ]
+  },
+  {
+   "id": "b35",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a house that has fallen down",
+   "accept": [],
+   "acceptKinds": [
+    "eden:fallen_house"
+   ]
+  },
+  {
+   "id": "b36",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a tall palm tree",
+   "accept": [],
+   "acceptKinds": [
+    "eden:fan_palm"
+   ]
+  },
+  {
+   "id": "b37",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "a little shed in somebody's yard",
+   "accept": [],
+   "acceptKinds": [
+    "eden:yard_hut"
+   ]
+  },
+  {
+   "id": "b38",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "gas bottles leaning against a wall",
+   "accept": [],
+   "acceptKinds": [
+    "eden:wall_lean_gas"
+   ]
+  },
+  {
+   "id": "b39",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "tyres laid out in a circle",
+   "accept": [
+    {
+     "origin": "e_0d56a73c",
+     "name": "tire-ring"
+    }
+   ]
+  },
+  {
+   "id": "b40",
+   "world": "bombay",
+   "group": "incidental",
+   "q": "the beanbag by the fire",
+   "accept": [
+    {
+     "origin": "e_6825671a",
+     "name": "field-beanbag"
+    }
    ]
   }
  ]

@@ -104,8 +104,8 @@ test('A2: look says which named place the Soul is in, and lists the named places
   assert.deepEqual(b.place, { name: 'Stage', id: byName(rows, 'Stage').id, in: 'Cinema, Campus' });
   const named = b.outward.filter((c) => c.kind === 'eden:place');
   // The pond is 14 m east of the body; the lobby is on the other storey of the hall the body stands in.
-  assert.deepEqual(named, [{ name: 'Pond', kind: 'eden:place', id: byName(rows, 'Pond').id, away: '14 m' }]);
+  assert.deepEqual(named, [{ name: 'Pond', kind: 'eden:place', id: byName(rows, 'Pond').id, away: '14 m E' }]);
   const out = brief(rowsOf(world({ body: [2, 0, -20] })), { me });
   assert.deepEqual(out.place, { name: 'Campus', id: byName(rows, 'Campus').id });
-  assert.deepEqual(out.outward.filter((c) => c.kind === 'eden:place').map((c) => `${c.name} ${c.away}`), ['Cinema 21 m', 'Stage 25 m', 'Pond 40 m']);
+  assert.deepEqual(out.outward.filter((c) => c.kind === 'eden:place').map((c) => `${c.name} ${c.away}`), ['Cinema 21 m E', 'Stage 25 m E', 'Pond 40 m E']);
 });

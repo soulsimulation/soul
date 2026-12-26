@@ -14,8 +14,10 @@
 // as a move must keep them (`replica::wasm` `spot_of`). A clone is an import (`genesis.mjs` `importOf`) of a file that
 // holds the copies under new ids, beside the nodes they name: placed parents first, a level an edit, then the links.
 
+import { createHash } from 'node:crypto';
 import { batchValue, FORMAT } from './genesis.mjs';
 import { F_TINT, tintRows } from './recolor.mjs';
+import { cleanName, nameSaid, saidWords } from '../soul/clean.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -100,14 +102,14 @@ const shifted = (pts, dx, dz) => pts.map(([x, z]) => [Number(x) + dx, Number(z) 
 
 /**
  * The batch that moves each of `refs` by `by` ([dx, dz] metres) on `nodes` (an export of the copy), turned to `yaw`
- * (radians) when given. `lift(xUm, zUm)` is the open ground's height there (µm, null off it), for things resting on
+ * (radians) when given; each may be a function of the ref instead (`arrange.mjs`), and `called(id)` names it in a refusal. `lift(xUm, zUm)` is the open ground's height there (µm, null off it), for things resting on
  * `ground` (its id). A ref under another ref rides with it. Gives { ops, says } or a refusal by name.
  */
-export function moveByOps(nodes, refs, by, { yaw, ground, lift } = {}) {
+export function moveByOps(nodes, refs, by, { yaw, ground, lift, called = (id) => id } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const missing = refs.filter((r) => !byId.has(r));
   if (!refs.length || missing.length) return no('move.where', `move <id> --by dx,dz: no ${missing.join(', ') || 'id'} in this world`);
-  const [dx, dz] = by.map((v) => Math.round(v * 1000));
+  const byOf = typeof by === 'function' ? by : () => by, yawOfRef = typeof yaw === 'function' ? yaw : () => yaw;
   const chosen = new Set(refs);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
   const ops = [];
@@ -115,26 +117,28 @@ export function moveByOps(nodes, refs, by, { yaw, ground, lift } = {}) {
     const n = byId.get(id);
     if (n.parent === null) return no('edit.root', 'the world\'s root is never moved');
     if (under(n)) continue;
+    const [dx, dz] = byOf(id).map((v) => Math.round(v * 1000)), turn = yawOfRef(id);
     // A shape (a footpath, a lawn, a place) stands at its parent's origin and draws its points: they move, not it.
     const shape = [F.OUTLINE, F.LINE].filter((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
     if (shape.length) {
       for (const f of shape) ops.push({ op: 'set', node: id, field: f, value: shifted(n.fields[f], dx, dz) });
       continue;
     }
-    if (!n.pose) return no('move.no-pose', `${id} has no spot to move from`);
+    if (!n.pose) return no('move.no-pose', `${called(id)} has no spot to move from`);
     const [x, y, z] = n.pose.at.map(um), nx = x + dx * 1000, nz = z + dz * 1000;
     let ny = y;
     if (n.parent === ground && lift) {
       const h0 = lift(x, z), h1 = lift(nx, nz);
-      if (h1 === null) return no('move.off-the-ground', `${id} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
+      if (h1 === null) return no('move.off-the-ground', `${called(id)} would be off the world's ground at ${nx / 1e6}, ${nz / 1e6}`);
       ny = y + (h1 - (h0 ?? h1));
     }
     ops.push({
-      op: 'move', node: id, atUm: [nx, ny, nz], orientation: yaw === undefined ? n.pose.orientation.map(um) : quatOf(yaw),
+      op: 'move', node: id, atUm: [nx, ny, nz], orientation: turn === undefined ? n.pose.orientation.map(um) : quatOf(turn),
       ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
     });
   }
-  return { ops, says: `moved ${new Set(ops.map((o) => o.node)).size} by (${by[0]}, ${by[1]}) m` };
+  const many = new Set(ops.map((o) => o.node)).size, still = typeof by !== 'function' && !by[0] && !by[1];
+  return { ops, says: still && yaw !== undefined ? `turned ${many}` : `moved ${many}${typeof by === 'function' ? '' : ` by (${by[0]}, ${by[1]}) m${yaw === undefined ? '' : ', and turned'}`}` };
 }
 
 const supportOf = (s) => (!s ? { which: 0 } : { which: s.which, ...(s.node ? { node: s.node } : {}), ...(s.height !== undefined ? { height: Number(s.height) } : {}) });
@@ -161,6 +165,7 @@ export function cloneFile(nodes, ref, { at, count = 1, step, yaw, ground, lift, 
   const src = byId.get(String(ref ?? ''));
   if (!src) return no('clone.where', `clone <id>: no ${ref} in this world`);
   if (src.parent === null || !src.pose) return no('clone.where', `${ref} is not a thing to copy`);
+  for (let n = nodes.find((x) => x.fields?.[25] !== undefined); n; n = byId.get(n.parent)) if (n === src) return no('clone.where', `${ref} is the open ground, or holds it: not a thing to copy`);
   if (!(Number.isInteger(count) && count >= 1 && count <= CLONES_MOST)) return no('clone.count', `--count is 1 to ${CLONES_MOST}`);
   const ids = subtree(kidsOf(nodes), src.id), inside = new Set(ids);
   const s = step ?? [Math.max(2, ((width ?? 0) / 1000) * 1.5), 0];
@@ -279,6 +284,24 @@ const inside = (p, ring) => {
   }
   return yes;
 };
+/** Whether rings `a` and `b` lie over each other or within 0.25 m: a corner in the other or at its edge, or edges that cross. */
+function touch(a, b) {
+  const edges = (r) => r.map((p, i) => [p, r[(i + 1) % r.length]]), side = ([p, q], x) => Math.sign((q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]));
+  const off = (x, [p, q]) => { const d = [q[0] - p[0], q[1] - p[1]], t = Math.max(0, Math.min(1, ((x[0] - p[0]) * d[0] + (x[1] - p[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1))); return Math.hypot(x[0] - p[0] - t * d[0], x[1] - p[1] - t * d[1]); };
+  const near = (r, s) => r.some((x) => inside(x, s) || edges(s).some((e) => off(x, e) <= 0.25));
+  return near(a, b) || near(b, a) || edges(a).some((e) => edges(b).some((f) => side(e, f[0]) !== side(e, f[1]) && side(f, e[0]) !== side(f, e[1])));
+}
+/** The middles ([x, z] m) of the groups of `rings` that touch no other group: one for a region drawn by several nodes, more for places that only share a name. */
+function groupsOf(rings) {
+  const left = [...rings], out = [];
+  while (left.length) {
+    const group = [left.shift()];
+    for (let k = 0; k < group.length; k++) for (let i = left.length - 1; i >= 0; i--) if (touch(group[k], left[i])) group.push(...left.splice(i, 1));
+    const all = group.flat(), mid = (n) => (Math.min(...all.map((p) => p[n])) + Math.max(...all.map((p) => p[n]))) / 2;
+    out.push([mid(0), mid(1)].map((v) => Math.round(v * 10) / 10));
+  }
+  return out;
+}
 
 /**
  * The named areas on `nodes` (an export of the copy): each node with an outline (field 11, [[x, z] mm] in its own
@@ -299,7 +322,8 @@ export function areasOf(nodes, names) {
 /**
  * `select --in <area name>`: the named area `asked` names on `nodes`, by its name or one of its other names (any case;
  * a hyphen reads as a space). One area may be drawn by more than one node of the same name (a region's zone and its
- * area): each counts. Gives { ok: true, name, ids, rings }; an unknown name is refused `select.area-unknown`, a name two
+ * area): each counts, and `apart` holds the middles when some of them don't touch (two places of one name, for the
+ * answer to say). Gives { ok: true, name, ids, rings, apart? }; an unknown name is refused `select.area-unknown`, a name two
  * areas answer to `select.area-ambiguous`, each with `choices` (area names, nearest first, at most AREA_CHOICES_MOST),
  * every one of which works as the next `--in`.
  */
@@ -308,7 +332,10 @@ export function areaNamed(nodes, names, asked) {
   const hit = areas.filter((a) => a.names.includes(want)), titles = [...new Set(hit.map((a) => a.name))];
   const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in "${choices[0]}" ...; the areas: ${choices.join(', ')}` } : {}) });
   if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
-  if (titles.length === 1) return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings: hit.map((a) => a.ring) };
+  if (titles.length === 1) {
+    const rings = hit.map((a) => a.ring), apart = groupsOf(rings);
+    return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings, ...(apart.length > 1 ? { apart } : {}) };
+  }
   // nearest first: a name that holds the words or is held by them, then by edits to the nearest of its names
   const score = new Map();
   for (const a of areas) {
@@ -329,20 +356,23 @@ export function selectIn(nodes, names, words) {
   return within.ok === false ? within : { within };
 }
 
+/** Rooms, floors and named places: never selected, and not counted as things in one. */
+const NO_THING = /^eden:(room|floor|place|extent)$/;
 /**
  * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name),
  * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
  * ([x, z] metres, within `radius` m, default 10) and `within` (a named area, `areaNamed`'s answer: what stands inside
  * one of its rings, not the area's own nodes). The world's root, the open ground and rooms and floors (a building's
- * own parts) are never selected. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
+ * own parts) are never selected. `ids`: these alone; `not`: all but these. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
  */
-export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within } = {}, most = 1000) {
+export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within, ids, not } = {}, most = 1000) {
+  const only = ids && new Set(ids), but = new Set(not ?? []);
   const byId = new Map(nodes.map((n) => [n.id, n])), spots = spotsOf(nodes);
   const isUnder = (n, id) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p.id === id) return true; return false; };
   const out = [];
   for (const n of nodes) {
     const k = String(n.kind).split('@')[0];
-    if (n.parent === null || n.fields?.[25] !== undefined || /^eden:(room|floor|place|extent)$/.test(k)) continue;
+    if (n.parent === null || n.fields?.[25] !== undefined || NO_THING.test(k) || (only && !only.has(n.id)) || but.has(n.id)) continue;
     // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
     // any kind whose name holds it
     if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
@@ -353,14 +383,33 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     if (area && !(s.x >= Math.min(area[0], area[2]) && s.x <= Math.max(area[0], area[2]) && s.z >= Math.min(area[1], area[3]) && s.z <= Math.max(area[1], area[3]))) continue;
     if (near && Math.hypot(s.x - near[0], s.z - near[1]) > radius) continue;
     if (within && (within.ids.includes(n.id) || !within.rings.some((r) => inside([s.x, s.z], r)))) continue;
-    out.push({ id: n.id, kind: k, ...(nm ? { name: nm } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
+    out.push({ id: n.id, kind: k, ...(nm ? { name: cleanName(nm) } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
     if (out.length >= most) break;
   }
   return out;
 }
 
+/**
+ * `--ids` and `--not`, ids with commas between, as lists for `selectOf`: `{ ids, not }`, or the refusal of one that is no
+ * thing on `nodes` (gone, mistyped, or a room), by its id: a change of "these two" never takes one alone.
+ */
+export function idsOf(nodes, { ids, not } = {}) {
+  const out = {}, byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const [flag, words] of [['ids', ids], ['not', not]]) {
+    if (words === undefined) continue;
+    const list = [...new Set(String(words).split(',').map((t) => t.trim()).filter(Boolean))];
+    if (!list.length) return no('select.flag', `--${flag} takes ids with commas between`);
+    const lost = list.find((id) => !byId.has(id) || byId.get(id).parent === null || NO_THING.test(plainKind(byId.get(id))));
+    if (lost !== undefined) return no('select.id-unknown', byId.has(lost) ? `${lost} is ${plainKind(byId.get(lost))}, not a thing to select` : `no thing ${lost} here: find lists them. Nothing changed`);
+    out[flag] = list;
+  }
+  return out;
+}
+
 /** What a `select` does with what it picks, and the filters that pick it. */
-export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
+/** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */
+export const ARRANGE_ACTS = ['lineUp', 'spread', 'between', 'face'], ARRANGE_FLAG = { lineUp: 'line-up' };
 /**
  * soulsimulation/soulsimulation#9877: why `select`'s words `w` pick more than they say, or null. A filter that got lost
  * on the way must never widen a change to the whole world, so a change needs a filter (a list needs none), and a radius
@@ -371,8 +420,82 @@ export function selectRefusal(w) {
   if (blank) return `--${blank} has no value`;
   if (given('radius') && !given('near')) return '--radius <m> goes with --near x,z';
   const act = SELECT_ACTS.find(given);
-  if (act && !SELECT_FILTERS.some(given)) return `select --${act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
+  if (act && !SELECT_FILTERS.some(given)) return `select --${ARRANGE_FLAG[act] ?? act} needs a filter: --kind, --name, --in, --area, --near or --ids. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
   return null;
+}
+
+/** A change of more things than this, those in them counted, waits for a yes (`--expect <n>-<mark>`), so nobody changes many things unread. */
+export const SELECT_LARGE = 20;
+/** What stands in `ids`: `{ ids, things }`, all of it, and how many of it are things (no room, floor or named place). */
+export function underOf(nodes, ids) {
+  const chosen = new Set(ids), kids = kidsOf(nodes), kind = new Map(nodes.map((n) => [n.id, String(n.kind).split('@')[0]])), under = new Set(ids.flatMap((id) => subtree(kids, id)).filter((id) => !chosen.has(id)));
+  return { ids: [...under], things: [...under].filter((id) => !NO_THING.test(kind.get(id))).length };
+}
+/** The mark of a change: of the `world`, of every thing it takes in (`ids`, in any order), of what `w`'s words do to them and, for
+ *  a move, of where they are (`at`), so that `--expect` holds for this change, once. It says what was read, not who said yes. */
+export const markOf = (ids, w, { world = null, at = null } = {}) => createHash('sha256').update(JSON.stringify([world, [...ids].sort(), DOES.map((k) => [k, w[k] === false ? undefined : w[k]]), at])).digest('hex').slice(0, 8);
+const DOES = [...SELECT_ACTS, 'keepTitle', 'dropContents', 'part', 'yaw', 'gap'], MOVES = ['by', ...ARRANGE_ACTS];
+/**
+ * What `w`'s change of `ids` takes in: `under`, how many things in them go with it (a removal, a replacement), `along`, how
+ * many stay in them (they ride along on a move, and are not recoloured), and its mark. A move is marked by where each of
+ * them is, so the same `--by` sent twice, or from two windows, moves them once.
+ */
+export function changeOf(nodes, ids, w, world) {
+  const takes = !!w.remove || w.replace !== undefined, held = underOf(nodes, ids), byId = new Map(nodes.map((n) => [n.id, n]));
+  const at = MOVES.some((k) => w[k] !== undefined && w[k] !== false) ? [...ids].sort().map((id) => { const { parent, pose } = byId.get(id) ?? {}; return [parent, pose]; }) : null;
+  return { under: takes ? held.things : 0, along: takes ? 0 : held.things, moves: at !== null, mark: markOf(takes ? [...ids, ...held.ids] : ids, w, { world, at }) };
+}
+/**
+ * Why a change of `count` things is not made yet, or null. Many, `under` more in them counted, need the yes this gives
+ * as `expect` (`<count>-<mark>`): it holds for these things and this change, not for as many others that came since. A
+ * bare number in `expect` is only how many there should be, and does for a small change. `where`: words on where they stand.
+ */
+export function countRefusal(count, expect, { under = 0, kinds = [], mark = '', where = '' } = {}) {
+  const yes = `${count}-${mark}`, bare = /^\d+$/.test(String(expect ?? '')), large = count + under > SELECT_LARGE;
+  if (expect === yes || (!large && (expect === undefined || (bare && Number(expect) === count)))) return null;
+  const what = `${count} thing${count === 1 ? '' : 's'}${kinds.length ? ` (${kinds.join(', ')})` : ''}${under ? `, and ${under} in ${count === 1 ? 'it' : 'them'}` : ''}${where}`;
+  const also = { count, ...(under ? { in_them: under } : {}), expect: yes };
+  if (expect === undefined || (bare && Number(expect) === count)) return { ...no('select.how-many', `this would change ${what}. Nothing changed yet`), ...also };
+  return { ...no('select.count-changed', `${bare ? `--expect ${expect}, and it is ${what}` : `not the things, or not the change, that --expect ${expect} stands for: now it is ${what}`}. Nothing changed`), ...also };
+}
+/** Where `ids` stand when it is not one room, or all of it outside: ` in 2 rooms and outside: Kitchen 8, Hall 10, outside 6`.
+ *  `roomOf` gives the room (or the building) a thing is in, `{ id, name }`, null outside. */
+export function roomsSaid(ids, roomOf) {
+  const by = new Map(), name = new Map();
+  for (const id of ids) { const r = roomOf(id), k = r?.id ?? null; name.set(k, r?.name); by.set(k, (by.get(k) ?? 0) + 1); }
+  if (by.size < 2) return '';
+  const out = by.get(null), rooms = [...by].filter(([id]) => id !== null).sort((a, b) => b[1] - a[1]), n = rooms.length;
+  return ` in ${n} room${n === 1 ? '' : 's'}${out ? ' and outside' : ''}: ${rooms.slice(0, 4).map(([id, c]) => `${nameSaid(name.get(id), id)} ${c}`).join(', ')}${n > 4 ? `, ${n - 4} more rooms` : ''}${out ? `, outside ${out}` : ''}`;
+}
+
+/**
+ * Whose of `ids` are a Soul's, by id: the Soul's id its nearest mark names (its own, else what it stands in: a chair in
+ * a Soul's house), and with `inside` one that holds a Soul's thing too. `owner:god`, a group and none are not a Soul's.
+ */
+export function soulsOf(nodes, ids, { inside = false } = {}) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), kids = inside ? kidsOf(nodes) : null, out = new Map();
+  const marked = (n) => { const o = n?.fields?.[F_MARKS[0]]; return o && typeof o === 'object' && o.id ? o.id : null; };
+  for (const id of ids) {
+    let who = null;
+    for (let n = byId.get(id); n && !who; n = byId.get(n.parent)) { who = marked(n); if (!who && (n.fields?.[F_MARKS[0]] || n.fields?.[F_MARKS[1]])) break; }
+    if (!who && inside) who = subtree(kids, id).map((x) => marked(byId.get(x))).find(Boolean) ?? null;
+    if (who) out.set(id, who);
+  }
+  return out;
+}
+
+/** A thing as a person knows it: its title, else its kind, with its id and its spot (metres) to find it by. */
+export function calledOf(n, spot, title) {
+  const at = spot ? ` at ${[spot.x, spot.z].map((v) => Math.round(v * 100) / 100 + 0).join(', ')}` : '';
+  return `${title ? saidWords(title) : plainKind(n)} (${n.id})${at}`;
+}
+
+/** The node operation `op` of `ops` is about, for a refusal that gives only its number: the node it changes; for a place
+ *  in the stead of a thing (`replaceOps`), the thing taken away for it. */
+export function nodeOfOp(ops, op) {
+  const o = ops?.[op], before = ops?.[op - 1];
+  if (o?.node !== undefined) return String(o.node);
+  return o?.op === 'place' && before?.op === 'remove' ? String(before.node) : null;
 }
 
 /** The batch that removes `ids` (one under another goes with it). */
@@ -389,6 +512,7 @@ export function removeOps(nodes, ids) {
 export const SELECT_MOST = 128;
 
 /** Each of `ids` that is not under another of them (what is under one goes with it). */
+export const topsOf = (nodes, ids) => tops(new Map(nodes.map((n) => [n.id, n])), ids);
 const tops = (byId, ids) => {
   const chosen = new Set(ids);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };

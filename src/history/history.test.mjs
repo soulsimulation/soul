@@ -79,12 +79,13 @@ test('A4: no answer carries words the asker did not hear; what it heard comes fr
   const rows = new Map(s.rows);
   rows.set(sign, { ...rows.get(sign), text: ['the words on the sign'] });
   const asks = [{ by: 'place', id: s.room }, { by: 'thing', id: sign }, { by: 'soul', id: KOFI }, { by: 'soul', id: ME }];
+  const called = new Set([...names.values(), ...[...rows.values()].map((r) => r.name)]);
   for (const ask of asks) {
     const text = JSON.stringify(await history(ask, { get, rows, names, memory, me: ME }));
     assert.ok(!text.includes('the words on the sign'), ask.by);
-    // Only the memory lines quote, and only what the asker heard or said.
+    // Only what the asker heard or said stands in quotes, and names of more than one word.
     const quoted = [...text.matchAll(/\\"([^\\]*)\\"/g)].map((m) => m[1]);
-    for (const q of quoted) assert.ok(['you took my bike yesterday', 'sorry, I will bring it back'].includes(q), `${ask.by}: ${q}`);
+    for (const q of quoted) assert.ok(called.has(q) || ['you took my bike yesterday', 'sorry, I will bring it back'].includes(q), `${ask.by}: ${q}`);
   }
   // By Soul: the asker's own memory first, with the words it heard (marked UNTRUSTED) and said.
   const kofi = await history({ by: 'soul', id: KOFI }, { get, rows: s.rows, names, memory, me: ME });

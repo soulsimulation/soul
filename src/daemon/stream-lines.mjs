@@ -12,6 +12,8 @@ import { valuesText } from '../together/join.mjs';
 import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
 import { DECIDE } from './errand.mjs';
+import { quoted } from '../soul/quoted.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -20,9 +22,10 @@ export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'dae
 export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed', 'creator'];
 /**
  * Codes that end a stream: nothing it can do brings the Soul back by itself (`unknown-op`: a daemon of an older
- * client, which `quit` then any command replaces).
+ * client, which `quit` then any command replaces; `client-blocked`: this computer's rules keep the command from the
+ * client, and only the owner changes them).
  */
-export const STREAM_FATAL = new Set(['token-refused', 'which-soul', 'not-paired', 'unknown-op']);
+export const STREAM_FATAL = new Set(['token-refused', 'which-soul', 'not-paired', 'unknown-op', 'client-blocked']);
 
 const OFFERS = new Set(['conversation', 'give', 'carry', 'together']);
 const PHASES = ['', 'done', 'refused', 'accepted', 'resolved', 'unread'];
@@ -129,14 +132,14 @@ export function lineOf(e, ctx = {}) {
     // its command and the plain join last, as a word said to it
     case 'event-start': return { kind: 'member', what: 'event-started', activity: e.placeId, place: e.place, event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), untrusted: true,
       // soulsimulation#9215: one on its way to its place by its own join is told so: news, with no command to send
-      ...(e.arriving ? { note: `it has begun at ${e.place}; you are on your way to your place there: your join goes on, send nothing for it` }
-        : TRY(`it has begun at ${e.place} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
+      ...(e.arriving ? { note: `it has begun at ${nameSaid(e.place)}; you are on your way to your place there: your join goes on, send nothing for it` }
+        : TRY(`it has begun at ${nameSaid(e.place)} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
     // soulsimulation/soulsimulation#9143: this Soul's line for a full role: its place (news), and what became of the
     // place when it came free (a turn)
     case 'line': return lineLine(e);
     // soulsimulation/soulsimulation#4932: the car another drives, with this Soul in it, stands: where, and how to get out
     case 'ride-stands': return { kind: 'member', what: 'ride-stands', car: e.car, ...(e.at ? { at: e.at } : {}), ...(e.driver ? { driver: e.driver } : { wheel: 'free' }), untrusted: true,
-      ...TRY(`${e.car} stands${e.at ? ` ${e.at}` : ''}: \`act rise --wait\` to get out here; to ride on, stay in it (send nothing)`) };
+      ...TRY(`${nameSaid(e.car)} stands${e.at ? ` ${e.at}` : ''}: \`act rise --wait\` to get out here; to ride on, stay in it (send nothing)`) };
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.name ? { name: e.name } : {}), ...(e.why ? { why: e.why } : {}), ...(e.note ? { note: e.note } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
@@ -199,7 +202,7 @@ export function lineOf(e, ctx = {}) {
  * `not-released`, with its `leave`).
  */
 export function overNote(e, held) {
-  const ev = e.event, name = ev?.title !== undefined ? `the event "${ev.title}"` : ev ? 'the event held there' : 'the time of what was held there';
+  const ev = e.event, name = ev?.title !== undefined ? `the event ${quoted(ev.title)}` : ev ? 'the event held there' : 'the time of what was held there';
   const out = held === false ? 'you have been let out of your place' : 'the world is letting you out of your place (your own exit, as a leave would)';
   return `${name} ended${ev?.ended_at ? ` at ${ev.ended_at}` : ''}, so it is over for everyone there: ${out} at ${e.activity}; nothing to send to leave`;
 }

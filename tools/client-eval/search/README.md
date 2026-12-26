@@ -35,8 +35,13 @@ unique to every node but the root), and its facts hash and row count re-pinned. 
 as the set does.
 
 **Before scoring, a runner checks the world is the one the set was written for:** the facts file's hash, and that
-every accepted id still names the row the file says (`name`). A world that differs is not scored; the set is updated
-instead, in its own change (see "Changing the set").
+every accepted id still names the row the file says (`name`). A world that differs is followed:
+it is built once apart, each accepted row is found again by its import origin ([`../origins.json`](../origins.json)), and
+the run says how many ids moved, were renamed or are gone. A question whose every answer is gone is left out and named.
+After the set itself is changed, `run.mjs --origins`, run at the commit the set is pinned to, writes the origins anew.
+
+Each answer's tokens (its printed bytes by four) and whether the right row was anywhere in the first answer ("one call")
+are counted beside the hits.
 
 Eden is empty of others. The hamlet and Mars hold a cast (below); every other state query ("a free bench") is judged
 as the template leaves it: every seat the cast does not take free, every piano silent, the garden beds bare.

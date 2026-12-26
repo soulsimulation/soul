@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { correctionsOf, readLog } from '../soul/digest.mjs';
 import { isOpen, promisesOf } from '../soul/promises.mjs';
 import { placeOfRecord, readRecordings, summaryOf } from '../shoot/recordings.mjs';
+import { cleanName } from '../soul/clean.mjs';
 
 const DAYS = 7, PEOPLE = 30, PLACES = 30, REFS = 4, SAID_WORDS = 40;
 const flat = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
@@ -32,7 +33,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
   const names = new Map(), placeNames = new Map();
   // A record's `seen` names what it mentions as the world showed it then; which ids are places is known from the record's own fields.
   const learn = (e) => {
-    const seen = e.seen ?? {}, name = (id) => (typeof id === 'string' ? flat(seen[id]) : '');
+    const seen = e.seen ?? {}, name = (id) => (typeof id === 'string' ? cleanName(seen[id]) : '');
     for (const id of [e.placeId, e.recipientPlace, ...(e.met ?? []).map((p) => p.where), ...(e.produced ?? []).map((o) => o.where)]) if (name(id)) placeNames.set(id, name(id));
     for (const id of [e.personId, e.person?.id, ...(e.personIds ?? []), ...(e.met ?? []).map((p) => p.id)]) if (name(id)) names.set(id, name(id));
   };
@@ -40,7 +41,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
   const where = (id) => (id ? placeNames.get(id) ?? id.replace(/^[^:]+:/, '') : null);
   const people = new Map(), places = new Map(), goals = new Map(), promises = new Map(), notes = { person: new Map(), place: new Map() };
   const byDay = new Map(), entries = (day) => { if (!byDay.has(day)) byDay.set(day, []); return byDay.get(day); };
-  const personRow = (id, name) => { const p = people.get(id) ?? { id, name: flat(name) || id, firstMet: null, meetings: 0, heard: 0, lastWords: null, last: null, refs: [] }; if (flat(name)) p.name = flat(name); people.set(id, p); return p; };
+  const personRow = (id, name) => { const p = people.get(id) ?? { id, name: cleanName(name) || id, firstMet: null, meetings: 0, heard: 0, lastWords: null, last: null, refs: [] }; if (cleanName(name)) p.name = cleanName(name); people.set(id, p); return p; };
   const touch = (p, at) => { if (!p.last || at > p.last) p.last = at; };
   // Per day: one entry per place, per person talked with, per act that would not work.
   const arrivals = new Map(), talks = new Map(), solo = new Map(), failed = new Map();
@@ -101,7 +102,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
           failed.delete(`${day} ${act}`);   // tried again and it worked: the refusal did not matter in the end
           // Its own stop ends its act as failed: that is a choice, not a refusal.
           if (act === 'stop') for (const [k, r] of failed) if (Date.parse(at) - Date.parse(r.last) < PASSING_MS) { r.ids.pop(); if (!r.ids.length) failed.delete(k); }
-          if (met.length) entries(day).push({ at, when: worldTime(e), text: doneWith(act, listed(met.map((p) => flat(p.name) || p.id))), ...(own ? { said: own } : {}), ...refsOf([e.id]) });
+          if (met.length) entries(day).push({ at, when: worldTime(e), text: doneWith(act, listed(met.map((p) => cleanName(p.name) || p.id))), ...(own ? { said: own } : {}), ...refsOf([e.id]) });
           else if (!MINOR.test(act)) { const row = solo.get(day) ?? { at, acts: new Map() }; row.at = at; row.acts.set(act, [...(row.acts.get(act) ?? []), e.id]); solo.set(day, row); }
         } else if (e.phase === 'failed') {
           const key = `${day} ${act}`, row = failed.get(key) ?? { day, at, when: worldTime(e), act, ids: [], said: null };

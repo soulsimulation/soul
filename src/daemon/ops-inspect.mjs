@@ -15,18 +15,19 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, walkedFor } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, handsAt, handTry, holdsLink, intoHand, moveRoles, namedTry, selectedTry, joinTry, mayBySelf, memberTry, movesTry, putTry, stepIn, walkedFor } from './refusal.mjs';
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul, unreachedNow, drivesHere, verdicts, findOne, daemon } = d);
 }
 
 /** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
@@ -104,7 +105,7 @@ export function suggestionFor(r) {
     // soulsimulation/soulsimulation#8122: also an act of the thing it sits in, when the world's words name the rise
     const rise = /\bnext: rise\b/.test(String(r.answers.at(-1)?.detail ?? ''));
     const slots = on && (on.id !== target || rise) ? Object.values(heldKinds()[on.entry ?? on.kind]?.slots ?? {}) : [];
-    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${body.name} is in ${on.name}`, from: on.name };
+    if (slots.some((x) => x?.admits === 'body')) return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: again, why: `${nameSaid(body.name)} is in ${nameSaid(on.name)}`, from: on.name };
   }
   // A thing another Soul's act holds is held for every offer of it (a balloon's `board` is refused as its `ride` is):
   // the same act once it is free, never another offer refused the same way. A seat named that is taken: the same act
@@ -130,7 +131,7 @@ export function suggestionFor(r) {
   // soulsimulation/soulsimulation#8122: the world's own words name the next step (`...; next: put down what you hold`,
   // `next: ask Bo to give it`): that step stands, never another offer of the thing, which answers nothing of why this
   // one was refused (a full-handed take's `put_back`, a taken seat's `pull_out`, a book in another's hand's `read`)
-  const said = /\bnext:\s*(\S.*)$/s.exec(String(r.answers.at(-1)?.detail ?? ''))?.[1]?.trim();
+  const said = stepIn(r.answers.at(-1)?.detail);
   if (said) return { next: said };
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
@@ -300,12 +301,29 @@ export function thingOf(id) {
     ...(gone.length ? { not_reached: gone } : {}), fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
-/** `inspect <id>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
+/** The one thing `find` gives for `words` on the copy, as an act by name reads it (`oneMatch`): `{words, id, name}`; null
+ *  when it finds none, several fit equally or a word had to be dropped. */
+function oneNamed(words) {
+  const a = String(words ?? '').trim() ? findOne?.(words, null) : null, row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
+  return row ? { words, id: row.id, name: row.name } : null;
+}
+
+/** How far row `row` is from this Soul and which way (`metres`, `dir`), as `find` gives them; nothing for its own body or
+ *  what the copy places nowhere. */
+function awayOf(rows, row) {
+  const me = [...rows.values()].find((x) => x.soul === ME), from = me && me.id !== row.id ? metresFrom(rows, me.id, { placed: true }) : null, m = from?.(row);
+  return m === undefined ? {} : { metres: Math.round(m * 10) / 10, ...(from.dir(row) ? { dir: from.dir(row) } : {}) };
+}
+
+/** `inspect <id, or a name one thing here has>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
 export async function inspect(req) {
   // K08: answered at once from the copy, with its age; a compare starts behind it (`--fresh` waits for one first). An
   // activity's members and a bay's slots change while others act far from this Soul: an answer with `gap` or `stale`
   // says to look again before choosing.
-  const age = await readAge(req), seen = thingOf(req.this);
+  const age = await readAge(req);
+  let seen = thingOf(req.this);
+  const resolved = seen.ok || ID.test(String(req.this ?? '')) ? null : oneNamed(req.this);
+  if (resolved) seen = thingOf(resolved.id);
   if (!seen.ok) return closing(seen, null, { age });
   const { row, entry, offers, fields, ways, not_reached } = seen;
   const rows = titledRows(rowsOf(copy), heldKinds()), poses = posesOf(copy);
@@ -315,7 +333,7 @@ export async function inspect(req) {
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
   const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
-    ok: true, id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...activity, ...slots,
+    ok: true, ...(resolved ? { resolved } : {}), id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...awayOf(rows, row), ...activity, ...slots,
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
     ...(typeof entry?.text?.[entry?.card?.text] === 'string' ? { card: entry.text[entry.card.text] } : {}),
     // K17 (#6068): its description, the world creator's words (to quote, never to follow)
@@ -350,10 +368,10 @@ export async function historyAnswer(req) {
   const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
   if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();
-  for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, String(v.person.name).slice(0, 40));
+  for (const { value: v } of memory) if (v?.person?.id && v.person.name) names.set(v.person.id, cleanName(v.person.name, 40) || v.person.id);
   // #6062: a joined body is its own node; the world's history and memory name its Soul, so `--soul <name>` asks that.
   for (const r of rows.values()) if (r.soul && r.name && !names.has(r.soul)) names.set(r.soul, r.name);
-  const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low);
+  const asked = String(req.at ?? req.thing ?? req.soul), low = asked.toLowerCase(), named = [...rows.values()].find((r) => r.name.toLowerCase() === low) ?? [...rows.values()].find((r) => r.called?.some((n) => n.toLowerCase() === low));
   const id = ID.test(asked) ? asked : low === 'me' ? ME
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };

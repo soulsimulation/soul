@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS, HOME_USAGES } from '../home/commands.mjs';
 import { plainName } from '../soul/home.mjs';
-import { goTime } from '../carry/carry.mjs';
+import { goTime, pointOf } from '../carry/carry.mjs';
+import { placeWords } from '../view/where.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
@@ -90,13 +91,13 @@ export const LOCAL = [
 ];
 
 /** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk', 'develop']);
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'scene', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk', 'develop']);
 /**
  * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
  * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
  * that are `act`, and the commands of the machinery an agent never needs.
  */
-export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'walk', 'lie', 'wear',
   'browse', 'consolidate', 'daemons', 'digest', 'hook', 'mcp', 'presence', 'reap', 'stats']);
 
 /** The least single-letter slips (a letter more, less or other, or two swapped) that turn `a` into `b`. */
@@ -111,6 +112,8 @@ function slips(a, b) {
 }
 /** Words that are no command here, and the command that does it: `search` is the creator's client's word for `find`. */
 const OTHER_WORDS = { search: 'find' };
+/** `choices` is a part of an answer, never a command: an agent that read of them asked for them so. */
+const CHOICES_ARE = '"choices" is no command: an answer that has several gives them itself, in its `choices`, each ready to send. What is near and what it offers: `look`; anything else: `find <words>`';
 /**
  * What an unknown command's refusal says: the word that was not read, then the next step. A slip (one letter, two from
  * six letters on) of a command `help` lists, or of a word of `OTHER_WORDS`: that command, at most three. A command after
@@ -119,6 +122,7 @@ const OTHER_WORDS = { search: 'find' };
  * `say` or `stop` seemed not to exist.
  */
 export function unknownCommand(word, rest = []) {
+  if (word.toLowerCase() === 'choices') return CHOICES_ARE;
   // Shown without what a terminal obeys or a reader cannot see, and not whole when it is long.
   const text = plainName(word.slice(0, 200), 41), shown = JSON.stringify(text.length > 40 ? `${text.slice(0, 40)}…` : text), said = word.toLowerCase().replace(/^-+/, '');
   const near = [...[...COMMAND_WORDS].filter((c) => !UNLISTED.has(c)).map((c) => [c, c]), ...Object.entries(OTHER_WORDS)]
@@ -333,10 +337,13 @@ export function requestOf(argv, env = process.env) {
   // history's --soul is its question; --as is the Soul asking.
   const asking = taken.asking;
   if (asking) [opts.of, opts.soul] = [opts.soul, opts.as];
-  // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres.
+  // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres. soulsimulation/soulsimulation#9535:
+  // any other words are one place, by its name or by a side of a thing (`walk 2 m left of the bench`).
   if (args[0] === 'walk') {
-    if (!/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(String(args[1] ?? ''))) return { refused: 'walk-usage', detail: 'walk <x>,<z> [--wait]: a point in metres, x east and z south' };
-    args.splice(0, 2, 'act', `walk:${args[1]}`);
+    const more = args.findIndex((w, k) => k > 0 && /^--|^\w+=|^[a-z_-]+:\S/.test(w)), point = [2, 3].find((k) => args.length >= k && pointOf(args.slice(1, k).join(' '))), end = point ?? (more < 0 ? args.length : more);
+    const said = pointOf(args.slice(1, end).join(' '))?.map((v) => v / 1e6).join() ?? args.slice(1, end).join(' '); // two numbers are a point, never a name; // `walk north`: a side of nothing, with no distance, is no place
+    if (!said || placeWords(`1 m ${said}`)?.of === 'me') return { refused: 'walk-usage', detail: 'walk <x>,<z> | 2 m left of <thing> | 2 m N | <name> [--wait]: a point in metres (x east, z south), a side of a thing (N, NE .., left, right, in front of, behind), or a place' };
+    args.splice(0, end, 'act', `walk:${said}`);
   }
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
@@ -443,7 +450,7 @@ export function requestOf(argv, env = process.env) {
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
   // souls#7174: an act not waited for answers at once with its sequence; its end comes to the listener as a line.
   if (op === 'act' && !waits) req.endLine = true;
-  if (op === 'inspect') req.this = rest[0];
+  if (op === 'inspect') req.this = rest.length ? rest.join(' ') : undefined; // an id, or a name of several words
   // K11: `browse [<id>]` and `catalog`, a page from --cursor.
   if (op === 'browse') {
     if (rest.includes('--all')) { req.all = true; rest.splice(rest.indexOf('--all'), 1); }
@@ -625,7 +632,7 @@ export function requestOf(argv, env = process.env) {
     else if (does === 'lift') Object.assign(req, { crew: a, load: b });
     else if (does === 'turn') Object.assign(req, { crew: a, deg: b });
     // A place named in words (`carry to <crew> the loading spot`) is one name, with no slot.
-    else if (does === 'to' && (b === 'the' || words.length > 4)) Object.assign(req, { crew: a, where: words.slice(2).join(' '), ...(go !== undefined ? { go: goTime(go) } : {}) });
+    else if (does === 'to' && (b === 'the' || words.length > 4 || placeWords(words.slice(2).join(' ')))) Object.assign(req, { crew: a, where: words.slice(2).join(' '), ...(go !== undefined ? { go: goTime(go) } : {}) });
     else if (does === 'to') Object.assign(req, { crew: a, where: b, ...(c !== undefined ? { slot: c } : {}), ...(go !== undefined ? { go: goTime(go) } : {}) });
     else if (does !== 'list') req.crew = a;
     if (does === 'to' && via !== undefined) req.via = via;

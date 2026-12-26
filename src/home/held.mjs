@@ -13,6 +13,26 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 /** Whether `e` is the refusal of a file that is there and that another program holds just now. */
 export const isHeld = (e) => HELD.includes(e?.code);
 
+/**
+ * How a lock (a file made with `wx`, a folder made with mkdir) was met, by the error `e` of making it: 'there', another
+ * process has it (EEXIST); 'going', on Windows one that is just being removed, or that another process has open: its name
+ * refuses a new one until it is gone (EPERM, EACCES, EBUSY). Both mean that somebody has it: wait and try again. Null: any other error,
+ * and the same codes elsewhere, where they say that the folder cannot be written. On Windows a folder that cannot be
+ * written answers 'going' each time, so who waits stops after its own tries and then gives `e`.
+ */
+export const lockMet = (e, platform = process.platform) => (e?.code === 'EEXIST' ? 'there' : platform === 'win32' && isHeld(e) ? 'going' : null);
+
+/** `step()`, which makes or removes a lock, tried again while that is 'going' (`lockMet`): about a second, on Windows alone; elsewhere the refusal
+ *  is a real one and is thrown at once. */
+export function whileGoing(step, platform = process.platform) {
+  for (let tries = 1; ; tries++) {
+    try { return step(); } catch (e) {
+      if (lockMet(e, platform) !== 'going' || tries === TRIES) throw e;
+      pause(10 * tries);
+    }
+  }
+}
+
 /** `step()`, tried again while the file is held: 15 times, 10 to 140 ms apart. */
 export function whileHeld(step) {
   for (let tries = 1; ; tries++) {

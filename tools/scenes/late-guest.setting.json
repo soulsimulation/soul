@@ -1,0 +1,17 @@
+{
+  "schema": "souls-scene/1",
+  "name": "late-guest",
+  "what": "A supper table on a lawn with three chairs, a fourth further off.",
+  "about": "A table with three chairs, a loaf on a counter beside it, and a garden chair by a shade tree nine metres off. Four Souls are to sit at the table: the fourth finds no chair.",
+  "footprint_m": [20, 9],
+  "ops": [
+    {"op": "place", "name": "table", "kind": "eden:table", "in": "spot", "at": [0, 0, 0], "title": "Supper table"},
+    {"op": "place", "name": "chair-left", "kind": "eden:chair", "in": "spot", "at": [-0.45, 0, -1.0], "title": "Supper chair"},
+    {"op": "place", "name": "chair-right", "kind": "eden:chair", "in": "spot", "at": [0.45, 0, -1.0], "title": "Supper chair"},
+    {"op": "place", "name": "chair-front", "kind": "eden:chair", "in": "spot", "at": [0, 0, 1.0], "title": "Supper chair", "yaw": 3.1416},
+    {"op": "place", "name": "counter", "kind": "eden:counter", "in": "spot", "at": [-4, 0, -1.5], "title": "Kitchen counter"},
+    {"op": "place", "name": "loaf", "kind": "eden:loaf", "in": "counter", "at": [0.3, 0.9, 0], "title": "Loaf"},
+    {"op": "place", "name": "tree", "kind": "eden:tree", "in": "spot", "at": [8.4, 0, 1.0], "title": "Shade tree"},
+    {"op": "place", "name": "garden-chair", "kind": "eden:chair", "in": "spot", "at": [5.4, 0, 3.2], "title": "Garden chair"}
+  ]
+}

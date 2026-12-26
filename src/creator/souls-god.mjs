@@ -43,6 +43,7 @@
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
 //                                                on the open ground it keeps its height over the ground
 //   souls-god.mjs select [--kind k] [--name words] [--in id|area] [--area x0,z0,x1,z1] [--near x,z [--radius m]]
+//                   [--ids a,b] [--not a,b]
 //                         [--remove | --by dx,dz [--yaw r]]   what matches (at most 1000), or all of it removed or
 //                                                moved in one edit (metres); --in an id: what is under it; --in a
 //                                                named area ("park"): what stands inside it (#8368)
@@ -51,6 +52,13 @@
 //                                                slot, set, or tinted: one edit, one undo, refused whole if one is
 //                                                refused; any change to over 128 matches is refused select.too-many,
 //                                                with the count
+//                         [--line-up] [--spread [--gap m]] [--between x0,z0,x1,z1] [--face <x,z or id> | --yaw r]
+//                                                onto one straight line, the same distance apart, turned towards a
+//                                                point (`arrange.mjs`), one edit too
+//                         [--expect <n>-<mark>] [--owned]   a change of over 20, those in them counted, is made once
+//                                                the first answer's `expect` is given back: it stands for these
+//                                                things and this change only. A Soul's own things are left as they
+//                                                are, and named, unless --owned
 //   souls-god.mjs clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]   copies of it and all in it (doorways
 //                                                and stairs too), the first one step away unless --at (metres)
 //   souls-god.mjs set <id> <field> <value>       one field, by its kind's name for it (lit) or its number: an integer,
@@ -152,17 +160,27 @@
 //                                                (so is --in <id> with no --at or --slot); slots, none free for it:
 //                                                place.no-free-slot, each slot tried (souls#7503)
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
-//   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent
+//   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent; by a
+//                                                thing in a room, on that room's floor: a thing moved goes there
+//                                                (with a new id; not one that something stands on)
 //   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
-//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it
+//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it;
+//                                                a room's id: against one of its walls, its back to it
 //   place|move ... --between <id> <id>           the middle of the gap between them, facing across it
 //   place <kind> --along <path|id> --count n [--step m]   n beside a path, or along a thing's long side: one batch
 //                                                each is chosen on the copy and sent as one edit; check and the answer
-//                                                print `chose`; no free spot is place.no-room with the nearest one
+//                                                print `chose`; no free spot is place.no-room with the nearest one,
+//                                                or the name of the room that is full; in a room, doorways and stairs
+//                                                are kept free
 //                                                (souls#6463). Unturned, a seat faces the nearest thing with a top
 //   place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x|z]   a row of n, centred on --at (R8a)
 //   place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]      a grid: C along x, R along z; one batch,
 //                                                all or none (at most 64); with --facing n|e|s|w they all face it
+//   place <kind> --each <kind|ids> [--in ..] [--near x,z --radius m] [--area ..] [--not ids] [--dist m]
+//                                                one beside each thing picked, in its room; at most 64, one edit
+//                                                (many-places.mjs); over 20 ask first, as select does (--expect)
+//   place <kind>[,<kind>...] --scatter <n> --in <area|id> | --near <x,z|id> --radius m | --area | --rect | --circle
+//                                                n over open ground: off water, roads and doors, room to walk between
 //   a part that stands only seated or held (a frame) placed loose lies flat, front face up, its top along +x; a beam,
 //   a 2x4 and a sheet lie as drawn. As they rest, with a row and a grid that clear them (--facing or a yaw turns each
 //   as it lies):
@@ -173,6 +191,10 @@
 //     mars:plywood_sheet      lies along x, 1.83 by 1.22 m   --row 4 --along z --gap 1.5 | --grid 2x2 --gap 2.2,1.5
 //   any edit verb --build <name> --step <name>  a build's step (#3694): one batch the world keeps under that name
 //   souls-god.mjs undo [--build <name>] | redo   the newest edit undone (a whole build, step by step), or redone;
+//   souls-god.mjs undo --list [n] | undo --edit <n> | redo --edit <n>   the edits that stand, newest first, each by its
+//                                                number (a new one once undone or redone), the page's among them
+//                                                (`yours`: sent from here); that one alone undone or redone, whatever
+//                                                came after it;
 //                                                `what` names what it took back or brought back
 //   souls-god.mjs build start <name> --steps a,b,c [--brief '<words>']   a build session (R8e): until `build done`,
 //                                                every edit carries its name and current step (see --build --step)
@@ -186,7 +208,8 @@
 //   souls-god.mjs build claims | build release <claim>    the live claims (ids c:k<8 hex>); a claim released
 //   souls-god.mjs own <id> <soul id|god|group:<name>|none> [--private|--public]   who owns a thing or a place (#3700)
 //   souls-god.mjs access <id> private|public|none   a private thing is its owner's alone; what is inside takes its mark
-//   souls-god.mjs recolor <id> '#rrggbb' [--part <part>]   a tint on a thing, or on one named part of it (R4); the
+//   souls-god.mjs recolor <id> '#rrggbb' [--part <part>]   a tint on a thing, or on one named part of it (R4; `walls`: a
+//                                                building's storeys; a part nobody would see is refused); the
 //                                                page multiplies its picture by it; undo takes it back
 //   souls-god.mjs zone <name> <use> --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]'   a land-use zone (metres)
 //   souls-god.mjs zone-suggest <use> | layers | secret   what suits a use; zones and marks; secret places (off)
@@ -221,10 +244,11 @@
 //                                                there to do, verb first, up to 8 of up to 48 bytes) and description
 //                                                (field 106, up to 2,000 bytes; any node), kept as words for everyone;
 //                                                Souls' find matches names, aliases and descriptions
-//   souls-god.mjs name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d
+//   souls-god.mjs name-place '<name>' (--room <a thing, Soul or room> | --around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d
 //                         | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...]
 //                         [--use '<use>' ...] [--what '<words>']      a named place every Soul finds (K14, places.mjs), also a room inside
-//                                                a building; reshape <place id> <the same where> redraws it
+//                                                a building; --room: the building's own room takes the words, nothing
+//                                                is made; reshape <place id> <the same where> redraws it
 //   souls-god.mjs label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r] | --on <thing>
 //                         [--at x,y,z]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']
 //                         [--as <kind>]          a part of a mesh or of a thing as a thing every Soul finds and walks to
@@ -321,7 +345,8 @@ import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
+import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
+import { asksMany, manyOf, sendMany } from './many-places.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -331,6 +356,7 @@ import { askInSession, sessionAct } from './session.mjs';
 import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
+import { F_SCALE, NO_SIZE } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
@@ -340,10 +366,11 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { needsKinds, reparentOps, stateOps } from './state.mjs';
+import { needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
+import { answersTo, cleanLine, cleanName, otherNameWrong } from '../soul/clean.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -441,7 +468,7 @@ export const ENTRY_FORMAT = 'https://github.com/soulsimulation/soulsimulation/bl
 export const FIX = {
   'kind-words.too-many': 'give a kind at most 8 words: its best other names',
   'kind-words.too-long': 'fewer or shorter words, or clear a kind you no longer need: kind-words <kind> --clear',
-  'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
+  'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench); one that stands nowhere yet: place one first, or give its names as you adopt its model (adopt <file.glb> --name <kind> --alias <other name>)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'name a kind the world pins, as find <words> gives it (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
   'kind.invalid': `a souls-entry/1 record: god help acts has a whole one to copy, and ${ENTRY_FORMAT} every section; whole numbers only`,
@@ -501,10 +528,16 @@ export const FIX = {
   'edit.arrival-cut-off': 'that place is walled in: Souls born there could not leave. Open a way in from the entry, or name another place',
   'edit.arrival-no-ground': 'there is no ground to stand on within 16 m of that place\'s middle: name another place',
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
-  'undo.not-the-build': 'undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps. Is the newer one to stay (you made it to clear the way, say), remove or change what is left of the build by hand; else undo takes it back, then send this again',
+  'undo.not-the-build': 'in this world undo --build goes on only while your newest edit, from here or from the page, is one of that build\'s steps. Is the newer one to stay (you made it to clear the way, say), remove or change what is left of the build by hand; else undo takes it back, then send this again',
   'undo.no-step': 'nothing of that build is left to undo: it was undone already, or its name is another (history lists the edits that stand), or it is from before the world\'s last start: then it stands, and its things are removed by id',
   'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
+  'edit.at-unknown': 'export again and make the change in that file: the world may have changed since the old one',
+  'undo.of-form': '`undo --list` gives each edit\'s number',
+  'undo.cannot-name': 'change its things back by hand, or update the client when `detail` says so; plain undo takes the newest edit, whoever made it, so undoing down to that one would take later work with it, your owner\'s perhaps',
+  'kept.cannot-say': 'history lists what was changed; plain undo takes back the newest edit',
+  'kept.unread': 'send it again in a moment',
+  'undo.not-kept': 'nothing was undone or redone: no edit has that number now. One undone or redone since has a new one, and those from before the world\'s last start are not kept: `undo --list` gives those that stand and, under `undone`, those a redo brings back; what its undo said stays is changed by hand',
   'undo.unread': 'send it again in a moment: history and describe show how the world stands now',
   'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
@@ -512,7 +545,7 @@ export const FIX = {
   'held.unknown': 'held lists the edits held now; held --done those sent or dropped',
   'held.sending': 'it is being sent: held --done gives its answer',
   'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
-  'held.no-edit': 'only an edit is held: select with --remove or --by',
+  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace or --recolor)',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
   'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
@@ -522,6 +555,7 @@ export const FIX = {
   'relation-moving': 'describe it, and ask again when it no longer says `moving`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
+  'place.no-room-in': 'no free spot there on your copy, so nothing was sent: name another thing or a larger --dist; `--inside <room>` takes any free spot in a room',
   'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
@@ -545,6 +579,9 @@ export const FIX = {
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
   'strike.where': 'strike x,z in metres, or an id describe lists',
   'edit.terrain-under-soul': 'a Soul stands where the ground would change: shape the land elsewhere, or when it has moved',
+  'edit.terrain-stands-on': 'things stand on the ground that would be taken out: move or remove them first, or leave their tiles out',
+  'edit.rows-changed': 'a row to be taken out is another by now, or gone: read it again (god export) before you ask once more',
+  'edit.cannot-take-out': 'this world cannot take rows out of a field yet: it needs a later release',
   'edit.terrain-under-building': 'a building stands where the ground would change: shape the land clear of it',
   'edit.terrain-unsettled': 'a thing resting there was not moved with the ground: describe again and send the land verb again',
   'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
@@ -556,6 +593,9 @@ export const FIX = {
   'expand.nothing': 'the world already reaches that far: give a larger size',
   'expand.too-large': 'grow it less: one edit carries the whole ground',
   'furnish.where': 'furnish <id>: a building\'s or a room\'s id from describe',
+  'scatter.no-room': 'nothing was placed: ask for as many as `fits`, or give a wider place, a smaller --gap or a smaller kind',
+  'place.no-area': 'nothing was placed: --in takes a named area (`names`, `select --in`) or a thing with an outline; round anything else: --near <x,z or id> --radius <m>',
+  'select.id-unknown': 'nothing changed: `find` or `select` lists the ids; leave out the one that is gone',
   'furnish.no-rooms': 'name a building with rooms, or one of its rooms',
   'furnish.style': 'give a style the detail lists, or leave out --style',
   'furnish.nothing': 'every piece is there already or does not fit: the detail says why',
@@ -563,11 +603,13 @@ export const FIX = {
   'strike.off-the-ground': 'strike somewhere on the world\'s ground',
   'import.file': 'import <file>: a file export wrote, readable here',
   'import.format': 'import a souls-world/1 file, as export writes it',
+  'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
   'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
-  'place.point': 'point one way: --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
-  'place.where': 'use ids describe lists: things for --around, a building for --in, a named place (eden:place) for reshape',
+  'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
+  'place.in-no-room': 'the buildings a creator makes have rooms; a model of a whole building may have none: name-place with --around <things in it>, or --rect with --in <building>',
+  'place.where': 'use ids describe lists: a room, a thing or a Soul in it for --room, things for --around, a building for --in, a named place (eden:place) for reshape',
   'place.apart': 'name things that stand in one building, or name the place with --rect and --in',
   'place.no-soul': 'walk a Soul there first, and name it by its id or name',
   'place.level': 'give --in <building> and one of the levels the detail lists',
@@ -592,7 +634,13 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --set <field>=<v> | --recolor '#rrggbb' [--part p]]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p]] [--expect <n>] [--owned]",
+  'select.how-many': 'read what it would change first; if that is what was meant, send the same words again with --expect <expect>, or narrow with --kind, --in, --area, --near or --ids, or leave some out with --not',
+  'select.count-changed': 'something came or went since it was counted, or the words are others: read what it would change now, and send the same words with --expect <expect> if that is right',
+  'select.owned': 'leave them; or, when their owner is meant too, add --owned',
+  'select.in-slot': 'take it out of its place first (move <id> --in <id> --at x,y,z), or narrow the selection to the things that stand free',
+  'select.too-few': 'widen the filters, or give the line with --between x0,z0,x1,z1',
+  'select.one-spot': 'give the line they shall stand on: --between x0,z0,x1,z1, in metres',
   'select.holds': 'what a replaced thing holds is removed with it: move it out first (move <id> --in <id>), or add --drop-contents to lose it',
   'select.replace-shape': 'a path or area is drawn by its points, not replaced: narrow with --kind, or remove it and place the new one',
   'select.nothing': 'nothing matches: describe, or widen the filters',
@@ -610,6 +658,8 @@ export const FIX = {
   'district.plot': 'build district <id> lists its plots',
   'claim.unknown': 'build claims lists the live claims',
   'edit.owner-malformed': 'own <id> <soul id|god|group:<name>|none>; access <id> private|public|none',
+  'recolor.no-part': '`names` are the parts of it that take a colour (`walls` is every storey of a building); without --part, the whole of it',
+  'set.size': 'another size is a kind of its own: `define` it (help kinds), then `remove` this one and `place` the new kind where it stood (`describe <id>` says where). `remove` takes what stands on it or in it too: move that away first',
   'edit.tint-malformed': "recolor <id> '#rrggbb' [--part <part>]: one colour per part, at most 16",
   'edit.zone-malformed': `zone <name> <${'residential|commercial|park|farm|civic|industrial|wild'}> with an outline of 3 to 64 points`,
   'zone.unknown': 'layers lists the zones',
@@ -757,6 +807,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
     const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
+    if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
     if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
     noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
@@ -964,7 +1015,7 @@ export function programmePlaces(parts, nodes) {
   const places = [];
   for (const p of parts) {
     if (byId.has(p.place)) { places.push(p.place); continue; }
-    const named = nodes.filter((n) => typeof n.name === 'string' && n.name.toLowerCase() === p.place.toLowerCase());
+    const named = nodes.filter((n) => typeof n.name === 'string' && answersTo(n, p.place));
     if (named.length !== 1) {
       return { ok: false, code: named.length ? 'programme.place-ambiguous' : 'programme.unknown-place',
         detail: `${p.place} (${p.title}) ${named.length ? `names ${named.length} things: give an id` : 'is no id or name in this copy: describe lists them'}; nothing was posted`,
@@ -1095,8 +1146,9 @@ export function announceAt(id, nodes) {
  * entries by plain name. Places without `joins` are left for the world, which joins a part placed into a bay's slot
  * as a Soul's put into it does.
  */
-export function withJoins(ops, entries) {
+export function withJoins(ops, kinds) {
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'place' && o.joins !== undefined)) return ops;
+  const entries = typeof kinds === 'function' ? kinds() : kinds;
   let next = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0)));
   const out = [], links = [];
   for (const o of ops) {
@@ -1196,11 +1248,11 @@ export function worldVerbOf(verb, words) {
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
-    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw'],
+    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
   if (verb === 'select') {
-    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
+    for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
     for (const f of ['replace', 'recolor']) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
     const sets = takeAll(args, '--set');
@@ -1214,7 +1266,7 @@ export function worldVerbOf(verb, words) {
     if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
-  const bad = verb === 'select' ? selectRefusal(out) : null;
+  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
   const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field'] }[verb] ?? [];
@@ -1266,6 +1318,17 @@ export function worldVerbOf(verb, words) {
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
+}
+
+/** Why the words of `select` that line up, spread, turn or count are not ones it takes, or null. */
+function arrangeRefusal(w) {
+  const given = (k) => w[k] !== undefined && w[k] !== false, arranges = ['lineUp', 'spread', 'between', 'face'].some(given);
+  if (given('gap') && !(given('spread') && !given('between') && Number(w.gap) > 0 && Number(w.gap) <= 100)) return '--gap m goes with --spread, without --between: more than 0, at most 100 m';
+  if (given('yaw') && !given('by') && !arranges) return '--yaw r goes with --by, --line-up or --spread (to turn only: --by 0,0 --yaw r, or --face x,z)';
+  if (given('yaw') && !Number.isFinite(Number(w.yaw))) return `--yaw r in radians, not ${w.yaw}`;
+  if (given('face') && given('yaw')) return '--face or --yaw, not both';
+  if (given('expect') && !/^\d+(-[0-9a-f]{8})?$/.test(w.expect)) return `--expect <n>-<mark>: \`expect\` as the first answer gave it, not ${w.expect}`;
+  return null;
 }
 
 /** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
@@ -1376,9 +1439,9 @@ export function requestOf(argv) {
   // R8d: the world at a glance, read from the copy (map.mjs)
   if (verb === 'map') { if (rest.length) throw usage('map'); return { map: true, creator }; }
   // `quit` ends the daemon, as souls.mjs's `quit` does a Soul's (#4700); `stop` is kept, a creator having no act to stop
-  if (['quit', 'stop', 'redo'].includes(verb)) noMore(rest, 0, `${verb} takes no words`);
+  if (['quit', 'stop'].includes(verb)) noMore(rest, 0, `${verb} takes no words`);
   if (verb === 'quit') return { req: { op: 'stop' }, creator };
-  if (verb === 'status' || verb === 'stop' || verb === 'describe' || verb === 'redo') return { req: { op: verb }, creator };
+  if (verb === 'status' || verb === 'stop' || verb === 'describe') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
   if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
   if (verb === 'apply-batch') {
@@ -1413,7 +1476,23 @@ export function requestOf(argv) {
   if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
-  if (verb === 'undo') { const build = takeOpt(rest, '--build'); noMore(rest, 0, 'undo takes back the last edit; undo --build <name>, a build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
+  if (verb === 'undo' || verb === 'redo') {
+    const words = [...rest], how = verb === 'undo' ? 'undo takes back the last edit; undo --edit <n>, the one of that number in undo --list; undo --build <name>, a build' : 'redo brings back what the last undo took; redo --edit <n>, the one of that number in undo --list';
+    if (verb === 'undo' && words[0] === '--list') {
+      const most = words[1] === undefined ? 20 : Number(words[1]);
+      if (words.length > 2 || !Number.isInteger(most) || most < 1 || most > 200) throw usage('undo --list [<how many, 1 to 200>]');
+      return { req: { op: 'kept', told: most }, creator };
+    }
+    const build = verb === 'undo' ? takeOpt(words, '--build') : undefined, of = takeOpt(words, '--edit');
+    noMore(words, 0, how);
+    if ((build !== undefined && of !== undefined) || (of !== undefined && !/^\d{1,19}$/.test(of))) throw usage(how);
+    return { req: { op: verb, ...(build !== undefined ? { build } : {}), ...(of !== undefined ? { of } : {}) }, creator };
+  }
+  // one of a kind beside each thing picked, or so many over open ground (many-places.mjs)
+  if (rest.length && (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && asksMany(rest)) {
+    if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');
+    return { req: { op: verb === 'check' ? 'check' : 'edit', world: manyOf(verb === 'check' ? rest.slice(1) : rest), ...under }, creator };
+  }
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
@@ -1500,7 +1579,6 @@ const withoutRelation = (words) => {
   return args;
 };
 
-const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 /**
  * The batch with its relation resolved on `world` (describe's answer: each node's parent and `at`, mm in it): beside
  * puts the thing `dist` metres (default 1) from the other toward `dir` (default e; north is −z), in the same parent;
@@ -1541,13 +1619,14 @@ export function resolve(req, relation, world) {
   let turned = [op], gap;
   if (solved) {
     // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
+    if (relation.facing !== undefined && !COMPASS[relation.facing] && !known(relation.facing).at) throw Object.assign(new Error(`cannot face ${relation.facing} from here`), { code: 'relation-unknown' });
     const space = copySpace(world.space ?? []);
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
     gap = relation.from ? spots[0].gap : undefined;
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
       // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
-      const into = op.op === 'move' && relation.inside !== undefined && s.in != null && String(s.in) !== String(self.parent);
+      const into = op.op === 'move' && (relation.inside !== undefined || s.into) && s.in != null && String(s.in) !== String(self.parent);
       const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
       const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
       const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
@@ -1559,7 +1638,8 @@ export function resolve(req, relation, world) {
     ops.splice(0, 1, ...placed);
     turned = ops;
   }
-  if (relation.facing !== undefined) {
+  // with a spot chosen, that is for the thing as it faces (`relationSpots`)
+  if (relation.facing !== undefined && !solved) {
     // it would be put back to where it last was (soulsimulation/soulsimulation#9775); a thing on a course goes on by it
     if (self?.moving && !self.now && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
@@ -1685,11 +1765,11 @@ const inside = ([x0, z0, x1, z1], x, z) => x >= x0 && x < x1 && z >= z0 && z < z
 export function districtView(row, claims) {
   const [id, title, plots, roads, chapters] = row;
   const claimOf = (p) => claims.find((c) => inside(c.area, Number(p[1]), Number(p[2])));
-  const view = plots.map((p) => ({ id: bare(p[0]), at: [metres(p[1]), metres(p[2])], size: [metres(p[3]), metres(p[4])], yaw: p[5], ...(p[6] ? { use: bare(p[6]) } : {}), status: claimOf(p) ? 'claimed' : 'planned', ...(claimOf(p) ? { claim: claimOf(p).id } : {}) }));
+  const view = plots.map((p) => ({ id: bare(p[0]), at: [metres(p[1]), metres(p[2])], size: [metres(p[3]), metres(p[4])], yaw: p[5], ...(p[6] ? { use: cleanName(bare(p[6])) } : {}), status: claimOf(p) ? 'claimed' : 'planned', ...(claimOf(p) ? { claim: claimOf(p).id } : {}) }));
   const groups = chapters.length ? chapters.map((c) => c.map(bare)) : view.map((p) => [p.id]);
   const open = groups.find((g) => g.every((p) => view.find((v) => v.id === p)?.status === 'planned'));
   return {
-    id: bare(id), title: bare(title), plots: view, roads: roads.map(([r, w, path]) => ({ id: bare(r), width: metres(w), path: rowsIn(path).reduce((o, n, i) => (i % 2 ? (o.at(-1).push(metres(n)), o) : [...o, [metres(n)]]), []) })),
+    id: bare(id), title: cleanName(bare(title)), plots: view, roads: roads.map(([r, w, path]) => ({ id: bare(r), width: metres(w), path: rowsIn(path).reduce((o, n, i) => (i % 2 ? (o.at(-1).push(metres(n)), o) : [...o, [metres(n)]]), []) })),
     counts: { plots: view.length, claimed: view.filter((p) => p.status === 'claimed').length, planned: view.filter((p) => p.status === 'planned').length },
     next: open ? { plots: open, then: `build claim <part> --district ${bare(id)} --plots ${open.join(',')}` } : null,
   };
@@ -1715,7 +1795,7 @@ async function buildOnce(b, ask, mint, kept) {
   const set = (field, value) => ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field, value }] });
   const find = (id) => plans.find((r) => r[0] === named('d', id));
   if (b.act === 'districts') return { ok: true, districts: plans.map((r) => { const v = districtView(r, claims); return { id: v.id, title: v.title, counts: v.counts }; }) };
-  if (b.act === 'claims') return { ok: true, claims: claims.map((c) => ({ ...c, area: c.area.map(metres) })) };
+  if (b.act === 'claims') return { ok: true, claims: claims.map((c) => ({ ...c, part: cleanName(c.part), area: c.area.map(metres) })) };
   if (b.act === 'district') { const r = find(b.id); return r ? { ok: true, district: districtView(r, claims) } : fail('district.unknown', `no plan ${b.id}`); }
   if (b.act === 'record') {
     if (find(b.id)) return fail('district.exists', `plan ${b.id} is recorded`);
@@ -1778,7 +1858,8 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   : out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
-  : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
+  : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
+  : out?.ok === false && FIX[out.code] ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
@@ -2021,7 +2102,7 @@ export function kindWordsOf(words) {
   if (clear >= 0) args.splice(clear, 1);
   const alias = takeAll(args, '--alias').map((a) => String(a).trim());
   if (args.length !== 1 || !KIND_NAME.test(args[0]) || (clear >= 0) === (alias.length > 0)) throw usage(how);
-  if (alias.some((a) => !a || /[,=\r\n]/.test(a))) throw usage('a kind\'s word is words on one line, with no comma or =');
+  for (const a of alias) if (otherNameWrong(a)) throw usage(`${otherNameWrong(a)}: --alias 'deck chair'`);
   const list = [...new Set(alias)];
   if (list.length > KIND_WORDS_MOST) throw Object.assign(new Error(`at most ${KIND_WORDS_MOST} words a kind, not ${list.length}`), { code: 'kind-words.too-many' });
   return { kind: args[0], words: list };
@@ -2032,9 +2113,18 @@ export function kindWordsText(text, kind, words) {
   if (words.length) map.set(kind, words); else map.delete(kind);
   return [...map].map(([k, w]) => `${k} = ${w.join(', ')}`).join('\n');
 }
+/** Whether a thing of `kind` stands in the world: a one-off model has a kind of its own, which `find` prints and no library holds. */
+async function stands(kind, ask) {
+  for (let cursor = 0; cursor !== undefined;) {
+    const c = await ask({ op: 'context', words: kind, cursor });
+    if (c.targets?.some((t) => String(t.kind).replace(/@.*$/, '') === kind)) return true;
+    cursor = c.ok === false ? undefined : c.nextCursor;
+  }
+  return false;
+}
 /** Sets one kind's line of the root's field 110 in one edit, the whole field at once; refused past the field's limit. */
 export async function runKindWords(k, ask, known) {
-  if (known && Object.keys(known).length && !(k.kind in known)) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library` };
+  if (known && Object.keys(known).length && !(k.kind in known) && k.words.length && !(await stands(k.kind, ask))) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library, and no thing here is of that kind: place one first` };
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
   const text = kindWordsText(root.words?.[F_KIND_WORDS] ?? '', k.kind, k.words), bytes = Buffer.byteLength(text);
@@ -2044,7 +2134,7 @@ export async function runKindWords(k, ask, known) {
 }
 
 /** The zones a root field holds, as a creator reads them. */
-export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: bare(n), use: bare(u), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
+export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: cleanName(bare(n)), use: cleanName(bare(u)), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
 
 /** Runs a layer request through the daemon; the answer to print. */
 export async function runLayer(l, ask) {
@@ -2071,9 +2161,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;
@@ -2087,7 +2177,7 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
-  const out = (v) => process.stdout.write(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v) + '\n');
+  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v)) + '\n');
   try {
     const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
@@ -2159,6 +2249,10 @@ if (isMain(import.meta.url)) {
     // souls#6581: with no --creator, the god's seat, never a helper's
     if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
     const creators = godSeats(home), creator = seatNow();
+    // The home's kinds are hundreds of files: read once, and only by a command that needs them (a place read them three
+    // times). None yet (a home's first command): read again when asked again.
+    let kindsRead = {};
+    const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
       if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
@@ -2188,7 +2282,7 @@ if (isMain(import.meta.url)) {
     if (asked.event?.programme) {
       // souls#6483: the places by id or name on the creator's copy, each part's times on its clock, then one edit.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
-      const d = await ask({ op: 'describe' });
+      const d = await ask({ op: 'describe', written: true });
       const found = d.ok === false ? d : programmePlaces(e.programme.parts, d.nodes ?? []);
       const into = e.into ?? (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).replace(/@.*$/, '')))?.id;
       const when = found.ok === false ? found : !into ? { ok: false, code: 'programme.no-ground', detail: 'no open ground in this copy: give --into <room or ground id>' }
@@ -2235,7 +2329,7 @@ if (isMain(import.meta.url)) {
       const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space', ...now }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
-      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) } : {}) });
+      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsHere() } : {}) });
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
@@ -2250,7 +2344,7 @@ if (isMain(import.meta.url)) {
     let moved = null;
     if (req?.ops) {
       try {
-        const entries = kindsIn(join(home, 'kinds')), sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
+        const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
         const mv = req.ops.length === 1 && req.ops[0]?.op === 'move' && req.ops[0].in !== undefined ? req.ops[0] : null;
         if (mv) {
           const tmp = mkdtempSync(join(tmpdir(), 'souls-move-'));
@@ -2263,19 +2357,19 @@ if (isMain(import.meta.url)) {
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
               // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
-              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
+              const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries: kindsHere() });
               ({ in: into = self.parent, at, on_ground } = r.ops[0]);
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }
-          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, entries);
+          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, kindsHere());
           req = { ...req, ops };
           moved = String(mv.node);
           if (not_carried.length) asked.say = { ...asked.say, not_carried };
         }
         let kindOf;
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
-        req = { ...req, ops: stateOps(req.ops, entries, kindOf) };
+        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, kindsHere(), kindOf) };
       } catch (e) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
         process.exit(1);
@@ -2287,7 +2381,7 @@ if (isMain(import.meta.url)) {
     }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
-      try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
+      try { req = { ...req, ops: withJoins(req.ops, kindsHere) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
@@ -2359,7 +2453,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
@@ -2375,7 +2469,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')), answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
