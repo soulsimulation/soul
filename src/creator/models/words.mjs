@@ -181,6 +181,10 @@ export const WORDS = {
     found: () => 'The model asks for another file, and the tool never follows such a name: only what is inside the GLB is read.',
     false: 'Export it again as one GLB with everything inside.',
   },
+  'file.circle': {
+    found: (f) => `Node ${f.where} of the model holds itself through the nodes below it, and nodes may not go round in a circle.`,
+    false: 'Export it again.',
+  },
   'file.too-much': {
     found: (f) => `The file asks for more than the tool opens on this computer: ${f.where} (${n(f.measured)}, at most ${n(f.limit)}).`,
     false: 'Cut the model into parts in the program it was made in, and bring each one in.',

@@ -6,7 +6,7 @@ import { numbers as read, openGlb, partsOf, Room } from './glb.mjs';
 import { READS } from './limits.mjs';
 import { IDENTITY, moved, place, plainMaterial, times } from './model.mjs';
 import { pictureFacts } from './pictures.mjs';
-import { finding, nameOf, problem, reading, tooMuch } from './problem.mjs';
+import { circleIn, finding, nameOf, problem, reading, tooMuch } from './problem.mjs';
 
 const PACKED = { KHR_draco_mesh_compression: 'draco', EXT_meshopt_compression: 'meshopt', KHR_meshopt_compression: 'meshopt' };
 
@@ -186,6 +186,8 @@ export function modelOf(json, bin) {
   };
 
   const nodes = json.nodes ?? [], children = new Set(nodes.flatMap((n) => n?.children ?? [])), world = new Array(nodes.length).fill(null), order = [];
+  const circle = circleIn(nodes);
+  if (circle >= 0) throw problem('file.circle', `node ${circle} holds itself`, { where: String(circle) });
   const walk = (i, parent, depth) => {
     const n = nodes[i];
     if (!n || world[i] || depth > 200) return;

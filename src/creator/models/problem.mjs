@@ -5,6 +5,25 @@ export const problem = (code, detail, more = {}) => Object.assign(new Error(deta
 /** More than the workshop opens (limits.mjs, READS). */
 export const tooMuch = (what, measured, limit) =>
   problem('file.too-much', `${what}: ${measured}, at most ${limit}`, { where: what, measured, limit });
+/** A node of a glTF that holds itself, through whatever stands below it: its number, or -1. Every node and every link is looked at once. */
+export function circleIn(nodes) {
+  const below = (i) => (Array.isArray(nodes[i]?.children) ? nodes[i].children : []), state = new Uint8Array(nodes.length); // 1: on the way down, 2: done
+  for (let r = 0; r < nodes.length; r++) {
+    if (state[r]) continue;
+    const way = [[r, 0]];
+    state[r] = 1;
+    while (way.length) {
+      const top = way.at(-1), next = below(top[0])[top[1]++];
+      if (next === undefined) state[way.pop()[0]] = 2;
+      else if (state[next] === 1) return next;
+      else if (state[next] === 0) {
+        state[next] = 1;
+        way.push([next, 0]);
+      }
+    }
+  }
+  return -1;
+}
 /** What `read` gives. A file that is wrong in a way nobody looked for ends as an unreadable one, never as a fault of the client's. */
 export function reading(read) {
   try {

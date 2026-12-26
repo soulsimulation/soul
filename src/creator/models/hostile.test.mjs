@@ -1,12 +1,12 @@
 // soulsimulation/soulsimulation#10670: a model file comes from anybody. Every file here is built to do harm or is broken; each must
 // end in a plain refusal with a code of ours, soon, with little memory, nothing written and nothing sent.
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { runAdopt } from '../adopt.mjs';
+import { glbFacts, runAdopt } from '../adopt.mjs';
 import { shapeGlb } from '../../../test/shape-glb.mjs';
 import { convert } from './convert.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
@@ -152,11 +152,34 @@ test('one shape in a million places is refused before it fills the memory', asyn
   );
 });
 
-test('nodes that hold each other, and a tree whose branches meet again, end at once', async () => {
-  const round = glb((j) => {
-    j.nodes = [{ mesh: 0, children: [1] }, { children: [0] }];
+test('nodes that hold each other are refused as a circle, short or long, by the workshop and by adopt', async () => {
+  for (const long of [1, 2, 3000]) {
+    const round = glb((j) => {
+      j.nodes = [{ mesh: 0, children: [1] }, ...Array.from({ length: long }, (_, i) => ({ children: [(i + 1) % long + 1] }))];
+    });
+    await refused(round, 'file.circle');
+    assert.throws(() => glbFacts(readFileSync(round)), (e) => e.code === 'adopt.circle' && /node 1 of the model holds itself/.test(e.message));
+  }
+});
+
+test('a small part in very many places is refused with what was found and the limit', () => {
+  // One part of 3,000 triangles in 4,000 places: within the world's limits as those are counted, 12 million triangles to look at.
+  const many = glb((j) => {
+      j.accessors[1] = { bufferView: 2, componentType: 5125, count: 9000, type: 'SCALAR' };
+      j.bufferViews.push({ buffer: 0, byteOffset: 48, byteLength: 36_000 });
+      j.nodes = Array(4000).fill({ mesh: 0 });
+      j.scenes[0].nodes = j.nodes.map((_, i) => i);
+    }, { bin: Buffer.alloc(36_000) }),
+    from = Date.now();
+  assert.throws(() => glbFacts(readFileSync(many)), (e) => {
+    assert.equal(e.code, 'adopt.too-many-places');
+    assert.match(e.message, /come to 12,000,000 triangles; at most 10,000,000/);
+    return e.limit === 10_000_000 && e.yours === 12_000_000;
   });
-  assert.equal((await convert(round)).report.source.triangles, 1);
+  assert.ok(Date.now() - from < 2000);
+});
+
+test('a tree whose branches meet again ends at once', async () => {
   // Forty steps, each held twice by the one above it: two to the power of forty ways down.
   const deep = glb((j) => {
       j.nodes = Array.from({ length: 41 }, (_, i) => (i < 40 ? { children: [i + 1, i + 1] } : { mesh: 0 }));
