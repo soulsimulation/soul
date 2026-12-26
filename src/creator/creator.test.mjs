@@ -1378,7 +1378,8 @@ test('souls#6471: uploads lists the world\'s files and its quota; a used one is 
   assert.equal(kept.code, 'upload.in-use', JSON.stringify(kept));
   assert.match(kept.kind, /^q:sign@1220[0-9a-f]{64}$/, 'it names the kind that uses it');
   assert.ok(kept.fix, 'with a fix');
-  const removed = await god('uploads', 'remove', b.hash);
+  // (an engine that knows what the recorded past shows asks for the word at every picture; an older one ignores it)
+  const removed = await god('uploads', 'remove', b.hash, '--anyway');
   assert.equal(removed.ok, true, JSON.stringify(removed));
   assert.equal(removed.removed, b.hash);
   assert.match(removed.cached, /caches/, 'it says served copies may stay in caches');
