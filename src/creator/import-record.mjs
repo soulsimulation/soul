@@ -9,6 +9,7 @@
 //                                                           without this rule took things alike by number alone: it is found anew
 //   { "ask": { sequence, actor, seen, rows, sets } }     an edit, before it is sent: what it makes, in the order of its operations
 //   { "took": { <the file's id>: <the world's> } }       its answer; null for one that was not made
+//   { "made": 4 }                                         its later edits were taken back: only so many of its edits stand
 //
 // An edit asked and not answered here is settled before anything else is sent: by the world's own answer to its number, or, when
 // the world keeps that no longer, by what stands (`foundIn`).
@@ -31,8 +32,8 @@ export function highest(ids, seen = {}) {
 export function recordOf(home, world, bytes) {
   const name = createHash('sha256').update(String(world)).update('\0').update(createHash('sha256').update(bytes).digest()).digest('hex').slice(0, 32);
   const path = join(home, 'imports', `${name}.jsonl`), placed = new Map(), matched = new Map(), set = new Set();
-  const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); for (const f of ask?.sets ?? []) set.add(f); } ask = null; };
-  let ask = null, text = null, land = false, build = null;
+  const tookIt = (ids) => { if (ids) { for (const [s, t] of Object.entries(ids)) placed.set(s, t); for (const f of ask?.sets ?? []) set.add(f); made++; } ask = null; };
+  let ask = null, text = null, land = false, build = null, made = 0;
   try { text = readFileSync(path, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw refused(e.message, UNREAD); }
   const lines = text === null ? [] : text.split('\n'), torn = lines.pop();
   try {
@@ -44,6 +45,7 @@ export function recordOf(home, world, bytes) {
       if (typeof r.build === 'string') build = r.build;
       if (r.ask) { ask = r.ask; if (!Number.isSafeInteger(ask.sequence) || !Array.isArray(ask.rows) || !ask.seen) throw new Error('an edit that is no edit'); }
       if (r.took !== undefined) tookIt(r.took);
+      if (Number.isSafeInteger(r.made)) made = r.made;
     });
   } catch (e) { throw refused(`${path}: ${e.message}`, UNREAD); }
   if (torn) writeFileSync(path, lines.map((l) => `${l}\n`).join(''));
@@ -58,6 +60,8 @@ export function recordOf(home, world, bytes) {
   };
   return {
     placed, matched, set, begun: () => begun, asked: () => ask, build: () => build,
+    /** The step of its build the next edit is: they are numbered from the import's first, whatever stopped it between. */
+    step: () => `import ${made + 1}`,
     get land() { return land; },
     /** The first line of a record. `called`: the build every edit of this import is a step of; one begun without it gets none. */
     matches(pairs, withLand = false, called = null) {
@@ -74,11 +78,17 @@ export function recordOf(home, world, bytes) {
     end() { try { rmSync(path, { force: true }); begun = false; } catch { /* as said */ } },
   };
 }
-/** The import whose edits were the build `name` was taken back whole: how far it had come is so no longer. */
-export function undone(home, name) {
+/** The number of an import's edit by its step (`step` above), or null. */
+export const editOf = (step) => { const n = /^import (\d{1,9})$/.exec(String(step))?.[1]; return n ? Number(n) : null; };
+/** The import whose edits were the build `name` was taken back, but for its first `stand` edits: whole, it has come no way at all. */
+export function undone(home, name, stand = 0) {
   const dir = join(home, 'imports');
   try {
-    for (const f of readdirSync(dir)) if (readFileSync(join(dir, f), 'utf8').split('\n').some((l) => { try { return JSON.parse(l).build === name; } catch { return false; } })) rmSync(join(dir, f), { force: true });
+    for (const f of readdirSync(dir)) {
+      const path = join(dir, f);
+      if (!readFileSync(path, 'utf8').split('\n').some((l) => { try { return JSON.parse(l).build === name; } catch { return false; } })) continue;
+      if (stand) appendFileSync(path, `${JSON.stringify({ made: stand })}\n`); else rmSync(path, { force: true });
+    }
   } catch { /* none is kept */ }
 }
 const UNREAD = 'import.record-unread';

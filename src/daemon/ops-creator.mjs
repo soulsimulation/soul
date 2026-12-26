@@ -15,7 +15,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { checkFile, exportOf, importOf, keptSaid, kindsTwice, viewOf, weatherRuleOf } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
-import { foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
+import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
@@ -486,7 +486,7 @@ async function undoBuild(build, to, dry) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   const its = (e) => e.build === build && !(to !== null && e.step === to), isTo = (e) => e.build === build && e.step === to;
   const what = [];
-  let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null;
+  let steps = 0, last = null, meant = null, byName = namesUndos(), missed = null, first = null; // `first`: of an import, the number of the first edit undone
   const undone = [], whole = new Set(); // the answers of the steps undone: what each left is said, not the last one's alone; and the steps of which all stays
   const sum = () => ({ build, ...(to !== null ? { to } : {}), steps, ...(whole.size ? { steps_left: whole.size } : {}), ...(what.length ? { what: what.join('; ') } : {}), ...leftOfBuild(undone) });
   const words = (e) => `${keptWords(e, rowsOf(copy))}${e.build !== undefined ? ` (build ${e.build}, step ${e.step})` : ''}`;
@@ -533,6 +533,7 @@ async function undoBuild(build, to, dry) {
     last = one;
     if (!last.ok) return { ...last, ...sum() };
     undone.push(last);
+    first = editOf(top.step) ?? first;
     if (last.stands) { whole.add(top.first); continue; }
     const went = last[TURNED];
     if (went && !its(went)) return another(went);
@@ -541,7 +542,9 @@ async function undoBuild(build, to, dry) {
     steps++;
   }
   const { stands: _, ...end } = last ?? {};
-  return last ? { ...end, ...(whole.size ? { undone: steps > 0 } : {}), ...sum() } : closing({ ok: true, ...sum() }, null, { now: true });
+  // the world keeps for undo what was made since its last start: of an import that stopped before it and went on after, the first edits stay
+  const before = to === null && first > 1 ? { edits_before: first - 1, note: [end.note, `the first ${first === 2 ? 'edit of this import is' : `${first - 1} edits of this import are`} not among those the world can undo, which are none from before its last start: what they brought and still stands stays`].filter(Boolean).join('; ') } : {};
+  return last ? { ...end, ...(whole.size ? { undone: steps > 0 } : {}), ...sum(), ...before } : closing({ ok: true, ...sum() }, null, { now: true });
 }
 /** `undoBuild` in a world that cannot say which edits stand: by the edits this daemon sent. The answer says so. */
 async function undoBuildOwn(build, to, dry) {
@@ -639,6 +642,7 @@ const THROUGH = /^the edit's place (\d+) would stand through .*\(([0-9a-f]{32}-\
  *  any edit does (#3701, #3694). */
 async function runPlan(plan, under = {}, record = null) {
   const named = Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]]));
+  const step = () => (typeof under.step === 'function' ? { step: under.step() } : {});
   const started = performance.now();
   let edits = 0;
   const made = []; // their answers, for what the world says beside its receipts
@@ -647,7 +651,7 @@ async function runPlan(plan, under = {}, record = null) {
     try { record.asks({ sequence, actor: actorHere(), seen, rows: rowsAsked(ops, plan.names()), sets: setsAsked(ops) }); return null; } catch (e) { return { code: e.code ?? 'import.record', detail: e.message }; }
   };
   for (let ops; (ops = plan.next());) {
-    const a = await answer({ op: 'edit', ops, ...named, ...(record ? { going: asks(ops) } : {}) });
+    const a = await answer({ op: 'edit', ops, ...named, ...step(), ...(record ? { going: asks(ops) } : {}) });
     if (record && a.code !== 'edit.unanswered') {
       // not written down, it is asked again of the world when the import goes on: nothing is lost by it
       try { record.took(a.ok ? Object.fromEntries([...plan.names()].map(([name, src]) => [src, a.names?.[name]]).filter(([, id]) => id)) : null); } catch { /* as said */ }
@@ -774,7 +778,7 @@ async function importFile(req) {
   // all its edits are steps of one build, so one `undo --build` takes back the whole import (soulsimulation/soulsimulation#11065);
   // in a build of the creator's own they are steps of that one
   try { record.matches(plan.matched(), plan.withLand, req.build === undefined ? `import-${Date.now().toString(36)}` : null); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
-  const build = record.build(), made = await runPlan(plan, build ? { ...req, build, step: 'import' } : req, record), { now, of, stood } = plan.stands();
+  const build = record.build(), made = await runPlan(plan, build ? { ...req, build, step: record.step } : req, record), { now, of, stood } = plan.stands();
   const { left_out, loads_left, with_the_land, ...rest } = plan.said;
   const said = { ...(build && (made.edits || stood) ? { undo_all: `god undo --build ${build}` } : {}), ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft.name}", which did not come along: ${ruleLeft.name === ruleHere?.name ? 'this world has another program of that name, and its' : "this world's"} weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}), ...(with_the_land ? { with_the_land: kindsSaid(with_the_land) } : {}), ...(made.edits || made.ok ? { ...says(), ...(twice.length ? { kinds_twice: twice.slice(0, KINDS_SAID) } : {}) } : {}), ...(made.edits && !build ? { take_back: `god undo, ${made.edits === 1 ? 'once' : `${made.edits} times`}, before anything else is edited` } : {}) };
   if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
@@ -1254,7 +1258,7 @@ export async function creatorOp(req) {
     case 'undo': {
       if (req.build === undefined) return editOnce(req);
       const a = await undoBuild(String(req.build), req.to === undefined ? null : String(req.to), !!req.dry);
-      if (a.ok && !a.steps_left && req.to === undefined && !req.dry) importUndone(home, String(req.build));
+      if (a.ok && !a.steps_left && req.to === undefined && !req.dry) importUndone(home, String(req.build), a.edits_before);
       return a;
     }
   }
