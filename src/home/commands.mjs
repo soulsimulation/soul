@@ -468,7 +468,13 @@ export async function homeCommand(home, command, args = [], options = {}) {
     // souls#6569: what pictures need on this computer, the home's and no one Soul's; with the owner's yes, the missing piece.
     if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, args.slice(1), { env: process.env });
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
-    const { recordingsCommand } = await import('../shoot/recall.mjs');
+    const { playwrightFor, recordingsCommand } = await import('../shoot/recall.mjs');
+    // soulsimulation/soulsimulation#10889: any past moment from any place is the world's, not a Soul's: none is chosen,
+    // and `--soul` only says whose world.
+    if (args[0] === 'clip') {
+      const { FLAGS, filmAgain } = await import('../shoot/again.mjs');
+      if (args.some((a) => FLAGS.includes(a))) return filmAgain({ home, args: args.slice(1), world: named === undefined ? null : listSouls(home).find((s) => s.id === named)?.world ?? null, env: process.env, pw: options.pw !== undefined ? options.pw : playwrightFor(home, process.env) });
+    }
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
     // K57: and `recordings clip <row id>`.
     const { ROW_ID, rowById } = await import('../shoot/moments.mjs'), rowIds = ['film', 'clip'].includes(args[0]) ? args.slice(1).filter((a) => ROW_ID.test(a)) : [];

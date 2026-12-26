@@ -1068,7 +1068,8 @@ export async function creatorOp(req) {
         const all = [...rows.values()], roots = all.filter((r) => r.parent === null);
         const row = req.node !== undefined ? rows.get(String(req.node)) : roots.length === 1 ? roots[0] : undefined;
         if (!row) return { ok: false, code: req.node !== undefined ? 'edit.node-missing' : 'which-root', detail: req.node !== undefined ? `${req.node} is not in the copy` : `${roots.length} roots: name one with node` };
-        const pairs = ownFields(row);
+        // `apart`: and those held in records of their own, as a large record of a creator's kind is (soulsimulation/soulsimulation#10890)
+        const pairs = ownFields(req.apart === true ? { fields: row.fields } : row);
         // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
         return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
       }, { now: true });
