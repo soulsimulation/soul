@@ -6,7 +6,7 @@ When: shapes of your own (a kit); the library's.
   `catalog [--category c] [--has ...]`: every kind once; `taxonomy`: categories, what kinds offer. All four
   read the kinds in your home, asking the world nothing; `--lines` prints a line per kind. Kinds with no shape
   yet are left out (`left_out`); `--undrawn` adds them.
-- No kind for what you need: define one. It is kept in the world as data (a `souls:kind` node at the root, in
+- Nearly right? `help make`. No kind near it: define one. It is kept in the world as data (a `souls:kind` node at the root, in
   `describe`); then you place it like any other.
 - **A kit** is quickest: a name and shapes in metres, `y` 0 the ground, `+y` up, front `+z`.
   ```json
@@ -16,7 +16,7 @@ When: shapes of your own (a kit); the library's.
   ```
   `node ~/.souls/soul.mjs god define-kit birdbath.kit.json --ns garden` makes `garden:birdbath`; then
   `node ~/.souls/soul.mjs god place garden:birdbath --in <room id> --at 1,0,1`. Shapes: `box`, `wedge`, `rbox`, `cyl`,
-  `cone`, `capsule`, `sphere`, `ring`, `torus`, `arch`, `lathe`, `extrude`, `loft`, `sweep`; each needs `at`. Angles:
+  `cone`, `capsule`, `sphere`, `ring`, `torus`, `arch`, `lathe`, `extrude`, `loft`, `sweep`; each needs `at`; at most 96. Angles:
   radians. Write each out: `repeat`, `radial`, `mirror`, `$params` are refused (`kit.program`). It does
   nothing: `actions`, `components`, `state` are not carried (`not_carried`).
 - **A record** (`node ~/.souls/soul.mjs god define <record.json>`) says what a thing is and does, in `souls-entry/1`:

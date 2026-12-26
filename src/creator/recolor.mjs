@@ -3,6 +3,13 @@
 // `part:<name>` for a part. The command reads the field from the daemon's copy, replaces or adds the one row, and sends
 // the whole field as one set, so the world checks it (`edit.tint-malformed`) and only its creator may write it; undo
 // takes it back.
+//
+// soulsimulation/soulsimulation#10091: the page mixes a whole thing's colour into the colours it has, so blue on brown
+// wood came out nearly black. Where the kind's record gives a colour for each part the page paints, the whole colour is
+// sent as one for each of them (kind.mjs `painted`): the largest exactly that colour, the others lighter or darker, as
+// they were. Any other thing gets the one for the whole, as before.
+
+import { painted } from './kind.mjs';
 
 /** The tint field on a thing's node (replica `tint::F_TINT`), and the row's part for the whole thing. */
 export const F_TINT = 145, WHOLE = 'tint:whole';
@@ -36,12 +43,23 @@ export function tintRows(held, part, rgb) {
 /** `#rrggbb` for a colour as the field holds it. */
 export const hex = (rgb) => '#' + Number(rgb).toString(16).padStart(6, '0');
 
+/** The rows a whole colour comes to on a thing of `entry`, or null when the page's parts of it are not all the record's
+ *  (`parts`: those it paints, painted.mjs `partsOf`). */
+export function wholeRows(entry, parts, rgb) {
+  const each = entry && parts?.length ? painted(entry, hex(rgb)) : null;
+  if (!each) return null;
+  const by = Object.fromEntries(Object.entries(each).map(([k, c]) => [k.toLowerCase(), parseInt(c.slice(1), 16)]));
+  return parts.length <= 16 && parts.every((p) => by[p] !== undefined) ? parts.map((p) => [`part:${p}`, by[p]]) : null;
+}
+
 /** Runs a recolour through the daemon: reads the thing's tint from its copy, then sends the one set. Answers the
- *  edit's answer with the tint it leaves, by part (`*` the whole thing). */
-export async function runRecolor(r, ask) {
+ *  edit's answer with the tint it leaves, by part (`*` the whole thing). `wholeOf(kind, rgb)`: the rows a whole colour comes to
+ *  on that kind, or null for the one row of old. */
+export async function runRecolor(r, ask, wholeOf = null) {
   const f = await ask({ op: 'fields', node: r.node });
   if (f.ok === false) return f;
-  const rows = tintRows(f.fields?.[String(F_TINT)], r.part, r.rgb);
+  const n = wholeOf && r.part === WHOLE ? (await ask({ op: 'describe' })).nodes?.find((x) => String(x.id) === String(r.node)) : null;
+  const rows = (n && wholeOf(n.kind, r.rgb)) ?? tintRows(f.fields?.[String(F_TINT)], r.part, r.rgb);
   const out = await ask({ op: 'edit', ops: [{ op: 'set', node: r.node, field: F_TINT, value: rows }] });
   return out.ok === false ? out : { ...out, tint: Object.fromEntries(rows.map(([p, c]) => [p === WHOLE ? '*' : p.slice(5), hex(c)])) };
 }

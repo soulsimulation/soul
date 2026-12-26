@@ -55,24 +55,24 @@ of the index below: stop here; come back for what a task needs.
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
   A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
-- Use a kind the world has when one does what Souls should do with it; else define one (`help kinds`). A short
-  name works only when it names one kind; else copy the full name, with its hash.
+- Use a kind the world has that does what Souls should do; else `help make`. A short
+  name works only when it names one kind; else copy the full name.
 
-## The first hour's verbs
+## The first verbs
 
 | Verb | What it does |
 | --- | --- |
-| `describe [<id>]` · `map` | what is there and what each kind admits; one thing in full; the world at a glance, where Souls arrive, in metres |
-| `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, and an example batch |
+| `describe [<id> or <kind>]` · `map` | what is there; one thing or kind in full; the world at a glance, where Souls arrive |
+| `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, an example batch |
 | `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and everything in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
-| `check <verb> ...` | the same, checked on your copy: nothing is sent |
+| `check <verb> ...` | the same, on your copy: nothing is sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
 
-`node ~/.souls/soul.mjs god` with no arguments prints every verb and flag: use only those.
+`node ~/.souls/soul.mjs god` alone prints every verb and flag: use only those.
 
 ## Answers and refusals
 
@@ -83,9 +83,9 @@ of the index below: stop here; come back for what a task needs.
 ## Good habits
 
 - `describe` first; `check` anything unsure (it costs nothing); then send.
-- Build a room and its contents in one batch (`help batches`), so it never stands half built.
+- Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
-- After building, `describe` once and confirm each id is where you meant. Report each thing's kind and id.
+- After building, `describe` once: is each id where you meant? Report each thing's kind and id.
 - Name by `help names`; `names check <file>` checks a pass.
 
 ## Pages
@@ -93,6 +93,7 @@ of the index below: stop here; come back for what a task needs.
 `god help <topic>` prints one; `god help` lists them.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
+- `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.

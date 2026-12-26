@@ -1,0 +1,219 @@
+// soulsimulation/soulsimulation#10091: a kind asked about before one stands anywhere. `god describe eden:desk` (or a
+// bare `desk`) answers from the kinds the home keeps, asking the world nothing: its size in metres, its parts and their
+// colours, where Souls sit and what may be put in it, how high its level top is, what its state takes, what Souls do
+// with it, and the commands that place it and make one of your own from it (make.mjs).
+//
+// The measures are the record's own shapes (`looks.shape.shapes`, or a kit's `geometry.parts`), each in whole mm and
+// millidegrees: a box, a cylinder, a cone, a capsule, a sphere and a ring stand about their `at`; an extrude, a lathe,
+// a loft and a sweep go up from it, as the page draws them.
+
+import { commandPrefix } from '../cli/help-text.mjs';
+import { cleanName } from '../soul/clean.mjs';
+import { partsOf } from './painted.mjs';
+
+const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+const plainOf = (kind) => String(kind ?? '').split('@')[0];
+const shortOf = (kind) => plainOf(kind).split(':').pop();
+const metres = (mm) => Math.round(mm) / 1000;
+const span = (list) => [Math.min(...list), Math.max(...list)];
+/** A standing body's reach overhead, mm (the world's `place-out-of-reach`): a top above it no Soul can use. */
+export const REACH_MM = 2060;
+
+/** A kind's shapes as its record has them, mm and millidegrees; [] for one drawn from a model or not at all. */
+export const shapesOf = (e) => (e?.geometry?.parts?.length ? e.geometry.parts : e?.looks?.shape?.shapes ?? []).filter((s) => s && typeof s === 'object');
+/** Its parts' colours by name. */
+export const paletteOf = (e) => ({ ...(e?.geometry?.palette ?? {}), ...(e?.looks?.shape?.palette ?? {}) });
+
+/** The entry `name` means in `entries` (a list): the full plain name, else the one kind of that short name; or null. */
+export function kindNamed(entries, name) {
+  const want = plainOf(name).toLowerCase().trim(), snake = want.replace(/[\s-]+/g, '_');
+  const whole = entries.find((e) => plainOf(e.kind) === want);
+  if (whole) return whole;
+  const short = entries.filter((e) => shortOf(e.kind) === snake);
+  return short.length === 1 ? short[0] : null;
+}
+
+/** Whether `word` asks about a kind and not a thing: a thing's id is a number, or letters of a hash, a dash and one. */
+export const namesKind = (word) => typeof word === 'string' && !/^\d+$/.test(word) && !/^[0-9a-f]{8,}-\d+$/.test(word) && /^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)?(@[0-9a-z]*)?$/i.test(word);
+
+/** One shape's box in the kind's frame before its own turn, mm, about its `at`: `[[x0, x1], [y0, y1], [z0, z1]]`. */
+function bare(s) {
+  const r = s.r ?? 500, h = s.h ?? 1000, wide = Math.max(r, s.r2 ?? 0);
+  const flat = (pts) => { const [x, z] = [0, 1].map((k) => span(pts.map((p) => p[k]))); return { x, z }; };
+  switch (s.kind) {
+    case 'cyl': case 'cone': return [[-wide, wide], [-h / 2, h / 2], [-wide, wide]];
+    case 'capsule': return [[-r, r], [-h / 2 - r, h / 2 + r], [-r, r]];
+    case 'sphere': return [[-r, r], [-r, r], [-r, r]];
+    case 'ring': case 'torus': { const t = s.r2 ?? 100, o = r + t; return [[-o, o], [-o, o], [-t, t]]; }
+    case 'lathe': { const p = s.profile ?? [[500, 0], [500, 1000]], o = Math.max(...p.map((q) => q[0])); return [[-o, o], span(p.map((q) => q[1])), [-o, o]]; }
+    case 'extrude': case 'loft': { const f = flat([...(s.polygon ?? [[0, 0]]), ...(s.top ?? [])]); return [f.x, [0, s.h ?? 200], f.z]; }
+    case 'sweep': { const p = s.path ?? [[0, 0, 0]], t = s.profile ? Math.max(...s.profile.flat().map(Math.abs)) : s.r ?? 50; return [0, 1, 2].map((k) => { const [a, b] = span(p.map((q) => q[k])); return [a - t, b + t]; }); }
+    default: { const [w, y, d] = s.size ?? [1000, 1000, 1000]; return [[-w / 2, w / 2], [-y / 2, y / 2], [-d / 2, d / 2]]; }
+  }
+}
+const at0 = (s) => (Array.isArray(s.at) ? s.at : Array.isArray(s.from) && Array.isArray(s.to) ? s.from.map((v, k) => (v + s.to[k]) / 2) : [0, 0, 0]);
+
+/** One shape's box in the kind's frame, turned as it is (yaw, then pitch, then roll, as the page turns it): `{ lo, hi }` mm. */
+export function boxOf(s) {
+  const at = at0(s), [sx, sy, sz] = (Array.isArray(s.scale) ? s.scale : [1000, 1000, 1000]).map((v) => Number(v) / 1000);
+  let b = bare(s).map(([a, z], k) => { const f = [sx, sy, sz][k]; return span([a * f, z * f]); });
+  if (Array.isArray(s.from) && Array.isArray(s.to)) { const r = s.r ?? 50; return { lo: [0, 1, 2].map((k) => Math.min(s.from[k], s.to[k]) - r), hi: [0, 1, 2].map((k) => Math.max(s.from[k], s.to[k]) + r) }; }
+  const [p, y, r] = [s.pitch, s.yaw, s.roll].map((v) => ((Number(v) || 0) * Math.PI) / 180_000);
+  if (p || y || r) {
+    const corners = [];
+    for (const X of b[0]) for (const Y of b[1]) for (const Z of b[2]) {
+      const x1 = X * Math.cos(r) - Y * Math.sin(r), y1 = X * Math.sin(r) + Y * Math.cos(r);
+      const y2 = y1 * Math.cos(p) - Z * Math.sin(p), z2 = y1 * Math.sin(p) + Z * Math.cos(p);
+      corners.push([x1 * Math.cos(y) + z2 * Math.sin(y), y2, -x1 * Math.sin(y) + z2 * Math.cos(y)]);
+    }
+    b = [0, 1, 2].map((k) => span(corners.map((c) => c[k])));
+  }
+  return { lo: b.map((v, k) => at[k] + v[0]), hi: b.map((v, k) => at[k] + v[1]) };
+}
+
+/** A state field's value as its `when` compares it. */
+const compared = (v) => (v && typeof v === 'object' ? v.value ?? 0 : v);
+/** Whether a shape's `when` holds for a thing as it is made (each state field at its default); one with none always does. */
+export function shownAtFirst(e, s) {
+  if (typeof s.when !== 'string') return true;
+  return s.when.split('&').every((t) => {
+    const m = /^(!?)@([a-z0-9_]+)\s*(?:(!=|>=|<=|=|>|<)\s*(.+))?$/i.exec(t.trim());
+    if (!m) return true;
+    const v = compared(e.state?.[m[2]]?.default), [, no, , op, want] = m;
+    if (!op) return no ? !v : !!v;
+    if (op === '=' || op === '!=') return want.split('|').some((w) => String(v ?? '') === w || (Number.isFinite(Number(w)) && Number(v ?? 0) === Number(w))) === (op === '=');
+    const a = Number(v ?? 0), b = Number(want);
+    return op === '>=' ? a >= b : op === '<=' ? a <= b : op === '>' ? a > b : a < b;
+  });
+}
+
+const LEVEL = 1000, CLEAR_MM = 20, STEP = 40, TOP_LEAST_MM2 = 120_000;
+/**
+ * The level top a thing is put on: `{ y, x: [x0, x1], z: [z0, z1], round? }` in mm, the largest flat face that nothing
+ * roofs, or null. A face is a box's, an extrude's or an upright cylinder's; one tilted over a degree is not level.
+ */
+export function topOf(e) {
+  const shapes = shapesOf(e).filter((s) => shownAtFirst(e, s)), found = [];
+  for (const s of shapes) {
+    if (!['box', 'rbox', 'extrude', 'cyl', 'loft'].includes(s.kind) || Math.abs(s.pitch ?? 0) > LEVEL || Math.abs(s.roll ?? 0) > LEVEL || s.arc || s.holes) continue;
+    const { lo, hi } = boxOf(s), t = { y: Math.round(hi[1]), x: [lo[0], hi[0]], z: [lo[2], hi[2]], ...(s.kind === 'cyl' ? { round: true } : {}) };
+    if ((t.x[1] - t.x[0]) < 80 || (t.z[1] - t.z[0]) < 80) continue;
+    // boards of one height side by side are one face
+    const same = found.find((f) => Math.abs(f.y - t.y) <= 5 && f.x[0] - 60 <= t.x[1] && t.x[0] <= f.x[1] + 60 && f.z[0] - 60 <= t.z[1] && t.z[0] <= f.z[1] + 60);
+    if (same) { same.x = span([...same.x, ...t.x]); same.z = span([...same.z, ...t.z]); delete same.round; same.y = Math.max(same.y, t.y); } else found.push(t);
+  }
+  const area = (f) => (f.x[1] - f.x[0]) * (f.z[1] - f.z[0]), most = Math.max(0, ...found.map(area));
+  const rises = shapes.map(boxOf);
+  const open = (f) => spotOn({ ...f, rises }, [0, 0], []) !== null;
+  return found.filter((f) => area(f) >= Math.max(TOP_LEAST_MM2, most * 0.4) && open(f)).sort((a, b) => b.y - a.y || area(b) - area(a)).map((f) => ({ ...f, rises }))[0] ?? null;
+}
+
+/** The free spot nearest a top's middle for a thing `half` [x, z] mm each way, clear of what rises from the top and of
+ *  `taken` (`{ x, z, hx, hz }` rows), with `tall` mm of room over it: `[x, z]`, or null when there is none. */
+export function spotOn(top, half, taken, tall = 300) {
+  const [hx, hz] = half, mid = [(top.x[0] + top.x[1]) / 2, (top.z[0] + top.z[1]) / 2], spots = [];
+  const walls = (top.rises ?? []).filter((b) => b.hi[1] > top.y + CLEAR_MM && b.lo[1] < top.y + tall);
+  const free = (x, z) => !walls.some((b) => x + hx > b.lo[0] && x - hx < b.hi[0] && z + hz > b.lo[2] && z - hz < b.hi[2])
+    && !taken.some((t) => Math.abs(t.x - x) < t.hx + hx && Math.abs(t.z - z) < t.hz + hz)
+    && (!top.round || Math.hypot(Math.abs(x - mid[0]) + hx, Math.abs(z - mid[1]) + hz) <= (top.x[1] - top.x[0]) / 2 + 1);
+  const rx = (top.x[1] - top.x[0]) / 2 - hx, rz = (top.z[1] - top.z[0]) / 2 - hz;
+  if (rx < 0 || rz < 0) return null;
+  // a table's in steps of a hand; a lake's or a field's in as many
+  const line = (r) => { const step = Math.max(STEP, r / 40), l = [0]; for (let i = 1; i * step <= r; i++) l.push(i * step, -i * step); return l; };
+  for (const x of line(rx)) for (const z of line(rz)) spots.push([x, z]);
+  spots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+  for (const [x, z] of spots) if (free(mid[0] + x, mid[1] + z)) return [Math.round(mid[0] + x), Math.round(mid[1] + z)];
+  return null;
+}
+
+/** Whether the record of `kind` has no place for a thing: none at all, or only a body's (a seat, a bed). False when unknown. */
+export function onlyBodies(entries, kind) {
+  const e = entries?.[plainOf(kind)];
+  return !!e && Object.values(e.slots ?? {}).every((s) => s.posture !== undefined || s.admits === 'body');
+}
+
+/**
+ * Where `place <kind> --on <thing>` puts a thing whose other has no places for things: on its level top, mm in the
+ * other's frame: `{ at, y, over? }`. Refused `on.no-top` for one with no level top, `on.out-of-reach` for one above a
+ * standing Soul's reach, `on.no-room` when what stands there leaves no spot. `held`: the things in it, `{ kind, at }`.
+ */
+export function onTop(other, kind, { entries = {}, held = [], id = '' } = {}) {
+  const known = (k) => entries[plainOf(k)] ?? kindNamed(Object.values(entries), k), e = known(other), mine = known(kind);
+  const said = `${plainOf(other)}${id ? ` (${id})` : ''}`, point = e?.points?.top;
+  if (!e) return null;
+  const touched = point?.role === 'contact' && Array.isArray(point.at_mm) ? point.at_mm : null, flat = topOf(e);
+  // the record says where its top is: with no level face near it, that top slopes; a kind drawn from a model has only this
+  if (touched && shapesOf(e).length && (!flat || flat.y < touched[1] - 150)) throw refused('on.no-top', `${said}'s top is not level; nothing was sent`);
+  const top = flat ?? (touched ? { y: touched[1], point: true } : null);
+  if (!top) throw refused('on.no-top', `${said} has no level top to put a thing on; nothing was sent`);
+  if (top.y > REACH_MM) throw refused('on.out-of-reach', `${said}'s top is ${metres(top.y)} m up, above a standing Soul's reach of ${metres(REACH_MM)} m; nothing was sent`);
+  const halves = (x) => { const b = x?.geometry?.bounds_mm; return Array.isArray(b) ? [b[0] / 2, b[2] / 2] : [100, 100]; };
+  const half = halves(mine), taken = held.filter((h) => Array.isArray(h.at) && Math.abs(h.at[1] - top.y) < 100)
+    .map((h) => { const [hx, hz] = halves(known(h.kind)); return { x: h.at[0], z: h.at[2], hx, hz }; });
+  if (top.point) return { at: [...touched], y: top.y };
+  const tall = mine?.geometry?.bounds_mm?.[1] ?? 300, spot = spotOn(top, half, taken, tall);
+  if (spot) return { at: [spot[0], top.y, spot[1]], y: top.y };
+  // wider than the top (a cloth, a parasol): its middle on the top's, if nothing stands there
+  const wide = half[0] * 2 > top.x[1] - top.x[0] || half[1] * 2 > top.z[1] - top.z[0], mid = wide ? spotOn(top, [0, 0], taken, tall) : null;
+  if (mid) return { at: [mid[0], top.y, mid[1]], y: top.y, over: true };
+  throw refused('on.no-room', `no room for ${plainOf(kind)} on ${said}: its top is ${metres(top.x[1] - top.x[0])} x ${metres(top.z[1] - top.z[0])} m${taken.length ? `, with ${taken.length} thing${taken.length > 1 ? 's' : ''} on it` : ''}; nothing was sent`);
+}
+
+// ---------------------------------------------------------------- colours
+const HEX = /^#[0-9a-f]{6}$/i;
+const toHsl = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo;
+  if (!d) return [0, 0, l];
+  const h = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, d / (1 - Math.abs(2 * l - 1)), l];
+};
+const fromHsl = ([h, s, l]) => {
+  const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h * 12) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+};
+/**
+ * A kind's parts when the whole of it is to be `hex`: its largest part is that colour, and each other part the same
+ * colour, lighter or darker as it was beside the largest. (The page mixes one colour for the whole thing into those
+ * it has, so a blue on brown wood comes out nearly black.) Null when some of it has a colour with no part's name.
+ */
+export function painted(e, hex) {
+  const colours = paletteOf(e), shapes = shapesOf(e);
+  const names = Object.keys(colours).filter((k) => HEX.test(colours[k]));
+  if (!names.length || !HEX.test(hex) || shapes.some((s) => !names.includes(s.tint) && !s.glow)) return null;
+  const big = Object.fromEntries(names.map((k) => [k, 0]));
+  for (const s of shapes) { if (!names.includes(s.tint)) continue; const b = boxOf(s), [x, y, z] = [0, 1, 2].map((k) => b.hi[k] - b.lo[k]); big[s.tint] += x * y + y * z + x * z; }
+  const main = names.reduce((a, b) => (big[b] > big[a] ? b : a)), want = toHsl(hex), base = toHsl(colours[main])[2];
+  return Object.fromEntries(names.map((k) => [k, k === main ? hex.toLowerCase() : fromHsl([want[0], want[1], Math.min(0.95, Math.max(0.05, want[2] + (toHsl(colours[k])[2] - base) * 0.6))])]));
+}
+
+/** What a state field takes, in words. */
+function takesWords(s) {
+  if (s.type === 'bool') return 'true or false';
+  if (Array.isArray(s.values)) return `one of ${s.values.map((v) => cleanName(v)).join(', ')}`;
+  if (s.type === 'int' || s.type === 'duration') return `a whole number${s.min !== undefined || s.max !== undefined ? `, ${s.min ?? 'any'} to ${s.max ?? 'any'}` : ''}`;
+  return cleanName(s.type ?? '');
+}
+const word = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[key] : key, Infinity);
+
+/** A kind as its creator reads it before placing one. */
+export function kindCard(e) {
+  const kind = plainOf(e.kind), slots = Object.entries(e.slots ?? {}), seats = slots.filter(([, s]) => s.admits === 'body'), things = slots.filter(([, s]) => s.admits !== 'body');
+  const colours = paletteOf(e), top = topOf(e), b = e.geometry?.bounds_mm, state = Object.entries(e.state ?? {});
+  const by = {}, paints = partsOf(e.kind, e) ?? Object.keys(colours).map((k) => k.toLowerCase());
+  for (const [, s] of seats) { const p = s.posture ?? 'stand'; by[p] = (by[p] ?? 0) + (s.most ?? 1); }
+  const own = shapesOf(e).length > 0, god = `${commandPrefix()} god`;
+  return {
+    ok: true, kind, what: e.card?.text ? word(e, e.card.text) : '',
+    ...(e.card?.synonyms?.length ? { also: e.card.synonyms.map((s) => word(e, s)) } : {}),
+    ...(Array.isArray(b) ? { size_m: { width: metres(b[0]), height: metres(b[1]), depth: metres(b[2]) } } : {}),
+    ...(e.looks == null && !own ? { drawn: 'as a plain box: it has no shape yet' } : {}),
+    ...(paints.length ? { parts: Object.fromEntries(paints.map((p) => [cleanName(p), colours[Object.keys(colours).find((k) => k.toLowerCase() === p)] ?? 'its own'])) } : {}),
+    ...(seats.length ? { souls: by } : {}),
+    ...(things.length ? { holds: Object.fromEntries(things.map(([n, s]) => [cleanName(n), { ...(s.kinds?.length ? { only: s.kinds.map((k) => cleanName(k)) } : {}), most: s.most ?? 1 }])) } : {}),
+    ...(top && top.y <= REACH_MM && !things.length ? { top_m: metres(top.y) } : {}),
+    ...(state.length ? { state: Object.fromEntries(state.map(([n, s]) => [cleanName(n), { takes: takesWords(s), ...(s.default !== undefined ? { at_first: compared(s.default) } : {}) }])) } : {}),
+    ...(Object.keys(e.forms ?? {}).length ? { souls_can: Object.keys(e.forms).map((f) => cleanName(f)) } : {}),
+    place: `${god} place ${kind} --in <id> --at <x,z>`,
+    ...(own ? { make: `${god} make --name mine:${shortOf(kind)} --like ${kind} [--width m] [--height m] [--depth m] [--seats n] [--colour <part>=#rrggbb]` } : {}),
+  };
+}

@@ -97,6 +97,7 @@ const KNOWN = {
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
   'src/creator/genesis.mjs': [2, 'an export: the words as they were written; a kind\'s model and name, cleaned where they are said (`ops-creator.mjs`)'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
+  'src/creator/make.mjs': [1, 'the copy\'s own export, read to place the same thing again as another kind; nothing of it is printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
   'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
