@@ -319,7 +319,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.dig ?? []).map((c) => `water is dug, an edit of its own: ${c}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
-      `example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`,
+      ...(d.example.length ? [`example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`] : []),
     ].join('\n');
   }
   if (verb === 'taxonomy') {

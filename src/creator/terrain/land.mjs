@@ -225,6 +225,18 @@ const resample = (path, step) => {
   return out.slice(0, 512);
 };
 
+/** The level of a water in `area` whose banks it may not stand over: 0.2 m under the lowest, or the level asked for. */
+const levelIn = (area, a, ground, verb) => {
+  const banks = resample([...area, area[0]], 3).map(([x, z]) => ground(x, z)), low = Math.min(...banks), high = Math.max(...banks);
+  const level = n(a.level, 'level', -100, 400, r2(low - 0.2));
+  if (high - low > BANKS_RISE_M) throw Object.assign(new Error(`the ground round this ${verb} goes from ${r2(low)} to ${r2(high)} m; a ${verb} has one level, so its banks may differ by ${BANKS_RISE_M} m at most`), { code: 'land.steep' });
+  if (level > low) throw Object.assign(new Error(`a level of ${level} m stands over the lowest bank, at ${r2(low)} m`), { code: 'land.over-bank' });
+  return level;
+};
+/** How far an area reaches, `<x> by <z> m`. */
+const sizeSaid = (area) => [0, 1].map((k) => { const v = area.map((p) => p[k]); return Math.round((Math.max(...v) - Math.min(...v)) * 10) / 10; }).join(' by ') + ' m';
+const lengthOf = (path) => Math.round(path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - path[i][0], p[1] - path[i][1]), 0) * 10) / 10;
+
 /** The landform (and its outline, and water) a verb makes, as today's `landOps` does; `ground(x, z)` is metres. */
 export function landformOf(verb, a, ground, id) {
   switch (verb) {
@@ -269,21 +281,19 @@ export function landformOf(verb, a, ground, id) {
     }
     case 'pond': case 'lake': {
       const area = areaOf(a), c = centre(area);
-      const level = n(a.level, 'level', -100, 400, r2(ground(c[0], c[1]) - 0.2));
+      // one asked for by its kind (`water.mjs`) keeps the banks' rule and says its size
+      const even = a.banks === 'even', level = even ? levelIn(area, a, ground, verb) : n(a.level, 'level', -100, 400, r2(ground(c[0], c[1]) - 0.2));
       const depth = n(a.depth, 'depth', 0.2, 60, verb === 'pond' ? 1.2 : 4);
-      return { landform: { id, kind: 'carve', area, bed: r2(level - depth), edge: n(a.edge, 'edge', 0.5, 60, verb === 'pond' ? 2 : 6) }, outline: area, water: { level }, says: `a ${verb}, its water at ${level} m over a bed ${depth} m deep` };
+      return { landform: { id, kind: 'carve', area, bed: r2(level - depth), edge: n(a.edge, 'edge', 0.5, 60, verb === 'pond' ? 2 : 6) }, outline: area, water: { level }, says: `a ${verb}${even ? ` ${sizeSaid(area)}` : ''}, its water at ${level} m over a bed ${depth} m deep` };
     }
     // #11054: one water has one level, so the ground along its course may rise only a little
     case 'river': case 'channel': {
       const width = n(a.width, 'width', 2, 60, verb === 'river' ? 6 : 4);
       const area = a.path === undefined ? areaOf(a) : courseOutline(list(a.path, 'path', 2), width, { bends: verb === 'river' });
       if (!area) throw Object.assign(new Error(`this course bends too sharply for a ${verb} ${width} m wide, or meets itself`), { code: 'land.course' });
-      const banks = resample([...area, area[0]], 3).map(([x, z]) => ground(x, z)), low = Math.min(...banks), high = Math.max(...banks);
-      const level = n(a.level, 'level', -100, 400, r2(low - 0.2));
-      if (high - low > BANKS_RISE_M) throw Object.assign(new Error(`the ground along this ${verb} goes from ${r2(low)} to ${r2(high)} m; a ${verb} has one level, so its banks may differ by ${BANKS_RISE_M} m at most`), { code: 'land.steep' });
-      if (level > low) throw Object.assign(new Error(`a level of ${level} m stands over the lowest bank, at ${r2(low)} m`), { code: 'land.over-bank' });
+      const level = levelIn(area, a, ground, verb);
       const depth = n(a.depth, 'depth', 0.2, 60, verb === 'river' ? 1.2 : 1);
-      return { landform: { id, kind: 'carve', area, bed: r2(level - depth), edge: n(a.edge, 'edge', 0.5, 60, verb === 'river' ? 2 : 1) }, outline: area, water: { level }, says: `a ${verb}${a.path === undefined ? '' : ` ${width} m wide`}, its water at ${level} m over a bed ${depth} m deep` };
+      return { landform: { id, kind: 'carve', area, bed: r2(level - depth), edge: n(a.edge, 'edge', 0.5, 60, verb === 'river' ? 2 : 1) }, outline: area, water: { level }, says: `a ${verb} ${a.path === undefined ? sizeSaid(area) : `${lengthOf(list(a.path, 'path', 2))} m long and ${width} m wide`}, its water at ${level} m over a bed ${depth} m deep` };
     }
     case 'smooth': throw Object.assign(new Error('smooth samples its neighbours and is not folded onto the tiles: use flatten'), { code: 'land.smooth' });
     case 'move': throw Object.assign(new Error('a landform is not moved: remove its place and shape the land again'), { code: 'land.move' });

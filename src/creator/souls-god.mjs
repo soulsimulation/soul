@@ -624,7 +624,7 @@ export const FIX = {
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
-  'land.steep': 'lay a shorter piece where the ground is level, or several ponds in steps, each over its own level ground',
+  'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
   'land.over-bank': 'leave out --level, or give one below the lowest bank',
   'land.course': 'fewer or wider bends, or a smaller --width',
   'land.in': 'leave out --in',
@@ -1366,6 +1366,7 @@ export function worldVerbOf(verb, words) {
   if (verb === 'land') {
     if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
     out.land = args.shift();
+    if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.land === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
   }

@@ -192,7 +192,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `import` | `import <file> [--without-them]` | `edits`, `placed`, `set`, `matched`, `stood` (placed before it stopped), `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `models`, `under_way`, `loads_laid`, `loads_left`, `left_out`, `left_out_with_them`, `note`; refused: `kinds`, `uploads_left`, `then` | skills/creator.md | 0.1.0 |
 | `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
 | `label` | `label '<name>' --here <soul>\|--at <x,y,z> --in <id> [--yaw <r>] [--box <w,h,d> [--ahead <m>]] [--alias] [--what] [--as <kind>]` | `names`, `did`, `part` | skills/creator.md | 0.1.0 |
-| `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake\|river\|channel> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
@@ -209,7 +209,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `prayers` | `prayers [--all] [--after <place>]` \| `prayers --aside <prayer id> [--undo]` | `prayers`, `waiting`, `more`, `handled`, `more_handled`, `note`; `--aside`: `prayer` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint`; refused `recolor.no-part`: `names` (the parts that take a colour) | skills/creator.md | 0.1.0 |
-| `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
+| `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `dig`, `unmatched` | skills/creator.md | 0.1.0 |
 | `redo` | `redo [--edit <n>]` | `redone`, `what`, `closed`, `note`, `stays` (read as undo's) | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |

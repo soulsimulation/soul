@@ -11,7 +11,7 @@ const WATERS = {
   'eden:river': { land: 'river', size: [40, 6], course: true },
   'eden:channel': { land: 'channel', size: [30, 4], course: true },
 };
-const known = (kind) => { const plain = String(kind ?? '').split('@')[0]; return WATERS[plain] ?? (plain.includes(':') ? undefined : WATERS[`eden:${plain}`]); };
+const known = (kind) => { const plain = String(kind ?? '').split('@')[0]; const full = plain.includes(':') ? plain : `eden:${plain}`; return Object.hasOwn(WATERS, full) ? WATERS[full] : undefined; };
 
 /** The command that makes the water `kind` names, or null for a kind that is none. */
 export function waterCommand(kind) {
@@ -36,7 +36,7 @@ export function waterOf(words) {
   if (!w) return null;
   const how = `water is dug into the ground: ${waterCommand(plain[0])}`;
   if (plain.length > 1 || other.length) throw refused('place.water', `${how}; \`place\` of one takes --at x,z with --size, --path, --area, --rect or --circle, and --level, --depth, --title, not ${[...plain.slice(1), ...other].join(' ')}`);
-  const { at, size, in: into, ...rest } = flags, out = { verb: 'land', land: w.land, title: w.land, ...rest, ...(into !== undefined ? { in: into } : {}) };
+  const { at, size, in: into, ...rest } = flags, out = { verb: 'land', land: w.land, title: w.land, ...rest, ...(w.course ? {} : { banks: 'even' }), ...(into !== undefined ? { in: into } : {}) };
   const shaped = ['path', 'area', 'rect', 'circle'].filter((f) => flags[f] !== undefined);
   if (shaped.length > 1 || (shaped.length && (at !== undefined || size !== undefined))) throw refused('place.water', `${how}: one shape, or --at x,z with --size`);
   if (w.course ? flags.circle !== undefined : flags.path !== undefined) throw refused('place.water', `${how}: a ${w.land} is laid ${w.course ? 'along a --path or over an area' : 'over an area, not along a path'}`);

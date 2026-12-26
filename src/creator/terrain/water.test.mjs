@@ -22,6 +22,8 @@ test('place of a water kind is the land verb that digs it, at a point, along a l
   // a kind that is no water is placed as before
   assert.equal(waterOf(['eden:pine', '--at', '1,2']), null);
   assert.equal(waterOf(['town:pond', '--at', '1,2']), null);
+  assert.equal(waterOf(['constructor', '--at', '1,2']), null);
+  assert.throws(() => world('land', 'hill', '--at', '0,0', '--title', 'Foo'), /--title names a pond/);
 });
 
 test('no form of place leaves a name where water was meant: the rest is refused with the command', () => {
@@ -44,8 +46,14 @@ test('a river is as wide as asked, round its bends, and one that cannot be is re
 test('a river has one level, under its lowest bank; a steep course is refused with the numbers', () => {
   const path = '[[0,0],[40,0]]', made = landformOf('river', { path }, (x) => 10 + x / 40, 'l');
   assert.deepEqual([made.water.level, made.landform.bed], [9.8, 8.6]);
-  assert.deepEqual(refusal(() => landformOf('river', { path }, (x) => x / 10, 'l')), ['land.steep', 'the ground along this river goes from 0 to 4 m; a river has one level, so its banks may differ by 1.5 m at most']);
+  assert.deepEqual(refusal(() => landformOf('river', { path }, (x) => x / 10, 'l')), ['land.steep', 'the ground round this river goes from 0 to 4 m; a river has one level, so its banks may differ by 1.5 m at most']);
   assert.equal(refusal(() => landformOf('river', { path, level: '1' }, () => 0, 'l'))[0], 'land.over-bank');
+  // a lake or a pond asked for by its kind keeps the same rule and says its size; `land lake` typed as such is as it was
+  const lake = world('place', 'eden:lake', '--at', '0,0'), slope = (k) => (x) => x * k;
+  const dug = landformOf('lake', lake, slope(0.02), 'l'); assert.deepEqual([dug.water.level, dug.says.split(',')[0]], [-0.8, 'a lake 60 by 60 m']);
+  assert.deepEqual(refusal(() => landformOf('lake', lake, slope(0.05), 'l')), ['land.steep', 'the ground round this lake goes from -1.5 to 1.5 m; a lake has one level, so its banks may differ by 1.5 m at most']);
+  assert.equal(landformOf('lake', { circle: '0,0,30' }, slope(0.05), 'l').water.level, -0.2);
+  assert.match(landformOf('river', { path: '[[0,0],[40,0]]' }, () => 0, 'l').says, /^a river 40 m long and 6 m wide,/);
   assert.equal(refusal(() => landformOf('channel', { path: '[[0,0],[30,0],[1,1]]' }, () => 0, 'l'))[0], 'land.course');
 });
 
@@ -56,4 +64,5 @@ test('find and recommend say how water is dug, and no example batch holds one', 
   assert.match(answer('find', ['stream', '--lines'], entries), /Dig it: .*land river/);
   const r = answer('recommend', ['a river and a pine'], entries);
   assert.deepEqual([r.example.map((o) => o.kind), r.dig.length], [['eden:pine'], 1]);
+  assert.doesNotMatch(answer('recommend', ['a river', '--lines'], entries), /example batch/);
 });
