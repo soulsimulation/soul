@@ -150,6 +150,11 @@ export function cameSaid(plan, dry = false) {
   return [`${things(plan.counts.placed)} of the file ${dry ? 'would come' : 'came'} in${stood ? `, after ${stood} before it stopped` : ''}${here ? `; ${here} ${here === 1 ? 'was' : 'were'} here already` : ''}.`,
     ...kindsSaid(plan.said, dry), awaySaid(plan, dry ? 'would stay' : undefined) || `Nothing ${dry ? 'would stay' : 'stayed'} away.`, ...(plan.said.no_look ? [lookSaid(plan.said.no_look)] : []), ...(dry ? ['Nothing was sent. That is this client\'s count: the world may still refuse single things, which then stay away too and are named.'] : [])].join(' ');
 }
+/** The same of an import that stopped before its end, for whatever reason. */
+export function stoppedSaid(plan, undo = false) {
+  const { now, of, stood } = plan.stands(), came = plan.counts.placed + stood;
+  return `The import stopped before its end: ${came ? things(came) : 'nothing'} of the file came in, and ${things(of - now)} did not (\`detail\` says why).${undo ? ' `undo_all` takes back what it changed.' : ''}`;
+}
 
 /** The uploads the kinds defined among `nodes` are drawn by (`looks.model`, "upload:<hash>"): each hash, and those kinds. */
 export function modelsNamed(nodes) {
