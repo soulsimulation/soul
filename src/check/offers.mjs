@@ -232,6 +232,10 @@ export function repeatsOf(f, args = {}) {
   }, 0);
 }
 
+/** soulsimulation/soulsimulation#4932: whether form `f` is over once the body sits (a chair's sit, a car's `board`): its last step
+ *  takes a place and it repeats no move. The world gives such an act no length, only a limit of half an hour. */
+export const endsInPlace = (f) => f?.steps?.at(-1)?.step === 'sit' && repeatsOf(f) === undefined;
+
 /** souls#8005: an offer's command as a guest is offered it: `act <form>:<id>` and only the parameters it must give,
  *  none that is optional or has a default (`act post:<id> words=<text>`, not its `start` and `end`). */
 export function useCommand(offer) {

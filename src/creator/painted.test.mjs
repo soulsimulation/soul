@@ -61,3 +61,11 @@ test('another size is refused: the world would go by it and nobody would see it'
   assert.throws(() => opsOf('place', ['eden:crate', '--in', 'a-0', '--at', '1,2', '--field', '23=2000000']), { code: 'set.size' });
   assert.equal(paintedOps([{ op: 'set', node: 'a-1', field: 28, value: 1 }, { op: 'place', name: 1, kind: 'eden:crate', fields: { 23: 5 } }], { kindOf: () => 'eden:crate' }).ops.length, 2, 'what an import brings is kept');
 });
+
+test('a size comes with the thing that brings it from another world, in the edit that places it', () => {
+  const kindOf = () => 'eden:desert_tree', size = (node) => ({ op: 'set', node, field: 23, value: 1_050_000 });
+  const brought = { op: 'place', name: 1, kind: 'eden:desert_tree', in: 'a-0', fields: { 1: { hex: '655f3637643761633665' } } }, own = { op: 'place', name: 2, kind: 'eden:desert_tree', in: 'a-0' };
+  assert.equal(paintedOps([brought, size(1)], { kindOf }).ops.length, 2, 'the page draws a thing with an origin at its size');
+  assert.equal(paintedOps([brought, own, size(1), size(2)], { kindOf }).code, 'set.size', 'one placed here has no size of its own');
+  assert.equal(paintedOps([brought, size('a-1')], { kindOf }).code, 'set.size', 'nor does one that stands there already');
+});
