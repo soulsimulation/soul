@@ -182,3 +182,13 @@ test('#11054: a house whose middle is on the bank and whose wall is in the water
     assert.ok(ez !== undefined && Math.abs(ez - cz) >= 7 || Math.abs(ex - cx) >= 26, `${ex},${ez} is clear of what is laid at ${cx},${cz}`);
   }
 });
+
+test('#11069: a bridge does not come down on a thing; a boat on the water stays under it', () => {
+  const copy = world(), t = groundOf(copy).things[0], far = { centre: [500, 500], half: [0.2, 0.2], yaw: 0, solid: true, outline: null, line: null, off: 0 };
+  const at = (centre, half) => () => ({ space: { planOf: (id) => (id === t.id ? { ...far, centre, half } : far) }, entries: {} }), a = { land: 'bridge', path: '[[55,45],[55,65]]', width: 2, height: 2 };
+  const laid = landOps(copy, a, at([500, 500], [1, 1])); assert.ok(laid.ops, JSON.stringify(laid));
+  const no = landOps(copy, a, at([55, 45], [1, 1])); assert.equal(no.code, 'bridge.things-there'); assert.match(no.detail, new RegExp(`${t.id}, at 55,45`));
+  assert.equal(landOps(copy, { ...a, only: 'kind' }, at([55, 45], [1, 1])).code, 'bridge.things-there', 'said before its kind is made');
+  assert.ok(landOps(copy, a, at([55, 53], [1, 0.5])).ops, 'a boat on the water');
+  assert.equal(landOps(copy, a, at([55, 55], [1, 10])).code, 'bridge.things-there', 'another bridge there');
+});
