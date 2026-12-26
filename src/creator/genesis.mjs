@@ -160,9 +160,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT_CARRIED = [89];
 /** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
 const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
-/** Whether a definition is of a kind of the library, which a release gave a running world: its record is empty there, for
- *  the library holds it. */
-const ofLibrary = (n) => n.fields?.[2]?.hex === '';
+/** Whether the engine wrote a definition itself, by the name alone: a kind of the library that a release gave a running
+ *  world, or what Souls do together by an entry (`<kind>_activity`), which the entry's own definition brings anew. */
+const byEngine = (n) => n.fields?.[2]?.hex === '';
 /** Ids as they are: a target's own values, compared with a file's mapped ones. */
 const SELF = { get: (id) => id };
 
@@ -187,7 +187,7 @@ export function importOf(file, target, { pinned = [] } = {}) {
   const root = file.nodes.find((n) => n.parent === null), troot = target.nodes.find((n) => n.parent === null);
   if (!root || !troot) throw Object.assign(new Error('a world has one root'), { code: 'import.format' });
   const plain = (kind) => String(kind).split('@')[0], has = new Set(pinned), revisions = Map.groupBy(has, plain);
-  const own = new Set(file.nodes.filter((n) => definesKind(n) && !ofLibrary(n)).map((n) => n.fields?.[1]));
+  const own = new Set(file.nodes.filter((n) => definesKind(n) && !byEngine(n)).map((n) => n.fields?.[1]));
   /** A kind of the file as the target has it. */
   const here = (kind) => { const some = has.has(kind) || own.has(kind) ? [] : revisions.get(plain(kind)) ?? []; return some.length === 1 ? some[0] : kind; };
   const matched = [];
@@ -200,7 +200,7 @@ export function importOf(file, target, { pinned = [] } = {}) {
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
     if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
       const made = kinds.get(n.fields?.[1]);
-      if (made) match(n, made); else if (!ofLibrary(n)) placed.push(n);
+      if (made) match(n, made); else if (!byEngine(n)) placed.push(n);
       continue;
     }
     const same_ = there.get(n.id), kind = here(n.kind);
