@@ -63,7 +63,7 @@ test('a partial run says so before and after its results, with both counts, and 
   // the runner's own source: printed before the run and again after `process.exitCode` is set.
   const source = readFileSync(join(root, 'tools/test.mjs'), 'utf8');
   assert.match(source, /const partial = noSocket && !named\.length \? `--no-socket is a partial run, not the check: \$\{files\.length\} test files run,[^`]*\$\{all\.length - files\.length\} set aside/);
-  assert.ok(source.indexOf('if (partial) console.log(partial);') < source.indexOf('spawnSync(process.execPath, [\'--test\'') && source.indexOf('spawnSync(process.execPath, [\'--test\'') < source.indexOf('if (partial) console.log(`\\n${partial}`)'));
+  assert.ok(source.indexOf('if (partial) console.log(partial);') < source.indexOf('spawn(process.execPath, [\'--test\'') && source.indexOf('spawn(process.execPath, [\'--test\'') < source.indexOf('if (partial) console.log(`\\n${partial}`)'));
   const job = run(['--no-socket'], { CI: 'true' });
   assert.equal(job.status, 1);
   assert.match(job.stderr, /a job runs the check itself/);

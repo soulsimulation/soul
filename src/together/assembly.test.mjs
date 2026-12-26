@@ -76,10 +76,10 @@ test('E303.1, E303.2, E303.3: early in the build, a count line and the places ne
   // frame_3 stands held by its crew and beam_1's three others join two filled frames: 4 can be filled now; Cy's crew
   // brings beam_1_low_l. Each place gets its own loose part, nearest first; joists, sheets and the stair wait on beams.
   assert.deepEqual(lines, [
-    `deck row (${row}, 8 m): 2 of 26 places filled, 1 being brought, 4 more can be filled now: \`look ${row}\``,
-    `beam_1_low_r of deck row: a deck beam, 2 hands, a loose one 2.8 m away (${b2}): \`carry open ${b2} --to ${row} beam_1_low_r\``,
-    `beam_1_high_l of deck row: a deck beam, 2 hands, a loose one 3 m away (${b3}): \`carry open ${b3} --to ${row} beam_1_high_l\``,
-    `beam_1_high_r of deck row: a deck beam, 2 hands, a loose one 4 m away (${b4}): \`carry open ${b4} --to ${row} beam_1_high_r\``,
+    `"deck row" (${row}, 8 m): 2 of 26 places filled, 1 being brought, 4 more can be filled now: \`look ${row}\``,
+    `beam_1_low_r of "deck row": a deck beam, 2 hands, a loose one 2.8 m away (${b2}): \`carry open ${b2} --to ${row} beam_1_low_r\``,
+    `beam_1_high_l of "deck row": a deck beam, 2 hands, a loose one 3 m away (${b3}): \`carry open ${b3} --to ${row} beam_1_high_l\``,
+    `beam_1_high_r of "deck row": a deck beam, 2 hands, a loose one 4 m away (${b4}): \`carry open ${b4} --to ${row} beam_1_high_r\``,
   ]);
   assert.ok(lines.length <= TO_JOIN_MOST, 'within the line budget');
   plain(lines);
@@ -89,8 +89,8 @@ test('E303.1, E303.2, E303.3: early in the build, a count line and the places ne
   // E303.3: this Soul holds frame_2 with Bo; the world states it is not braced.
   const held = holderLines(rows, rows.get(id(500)), { slotOf, kinds, mine, metres });
   assert.deepEqual(held, [
-    `deck row (${row}, 8 m): 2 of 26 places filled, 1 being brought, 4 more can be filled now: \`look ${row}\``,
-    `you hold frame_2 of deck row (${row}) with Bo: not braced: it stands only while held: \`look ${row}\``,
+    `"deck row" (${row}, 8 m): 2 of 26 places filled, 1 being brought, 4 more can be filled now: \`look ${row}\``,
+    `you hold frame_2 of "deck row" (${row}) with Bo: not braced: it stands only while held: \`look ${row}\``,
   ]);
   plain(held);
   // Where the world does not state F_BRACED, nothing is said of it.
@@ -108,14 +108,14 @@ test('E303.1, E303.3: in the middle, a braced frame\'s holder is told so; no loo
   // Bay 2's five joists and bay 1's two sheets can be filled now; the stair's place is being brought, so the loose flight is
   // offered for none. Two joists go to two places.
   assert.deepEqual(lines, [
-    `deck row (${row}, 8 m): 16 of 26 places filled, 1 being brought, 7 more can be filled now: \`look ${row}\``,
-    `joist_2_1 of deck row: a two by four, 2 hands, a loose one 2 m away (${j1}): \`carry open ${j1} --to ${row} joist_2_1\``,
-    `joist_2_2 of deck row: a two by four, 2 hands, a loose one 3 m away (${j2}): \`carry open ${j2} --to ${row} joist_2_2\``,
-    `sheet_1_1 of deck row: a plywood sheet, 2 hands, a loose one 6 m away (${sheet}): \`carry open ${sheet} --to ${row} sheet_1_1\``,
+    `"deck row" (${row}, 8 m): 16 of 26 places filled, 1 being brought, 7 more can be filled now: \`look ${row}\``,
+    `joist_2_1 of "deck row": a two by four, 2 hands, a loose one 2 m away (${j1}): \`carry open ${j1} --to ${row} joist_2_1\``,
+    `joist_2_2 of "deck row": a two by four, 2 hands, a loose one 3 m away (${j2}): \`carry open ${j2} --to ${row} joist_2_2\``,
+    `sheet_1_1 of "deck row": a plywood sheet, 2 hands, a loose one 6 m away (${sheet}): \`carry open ${sheet} --to ${row} sheet_1_1\``,
   ]);
   plain(lines);
   const held = holderLines(rows, rows.get(id(500)), { slotOf, kinds, mine, metres });
-  assert.equal(held[1], `you hold frame_3 of deck row (${row}) with Bo: braced: it stands without its holders: \`leave ${id(500)}\``);
+  assert.equal(held[1], `you hold frame_3 of "deck row" (${row}) with Bo: braced: it stands without its holders: \`leave ${id(500)}\``);
   plain(held);
   // `look <assembly id>`: every place, in the plan's order.
   const all = assemblyLook(rows, rows.get(row), plan, { slotOf, kinds });
@@ -123,8 +123,8 @@ test('E303.1, E303.3: in the middle, a braced frame\'s holder is told so; no loo
   assert.equal(all.filled, '16 of 26 places filled');
   assert.equal(all.status, undefined);
   assert.deepEqual(all.places.map((l) => l.split(':')[0]), names);
-  assert.equal(lineAt(all, 'frame_1'), `frame_1: frame_1 part (${id(200)}), braced: it stands without its holders`);
-  assert.equal(lineAt(all, 'beam_1_low_l'), `beam_1_low_l: beam_1_low_l part (${id(203)})`, 'a beam rests: nothing said of braces');
+  assert.equal(lineAt(all, 'frame_1'), `frame_1: "frame_1 part" (${id(200)}), braced: it stands without its holders`);
+  assert.equal(lineAt(all, 'beam_1_low_l'), `beam_1_low_l: "beam_1_low_l part" (${id(203)})`, 'a beam rests: nothing said of braces');
   assert.equal(lineAt(all, 'joist_2_1'), 'joist_2_1: a two by four, 2 hands, can be filled now');
   assert.equal(lineAt(all, 'sheet_2_2'), 'sheet_2_2: a plywood sheet, 2 hands, waits on joist_2_3, joist_2_4, joist_2_5');
   assert.equal(lineAt(all, 'stair'), `stair: a stair flight, 2 hands, can be filled now; being brought by Cy's crew (${id(400)})`);
@@ -133,16 +133,16 @@ test('E303.1, E303.3: in the middle, a braced frame\'s holder is told so; no loo
 test('E303.3: late, a finished assembly says built, and look <id> lists every part in its place', () => {
   const frames = ['frame_1', 'frame_2', 'frame_3'];
   const { rows, lines, slotOf } = made({ filled: names, braced: frames, loose: [['beam', 2, 0]] });
-  assert.deepEqual(lines, [`deck row (${row}, 8 m): built, 26 of 26 places filled: \`look ${row}\``]);
+  assert.deepEqual(lines, [`"deck row" (${row}, 8 m): built, 26 of 26 places filled: \`look ${row}\``]);
   plain(lines);
   const all = assemblyLook(rows, rows.get(row), plan, { slotOf, kinds });
   assert.equal(all.status, 'built');
   assert.equal(all.filled, '26 of 26 places filled');
   assert.equal(all.places.length, 26);
-  assert.ok(all.places.every((l, k) => l.startsWith(`${names[k]}: ${names[k]} part (`)), 'each place by what fills it');
+  assert.ok(all.places.every((l, k) => l.startsWith(`${names[k]}: "${names[k]} part" (`)), 'each place by what fills it');
   // A frame the world does not list braced is said to stand only while held.
   const one = made({ filled: names, braced: ['frame_1', 'frame_2'] });
-  assert.equal(lineAt(assemblyLook(one.rows, one.rows.get(row), plan, { slotOf: one.slotOf, kinds }), 'frame_3'), `frame_3: frame_3 part (${id(200 + names.indexOf('frame_3'))}), not braced: it stands only while held`);
+  assert.equal(lineAt(assemblyLook(one.rows, one.rows.get(row), plan, { slotOf: one.slotOf, kinds }), 'frame_3'), `frame_3: "frame_3 part" (${id(200 + names.indexOf('frame_3'))}), not braced: it stands only while held`);
 });
 
 test('#10056: from the empty plan to the full one, the next place in its order can be filled, and no place that waits is offered', () => {
@@ -162,7 +162,7 @@ test('E303.1: two assemblies near: each count line fits the budget; a part in an
   const lines = toJoinLines([], [...early.wanted, built], { nameOf: (k) => k });
   assert.equal(lines.length, TO_JOIN_MOST);
   assert.match(lines[0], /2 of 26 places filled/);
-  assert.match(lines.at(-1), /^deck row 2 .*built, 26 of 26 places filled/);
+  assert.match(lines.at(-1), /^"deck row 2" .*built, 26 of 26 places filled/);
   const [b3, b4] = ofKind(early.rows, 'beam');
   early.rows.get(b3).parent = me;
   early.rows.set(id(600), Object.defineProperty({ id: id(600), kind: 'mars:rack_bay', name: 'other bay', parent: ground }, 'waits', { value: new Map() }));

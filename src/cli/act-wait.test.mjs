@@ -20,7 +20,11 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.equal(sit.ends_by, limit.ends_by, 'the limit, as the latest it ends');
   // the world says nothing of its length: none is claimed, the limit is only a limit
   // (its deadline set as the world answers: one set before the first act's wait read 1798 s on a slow Windows runner)
-  const plain = await actEnd(ask(() => ({ left_s: 1800, ends_by: at(1800) })), { ok: true, sequence: 7, sent: true }, { early: true, sleep: async () => {} });
+  // it is waited for the first 20 s all the same: most such acts are done by then
+  let went = Date.now();
+  const began = went;
+  const plain = await actEnd(ask(() => ({ left_s: 1800, ends_by: at(1800) })), { ok: true, sequence: 7, sent: true }, { early: true, now: () => went, sleep: async (ms) => { went += ms; } });
+  assert.ok(went - began >= 20_000 && went - began < 21_000, `${went - began} ms`);
   assert.equal(plain.left_s, undefined, JSON.stringify(plain));
   assert.ok(Math.abs(plain.limit_s - 1800) <= 1);
   assert.match(plain.detail, /at the latest/);

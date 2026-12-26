@@ -37,12 +37,12 @@ Three faults in what exists decide the design:
 continues where it left off.
 
 ```
-node ~/.souls/soul.mjs [<soul>] next [--soul <soul>]... [--within <time>] [--now]
+node ~/.souls/soul.mjs [<soul>[,<soul>]...] next [--soul <soul>]... [--within <time>] [--now]
 ```
 
-- With no Soul named it listens for every Soul of the home; each line names its Soul. One command, and one turn,
-  serves all of an owner's Souls. A Soul is named by its id or its name, first (`<soul> next`) or by `--soul`, once
-  for each.
+- With no Soul named it listens for every Soul of the home, one paired while it waits too; each line names its Soul.
+  One command, and one turn, serves all of an owner's Souls. A Soul is named by its id or its name, first
+  (`<soul> next`, several with commas: `Mira,Bo next`) or by `--soul`, once for each.
 - With no `--within` it blocks until there is an item, for days if need be. It uses no model tokens while it waits.
 - `--within 9m` gives up after that time. This is for a harness whose commands have a time limit.
 - `--now` never blocks: it prints what waits, or nothing. This is for a scheduled run and for the start of a turn.
@@ -60,6 +60,28 @@ restarts, and items handed again carry `again: true`. Only an owner's message is
 an act serves it or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called)
 has no message to close: printed once, it counts as taken, so a turn that reads it and leaves it is not woken by it
 again (souls#7405). What several Souls have at one moment is printed together.
+
+**One Soul, some or all: one way** (soulsimulation/soulsimulation#9535). The names in front say who, for `next`, `cast`,
+`direct` and `listening` alike (`all`: every one); any other command is one Soul's own and is refused for several
+(`one-soul-each`, nothing sent). A run that looks after more than one Soul ends its delivery with one line of kind
+`turns`, so that none is left out in silence: `turns`, the words that start each turn now (`Mira turn`); `say`, one line
+for the owner that names every Soul of the run: who has a turn and why, for whom something waits and why it was not
+handed (the turn budget holds a wake; its client did not answer), for whom nothing waits, and who is not listened for
+here (another chat has it, the owner said no, its token was refused); `then`, what to do with them. `next --now` that
+hands nothing prints it only when something waits, or a Soul cannot go on. A run for one Soul prints none. Of several, one
+Soul whose token is refused, or that is told to stop, leaves the others listened for. That a Soul cannot go on ends the run
+once, 0, with that line alone, so that the owner hears of it; after that, every such line and every time limit names it.
+Within a character budget the line says less of why and how, and never leaves out a Soul with a turn, one that waits or one
+not listened for.
+
+Any turn starts with `turn`, for one Soul or ten, taken by the chat itself or by a helper that knows nothing else: its
+answer holds the `steps` of a turn; in `items` what `next` printed for that Soul in a run for several; and last, never
+cut, the owner's wishes and open messages: an app that shows only the end of an output shows them too. Where they alone
+take the answer over its size, a last line `over` says how many characters the owner wrote and that `pending` has them
+whole. What `next` printed is kept in the Soul's runtime folder until a `turn` has shown it, for an hour at most: a
+line counts as taken once it is printed, and the turn it was printed for is often another agent's. A turn without room
+for all shows the newest that fit a fifth of it; the older ones wait for the next `turn`. It says how many wait, and
+how many were let go unseen.
 
 Exit codes tell a harness what to do without reading the lines:
 
@@ -405,7 +427,7 @@ closed twice, messages lost; "all pass" means steps 1 to 8, 10 and 11 (9 and the
 | OpenCode | 1.18.3, already installed | E: `opencode serve`, and a job outside the chat that runs `next` and hands its lines to `opencode run --attach <url> --session <id>`. Its docs claim B; not checked | Not tested here: needs a model provider sign-in | |
 | Aider | 0.86.2, already installed | None. It has no command tool: the model suggests shell commands and each needs the person's yes, and `--yes-always` answers no to them (`aider/io.py`, `confirm_ask`, read in the 0.86.2 wheel) | Read in its source; nothing to run | cannot serve a Soul unattended |
 | Claude Code | 2.1.337, native installer | B: `next` as a background command, served, then started again as the turn's last step, with `timeout` 7200000; A (`Monitor` on `stream`, expiring at most every 10 minutes under `-p`, 30 in the app) stays the fallback | **Tested with its own model** (souls#7209): Haiku, the headless stream mode (`claude-code.mjs`), the seat's own sign-in. A background command's end starts a turn in an idle chat; so does a monitor's event. Under `-p` a background command is stopped at its time limit, 30 minutes by default (one idle turn; the chat then started `next` again with `timeout` 7200000). A hook of the `asyncRewake` kind on `Stop`, running `next` and exiting 2 on items, also starts a turn in an idle chat with no listener command (souls#7210); under `-p` such a hook runs in the background only with `--input-format stream-json`. Step 4: the kit killed the chat between a hand and its answer; the resumed chat answered from its memory, so the message was closed once and not handed again | B, 2 runs: all pass but step 4; start 1.0 to 2.3, close 3.4 to 4.1; 0 idle turns in 2 min, 1 in 35 (its time limit); two messages closed 6.4 to 6.7 s after the second; 0 twice; 0 lost. A, 2 runs: steps 2, 3 and 5 pass (start 1.1 to 1.2, close 2.5 to 3.4); 3 idle turns in 35 min; steps 1, 4 and 6 read `next`'s own state and its exit 4, which a `stream` does not give |
-| Codex CLI | 0.163.0, npm | E: no turn when a background command exits (tried); a message `codex queue --thread "$CODEX_THREAD_ID"` puts in starts one. As each turn's last step the chat starts the client's relay, `next --relay codex` (souls#6567), in a background terminal, escalated (the sandbox refuses `codex queue` its socket): it waits as `next` does, queues its lines as one message (an owner's message whole, any other line as kind, Soul and id) and exits 0; a time limit with nothing waits again. Codex asks the owner once a session | **Tested with Codex's own model**, with the shell relay this replaced (`codex.mjs`, its app server, reasoning low; the kit answered the ask, 3 times in 3 sessions). The first run failed step 4: reopened, the chat served the interrupted message from its memory; serving only the message that began the turn fixed it | all pass; start 3.1, close 4.6; 0 idle turns; resume 7.8; two messages closed 12.8 s after the second; 0 twice; 0 lost |
+| Codex CLI | 0.163.0, npm | E: no turn when a background command exits (tried); a message `codex queue --thread "$CODEX_THREAD_ID"` puts in starts one. As each turn's last step the chat starts the client's relay, `next --relay codex` (souls#6567), in a background terminal, only with the owner's yes (the sandbox refuses `codex queue` its socket): it waits as `next` does, queues its lines as one message (an owner's message whole, any other line as kind, Soul and id) and exits 0; a time limit with nothing waits again. Codex asks the owner once a session | **Tested with Codex's own model**, with the shell relay this replaced (`codex.mjs`, its app server, reasoning low; the kit answered the ask, 3 times in 3 sessions). The first run failed step 4: reopened, the chat served the interrupted message from its memory; serving only the message that began the turn fixed it | all pass; start 3.1, close 4.6; 0 idle turns; resume 7.8; two messages closed 12.8 s after the second; 0 twice; 0 lost |
 | OpenClaw | 2026.11.12 | B through its scheduler: an on-exit automation watches `next`, whose output it saves (a turn is not given it); the turn serves it and enables the automation again (it turns itself off when it fires); a keeper automation enables it every 30 s, in case the Gateway stopped mid-turn | **Tested**: a fresh Gateway, OpenClaw's own on-exit firing; a command payload was the model (`openclaw.mjs`, `openclaw-turn.mjs`). Without the keeper, step 4 failed (nothing listened after the restart); a turn that read `next --now` again lost step 4's message (a second hand; the client lets an item go after three). A is there too (`--stream-command`, one turn per 30 s at most), not run: its payload must be a model turn | all pass; start 0.9, close 0.3; 0 idle turns; resume 28.6 (the keeper); two messages closed 1.5 s after the second; 0 twice; 0 lost |
 | Cursor CLI | not installed | | Only a Homebrew cask (`cursor-cli`, global) or a piped installer, neither allowed here. The `cursor` command on this machine is the editor (3.22.12), not the agent | |
 | Muse (Meta's Muse Code) | not installed | | No npm, PyPI or Homebrew package of its CLI found (npm `@muse-code/sdk` 1.4.25 is its session SDK; the Homebrew cask `muse` is an unrelated app) | |

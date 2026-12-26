@@ -13,6 +13,7 @@ import { basename, join } from 'node:path';
 import { AWAY_M, cardWordsOf, chainOf, fold, isKindRow, kindWordsOf, partAway, pathOf, stem, tokensOf, upOf, verbsOf } from '../find/find.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { placeOf } from '../daemon/reads.mjs';
+import { calledOf } from '../soul/clean.mjs';
 
 /** The page's numbers: a label's words and bytes, other names, uses and a use's words, a description, a node's words. */
 export const LABEL_WORDS = 4, LABEL_BYTES = 120, ALIASES_MOST = 6, USES_MOST = 4, USE_WORDS = 4, WHAT_BYTES = 240;
@@ -312,7 +313,7 @@ export function todoRows(rows, kinds = {}, { in: inside = null, scale = null, li
     const want = fold(String(inside)).trim();
     place = view.get(String(inside)) ?? null;
     if (!place) {
-      const hits = [...view.values()].filter((r) => (r.scale === 'building' || r.scale === 'place' || /:place$/.test(r.kind)) && [r.name, ...(r.aliases ?? [])].some((n) => fold(n).trim() === want));
+      const hits = [...view.values()].filter((r) => (r.scale === 'building' || r.scale === 'place' || /:place$/.test(r.kind)) && calledOf(r).some((n) => fold(n).trim() === want));
       if (hits.length !== 1) return { ok: false, code: hits.length ? 'names.in-ambiguous' : 'names.in-unknown', detail: hits.length ? `${hits.length} places are called ${inside}: ${hits.map((h) => h.id).join(', ')}` : `no building or place is called ${inside}` };
       place = hits[0];
     }

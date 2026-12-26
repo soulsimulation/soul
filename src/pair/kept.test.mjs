@@ -121,7 +121,7 @@ test('soulsimulation#8639: a directory that is not reached is said with the reas
   await new Promise((ok) => gone.listen(0, '127.0.0.1', ok));
   const directory = `http://127.0.0.1:${gone.address().port}`;
   await new Promise((ok) => gone.close(ok));
-  await assert.rejects(pair({ home: join(dir, 'gone', '.souls'), directory, world: 'w', gateway: 'ws://127.0.0.1:1/v2/ws', device: 'd', label: 'l' }), { message: 'fetch failed (ECONNREFUSED)' });
+  await assert.rejects(pair({ home: join(dir, 'gone', '.souls'), directory, world: 'w', gateway: 'ws://127.0.0.1:1/v2/ws', device: 'd', label: 'l' }), { message: `no connection to ${new URL(directory).host} after two tries (ECONNREFUSED); check your connection, then run it again` });
 });
 
 test('soulsimulation#8639: a pairing asked right after work that held this process does not go out on a connection the site has closed meanwhile', async () => {

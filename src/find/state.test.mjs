@@ -110,7 +110,7 @@ test('#6456: a Soul\'s body as facts: what it sits on, holds and takes part in, 
   assert.deepEqual(of('di'), { on: { id: 'bed', name: 'cot', kind: 'eden:cot', posture: 'lie' }, alone: true });
   assert.deepEqual(stateWordsOf(of('ada')).map((w) => w.word), ['holding', 'carrying', 'alone']);
   assert.deepEqual(stateWordsOf(of('di')), [{ word: 'lying', said: 'lying on cot' }, { word: 'alone', said: 'alone (no one within 5 m, in no activity)' }]);
-  assert.equal(doingOf(of('bo')), 'sitting on north bench; in a conversation with you');
+  assert.equal(doingOf(of('bo')), 'sitting on "north bench"; in a conversation with you');
   assert.equal(doingOf({}), null);
   assert.deepEqual(stateOf(people.get('ada'), null, people), {}, 'without what is around it, nothing of the sort');
 });

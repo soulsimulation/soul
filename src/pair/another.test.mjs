@@ -239,4 +239,6 @@ test('A4: past three Souls the line names help director and cast up; the answer 
   assert.ok(Buffer.byteLength(JSON.stringify(a)) <= PAIR_ANSWER_MOST);
   assert.match(a.say, /^This computer has 4 Souls now \(Fern, Oriel, Bramble, Juniper Lee\): .* add --soul "Juniper Lee" to each\. For several at once, `node soul\.mjs help director --soul "Juniper Lee"` teaches cast up\. `node soul\.mjs help account --soul "Juniper Lee"`/);
   assert.equal(a.help, 'node soul.mjs help skill --soul "Juniper Lee"');
+  // soulsimulation#9535: a chat that has a listener for all of them starts no second one
+  assert.match(pairAnswer({ soul: idOf(2), name: 'Oriel', say: '', several: { names: names.slice(0, 2), word: 'Oriel', login: true } }).say, /takes in Oriel too: start no second\.\s*$/);
 });

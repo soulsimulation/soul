@@ -75,6 +75,8 @@ export const FLAGS = rows({
   'rule add': '--name --tell-end --refused --every --until --missed --hours --max --yes',
   'rule try': '--every',
   say: `--to --gesture --for --shout ${WRITE}`,
+  scene: '',
+  'scene end': '--good --tokens-from',
   schedule: '',
   'schedule add': '--item --until --missed',
   'set-down': WRITE,

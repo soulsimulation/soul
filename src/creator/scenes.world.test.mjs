@@ -355,3 +355,50 @@ test('soulsimulation/soulsimulation#10032: a rack bay and a timber shade to buil
     await waitFor(() => { const x = things(); return ids.every((id) => !x.has(id)) ? x : null; });
   }
 });
+
+test('many in one sentence: beside a thing in a room is in that room; a wood over an area with a pond and a path in it, a lamp at each bench, all but one of them; and a cottage kept out of the pond', async () => {
+  const [x, z] = freeNear('44x44', '-30,-80'), god = (...words) => { const a = cli(GOD, godHome, words); assert.equal(a.ok, true, JSON.stringify(a)); return a; };
+  const there = (a) => waitFor(() => { const t = things(), ids = Object.values(a.names); return ids.length && ids.every((id) => t.has(id)) ? ids.map((id) => t.get(id)) : null; });
+  const on = (n) => [n.at[0], n.at[2]], off = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
+  // beside a thing in a room: in that room
+  const room = [...things().values()].filter((n) => /:room(@|$)/.test(n.kind)).find((n) => cli(GOD, godHome, ['check', 'place', 'eden:lamp_post', '--inside', n.id]).ok), [post] = await there(god('place', 'eden:lamp_post', '--inside', room.id));
+  const [beside] = await there(god('place', 'eden:lamp_post', '--each', post.id));
+  assert.deepEqual([beside.parent, god('where', beside.id).room?.id], [room.id, room.id], `at ${on(beside)}`);
+  assert.ok(off(on(beside), on(post)) < 2, `beside it: ${on(beside)} and ${on(post)}`);
+  god('undo'); god('undo');
+  await waitFor(() => { const t = things(); return !t.has(beside.id) && !t.has(post.id); });
+  await there(god('place', 'eden:pond', '--circle', `${x - 10},${z - 10},7`, '--in', ground));
+  await there(god('place', 'eden:footpath', '--path', `[[${x - 20},${z + 6}],[${x + 20},${z + 6}]]`, '--width', '3', '--in', ground));
+  const benches = [];
+  for (const dx of [-12, 0, 12]) benches.push(...await there(god('place', 'eden:bench', '--in', ground, '--at', `${x + dx},${z + 9}`)));
+  await there(god('name-place', 'Birch Hill', '--rect', `${x},${z},40,40`));
+
+  const shown = god('check', 'place', 'eden:pine', '--scatter', '16', '--in', 'Birch Hill');
+  assert.match(shown.would, /^placed eden:pine x 16 in "Birch Hill"/, JSON.stringify(shown));
+  const wood = god('place', 'eden:pine', '--scatter', '16', '--in', 'Birch Hill'), pines = await there(wood);
+  assert.equal(pines.length, 16);
+  for (const [i, p] of pines.entries()) {
+    const at = on(p);
+    assert.ok(Math.abs(at[0] - x) <= 20 && Math.abs(at[1] - z) <= 20, `in the area: ${at}`);
+    assert.ok(off(at, [x - 10, z - 10]) > 7, `not in the pond: ${at}`);
+    assert.ok(Math.abs(at[1] - (z + 6)) > 1.5, `not on the path: ${at}`);
+    for (const q of [...pines.slice(i + 1), ...benches]) assert.ok(off(at, on(q)) > 1, `room to walk between ${at} and ${on(q)}`);
+  }
+
+  const lamps = await there(god('place', 'eden:lamp_post', '--each', 'eden:bench', '--in', 'Birch Hill'));
+  assert.equal(lamps.length, 3);
+  for (const b of benches) assert.ok(lamps.some((l) => off(on(l), on(b)) < 3), `a lamp at ${on(b)}`);
+  for (const l of lamps) assert.ok(Math.abs(on(l)[1] - (z + 6)) > 1.5, 'none on the path');
+  const some = god('check', 'select', '--kind', 'eden:lamp_post', '--in', 'Birch Hill', '--not', lamps[0].id, '--remove');
+  assert.match(some.would, /^removed 2: 2 selected/);
+  assert.equal(cli(GOD, godHome, ['select', '--ids', `${lamps[1].id},0-0`, '--remove']).code, 'select.id-unknown');
+
+  const wet = cli(GOD, godHome, ['scene', 'place', 'cottage', '--at', `${x - 10},${z - 10}`]);
+  assert.deepEqual([wet.ok, wet.code], [false, 'scene.no-room'], JSON.stringify(wet));
+  assert.match(wet.detail, /it would stand in the water of /);
+  const dry = god('scene', 'place', 'cottage', '--at', wet.nearest.at.join(','));
+  await waitFor(() => { const t = things(); return Object.values(dry.things).every((id) => t.has(id)); });
+  // the lamps, the wood: one undo each
+  god('undo'); god('undo'); god('undo');
+  await waitFor(() => { const t = things(); return [...lamps, ...pines].every((n) => !t.has(n.id)); });
+});

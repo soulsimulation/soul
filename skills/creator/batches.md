@@ -1,5 +1,5 @@
 # god help batches
-When: a batch's operations, select, clone, changing many.
+When: a batch, clone, move.
 
 `node ~/.souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
 
@@ -24,14 +24,7 @@ When: a batch's operations, select, clone, changing many.
 
       node ~/.souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
 
-- `select [--kind k] [--name w] [--in id|area] [--area x0,z0,x1,z1] [--near x,z --radius m]`: what matches. One edit
-  (one undo) changes all of it, or none if one is refused: `--remove`, `--by dx,dz [--yaw r]`, `--replace <kind>
-  [--keep-title] [--drop-contents]`, `--set <state>=<v>`, `--recolor '#rrggbb' [--part p]`; at most 128.
-
-      node ~/.souls/soul.mjs god select --kind eden:bench --in park --replace eden:log
-      god select --kind eden:candle --in <id> --set lit=true
-      god select --kind eden:chair --in <id> --recolor '#8b5a2b'
-
+- `select <which> <what to do>`: many things in one edit, one undo: `help many`.
 - `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]`: copies of it and all in it, the first a step away
   unless `--at`; with `--claim`, each edit goes under it.
 - `move <id> [<id> ...] --by dx,dz [--yaw r]`: each that far over, with what is in it; on open ground, at the same

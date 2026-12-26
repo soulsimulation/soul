@@ -4,6 +4,7 @@
 // them, its slots and what holds each, what is in it, and its owner and access marks. Read only: nothing is sent.
 
 import { byPiece } from './revisions.mjs';
+import { cleanAll, cleanName, cleanText } from '../soul/clean.mjs';
 
 /** The kind's entry the home keeps, by its plain name (`ns:name`), or null. */
 const entryOf = (entries, kind) => entries[String(kind).split('@')[0]] ?? null;
@@ -19,7 +20,7 @@ export function describeThing(id, d, fields, entries = {}) {
   for (let p = n.parent, k = 0; p != null && k < 64; k++) { const f = nodes.get(String(p)); if (!f) break; frames.push({ id: f.id, kind: f.kind, ...(f.text ? { text: f.text } : {}) }); p = f.parent; }
   // fields under the names the kind's state gives their numbers; any other number stays a number
   const byN = new Map(Object.entries(entry?.state ?? {}).map(([name, s]) => [String(s?.n), name]));
-  const named = Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [byN.get(String(k)) ?? k, v]));
+  const named = Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [byN.get(String(k)) ?? k, cleanAll(v, cleanText)]));
   // its slots (the pinned kind's, by number) and what holds each; and everything in it
   // soulsimulation/soulsimulation#9461: a thing of a creator's kind with several revisions reads its own revision's slots
   const mine = n.revision ? byPiece(Object.keys(d.kinds ?? {}), n.revision) : [];
@@ -29,7 +30,7 @@ export function describeThing(id, d, fields, entries = {}) {
   return {
     ok: true, id: n.id, kind: n.kind, ...(n.revision ? { revision: n.revision } : {}),
     ...(n.newer ? { newer: n.newer, say: `a newer revision of this kind is pinned: ${n.newer}, which the plain name now places; this thing keeps its own` } : {}),
-    ...(entry?.text?.card ? { card: entry.text.card } : {}),
+    ...(entry?.text?.card ? { card: cleanName(entry.text.card, Infinity) } : {}),
     in: frames, ...(n.at ? { at: n.at } : {}), ...(n.moving ? { moving: true } : {}), ...(n.now ? { now: n.now } : {}), ...(n.yaw !== undefined ? { yaw: n.yaw } : {}), ...(n.slot !== undefined ? { slot: n.slot } : {}),
     fields: named, ...(slots ? { slots } : {}),
     holds: inside.map((c) => ({ id: c.id, kind: c.kind, ...(c.slot !== undefined ? { slot: c.slot } : {}) })),

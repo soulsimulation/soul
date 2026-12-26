@@ -37,7 +37,7 @@ test('a sit by kind from the open ground names the place of its seat; a look fro
 test('the place a sit by kind names is read by its title in the copy, as look names it', () => {
   const rows = [{ id: `cd${'0'.repeat(30)}-150`, name: 'the bandstand' }, { id: `cd${'0'.repeat(30)}-120`, name: 'chair 120' }];
   assert.equal(readableDetail('eden:chair cd:120 in cd:150, 3.2 m away', rows),
-    `eden:chair chair 120 (${rows[1].id}) in the bandstand (${rows[0].id}), 3.2 m away`);
+    `eden:chair chair 120 (${rows[1].id}) in "the bandstand" (${rows[0].id}), 3.2 m away`);
 });
 
 test('soulsimulation#8122: an act\'s end names the act, its thing and who did it, or none of them', () => {

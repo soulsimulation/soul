@@ -6,6 +6,7 @@
 // The v2 client's copy (0.134 D3). Today's client keeps its own in tools/world-launcher/soul/, inlined into eden.mjs;
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
+import { lockMet, removeHeld } from "../home/held.mjs";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { join, relative } from "node:path";
@@ -120,31 +121,36 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
   function passOver(wait) {
     const steal = `${lock}.steal`;
     try { closeSync(openSync(steal, "wx", 0o600)); }
-    catch (e) { if (e.code !== "EEXIST") throw e; if (lockGone(steal)) { try { unlinkSync(steal); } catch { /* someone did */ } } else if (wait) sleepMs(LOCK_WAIT_MS); return; }
+    catch (e) { if (!lockMet(e)) throw e; if (lockGone(steal)) { try { unlinkSync(steal); } catch { /* someone did */ } } else if (wait) sleepMs(LOCK_WAIT_MS); return; }
     try { if (lockStale()) unlinkSync(lock); }
-    catch (e) { if (e.code !== "ENOENT") throw e; }
+    catch (e) { if (e.code !== "ENOENT" && !lockMet(e)) throw e; }
     finally { try { unlinkSync(steal); } catch { /* someone did */ } }
   }
   /** Without `wait`, a lock another live writer holds is reported at once; a dead one's is still passed over. */
   function takeLock(wait) {
     const mine = `${process.pid}:${randomBytes(6).toString("hex")}`;
     mkdirSync(join(soulDir, "runtime"), { recursive: true, mode: 0o700 });
+    let going = null; // the last try's refusal of a lock that is being removed (Windows): said when it never went
     for (let i = 0; i < (wait ? LOCK_TRIES : 3); i++) {
       let fd = null;
       try { fd = openSync(lock, "wx", 0o600); writeSync(fd, mine); closeSync(fd); return mine; }
       catch (e) {
         if (fd !== null) { try { closeSync(fd); } catch { /* closed */ } try { unlinkSync(lock); } catch { /* gone */ } throw e; }
-        if (e.code !== "EEXIST") throw e;
+        const met = lockMet(e);
+        if (!met) throw e;
+        going = met === "going" ? e : null;
+        if (going) { sleepMs(LOCK_WAIT_MS); continue; }
       }
       let stale;
       try { stale = lockStale(); }
-      catch (e) { if (e.code === "ENOENT") continue; throw new Error(`memory: ${e.message}`); }
+      catch (e) { if (e.code === "ENOENT") continue; if (lockMet(e)) { sleepMs(LOCK_WAIT_MS); continue; } throw new Error(`memory: ${e.message}`); }
       if (stale) passOver(wait); else if (wait) sleepMs(LOCK_WAIT_MS); else break;
     }
+    if (going) throw going;
     throw new Error(`memory: another writer holds the lock; nothing was ${wait ? "written" : "read"}`);
   }
   const holdsLock = (mine) => { try { return readFileSync(lock, "utf8") === mine; } catch { return false; } };
-  const dropLock = (mine) => { try { if (holdsLock(mine)) unlinkSync(lock); } catch { /* gone already */ } };
+  const dropLock = (mine) => { try { if (holdsLock(mine)) removeHeld(lock); } catch { /* gone already */ } };
   const stale = (e) => /another writer changed|changed outside remember/.test(e.message);
   function withRecords(fn, { wait = true } = {}) {
     const mine = takeLock(wait);

@@ -5,7 +5,7 @@
 // what a member is told: what it waits for, who stands there, and what to do.
 import { decode, idText } from '../brief/copy.mjs';
 import { textOf } from '../daemon/stuck.mjs';
-import { plainName } from '../soul/home.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 
 export const LOAD_WAITS = 'souls:set-down-waiting';
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -16,7 +16,7 @@ export const WAIT_FRESH_MS = 120_000;
 /** One that has gone this far, mm, stands somewhere else. */
 const MOVED_MM = 500;
 /** Another's word for a reader: one line, short, with no mark that closes a command's quotes or is not seen. */
-export const shown = (v, most = 40) => [...plainName(String(v ?? '').replace(/`/g, ' '), 400)].slice(0, most).join('').trim();
+export const shown = (v, most = 40) => cleanName(v, most);
 
 /** Field 5's bodies, null for one kept from a member (the world's `souls:somebody`). */
 export function bodiesOf(v) {
@@ -61,7 +61,7 @@ export function loadWaitWords(rows, w, mine = [], asked = false) {
   const known = w.bodies.map((b) => rows.get(b)).filter((r) => r?.name), own = known.some((r) => mine.includes(r.id) || mine.includes(r.soul));
   const others = known.filter((r) => !mine.includes(r.id) && !mine.includes(r.soul)), named = others.slice(0, 3);
   const more = (w.rule === 'edit.would-bury' && !w.bodies.length ? 1 : w.bodies.length - known.length) + others.length - named.length;
-  const who = [...(own ? ['you'] : []), ...named.map((r) => `${shown(r.name) || 'a body'} (${r.id})`), ...(more ? [own || named.length ? 'somebody else' : 'somebody'] : [])];
+  const who = [...(own ? ['you'] : []), ...named.map((r) => `${nameSaid(r.name, 'a body')} (${r.id})`), ...(more ? [own || named.length ? 'somebody else' : 'somebody'] : [])];
   const them = who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who.at(-1)}` : who[0], stand = own || who.length > 1 ? 'stand' : 'stands', rule = shown(w.rule, 60);
   const why = !them ? (w.rule === 'carry.no-clear-ground' ? 'no ground under the load or beside it is clear' : `the load may not rest here${rule ? ` (${rule})` : ''}`)
     : w.rule === 'edit.would-cut-off' ? `where the load would come down, it would shut ${them} in`
