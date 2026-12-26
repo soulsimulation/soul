@@ -124,7 +124,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `away/jobs/<job>.timer` | the Linux systemd user timer | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.service` | the Linux systemd user service | `away/install.mjs` | client | no | systemd |
 | `away/jobs/<job>.xml` | the Windows scheduled task | `away/install.mjs` | client | no | Task Scheduler |
-| `souls-models-<six letters>/` in the computer's temporary folder | the models an `import` brings, while they are sent; removed after | `creator/uploads.mjs` | client | no | GLB |
+| `souls-models-<six letters>/` in the computer's temporary folder | the models of an import or a pack while they are sent; removed after | `creator/uploads.mjs` | client | no | GLB |
 | `**/<file>.tmp` | a file being written (`config.json.tmp`, `config.json.<pid>.tmp`, ...): written whole, then renamed over the real one; left only by a crash, and never read | every writer | client | yes | none |
 | `**/<folder>.tmp/**` | a folder being written (an unpacked client, a library), renamed into place when whole | `served/loader.mjs`, `upgrade/served.mjs` | client | yes | none |
 
