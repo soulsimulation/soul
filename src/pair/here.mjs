@@ -168,14 +168,14 @@ export const CREATOR_WORDS = {
  * `say(line)` prints the JSON line for the agent. Resolves to the answer: `{ok, step: 'approve', link, code, say}`.
  * A world creator's `god pair <url> --creator <grant>` is the same with `creator` (its grant) and CREATOR_WORDS.
  */
-export async function pairAsk({ home, url, name, label, creator, force = false, look, lookRefused, words = SOUL_WORDS, say = () => {}, now = Date.now }) {
+export async function pairAsk({ home, url, name, label, creator, soul, force = false, look, lookRefused, words = SOUL_WORDS, say = () => {}, now = Date.now }) {
   const address = await pairAddress(url);
   // #6304 G4: a world creator's request is kept per world, so asking godmode in Eden and then Mars keeps both
   const file = creator ? godFile(address.world) : FILE;
   mustKeep(home); // before the home's own request file, so the refusal names the folder
   // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
   const release = asking(home, file);
-  try { return await asked1({ home, address, url, file, name, label, creator, force, look, lookRefused, words, say, now }); } finally { release(); }
+  try { return await asked1({ home, address, url, file, name, label, creator, soul, force, look, lookRefused, words, say, now }); } finally { release(); }
 }
 
 /**
@@ -209,7 +209,7 @@ function asking(home, file) {
   }
 }
 
-async function asked1({ home, address, url, file, name, label, creator, force, look, lookRefused, words, say, now }) {
+async function asked1({ home, address, url, file, name, label, creator, soul, force, look, lookRefused, words, say, now }) {
   let held = waitingIn(home, file);
   busy(held);
   const same = held?.secret && held.world === address.world && held.directory === address.directory;
@@ -241,7 +241,7 @@ async function asked1({ home, address, url, file, name, label, creator, force, l
   }
   let asked;
   await pair({
-    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(look ? { look } : {}), force: !!force, replaces, now, until: now(),
+    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(soul ? { soul } : {}), ...(look ? { look } : {}), force: !!force, replaces, now, until: now(),
     onAsked: ({ secret, link, code, interval, polled, lookRefused: refused, lookKept }) => {
       const reason = lookRefused ?? refused ?? (look && !lookKept ? 'look-unconfirmed: the directory did not confirm this look' : undefined);
       const receipt = reason ? { look_refused: reason } : lookKept ? { look: 'kept' } : {};
