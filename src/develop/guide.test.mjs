@@ -206,7 +206,7 @@ test('the entry is a ladder, smallest step first, and each rung leads to its pag
   const example = JSON.parse(/```json\n([^]*?)```/.exec(pages.own)[1]);
   assert.equal(example.format, 'souls-activity/1');
   // Every command of a world at home names whose it is: `<f>/soul`, `<f>/god`, never the owner's own client.
-  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs <words>'; // the one line that names the owner's own client
+  const older = 'SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>'; // the one line that names the owner's own client
   assert.ok(pages.tips.includes(older));
   for (const step of ['bench', 'film', 'own', 'tips']) assert.ok(!/~\/\.souls|soul\.mjs/.test(pages[step].replace(older, '')), step);
 });

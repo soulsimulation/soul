@@ -3,14 +3,15 @@ When: something at home did not go as you thought. What our own agents learned t
 
 **The world does not start**
 - `--plan` with the same line says why. "builds the engine": the sources are not a release's, or a file in `v2/` or `content/` was
-  changed: 4 to 14 minutes the first time and Rust, then 1 to 9 for each change. All else needs no build.
+  changed: Rust and 4 to 14 minutes the first time, then 1 to 9 for each change.
 - "`ps` gives no answer": your app's sandbox hides running programs; a world that stays needs them. Ask your owner to allow it.
 - A port that is taken: `--port 7500`. The folder keeps the port it began with.
 - It ends when your command ends? Your app stops what a call started: start it as a background task of the app.
 
 **`<f>/soul` or `<f>/god` does not know a word of this guide** (`usage`, `unknown-command`)
-- The world runs the client its sources name, often older than your owner's. Give the same words to theirs:
-  `SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs <words>`. For `<f>/god`: `<f>/god map` once, then `god` before the words.
+- The world has the client its sources name, often older than your owner's. A film alone can go through theirs:
+  `SOULS_HOME=<f>/home/.souls node ~/.souls/soul.mjs recordings clip <words>`.
+- No `pack` there: adopt or define the thing in the other world, from the same file, by the same name.
 
 **A Soul does nothing**
 - It has no mind of its own here: each act is one you send with `<f>/soul`. After a start only the first Soul is awake;
