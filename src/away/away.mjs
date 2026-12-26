@@ -1,6 +1,7 @@
 // CLI orchestration. Installation follows owner consent in chat; this command never asks terminal questions.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { TAKEN } from '../home/taken.mjs';
 import { FALLBACK, dispatch, awayStatus, setMode } from './dispatcher.mjs';
 import { detectHarness, installJob, removeJob } from './install.mjs';
 import { harnessCommand, runAgent } from './runner.mjs';
@@ -30,13 +31,13 @@ export async function awayCommand(args, options) {
     // always restores the off barrier and uninstalls. The scheduler starts jobs with a minimal PATH; the turn gets
     // the PATH the owner's harness runs with now.
     const mode = await setMode(options, true, { harness, command, ...(custom ? { template: custom.args } : {}), path: env.PATH ?? null });
-    if (!mode.ok) { await setMode(options, false); return { ...mode, ok: false, enabled: false, code: 'away-daemon-barrier', say: 'A Soul did not accept away mode. Nothing was installed; retry when its client is connected.' }; }
+    if (!mode.ok) { await setMode(options, false); return { ...mode, ok: false, enabled: false, code: 'away-daemon-barrier', say: mode.failures.every((f) => f.code === TAKEN) ? mode.failures[0].say : 'A Soul did not accept away mode. Nothing was installed; retry when its client is connected.' }; }
     let job;
     try { job = await (options.install ?? installJob)({ ...options, script }); }
     catch (e) { await setMode(options, false); throw e; }
     writeState(home, { ...readState(home), job });
     return { ok: true, enabled: true, harness, job: { platform: job.platform, installed: true }, budget: { hour: 4, day: 24 },
-      fallback: FALLBACK, say: 'Away is on for every Soul in this home, as the fallback for when your agent app is closed. One background job checks each minute and starts one agent turn only when work waits. Default wake budget: 4 an hour, 24 a day; owner messages are outside it. Your computer must stay awake. Run away off to remove the job.', approval: job.approval };
+      fallback: FALLBACK, say: 'Away is on for every Soul in this home, as the fallback for when your agent app is closed. One background job checks each minute and starts one agent turn only when work waits. Default wake budget: 4 an hour, 24 a day; owner messages are outside it. Your computer must stay awake. Run away off to remove the job.' + (mode.taken ? ` Not for ${mode.taken.map((s) => s.name ?? s.soul).join(', ')}: ${mode.taken[0].say}` : ''), ...(mode.taken ? { taken: mode.taken.map(({ soul, name }) => ({ soul, ...(name ? { name } : {}) })) } : {}), approval: job.approval };
   }
   if (sub === 'off') {
     const state = readState(home);

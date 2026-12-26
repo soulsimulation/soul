@@ -1987,7 +1987,7 @@ function dial() {
       }
       let { kind, a, b, c, d, names, op, detail: said } = answerParts(wire.wireFrame(bytes));
       if (kind === 'outcome') {
-        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++;
+        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
           if (isTaken() && !stopping) {
             try { noteTaken(home, soul); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
             log('this computer may not play this Soul any longer: ending');
@@ -2141,7 +2141,8 @@ function dial() {
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
     // keeps repeating backs off to minutes too (souls#6351).
-    const wait = endsTaken() && refusals === 1 ? SURE_MS : reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
+    // #11063: asked again at once only when this very dial was refused, not while no gateway answers
+    const wait = sock.refused && endsTaken() && refusals === 1 ? SURE_MS : reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
     // Signed in, this socket held the Soul and a newer client took it. Not signed in, it asked only if free and a live
     // client holds it; unless its agent asked meanwhile (`takeBack`): then it falls through, and the Soul is taken.
     const held = step === 'stream';

@@ -104,7 +104,7 @@ test('disconnected by its owner: every command says so, the client is gone, and 
   // the gateway refuses the next intent
   await say('act', 'life:look');
   await waitFor(() => !alive(pid));
-  const sentence = /^Your owner has disconnected this computer from Fern, or moved Fern to another one\. To play again they approve it anew: `.* pair .*\/local --name "Fern" --wait`\./;
+  const sentence = /^Your owner has disconnected this computer from Fern, moved Fern to another one, or retired Fern\. To play again they approve it anew \(a retired Soul stays retired\): `.* pair .*\/local --name "Fern" --wait`\./;
   for (const args of [['look'], ['act', 'walk:1,1'], ['status'], ['find', 'bench']]) {
     const r = await say(...args);
     assert.deepEqual([r.answer.ok, r.answer.code], [false, 'token-refused'], `${args.join(' ')}: ${r.out}`);

@@ -1,5 +1,5 @@
 // soulsimulation/soulsimulation#11063: a Soul this computer may play no longer. Its owner pressed Disconnect on its card,
-// or approved another computer for it: the world refuses the token kept here, for good, and does not say which. Seen
+// approved another computer for it, or retired it: the world refuses the token kept here, for good, and does not say which. Seen
 // twice in a row, the Soul's background process notes it here and ends its run. While the note stands every command for
 // that Soul says so in one sentence, with the command that asks its owner again, instead of answering from an old copy.
 //
@@ -44,6 +44,6 @@ export function takenAnswer(home, soul) {
   const url = config.worlds?.[world]?.url, at = url ? `${String(url).replace(/\/$/, '')}/${world}` : '<world url>';
   const again = `${commandPrefix()} pair ${at}${name ? ` --name ${JSON.stringify(name)}` : ''} --wait`;
   return { ok: false, code: TAKEN, soul, ...(name ? { name } : {}), try: again,
-    detail: `Your owner has disconnected this computer from ${who}, or moved ${who} to another one. To play again they approve it anew: \`${again}\`. ` +
+    detail: `Your owner has disconnected this computer from ${who}, moved ${who} to another one, or retired ${who}. To play again they approve it anew (a retired Soul stays retired): \`${again}\`. ` +
       `Until then nothing here acts for ${who}. Its notes are kept.` };
 }
