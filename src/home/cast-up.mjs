@@ -20,7 +20,8 @@
 // A name taken from this computer or its account (its user, its host, the device's or an account's name) is refused
 // before anything is done. A body the world does not have is refused by the world, once the Soul is there: the answer
 // then lists the world's bodies and says how to dress that Soul. On any other world (soul.game) it never pairs without
-// a login the owner made: it asks for that one login, prints what the owner must approve once, and a later run waits for that approval and goes on.
+// a login the owner made: it asks for that one login, prints what the owner must approve once, and a later run waits
+// for that approval and goes on.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
@@ -42,6 +43,8 @@ export const CAST_MOST = 12, NAME_MOST = 40, CHARACTER_MOST = 1200, STORY_MOST =
 export const PAIR_MS = 60_000, JOIN_MS = 45_000;
 /** The longest the read of the world's bodies may take, and its most bytes. */
 const BODIES_MS = 5_000, BODIES_MOST = 4 << 20;
+/** The most bodies an answer names: the list is the world's own and may be of any length. */
+export const BODIES_SHOWN = 40;
 const USAGE = 'cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person, local worlds only>]';
 /** What `wear` takes for a body's name. */
 const BODY_NAME = /^[A-Za-z0-9_.:@-]{1,80}$/;
@@ -180,8 +183,8 @@ export function notesText({ world, story, rows, now }) {
  * gateway), `pairLocal({address, name, owner})` and `pairAccount({url, name})` (each → the new Soul's id),
  * `login({url, wait})` (→ `{connected}` or the approval `{link, code}`; `wait` waits a bounded time for an approval
  * already asked), `hasAccount()`, `ask(soul, req)` (one daemon request; the first starts the Soul's client) and
- * `dress(soul, req)` (a wear or look-set waited to its end) and `bodies(gateway)` (the names of the
- * world's bodies). `names` is machineNames' set. → the answer.
+ * `dress(soul, req)` (a wear or look-set waited to its end) and `bodies(gateway)` (the names of the world's bodies).
+ * `names` is machineNames' set. → the answer.
  */
 export async function castUp({ home, cast, owner, names, io, now = Date.now, joinMs = JOIN_MS, every = 250 }) {
   const t0 = now();
@@ -256,11 +259,12 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   const reason = (r) => r.dressed?.pending ? `receipt ${r.dressed.sequence} --wait` : r.code ?? r.dressed?.unknown ?? r.dressed?.refused ?? 'failed';
   // The world has no such body: its bodies are named, and how to dress the Soul, which a second run keeps as it is.
   const bare = rows.filter((r) => r.dressed?.refused === 'body-unknown'), bodies = bare.length ? await io.bodies(address.gateway) : [];
-  const dress = !bare.length ? '' : `${bodies.length ? `This world's bodies: ${bodies.join(', ')}. ` : ''}` +
+  const shown = bodies.slice(0, BODIES_SHOWN), more = bodies.length - shown.length;
+  const dress = !bare.length ? '' : `${shown.length ? `This world's bodies: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. ` : ''}` +
     `Dress ${bare.map((r) => `${r.name} with \`${frontOf(r, rows)} wear <body>\``).join(', ')}: cast up again changes no body. `;
   // soulsimulation#9535: a Soul just paired has had no turn, and nothing wakes it: its first is named here
   const turns = rows.filter((r) => r.joined && r.paired !== 'kept').map((r) => turnRun(frontOf(r, rows)));
-  return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), ...(bodies.length ? { bodies } : {}), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
+  return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), ...(shown.length ? { bodies: shown } : {}), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
     say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ${dress}` +
       `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). ${turns.length ? 'Give each its first turn now (\`turns\`), then \`next\`: ' : 'Next: '}\`help director\`.` };
 }

@@ -128,7 +128,6 @@ test('a body the world does not have is refused, the ones it has are listed, and
   const odd = await cli('cast', 'up', file);
   assert.equal(odd.code, 1);
   assert.equal(odd.answer.souls[0].joined, true);
-  console.log(`a body the world does not have: ${JSON.stringify(odd.answer)}`);
   assert.deepEqual(odd.answer.souls[0].dressed, { refused: 'body-unknown' });
   assert.deepEqual(odd.answer.bodies, EXAMPLES.picnic.souls.map((s) => s.body));
   assert.match(odd.answer.say, /This world's bodies: pip, kweku, verdelis, ada, nyx\. Dress Quill with `Quill wear <body>`/);

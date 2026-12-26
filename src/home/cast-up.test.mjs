@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine, worldBodies } from './cast-up.mjs';
+import { BODIES_SHOWN, EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine, worldBodies } from './cast-up.mjs';
 
 const LOCAL = 'http://127.0.0.1:7401/local?gateway=ws://127.0.0.1:7402/v2/ws';
 const REMOTE = 'https://soul.game/w/eden/';
@@ -188,6 +188,10 @@ test('a body the world does not have: its bodies are listed once, with the words
   const { a: b } = await up({ bodies: async () => [] });
   assert.equal('bodies' in b, false);
   assert.match(b.say, /Eli \(body-unknown\)\. Dress Bo with/);
+  // The list is the world's own: a long one is cut, and the answer says by how many.
+  const { a: long } = await up({ bodies: async () => Array.from({ length: 5000 }, (_, k) => `b${k}`) });
+  assert.equal(long.bodies.length, BODIES_SHOWN);
+  assert.match(long.say, new RegExp(`b${BODIES_SHOWN - 1} and ${5000 - BODIES_SHOWN} more\\. Dress Bo`));
   // Nothing refused, or refused for something else: no list is asked for.
   const other = await up({ dress: async () => ({ ok: false, code: 'not-permitted' }) });
   assert.deepEqual([other.calls.some((c) => c[0] === 'bodies'), 'bodies' in other.a, /wear </.test(other.a.say)], [false, false, false]);
