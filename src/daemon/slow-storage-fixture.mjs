@@ -51,7 +51,7 @@ const writing = (flags) => typeof flags === 'string' ? /[wa+]/.test(flags) : typ
 // The client's source line that made the call: the first frame in the client's own files.
 const site = () => {
   for (const l of new Error().stack.split('\\n').slice(3)) {
-    const m = /\\/(src|tools)\\/(.+?):(\\d+):\\d+\\)?$/.exec(l);
+    const m = /.*\\/(src|tools)\\/(.+?):(\\d+):\\d+\\)?$/.exec(l); // the last such folder: a checkout may lie under a src of its own
     if (m && !l.includes('data:text')) return m[2] + ':' + m[3];
   }
   return 'node';
