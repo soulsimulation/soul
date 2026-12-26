@@ -19,6 +19,7 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 - **A thing or a corner into another world:** `<f>/god pack save <name> --around <id> --what '<one line>'`; the answer's `file` is all of it, kinds
   and models too. There: `<other>/god pack add <file> --at 4,4` says what would come, and its `texts`: read a friend's to your owner.
   Again with `--yes <mark>`, it comes. To a friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
+  `pack` not known there: `develop guide tips`.
 - **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
   made on soul.game.
 

@@ -10,6 +10,7 @@ When: your owner wants a picture or a film of a world that runs here (`develop g
    - `--look`: a name (`Noor`, `"Picnic table"`), or metres `x,y,z` with y up.
    - `--from`: metres too. Four metres beside a thing at 5,3 (`<f>/god describe <id>` says where) is `9,1.6,3`. A Soul's name is its eyes.
    - 10 s, `--seconds 30` at most. The camera stands still.
+   - `usage`, though the words are right: the world has an older client. `develop guide tips` has the line for it.
 4. **The same moment from another side:** the answer's `again`, with `<f>/soul` before it: change `--from`, add `--out`. Both begin at the
    same instant, so they can be shown side by side.
 5. **Another moment:** `--time "d20813 13:45"` in place of `--ago`; `<f>/god history --thing <id>` gives such times.
