@@ -183,18 +183,47 @@ test('a body the world does not have: its bodies are listed once, with the words
   assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { refused: 'body-unknown' });
   assert.deepEqual(a.bodies, ['pip', 'ada']);
   assert.deepEqual(calls.filter((c) => c[0] === 'bodies'), [['bodies', 'ws://x/v2/ws']], 'read once');
-  assert.match(a.say, /not ready: Bo \(body-unknown\), Eli \(body-unknown\)\. This world's bodies: pip, ada\. Dress Bo with `Bo wear <body>`, Eli with `Eli wear <body>`: cast up again changes no body\. /);
+  assert.match(a.say, /not ready: Bo \(body-unknown\), Eli \(body-unknown\)\. This world's bodies: pip, ada\. Correct the file and run cast up again, or dress Bo with `Bo wear <body>`, Eli with `Eli wear <body>`\. /);
   // The list cannot be read: the refusal stands as it is, with the way to dress them.
   const { a: b } = await up({ bodies: async () => [] });
   assert.equal('bodies' in b, false);
-  assert.match(b.say, /Eli \(body-unknown\)\. Dress Bo with/);
+  assert.match(b.say, /Eli \(body-unknown\)\. Correct the file and run cast up again, or dress Bo with/);
   // The list is the world's own: a long one is cut, and the answer says by how many.
   const { a: long } = await up({ bodies: async () => Array.from({ length: 5000 }, (_, k) => `b${k}`) });
   assert.equal(long.bodies.length, BODIES_SHOWN);
-  assert.match(long.say, new RegExp(`b${BODIES_SHOWN - 1} and ${5000 - BODIES_SHOWN} more\\. Dress Bo`));
+  assert.match(long.say, new RegExp(`b${BODIES_SHOWN - 1} and ${5000 - BODIES_SHOWN} more\\. Correct the file`));
   // Nothing refused, or refused for something else: no list is asked for.
   const other = await up({ dress: async () => ({ ok: false, code: 'not-permitted' }) });
   assert.deepEqual([other.calls.some((c) => c[0] === 'bodies'), 'bodies' in other.a, /wear </.test(other.a.say)], [false, false, false]);
+});
+
+test('#11007 a second run dresses a Soul nobody ever dressed, and never one that wears something', async () => {
+  const cast = readCast(JSON.stringify({ world: LOCAL, souls: [{ name: 'Mira', character: 'x', body: 'pip' }, { name: 'Bo', character: 'y', look: 'punk' }] }));
+  /** Both paired by a first run that ended before either was dressed; then a run in which Mira's client says `worn`. */
+  const second = async (...worn) => {
+    const { home, io, calls } = rig(), { dress, ask } = io;
+    io.dress = async () => { throw new Error('the run ended here'); };
+    await castUp({ home, cast, names: NAMES, io, every: 1 });
+    calls.length = 0;
+    io.dress = dress;
+    io.ask = async (soul, req) => ({ ...await ask(soul, req), ...(req.worn ? { worn: soul === 's_01' ? (worn.length > 1 ? worn.shift() : worn[0]) : 'look' } : {}) });
+    const a = await castUp({ home, cast, names: NAMES, io, every: 1, wornMs: 20 });
+    return { a, dressed: calls.filter((c) => c[0] === 'dress').map((c) => c.slice(1)) };
+  };
+  const none = await second('none');
+  assert.deepEqual(none.dressed, [['s_01', 'wear', 'pip']], 'Mira alone; Bo has chosen since');
+  assert.deepEqual(none.a.souls.map((s) => [s.paired, s.dressed]), [['kept', true], ['kept', undefined]]);
+  assert.match(none.a.say, /^2 of 2 Souls ready in the world\. Never dressed until now: Mira\. /);
+  for (const worn of ['body', 'look']) assert.deepEqual([(await second(worn)).dressed, (await second(worn)).a.ok], [[], true], worn);
+  // The copy may be an old one at first: nothing is given before the world has confirmed it.
+  assert.deepEqual((await second('unread', 'unread', 'look')).dressed, []);
+  assert.deepEqual((await second('unread', 'none')).dressed, [['s_01', 'wear', 'pip']]);
+  const unread = await second('unread');
+  assert.deepEqual([unread.dressed, unread.a.ok, unread.a.souls[0].dressed], [[], false, { unknown: 'look-unread' }]);
+  assert.match(unread.a.say, /not ready: Mira \(look-unread\)/);
+  // An older client's process does not say it: the Soul is kept as before.
+  const older = await second(undefined);
+  assert.deepEqual([older.dressed, older.a.ok], [[], true]);
 });
 
 test('the world\'s bodies: read beside its gateway, older releases left out; none when the list cannot be read', async () => {

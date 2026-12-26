@@ -122,7 +122,7 @@ test('the second run keeps every Soul and every file, pairs nothing and is quick
   assert.equal(statSync(join(dir, 'world', 'tokens')).size, before.tokens, 'no new token in the world');
 });
 
-test('a body the world does not have is refused, the ones it has are listed, and the words given dress the Soul; a name from this computer is refused before any pairing', async () => {
+test('a body the world does not have is refused, the ones it has are listed, and the corrected file dresses the Soul once (#11007), never one that chose since; a name from this computer is refused before any pairing', async () => {
   const file = join(dir, 'odd.json');
   writeFileSync(file, JSON.stringify({ world: url, owner: 'castowner', souls: [{ name: 'Quill', character: 'Quill hums.', body: 'no-such-body' }] }));
   const odd = await cli('cast', 'up', file);
@@ -130,12 +130,29 @@ test('a body the world does not have is refused, the ones it has are listed, and
   assert.equal(odd.answer.souls[0].joined, true);
   assert.deepEqual(odd.answer.souls[0].dressed, { refused: 'body-unknown' });
   assert.deepEqual(odd.answer.bodies, EXAMPLES.picnic.souls.map((s) => s.body));
-  assert.match(odd.answer.say, /This world's bodies: pip, kweku, verdelis, ada, nyx\. Dress Quill with `Quill wear <body>`/);
-  const worn = await cli('Quill', 'wear', 'ada');
-  assert.equal(worn.code, 0, JSON.stringify(worn.answer));
+  assert.match(odd.answer.say, /This world's bodies: pip, kweku, verdelis, ada, nyx\. Correct the file and run cast up again, or dress Quill with `Quill wear <body>`\. /);
   const { id } = odd.answer.souls[0], { socket } = runtimeOf(home, id), { body } = await request(socket, { op: 'status' }, 10_000);
   const wears = async () => JSON.stringify(await request(socket, { op: 'fields', node: body }, 10_000)).includes('04'.repeat(32)); // ada's hash
+  // the same file again: still undressed, still refused, the bodies named again
+  const same = await cli('cast', 'up', file);
+  assert.deepEqual([same.code, same.answer.souls[0].paired, same.answer.souls[0].dressed], [1, 'kept', { refused: 'body-unknown' }]);
+  const right = async (body) => { writeFileSync(file, JSON.stringify({ world: url, souls: [{ name: 'Quill', character: 'Quill hums.', body }] })); return cli('cast', 'up', file); };
+  const mended = await right('ada');
+  assert.deepEqual([mended.code, mended.answer.souls[0].dressed], [0, true], JSON.stringify(mended.answer));
+  assert.match(mended.answer.say, /Never dressed until now: Quill\./);
   for (const until = Date.now() + 10_000; !(await wears());) { assert.ok(Date.now() < until, 'Quill wears ada'); await sleep(100); }
+  // dressed now: another body in the file changes nothing
+  const later = await right('nyx');
+  assert.deepEqual([later.code, 'dressed' in later.answer.souls[0], await wears()], [0, false, true], JSON.stringify(later.answer));
+  // and so is one that put on a look of its own, which the world keeps in another field
+  writeFileSync(file, JSON.stringify({ world: url, souls: [{ name: 'Fern', character: 'Fern waits.', body: 'no-such-body' }] }));
+  const fern = (await cli('cast', 'up', file)).answer.souls[0];
+  const chose = await cli('Fern', 'look', 'set', 'punk');
+  assert.equal(chose.code, 0, JSON.stringify(chose.answer));
+  for (const until = Date.now() + 10_000; (await request(runtimeOf(home, fern.id).socket, { op: 'status', worn: true }, 10_000)).worn !== 'look';) { assert.ok(Date.now() < until, 'Fern wears a look'); await sleep(100); }
+  writeFileSync(file, JSON.stringify({ world: url, souls: [{ name: 'Fern', character: 'Fern waits.', body: 'pip' }] }));
+  const kept = await cli('cast', 'up', file);
+  assert.deepEqual([kept.code, 'dressed' in kept.answer.souls[0]], [0, false], JSON.stringify(kept.answer));
   const taken = join(dir, 'taken.json');
   const user = (await import('node:os')).userInfo().username;
   writeFileSync(taken, JSON.stringify({ world: url, souls: [{ name: user, character: 'x', body: 'pip' }] }));

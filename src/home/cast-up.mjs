@@ -11,15 +11,16 @@
 // example casts ship here (`picnic`, `workshop`), each Soul a different body; they name no world, so `--world` does.
 //
 // For each Soul, in order (pairing several at once trips nothing, and the home's files are written by one at a time):
-// a Soul of that name already paired in that world is kept as it is (no new pairing, its look untouched); else it is
+// a Soul of that name already paired in that world is kept (no new pairing; a look or body it wears untouched); else it is
 // paired: with the computer's login (`login`: the account pairs it at once, no code), or, on a world served on this
 // computer (loopback), by the local world's own pairing, approved by its test person (`--owner`, else the file's
-// `owner`, else "owner"). It joins (its client starts), takes its body or look (new Souls only), and gets a
+// `owner`, else "owner"). It joins (its client starts), takes its body or look (a new Soul, and a kept one nobody ever
+// dressed: a run that ended early, or a body refused, soulsimulation#11007), and gets a
 // `SOUL.md` (its name and character) where none exists. The cast is written into `director/NOTES.md` when that file is
-// not there. Nothing of the owner's is overwritten: a second run keeps every Soul, every SOUL.md and the notes.
+// not there. Nothing of the owner's is overwritten: a second run keeps every Soul, what it wears, every SOUL.md and the notes.
 // A name taken from this computer or its account (its user, its host, the device's or an account's name) is refused
 // before anything is done. A body the world does not have is refused by the world, once the Soul is there: the answer
-// then lists the world's bodies and says how to dress that Soul. On any other world (soul.game) it never pairs without
+// then lists the world's bodies: with the file corrected, a second run dresses that Soul. On any other world (soul.game) it never pairs without
 // a login the owner made: it asks for that one login, prints what the owner must approve once, and a later run waits
 // for that approval and goes on.
 
@@ -41,6 +42,8 @@ export const CAST_FORMAT = 'souls-cast/1';
 export const CAST_MOST = 12, NAME_MOST = 40, CHARACTER_MOST = 1200, STORY_MOST = 600;
 /** How long one Soul's local pairing, its join and its dress may each take. */
 export const PAIR_MS = 60_000, JOIN_MS = 45_000;
+/** How long a kept Soul's client gets to say what it wears from a copy the world has just confirmed. */
+export const WORN_MS = 10_000;
 /** The longest the read of the world's bodies may take, and its most bytes. */
 const BODIES_MS = 5_000, BODIES_MOST = 4 << 20;
 /** The most bodies an answer names: the list is the world's own and may be of any length. */
@@ -186,7 +189,7 @@ export function notesText({ world, story, rows, now }) {
  * `dress(soul, req)` (a wear or look-set waited to its end) and `bodies(gateway)` (the names of the world's bodies).
  * `names` is machineNames' set. → the answer.
  */
-export async function castUp({ home, cast, owner, names, io, now = Date.now, joinMs = JOIN_MS, every = 250 }) {
+export async function castUp({ home, cast, owner, names, io, now = Date.now, joinMs = JOIN_MS, wornMs = WORN_MS, every = 250 }) {
   const t0 = now();
   const taken = cast.souls.filter((s) => takenFromMachine(s.name, names)).map((s) => s.name);
   if (taken.length) fail('cast-name-taken', `${taken.join(', ')}: a name taken from this computer or its account; each Soul gets a character's own name`);
@@ -205,6 +208,14 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     }
   }
   const rows = [];
+  // `body`, `look` or `none`; `unread` when the world does not confirm it in time; undefined from an older client's process
+  const wornBy = async (id) => {
+    for (const until = now() + wornMs; ;) {
+      const st = await io.ask(id, { op: 'status', worn: true }).catch(() => ({ worn: 'unread' }));
+      if (st?.worn !== 'unread' || now() > until) return st?.worn;
+      await sleep(every);
+    }
+  };
   for (const s of cast.souls) {
     const t = now();
     const row = { name: s.name, character: s.character, ...lookOf(s) };
@@ -236,8 +247,11 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
       await sleep(every);
     }
     if (body) row.joined = true;
-    // Its look, on a Soul paired now only: a kept Soul's body or look is its owner's.
-    if (row.paired !== 'kept' && body) {
+    // Its look. What a kept Soul wears is its own or its owner's choice; one that wears nothing was never dressed
+    // (soulsimulation#11007: the run that paired it ended early, or its body was refused), so it gets the file's now.
+    const worn = body && row.paired === 'kept' ? await wornBy(id) : 'none';
+    if (worn === 'unread') row.dressed = { unknown: 'look-unread' };
+    if (body && worn === 'none') {
       const req = s.body ? { op: 'wear', body: s.body } : { op: 'look-set', params: JSON.stringify(typeof s.look === 'string' ? { preset: s.look } : s.look) };
       const r = await io.dress(id, req).catch((e) => ({ ok: false, code: e.code ?? 'dress-failed' }));
       if (r?.stillRunning) row.dressed = { pending: true, sequence: r.sequence };
@@ -257,15 +271,17 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   const failed = rows.filter((r) => r.paired === 'failed' || r.joined === false || (r.dressed && r.dressed !== true));
   const ready = rows.filter((r) => r.joined && !failed.includes(r)).length;
   const reason = (r) => r.dressed?.pending ? `receipt ${r.dressed.sequence} --wait` : r.code ?? r.dressed?.unknown ?? r.dressed?.refused ?? 'failed';
-  // The world has no such body: its bodies are named, and how to dress the Soul, which a second run keeps as it is.
+  // A look the first run left out and this one gave is told: the owner may have wondered at it.
+  const late = rows.filter((r) => r.paired === 'kept' && r.dressed === true).map((r) => r.name);
+  // The world has no such body: its bodies are named, and how to dress the Soul.
   const bare = rows.filter((r) => r.dressed?.refused === 'body-unknown'), bodies = bare.length ? await io.bodies(address.gateway) : [];
   const shown = bodies.slice(0, BODIES_SHOWN), more = bodies.length - shown.length;
   const dress = !bare.length ? '' : `${shown.length ? `This world's bodies: ${shown.join(', ')}${more ? ` and ${more} more` : ''}. ` : ''}` +
-    `Dress ${bare.map((r) => `${r.name} with \`${frontOf(r, rows)} wear <body>\``).join(', ')}: cast up again changes no body. `;
+    `Correct the file and run cast up again, or dress ${bare.map((r) => `${r.name} with \`${frontOf(r, rows)} wear <body>\``).join(', ')}. `;
   // soulsimulation#9535: a Soul just paired has had no turn, and nothing wakes it: its first is named here
   const turns = rows.filter((r) => r.joined && r.paired !== 'kept').map((r) => turnRun(frontOf(r, rows)));
   return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), ...(shown.length ? { bodies: shown } : {}), ...(turns.length ? { turns } : {}), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
-    say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ${dress}` +
+    say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ${late.length ? `Never dressed until now: ${late.join(', ')}. ` : ''}${dress}` +
       `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). ${turns.length ? 'Give each its first turn now (\`turns\`), then \`next\`: ' : 'Next: '}\`help director\`.` };
 }
 

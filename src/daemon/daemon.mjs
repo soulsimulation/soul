@@ -219,6 +219,7 @@ import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leav
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
+import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
@@ -3687,6 +3688,7 @@ async function answer(req, conn = null) {
         busy: { ...busy.snapshot(), saver: saver.snapshot() },
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
