@@ -56,6 +56,9 @@ function world() {
 const text = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? `${x}n` : ArrayBuffer.isView(x) ? Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('hex') : x instanceof Map ? [...x] : x));
 const digest = (v) => createHash('sha256').update(text(v)).digest('hex').slice(0, 16);
 
+/** An answer without the words #11054 added after the ones it had (what stands under water now). */
+const asBefore = (r) => (r.says ? { ...r, says: r.says.replace(/; under water now, .*$/, '') } : r);
+
 const CASES = [
   { land: 'hill', at: '10,-20', height: '8', radius: '30' },
   { land: 'hill', at: '-40,35', height: '20', radius: '60' },
@@ -97,7 +100,7 @@ test('#8466: the ground and every land verb\'s ops are the ones the client made 
   Date.now = () => 1_797_000_000_000; // a landform's id is from the clock
   try {
     const got = { ground: digest(groundOf(copy)) };
-    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(landOps(copy, a));
+    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(asBefore(landOps(copy, a)));
     assert.deepEqual(got, BEFORE);
   } finally {
     Date.now = now;
@@ -124,4 +127,13 @@ test('heightsOn: the ground\'s id and heights as groundOf has them, its tiles re
   const again = heightsOn(seen);
   assert.deepEqual([again.id, again.tileMm, again.tiles === first.tiles], [g.id, g.tileMm, true]);
   assert.ok(read.every((n) => n < most), 'the tiles\' record is not read again');
+});
+
+test('#11054: what rests where a water is dug is named, a title is the water\'s, and it lies in the open ground alone', () => {
+  const copy = world(), g = groundOf(copy), [x, , z] = g.things[0].position.map((v) => Number(v) / 1e6);
+  const a = { land: 'pond', circle: `${x},${z},6`, title: 'Duck pond' }, made = landOps(copy, a);
+  assert.deepEqual(made.ops[0].fields[4], { words: 'Duck pond' });
+  assert.match(made.says, new RegExp(`under water now, move or remove: .*${g.things[0].id}`));
+  assert.equal(landOps(copy, { ...a, in: g.id }).ops.length, made.ops.length);
+  assert.equal(landOps(copy, { ...a, in: '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-3' }).code, 'land.in');
 });

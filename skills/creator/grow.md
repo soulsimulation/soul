@@ -6,9 +6,12 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   is flat, level with the old edge, walkable. The world only grows. An upload carries only the new tiles: one grow adds
   about 390 of Eden 2026's 64 m tiles at most (`expand.too-large`: grow in steps). The whole ground goes to the log and
   viewers on every land edit, so past about 16 MB it is refused `edit.too-large`.
-- `land <hill|knoll|mountain|raise|lower|flatten|plateau|terrace|valley|ditch|cliff|pond|lake> ...`: the ground and
-  its water, one edit (`land hill --at x,z --height 5..60 --radius 20..300`, `land pond --circle cx,cz,r`); what
-  stands on it moves with it; a Soul standing there refuses it.
+- `land <hill|knoll|mountain|raise|lower|flatten|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel> ...`: the
+  ground and its water, one edit (`land hill --at x,z --height 5..60 --radius 20..300`, `land pond --circle cx,cz,r`,
+  `land river --path '[[x,z],...]' --width m`); what stands on it moves with it; a Soul standing there refuses it.
+- Water is dug: Souls go round it. `place eden:pond --at x,z [--size 12x8]` digs one too (`eden:lake`, `eden:river`,
+  `eden:channel`). A river has one level: where its banks differ by more than 1.5 m it is refused; lay shorter pieces, or
+  ponds in steps. `undo` gives the ground back.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
   `sky --palette <name>` (`clear-day`, `dusk`, ...); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, `desert`, ...); a named area keeps its own:
