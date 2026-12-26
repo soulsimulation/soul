@@ -32,7 +32,6 @@ const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']
  * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
  */
 export const AWAY = {
-  'src/account/operator.world.test.mjs': 'an operator of a site is not in the pinned kit\'s programs yet: it joins with the first kit that has `directoryd site-operator`',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'served/climb.test.mjs': 'its deck bay and kinds are soul\'s own now (test/fixtures/structure), and the frames go in; then its first beam walk is refused goal-unreachable: each beam end\'s spot is within 0.2 m of the Soul holding that frame, which the world keeps a body\'s distance from, so its places need redoing (soulsimulation/soulsimulation#8449)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
