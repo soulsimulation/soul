@@ -140,8 +140,10 @@ mars:stair_flight level-0
 const NOT_WHOLE = new Set(['eden:garment', 'eden:shore']);
 
 /** Field 23, a thing's scale. The world goes by it (how high a seat is, what is in the way) and the page draws a thing placed
- *  here at its kind's own size, so a new one is refused. An import keeps the one its things came with. */
+ *  here at its kind's own size, so a new one is refused. An import keeps the one its things came with: a thing that says
+ *  where it came from (field 1) is drawn at its size, so the edit that places it may set it (`bringsSize`). */
 export const F_SCALE = 23;
+const F_ORIGIN = 1;
 export const NO_SIZE = 'field 23 is a thing\'s size, and the page draws a new one on nothing placed here, and on an imported thing only once it is opened again: the world would go by a size that nobody sees. Nothing changed';
 const plainOf = (kind) => String(kind ?? '').split('@')[0];
 const refused = (code, detail, more = {}) => ({ ok: false, code, detail, ...more });
@@ -159,11 +161,15 @@ export function partsOf(kind, entry) {
 /** The parts' names as a creator is told them: a building's storeys also as `walls`. */
 const told = (parts) => (parts.some((p) => LEVEL.test(p)) ? ['walls', ...parts] : parts);
 
+/** Whether `ops` itself places `node` as a thing brought from another world, with its origin: its size comes with it. */
+const bringsSize = (ops, node) => ops.some((o) => o?.op === 'place' && o.name !== undefined && o.name === node && o.fields?.[F_ORIGIN] !== undefined);
+
 /** `ops` with every colour set on a part made one the page paints: `{ ops }`, or the refusal of the first that is none.
  *  `kindOf(node)`: a thing's kind; `storeysOf(node)`: how many floors it has in the copy; `heldOf(node)`: the tint it has now, whose rows are not asked about again; `entryOf(kind)`:
- *  its record, when held here. A new size is refused whole (`set.size`). Only sets are read: a place or a copy brings what the thing had. */
+ *  its record, when held here. A new size is refused whole (`set.size`), except on what this very edit brings from another world. Only sets are read:
+ *  a place or a copy brings what the thing had. */
 export function paintedOps(ops, { kindOf, storeysOf = () => 0, heldOf = () => null, entryOf = () => null }) {
-  if (Array.isArray(ops) && ops.some((o) => o?.op === 'set' && Number(o.field) === F_SCALE)) return refused('set.size', NO_SIZE);
+  if (Array.isArray(ops) && ops.some((o) => o?.op === 'set' && Number(o.field) === F_SCALE && !bringsSize(ops, o.node))) return refused('set.size', NO_SIZE);
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'set' && Number(o.field) === F_TINT && Array.isArray(o.value))) return { ops };
   const out = [];
   for (const o of ops) {
