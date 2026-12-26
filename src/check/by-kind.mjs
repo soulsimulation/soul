@@ -15,14 +15,19 @@ const refusal = (code, detail) => Object.assign(new Error(detail), { code });
 
 /**
  * The kind `word` names: as given with a namespace; else the entry (or kind) of a thing in the copy whose plain name it
- * is (a Mars chair goes by `eden:chair`); else `<ns>:<word>`.
+ * is (a Mars chair goes by `eden:chair`); else `<ns>:<word>`, or with `preferName` null when it is the whole name of a
+ * thing here (`sit:street-bench-7`), which is then looked up as any name is.
  */
-export function kindNamed(word, rows, ns) {
+export function kindNamed(word, rows, ns, preferName = false) {
   if (word.includes(':')) return word;
   const want = word.replace(/-/g, '_').toLowerCase(), named = (k) => k && plainKind(k).replace(/^.*:/, '').toLowerCase() === want;
   for (const r of rows.values()) {
     if (named(r.entry)) return plainKind(r.entry);
     if (named(r.kind)) return r.kind;
+  }
+  if (preferName) {
+    const name = word.toLowerCase();
+    for (const r of rows.values()) if (String(r.name ?? '').toLowerCase() === name) return null;
   }
   return `${ns}:${want}`;
 }
@@ -35,7 +40,9 @@ export function kindNamed(word, rows, ns) {
 export function sitByKind(w, { rows, me, ns }) {
   const m = /^sit:(.+)$/.exec(String(w));
   if (!m || ID.test(m[1]) || !KIND.test(m[1])) return null;
+  const kind = kindNamed(m[1], rows, ns, true);
+  if (!kind) return null;
   const at = whereOf(rows, me), node = at?.floor ?? at?.room;
   if (!node) throw refusal('sit-kind-unplaced', 'the copy does not show where this Soul is yet: run look, then sit by kind again');
-  return { verb: `${ns}:sit`, this: `${kindNamed(m[1], rows, ns)}@${node.id}` };
+  return { verb: `${ns}:sit`, this: `${kind}@${node.id}` };
 }

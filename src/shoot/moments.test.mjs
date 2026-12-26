@@ -3,6 +3,7 @@
 // with the rest counted, `--json` gives all, and `recordings film <row id>` films a row as K35 films its record, only
 // after the owner's yes. A stand-in for Playwright draws here; the real world is moments.world.test.mjs.
 process.env.TZ = 'UTC';
+import { pairedHome, worldsOf } from '../../test/paired-home.mjs';
 import '../../test/guard.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,8 @@ import { ANSWER_MOST, ROW_ID, TOGETHER_MS, fitRows, momentsCommand, momentsOf, s
 import { recordingsDir } from './recordings.mjs';
 import { recordingsCommand } from './recall.mjs';
 
-const PAGE = 'https://soul.example/w/garden/';
+// the world's row as the client's own pairing writes it, once for all these homes
+const PAIRED = await pairedHome({ world: 'garden' });
 const at = (hhmm, day = '2026-12-04') => `${day}T${hhmm}.000Z`;
 const ev = (id, time, value, day) => ({ version: 'eden-memory-folder/1', kind: 'event', value: { id, at: at(time, day), world: 'garden', ...value } });
 const arrive = (id, time, place, name, day) => ev(id, time, { type: 'arrival', placeId: place, seen: { [place]: name } }, day);
@@ -46,7 +48,7 @@ function homeWith(logs = LOGS) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, log.map((r) => JSON.stringify(r)).join('\n') + '\n');
   }
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { garden: { page: PAGE, history: 'https://soul.example/w/garden/' } },
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: worldsOf(PAIRED),
     souls: { [MIRA]: { name: 'Mira', world: 'garden' }, [BO]: { name: 'Bo', world: 'garden' } } }));
   return home;
 }
@@ -86,6 +88,7 @@ test('two Souls at one place within two minutes are one row naming both, newest 
   // The speech has no place of its own: it is where each Soul last arrived, so it joins the row.
   assert.ok(row.events.some((e) => e.soul === MIRA && /Spoke to Bo/.test(e.text)), JSON.stringify(row.events));
   const link = new URL(row.link);
+  assert.equal(link.origin + link.pathname, PAIRED.page, 'the world\'s own page');
   assert.equal(link.searchParams.get('place'), 'garden-7');
   assert.equal(new URLSearchParams(link.hash.slice(1)).get('t'), String(Date.parse(row.at) * 1000));
   assert.match(row.id, ROW_ID);
@@ -112,7 +115,7 @@ test('the answer fits 2,000 characters with the rest counted; --json gives all; 
   assert.ok(JSON.stringify(short).length <= ANSWER_MOST, `${JSON.stringify(short).length}`);
   const shown = short.moments.length, more = Number(short.more.match(/^(\d+) more/)[1]);
   assert.equal(shown + more, 40);
-  assert.match(short.moments[0], /^m[0-9a-f]{10} 2026-12-04 14:30 Place number 39 with a long name: Mira \| Mira: Went to .* \| still no, world serves it \| https:/);
+  assert.match(short.moments[0], /^m[0-9a-f]{10} 2026-12-04 14:30 Place number 39 with a long name: Mira \| Mira: Went to .* \| still no, world serves it \| https?:/);
   const all = await momentsCommand(home, ['--json'], { souls: souls(home), served: async () => 'no' });
   assert.equal(all.moments.length, 40);
   assert.ok(all.moments.every((r) => r.served === 'no'));

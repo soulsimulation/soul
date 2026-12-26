@@ -13,6 +13,7 @@
 //                                                creator's token kept), 1 refused or declined, 2 no answer yet
 //   souls-god.mjs describe                       what is there (id, kind, parent, `at`: `moving` where it last was) and
 //                                                what each kind admits
+//   souls-god.mjs describe <kind>                a kind before one stands: size, parts, places, state (kind.mjs)
 //   souls-god.mjs describe <id>                  one thing: its kind and card, each frame it is in, its spot, its fields
 //                                                by name, its slots and what holds each, what is in it, its marks (R8b),
 //                                                its place path (souls#6455: as `search` prints it)
@@ -83,7 +84,7 @@
 //   souls-god.mjs strike <x,z | id>              lightning at a point (metres on the open ground) or on a place
 //   souls-god.mjs time <HH:MM | live>            the hour the page shows the sky at, for a staged scene; display only:
 //                                                world time, Souls' clocks and calendars never change
-//   souls-god.mjs land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake> [flags]
+//   souls-god.mjs land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel> [flags]
 //   souls-god.mjs land water <id> --level m | --by m      the land and its water, as today's `land` (terrain/land.mjs):
 //                                                one edit; what rests on changed ground moves with it, and a Soul
 //                                                standing there refuses it (edit.terrain-under-soul)
@@ -106,6 +107,10 @@
 //                                                0.44 m up only with a stair or ladder declared, else listed back
 //                                                (walk.top-too-high); refused define.no-solids (no solids_mm) or
 //                                                define.no-tops (no kept answer: upload it again from here)
+//   souls-god.mjs <verb> ... --world <name> --as-operator [--as <alias>]   the verb as an operator of the site, in
+//                                                that world of it (account/operator.mjs), after `login <world url>
+//                                                --operator`: under an id of its own, never the creator's, and said
+//                                                so in every answer (`acting`); never without the word
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
 //   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
@@ -125,13 +130,23 @@
 //                                                box and its floors; --like borrows a kind's forms and fits its seats
 //                                                and surfaces to the model's own tops (adopt.mjs); the record printed,
 //                                                kept in kinds-own/ to edit and define again, defined, then placed
+//   souls-god.mjs make --name <namespace:name> --like <kind|id> [--width m] [--height m] [--depth m] [--seats n]
+//                 [--colour <part>=#rrggbb] [--with <kind>@x,y,z] [--place ... | --instead <id>]
+//                                                a kind of one's own from one that exists, without a record written
+//                                                by hand (make.mjs)
 //   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
 //                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
 //   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
 //                                                copies already served may stay in caches for up to a year
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
-//   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
-//   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
+//   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
+//                                                with the models its own kinds are drawn by
+//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine]   such a file's nodes into this world, as
+//                                                edits, parents first; before them the models it lacks. What stands here
+//                                                stays as it is, land and names too, unless --with-land, --over-mine.
+//                                                Things of a kind this world does not have are named and nothing is
+//                                                sent; --without-them leaves them out. One that stopped goes on by the
+//                                                same command, and places nothing twice
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -149,6 +164,13 @@
 //   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'
 //                                                those things and what is in or on them, as a scene of this home
 //                                                (<home>/scenes), placed and listed before the shipped (souls#6580)
+//   souls-god.mjs pack list [<words>]            the packs of this home, and the kinds of their own each world here has
+//   souls-god.mjs pack save <name> [--around <id> [<id> ...]] [--kind <kind> ...] --what '<words>'
+//                                                those things, or kinds of the creator's own, with their models, colours
+//                                                and names, as one file (<home>/packs); sends nothing (pack.mjs)
+//   souls-god.mjs pack add <name or file> [--at x,z | --in <room or named place>] [--yaw r] [--again] [--yes <mark>]
+//                                                what would come into this world, its texts and its mark; with --yes and that
+//                                                mark brings it: one edit, all or none, one undo (soulsimulation/soulsimulation#10890)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
@@ -270,6 +292,10 @@
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs)
+//   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
+//                                                what the owner saw as they wrote that message (the view it came with), and
+//                                                where in the picture each thing they had selected stands (`in_picture`,
+//                                                px), be it behind another
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
@@ -327,22 +353,24 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { asOperator, operatorMay } from '../account/operator.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
 import { selectRefusal } from './things.mjs';
-import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
+import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
-import { kitEntry } from './kit.mjs';
+import { drawable, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { noPaintedWater, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -351,8 +379,10 @@ import { kindsIn } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
 import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
-import { recolorOf, runRecolor } from './recolor.mjs';
-import { F_SCALE, NO_SIZE } from './painted.mjs';
+import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
+import { insteadOps, makeOf, runMake } from './make.mjs';
+import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
+import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
@@ -362,8 +392,9 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
-import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
+import { entryFor, needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
+import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
+import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { answersTo, cleanLine, cleanName, otherNameWrong } from '../soul/clean.mjs';
@@ -407,12 +438,14 @@ export const VERBS = [
   'layers',
   'listen',
   'look',
+  'make',
   'map',
   'move',
   'name-place',
   'names',
   'own',
   'pair',
+  'pack',
   'pending',
   'place',
   'prayers',
@@ -447,8 +480,8 @@ export const VERBS = [
   'zone',
   'zone-suggest',
 ];
-/** souls#6465: a scene's refusals and their fixes, with the rest. */
-const withScenes = () => Object.assign(FIX, SCENE_FIX);
+/** souls#6465: a scene's refusals and their fixes, and a pack's, with the rest. */
+const withScenes = () => Object.assign(FIX, SCENE_FIX, PACK_FIX);
 /** The world's verbs (#3695): the daemon makes their sets on the world node from its copy (`world.mjs`). */
 export const WORLD_VERBS = ['weather', 'sky', 'ground', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
@@ -496,6 +529,14 @@ export const FIX = {
   'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
+  'kind.unknown': 'find <words> or recommend <what you want> names kinds; `near` has the closest',
+  'kind.not-drawn': 'the world would keep it and a page show nothing: change the shapes the detail names, or `make` one from a kind that exists',
+  'make.unknown-kind': '`near` has the closest; find <words> names kinds, describe the things that stand here: --like takes either',
+  'make.name': 'name the kind in your own namespace: --name mine:<name>',
+  'make.no-part': 'the detail lists its parts; describe <kind> shows their colours',
+  'on.no-top': 'put it beside (--beside <id>), or give its spot: --in <id> --at x,y,z',
+  'on.out-of-reach': 'put it lower, or, only to look at, give its spot: --in <id> --at x,y,z',
+  'on.no-room': 'take something off it, use a smaller thing, or give its spot: --in <id> --at x,y,z',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
@@ -509,11 +550,12 @@ export const FIX = {
   'edit.root': 'the world\'s root is never moved or removed',
   'edit.stale': 'something you changed was changed by someone else first: describe, then send again',
   'edit.checker-busy': 'the world is still checking 8 edits sent before this one: wait for their answers, then send it again',
-  'edit.too-many-operations': 'split the batch: at most 256 operations',
+  'edit.too-many-operations': 'send it as several edits: at most 256 operations in one, and fewer when they place houses, as each counts with its floors, rooms and doors; if the world says how many fit, send that many first',
   'edit.too-many-nodes': 'remove less at once',
   // souls#8066: a batch refused over a place's `name` says what it is and gives a batch that works
   'edit.batch-name': 'a place\'s "name" is a number you choose (1, 2, ...) that a later op can use as its "in" or "node", or leave it out; the name Souls see it by goes in "title": god batch \'[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]\'',
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
+  'edit.no-connection': 'nothing was sent: send the same command again once `status` says the world is reached',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'undo.nothing': 'there is no edit left to undo',
   'undo.before-start': 'your earlier edits stand, and neither undo nor redo reaches them: describe, then move, set or remove the thing by its id',
@@ -583,6 +625,12 @@ export const FIX = {
   'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
+  'place.water': 'send the land command the detail names; Souls go round water that is dug',
+  'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
+  'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
+  'land.over-bank': 'leave out --level, or give one below the lowest bank',
+  'land.course': 'fewer or wider bends, or a smaller --width',
+  'land.in': 'leave out --in',
   'land.nothing': 'shape the land on the world\'s ground',
   'land.smooth': 'use flatten',
   'land.unavailable': 'use Node 22.18 or later, and the client a world serves (it carries the ground model) or a checkout with packages/ground and zod installed',
@@ -598,9 +646,18 @@ export const FIX = {
   'furnish.too-many': 'furnish one room at a time',
   'strike.off-the-ground': 'strike somewhere on the world\'s ground',
   'import.file': 'import <file>: a file export wrote, readable here',
+  'import.model': 'the model a kind of the file is drawn by is neither in the file nor in this world: export again with this client where the kind comes from, then import that file',
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
-  'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
+  'import.kind-missing': 'the same command with --without-them brings the rest, without those things and what stands in or on them; or make the kinds here first (`define`)',
+  'import.no-ground': 'make land there first (`land extend`, `land flatten`), or import into a world where nothing stands: the file\'s land goes in with its things there',
+  'import.land-under-things': 'the same command without --with-land brings the things and leaves your land; or import into a world where nothing stands',
+  'import.too-large': 'export a smaller part of the world, or its kinds alone',
+  'import.running': 'wait for its answer: one import at a time',
+  'import.unsettled': 'send the same command again in a minute',
+  'import.record': 'an import keeps how far it came in the home\'s folder `imports`: make room there or let this client write there, then send the same command again',
+  'import.record-unread': 'without this file nobody can say what this import placed: `undo` its edits first, then take the file away and import again (what still stands would be placed a second time)',
+  'import.unplaced': 'some nodes name a parent or support that was not placed. A file exported again is another import and places everything again: `undo` the edits of this one first, then export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
@@ -787,6 +844,9 @@ export function handled(ops) {
   });
 }
 
+/** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
+const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false } = {}) {
   const args = [...words];
@@ -795,7 +855,8 @@ export function opsOf(verb, words, { related = false } = {}) {
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
     const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
-    return Array.isArray(ops) ? handled(ops).map(titled).map(metresAt) : ops;
+    if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
+    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map(metresAt) : ops;
   }
   if (verb === 'place') {
     const on = takeOpt(args, '--on');
@@ -858,10 +919,11 @@ export function definitionOf(verb, words) {
   const ns = takeOpt(args, '--ns');
   if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
   let text;
-  try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+  if (/^\s*\{/.test(args[0])) text = args[0]; // the record itself, as `batch` takes its list
+  else try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
-  if (verb === 'define') return { entry: text };
+  if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
   return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
@@ -1239,7 +1301,7 @@ export function worldVerbOf(verb, words) {
   const args = [...words], out = { verb };
   const flags = {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette', 'area'], strike: ['at'], time: ['speed'],
-    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
+    land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
@@ -1247,6 +1309,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
+  if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
     // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit
@@ -1307,8 +1370,10 @@ export function worldVerbOf(verb, words) {
     out.ref = args.shift();
   }
   if (verb === 'land') {
-    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|water> [flags]');
+    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
     out.land = args.shift();
+    if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
+    if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.land === 'water' && args[0] !== undefined) out.ref = args.shift();
     else if (out.at === undefined && args[0] !== undefined && /,/.test(args[0])) out.at = args.shift();
   }
@@ -1393,10 +1458,11 @@ export function requestOf(argv) {
   if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]';
+    const how = 'look <place|thing|soul|id> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
-    try { parseShoot(rest); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
-    return { look: rest, creator };
+    if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
+    try { parseShoot(message === undefined ? rest : ['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
+    return { look: rest, ...(message === undefined ? {} : { message }), creator };
   }
   if (verb === 'where' || verb === 'clear' || verb === 'free') { parseSpace(verb, rest); return { space: verb, args: rest, creator }; }
   if (verb === 'event') return { event: eventOf(rest), creator };
@@ -1439,6 +1505,7 @@ export function requestOf(argv) {
   if (verb === 'status' || verb === 'stop' || verb === 'describe') return { req: { op: verb }, creator };
   // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
   if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
+  if (verb === 'pack') return { pack: packArgs(rest), creator };
   if (verb === 'apply-batch') {
     const t = rest.indexOf('--terrain'), terrain = t >= 0 ? rest[t + 1] : undefined;
     const files = rest.filter((w, i) => w !== '--dry-run' && (t < 0 || (i !== t && i !== t + 1)));
@@ -1446,10 +1513,12 @@ export function requestOf(argv) {
     return { named: { file: absolute(files[0]), dry: rest.includes('--dry-run'), ...(terrain ? { terrain: absolute(terrain) } : {}) }, creator };
   }
   if (verb === 'export' || verb === 'import') {
-    if (rest.length > 1 || (verb === 'import' && !rest[0])) throw usage(`${verb} ${verb === 'import' ? '<file>' : '[file]'}`);
-    return { req: { op: verb, file: absolute(rest[0] ?? 'world.souls.json') }, creator };
+    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
+    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine]' : '[file]'}`);
+    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
+  if (verb === 'make' || (verb === 'check' && rest[0] === 'make')) return { make: verb === 'make' ? makeOf(rest) : { ...makeOf(rest.slice(1)), dry: true }, creator };
   if (verb === 'upload') {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
@@ -1483,6 +1552,9 @@ export function requestOf(argv) {
     if ((build !== undefined && of !== undefined) || (of !== undefined && !/^\d{1,19}$/.test(of))) throw usage(how);
     return { req: { op: verb, ...(build !== undefined ? { build } : {}), ...(of !== undefined ? { of } : {}) }, creator };
   }
+  // soulsimulation/soulsimulation#11054: a pond, a lake, a river or a channel is dug, whatever form of `place` asks for it
+  const dug = verb === 'place' ? waterOf(rest) : verb === 'check' && rest[0] === 'place' ? waterOf(rest.slice(1)) : null;
+  if (dug) return { req: { op: verb === 'check' ? 'check' : 'edit', world: dug, ...under, ...clear }, creator };
   // one of a kind beside each thing picked, or so many over open ground (many-places.mjs)
   if (rest.length && (verb === 'place' || (verb === 'check' && rest[0] === 'place')) && asksMany(rest)) {
     if (clear.whenClear !== undefined) throw usage('--each and --scatter keep clear of the Souls there: send them without --when-clear');
@@ -1604,12 +1676,20 @@ export function resolve(req, relation, world) {
   // with slots, none of them free for it, is refused by name with each slot tried; one with no slots keeps its origin
   const into = relation.on ?? relation.fill;
   const other = into === undefined || op.op !== 'place' ? null : relation.on !== undefined ? known(relation.on) : nodes.get(String(into));
-  if (other && op.slot === undefined) {
+  // the world lists a body's places (a seat, where it stands to write) among the slots: no spot for a lamp (#10091)
+  const forBodies = relation.on !== undefined && other ? onlyBodies(world.entries, other.kind) : false;
+  if (other && op.slot === undefined && !forBodies) {
     const got = freeSlot(world.kinds, other.kind, world.nodes.filter((n) => n.parent === other.id && n.slot !== undefined).map((n) => n.slot), op.kind);
     if (got.tried) throw noFreeSlot(other.id, other.kind, got.tried);
     if (got.slot !== undefined) op.slot = got.slot;
   }
-  if (relation.on !== undefined && op.op === 'place') op.at ??= [0, 0, 0];
+  // soulsimulation/soulsimulation#10091: on a thing with no places for things, on its level top; it stood at its foot
+  let stands = null;
+  if (relation.on !== undefined && op.op === 'place') {
+    const top = op.slot === undefined && !(op.at?.[1] > 0) ? onTop(other.kind, op.kind, { entries: world.entries ?? {}, id: other.id, held: world.nodes.filter((n) => n.parent === other.id && n.slot === undefined) }) : null;
+    if (top) { op.at = op.at ? [op.at[0], top.y, op.at[2]] : top.at; stands = { on: other.id, at: op.at.map(metres), top_m: metres(top.y), ...(top.over ? { note: 'it is wider than the top it stands on' } : {}) }; }
+    op.at ??= [0, 0, 0];
+  }
   const solved = SOLVED.some((k) => relation[k] !== undefined);
   let turned = [op], gap;
   if (solved) {
@@ -1657,7 +1737,7 @@ export function resolve(req, relation, world) {
   // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
   const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => (n?.moving || n?.now) && n.at);
   const moving = by.length ? { moving: by.map((n) => `${n.id} is ${n.moving ? 'moving' : 'away'}: this is by where it ${n.now ? 'was put' : 'last was'}, ${n.at.map(metres).join(',')} in ${n.parent}${n.now ? `; it is at ${n.now.map(metres).join(',')} now` : ''}`) } : null;
-  if (!solved) return { ...req, ops, ...(moving ? { chose: moving } : {}) };
+  if (!solved) return { ...req, ops, ...(moving || stands ? { chose: { ...stands, ...moving } } : {}) };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it. On the open
   // ground it is x,z, as `--at` takes it: the height is the ground's. A thing moved and not turned keeps its facing.
   const spotIn = (o) => (o.on_ground ? [o.at[0], o.at[2]] : o.at).map(metres);
@@ -1854,7 +1934,7 @@ export const withFix = (out, { undo = false } = {}) => (undo && out?.ok === fals
   // #8367: an ambiguous kind's fix names the revisions to choose from, an unknown one's (#10092) the `find` that gives its choices
   : out?.ok === false && out.code === 'edit.kind-unknown' && (out.try || choicesFix(out.choices)) ? (({ try: find, ...rest }) => ({ ...rest, fix: choicesFix(out.choices, find && `${commandPrefix()} ${find}`) }))(out)
   : out?.ok === false && out.code === 'place.no-room' && !out.nearest ? { ...out, fix: FIX['place.no-room-in'] }
-  : out?.ok === false && FIX[out.code] ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
+  : out?.ok === false && FIX[out.code] && !out.fix ? { ...out, fix: [['<count>', out.count], ['<expect>', out.expect]].reduce((s, [k, v]) => (v === undefined ? s : s.replace(k, v)), FIX[out.code]) }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
@@ -2156,9 +2236,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;
@@ -2172,9 +2252,12 @@ export const creatorIndex = () => CREATOR_PAGES.map((t) => {
 
 if (isMain(import.meta.url)) {
   let answersFor = null; // the world a command's answer is from, once its seat is chosen in a home with several
-  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(answersFor && v.world === undefined ? { ...v, world: answersFor } : v)) + '\n');
+  let operator = null; // the world's operator home, when the command says --as-operator: every answer says so first
+  const out = (v) => process.stdout.write(cleanLine(JSON.stringify(!operator && !(answersFor && v.world === undefined) ? v : { ...(operator ? { acting: operator.acting } : {}), ...v, ...(answersFor && v.world === undefined ? { world: answersFor } : {}) })) + '\n');
   try {
-    const words = process.argv.slice(2), inWorld = takeOpt(words, '--world');
+    const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
+    if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
+    let inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.help !== undefined) {
@@ -2187,8 +2270,16 @@ if (isMain(import.meta.url)) {
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
-    const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
+    let home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     splitSeats(home);
+    if (inOperators >= 0) {
+      operatorMay(asked);
+      if (asked.creator !== undefined) throw usage('--as-operator acts as nobody else: leave --creator out');
+      operator = await asOperator(home, inWorld, { as });
+      ({ home } = operator);
+      answersFor = operator.world;
+      inWorld = undefined;
+    }
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
@@ -2235,10 +2326,10 @@ if (isMain(import.meta.url)) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
       const drawn = (asked.look ?? asked.args).includes('--page') || !!process.env.SOULS_PAGE;
-      const who = drawn && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
+      const who = drawn && !asked.message && !asked.creator && !inWorld && godSeats(home).length > 1 ? null : seatNow() ?? null;
       if (answersFor && asked.look && !drawn) { const page = pageOfWorld(home, answersFor); if (page) asked.look.push('--page', page); }
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
-      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
+      out(asked.look ? await runLook(asked.look, { home, env: process.env, ask, message: asked.message ?? null }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
     // souls#6581: with no --creator, the god's seat, never a helper's
@@ -2250,7 +2341,7 @@ if (isMain(import.meta.url)) {
     const kindsHere = () => { if (!Object.keys(kindsRead).length) kindsRead = kindsIn(join(home, 'kinds')); return kindsRead; };
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
-      if (typeof said === 'string') process.stdout.write(`${answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
+      if (typeof said === 'string') process.stdout.write(`${operator ? `Acting ${operator.acting}:\n` : answersFor ? `In ${answersFor}:\n` : ''}${said}\n`); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2314,7 +2405,7 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2324,7 +2415,7 @@ if (isMain(import.meta.url)) {
       const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space', ...now }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
-      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsHere() } : {}) });
+      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined ? { entries: kindsHere() } : {}) });
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
@@ -2406,6 +2497,16 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
+    if (asked.pack) {
+      // soulsimulation/soulsimulation#10890: `list` reads the copy of every world this home is the creator of, each by its own seat
+      withScenes();
+      const to = (id) => (r, ms = 120_000) => call(home, id, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }), worldOf = (id) => worldsOf(home, id)[0];
+      const said = await runPack(asked.pack, to(creator), { mine: homePacks(home), helper: Boolean(helperClaim(home, creator)), entries: kindsHere(), gateway: JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[worldOf(creator)]?.gateway,
+        worlds: asked.pack.act === 'list' ? godSeats(home).map((id) => ({ world: worldOf(id), ask: to(id) })) : [] });
+      out(withFix({ ...said, ...missed() }));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.names?.todo) {
       const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
       if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(answersFor ? { ...said, world: answersFor } : said)}\n`);
@@ -2422,6 +2523,25 @@ if (isMain(import.meta.url)) {
       // souls#6455: the daemon's `find` on this copy (never a second index), then its kinds from the home's library
       const said = searchAnswer(asked.search, await ask(asked.search, 15_000), libraryOf(home, worldsOf(home, creator)[0]));
       out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    // soulsimulation/soulsimulation#10091: a kind asked about by its name; a creator's own are read from the copy
+    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
+    if (asked.thing !== undefined && namesKind(asked.thing)) {
+      const e = kindNamed(Object.values(kindsHere()), asked.thing) ?? kindNamed(await ownKinds(), asked.thing);
+      out(withFix(e ? kindCard(e) : { ok: false, code: 'kind.unknown', detail: `${cleanName(asked.thing)} is no kind of this world's library, nor one you made`, near: nearKinds(Object.values(kindsHere()), asked.thing.split(':').pop().replaceAll('_', ' ')) }));
+      if (!e) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.make) {
+      let said;
+      try {
+        said = await runMake(asked.make, { home, ask, library: async () => [...await ownKinds(), ...Object.values(kindsHere())], near: (words) => nearKinds(Object.values(kindsHere()), words),
+          place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator),
+          instead: async (id, kind, record) => ask({ op: 'edit', ops: await insteadOps(id, kind, record, ask, kindsHere()), ...(scoped ? { claim: scoped } : {}) }) });
+      } catch (e) { said = { ok: false, code: e.code ?? 'make.failed', detail: String(e.message ?? e).slice(0, 600), ...(e.near ? { near: e.near } : {}) }; }
+      out(withFix({ ...said, ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2448,7 +2568,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;

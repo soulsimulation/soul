@@ -124,7 +124,7 @@ function needWords(entry, n) {
       return lo !== undefined && hi !== undefined ? `${f} is ${lo} to ${hi}` : lo !== undefined ? `${f} is at least ${lo}` : `${f} is at most ${hi}`;
     }
     case 'slot_free': return n.slot?.arg ? `the ${n.slot.arg} given is free` : n.slot?.slot ? `${n.slot.slot} of ${valueWord(n.slot.node)} is free` : `its ${n.slot} is free`;
-    case 'within_reach': return `within reach of ${whose(n)} ${n.point}`;
+    case 'within_reach': return n.point?.arg ? `within reach of the ${n.point.arg}` : `within reach of ${whose(n)} ${n.point}`;
     case 'hand': return n.empty ? 'empty hands' : n.holds ? `a hand holding a ${kindWords(n.holds)}` : 'a free hand';
     case 'held_by_actor': return n.thing?.arg ? `the ${n.thing.arg} in your hand` : 'it in your hand';
     case 'not_in_hand': return 'it in no one\'s hand';
@@ -231,6 +231,10 @@ export function repeatsOf(f, args = {}) {
     return sum + (Number.isFinite(n) ? n : 0);
   }, 0);
 }
+
+/** soulsimulation/soulsimulation#4932: whether form `f` is over once the body sits (a chair's sit, a car's `board`): its last step
+ *  takes a place and it repeats no move. The world gives such an act no length, only a limit of half an hour. */
+export const endsInPlace = (f) => f?.steps?.at(-1)?.step === 'sit' && repeatsOf(f) === undefined;
 
 /** souls#8005: an offer's command as a guest is offered it: `act <form>:<id>` and only the parameters it must give,
  *  none that is optional or has a default (`act post:<id> words=<text>`, not its `start` and `end`). */

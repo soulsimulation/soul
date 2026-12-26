@@ -36,6 +36,50 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.equal(short.phase, 'done');
 });
 
+// soulsimulation/soulsimulation#4932: with a listener open, `act board:<car> --wait` answered `ok` at once, on its way (the world
+// gives a sit no length, only a limit of half an hour). It was read as "in it", and the car drove off without its riders.
+test('#4932: an act that is over once the body sits is answered then, a listener open or not', async () => {
+  const run = async (sent, places, ends = 30) => {
+    let t = 0;
+    const asked = [], ends_by = new Date(Date.now() + 1_800_000).toISOString();
+    const ask = async (r) => {
+      asked.push(r.op);
+      if (r.op === 'act-end-line') return { ok: true, sequence: 7 };
+      const answers = [{ answer: 'accepted', left_s: 1800, ends_by }, ...(t >= ends * 1000 ? [{ answer: 'receipt' }] : [])];
+      return { ok: true, receipt: { sequence: 7, answers }, ...(r.quiet ? { mail: [], listener: true, ...(places ? { places } : {}) } : {}) };
+    };
+    const end = await actEnd(ask, { ok: true, sequence: 7, sent: true, ...sent }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
+    return { phase: end.phase, running: end.stillRunning, after: t, lines: asked.filter((op) => op === 'act-end-line').length };
+  };
+  assert.deepEqual(await run({}, true, 2.8), { phase: 'done', running: undefined, after: 2800, lines: 0 });
+  // also one that takes longer than any other act is waited for (somebody stands in the door)
+  assert.deepEqual(await run({}, true), { phase: 'done', running: undefined, after: 30_000, lines: 0 });
+  // one that keeps something up for a time of its own is still answered at once
+  assert.deepEqual(await run({ lasts_s: 45 }, true), { phase: 'running', running: true, after: 0, lines: 1 });
+  assert.deepEqual(await run({}, false), { phase: 'running', running: true, after: 20_000, lines: 1 });
+});
+
+// The same act left running: from a seat far off (a walk of a minute and more, during which nothing else is heard), when the
+// wait runs out and when the owner speaks. It never reads as if the Soul sat.
+test('#4932: an act that ends once the body sits says "not in it yet" whenever it is left running', async () => {
+  const run = async (places, near, { mailAt = Infinity } = {}) => {
+    let t = 0;
+    const ends_by = new Date(Date.now() + 1_800_000).toISOString();
+    const ask = async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 7 } : { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted', left_s: 1800, ends_by }] },
+      ...(r.quiet ? { mail: t >= mailAt ? [{ id: 3, text: 'wait', at: ends_by }] : [], listener: true, near_m: near(t), at_m: [near(t), 0], ...(places ? { places } : {}) } : {}) });
+    const end = await actEnd(ask, { ok: true, sequence: 7, sent: true }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
+    return { after: Math.round(t / 1000), ok: end.ok, phase: end.phase, seated: end.seated, says: end.detail.split(/[.;:] /).slice(0, 2).join(': ') };
+  };
+  const left = { ok: true, phase: 'running', seated: false };
+  assert.deepEqual(await run(true, () => 50), { ...left, after: 0, says: 'you are not in it yet: on your way to it, 50 m from it' });
+  assert.deepEqual(await run(true, () => 0.6), { ...left, after: 60, says: 'you are not in it yet: still running after 60 s, not done yet' });
+  assert.deepEqual(await run(true, (t) => Math.max(2, 20 - t / 1000)), { ...left, after: 60, says: "you are not in it yet: don't report this done" });
+  assert.deepEqual(await run(true, () => 6, { mailAt: 2000 }), { ...left, after: 2, says: 'you are not in it yet: a new message from your owner came while this act runs' });
+  // any other act is as it was
+  const walk = await run(false, () => 50);
+  assert.deepEqual([walk.after, walk.seated, /^under way/.test(walk.says)], [20, undefined, true]);
+});
+
 // soulsimulation/soulsimulation#8396. The wait has a sequence, so a lost read
 // cannot require another submission. A later detail read can lose less than that.
 const timeout = () => { throw Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' }); };

@@ -545,7 +545,7 @@ export function rowsOf(copy) {
 }
 const NO_RENAMES = new Map();
 /** An import name: lower-case words joined by hyphens (`place-region-canal-quarter`), as an importer gives them. */
-const IMPORT_NAME = /^[a-z0-9_]+(-[a-z0-9_]+)+$/;
+export const IMPORT_NAME = /^[a-z0-9_]+(-[a-z0-9_]+)+$/;
 /**
  * souls#7822: the live titles of import names. A names batch titles one node and keeps its import name among its other
  * names (field 101), but an importer may have given the same import name to more than one node (a region's zone and
@@ -738,6 +738,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
     if (Array.isArray(num(14))) Object.defineProperty(row, 'surfaces', { value: nums(num(14)) });
   }
   if (m.has(4)) Object.defineProperty(row, 'slot', { value: Number(m.get(4)) });
+  // soulsimulation/soulsimulation#9535: the way it goes while it walks (its motion's 6, in its parent's frame)
+  const pace = m.get(8) instanceof Map ? m.get(8).get(6) : null;
+  if (Array.isArray(pace) && pace.some(Number)) Object.defineProperty(row, 'pace', { value: nums(pace) });
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });

@@ -1,10 +1,10 @@
 // W15: computer account connections. Tokens and pending poll credentials never leave credentials.json.
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
-import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate } from '../home/home.mjs';
+import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
@@ -60,34 +60,45 @@ function aliasOf(config, explicit) {
 export function connectedAccounts(home) {
   const c = read(home, 'config.json'), creds = read(home, CREDENTIALS);
   return { ok: true, accounts: Object.entries(c.accounts ?? {}).filter(([alias]) => typeof creds.accounts?.[alias]?.token === 'string')
-    .map(([alias, a]) => ({ alias, account: a.accountId, origin: a.origin, active: alias === c.activeAccount })) };
+    .map(([alias, a]) => ({ alias, account: a.accountId, origin: a.origin, active: alias === c.activeAccount, ...(a.operator ? { operator: true } : {}) })) };
 }
-async function connection(home, explicit, { get = fetchFresh } = {}) {
+async function connection(home, explicit, { get = fetchFresh, operator = false } = {}) {
   const c = read(home, 'config.json'), alias = aliasOf(c, explicit), meta = c.accounts[alias];
   const token = read(home, CREDENTIALS).accounts?.[alias]?.token;
   if (typeof token !== 'string') fail('account-not-connected', 'this account has no connection; login again');
+  if (meta.operator && !operator) fail('account-operator-only', `${alias} is connected as an operator of the site, for \`god <verb> --world <name> --as-operator\` only; login for your Souls`);
   const address = await addressOf(meta.url, get);
   if (address.directory !== meta.origin) fail('account-origin-changed', 'the stored account origin changed');
   return { alias, meta, token, address };
 }
+const AS_OPERATOR = '`god <verb> --world <name> --as-operator` edits a world of this site as its operator; nothing else does';
 export async function login(home, args, { send = fetchFresh, get = fetchFresh, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let c = read(home, 'config.json'), creds = read(home, CREDENTIALS);
-  const alias = option(args, '--as') ?? c.activeAccount ?? 'main';
+  // An operator's connection is one of its own kind (`operator.mjs`): asked for, approved and kept apart.
+  const operator = has(args, '--operator');
+  const alias = option(args, '--as') ?? (operator ? 'operator' : c.activeAccount ?? 'main');
   if (!ALIAS.test(alias)) fail('account-alias', 'choose a short account alias');
+  const held = c.accounts?.[alias] ?? creds.pendingLogins?.[alias];
+  if (held && !!held.operator !== operator) fail('account-alias-in-use', `${alias} is ${held.operator ? 'an operator\'s connection: add --operator, or choose another --as' : 'an ordinary connection: choose another --as for the operator\'s'}`);
   let pending = creds.pendingLogins?.[alias];
   const supplied = urlArg(args);
-  if (!pending && c.accounts?.[alias] && creds.accounts?.[alias]?.token && !has(args, '--again')) return { ok: true, connected: true, alias, then: '`list --account`, `adopt <name>`, or `pair <world URL>`' };
+  if (!pending && c.accounts?.[alias] && creds.accounts?.[alias]?.token && !has(args, '--again')) return { ok: true, connected: true, alias, then: operator ? AS_OPERATOR : '`list --account`, `adopt <name>`, or `pair <world URL>`' };
   const address = await addressOf(supplied ?? pending?.url ?? c.accounts?.[alias]?.url, get);
   if (pending && pending.origin !== address.directory) fail('account-origin-changed', 'resume the pending login at its original origin');
   if (!c.device) { c.device = { id: `dev_${randomBytes(16).toString('hex')}`, name: option(args, '--device') ?? 'this computer' }; put(home, 'config.json', c); }
   if (!pending) {
     const label = option(args, '--label') ?? 'Souls agent';
     if (![...label].length || [...label].length > 120 || /[\x00-\x1f\x7f]/.test(label) || [...c.device.name].length > 60) fail('account-name', 'choose a device name up to 60 characters and an agent label up to 120');
-    pending = { url: address.url, origin: address.directory, pollSecret: random(), idempotencyKey: random(), label, device: c.device };
+    pending = { url: address.url, origin: address.directory, pollSecret: random(), idempotencyKey: random(), label, device: c.device, ...(operator ? { operator: true } : {}) };
     creds.pendingLogins = { ...creds.pendingLogins, [alias]: pending }; put(home, CREDENTIALS, creds);
   }
   if (!pending.requestId) {
-    const asked = await post(address, '/v1/agent/account/login', { agentLabel: pending.label, device: pending.device, pollSecret: pending.pollSecret, idempotencyKey: pending.idempotencyKey }, null, send);
+    const asked = await post(address, '/v1/agent/account/login', { agentLabel: pending.label, device: pending.device, pollSecret: pending.pollSecret, idempotencyKey: pending.idempotencyKey, ...(operator ? { operator: true } : {}) }, null, send);
+    // A site that knows no operators would connect an ordinary agent, with the account's Souls in its reach: not asked on.
+    if (operator && asked.request?.operator !== true) {
+      creds = read(home, CREDENTIALS); delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
+      fail('operator-unknown-here', 'this site knows no operators yet; nothing was approved, and the request it made lapses unanswered');
+    }
     const link = new URL(asked.approvalURL);
     if (link.origin !== address.directory || link.pathname !== '/pair' || link.searchParams.get('request') !== asked.request?.id) fail('account-approval-url', 'the directory returned an invalid approval link');
     pending = { ...pending, requestId: asked.request.id, approvalURL: link.href, code: asked.request.confirm, interval: asked.intervalSeconds ?? 3 };
@@ -98,7 +109,7 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
     delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
     return { ok: true, cancelled: true, alias };
   }
-  if (!has(args, '--wait')) return { ok: true, step: 'approve-account', alias, link: pending.approvalURL, code: pending.code, then: 'Approve only if you started this, then run `login --wait`.' };
+  if (!has(args, '--wait')) return { ok: true, step: 'approve-account', alias, link: pending.approvalURL, code: pending.code, then: operator ? 'Approve only if you started this: it can edit every world of the site. Then run `login --operator --wait`.' : 'Approve only if you started this, then run `login --wait`.' };
   for (;;) {
     const answer = await post(address, '/v1/agent/account/requests/poll', { requestId: pending.requestId, pollSecret: pending.pollSecret }, null, send);
     if (answer.request?.status === 'cancelled') { delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds); fail('account-login-cancelled', 'the account request ended'); }
@@ -107,8 +118,8 @@ export async function login(home, args, { send = fetchFresh, get = fetchFresh, s
       // A metadata alias never silently changes its account. A second account needs its own explicit alias.
       if (c.accounts?.[alias]?.accountId && c.accounts[alias].accountId !== answer.account.id) fail('account-alias-in-use', 'choose a new --as alias for this account');
       creds = read(home, CREDENTIALS); creds.accounts = { ...creds.accounts, [alias]: { token: answer.token } }; delete creds.pendingLogins[alias]; put(home, CREDENTIALS, creds);
-      c = read(home, 'config.json'); c.accounts = { ...c.accounts, [alias]: { origin: address.directory, url: address.url, accountId: answer.account.id } }; c.activeAccount = alias; put(home, 'config.json', c);
-      return { ok: true, connected: true, alias, then: '`list --account`; `adopt <name>`; `pair <world URL>`' };
+      c = read(home, 'config.json'); c.accounts = { ...c.accounts, [alias]: { origin: address.directory, url: address.url, accountId: answer.account.id, ...(operator ? { operator: true } : {}) } }; if (!operator) c.activeAccount = alias; put(home, 'config.json', c);
+      return { ok: true, connected: true, alias, ...(operator ? { operator: true } : {}), then: operator ? AS_OPERATOR : '`list --account`; `adopt <name>`; `pair <world URL>`' };
     }
     await sleep(pending.interval * 1000);
   }
@@ -156,7 +167,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   return { ok: true, paired: true, soul, alias: a.alias, guide, memoryTransferred: false,
     ...(fresh && look !== undefined ? { look_refused: 'look-account-pair: account-connected pairing does not support a birth look; it arrives with its seeded look (`look set` changes it later)' } : {}), say: 'Credentials are on this computer. Existing memory here is unchanged; use export/import to move memory from another computer.' };
 }
-export const hasAccount = (home) => connectedAccounts(home).accounts.length > 0;
+export const hasAccount = (home) => connectedAccounts(home).accounts.some((a) => !a.operator);
 
 // #3707: the agent's own profile, retire and revoke, as today's client has them.
 const grantOf = (soul) => (soul.startsWith('s_') ? `soul-${soul.slice(2)}` : soul);
@@ -271,16 +282,27 @@ export async function soulRevoke(home, named, { as, ...io } = {}) {
   }
   return { ok: true, revoked: true, soul: { id: row.id, name: row.name ?? null }, account: a.alias, ...(held ? { here: 'unpaired; its memory stays here' } : {}), next: `\`adopt ${row.name ?? row.id}\` brings it back here` };
 }
+/** The seats an operator's connection `alias` left here: their background processes stopped, their tokens gone. */
+async function endOperators(home, alias) {
+  let worlds; try { worlds = readdirSync(join(home, 'operator')); } catch { return; }
+  for (const world of worlds) {
+    const at = join(home, 'operator', world);
+    if (read(at, 'config.json').operator?.alias !== alias) continue;
+    for (const seat of soulsWithTokens(at)) await request(runtimeOf(at, seat).socket, { op: 'stop' }).catch(() => {});
+    put(at, CREDENTIALS, {});
+  }
+}
 export async function accountCommand(home, command, args = [], io = {}) {
   if (command === 'login') return login(home, args, io);
   if (command === 'accounts') {
     const use = option(args, '--use');
-    if (use) { const c = read(home, 'config.json'); aliasOf(c, use); if (!read(home, CREDENTIALS).accounts?.[use]?.token) fail('account-not-connected', 'login first'); c.activeAccount = use; put(home, 'config.json', c); }
+    if (use) { const c = read(home, 'config.json'); aliasOf(c, use); if (!read(home, CREDENTIALS).accounts?.[use]?.token) fail('account-not-connected', 'login first'); if (c.accounts[use].operator) fail('account-operator-only', 'an operator\'s connection is used by --as-operator alone, never as the active account'); c.activeAccount = use; put(home, 'config.json', c); }
     return connectedAccounts(home);
   }
-  const a = await connection(home, option(args, '--as'), io);
-  try { await post(a.address, '/v1/agent/account/logout', {}, a.token, io.send); } catch (e) { if (!['account.revoked', 'account.unknown'].includes(e.code)) throw e; }
+  const a = await connection(home, option(args, '--as'), { ...io, operator: true });
+  try { await post(a.address, '/v1/agent/account/logout', {}, a.token, io.send); } catch (e) { if (!['account.revoked', 'account.unknown', 'account.expired'].includes(e.code)) throw e; }
   const creds = read(home, CREDENTIALS); delete creds.accounts[a.alias]; put(home, CREDENTIALS, creds);
   const c = read(home, 'config.json'); delete c.accounts[a.alias]; if (c.activeAccount === a.alias) delete c.activeAccount; put(home, 'config.json', c);
+  if (a.meta.operator) await endOperators(home, a.alias);
   return { ok: true, loggedOut: true, alias: a.alias, soulsUnchanged: true };
 }

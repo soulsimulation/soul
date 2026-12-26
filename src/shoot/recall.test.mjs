@@ -3,6 +3,7 @@
 // nothing is made and the page says so; nothing outside a request ever opens a browser. A stand-in for Playwright
 // draws here; the real page is the world's (place link + capture hook), named in the pull request's first step.
 process.env.TZ = 'UTC';
+import { pairedHome, worldsOf } from '../../test/paired-home.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,8 @@ import { recordingsLine } from '../home/soul-day-app.mjs';
 import { MOMENT_SLACK_US, filmMoment, momentAddress, notableMoments, recordingsCommand } from './recall.mjs';
 import { LIMIT_BYTES, fileOf, readRecordings, recordingsDir } from './recordings.mjs';
 
-const SOUL = 's_mira', PAGE = 'https://soul.example/w/garden?token=secret&as=ann&directory=https://d';
+// the settings as the client's own pairing writes them, once for all these homes
+const SOUL = 's_mira', PAIRED = await pairedHome({ world: 'garden' });
 const at = (hhmm, day = '2026-12-04') => `${day}T${hhmm}:00.000Z`;
 const ev = (id, time, value, day) => ({ version: 'eden-memory-folder/1', kind: 'event', value: { id, at: at(time, day), world: 'garden', ...value } });
 const LOG = [
@@ -33,7 +35,7 @@ function homeWith(log = LOG) {
   const home = mkdtempSync(join(tmpdir(), 'k35-')), file = join(home, 'souls', SOUL, 'memory', 'log', 'memory-events.jsonl');
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, log.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { garden: { page: PAGE } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: worldsOf(PAIRED) }));
   return home;
 }
 const soulDir = (home) => join(home, 'souls', SOUL);
@@ -77,6 +79,7 @@ test('a moment asked for is filmed from the page at its place and time, anonymou
   const r = await recordingsCommand(home, SOUL, ['film', 'arrival:garden:9:hall'], { pw });
   assert.equal(r.ok, true, JSON.stringify(r));
   const url = new URL(pw.seen.urls[0]);
+  assert.equal(url.origin + url.pathname, PAIRED.page, 'the world\'s own page, never the site\'s front page');
   assert.equal(url.searchParams.get('place'), 'garden-7');
   assert.equal(url.hash, `#t=${Date.parse(at('09:00')) * 1000}`, 'the world time of the moment');
   assert.deepEqual([...url.searchParams.keys()].sort(), ['place', 'shot'], 'no token, person or directory: what any visitor sees');

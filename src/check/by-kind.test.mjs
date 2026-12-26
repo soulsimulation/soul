@@ -46,3 +46,12 @@ test('a plain word finds the kind a thing in the copy goes by: its entry first (
   assert.equal(kindNamed('Stool', rows, 'eden'), 'eden:stool');
   assert.equal(kindNamed('mars:camp_chair', rows, 'eden'), 'mars:camp_chair');
 });
+
+test('the whole name of one seat here is that seat, looked up as any name is; a kind that is here stays any free one', () => {
+  const here = rowsOf([...rows.values(), { id: id(7), kind: 'eden:stool', name: 'orange-stool-3', parent: hall }, { id: id(8), kind: 'eden:stool', name: 'stool', parent: hall }]);
+  const sit = (word) => sitByKind(`sit:${word}`, { rows: here, me: ME, ns: 'eden' });
+  assert.equal(sit('orange-stool-3'), null);
+  assert.equal(sit('Orange-Stool-3'), null);
+  assert.equal(sit('stool').this, `eden:stool@${hall}`, 'also beside a stool named "stool"');
+  assert.equal(sit('orange').this, `eden:orange@${hall}`, 'a part of a name chooses no seat');
+});

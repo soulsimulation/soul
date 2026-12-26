@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { placer } from '../carry/carry.mjs';
 import { metresFrom } from '../daemon/reads.mjs';
 import { openNear, toJoinLines } from '../together/join.mjs';
-import { BRIEF_MOST, HERE_KEPT, brief, commandOf, shortJoin } from './brief.mjs';
+import { BRIEF_MOST, HERE_KEPT, brief, commandOf, shortJoin, withRoomFor } from './brief.mjs';
 import { entriesFrom } from './laid.mjs';
 
 const entry = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
@@ -110,4 +110,16 @@ test('a table this Soul was let out of says so however full the answer: it is no
     const four = [1, 2, 3].map((n) => ended.replaceAll(COURT, id(700 + n)).replace(/, its event [^)]*/, ''));
     assert.ok(brief(rows, { me: ME, metres, toJoin: [...four, ended], most }).to_join.some((l) => l.includes('its event "A late game" ended at 15:41')), `${most}`);
   }
+});
+
+test('where this Soul stands (at_m) never costs a name, and is left out before one is', () => {
+  const at = { at_m: [101.2, 97.3] };
+  for (let most = 1300; most <= BRIEF_MOST; most += 7) {
+    const { look } = looked(world(), most), all = withRoomFor(look, at, most);
+    assert.deepEqual(all.here, look.here, `${most}`);
+    assert.equal('at_m' in all, bytes({ ...look, ...at }) <= most, `${most}`);
+    assert.ok(bytes(all) <= Math.max(most, bytes(look)), `${bytes(all)} of ${most}`);
+  }
+  assert.deepEqual(withRoomFor(looked(world()).look, at).at_m, at.at_m, 'and is there in an ordinary look');
+  assert.equal('at_m' in withRoomFor({ here: ['x'.repeat(80)] }, at, 100), false);
 });

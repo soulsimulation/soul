@@ -14,6 +14,8 @@ test('an edit is said by its things\' names, one that is gone by its kind', () =
   const pine = (n) => ({ did: 'placed', id: `p-${n}`, kind: 'eden:pine@1', in: 'g', in_kind: 'eden:ground@1' });
   assert.equal(keptWords({ things: [bench, ...[1, 2, 3, 4].map(pine)], more: 11 }, rows), 'placed 4 pine; moved park bench to hall and 11 more', 'the most first, and the open ground goes unsaid');
   assert.deepEqual(toldEdit({ first: 9, at: 0, state: 'redone', turned: 7200e6, build: 'wood', step: 'pines', things: [pine(1)] }, rows, 7500e6), { edit: 9, did: 'placed pine', when: '2 h ago', redone: '5 min ago', build: 'wood', step: 'pines', things: ['p-1'] });
+  const theirs = (by, yours) => { const { yours: y, by: b } = toldEdit({ first: 9, at: 0, state: 'made', by, things: [pine(1)] }, rows, 60e6, yours); return [y, b]; };
+  assert.deepEqual([theirs(`${S}-${2n ** 45n + 3n}`), theirs(`${S}-${2n ** 45n + 3n}`, true), theirs(`${S}-1`)], [[undefined, 'an operator of the site'], [true, undefined], [undefined, undefined]]);
   assert.equal(keptWords({ things: [mug, mug, mug, mug], more: 2 }), 'placed 4 coffee mug in chest and 2 more');
 });
 

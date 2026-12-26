@@ -54,7 +54,7 @@ async function play(name, { minds = 'none', until, then = () => {}, env = {}, ha
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, PIDS: pids, WHERE: join(tmp, 'copy'), SLOW: '', SOULS_HOME: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; });
-  const ended = new Promise((ok) => p.on('exit', (code) => ok(code)));
+  const ended = new Promise((ok) => p.on('close', (code) => ok(code)));
   for (const end = Date.now() + 30_000; !out.includes(until); await sleep(50)) assert.ok(Date.now() < end && p.exitCode === null, `${name}: never said "${until}":\n${out}`);
   const homes = () => readdirSync(tmp).filter((f) => /^souls-scene-(?!client)/.test(f)).map((f) => join(tmp, f)), started = processes().filter((c) => c.home.startsWith(tmp)).map((c) => c.pid);
   await then({ p, pids: () => readFileSync(pids, 'utf8').trim().split('\n').map(Number), home: homes()[0] });

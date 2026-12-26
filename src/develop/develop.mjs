@@ -2,8 +2,8 @@
 // only when that command is typed (a dynamic import in ../cli/souls.mjs): play never carries it, no answer of play
 // names it, and `help` does not list it. The door is `help develop`, which the owner's ask opens.
 //
-//   develop                                                the steps, from a fault or a wish to a change in Souls,
-//                                                          and the four rules that hold at each
+//   develop                                                the entry (soulsimulation/soulsimulation#10892): the smallest step that
+//                                                          does what the owner wants, the four rules, the way in for everybody
 //   develop guide <step>                                   one step's page (./pages/<step>.md), read when it comes
 //   develop known … | develop work … | develop mine …      reads of public GitHub (./reads.mjs)
 //   develop folder [--in <folder>]                         the rehearsal's folder, and its lines written out (./folder.mjs)
@@ -18,7 +18,7 @@ import { Refused } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The steps that have a page, in the journey's order; `known`, `work` and `mine` are commands, taught by their answers. */
-export const STEPS = Object.freeze(['setup', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
+export const STEPS = Object.freeze(['setup', 'bench', 'own', 'tips', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 

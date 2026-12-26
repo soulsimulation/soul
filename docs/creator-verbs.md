@@ -18,6 +18,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | Old command | `soul.mjs god` | Status |
 |---|---|---|
 | `register`, `mint`, `pair` | `pair <world url> --creator <grant>` asks the world's directory once and prints the link and code for the owner; `start [--within <s>]` waits for the answer | has |
+| none | `<verb> ... --world <name> --as-operator`: the same verb as an operator of the site, in one of its worlds, after `login <world url> --operator`; every answer says so (`acting`), and nothing is done as an operator without the word. The connection lasts 30 days, then `--again` and one Approve. Every agent that works in the same Souls folder can use the word, so connect an operator in a folder that holds no Souls | new |
 | `status` | `status` (the background process: connected, copy version); `quit` (or `stop`) ends it | has |
 | `doctor [--fix]` | `status`, `quit`; the background process holds the token and the copy, so there is no lock file to repair | retired: no locks |
 | `help`, `schema [--md]` | no arguments prints the usage; `describe` lists each kind and what it admits | has |
@@ -35,7 +36,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `mirror`, `snapshot`, `query`, `follow`, `stream` | the background process keeps a live copy; `describe`, `select` and `where` read it | retired: the copy is local |
 | `defs <words>`, `catalog`, `find`, `recommend`, `taxonomy` | `catalog`, `find <words>`, `recommend <what>`, `taxonomy`, from the kinds kept in the home | has |
 | `where`, `reach`, `clear`, `free`, `verify-use` | `where`, `clear` and `free`, read from the copy with no browser; `check` runs any edit on the copy and names the refusal | partial: no `reach` read |
-| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it | partial: no `thumbnail` or `kit look` |
+| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message | partial: no `thumbnail` or `kit look` |
 | `examples`, `gallery`, `parts` | the creator guide teaches by example | retired: docs |
 
 ## Building
@@ -48,6 +49,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `move <ref> --by / relations / --in` | `move <id> --at x,y,z` (`x,z` stands on the ground there; in a room or on a table, at the height it has), `move <id> [<id> ...] --by dx,dz [--yaw r]`, `move ... --beside/--facing/--near/--inside/--against/--between`, `move <id> --in <parent> [--at x,y,z]` (one batch of remove and place: a new id, its words, state and marks kept; refused `move.has-contents` with things in it) | has (souls#6464) |
 | (new) one at each, many spread | `place <kind> --each <kind or ids>`: one beside each thing picked, by `select`'s filters; `place <kind>[,<kind>...] --scatter <n> --in <area>` (or `--near --radius`, `--circle`, `--rect`, `--area`): that many over open ground, never in water, on a road, before a door or in another helper's area, with room to walk between; at most 64, one edit; over 20 ask first, with `expect` | has |
 | `set --param --state` | `set <id> <name or number> <value>`, `place ... --state name=v`, `place ... --stocked [n]`, `stock <id> [n]`: a state field by its kind's name for it (`state.unknown` lists them); a value it does not take is refused `state.value` with what it takes | has (souls#6464) |
+| new here | `make --like <kind\|id>`: a kind of one's own from one that exists, in another size, with more seats, other colours, parts added or left out | has |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]`: a tint on the thing or one named part (field 145), `walls` for every storey of a building; a part the page does not paint is refused with the ones it does; `undo` takes it back | has |
 | `remove` | `remove <id>` (and its subtree) | has |
 | `clone`, `select [filters] [--remove ...]` | `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]`; `select [--kind] [--name] [--in] [--area] [--near --radius] [--ids] [--not] [--remove \| --by dx,dz]`, one edit | has |
@@ -93,7 +95,7 @@ nothing: it checks each edit on the creator's copy as the world would. Each op's
 
 | Old command | `soul.mjs god` | Status |
 |---|---|---|
-| `land raise/lower/.../water/extend` | `land <shape> ...`, `land water <id> --level \| --by`, `land extend --toward \| --bounds` | has |
+| `land raise/lower/.../water/extend` | `land <shape> ...`, `land pond\|lake\|river\|channel ...`, `land water <id> --level \| --by`, `land extend --toward \| --bounds` | has |
 | `weather`, `sky`, `strike` | `weather [--kind] [--minutes]`, `sky --palette <name>`, `strike <x,z \| id>` | has |
 | `ground --palette` | `ground --palette <grass\|desert\|dust\|sand\|snow\|rock\|garden\|playa\|meadow>`: what the whole open ground is made of (field 103 on the open ground, soulsimulation/soulsimulation#8148); a named area's own ground cover keeps drawing over it | has |
 | `time [--speed/--pause]` | `time <HH:MM \| live>`: the hour the page shows the sky at (field 91 on the world node, display only); world time never stops or changes speed | has (speed and pause retired: parity row 97) |

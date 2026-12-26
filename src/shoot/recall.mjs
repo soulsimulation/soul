@@ -21,7 +21,7 @@ import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readReco
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
-export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings setup [--yes [--browser]]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30] [--camera follow|wide|broadcast]  [--page <url>] [--soul <id>]';
+export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings setup [--yes [--browser]]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30] [--camera follow|wide|broadcast]  [--page <url>] [--soul <id>]  |  recordings clip --time <world time> | --ago <5m> --from <x,y,z | name> --look <x,y,z | name>: any past moment, from any place';
 const SIZE = [1280, 720];
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
@@ -131,8 +131,8 @@ export async function recordingsCommand(home, soul, args, { env = {}, cwd = proc
   const browser = pw === undefined ? playwrightFor(home, env, cwd) : pw, made = [];
   for (const record of records) {
     try { made.push({ record, ...await filmMoment({ home, soul, record, moment: moments[record] ?? null, page, env, pw: browser, ...(now ? { now } : {}) }) }); }
-    catch (e) { made.push({ record, ok: false, code: e.code ?? 'film-failed', detail: String(e.message).split('\n')[0].slice(0, 200) }); }
-    if (made.at(-1).code === 'no-browser' || made.at(-1).code === 'recordings-off') break;
+    catch (e) { made.push({ record, ok: false, code: e.code ?? 'film-failed', detail: String(e.message).split('\n')[0].slice(0, 400) }); }
+    if (['no-browser', 'recordings-off', 'page-not-drawing'].includes(made.at(-1).code)) break; // the same page and browser for every record
   }
   return { ok: made.some((m) => m.ok), soul, made };
 }

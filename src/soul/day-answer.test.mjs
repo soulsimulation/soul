@@ -41,7 +41,7 @@ function wrenDay(t) {
   clock.set('2026-12-17T09:00:00.000Z'); m.remember('person', 's_ana', VIEW);
   clock.set('2026-12-17T09:01:00.000Z'); m.remember('goal', 'ferry', 'Learn when the ferry really runs', { horizon: 'week', next: 'Ask the harbourmaster' });
   clock.set('2026-12-17T09:02:00.000Z'); const { promised } = m.promise('s_ana', OWED, 'me');
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ souls: { [SOUL]: { name: 'Wren' } }, worlds: { [WORLD]: { page: 'https://harbour.example/world' } } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ souls: { [SOUL]: { name: 'Wren' } }, worlds: { [WORLD]: { url: 'https://harbour.example' } } }));
   return { root, home, dir, promised, clock };
 }
 
@@ -96,7 +96,7 @@ test('a moment with no picture and no history left says so, and its link carries
     assert.deepEqual([r.still, r.served], [null, 'no']);
     assert.match(lineOf(r), /still no, world no longer serves it/);
     const link = new URL(r.link);
-    assert.deepEqual([link.origin + link.pathname, [...link.searchParams.keys()], link.hash.replace(/=\d+$/, '=')], ['https://harbour.example/world', ['place'], '#t=']);
+    assert.deepEqual([link.origin + link.pathname, [...link.searchParams.keys()], link.hash.replace(/=\d+$/, '=')], ['https://harbour.example/w/harbour/', ['place'], '#t=']);
     for (const words of [CLAIM, VIEW, OWED, 'ferry', 'rumours', 'Ana', 'rope']) assert.ok(!decodeURIComponent(r.link).includes(words), `${words} in ${r.link}`);
   }
 });
