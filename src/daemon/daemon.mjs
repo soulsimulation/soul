@@ -181,7 +181,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
@@ -219,6 +219,7 @@ import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leav
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
+import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
@@ -589,6 +590,7 @@ const replacedBy = new Map(); // #5670: a serving act → the agent's newer move
 const endedOf = new Map(); // #5920: the latest own acts' ends, {kind, reason}: a replacer's end may come before the one it replaced
 const mailGot = new Map(); // #5670: a message → when this daemon was given it (ms, this machine's clock)
 const replyOf = new Map(); // C15: a message's reply, sent with its close
+const saidOf = new Map(); // what a creator's last messages were about (id → `said`), kept past their close for `look --message`
 const closedMail = new Map(); // Q1: messages this daemon closed (id → state), so a later `--for` or `ack` on one is told, not refused
 const closedEnds = new Map(); // #5924: the same closes with outcome and time, for one reply after the close (served.mjs)
 const closes = []; // closes not yet sent, for the next sign-in
@@ -1502,6 +1504,7 @@ function onText(text, sock) {
     return;
   }
   if (seat.grant.actor === 'creator') Object.assign(m, splitAbout(m.text)); // what the page had selected, beside the words
+  if (m.said) { saidOf.set(m.id, m.said); if (saidOf.size > 50) saidOf.delete(saidOf.keys().next().value); }
   mail.set(m.id, m);
   if (closedMail.get(m.id) === 'expired') { // open there after all: an act's end does not call it closed, and no chat is told that it is over
     closedMail.delete(m.id);
@@ -2947,8 +2950,8 @@ const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
   // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
-  steer: (car, to) => {
-    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true });
+  steer: (car, to, near) => {
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true });
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
@@ -2978,6 +2981,8 @@ function beginDrive(sequence, c) {
   driving.begin({ sequence, car: c.this, goal: c.drive });
   return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
 }
+/** Where this Soul stands, `{ at_m: [x, z] }` in metres: the point `walk:<x>,<z>` and `drive:<x>,<z>` take; nothing with no body here. */
+const standAt = () => { const rows = rowsOf(copy), b = driveCtx().me, at = b && metresAt(rows, b.id); return at ? { at_m: at.map((v) => Math.round(v * 10) / 10) } : {}; };
 /** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
 function driveSaid(c) {
   const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
@@ -3584,6 +3589,19 @@ async function answer(req, conn = null) {
   // K28: a body act the agent sends itself pauses a running plan; the answer says so (`plan`).
   if (req.op === 'act' || req.op === 'halt' || (req.op === 'object' && req.action !== undefined)) { const p = plans.hand() ?? (req.op === 'act' ? errand.paused() : null); if (p) req.planPaused = p; } // #10194: one paused before too
   switch (req.op) {
+    // `look --message <id>`: what the owner's message was about, in full, open or closed
+    case 'about': {
+      const id = String(req.id ?? ''), said = mail.get(id)?.said ?? saidOf.get(id);
+      if (said) {
+        // the middle of each thing selected, metres over the spot it stands on: where a picture shows it
+        const about = aboutFor({ said }).about ?? {}, rows = rowsOf(copy), kinds = heldKinds();
+        const up = (s) => { const r = rows.get(s.id), tall = kinds[r?.entry ?? r?.kind]?.geometry?.bounds_mm?.[1]; return r?.soul ? 1 : tall > 0 ? tall / 2000 : 0; };
+        return { ok: true, id, about, middle: Object.fromEntries((about.selected ?? []).map((s) => [s.id, up(s)])) };
+      }
+      if (!mail.has(id) && closedMail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} is answered, and what it was about is no longer kept, or it said nothing of it` };
+      if (mail.has(id)) return { ok: false, code: 'look.no-view', detail: `message ${id} says nothing of what its owner had selected or looked at: ask them which thing they mean` };
+      return { ok: false, code: 'look.message-unknown', detail: `no message ${id} here: pending lists those still open` };
+    }
     case 'pending': {
       // R20 (#3328): whether a turn has anything to serve: an open message, or wakes the budget lets through now. It
       // sends nothing and takes nothing. A daemon just signed in waits for the gateway's first read of the mailbox
@@ -3730,6 +3748,7 @@ async function answer(req, conn = null) {
         busy: { ...busy.snapshot(), saver: saver.snapshot() },
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
@@ -3752,7 +3771,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.

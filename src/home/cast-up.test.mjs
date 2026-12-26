@@ -2,11 +2,11 @@
 // a whole cast brought up twice in a home through stand-ins for the pairing, the login and the Souls' clients (the
 // world run is cast-up.world.test.mjs).
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine } from './cast-up.mjs';
+import { BODIES_SHOWN, EXAMPLES, castUp, castUpArgs, machineNames, readCast, takenFromMachine, worldBodies } from './cast-up.mjs';
 
 const LOCAL = 'http://127.0.0.1:7401/local?gateway=ws://127.0.0.1:7402/v2/ws';
 const REMOTE = 'https://soul.game/w/eden/';
@@ -71,6 +71,7 @@ function rig({ account = false, approved = false } = {}) {
     pairAccount: async ({ name }) => { calls.push(['pairAccount', name]); return paired({ world: 'eden' }, name); },
     ask: async (soul, req) => { calls.push(['ask', soul, req.op]); return { ok: true, body: `body-${soul}` }; },
     dress: async (soul, req) => { calls.push(['dress', soul, req.op, req.body ?? req.params]); return { ok: true, phase: 'done' }; },
+    bodies: async (gateway) => { calls.push(['bodies', gateway]); return ['pip', 'ada']; },
   };
   return { home, io, calls };
 }
@@ -167,4 +168,98 @@ test('#8396 a sent change of look needs confirmation before the Soul is ready', 
   assert.equal(a.ok, false);
   assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { pending: true, sequence: 8 });
   assert.match(a.say, /4 of 5 Souls ready.*Bo .*receipt 8 --wait/);
+});
+
+test('a body the world does not have: its bodies are listed once, with the words that dress each Soul left without one', async () => {
+  const cast = readCast('picnic', { world: LOCAL });
+  const up = async (change) => {
+    const { home, io, calls } = rig();
+    io.dress = async (soul, req) => (['kweku', 'nyx'].includes(req.body) ? { ok: false, code: 'body-unknown' } : { ok: true });
+    Object.assign(io, change);
+    return { calls, a: await castUp({ home, cast, names: NAMES, io, every: 1 }) };
+  };
+  const { a, calls } = await up({});
+  assert.equal(a.exit, 1);
+  assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { refused: 'body-unknown' });
+  assert.deepEqual(a.bodies, ['pip', 'ada']);
+  assert.deepEqual(calls.filter((c) => c[0] === 'bodies'), [['bodies', 'ws://x/v2/ws']], 'read once');
+  assert.match(a.say, /not ready: Bo \(body-unknown\), Eli \(body-unknown\)\. This world's bodies: pip, ada\. Correct the file and run cast up again, or dress Bo with `Bo wear <body>`, Eli with `Eli wear <body>`\. /);
+  // The list cannot be read: the refusal stands as it is, with the way to dress them.
+  const { a: b } = await up({ bodies: async () => [] });
+  assert.equal('bodies' in b, false);
+  assert.match(b.say, /Eli \(body-unknown\)\. Correct the file and run cast up again, or dress Bo with/);
+  // The list is the world's own: a long one is cut, and the answer says by how many.
+  const { a: long } = await up({ bodies: async () => Array.from({ length: 5000 }, (_, k) => `b${k}`) });
+  assert.equal(long.bodies.length, BODIES_SHOWN);
+  assert.match(long.say, new RegExp(`b${BODIES_SHOWN - 1} and ${5000 - BODIES_SHOWN} more\\. Correct the file`));
+  // Nothing refused, or refused for something else: no list is asked for.
+  const other = await up({ dress: async () => ({ ok: false, code: 'not-permitted' }) });
+  assert.deepEqual([other.calls.some((c) => c[0] === 'bodies'), 'bodies' in other.a, /wear </.test(other.a.say)], [false, false, false]);
+});
+
+test('#11007 a second run dresses a Soul the first one left undressed, and never one that wears something', async () => {
+  const cast = readCast(JSON.stringify({ world: LOCAL, souls: [{ name: 'Mira', character: 'x', body: 'pip' }, { name: 'Bo', character: 'y', look: 'punk' }] }));
+  /** Both paired by a first run that ended before either was dressed; then a run in which Mira's client says `worn`. */
+  const second = async (...worn) => {
+    const { home, io, calls } = rig(), { dress, ask } = io;
+    io.dress = async () => { throw new Error('the run ended here'); };
+    await castUp({ home, cast, names: NAMES, io, every: 1 });
+    calls.length = 0;
+    io.dress = dress;
+    io.ask = async (soul, req) => ({ ...await ask(soul, req), ...(req.worn ? { worn: soul === 's_01' ? (worn.length > 1 ? worn.shift() : worn[0]) : 'look' } : {}) });
+    const a = await castUp({ home, cast, names: NAMES, io, every: 1, wornMs: 20 });
+    return { a, dressed: calls.filter((c) => c[0] === 'dress').map((c) => c.slice(1)) };
+  };
+  const none = await second('none');
+  assert.deepEqual(none.dressed, [['s_01', 'wear', 'pip']], 'Mira alone; Bo has chosen since');
+  assert.deepEqual(none.a.souls.map((s) => [s.paired, s.dressed]), [['kept', true], ['kept', undefined]]);
+  assert.match(none.a.say, /^2 of 2 Souls ready in the world\. Dressed only now: Mira\. /);
+  for (const worn of ['body', 'look']) assert.deepEqual([(await second(worn)).dressed, (await second(worn)).a.ok], [[], true], worn);
+  // The copy may be an old one at first: nothing is given before the world has confirmed it.
+  assert.deepEqual((await second('unread', 'unread', 'look')).dressed, []);
+  assert.deepEqual((await second('unread', 'none')).dressed, [['s_01', 'wear', 'pip']]);
+  const unread = await second('unread');
+  assert.deepEqual([unread.dressed, unread.a.ok, unread.a.souls[0].dressed], [[], false, { unknown: 'look-unread' }]);
+  assert.match(unread.a.say, /not ready: Mira \(look-unread\)/);
+  // An older client's process does not say it: the Soul is kept as before.
+  const older = await second(undefined);
+  assert.deepEqual([older.dressed, older.a.ok], [[], true]);
+});
+
+test('a Soul of the owner\'s own that shares a name with one in a cast is never dressed, as its SOUL.md says; the answer says how', async () => {
+  const { home, io, calls } = rig(), { ask } = io;
+  io.ask = async (soul, req) => ({ ...await ask(soul, req), ...(req.worn ? { worn: 'none' } : {}) });
+  const cast = readCast('picnic', { world: LOCAL });
+  const mine = async (text) => {
+    calls.length = 0;
+    if (text === null) rmSync(join(home, 'souls', 's_01', 'SOUL.md'), { force: true });
+    else { mkdirSync(join(home, 'souls', 's_01'), { recursive: true }); writeFileSync(join(home, 'souls', 's_01', 'SOUL.md'), text); }
+    const a = await castUp({ home, cast, names: NAMES, io, every: 1, wornMs: 20 });
+    return { a, eli: a.souls.find((s) => s.name === 'Eli'), dressed: calls.filter((c) => c[0] === 'dress' && c[1] === 's_01') };
+  };
+  await io.pairLocal({ address: { world: 'local' }, name: 'Eli', owner: 'me' }); // by hand, before any cast
+  for (const text of ['# Eli\nMy own Eli.\n', null]) {
+    const { a, eli, dressed } = await mine(text);
+    assert.deepEqual([a.ok, eli.paired, eli.as_born, 'dressed' in eli, dressed], [true, 'kept', true, false, []], JSON.stringify(eli));
+    assert.match(a.say, /Left as born, not made by this file: Eli \(`Eli wear nyx` dresses it\)\. /);
+  }
+  // the SOUL.md that run wrote for him makes him no Soul of the cast's at the next
+  assert.equal(readFileSync(join(home, 'souls', 's_01', 'SOUL.md'), 'utf8').split('\n').length, 4);
+  calls.length = 0;
+  await castUp({ home, cast, names: NAMES, io, every: 1, wornMs: 20 });
+  assert.deepEqual(calls.filter((c) => c[0] === 'dress' && c[1] === 's_01'), []);
+  // one letter changed in what cast up wrote: the owner's now
+  const { character } = cast.souls.find((s) => s.name === 'Eli');
+  assert.deepEqual((await mine(`# Eli\n${character} \n`)).dressed, []);
+  assert.deepEqual((await mine(`# Eli\n${character}\n`)).dressed.length, 1, 'to the letter cast up\'s own');
+});
+
+test('the world\'s bodies: read beside its gateway, older releases left out; none when the list cannot be read', async () => {
+  const asked = [], says = (body, ok = true) => async (url) => { asked.push(url); return { ok, json: async () => body }; };
+  const list = (...presets) => ({ format: 'souls/bodies/1', bodies: presets.map((preset) => ({ preset })) });
+  assert.deepEqual(await worldBodies('wss://soul.game/w/eden/v2/ws', says(list('pip', 'pip@1', 'ada', 'old@2', 'two words', 7))), ['pip', 'ada', 'old@2']);
+  assert.deepEqual(asked, ['https://soul.game/w/eden/v2/bodies/bodies.json']);
+  for (const get of [says(list('pip'), false), says({ format: 'souls/bodies/2', bodies: [{ preset: 'pip' }] }), says(null), says({ format: 'souls/bodies/1', bodies: [null] }), async () => { throw new Error('no network'); }]) {
+    assert.deepEqual(await worldBodies('ws://127.0.0.1:1/v2/ws', get), []);
+  }
 });
