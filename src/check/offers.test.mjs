@@ -4,7 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { actWords, isGesture, nearestIds, nearestOffers, needsOf, offerNamed, offersOf, repeatsOf, rowOfId } from './offers.mjs';
+import { endsInPlace, actWords, isGesture, nearestIds, nearestOffers, needsOf, offerNamed, offersOf, repeatsOf, rowOfId } from './offers.mjs';
 import { argsOf, requestOf } from '../cli/souls.mjs';
 
 const ID = `${'ab'.repeat(16)}-7`;
@@ -180,4 +180,13 @@ test('souls#7326: a form that takes a role the thing cannot start without names 
   assert.deepEqual(offerNamed(offers, 'play_white').needs_others, ['black']);
   assert.deepEqual(offerNamed(offers, 'play_black').needs_others, ['white']);
   assert.equal(offerNamed(offers, 'begin').needs_others, undefined);
+});
+
+test('soulsimulation#4932: a form is over once the body sits when its last step takes a place and it keeps no move up', () => {
+  const walk = { step: 'walk_to' }, sit = { step: 'sit' };
+  assert.equal(endsInPlace({ steps: [walk, sit] }), true, "a car's board");
+  assert.equal(endsInPlace({ steps: [walk, sit, { step: 'move', for_s: 45 }] }), false);
+  assert.equal(endsInPlace({ steps: [walk] }), false);
+  assert.equal(endsInPlace({ steps: [] }), false);
+  assert.equal(endsInPlace(undefined), false);
 });

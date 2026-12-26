@@ -2,6 +2,7 @@
 // reads them: `{first, at, state: made|undone|redone, turned?, by, turned_by?, things: [{did, id, kind, in?, in_kind?,
 // closed?}], more?}`, newest first; `by` made it and `turned_by` last undid or redid it, a creator before this one perhaps. The public history says nothing of what is in a closed container, so `history` puts these in
 // its place, and an undo and a redo say what they took back or brought back. Told to the world's creator alone.
+import { isOperator } from '../account/operator-id.mjs';
 import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
 
 /** Said with a creator's `history`, so a gap has its reason. */
@@ -31,7 +32,7 @@ const IDS_MOST = 3;
 /** An edit as `undo --list` tells it: its number (`undo --edit <n>`), what it did and when, its build's step, and ids of its
  *  things; `yours` when this client sent it. An undone one is told with when it was undone, and its number is for `redo --edit`. */
 export const toldEdit = (e, rows, now, yours = false) => ({
-  edit: e.first, ...(yours ? { yours: true } : {}), did: keptWords(e, rows), when: agoOf(e.at, now), ...(e.state === 'made' ? {} : { [e.state]: agoOf(e.turned, now) }), ...(e.build === undefined ? {} : { build: e.build, step: e.step }),
+  edit: e.first, ...(yours ? { yours: true } : isOperator(e.by) ? { by: 'an operator of the site' } : {}), did: keptWords(e, rows), when: agoOf(e.at, now), ...(e.state === 'made' ? {} : { [e.state]: agoOf(e.turned, now) }), ...(e.build === undefined ? {} : { build: e.build, step: e.step }),
   things: [...new Set(e.things.map((t) => t.id))].slice(0, IDS_MOST),
 });
 
