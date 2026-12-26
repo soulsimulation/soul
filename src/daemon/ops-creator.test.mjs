@@ -929,6 +929,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   const half = await intoLamp(lampFile);
   assert.deepEqual([half.ok, half.placed], [false, 4], JSON.stringify(half));
   assert.match(half.detail, /^6 of the file's 11 things stand in this world now/);
+  assert.equal(half.say, 'The import stopped before its end: 4 things of the file came in, and 5 things did not (`detail` says why). `undo_all` takes back what it changed.');
   const rest = await intoLamp(lampFile);
   assert.deepEqual([rest.ok, rest.placed, rest.stood, rest.new_kinds], [true, 5, 4, undefined], JSON.stringify(rest));
   assert.deepEqual([...lampW.things.values()].filter((x) => /lamp|kind/.test(x.kind)).map((x) => x.fields?.[1] ?? x.kind), [LAMP, LAMP, LAMP], 'the kind once, by the world\'s own name, and a thing of it twice');
