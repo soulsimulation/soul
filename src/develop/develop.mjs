@@ -18,7 +18,7 @@ import { Refused } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The steps that have a page, in the journey's order; `known`, `work` and `mine` are commands, taught by their answers. */
-export const STEPS = Object.freeze(['setup', 'bench', 'own', 'tips', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
+export const STEPS = Object.freeze(['setup', 'bench', 'film', 'own', 'tips', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 

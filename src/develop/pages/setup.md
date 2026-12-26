@@ -10,7 +10,7 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
    - The world: 190 MB of sources and about 250 MB more, ready in 1 to 3 minutes on Linux x64 and on a Mac with Apple
      silicon, from published programs. Another computer builds the engine first: Rust, a C compiler, 3 GB, 4 to 14 minutes.
    - To see it drawn, 900 MB more and `pnpm` 10 (`npm install -g pnpm@10`). For pictures and films a helper of 3 MB, and where
-     there is no Chrome its own browser, 150 MB. Ask for all they want at once, so that one yes covers it.
+     there is no Chrome its own browser, 150 MB. Ask for all at once, so that one yes covers it.
 3. **Get the sources** of the newest release, into a new folder (`~/souls-dev`, say; never inside `~/.souls`). Its number is the first line of
    `git ls-remote --tags --refs --sort=-v:refname https://github.com/soulsimulation/soulsimulation "v0.*"`. Then
    `git clone --depth 1 --branch <that tag> https://github.com/soulsimulation/soulsimulation`.
@@ -22,5 +22,5 @@ in it. No account, no model; nothing leaves the computer, and their real Souls a
    Wait for its line `end`.
 5. **A Soul walks:** `<f>/soul act life:join --wait`, `<f>/soul look`, `<f>/soul act bank-bench --wait` (half a
    minute). Tell your owner, with the address on the line `page`, and that `<f>` keeps the world.
-6. **What they wanted:** `develop guide bench` (run, watch, film), `develop guide own` (things, activities, paces). A rule of the
+6. **What they wanted:** `develop guide bench` (run it), `develop guide film`, `develop guide own` (things, activities, paces). A rule of the
    engine: `develop guide engine`. For everyone in Souls: `develop guide claim` comes first.

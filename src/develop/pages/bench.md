@@ -1,5 +1,5 @@
 # develop guide bench
-When: a world runs here already: stop it, see it, film it, more Souls, a second world.
+When: a world runs here already: stop it, see it, more Souls, a second world, a file of it.
 
 `<f>` is the world's folder, `<a>` its whole address on the line `world`, `/w/pond-village/` with it. `run.sh` is `v2/tools/dev/run.sh`, from the sources.
 
@@ -13,13 +13,12 @@ When: a world runs here already: stop it, see it, film it, more Souls, a second 
   `<f>/soul cast up <file> --world <a>`. Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
 - **Together:** an act for each, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
   `<f>/soul Noor rule add "in 1m" act sit:<id>`. Who sits there: `<f>/god describe <id>`, `holds`.
-- **A picture** (needs `--page`, and a browser with a graphics card): `<f>/soul recordings setup` says what is missing; on your
-  owner's yes `<f>/soul recordings setup --yes`. Then `<f>/soul shoot <name> --page <a> --out <file.png>`.
-- **A film of what happened:** `<f>/soul recordings on`; `<f>/soul moments` lists moments, each with its id `m...`;
-  `<f>/soul recordings clip <id> --page <a>`: 10 s, `--seconds 30` at most; again with `--camera wide` or `follow` for another
-  camera. `path` is the file: copy it out, the folder keeps only the newest 20 MB.
+- **A picture or a film,** from any side, also of what just happened (needs `--page`): `develop guide film`.
 - **What went on:** `<f>/god history --thing <id>`, or `--soul <name>`; `<f>/logs/worldd.log`.
 - **A second world beside it:** `run.sh --copy pond-village --dir <other> --port 7500`.
+- **A thing or a corner into another world:** `<f>/god pack save <name> --around <id> --what '<one line>'`; the answer's `file` is all of it, kinds
+  and models too. There: `<other>/god pack add <file> --at 4,4` says what would come; again with `--yes <mark>`, it comes. To a
+  friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
 - **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
   made on soul.game.
 

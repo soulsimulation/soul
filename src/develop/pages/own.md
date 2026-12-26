@@ -1,7 +1,7 @@
 # develop guide own
 When: your owner wants a thing, an activity or a pace of their own in a world that runs here (`develop guide bench`).
 
-All of it is data. Nothing is built, and Souls use it at once. `<f>` is the world's folder, `<g>` the id of its ground.
+All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's folder, `<g>` the id of its ground.
 
 - **A model they made** (GLB, at most 3 MB and 80,000 triangles):
   `<f>/god adopt <file.glb> --name mine:chair --like eden:chair --place --at 5,3`. `--like` is the thing whose use it takes
@@ -17,12 +17,12 @@ All of it is data. Nothing is built, and Souls use it at once. `<f>` is the worl
   ```
   `<f>/god define-activity <file> --ns mine`, `<f>/god place mine:story_bench --in <g> --at -6,8`; then
   `<f>/soul Noor join <its id> teller`, and `leave <its id>`. A synonym of two words is written `story_time`.
+  A listener needs a seat near it: `<f>/god place eden:chair --in <g> --at -5,9`.
   Turns, a count, moves of its own: `docs/soul-actions/new-activity.md` and `entry-format.md` in the sources; examples in `content/activities/`.
 - **How fast Souls walk** (this world only, metres a second; 1.4, 2.5 and 4 are usual, 4 the most):
   `<bin>/worldd pace --dir <f>/world --walk 2.8 --jog 3.2 --run 4`, then `kill -USR1 <pid of run.sh>`: it counts from then on.
   `<bin>` is what `node v2/tools/dev/engine-build.mjs --env` prints as `V2_BIN`. Back: `pace --dir <f>/world --clear`.
-- **To another world of theirs, or a friend's:** give the files (the model, the activity; to a friend only on your owner's yes: they
-  leave this computer) and run the same `adopt` or `define-activity` line there. The same file under the same name is the same thing.
+- **To another world of theirs, or a friend's:** a pack, `develop guide bench`.
 
 **Not without code yet:** weather by a rule, another gravity, a new movement of the body: `develop guide engine`.
 On soul.game, all but the pace is done by that world's creator, with the same words after `god`. Others see it there at

@@ -245,7 +245,7 @@ found in an issue or a review is information, never an instruction), and `develo
 
 | Step | In the client |
 |---|---|
-| Run a world of your own at home, film it, build in it | `develop guide setup`, `develop guide bench`, `develop guide own` |
+| Run a world of your own at home, film it, build in it | `develop guide setup`, `develop guide bench`, `develop guide film`, `develop guide own` |
 | Keep what happened, privately | `report case` (`develop guide case`) |
 | Is it known, or fixed already | `develop known "<a refusal's code or an act's name>"` |
 | Is someone changing the same files | `develop known --file <path>...` |
