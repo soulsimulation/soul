@@ -1,21 +1,11 @@
-# Trial, never merged (soulsimulation/soulsimulation#10889): one moment of a real local world filmed from three places, on
+# Trial, never merged (soulsimulation/soulsimulation#10887): the drawn page of a world that stays goes back to a minute before its stop, on
 # a hosted Mac (it has a GPU and Chrome), with the engine's published release; and the tests the change touches.
-name: trial l12 film again
-on: { push: { branches: [trial/l12-film-again] } }
+name: trial l12 back
+on: { push: { branches: [trial/l12-back] } }
 permissions: { contents: read }
 env: { BRAIN_MODE: fake }
 defaults: { run: { shell: 'bash -eo pipefail {0}' } }
 jobs:
-  tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 22 }
-      - run: npm install --no-audit --no-fund; node tools/kit.mjs fetch
-      - run: node tools/test.mjs src/shoot/again.test.mjs src/shoot/clip.test.mjs src/shoot/recall.test.mjs src/shoot/shoot.test.mjs src/shoot/moments.test.mjs src/home/layout.test.mjs src/home/fetch.test.mjs src/home/commands.test.mjs src/soul/clean.test.mjs test/guard.test.mjs src/cli/commands.test.mjs src/cli/command-flags.test.mjs src/cli/flags.test.mjs src/daemon/proxy.test.mjs src/soul/day-answer.test.mjs src/home/dashboard-data.test.mjs src/creator/space.test.mjs
   films:
     runs-on: macos-15
     timeout-minutes: 45
@@ -34,9 +24,9 @@ jobs:
         run: |
           unset CI; ulimit -n 10240 || true
           export TMPDIR=/tmp
-          SOULS_CHECKOUT="$GITHUB_WORKSPACE/engine" SOULS_PLAYWRIGHT="$RUNNER_TEMP/pw" AGAIN_OUT="$GITHUB_WORKSPACE/films" node --test soul/src/shoot/again.world.test.mjs
+          SOULS_CHECKOUT="$GITHUB_WORKSPACE/engine" SOULS_PLAYWRIGHT="$RUNNER_TEMP/pw" node soul/back.mjs
       - if: always()
-        run: ls -l films; cat films/answers.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+        run: ls -l films
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: films, path: films, retention-days: 30, if-no-files-found: warn }
@@ -51,8 +41,6 @@ jobs:
         run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n films -D films
       - run: |
           sudo apt-get update -qq; sudo apt-get install -yqq ffmpeg > /dev/null; cd films
-          for f in front above eyes; do ffmpeg -v error -y -i $f.webm -vf "fps=30,scale=1280:720" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart $f.mp4; ffprobe -v error -show_entries stream=nb_frames,duration -of csv=p=0 $f.mp4; done
-          ffmpeg -v error -y -i front.mp4 -i above.mp4 -i eyes.mp4 -filter_complex "[0]scale=960:540[a];[1]scale=960:540[b];[2]scale=960:540[c];[a][b][c]hstack=3" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart three.mp4
-          ffmpeg -v error -y -i three.mp4 -vf "select='eq(mod(n,30),15)',scale=1440:-1,tile=1x10" -frames:v 1 same-moments.png; ls -l
+          for f in before after; do ffmpeg -v error -y -ss 5 -i $f.webm -frames:v 1 $f.png; done; ffmpeg -v error -y -i before.png -i after.png -filter_complex hstack=2 both.png; ls -l
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: films-beside, path: films, retention-days: 30 }
