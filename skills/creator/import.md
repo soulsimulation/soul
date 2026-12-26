@@ -1,5 +1,5 @@
 # god help import
-When: a world's file, as `export` wrote it, into the world you are paired with.
+When: an export into a world.
 
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What the
   world holds already (the same id and kind, the world and its open ground) keeps its id, only its changed fields are

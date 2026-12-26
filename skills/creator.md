@@ -99,7 +99,7 @@ of the index below: stop here; come back for what a task needs.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file; a reviewed batch; a naming pass.
-- `import`: that file into a world.
+- `import`: an export into a world.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: steps, helpers, held edits.
