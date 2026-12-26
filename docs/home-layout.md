@@ -211,7 +211,7 @@ The client also writes these, never anything else outside `.souls/`:
 | `.souls-moving/` beside `~/.souls` (`.moving/` beside an older home's `.souls`), with `.lock` in it | a Soul on its way from an older home into the person's (`import <folder> --yes`); there only while a move needs it. An older home left empty is renamed `.souls.moved-<date>`, kept | `home/elsewhere.mjs` | no |
 | a link to `away/jobs/` in the user's systemd folder (Linux); a task in Task Scheduler (Windows) | away's job, made by `systemctl --user link` and `schtasks`; `away off` removes it | `away/install.mjs` | no |
 | the folder a Soul moves through, which the owner names: `souls/<id>/**` (the Soul's folder without `runtime/`), `credentials.json` (its tokens only), `soul.json` (its id, world and name) | a Soul on its way to another home; once the copy is checked byte for byte, the Soul leaves this home | `home/commands.mjs` | no |
-| a file the owner names: `shoot --out`, `look ladder --out`, `names check --out`, a creator's `export <file>` (by default `world.souls.json` in the folder the command runs in) | a picture, a reference picture, a naming report, a world's export | `shoot/shoot.mjs`, `help/ladders.mjs`, `creator/names.mjs`, `daemon/ops-creator.mjs` | no |
+| a file the owner names: `shoot --out`, `recordings clip --time` or `--ago` (by default `clip-<world time>.webm` in the folder the command runs in), `look ladder --out`, `names check --out`, a creator's `export <file>` (by default `world.souls.json` in the folder the command runs in) | a picture, a film, a reference picture, a naming report, a world's export | `shoot/shoot.mjs`, `shoot/again.mjs`, `help/ladders.mjs`, `creator/names.mjs`, `daemon/ops-creator.mjs` | no |
 | `souls-rehearsal.<six letters>/` in `/tmp`, or in the app's temporary folder, or where `develop folder --in` says: two folders, `tmp`, empty, and `home`, with a Souls home kept to itself (`.souls/this-home-only`) | the place for a rehearsal of a change to Souls; what the owner's agent then puts there is not the client's writing. `rm -rf <the folder>`, the last line the command prints, removes it | `develop/folder.mjs` | no |
 
 ## Logins in one file
@@ -277,6 +277,7 @@ Modules that write but not to a home:
   [Outside the home](#outside-the-home)).
 - `help/ladders.mjs`: `look ladder --out <file.jpg>`, the reference picture, to the file the owner named.
 - `creator/names.mjs`: `names check --out <file>`, the report, to the file the owner named.
+- `shoot/again.mjs`: `recordings clip --time` or `--ago`, the film, to the file the owner named or a new one beside.
 - `develop/folder.mjs`: `develop folder` makes one new folder, `souls-rehearsal.<six letters>`, in `/tmp` (else in the
   temporary folder its app gives it, or in the one `--in` names), with two in it: `tmp`, empty, and
   `home`, with the rehearsal's Souls home (`.gitignore` and `this-home-only`, written by `home/home.mjs`). It refuses a
