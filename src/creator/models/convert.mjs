@@ -76,7 +76,10 @@ class Pictures {
     } catch (e) {
       if (!e.model) throw e;
       this.notes.push(
-        finding({ 'picture.kind': 'picture.left-out', 'file.unreadable': 'picture.unreadable' }[e.code] ?? e.code, this.list[i].kind, { where: this.list[i].name, fixed_by_convert: false }),
+        finding({ 'picture.kind': 'picture.left-out', 'file.unreadable': 'picture.unreadable' }[e.code] ?? e.code, this.list[i].kind, {
+          where: this.list[i].name,
+          fixed_by_convert: false,
+        }),
       );
     }
     this.kept.set(i, r);
@@ -253,7 +256,7 @@ async function made(whole, wasShape, model, source, target, name) {
  * `ask.owner`, with `asks`.
  */
 export async function convert(path, options = {}) {
-  const from = await readModel(path);
+  const from = await readModel(path, options);
   try {
     return await converted(from, options);
   } catch (e) {
