@@ -380,3 +380,49 @@ test('names out of a file are told as one clean line: no backtick, nothing that 
   assert.doesNotMatch(materials[0].name, /[`\p{C}\n]/u);
   assert.ok([...materials[0].name].length <= 60, materials[0].name);
 });
+
+test('pictures far larger than their file: counted together and held against the memory, before one is opened', async () => {
+  const said = writePng({ width: 2, height: 2, data: new Uint8ClampedArray(16).fill(200) });
+  said.writeUInt32BE(16_384, 16);
+  said.writeUInt32BE(16_384, 20);
+  const wearing = (n) =>
+    glb((j) => {
+      j.images = [];
+      j.textures = [];
+      j.materials = [];
+      for (let i = 0; i < n; i++) {
+        j.bufferViews.push({ buffer: 0, byteOffset: 48 + i * said.length, byteLength: said.length });
+        j.images.push({ bufferView: 2 + i, mimeType: 'image/png' });
+        j.textures.push({ source: i });
+        j.materials.push({ pbrMetallicRoughness: { baseColorTexture: { index: i } } });
+      }
+    }, { bin: Buffer.concat(Array(n).fill(said)) });
+  const start = Date.now();
+  await assert.rejects(convert(wearing(5)), { code: 'file.too-much' });
+  await assert.rejects(convert(wearing(1), { memory: 1e9 }), { code: 'file.memory' });
+  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+});
+
+test('a model made light is shown before anything is sent; the command it names brings it in as it is', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-adopt-shown-')), sent = [], file = glb((j) => {
+    j.nodes[0].scale = [1000, 1000, 1000];
+  });
+  after(() => rmSync(home, { recursive: true, force: true }));
+  const io = {
+    home,
+    library: [],
+    keepUpload: () => null,
+    withTops: () => ({ record: {}, written: 0, too_high: [] }),
+    ask: async (r) => {
+      sent.push(r.op);
+      return r.op === 'upload' ? { ok: true, state: 'allowed', hash: 'x' } : { ok: true };
+    },
+  };
+  // As its owner says, 900 metres tall: more than a thing is likely to have, so only the light file made and shown goes without a question.
+  const first = await runAdopt({ file, kind: 'mine:tower', aliases: ['tall one'], place: { at: [3, -4] }, answers: { height: 900 } }, io);
+  assert.deepEqual([first.ok, first.sent, sent.length], [true, false, 0], JSON.stringify(first));
+  assert.ok(first.next.endsWith(' --name mine:tower --alias "tall one" --place --at 3,-4'), first.next);
+  assert.ok(!first.next.includes('--height') && first.next.includes('rich.glb'), first.next);
+  const second = await runAdopt({ file: first.made.file, kind: 'mine:tower' }, io);
+  assert.deepEqual([second.ok, second.made, sent], [true, undefined, ['upload', 'edit']], JSON.stringify(second));
+});

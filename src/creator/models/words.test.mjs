@@ -2,8 +2,8 @@
 import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { LIMITS } from './limits.mjs';
-import { change, inOneLine, onCard, sizeWords, tell, trueTo, WORDS, wordsOf } from './words.mjs';
+import { LIMITS, needsOf } from './limits.mjs';
+import { ahead, change, inOneLine, onCard, sizeWords, tell, trueTo, WORDS, wordsOf } from './words.mjs';
 
 test('every code the check or the converter can give has words', () => {
   const here = new URL('./', import.meta.url), without = [];
@@ -114,4 +114,13 @@ test('the help pages give the limits as they are', () => {
   const page = (name) => readFileSync(new URL(`../../../skills/creator/${name}.md`, import.meta.url), 'utf8'), n = (v) => v.toLocaleString('en');
   for (const v of [LIMITS.bytes, LIMITS.triangles, LIMITS.side]) assert.ok(page('assets').includes(n(v)), `assets.md: ${n(v)}`);
   assert.ok(page('assets').replace(/\s+/g, ' ').includes(`at most ${LIMITS.pictureBytes / 1e6} MB`));
+});
+
+test('a long work says beforehand what it takes; a short one says nothing', () => {
+  const picture = (side, depth) => ({ kind: 'png', width: side, height: side, bytes: Buffer.alloc(25, depth) });
+  assert.equal(ahead(needsOf(300_000, [picture(4096, 8)])), null);
+  assert.match(ahead(needsOf(4_000_000, [])), /about 40 seconds and up to 3 GB of memory/);
+  assert.match(ahead(needsOf(9_610_000, [])), /about 2 minutes and up to 6 GB of memory/);
+  assert.match(ahead(needsOf(12, [picture(16_384, 8)])), /about 10 seconds and up to 3 GB/);
+  assert.match(ahead(needsOf(12, [picture(16_384, 16)])), /about 20 seconds and up to 5 GB/);
 });

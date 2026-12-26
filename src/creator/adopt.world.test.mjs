@@ -168,9 +168,12 @@ test('soulsimulation/soulsimulation#10670: a model far over the limits is made l
   const model = join(dir, 'statue.glb'), heavy = shapeGlb([ball(300)], [{ name: 'stone', pbrMetallicRoughness: { baseColorFactor: [0.6, 0.55, 0.5, 1], metallicFactor: 0 } }]);
   writeFileSync(model, heavy);
   assert.ok(heavy.length > 6e6, `${heavy.length} bytes`);
-  const said = cli(GOD, godHome, ['adopt', model, '--name', 'mine:statue', '--alias', 'stone ball', '--place', '--at', '9,9']);
+  const first = cli(GOD, godHome, ['adopt', model, '--name', 'mine:statue', '--alias', 'stone ball', '--place', '--at', '9,9']);
+  assert.deepEqual([first.ok, first.sent, first.hash], [true, false, undefined], JSON.stringify(first));
+  assert.match(first.made.told, /^Made light on this computer: .* triangles.* Your own file is unchanged\.$/);
+  assert.match(first.next, / god adopt \S+rich\.glb"? --name mine:statue --alias "stone ball" --place --at 9,9$/);
+  const said = cli(GOD, godHome, ['adopt', first.made.file, '--name', 'mine:statue', '--alias', 'stone ball', '--place', '--at', '9,9']);
   assert.equal(said.ok, true, JSON.stringify(said));
-  assert.match(said.made.told, /^Made light on this computer: .* triangles.* Your own file is unchanged\.$/);
   assert.ok(said.measured.triangles <= 80_000);
   assert.ok(readFileSync(model).equals(heavy), 'the owner\'s file as it was');
   const id = Object.values(said.placed.names)[0], there = await waitFor(() => { const n = node(id); return n.kind ? n : null; }, 20_000);

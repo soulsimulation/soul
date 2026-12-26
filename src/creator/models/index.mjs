@@ -5,7 +5,7 @@ import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { takeOpt, usage } from '../flags.mjs';
 import { problem } from './problem.mjs';
-import { change, inOneLine, sizeWords, tell, trueTo, wordsOf } from './words.mjs';
+import { ahead, change, inOneLine, sizeWords, tell, trueTo, wordsOf } from './words.mjs';
 
 /** The owner's answers taken out of `args`: only those that were given. */
 export function takeAnswers(args) {
@@ -54,7 +54,9 @@ function stopped(e) {
 /** `file` made light into the folder `out`, under the thing's own name `name`: `{ file, made }`, or `{ stop }` with the answer to print. */
 export async function madeForWorld(file, out, answers, name) {
   try {
-    const { convert } = await import('./convert.mjs'), { rich, report } = await convert(file, { ...answers, name, light: false });
+    // Said on the error stream, before the long part: the answer itself stays one piece of JSON.
+    const before = (need) => ahead(need) && console.error(ahead(need));
+    const { convert } = await import('./convert.mjs'), { rich, report } = await convert(file, { ...answers, name, light: false, ahead: before });
     mkdirSync(out, { recursive: true });
     const put = (as, bytes) => {
       const to = join(out, as), here = statSync(to, { throwIfNoEntry: false }), own = statSync(file);

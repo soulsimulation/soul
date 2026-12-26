@@ -7,7 +7,8 @@
 //   world's limits (the gateway's `assets::check::Limits`): its bytes, triangles, pictures. One within them goes as it is.
 //   A larger one is made to fit here, on the owner's computer (models/, soulsimulation/soulsimulation#10670): `made.told`
 //   says in one line what was changed and by how many millimetres the outline is off, and the light file is kept in
-//   `<home>/models-made/<namespace>.<name>/`. What only the owner knows stops it (`model.ask`: its size, a movement that
+//   `<home>/models-made/<namespace>.<name>/`. Nothing is sent then: `next` is the same command for the light file, once the
+//   owner has seen what was changed. What only the owner knows stops it (`model.ask`: its size, a movement that
 //   can't be kept, a picture that can't be read), and the last five words answer. The owner's file is never changed.
 // - **Uploaded**, as `upload` does; a held upload is `adopt.held` (kept, nothing defined: the world's host releases it).
 // - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
@@ -26,11 +27,13 @@
 //   or `--near`, souls#6463).
 
 import { otherNameWrong } from '../soul/clean.mjs';
+import { quotedWords } from '../cli/command-names.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn } from './models/problem.mjs';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
 /** The world's limits on a model (models/limits.mjs). */
@@ -298,6 +301,13 @@ function fits(buf) {
     && facts.bounds_mm.some((v) => v >= LIKELY[0] * 1000) && facts.bounds_mm.every((v) => v <= LIKELY[1] * 1000) && images.length <= WORLD.pictures && facts.textures.reduce((s, [w, h]) => s + w * h, 0) <= WORLD.points;
 }
 
+/** The same command for the light file that was made and shown: the owner's answers are already in it. */
+function withLight(a, file) {
+  const word = (w) => (/^[\w@+=:,./-]+$/.test(w) ? w : quotedWords(w)), at = a.place?.at, near = a.place?.near;
+  return [`${commandPrefix()} god adopt`, word(file), '--name', a.kind, ...(a.aliases ?? []).flatMap((n) => ['--alias', word(n)]), ...(a.like ? ['--like', word(a.like)] : []),
+    ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : [])].join(' ');
+}
+
 /**
  * `adopt`, in order: the file read and held to the limits; `--like`'s kind found and fitted (adopt.no-seat stops here,
  * nothing sent); uploaded; the record's tops and model written; saved; defined; placed when asked. `io`: `ask` (the
@@ -311,10 +321,13 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     like = library.find((e) => e.kind === a.like || e.kind.split('@')[0] === a.like || e.kind.split(':').pop() === a.like) ?? null;
     if (!like) throw refused('adopt.unknown-kind', `no kind ${a.like} in this home's library: \`find <words>\` names one`);
   }
-  // A GLB the world takes goes as it is; anything else, or one with the owner's answers, is made light here first.
+  // A GLB the world takes goes as it is, and so does the light file made and shown before; anything else, or one with the
+  // owner's answers, is made light here first, and then nothing is sent: they see what was changed before the world has it.
+  const folder = join(home, 'models-made', a.kind.replace(':', '.')), light = join(folder, 'rich.glb');
+  const shown = !a.answers && existsSync(light) && realpathSync(light) === realpathSync(a.file);
   let file = a.file, made = null;
-  if (a.answers || statSync(a.file).size > READS.file || !fits(readFileSync(a.file))) {
-    const done = await madeForWorld(a.file, join(home, 'models-made', a.kind.replace(':', '.')), a.answers ?? {}, a.kind.split(':')[1]);
+  if (!shown && (a.answers || statSync(a.file).size > READS.file || !fits(readFileSync(a.file)))) {
+    const done = await madeForWorld(a.file, folder, a.answers ?? {}, a.kind.split(':')[1]);
     if (done.stop) return done.stop;
     ({ file, made } = done);
   }
@@ -322,6 +335,10 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   const over = overLimit(facts);
   if (over) throw over;
   const { record: fit, fitted } = fitRecord({ kind: a.kind, facts, like }), record = withAliases(fit, a.aliases);
+  if (made) {
+    return { ok: true, sent: false, kind: a.kind, made, measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles }, next: withLight(a, file),
+      note: 'Nothing was sent. Tell your owner `made.told`, and look at the file if you can; `next` brings it into the world.' };
+  }
 
   const up = await ask({ op: 'upload', path: file }, 120_000);
   if (up?.ok === false) return up;
@@ -341,7 +358,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   mkdirSync(join(home, 'kinds-own'), { recursive: true });
   writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
-  const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(made ? { made } : {}), ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
+  const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
     measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
     ...(a.aliases ? {} : { names: `Souls find it only as "${a.kind.split(':')[1].replaceAll('_', ' ')}": say what else people call it, the same command with --alias '<other name>'` }) };

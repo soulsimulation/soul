@@ -10,8 +10,8 @@ When: your own models and pictures, tints.
   scaled to the model. Without `--like` it is solid scenery.
 - Name it in your own namespace (`mine:chair`, never `eden:` or `souls:`); other names: `--alias 'deck chair'`, each.
 - A world takes a model of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px, all inside the
-  GLB; a picture at most 2 MB. A larger GLB (to 250 MB) is made light here first; the owner's file stays as it is.
-  Read them `made.told`: what was changed, and how far the outline is off.
+  GLB; a picture at most 2 MB. A larger GLB (to 250 MB) is made light here first, and nothing is sent:
+  read them `made.told` (what changed, how far the outline is off), then run `next`.
 - `model.ask`: only your owner knows. Ask, then the same command with `--height 1.8` (metres), `--unit cm`, `--up z`
   (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; the model is kept and nothing is defined until they
