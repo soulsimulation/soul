@@ -718,7 +718,7 @@ async function settled(record) {
  *  the first; stopped for any reason, the same command goes on. */
 async function importFile(req) {
   const from = String(req.file ?? '');
-  let bytes, file, plan, record;
+  let bytes, file, plan, record, ruleLeft = null; // the weather rule of the file's world, where this one has not the same
   try {
     const { size } = statSync(from);
     if (size > IMPORT_MOST) return { ok: false, code: 'import.too-large', sent: false, detail: `the file is ${inMB(size)}, and an import takes at most ${inMB(IMPORT_MOST)}. Nothing changed` };
@@ -736,6 +736,8 @@ async function importFile(req) {
     if (why) return { ok: false, code: 'import.unsettled', sent: false, detail: `${why}, so nothing more was sent. What this import placed before stands, and ${again()}` };
     const target = exportOf(copy);
     plan = importOf(file, target, { pinned: Object.keys(pinned()), without: req.without === true, had: record });
+    ruleLeft = weatherRuleOf(file.nodes);
+    if (ruleLeft === weatherRuleOf(target.nodes)) ruleLeft = null;
     record.seen = highest(target.nodes.flatMap((n) => [n.id, ...(n.links ?? []).map((l) => l.id)]));
   } catch (e) { return { ok: false, code: e.code ?? 'import.format', detail: String(e.message ?? e).slice(0, 200) }; }
   if (plan.missing.length && !plan.said.left_out) {
@@ -748,10 +750,9 @@ async function importFile(req) {
   const models = await modelsSent(plan.placing(), file.models, modelAllowed, answer);
   if (models.ok === false) return models;
   try { record.matches(plan.matched()); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
-  const rule = weatherRuleOf(file.nodes), its = rule === weatherRuleOf(target.nodes) ? null : rule;
   const made = await runPlan(plan, req, record), { now, of, stood } = plan.stands();
   const { left_out, loads_left, ...rest } = plan.said;
-  const said = { ...(stood ? { stood } : {}), ...rest, ...(its ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${its}", which did not come along: this world's weather is as it was. ${ruleAdded(its)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
+  const said = { ...(stood ? { stood } : {}), ...rest, ...(ruleLeft ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${ruleLeft}", which did not come along: this world's weather is as it was. ${ruleAdded(ruleLeft)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
   if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';
   // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
