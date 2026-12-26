@@ -115,7 +115,7 @@ export function keptSaid(plan, file, target, again) {
   const both = (s, t) => { const [yours, theirs] = [name(t, target.words), name(s, file.words)]; return { ...(yours ? { yours } : {}), ...(theirs && theirs !== yours ? { theirs } : {}) }; };
   const twins = plan.twins.filter(([s]) => plan.ids.has(s.id)); // those that came in
   return {
-    ...(plan.kept.length ? { yours_kept: plan.kept.slice(0, YOURS_SAID).map(({ file: s, here: t, stays }) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), differs: stays.map((k) => (k === 4 ? 'name' : Number.isInteger(k) ? `field ${k}` : k)), ...(stays.includes('place') ? { at: at(t), theirs_at: at(s) } : {}) })), ...more('yours_kept', plan.kept), ...(plan.kept.some((k) => k.stays.some(Number.isInteger)) ? { take_theirs: again('--over-mine') } : {}) } : {}),
+    ...(plan.kept.length ? { yours_kept: plan.kept.slice(0, YOURS_SAID).map(({ file: s, here: t, stays }) => ({ thing: t.id, kind: plainKind(t.kind), ...both(s, t), differs: stays.map((k) => (k === 4 ? 'name' : Number.isInteger(k) ? `field ${k}` : k)), ...(stays.includes('place') ? { at: at(t), theirs_at: at(s) } : {}) })), ...more('yours_kept', plan.kept), ...(plan.kept.some((k) => k.takes) ? { take_theirs: again('--over-mine') } : {}) } : {}),
     ...(plan.land_kept.length ? { land_kept: plan.land_kept } : {}),
     ...(plan.land_kept.length || plan.said.with_the_land ? { take_land: plan.land_fits ? again('--with-land') : 'only into a world where nothing stands: here the file\'s land would change the ground under what you have' } : {}),
     ...(plan.no_room.length ? { no_room: plan.no_room.slice(0, YOURS_SAID).map(({ node, inside, yours }) => { const t = target.nodes.find((n) => n.id === yours), [own, theirs] = [t && name(t, target.words), name(node, file.words)]; return { kind: plainKind(node.kind), ...(theirs ? { theirs } : {}), at: at(node), thing: yours, ...(own ? { yours: own } : {}), ...(inside ? { with_in_it: inside } : {}) }; }), ...more('no_room', plan.no_room) } : {}),
@@ -506,13 +506,14 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     }
     if (!takes && !land_ && s.pose && !same(s.pose.orientation.map(Number), t.pose?.orientation.map(Number))) stays.push('turn');
     if (!copy && !land_ && s.pose && !same(atOf(s), t.pose?.at.map(Number))) stays.push('place');
-    if (stays.length) kept.push({ file: s, here: t, stays });
+    if (stays.length) kept.push({ file: s, here: t, stays, takes: stays.some((k) => Number.isInteger(k) && (!drawn_ || k === 4)) });
   }
   // Places by level: a level goes once every node above it is answered.
   const levels = [];
   for (const n of placed) { const d = depth.get(n.id); (levels[d] ??= []).push(n); }
   // and the kinds the file defines before every thing of them
   const todo = levels.filter(Boolean).flat().sort((a, b) => definesKind(b) - definesKind(a));
+  const both = new Set(matched.map(([s]) => s.id)), comesWith = (of) => [...of].filter((id) => !both.has(id)).length - 1; // but the thing itself, and what the world has already
   const noRoom = [], byThis = new Set(before); // `byThis`: what this import placed, now and in earlier runs
   let waiting = null, sent = {}; // the batch sent and not yet answered: name -> source id, and what it counts
   const spot = (n) => {
@@ -522,7 +523,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
     return { atUm: atOf(n), orientation: p.orientation.map(Number), ...(p.slot !== undefined ? { slot: p.slot } : {}), ...(sup ? { support: sup } : {}) };
   };
   return {
-    counts, missing, looks_kept, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, andAllIn(file.nodes, [x[0].id]).size - 1]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
+    counts, missing, looks_kept, kept, land_kept: [...landKept], land_fits: bare || fits(), withLand, landOnly, twins: twins.map((x) => [...x, comesWith(andAllIn(file.nodes, [x[0].id]))]), nowhere: placed.filter((n) => riseOf(n) === null), lacks: lacks.map((n) => n.id), matched: () => matched.map(([s, t]) => [s.id, t.id]),
     /** How many of the file's things stand in the world now, of how many. */
     stands: () => ({ now: matched.length + stood + counts.placed, of: file.nodes.length, stood }),
     /** The batch `next` gave, not answered yet: name -> the file's id. */
@@ -583,7 +584,7 @@ function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: 
       const of = andAllIn(file.nodes, [src.id]), back = [...waiting.values()].map((id) => byId.get(id)).filter(Boolean);
       todo.splice(0, todo.length, ...[...back, ...todo].filter((n) => !of.has(n.id)));
       pending.splice(0, pending.length, ...pending.filter((l) => !l.ends.some((e) => of.has(e)) && !of.has(l.door)));
-      noRoom.push({ node: src, inside: of.size - 1, yours });
+      noRoom.push({ node: src, inside: comesWith(of), yours });
       waiting = null;
       return true;
     },

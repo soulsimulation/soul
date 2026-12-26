@@ -219,6 +219,7 @@ export class Away {
       // soulsimulation#9773: kept words the turn was not shown whole stay, and wake once more
       const unread = this.inbox?.handled(c.wakes.filter(w => ids.has(w.wakeId)).flatMap(w => w.inboxIds ?? []), false) ?? [];
       const again = unread.length ? this.inbox.owed(unread) : [];
+      this.wakes.took(c.wakes.filter(w => ids.has(w.wakeId)).map(w => w.rule));
       c.wakes = c.wakes.filter(w => !ids.has(w.wakeId));
       if (again.length) this.inbox.wake(again);
       c.messages = c.messages.filter(x => !ids.has(x));

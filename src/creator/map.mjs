@@ -4,16 +4,30 @@
 // Read only. A centre is its frames' spots added up, mm in each parent, so a thing inside a turned frame is approximate;
 // a building or anything on the open ground is exact. At most MAP_MOST of each, the rest counted. A thing's name is its
 // own (describe's `name`: a title, a name given it), never the words its other fields hold (#5006 row 17); a building
-// is the thing whose rooms stand in it, directly or on its floors.
+// is the thing whose rooms stand in it, directly or on its floors. What is laid along a line or over an area stands at
+// its parent's origin: its line or outline (the daemon's `space`) says where it is and how big.
 export const MAP_MOST = 30;
 const ROAD = /(^|[:_-])(road|footpath|path|street|lane|track|bridge)($|[_-])/;
 const ROOM = /:room$/, FLOOR = /:floor$/;
 const m = (mm) => Math.round(mm / 100) / 10; // metres, to 10 cm
 
+/** What a node of `space` with a line (`width` wide) or an outline covers, mm in its own frame: `{ middle: [x, z], size: [w, d] m }`,
+ *  a line's `along: { length, width }` m too; null for a thing that stands at a point. */
+function laidOver(n) {
+  const line = n.line?.length > 1 ? n.line : null, ring = n.outline?.length > 2 ? n.outline : line;
+  if (!ring) return null;
+  const half = ring === line ? Number(n.width ?? 0) / 2 : 0, across = (k) => { const v = ring.map((p) => p[k]); return [Math.min(...v) - half, Math.max(...v) + half]; };
+  const [[x0, x1], [z0, z1]] = [across(0), across(1)];
+  const length = line?.slice(1).reduce((t, b, i) => t + Math.hypot(b[0] - line[i][0], b[1] - line[i][1]), 0);
+  return { middle: [(x0 + x1) / 2, (z0 + z1) / 2], size: [m(x1 - x0), m(z1 - z0)], ...(line ? { along: { length: m(length), ...(n.width ? { width: m(n.width) } : {}) } } : {}) };
+}
+
 /** `{ ok, extent, arrives, buildings, named, roads, zones }`, each list `{ shown: [...], more }`; `arrives` is where
- *  the world's host puts new Souls, `[x, z]` metres on the open ground, or null when the world says none. */
-export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, pointField = 93 } = {}) {
+ *  the world's host puts new Souls, `[x, z]` metres on the open ground, or null when the world says none. `shapes`: the
+ *  nodes of the daemon's `space`, for what is laid. */
+export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, pointField = 93, shapes = [] } = {}) {
   const nodes = new Map(d.nodes.map((n) => [String(n.id), n]));
+  const laid = new Map(shapes.map((n) => [String(n.id), laidOver(n)]).filter(([, l]) => l));
   const world = new Map();
   const centre = (id, k = 0) => {
     if (world.has(id)) return world.get(id);
@@ -24,8 +38,11 @@ export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, poin
     world.set(id, p);
     return p;
   };
-  const size = (n) => { const b = entries[String(n.kind).split('@')[0]]?.geometry?.bounds_mm; return Array.isArray(b) ? [m(b[0]), m(b[2])] : null; };
-  const row = (n) => { const [x, , z] = centre(String(n.id)), s = size(n); return { id: n.id, kind: n.kind, ...(typeof n.name === 'string' ? { name: n.name } : {}), at: [m(x), m(z)], ...(s ? { size: s } : {}) }; };
+  const size = (n) => { const l = laid.get(String(n.id)); if (l) return l.size; const b = entries[String(n.kind).split('@')[0]]?.geometry?.bounds_mm; return Array.isArray(b) ? [m(b[0]), m(b[2])] : null; };
+  const row = (n) => {
+    const [x, , z] = centre(String(n.id)), s = size(n), l = laid.get(String(n.id)), [mx, mz] = l?.middle ?? [0, 0];
+    return { id: n.id, kind: n.kind, ...(typeof n.name === 'string' ? { name: n.name } : {}), at: [m(x + mx), m(z + mz)], ...(s ? { size: s } : {}), ...(l?.along ?? {}) };
+  };
   const list = (rows) => ({ shown: rows.slice(0, MAP_MOST), ...(rows.length > MAP_MOST ? { more: rows.length - MAP_MOST } : {}) });
   const byX = (a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1];
   // the ground: a root's child that holds the world's things (the one most of them stand in)
