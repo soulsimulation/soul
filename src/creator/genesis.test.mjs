@@ -133,6 +133,7 @@ test('values: bytes, ids, depth', () => {
 test('the command: export and import take a file, made absolute', () => {
   assert.match(requestOf(['export']).req.file, /[\\/]world\.souls\.json$/);
   assert.equal(requestOf(['import', '/w/a.json']).req.file, resolve('/w/a.json'));
+  assert.equal(requestOf(['import', '/w/a.json', '--claim', 'c:1a2b3c4d']).req.claim, 'c:1a2b3c4d');
   assert.throws(() => requestOf(['import']), { code: 'usage' });
 });
 

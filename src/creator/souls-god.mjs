@@ -643,6 +643,7 @@ export const FIX = {
   'import.model': 'the model a kind of the file is drawn by is neither in the file nor in this world: export again with this client where the kind comes from, then import that file',
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
+  'import.under-claim': 'ask the world\'s creator to import it; under a claim, `place` and `batch` build',
   'import.kind-missing': 'the same command with --without-them brings the rest, without those things and what stands in or on them; or make the kinds here first (`define`)',
   'import.no-ground': 'make land there first (`land extend`, `land flatten`), or import into a world where nothing stands: the file\'s land goes in with its things there',
   'import.land-under-things': 'the same command without --with-land brings the things and leaves your land; or import into a world where nothing stands',
@@ -1506,7 +1507,7 @@ export function requestOf(argv) {
   if (verb === 'export' || verb === 'import') {
     const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over', '--dry': 'dry' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
     if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine] [--dry]' : '[file]'}`);
-    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}) }, creator };
+    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}), ...(verb === 'import' ? under : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'make' || (verb === 'check' && rest[0] === 'make')) return { make: verb === 'make' ? makeOf(rest) : { ...makeOf(rest.slice(1)), dry: true }, creator };
@@ -2459,7 +2460,7 @@ if (isMain(import.meta.url)) {
     }
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
-    if (scoped && req && (req.op === 'edit' || req.op === 'check') && req.claim === undefined) req = { ...req, claim: scoped };
+    if (scoped && req && ['edit', 'check', 'import'].includes(req.op) && req.claim === undefined) req = { ...req, claim: scoped };
     if (asked.adopt) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
