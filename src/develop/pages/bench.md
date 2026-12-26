@@ -11,7 +11,7 @@ When: a world runs here already: stop it, see it, film it, more Souls, a second 
   `<f>/god help`.
 - **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"height": 1.6}}]}`, then
   `<f>/soul cast up <file> --world <a>`. Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
-- **Together:** send each its own act, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
+- **Together:** an act for each, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
   `<f>/soul Noor rule add "in 1m" act sit:<id>`. Who sits there: `<f>/god describe <id>`, `holds`.
 - **A picture** (needs `--page`, and a browser with a graphics card): `<f>/soul recordings setup` says what is missing; on your
   owner's yes `<f>/soul recordings setup --yes`. Then `<f>/soul shoot <name> --page <a> --out <file.png>`.
