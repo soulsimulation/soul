@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#10670: glTF with files beside it, OBJ, and what goes through the owner's own Blender. A model
 // from a stranger must not carry a file of the owner's into a world, nor hang or fill this computer.
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -216,6 +216,27 @@ test('only what belongs to the model itself is taken from a .blend: the lists ho
   const all = [NODES.GeometryNode, NODES.FunctionNode, NODES.ShaderNode, NODES.Node, MODIFIERS, DATA_KINDS].map((l) => l.trim().split(/\s+/));
   assert.ok(all[0].length > 200 && all[4].length > 50 && all[5].length > 30);
   assert.deepEqual(all.flat().filter((n) => /^Import|^Bake$|Simulation|CACHE|FLUID|OCEAN|^volumes$|^cache_files$/.test(n)), []);
+});
+
+const real = blenderHere();
+test('a picture in tiles is read like any other: only files beside the model', { skip: !real || !posix ? 'no Blender here' : false }, async () => {
+  const at = folder({ 'one.png': red, 't.1001.png': red }), work = join(folder({ 't.png': red }), 'make.py');
+  symlinkSync(join(work, '..', 't.png'), join(at, 't.1002.png'));
+  writeFileSync(work, `
+import bpy
+for name in ('one', 't.1001'):
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.mesh.primitive_cube_add()
+    m = bpy.data.materials.new('Paint'); m.use_nodes = True; bpy.context.object.data.materials.append(m)
+    n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = bpy.data.images.load(${JSON.stringify(at)} + '/' + name + '.png')
+    if name != 'one': n.image.source = 'TILED'; len(n.image.tiles) > 1 or n.image.tiles.new(1002); n.image.filepath = ${JSON.stringify(at)} + '/t.1001.png'
+    m.node_tree.links.new(n.outputs[0], next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
+    bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(at)} + '/' + name + '.blend')
+`);
+  const made = spawnSync(real, ['--background', '--factory-startup', '--python-exit-code', '3', '--python', work], { stdio: 'ignore', timeout: 60_000 });
+  assert.equal(made.status, 0);
+  const one = await readModel(join(at, 'one.blend')), tiles = await readModel(join(at, 't.1001.blend'));
+  assert.deepEqual([one.pictures.length, one.notes.filter((n) => n.code === 'picture.missing').length], [1, 0]);
+  assert.deepEqual([tiles.pictures.length, tiles.notes.filter((n) => n.code === 'picture.missing').map((n) => n.where)], [0, ['t.1001.png']]);
 });
 
 test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {

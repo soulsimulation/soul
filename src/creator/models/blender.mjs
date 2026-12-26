@@ -90,15 +90,16 @@ for f in bpy.data.fonts:
 gone = {}
 for i in list(bpy.data.images):
     if i.source not in ('FILE', 'SEQUENCE', 'TILED', 'MOVIE'): continue
-    # Whole inside the file.
-    if (i.source == 'FILE' and i.packed_file and not i.use_multiview) or (i.source == 'TILED' and len(i.packed_files) >= len(i.tiles)): continue
-    path = bpy.path.abspath(i.filepath, library=i.library)
-    if inside(path): continue
-    # The maker's own folder, often: the same file name beside the model is what is meant.
-    near = [os.path.join(home, *d, last(i.filepath)) for d in ([], ['textures'], ['Textures'])]
-    near = [n for n in near if last(i.filepath) and inside(n)]
-    if near and not i.library: i.filepath = near[0]; i.reload()
-    else: gone[i.name_full] = last(i.filepath) or i.name
+    # One picture in one file: of tiles, a film, a row of pictures or two eyes the name says only where the first lies.
+    one, named = i.source == 'FILE' and not i.use_multiview, last(i.filepath)
+    if one and i.packed_file: continue
+    # Beside the model, where its name leads or, as often, under the same name: the maker's folder was another.
+    near = [bpy.path.abspath(i.filepath, library=i.library)] + [os.path.join(home, *d, named) for d in ([], ['textures'], ['Textures']) if named]
+    at = next((os.path.realpath(n) for n in near if inside(n)), None) if one else None
+    # From here on it has the name of the very file that was looked at, no link to it; one out of another file keeps its own.
+    if at and i.library and os.path.realpath(near[0]) != at: at = None
+    if at and not i.library: i.filepath = at; i.reload()
+    if not at: gone[i.name_full] = named or i.name
 shown = [o for o in bpy.context.view_layer.objects if o.visible_get()]
 said['moves'] = sum(1 for o in shown if o.type == 'ARMATURE' or (o.animation_data and (o.animation_data.action or len(o.animation_data.nla_tracks))) or (o.type == 'MESH' and o.data.shape_keys))
 if kind == 'blend' and bpy.context.scene.unit_settings.system != 'NONE': said['unit'] = bpy.context.scene.unit_settings.scale_length
