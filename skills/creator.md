@@ -95,6 +95,7 @@ of the index below: stop here; come back for what a task needs.
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
+- `shapes`: drawing a thing yourself: every shape and its fields.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
