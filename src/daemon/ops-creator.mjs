@@ -14,7 +14,7 @@ import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { ownNames } from '../creator/own-names.mjs';
-import { checkFile, exportOf, importOf, keptSaid, viewOf, weatherRuleOf, awaySaid, cameSaid, stoppedSaid } from '../creator/genesis.mjs';
+import { checkFile, exportOf, importOf, keptSaid, viewOf, standsUnboxed, weatherRuleOf, awaySaid, cameSaid, stoppedSaid } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
@@ -756,12 +756,18 @@ async function settled(record) {
   else { if (was && (await ageAfter({ newer: true })).stale) return UNREACHED; record.took(was ? foundIn(ask, exportOf(copy, { tiles: false }).nodes) : null); }
   return null;
 }
-/** Half the width and depth of a kind and its height, µm, by its entry in this home or the file's own definition of it; null when neither says. */
-function halves(nodes) {
+/** The record of a kind: the file's own definition of it, else its entry in this home; undefined when neither has it. */
+function recordOfKind(nodes) {
   const held = kindsIn(join(home, 'kinds')), made = new Map(nodes.filter((n) => n.fields?.[1] && n.fields?.[2]?.hex).map((n) => [n.fields[1], n.fields[2].hex]));
   return (kind) => {
-    let b = held[String(kind).split('@')[0]]?.geometry?.bounds_mm;
-    if (made.has(kind)) try { b = JSON.parse(Buffer.from(made.get(kind), 'hex').toString('utf8')).geometry?.bounds_mm; } catch { /* no record of its own */ }
+    if (made.has(kind)) try { return JSON.parse(Buffer.from(made.get(kind), 'hex').toString('utf8')); } catch { /* no record of its own */ }
+    return held[String(kind).split('@')[0]];
+  };
+}
+/** Half the width and depth of a kind and its height, µm, by its record (`recordOfKind`); null when that doesn't say. */
+function halves(entry) {
+  return (kind) => {
+    const b = entry(kind)?.geometry?.bounds_mm;
     return Array.isArray(b) && b.length === 3 && b.every(Number.isFinite) ? [b[0] * 500, b[2] * 500, b[1] * 1000] : null;
   };
 }
@@ -791,9 +797,9 @@ async function importFile(req) {
     const target = exportOf(copy);
     const { liftOf: heightsOf } = await import('../creator/named.mjs'), kinds = pinned(), apart = ownNames(file, target, { pinned: Object.keys(kinds), nameOf: (entry) => { try { return definedKind({ entry }); } catch { return null; } } });
     file = apart.file;
-    const half = halves(file.nodes), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
+    const entry = recordOfKind(file.nodes), half = halves(entry), unboxed = (kind) => standsUnboxed(entry(kind)), slotsIn = (all) => Object.entries(all).map(([k, of]) => [k.split('@')[0], new Set(Object.keys(of?.slots ?? {}).map(Number))]);
     const known = knownHeld(), slots = new Map([...slotsIn(knownHere(known, [...known.values()].map((k) => k.full))), ...slotsIn(kinds)]);
-    plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, known, definition: wire.definitionKind?.(), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half,
+    plan = importOf(file, target, { pinned: Object.keys(kinds), slots: (kind) => slots.get(kind) ?? null, known, definition: wire.definitionKind?.(), without: req.without === true, land: req.land === true, over: req.over === true, had: record, half, unboxed,
       heights: { here: await heightsOf(target), there: await heightsOf(file) } });
     const renamed = Object.entries(apart.renamed);
     if (renamed.length) Object.assign(plan.said, { renamed: Object.fromEntries(renamed.slice(0, KINDS_SAID).map((of) => of.map((k) => cleanName(k, 64)))), ...(renamed.length > KINDS_SAID ? { more_renamed: renamed.length - KINDS_SAID } : {}) });
