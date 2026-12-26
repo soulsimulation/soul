@@ -1,6 +1,7 @@
 // The record of an import under way (soulsimulation/soulsimulation#10986): what it keeps, and what an edit nobody answered made.
 import { strict as assert } from 'node:assert';
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -35,7 +36,23 @@ test('a line the client did not finish writing was never written; a record that 
   b.took({ [`${F}-2`]: `${W}-8` });
   assert.equal(recordOf(home, 'w1', Buffer.from('file')).placed.size, 2);
   writeFileSync(path, readFileSync(path, 'utf8').replace('{"took"', '{"to'));
-  assert.throws(() => recordOf(home, 'w1', Buffer.from('file')), { code: 'import.record' });
+  assert.throws(() => recordOf(home, 'w1', Buffer.from('file')), { code: 'import.record-unread' });
+});
+
+test('after a write that failed this run writes nothing more, and the next reads what stood before it', (t) => {
+  const home = folder(t), a = recordOf(home, 'w1', Buffer.from('file'));
+  a.asks({ sequence: 5, actor: 'x', seen: {}, rows: [], sets: ['g 40'] });
+  a.took({ [`${F}-1`]: `${W}-7` });
+  const real = fs.appendFileSync;
+  fs.appendFileSync = (p, s) => { real(p, s.slice(0, 20)); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+  syncBuiltinESMExports();
+  try { assert.throws(() => a.asks({ sequence: 6, actor: 'x', seen: {}, rows: [], sets: [] }), { code: 'import.record' }); } finally { fs.appendFileSync = real; syncBuiltinESMExports(); }
+  a.took(null);
+  assert.throws(() => a.asks({ sequence: 7, actor: 'x', seen: {}, rows: [], sets: [] }), { code: 'import.record' });
+  const b = recordOf(home, 'w1', Buffer.from('file'));
+  assert.deepEqual([[...b.placed], [...b.set], b.asked()], [[[`${F}-1`, `${W}-7`]], ['g 40'], null]);
+  b.asks({ sequence: 8, actor: 'x', seen: {}, rows: [], sets: ['g 41'] }); b.took(null);
+  assert.deepEqual([...recordOf(home, 'w1', Buffer.from('file')).set], ['g 40'], 'one that was not made set nothing');
 });
 
 test('what an unanswered edit made is found by its place and the order of its operations; a like thing from before is not taken for it', () => {

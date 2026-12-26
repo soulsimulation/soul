@@ -15,7 +15,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { checkFile, exportOf, importOf, viewOf } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
-import { foundIn, highest, recordOf, rowsAsked } from '../creator/import-record.mjs';
+import { foundIn, highest, recordOf, rowsAsked, setsAsked } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
@@ -427,21 +427,31 @@ async function editOnce(req) {
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
   let frame = null; // the receipt as it came, for the entries an undo or a redo made
+  let asked = false; // the upload's own answer was lost, and the world was asked what became of the edit
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
     // `unread`: what it means when a world before #10541 refuses it unread (`unreadEdits`)
     const unread = of !== null ? UNNAMED : w.ops.some((o) => o.op === 'rows-out') ? NO_ROWS_OUT : null;
-    editsWaiting.set(sequence, Object.assign((a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
+    editsWaiting.set(sequence, Object.assign((a, f) => { if (asked && a?.reason === 'intent.seq-in-use') return; /* it is under way: its own answer comes */ clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); }, { unread }));
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
-    if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
+    // soulsimulation/soulsimulation#10986: refused by the gateway, it never went on; but an upload whose answer was lost (a
+    // timeout, a cut line, a proxy's page) may have reached the world, which is asked before anybody sends it again
+    if (r && !r.startsWith('edit.bulk-')) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
+    if (r) {
+      for (const end = performance.now() + REACHED_WITHIN; !daemon.signedIn && editsWaiting.has(sequence) && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 250));
+      if (!daemon.signedIn) editsWaiting.get(sequence)?.(null);
+      else if (editsWaiting.has(sequence)) { asked = true; askAgain(sequence); }
+      const a = await got;
+      if (asked && a?.answer !== 1 && a?.reason === 'edit.node-unknown' && (!a.detail || String(a.detail).includes(NOWHERE))) return closing({ ok: false, code: r, sequence, sent: false, detail: 'the edit did not reach the world, and nothing changed' }, null, { now: true });
+    }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
-  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
+  if (!a || (asked && ['intent.stale-seq', 'agent.replaced'].includes(a.reason))) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
     // This daemon's own edits, newest last. The world's history holds the page's too, so a whole build is undone by what
     // the world says stands (`undoBuild`), and by this list only in a world that cannot say (`undoBuildOwn`).
@@ -577,12 +587,14 @@ function batchOf(ops, claim, meant) {
   return JSON.stringify(claim === undefined ? list : { claim: String(claim), ops: list });
 }
 
+/** The fields not brought, by the kind they are of: the names are the file's. */
+const fieldsSaid = (by) => Object.fromEntries([...[...by].slice(0, KINDS_SAID).map(([k, n]) => { const at = k.lastIndexOf(' '); return [`${cleanName(k.slice(0, at), 64)}${k.slice(at)}`, n]; }), ...(by.size > KINDS_SAID ? [['more fields', by.size - KINDS_SAID]] : [])]);
 /** How far an import got: its edits, what it placed and set, and what it did not bring over. */
 const summary = (plan, edits, started) => ({
   edits, placed: plan.counts.placed, set: plan.counts.set, matched: plan.counts.matched, seconds: Math.round((performance.now() - started) / 100) / 10,
   linked: plan.counts.linked,
   ...(plan.counts.links ? { links_not_brought: plan.counts.links } : {}),
-  ...(plan.counts.dropped ? { fields_not_brought: Object.fromEntries(plan.counts.droppedFields) } : {}),
+  ...(plan.counts.dropped ? { fields_not_brought: fieldsSaid(plan.counts.droppedFields) } : {}),
 });
 
 /** World time now: the copy's clock mapping (E7b), else the machine's clock, as a world without a mapping runs on it
@@ -629,7 +641,7 @@ async function runPlan(plan, under = {}, record = null) {
   const made = []; // their answers, for what the world says beside its receipts
   let seen = record?.seen;
   const asks = (ops) => (sequence) => {
-    try { record.asks({ sequence, actor: actorHere(), seen, rows: rowsAsked(ops, plan.names()) }); return null; } catch (e) { return { code: e.code ?? 'import.record', detail: e.message }; }
+    try { record.asks({ sequence, actor: actorHere(), seen, rows: rowsAsked(ops, plan.names()), sets: setsAsked(ops) }); return null; } catch (e) { return { code: e.code ?? 'import.record', detail: e.message }; }
   };
   for (let ops; (ops = plan.next());) {
     const a = await answer({ op: 'edit', ops, ...named, ...(record ? { going: asks(ops) } : {}) });
@@ -658,20 +670,24 @@ const kindsSaid = (by) => { const all = Object.entries(by); return Object.fromEn
 const REACHED_WITHIN = 20_000;
 const UNREACHED = 'this world is not reached now';
 let importing = null; // the record of the import under way
+const NOWHERE = `${'0'.repeat(32)}-0`; // an id no world gives
+/** Sends something that changes nothing, under the number of an edit nobody answered (`outcomeOf`). */
+function askAgain(sequence) {
+  const bytes = wire.wireEdit(scope, seat.grant.counter, true, BigInt(sequence), unhex(daemon.copyVersion), JSON.stringify([{ op: 'remove', node: NOWHERE }]));
+  state.unanswered = state.unanswered.filter((s) => s !== sequence);
+  send(bytes, sequence, 1);
+}
 /** What became of an edit sent as `sequence` and not answered here: something that changes nothing is sent under the same
  *  number, and the world answers a number once. So this is that edit's own answer, now or when it is done, or, when it
  *  never came, the refusal of this one, and it can never come any more. → its `names`, null when it was not made, `{ old: true }`
  *  when the world keeps that answer no longer, `{ why }` when nobody can say now. */
 async function outcomeOf(sequence) {
   if (!daemon.signedIn || !daemon.copyVersion) return { why: UNREACHED };
-  const nothing = JSON.stringify([{ op: 'remove', node: `${'0'.repeat(32)}-0` }]);
-  const bytes = wire.wireEdit(scope, seat.grant.counter, true, BigInt(sequence), unhex(daemon.copyVersion), nothing);
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, EDIT_BULK_WITHIN);
     editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
   });
-  state.unanswered = state.unanswered.filter((s) => s !== sequence);
-  send(bytes, sequence, 1);
+  askAgain(sequence);
   const a = await got;
   if (!a || ['intent.seq-in-use', 'agent.replaced'].includes(a.reason)) return { why: 'the world did not say yet whether the last edit of this import was made' };
   return a.answer === 1 ? { names: a.names ?? {} } : a.reason === 'intent.stale-seq' ? { old: true } : null;

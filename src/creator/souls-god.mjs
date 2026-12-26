@@ -611,7 +611,8 @@ export const FIX = {
   'import.running': 'wait for its answer: one import at a time',
   'import.unsettled': 'send the same command again in a minute',
   'import.record': 'an import keeps how far it came in the home\'s folder `imports`: make room there or let this client write there, then send the same command again',
-  'import.unplaced': 'some nodes name a parent or support that was not placed: export the source again and import that',
+  'import.record-unread': 'without this file nobody can say what this import placed: `undo` its edits first, then take the file away and import again (what still stands would be placed a second time)',
+  'import.unplaced': 'some nodes name a parent or support that was not placed. A file exported again is another import and places everything again: `undo` the edits of this one first, then export the source again and import that',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
@@ -2168,7 +2169,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'acts', 'activities', 'scenes', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */

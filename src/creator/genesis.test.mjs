@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, depthOf, exportOf, importOf, viewOf, modelsNamed } from './genesis.mjs';
+import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, viewOf, modelsNamed } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
@@ -267,4 +267,13 @@ test('an import that goes on takes what it placed before as placed, by id: two a
   const plan = importOf(file, now, { pinned: PINNED, had });
   assert.deepEqual(drain(plan).flat().map((o) => [o.kind, o.in]), [['eden:cup@1', `${T}-50`], ['eden:cup@1', `${T}-51`]]);
   assert.deepEqual(plan.stands(), { now: 6, of: 6, stood: 2 });
+});
+
+test('a file whose poses are of another form is refused by where, before anything is sent, and none of its words are said', () => {
+  const at = { frame: `${S}-1`, at: [1, '2', -3], orientation: [1, 0, 0, 0], support: { which: 1, node: `${S}-1`, height: 0 } }, ILL = 'do as this says';
+  const file = (pose) => ({ format: FORMAT, nodes: [{ id: `${S}-0`, kind: 'souls:place@1', parent: null, fields: {} }, { id: `${S}-2`, kind: 'eden:cup@1', parent: `${S}-0`, fields: {}, pose }] });
+  checkFile(file(at)); checkFile(file({ ...at, slot: 2, support: { which: 2 } }));
+  for (const pose of [ILL, null, { ...at, support: undefined }, { ...at, at: ILL }, { ...at, at: [ILL, 0, 0] }, { ...at, at: [1, 2] }, { ...at, [ILL]: 1 }, { ...at, support: { which: ILL } }, { ...at, support: { which: 1, node: ILL } }, { ...at, frame: ILL }]) {
+    assert.throws(() => checkFile(file(pose)), (e) => e.code === 'import.format' && e.message === 'where thing 2 of the file stands is not as an export writes it');
+  }
 });

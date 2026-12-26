@@ -123,7 +123,8 @@ const wordsRef = (v) => (v instanceof Map && v.size === 1 && isId(v.get(21)) ? i
 
 // --- import --------------------------------------------------------------------------------------------------------
 
-const HOLDS = { file: ['format', 'world', 'at', 'nodes', 'bodies', 'names', 'words', 'models'], node: ['id', 'kind', 'parent', 'fields', 'pose', 'links'], link: ['id', 'type', 'ends', 'owner'] };
+const HOLDS = { file: ['format', 'world', 'at', 'nodes', 'bodies', 'names', 'words', 'models'], node: ['id', 'kind', 'parent', 'fields', 'pose', 'links'], link: ['id', 'type', 'ends', 'owner'],
+  pose: ['frame', 'slot', 'at', 'orientation', 'support'], support: ['which', 'node', 'height'] };
 const ID = /^[0-9a-f]{32}-\d{1,20}$/, KIND = /^[\w.-]+:[\w./-]+(?:@\w+)?$/;
 /** Refuses a file that is not as `exportOf` writes one. It may be somebody else's: more than an export holds is refused, not
  *  passed on, and a refusal says where, never what it read there. */
@@ -131,7 +132,11 @@ export function checkFile(file) {
   const no = (where) => { throw Object.assign(new Error(`${where} is not as an export writes it`), { code: 'import.format' }); };
   const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), only = (v, of) => plain(v) && Object.keys(v).every((k) => HOLDS[of].includes(k));
   if (!only(file, 'file') || file.format !== FORMAT || !Array.isArray(file.nodes)) no('the file');
+  const whole = (v) => Number.isSafeInteger(v) || (typeof v === 'string' && /^-?\d{1,20}$/.test(v)), some = (v, of) => v === undefined || of(v), id = (v) => ID.test(v);
+  const pose = (p) => only(p, 'pose') && (p.frame === null || ID.test(p.frame)) && some(p.slot, whole) && [[p.at, 3], [p.orientation, 4]].every(([v, n]) => Array.isArray(v) && v.length === n && v.every(whole))
+    && only(p.support, 'support') && whole(p.support.which) && some(p.support.node, id) && some(p.support.height, whole);
   file.nodes.forEach((n, k) => {
+    if (n?.pose !== undefined && !pose(n.pose)) no(`where thing ${k + 1} of the file stands`);
     if (!only(n, 'node') || !ID.test(n.id) || !KIND.test(n.kind) || (n.parent !== null && !ID.test(n.parent)) || !plain(n.fields) || !Object.keys(n.fields).every((f) => /^\d{1,20}$/.test(f))) no(`thing ${k + 1} of the file`);
     if (definesKind(n) && n.fields[1] !== undefined && !KIND.test(n.fields[1])) no(`thing ${k + 1} of the file, a kind's definition,`);
     if (n.links !== undefined && !(Array.isArray(n.links) && n.links.every((l) => only(l, 'link') && ID.test(l.id) && KIND.test(l.type) && Array.isArray(l.ends) && l.ends.every((e) => ID.test(e))))) no(`a link of thing ${k + 1} of the file`);
@@ -245,9 +250,11 @@ const SELF = { get: (id) => id };
  * file does not define, are `missing`, each with how many things are of it; `without` leaves those things out, with all that
  * stands in or on them (`left_out`).
  * `had`: what an import of this file into this world that stopped had come to (`import-record.mjs`): `placed` and `matched`,
- * the file's id to the world's. What was placed and still stands is that node, and is not touched again.
+ * the file's id to the world's, and `set`, the world's fields it had set. What was placed and still stands is that node, and
+ * is not touched again; nor is a field that was set. What the world held was found by the first run: what has come since is
+ * somebody's own, though it be the only one of its kind there.
  */
-export function importOf(file, target, { pinned = [], without = false, had = { placed: new Map(), matched: new Map() } } = {}) {
+export function importOf(file, target, { pinned = [], without = false, had = {} } = {}) {
   if (file?.format !== FORMAT || !Array.isArray(file.nodes)) throw Object.assign(new Error(`not a ${FORMAT} file`), { code: 'import.format' });
   const known = new Set([...pinned, ...file.nodes.flatMap((n) => [n.kind, ...(definesKind(n) && n.fields?.[1] ? [n.fields[1]] : [])])].map(plainKind));
   const rest = atRest(file.nodes, known), said = { ...(rest.doing ? { under_way: rest.doing } : {}), ...(rest.laid ? { loads_laid: rest.laid } : {}), ...(rest.left.length ? { loads_left: rest.left } : {}) };
@@ -258,7 +265,7 @@ export function importOf(file, target, { pinned = [], without = false, had = { p
     { said: { ...said, left_out, ...(gone.size > plan.lacks.length ? { left_out_with_them: gone.size - plan.lacks.length } : {}) } });
 }
 
-function planOf(file, target, pinned, had) {
+function planOf(file, target, pinned, { placed: hadPlaced = new Map(), matched: hadMatched = new Map(), set: hadSet = new Set() }) {
   const ids = new Map(), there = new Map(target.nodes.map((n) => [n.id, n])), kinds = new Map(target.nodes.filter((n) => definesKind(n) && n.fields?.[1]).map((n) => [n.fields[1], n]));
   const kids = (nodes) => { const m = new Map(); for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); } return m; };
   const srcKids = kids(file.nodes), dstKids = kids(target.nodes);
@@ -268,7 +275,7 @@ function planOf(file, target, pinned, had) {
   const own = new Set(file.nodes.filter((n) => definesKind(n) && !byEngine(n)).map((n) => n.fields?.[1]));
   /** A kind of the file as the target has it. */
   const here = (kind) => { const some = has.has(kind) || own.has(kind) ? [] : revisions.get(plainKind(kind)) ?? []; return some.length === 1 ? some[0] : kind; };
-  const matched = [], before = new Set(had.placed.values());
+  const matched = [], before = new Set(hadPlaced.values()), goesOn = hadMatched.size > 0;
   let stood = 0;
   const match = (s, t) => { ids.set(s.id, t.id); matched.push([s, t]); };
   match(root, troot);
@@ -277,8 +284,8 @@ function planOf(file, target, pinned, had) {
   for (const n of file.nodes) {
     if (n === root) continue;
     depth.set(n.id, (depth.get(n.parent) ?? 0) + 1);
-    if (there.has(had.placed.get(n.id))) { ids.set(n.id, had.placed.get(n.id)); stood++; continue; }
-    if (there.has(had.matched.get(n.id))) { match(n, there.get(had.matched.get(n.id))); continue; }
+    if (there.has(hadPlaced.get(n.id))) { ids.set(n.id, hadPlaced.get(n.id)); stood++; continue; }
+    if (there.has(hadMatched.get(n.id))) { match(n, there.get(hadMatched.get(n.id))); continue; }
     if (definesKind(n)) { // the same record under the same full name is that kind, whatever else either world defines
       const made = kinds.get(n.fields?.[1]);
       if (made) match(n, made); else if (!byEngine(n)) placed.push(n);
@@ -289,7 +296,7 @@ function planOf(file, target, pinned, had) {
     const tp = ids.get(n.parent);
     const sibs = (srcKids.get(n.parent) ?? []).filter((x) => x.kind === n.kind);
     const theirs = tp ? (dstKids.get(tp) ?? []).filter((x) => x.kind === kind && !before.has(x.id)) : [];
-    if (sibs.length === 1 && theirs.length === 1 && !ids.has(n.id)) { match(n, theirs[0]); continue; }
+    if (!goesOn && sibs.length === 1 && theirs.length === 1 && !ids.has(n.id)) { match(n, theirs[0]); continue; }
     placed.push(n);
   }
   // Nobody can tell what a world has whose kinds were not read.
@@ -305,7 +312,7 @@ function planOf(file, target, pinned, had) {
   let unlinked = 0;
   for (const n of file.nodes) {
     for (const l of n.links ?? []) {
-      if (theirLinks.has(l.id) || theirLinks.has(had.placed.get(l.id))) continue;
+      if (theirLinks.has(l.id) || theirLinks.has(hadPlaced.get(l.id))) continue;
       const at = byId.get(l.ends[l.owner]);
       let found = null;
       for (const [k, v] of Object.entries(at?.fields ?? {})) {
@@ -333,7 +340,7 @@ function planOf(file, target, pinned, had) {
   // The matched nodes' fields that differ, one set each (the open ground's tiles are one large set).
   const sets = [];
   for (const [s, t] of matched) {
-    for (const [k, v] of Object.entries(fieldsOf(s))) if (!same(batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
+    for (const [k, v] of Object.entries(fieldsOf(s))) if (!hadSet.has(`${t.id} ${k}`) && !same(batchValue(t.fields?.[k] ?? null, SELF, target.words ?? {}), v)) sets.push({ op: 'set', node: t.id, field: Number(k), value: v });
   }
   // Places by level: a level goes once every node above it is answered.
   const levels = [];

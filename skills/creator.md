@@ -98,7 +98,8 @@ of the index below: stop here; come back for what a task needs.
 - `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
-- `export`: a world to a file and back; a reviewed batch; a naming pass.
+- `export`: a world to a file; a reviewed batch; a naming pass.
+- `import`: a world's file, as `export` wrote it, into the world you are paired with.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: steps, helpers, held edits.
