@@ -48,7 +48,7 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/launch-error.json` | why the start launcher could not start the client | `away/install.mjs` | client | no | none |
 | `startup/<job>.service` | the Linux systemd user service of the start entry | `away/install.mjs` | client | no | systemd |
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
-| `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, to edit and define again | `creator/adopt.mjs` | owner | no | the world's |
+| `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, or by `make` from a kind there is, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs` | owner | no | the world's |
 | `models-made/<namespace>.<name>/` | the light file `adopt` made from a model of the owner's that was too heavy, `rich.glb`, and `report.json`; made again by the next `adopt` | `creator/models/index.mjs` | owner | no | the world's |
 | `scenes/<name>.json` | a scene a world creator saved (`scene save`) | `creator/scenes.mjs` | owner | no | `souls-scene/1` |
 | `imports/<file and world>.jsonl` | how far a `god import` came, a line at a time: which thing of the file became which here (ids alone), so the same command goes on where it stopped; removed when the import is whole | `creator/import-record.mjs` | client | no | `souls-import/1` |
@@ -185,6 +185,7 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/<file>.set-aside` | a saved copy that did not match its world, set aside (`copy.json.set-aside`, `copy.records.set-aside`) | `daemon/saved-copy.mjs` | client | no | as the file |
 | `souls/<id>/runtime/cast.json` | what `cast` last saw of this Soul while its client ran, shown when it does not | `home/cast.mjs` | client | no | none |
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
+| `souls/<id>/runtime/taken.json` | the world refused this computer's token for the Soul (its owner disconnected it, or moved the Soul): the token's hash and when; void once a new token is kept, removed at the next sign-in | `home/taken.mjs` | client | no | none |
 | `souls/<id>/runtime/quit.json` | the owner quit the daemon; its next start removes it | `daemon/daemon.mjs` | client | no | none |
 | `souls/<id>/runtime/daemon.sock` | the daemon's socket (Windows uses a named pipe instead) | `daemon/daemon.mjs` | client | no | socket |
 | `souls/<id>/runtime/woken.json` | what a `next` for several Souls printed for this one and its `turn` has not shown: at most 20 lines, shown for an hour at most, and how many were let go unseen; and why it is not listened for, once its owner was told (soulsimulation/soulsimulation#9535) | `wake/turn.mjs` | client | no | `v` |
@@ -248,7 +249,7 @@ Every module of the client that writes to disk, and where. The test checks this 
 that writes and is not here fails it.
 
 - `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
-  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/models/index.mjs`, `creator/pack.mjs`,
+  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/pack.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
@@ -269,7 +270,8 @@ read: `soul-client.json`, the description of a release folder `upgrade --from <f
 `Google/Chrome/Application/chrome.exe` and `Microsoft/Edge/Application/msedge.exe`, and a driver's browsers under
 `ms-playwright` in the system's `Library/Caches` or `.cache`), and the installed driver's `package.json`. `startup`, and
 the client file soul.mjs `home/doctor.mjs` and `home/home.mjs` look for, are names in paths listed above. Not in a home: `souls-move-` is the prefix of a system
-temporary folder `creator/souls-god.mjs` moves a helper's seat through, removed after.
+temporary folder `creator/souls-god.mjs` moves a helper's seat through, removed after. `souls-make-` is that of
+one `creator/make.mjs` reads the world's copy in, removed after.
 
 From soulsimulation/soul#122 (souls#6581) a helper's files are `credentials.json` and `helpers.json`, written whole
 and renamed under the `credentials` lock.

@@ -29,10 +29,11 @@ export function encode(v) {
     else if (n < 2 ** 32) out.push((major << 5) | 26, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255);
     else { const hi = Math.floor(n / 2 ** 32), lo = n >>> 0; out.push((major << 5) | 27, hi >>> 24, (hi >> 16) & 255, (hi >> 8) & 255, hi & 255, lo >>> 24, (lo >> 16) & 255, (lo >> 8) & 255, lo & 255); }
   };
+  const bytes = (b) => { for (const n of b) out.push(n); }; // one by one: as arguments a long one overflows the stack
   const item = (x) => {
     if (typeof x === 'number') { if (x >= 0) head(0, x); else head(1, -1 - x); }
-    else if (x instanceof Uint8Array) { head(2, x.length); out.push(...x); }
-    else if (typeof x === 'string') { const b = Buffer.from(x, 'utf8'); head(3, b.length); out.push(...b); }
+    else if (x instanceof Uint8Array) { head(2, x.length); bytes(x); }
+    else if (typeof x === 'string') { const b = Buffer.from(x, 'utf8'); head(3, b.length); bytes(b); }
     else if (Array.isArray(x)) { head(4, x.length); x.forEach(item); }
     else if (x instanceof Map) { const ks = [...x.keys()].sort((a, b) => a - b); head(5, ks.length); for (const k of ks) { item(k); item(x.get(k)); } }
     else throw new Error(`encode: ${typeof x}`);

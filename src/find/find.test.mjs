@@ -427,6 +427,18 @@ test('#6350: --in compares names through the same folding', () => {
   for (const rows of bothWorld()) assert.deepEqual(find(rows, 'chair', { in: 'cafe muller' }).found.map((r) => r.id), ['ch']);
 });
 
+test('nothing in the place asked for: the note says so, and what stands elsewhere never says it is in it', () => {
+  const shown = (r) => (r.near ?? []).map((n) => [n.id, n.why.filter((w) => w.includes('(--in)'))]);
+  const none = find(k09, 'bench', { kinds: entries, in: 'eden house 3' });
+  assert.deepEqual([none.found, none.unmatched], [[], undefined]);
+  assert.match(none.note, /^Nothing in "?Eden House 3"? is called "bench"\. Elsewhere: /);
+  assert.ok(none.near.length > 0);
+  for (const [id, said] of shown(none)) assert.deepEqual(said, [], id);
+  const nowhere = find(k09, 'bench', { kinds: entries, in: 'the moon base' });
+  assert.deepEqual([nowhere.found, nowhere.near, nowhere.note], [[], undefined, 'Nothing here is called "the moon base", so nothing is in it.']);
+  assert.ok(find(k09, 'bench', { kinds: entries, in: 'Orchard' }).found[0].why.includes('in: Orchard (--in)'), 'one that is in it still says so');
+});
+
 test('#6350 A3: a limit is a whole number from 1 to 50; none asked for is the default', () => {
   assert.deepEqual(findLimit(undefined), 8);
   assert.deepEqual(findLimit(null), 8);

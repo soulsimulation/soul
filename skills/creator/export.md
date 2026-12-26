@@ -4,6 +4,7 @@ When: a world to a file; a reviewed batch; a naming pass.
 - `node ~/.souls/soul.mjs god export [file]` writes every node of the world (not its Souls) to a file,
   `world.souls.json` by default: kinds with the models uploaded for them, places, fields, poses, the world's public
   names, the words of its titles and calendar entries. `without_model`: kinds whose model the world did not give.
+  `weather_rule`: this world's weather comes from a rule of its creator, which no file holds, and how a copy gets it.
 - **Your world on your own computer:** in a checkout of `github.com/soulsimulation/soulsimulation`,
   `v2/tools/dev/run.sh --copy <file>` opens it with a test Soul and creator's commands; the world it came from stays
   as it is (there: `docs/development.md`).

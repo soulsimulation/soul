@@ -128,7 +128,9 @@ test('#10995: due while it sits: up and there; its own seat calls nobody; a thin
   rule('in 6s', 'walk:0,0');
   const walk = await ended('walk:0,0');
   console.log(`walk: ${JSON.stringify(walk)}`);
-  assert.deepEqual([walk.status, walk.told], ['sent', []]);
+  assert.deepEqual([own.status, walk.told], ['done', []]);
+  const there = await waitFor(() => { const e = cli(SOULS, a.home, ['schedule']).entries.find((r) => r.id === walk.id); return e.status !== 'sent' && e; }, 30_000);
+  assert.equal(there.status, 'done', 'sent while it walks, done once it is there');
 
   rule('in 8s', `sit:${chair}`);
   assert.equal(cli(GOD, god.home, ['remove', chair]).ok, true);

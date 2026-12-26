@@ -45,6 +45,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isHeld, moveHeld, readHeld } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { flushedNow } from '../home/flushed.mjs';
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 
 export const ON_TIME_MS = 5000;
@@ -187,9 +188,11 @@ export function readSchedule(file) {
   return { entries, bad };
 }
 
-const writeAtomic = (file, text) => {
+// Flushed before it takes the old one's place (soulsimulation/soulsimulation#11081); `beside`: the daemon's loop flushes it after.
+const writeAtomic = (file, text, { beside = false } = {}) => {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+  if (!beside) flushedNow(`${file}.tmp`);
   moveHeld(`${file}.tmp`, file); // Windows refuses it for the moment another process reads the schedule (home/held.mjs)
 };
 
@@ -245,8 +248,8 @@ function add(file, { when, does, until, missed, name, tellEnd, refused, by }, no
 
 /** `schedule remove <id>` (or a routine's name): its line taken out; the rest of the file as it was. In an away turn (`as` 'me')
  *  only an entry marked the Soul's: one with no mark may be the owner's. */
-export const removeEntry = (file, id, { as = 'owner', home } = {}) => alone(home, () => remove(file, id, as));
-function remove(file, id, as) {
+export const removeEntry = (file, id, { as = 'owner', home, beside = false } = {}) => alone(home, () => remove(file, id, as, beside));
+function remove(file, id, as, beside) {
   const { entries } = readSchedule(file);
   const e = entries.find((x) => x.id === id || (x.name !== undefined && x.name === id));
   if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: rule lists them`);
@@ -255,7 +258,7 @@ function remove(file, id, as) {
   }
   const lines = textOf(file).split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
-  writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));
+  writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'), { beside });
   return e;
 }
 
@@ -304,16 +307,34 @@ export function pruneOccurrences(entries, marks) {
   return pruned;
 }
 
-/** Each entry with what became of it, from the daemon's marks. */
+/** How a run that is over is told, by its plan's own state; a plan that runs or waits has none. */
+const RUN_OVER = { done: 'done', ended: 'ended', stopped: 'ended', skipped: 'refused' };
+/** Marks the entry whose run `plan` was as over, once; whether it did. Without it a finished errand reads `started` for good. */
+export function runOver(marks, plan) {
+  const over = Object.hasOwn(RUN_OVER, plan?.status ?? '') ? RUN_OVER[plan.status] : null, m = over && Object.values(marks).find((x) => x.plan === plan.id && x.over === undefined);
+  if (m) m.over = over;
+  return Boolean(m);
+}
+/** At the client's start: a Soul holds one plan, so a run of any plan but `plan` is over, `ended` where nothing says how (a
+ *  client before this one did not write it). Whether any mark changed. */
+export function runsOver(marks, plan) {
+  let any = runOver(marks, plan);
+  for (const m of Object.values(marks)) if (m.plan && m.over === undefined && m.plan !== plan?.id) { m.over = 'ended'; any = true; }
+  return any;
+}
+/** The lines of the entries that came once and are over, which are nothing still to do. */
+export const overLines = (entries, marks) => new Set(entries.filter((e) => !e.every && !e.interval && marks[e.key]?.over).map((e) => e.line));
+
+/** Each entry with what became of it, from the daemon's marks. One that repeats says how its last time ended as `last`. */
 export function listed({ entries, bad }, marks = {}, now) {
   return {
     entries: entries.map((e) => {
-      const m = markOf(e, marks);
+      const m = markOf(e, marks), again = Boolean(e.every || e.interval);
       // An act that never went says why: `failed` by its error's name (E14b), `stopped` by the local check's reasons.
-      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
+      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.refused ? 'refused' : m.rising ? 'rising' : m.stopped ? 'stopped' : m.over && !again ? m.over : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
         ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}), ...(m?.refused ? { refused: m.refused } : {}),
-        ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
+        ...(m?.over && again ? { last: m.over } : {}), ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
         ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),
       };
