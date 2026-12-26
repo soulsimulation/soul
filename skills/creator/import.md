@@ -4,7 +4,7 @@ When: an export into a world.
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
   here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
   or has its number too and still stands partly in its old place. Every other goes in as a new one.
-- `--dry` first: `say` tells what would come; nothing is sent. The world may still refuse single things.
+- `--dry` first: `say` tells what would come; nothing is sent. The world may still refuse some.
 - `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
   takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) or of its own
   (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
