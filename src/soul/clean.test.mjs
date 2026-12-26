@@ -125,18 +125,19 @@ const KNOWN_JSON = Object.fromEntries([
     'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/moments 1, shoot/recordings 2, shoot/setup 1, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 1, creator/pack 5, creator/scenes 3, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
     'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/souls-god 16, daemon/ops-creator 12'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/souls-god 18, daemon/ops-creator 12'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
     'help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
+  ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/glb 1'],
   ['cleaned on a line after it',
     'check/state 4, find/page-names 1, home/news 2'],
   ['an operator\'s own connection, and the site\'s answer to it: a token, an id, a refusal in the site\'s words',

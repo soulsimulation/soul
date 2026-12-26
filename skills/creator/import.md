@@ -17,5 +17,6 @@ When: an export into a world.
   meanwhile stays as you left it; what you took away of the file's is placed again.
 - A file exported again or changed is another import and places everything again: `undo` the edits of the first one
   before.
+- `weather_rule`: the file's world has a weather rule, which did not come along; how it is added.
 - A load Souls carried together when the file was written lies where it first lay (`loads_laid`); one whose place is
   not in the file is left out and named (`loads_left`).
