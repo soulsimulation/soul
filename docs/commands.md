@@ -147,7 +147,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
-| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut` | none | 0.1.0 |
+| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `part_ended`, `timedOut`, `next` | none | 0.1.0 |
 | `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say`, `moved` | none | 0.1.0 |
 | `walk` | `walk <x>,<z>\|<name>\|[<n> m] <side> of <name> [--wait]` | as `act`; a place by a side: `resolved.place`, the same in compass words | none | 0.1.0 |
 | `wear` | `wear <preset> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |

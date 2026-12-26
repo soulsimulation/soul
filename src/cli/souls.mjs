@@ -264,6 +264,7 @@ import { keepGoodSettings, withDoctor } from '../home/doctor.mjs';
 import { feedbackCommand } from '../feedback/feedback.mjs';
 import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
+import { bindScheduled } from '../schedule/bind.mjs';
 import { addEntry, addingAs, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { startupAsk } from '../home/startup.mjs';
@@ -924,8 +925,10 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
-    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now(), { home });
-    return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours') };
+    const bound = await scheduleWords(home, soul, does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`);
+    if (bound.error) return bound.error;
+    const e = addEntry(file, { when, does: bound.does, until, missed, by: addingAs(env) }, Date.now(), { home });
+    return { ok: true, soul, added: shown(e), ...bound.summary, ...await runsIt(home, soul, e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours') };
   }
   if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env), home })) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
@@ -934,11 +937,19 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
 }
 
+/** A rule's acts with what they name looked up now by the Soul's client (`../schedule/bind.mjs`). */
+function scheduleWords(home, soul, does) {
+  return bindScheduled(does, (acts) => call(home, soul, { op: 'bind-acts', own: true, acts },
+    { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }));
+}
+
 /** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
 async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
-  const answer = ruleLocal(asked, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
-  return { ok: true, soul, ...answer, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
+  const bound = await scheduleWords(home, soul, asked.does);
+  if (bound.error) return bound.error;
+  const answer = ruleLocal({ ...asked, does: bound.does }, { home, soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
+  return { ok: true, soul, ...answer, ...bound.summary, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
 }
 
 const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
