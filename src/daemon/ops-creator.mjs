@@ -13,7 +13,7 @@ import { shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
-import { checkFile, exportOf, importOf, viewOf } from '../creator/genesis.mjs';
+import { checkFile, exportOf, importOf, viewOf, weatherRuleOf } from '../creator/genesis.mjs';
 import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { foundIn, highest, recordOf, rowsAsked, setsAsked } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
@@ -661,6 +661,10 @@ async function runPlan(plan, under = {}, record = null) {
   return { ok: plan.left() === 0, ...(plan.left() ? { code: 'import.unplaced', detail: `${plan.left()} nodes or links name a parent, support, end or door that was not placed` } : {}), ...summary(plan, edits, started), ...noteOf(made) };
 }
 
+/** soulsimulation/soulsimulation#11040: what a copy of a world whose weather comes from a rule of its creator's is without, and
+ *  how it is added (`worldd addon`). Only a world on one's own computer runs such a rule. */
+const ruleAdded = (rule) => `In a world on your own computer, \`worldd addon --dir <the world's folder> --weather ${rule}.wasm\` adds it, with the file from whoever made that world`;
+
 /** The most of an export an import reads, as the copy at home does (`v2/tools/dev/export-file.mjs`). */
 const IMPORT_MOST = 400 << 20;
 const inMB = (bytes) => `${Math.ceil(bytes / (1 << 20))} MB`;
@@ -744,9 +748,10 @@ async function importFile(req) {
   const models = await modelsSent(plan.placing(), file.models, modelAllowed, answer);
   if (models.ok === false) return models;
   try { record.matches(plan.matched()); } catch (e) { return { ok: false, code: e.code, sent: false, detail: e.message, ...await models.back() }; }
+  const rule = weatherRuleOf(file.nodes), its = rule === weatherRuleOf(target.nodes) ? null : rule;
   const made = await runPlan(plan, req, record), { now, of, stood } = plan.stands();
   const { left_out, loads_left, ...rest } = plan.said;
-  const said = { ...(stood ? { stood } : {}), ...rest, ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
+  const said = { ...(stood ? { stood } : {}), ...rest, ...(its ? { weather_rule: `The weather of the file's world comes from a rule of its creator, "${its}", which did not come along: this world's weather is as it was. ${ruleAdded(its)}` } : {}), ...(loads_left ? { loads_left: kindsSaid(Object.groupBy(loads_left, (k) => k)) } : {}), ...(left_out ? { left_out: kindsSaid(left_out) } : {}) };
   if (made.ok) { record.end(); return { ...made, ...said, ...(models.sent.length ? { models: models.sent.length } : {}) }; }
   const unanswered = made.code === 'edit.unanswered';
   // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay
@@ -1146,12 +1151,13 @@ export async function creatorOp(req) {
       const age = await ageAfter();
       if (!daemon.copyVersion) return { ok: false, code: 'edit.no-copy', detail: 'no copy of the world yet' };
       const out = exportOf(copy, { names: toldNames(copy), world: seat.world, at: sequenceOf(daemon.copyVersion) });
-      const { models, without } = await modelsTaken(out.nodes, uploadBytes);
+      const { models, without } = await modelsTaken(out.nodes, uploadBytes), rule = weatherRuleOf(out.nodes);
       writeFileSync(file, JSON.stringify(models.length ? { ...out, models } : out));
       exportedAt.delete(out.at); exportedAt.set(out.at, daemon.copyVersion);
       if (exportedAt.size > EXPORTS_MOST) exportedAt.delete(exportedAt.keys().next().value);
       return { ok: true, file, nodes: out.nodes.length, bodies: out.bodies, ...(models.length ? { models: models.length } : {}), at: out.at,
-        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}), ...age };
+        ...(without.length ? { without_model: without.map((k) => nameSaid(cleanName(k))), say: 'the world did not give the models of these kinds, so the file is without them: export again to try once more' } : {}),
+        ...(rule ? { weather_rule: `This world's weather comes from a rule of its creator, "${rule}", which is not in the file: a copy has the engine's own weather. ${ruleAdded(rule)}` } : {}), ...age };
     }
     case 'import': {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };

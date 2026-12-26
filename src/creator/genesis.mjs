@@ -179,6 +179,16 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** The world node's fields an import carries: the sky's palette. Its clock, calendar and weather are the world's own
  *  (E6 runs them, and its weather is set whole by the weather verb). */
 const ROOT_CARRIED = [89];
+/** The rule of its creator's a world's weather comes from, on its root (`replica::addons`): `{1: {1: ["rule:" and its name,
+ *  hash]}, 2: since}`, the inner map empty once it has none. */
+const F_RULES = 170;
+/** The name of that rule for the world whose nodes these are (an export's), or null: none, or no name a rule can have, as in
+ *  a file changed by hand. The rule is a program on its host's computer: no copy of the world holds it. */
+export function weatherRuleOf(nodes) {
+  const at = (v, k) => (Array.isArray(v?.map) ? v.map.find((r) => r[0] === k)?.[1] : undefined);
+  const row = at(at(nodes.find((n) => n.parent === null)?.fields?.[F_RULES], 1), 1);
+  return /^rule:([a-z][a-z0-9_-]{0,39})$/.exec(Array.isArray(row) ? row[0] : '')?.[1] ?? null;
+}
 /** Whether a node is the definition of a kind a creator made: `{1: its full name, 2: its record}`. */
 const definesKind = (n) => String(n.kind).split('@')[0] === 'souls:kind';
 /** Whether the engine wrote a definition itself, by the name alone: a kind of the library that a release gave a running
