@@ -1,0 +1,125 @@
+// Packs (soulsimulation/soulsimulation#10890) without a world: what a pack file may hold, the words of the verb, what is taken from a copy.
+// Between two real worlds: pack.world.test.mjs.
+
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { checkPack, definitionsOf, homePacks, inIt, loadPack, madeIn, markOf, ownKind, PACK_FIX, PACK_FORMAT, packArgs, runPack, uploadUrl } from './pack.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const code = (c, more = {}) => (e) => { assert.equal(e.code, c, e.message); for (const [k, v] of Object.entries(more)) assert.match(e[k], v); return true; };
+const H = (c) => `1220${c.repeat(64)}`, KIND = `souls:kind@${H('0')}`;
+const hex = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('hex');
+const record = (kind, more = {}) => ({ format: 'souls-entry/1', kind, text: { name: kind.split(':')[1] }, ...more });
+const define = (full, r) => ({ kind: KIND, fields: { 1: full, 2: { hex: hex(r) } } });
+const CHAIR = `mine:chair@${H('a')}`, BENCH = `mine:bench@${H('b')}`, BATH = `garden:bath@${H('c')}`, MODEL = H('d');
+const scene = (ops) => ({ schema: 'souls-scene/1', name: 'corner', what: 'A corner.', about: 'A corner.', footprint_m: [4, 4], ops });
+const thing = (name, kind, more = {}) => ({ op: 'place', name, kind, in: 'spot', at: [0, 0, 0], yaw: 0, ...more });
+const whole = () => ({
+  format: PACK_FORMAT, name: 'corner', what: 'A corner.',
+  kinds: [define(CHAIR, record('mine:chair', { looks: { model: `upload:${MODEL}` } })), define(BENCH, record('mine:bench', { roles: { teller: {} } })), define(BATH, record('garden:bath'))],
+  models: [{ hash: MODEL, base64: 'Z2xURg==' }], words: { 'garden:bath': ['bird pool'] },
+  scene: scene([thing('chair-1', CHAIR), thing('bath-1', BATH, { fields: { 145: [['tint:whole', 255]], 23: 1_500_000 } }), thing('table-1', 'eden:table')]),
+});
+
+test('a whole pack is taken, and says what is in it', () => {
+  const p = checkPack(whole());
+  assert.deepEqual(inIt(p), { kinds: [{ kind: 'mine:chair', model: true }, { kind: 'mine:bench', activity: true }, { kind: 'garden:bath' }], models: 1, models_bytes: 4, things: 3, footprint_m: [4, 4] });
+});
+
+test('a pack holds kinds, their models, their words and one place: anything else is refused by name', () => {
+  const bad = (what, change) => { const p = whole(); change(p); assert.throws(() => checkPack(p), code('pack.format', { message: what })); };
+  bad(/format/, (p) => { p.format = 'souls-pack/2'; });
+  bad(/more than a pack does: script/, (p) => { p.script = 'run()'; });
+  bad(/one line/, (p) => { p.what = 'one\ntwo'; });
+  bad(/not a definition/, (p) => { p.kinds[0].kind = 'souls:body'; });
+  bad(/not a definition/, (p) => { p.kinds[0].fields[3] = 'more'; });
+  bad(/full name/, (p) => { p.kinds[0].fields[1] = 'mine:chair'; });
+  bad(/no record/, (p) => { p.kinds[2].fields[2] = { hex: '' }; });
+  bad(/not of/, (p) => { p.kinds[2].fields[2] = { hex: hex(record('garden:other')) }; });
+  bad(/twice/, (p) => { p.kinds.push(p.kinds[2]); });
+  bad(/model of "mine:chair" is not in it/, (p) => { delete p.models; });
+  bad(/no kind of it names/, (p) => { p.models.push({ hash: H('e'), base64: 'Z2xURg==' }); });
+  bad(/names for its own kinds/, (p) => { p.words = { 'eden:table': ['desk'] }; });
+  bad(/that is not in it/, (p) => { p.scene.ops[0].kind = `mine:chair@${H('f')}`; });
+  bad(/its words, its colours and its size/, (p) => { p.scene.ops[0].fields = { 143: 1 }; });
+  bad(/its place/, (p) => { p.scene.schema = 'other'; });
+  bad(/empty/, (p) => { p.kinds = []; delete p.models; delete p.words; delete p.scene; });
+});
+
+test('the mark of a pack: the same for the same things, another for others; its models\' bytes and its line are not in it', () => {
+  const a = markOf(whole()), b = whole();
+  b.what = 'Said otherwise.';
+  assert.match(a, /^[0-9a-f]{8}$/);
+  assert.equal(markOf(b), a);
+  b.scene.ops[0].at = [1, 0, 0];
+  assert.notEqual(markOf(b), a);
+});
+
+test('a pack is found by its name in the home, or by its path', () => {
+  const home = mkdtempSync(join(tmpdir(), 'packs-')), file = join(home, 'corner.pack.json');
+  writeFileSync(file, JSON.stringify(whole()));
+  assert.equal(loadPack('corner', home).name, 'corner');
+  assert.equal(loadPack(file, null).name, 'corner');
+  assert.throws(() => loadPack('other', home), code('pack.unknown'));
+  writeFileSync(file, '{');
+  assert.throws(() => loadPack('corner', home), code('pack.format'));
+  assert.equal(homePacks('/h'), join('/h', 'packs'));
+});
+
+test('the verb\'s words', () => {
+  assert.deepEqual(packArgs(['save', 'corner', '--around', 'a', 'b', '--what', 'A corner.']), { act: 'save', name: 'corner', what: 'A corner.', around: ['a', 'b'], kinds: [] });
+  assert.deepEqual(packArgs(['save', 'corner', '--kind', 'mine:chair', '--kind', 'bench', '--what', 'Two kinds.']), { act: 'save', name: 'corner', what: 'Two kinds.', around: [], kinds: ['mine:chair', 'bench'] });
+  assert.deepEqual(packArgs(['list', 'garden', 'chair']), { act: 'list', words: 'garden chair' });
+  assert.deepEqual(packArgs(['add', 'corner']), { act: 'add', pack: 'corner', again: false, yes: false });
+  assert.deepEqual(packArgs(['add', 'corner', '--at', '3,-4', '--yaw', '1', '--again', '--yes']), { act: 'add', pack: 'corner', again: true, yes: true, at: [3, -4], yaw: 1 });
+  assert.deepEqual(packArgs(['add', 'corner', '--in', 'the hall']), { act: 'add', pack: 'corner', again: false, yes: false, in: 'the hall' });
+  for (const bad of [[], ['give'], ['save', 'corner', '--around', 'a'], ['save', 'A B', '--around', 'a', '--what', 'x'], ['save', 'corner', '--around', '--what', 'x'], ['add'], ['add', 'corner', '--at', '3'], ['add', 'corner', '--at', '3,4', '--in', 'x'], ['add', 'corner', '--again'], ['add', 'corner', 'more'], ['add', 'corner', '--now']]) assert.throws(() => packArgs(bad), code('usage'), bad.join(' '));
+  assert.throws(() => packArgs(['save', 'corner', '--what', 'x']), code('pack.empty'));
+});
+
+// a copy: two revisions of a chair, a bench whose record names the newer one, and a kind a release gave (no record)
+const S = 'ab'.repeat(16), OLD = `mine:chair@${H('1')}`, GIVEN = `eden:lamp@${H('9')}`;
+const rows = [[`${S}-5`, OLD, record('mine:chair')], [`${S}-9`, CHAIR, record('mine:chair', { looks: { model: `upload:${MODEL}` } })], [`${S}-12`, BENCH, record('mine:bench', { seat: CHAIR })], [`${S}-20`, GIVEN, '']];
+const copy = { ok: true, nodes: [{ id: `${S}-0`, kind: 'souls:place', parent: null }, ...rows.map(([id]) => ({ id, kind: 'souls:kind', parent: `${S}-0` }))], kinds: Object.fromEntries([...rows.map((r) => r[1]), `eden:table@${H('8')}`].map((k) => [k, {}])) };
+const askOf = (more = {}) => async (r) => {
+  if (more[r.op]) return more[r.op](r);
+  if (r.op === 'describe') return copy;
+  const row = rows.find(([id]) => id === r.node);
+  return { ok: true, id: r.node, fields: row ? { 1: row[1], 2: row[2] === '' ? '' : hex(row[2]) } : {} };
+};
+
+test('a creator\'s own kinds of a copy: by name the newest, with those its record names before it; a library\'s is not theirs', async () => {
+  const made = await madeIn(askOf(), copy);
+  assert.deepEqual([...made.keys()], [OLD, CHAIR, BENCH]);
+  assert.deepEqual([ownKind('mine:chair', made, copy), ownKind('chair', made, copy), ownKind('mine:chair@11111111', made, copy), ownKind(OLD, made, copy)], [CHAIR, CHAIR, OLD, OLD]);
+  assert.throws(() => ownKind('eden:table', made, copy), code('pack.library-kind'));
+  assert.throws(() => ownKind('eden:lamp', made, copy), code('pack.library-kind'));
+  assert.throws(() => ownKind('sofa', made, copy), code('pack.kind-unknown'));
+  const defs = definitionsOf(made, [BENCH]);
+  assert.deepEqual([...defs.keys()], [CHAIR, BENCH], 'what it names comes first');
+  assert.equal(Buffer.from(defs.get(BENCH).fields[2].hex, 'hex').toString(), JSON.stringify(rows[2][2]), 'the record as it is, for its hash is over it');
+});
+
+test('only the world\'s creator\'s own login saves a pack: the world says so before anything is read', async () => {
+  for (const c of ['upload.not-the-creator', 'token.refused']) {
+    const asked = [], a = await runPack(packArgs(['save', 'x', '--kind', 'mine:chair', '--what', 'x']), async (r) => { asked.push(r.op); return { ok: false, code: c }; }, {});
+    assert.deepEqual([a.ok, a.code, asked], [false, 'pack.not-the-creator', ['uploads']]);
+  }
+  const off = await runPack(packArgs(['save', 'x', '--kind', 'mine:chair', '--what', 'x']), async () => ({ ok: false, code: 'daemon.unreachable', detail: 'gone' }), {});
+  assert.equal(off.code, 'daemon.unreachable', 'any other refusal as it is');
+});
+
+test('a model is asked for where the world serves uploads, whatever its gateway\'s path', () => {
+  assert.equal(String(uploadUrl('wss://a.test/w/1/v2/ws', MODEL)), `https://a.test/w/1/v2/uploads/${MODEL}`);
+  assert.equal(String(uploadUrl('ws://127.0.0.1:5/v2/ws?x=1', MODEL)), `http://127.0.0.1:5/v2/uploads/${MODEL}`);
+});
+
+test('every refusal of a pack says what to do', () => {
+  const src = readFileSync(join(here, 'pack.mjs'), 'utf8'), codes = new Set([...src.matchAll(/'(pack\.[a-z-]+)'/g)].map((m) => m[1]));
+  assert.deepEqual([...codes].filter((c) => !PACK_FIX[c]), []);
+  assert.ok(readdirSync(resolve(here, '../../skills/creator')).includes('packs.md'));
+});
