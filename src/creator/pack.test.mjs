@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { madeIn } from './scenes.mjs';
+import { madeIn, SCENE_FIX } from './scenes.mjs';
 import { checkPack, definitionsOf, homePacks, inIt, loadPack, markOf, ownKind, PACK_FIX, PACK_FORMAT, packArgs, runPack, textsOf, uploadUrl } from './pack.mjs';
 import { uploadHash } from './uploads.mjs';
 
@@ -208,6 +208,34 @@ test('only the world\'s creator\'s own login saves a pack: the world says so bef
   assert.deepEqual([helper.code, never], ['pack.not-the-creator', []], 'a helper, in a world that takes no uploads');
   const off = await runPack(packArgs(['save', 'x', '--kind', 'mine:chair', '--what', 'x']), async () => ({ ok: false, code: 'daemon.unreachable', detail: 'gone' }), {});
   assert.equal(off.code, 'daemon.unreachable', 'any other refusal as it is');
+});
+
+test('a daemon older than the command, which leaves a large record out: a refusal and the command that helps, never a pack or a list without the kind', async () => {
+  // as one before `apart` answers: the bench's record is held as a record of its own, so its field is not in the answer
+  const older = askOf({ uploads: () => ({ ok: true, uploads: [] }), fields: (r) => { const row = rows.find(([id]) => id === r.node), all = { 1: row?.[1], ...(row?.[1] === BENCH ? {} : { 2: hex(row?.[2] ?? '') }) }; return { ok: true, fields: row ? all : {} }; } });
+  const home = mkdtempSync(join(tmpdir(), 'packs-')), no = await runPack(packArgs(['save', 'x', '--kind', 'mine:bench', '--what', 'x']), older, { mine: home });
+  assert.deepEqual([no.ok, no.code, readdirSync(home)], [false, 'daemon.older', []], JSON.stringify(no));
+  assert.match(no.detail, /older than this command/);
+  assert.match(SCENE_FIX[no.code], /god quit/);
+  const list = await runPack(packArgs(['list']), null, { mine: home, worlds: [{ world: 'north', ask: older }, { world: 'south', ask: askOf() }] });
+  assert.deepEqual(list.worlds.map((w) => [w.world, w.unread, w.kinds?.length]), [['north', 'daemon.older', undefined], ['south', undefined, 2]], JSON.stringify(list));
+  assert.match(list.worlds[0].fix, /god quit --world north`, then this command again/);
+});
+
+test('a kind neither the pack nor the world has is called the library\'s only when the library here has it', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'packs-')), p = whole();
+  delete p.scene;
+  p.kinds.length = 0;
+  delete p.models; delete p.words;
+  p.scene = scene([thing('bench-1', 'mine:bench'), thing('table-1', 'eden:table')]);
+  writeFileSync(join(home, 'corner.pack.json'), JSON.stringify(p));
+  const world = async (r) => (r.op === 'uploads' ? { ok: true, uploads: [] } : { ok: true, nodes: [], kinds: {}, words: {} });
+  const add = (entries) => runPack(packArgs(['add', 'corner', '--at', '0,0']), world, { mine: home, entries });
+  const left = await add({ 'eden:table': {} });
+  assert.deepEqual([left.code, left.kinds], ['pack.kind-left-out', ['mine:bench']], JSON.stringify(left));
+  assert.doesNotMatch(PACK_FIX[left.code], /the library's/);
+  const theirs = await add({ 'eden:table': {}, 'mine:bench': {} });
+  assert.deepEqual([theirs.code, theirs.kinds], ['pack.kind-missing', ['eden:table', 'mine:bench']], JSON.stringify(theirs));
 });
 
 test('a model is asked for where the world serves uploads, whatever its gateway\'s path', () => {

@@ -105,6 +105,7 @@ export const SCENE_FIX = {
   'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger; along a path, the refusal names the copy: fewer --count, the other --side, or a longer or freer path',
   'scene.uneven': 'nothing was sent: a plan to build on needs flat ground: place it --at the `nearest` spot (x, z metres in the world), or level the ground there first (land flatten: help grow)',
   'scene.kind-missing': 'this world lacks the kinds named: choose another scene, or define them first (a world keeps the kinds it was made with)',
+  'daemon.older': `run \`${commandPrefix()} god quit\` with the same --world, then the same command again: the next one starts the daemon anew, from this client`,
   'scene.around': 'scene save <name> --around <id> [<id> ...] --what \'<words>\': things (not Souls, rooms or places) on one floor, within 100 m',
 };
 
@@ -753,7 +754,8 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
 
 /** The kinds a creator made in the world `d` (the daemon's `describe`): full name → the id and kind of its definition's node and
  *  the bytes of its record, the first when it was defined more than once. A kind a release gave a running world has a definition
- *  with no record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. */
+ *  with an empty record: it is the library's, and is left out. Read from the copy, with nothing asked of the world. Throws
+ *  `daemon.older` when a record is not in the answer at all: a daemon from before `apart` leaves a large one out. */
 export async function madeIn(ask, d) {
   const out = new Map();
   for (const n of d.nodes ?? []) {
@@ -761,6 +763,7 @@ export async function madeIn(ask, d) {
     const a = await ask({ op: 'fields', node: String(n.id), apart: true });
     if (a.ok === false) throw refused(a.code, a.detail ?? a.code);
     const f = a.fields ?? {}, record = Buffer.from(typeof f[2] === 'string' ? f[2] : '', 'hex'); // bytes come as hex
+    if (f[1] === undefined || f[2] === undefined) throw refused('daemon.older', 'the daemon that reads this world for you is older than this command: it leaves out kinds of your own');
     if (isFull(f[1]) && record.length && !out.has(f[1])) out.set(f[1], { id: String(n.id), kind: n.kind, record });
   }
   return out;

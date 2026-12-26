@@ -81,6 +81,7 @@ export const PACK_FIX = {
   'pack.kind-unknown': 'pack list <words> names the kinds of your own that each of your worlds has',
   'pack.library-kind': 'every world has the kinds of the library: place it there by its name (find <words>)',
   'pack.kind-missing': 'this world has not the kinds named, and they are the library\'s: they come with its next release, or save the pack without those things',
+  'pack.kind-left-out': 'nothing was changed: save the pack again where it comes from, with this client, which takes kinds of the creator\'s own along; if they are kinds of a newer library, `upgrade` first',
   'pack.model': 'nothing was changed: save the pack again where it comes from, with this client; for a model over a limit, make it smaller there first',
   'pack.held': 'tell the world\'s host the models wait for their review; once they are let in, send the same command again',
   'pack.quota': 'the world holds its most uploads: list them (uploads) and remove one no kind uses (uploads remove <hash>)',
@@ -357,7 +358,8 @@ async function listOnce(a, { mine, worlds = [] }) {
   for (const { world, ask } of worlds) {
     const d = await ask({ op: 'describe' }).catch((e) => ({ ok: false, code: e.code ?? 'failed' }));
     if (d.ok === false) { here.push({ world, unread: d.code }); continue; }
-    const made = await madeIn(ask, d), kinds = [], stand = new Map();
+    const made = await madeIn(ask, d).catch((e) => ({ unread: e.code ?? 'failed' })), kinds = [], stand = new Map();
+    if (made.unread) { here.push({ world, unread: made.unread, ...(made.unread === 'daemon.older' ? { fix: `run \`${commandPrefix()} god quit --world ${world}\`, then this command again: its daemon is older than this command` } : {}) }); continue; }
     for (const n of d.nodes) stand.set(plainOf(n.kind), [...(stand.get(plainOf(n.kind)) ?? []), n.id]);
     for (const def of definitionsOf(made, [...made.keys()].reverse()).values()) {
       const r = JSON.parse(recordOf(def)), kind = plainOf(def.fields[1]);
@@ -381,7 +383,10 @@ async function editOf(a, p, ask, d, { entries, suffix, wordsNow }) {
   let place = null;
   if (p.scene && (a.at || a.in)) {
     const plain = new Set([...has].map(plainOf)), missing = [...new Set(p.scene.ops.map((o) => o.kind).filter((k) => !k.includes('@') && !plain.has(k)))].sort();
-    if (missing.length) throw refused('pack.kind-missing', `this world has no ${missing.slice(0, 8).map(said).join(', ')}${missing.length > 8 ? ` and ${missing.length - 8} more` : ''}`, { kinds: missing.slice(0, 24) });
+    // of the library only what this home's has: another one is a kind its save left out, or a newer library's
+    const left = missing.filter((k) => !entries[k]), named = left.length ? left : missing, names = `${named.slice(0, 8).map(said).join(', ')}${named.length > 8 ? ` and ${named.length - 8} more` : ''}`;
+    if (left.length) throw refused('pack.kind-left-out', `the pack has things of ${names}, which it does not hold, this world has not and the library here does not know`, { kinds: named.slice(0, 24) });
+    if (missing.length) throw refused('pack.kind-missing', `this world has no ${names}`, { kinds: named.slice(0, 24) });
     const all = { ...entries };
     for (const k of p.kinds) { const r = JSON.parse(recordOf(k)); all[r.kind] = r; }
     place = await sceneEdit(a, ask, p.scene, { entries: all, suffix });
