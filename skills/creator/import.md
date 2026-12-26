@@ -15,14 +15,14 @@ When: an export into a world.
   ground too uneven for a house; nothing changed.
 - `undo_all` takes it all back but what was edited since, until a restart.
 - `new_kinds`: kinds the release has and this world had not, brought by their things. `as_released`: the file has
-  another; they look as the release's. `no_look`: stayed away; the file has no look the release knows.
-- The looks its things need come too. Of two under one name the world's stays (`looks_kept`).
+  another; they look as the release's. `no_look`: stayed away; its look is not one the release knows.
+- Looks its things need come too. Of two under one name the world's stays (`looks_kept`).
 - `import.kind-missing`: kinds this world lacks, each with how many things. `--without-them` brings the rest:
   `left_out`, `left_out_with_them`. Nothing changed, nor at `import.kind`, `import.model`,
   `import.looks-too-large` (4 MB) and `import.too-large` (400 MB).
 - It stopped (a refusal, no answer, the client ended): the same command goes on from there and places nothing twice.
   What you changed meanwhile stays; what you took away of the file's is placed again.
-- `kinds_twice`: you have another kind of that name. Both are here; yours may act by the newer.
+- `kinds_twice`: you have another kind of that name. Both stay; yours may act by the newer.
 - `weather_rule`: the file's weather rule did not come along; how it is added.
 - A load carried together when the file was written lies where it first lay (`loads_laid`), or is left out if that
   place is not in the file (`loads_left`).
