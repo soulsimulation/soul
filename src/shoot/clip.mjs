@@ -147,6 +147,46 @@ async function recordTake({ seconds, bps, chunk }) {
 }
 
 /**
+ * The browser's part of a clip, with either kind of moment: opens `address` with the client's track and lets the page
+ * play its range. `track` is the range, or a promise of it that `ready(p)` settles once the page has drawn the world;
+ * `older` the range for a page that refuses the first. `ready(p)` and `aim(p, older)` run before the range is cued and
+ * once it is, `after(p)` when the take is made; the first two may answer `{refused: [code, detail]}`. `wrong(drawnUs)`
+ * refuses a picture of another time. Answers the take with its `chunks`, or what was refused.
+ */
+export async function takeSpan({ address, profile, pw, seconds, bps, track: first, older: second = null, cost = {}, ready = null, aim, wrong, after = null }) {
+  const chunks = [], t0 = Date.now();
+  let track = first, served = false;
+  const prepare = async (p) => {
+    await p.addInitScript(PRESERVE);
+    await p.route((u) => u.pathname === TRACK_PATH, async (r) => { served = true; return r.fulfill({ contentType: 'application/json', body: JSON.stringify(await track) }); });
+    await p.route((u) => u.pathname === CHUNK_PATH, (r) => { const b = r.request().postDataBuffer(); if (b) chunks.push(b); return r.fulfill({ status: 204 }); });
+  };
+  const take = await withWorld({ address: takeAddress(address), profile, size: SIZE, pw, timings: cost, prepare }, async (p) => {
+    // The canvas the asked size: the page's own bars take some of the window.
+    const c = await p.evaluate(() => { const e = document.querySelector('canvas[aria-label="Live 3D view of the world"]'); return e ? [e.clientWidth, e.clientHeight] : null; });
+    if (c && c[0] > 0 && c[1] > 0 && (c[0] !== SIZE[0] || c[1] !== SIZE[1])) { await p.setViewportSize({ width: 2 * SIZE[0] - c[0], height: 2 * SIZE[1] - c[1] }); await settle(p); }
+    const no = await ready?.(p);
+    if (no?.refused) return no;
+    const shown = () => p.waitForFunction(() => !!globalThis.__soulsShot, null, { timeout: 20_000, polling: 100 }).then(() => true, () => false);
+    let replays = await shown(), older = false;
+    // A page older than named cameras took the file and refused it: the fixed camera's file, and the page again, once.
+    if (!replays && second && served) { track = second; older = true; await p.reload({ waitUntil: 'domcontentloaded' }); await settle(p); replays = await shown(); }
+    if (!replays) return { refused: ['page-cannot-replay', 'this world\'s page cannot replay a span of its history (`?track=`), so no clip can be made of it'] };
+    if (!(await p.evaluate(() => globalThis.__soulsShot.cue()))) return { refused: ['moment-not-kept', 'the world\'s history does not hold that span (it may not reach back that far): nothing was kept'] };
+    await p.waitForTimeout(2500);   // the range's first frame, its people drawn (and a named Follow its 2 s for its body)
+    const aimed = await aim(p, older);
+    if (aimed?.refused) return aimed;
+    await settle(p);
+    const drawnUs = await p.evaluate(() => globalThis.v2?.director?.t ?? null), off = wrong(drawnUs);
+    if (off) return { refused: off, drawnUs };
+    const taken = await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH });
+    return { ...taken, ...aimed, drawnUs, older, ...(after ? await after(p, older) : {}) };
+  });
+  cost.totalMs = Date.now() - t0;
+  return { ...take, chunks };
+}
+
+/**
  * One moment's clip: record `record` of Soul `soul`'s memory (or `moment`, a `moments` row's place and time), `seconds`
  * long, as a WebM in its `recordings/`. `pw` is Playwright, or null when this machine has none. `worldOf(realMs)` is the
  * world's clock as the Soul's client reads it (recall.mjs); `slackUs` how far from the moment a drawn time may be.
@@ -166,47 +206,29 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
   const body = asked === 'follow' ? (bodyOf ? await bodyOf(Date.parse(moment.at)) : moment.body ?? null) : null;
   if (asked === 'follow' && !body) return refuse('no-body', 'the page cannot be told which body to follow, as no client of that Soul is running to name it; `--camera wide` films the place');
   const dir = recordingsDir(soulDir), file = clipFileOf(record, asked), part = join(dir, file.replace(/\.webm$/, '.part.webm'));
-  const fixed = rangeTrack(moment.worldUs, seconds), chunks = [];
-  let track = asked ? rangeTrack(moment.worldUs, seconds, shotCameraOf(asked, { body, place: moment.place })) : fixed, served = false;
-  const bps = bitrateFor(seconds, index.limitBytes);
-  const prepare = async (p) => {
-    await p.addInitScript(PRESERVE);
-    await p.route((u) => u.pathname === TRACK_PATH, (r) => { served = true; return r.fulfill({ contentType: 'application/json', body: JSON.stringify(track) }); });
-    await p.route((u) => u.pathname === CHUNK_PATH, (r) => { const b = r.request().postDataBuffer(); if (b) chunks.push(b); return r.fulfill({ status: 204 }); });
-  };
-  const cost = {}, t0 = Date.now();
+  const fixed = rangeTrack(moment.worldUs, seconds), bps = bitrateFor(seconds, index.limitBytes), cost = {};
   let take;
   try {
-    take = await withWorld({ address: takeAddress(link), profile: join(home, 'cache', 'shoot-browser'), size: SIZE, pw, timings: cost, prepare }, async (p) => {
-      // The canvas the asked size: the page's own bars take some of the window.
-      const c = await p.evaluate(() => { const e = document.querySelector('canvas[aria-label="Live 3D view of the world"]'); return e ? [e.clientWidth, e.clientHeight] : null; });
-      if (c && c[0] > 0 && c[1] > 0 && (c[0] !== SIZE[0] || c[1] !== SIZE[1])) { await p.setViewportSize({ width: 2 * SIZE[0] - c[0], height: 2 * SIZE[1] - c[1] }); await settle(p); }
-      const shown = () => p.waitForFunction(() => !!globalThis.__soulsShot, null, { timeout: 20_000, polling: 100 }).then(() => true, () => false);
-      let replays = await shown(), older = false;
-      // A page older than named cameras took the file and refused it: the fixed camera's file, and the page again, once.
-      if (!replays && asked && served) { track = fixed; older = true; await p.reload({ waitUntil: 'domcontentloaded' }); await settle(p); replays = await shown(); }
-      if (!replays) return { refused: ['page-cannot-replay', 'this world\'s page cannot replay a span of its history (`?track=`), so no clip can be made of it'] };
-      if (!(await p.evaluate(() => globalThis.__soulsShot.cue()))) return { refused: ['moment-not-kept', 'the world\'s history does not hold that span (it may not reach back that far): nothing was kept'] };
-      await p.waitForTimeout(2500);   // the range's first frame, its people drawn (and a named Follow its 2 s for its body)
+    take = await takeSpan({
+      address: link, profile: join(home, 'cache', 'shoot-browser'), pw, seconds, bps, cost,
+      track: asked ? rangeTrack(moment.worldUs, seconds, shotCameraOf(asked, { body, place: moment.place })) : fixed, older: asked ? fixed : null,
       // K35's camera, pinned through the take: the Soul as it was then (in front of a roof that would hide it), else the
       // place from above its corner. Measured on the district: the place's camera saw a meeting under a roof as legs.
       // A named camera is the page's own: nothing is pinned.
-      const named = asked && !older;
-      const aimed = named ? { spot: null } : await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.body ?? null, moment.place]);
-      if (!aimed) return { refused: ['nothing-to-aim-at', `the page at that moment has neither the place ${moment.place} nor this Soul`] };
-      await settle(p);
-      const drawnUs = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
-      if (!Number.isFinite(drawnUs) || Math.abs(drawnUs - moment.worldUs) > slackUs) return { refused: ['moment-not-kept', 'the page did not draw that moment (its history may not reach back that far): nothing was kept'], drawnUs };
-      const taken = await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH });
+      aim: async (p, older) => {
+        if (asked && !older) return { spot: null };
+        const aimed = await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.body ?? null, moment.place]);
+        return aimed ? { spot: aimed.spot } : { refused: ['nothing-to-aim-at', `the page at that moment has neither the place ${moment.place} nor this Soul`] };
+      },
+      wrong: (drawnUs) => (!Number.isFinite(drawnUs) || Math.abs(drawnUs - moment.worldUs) > slackUs ? ['moment-not-kept', 'the page did not draw that moment (its history may not reach back that far): nothing was kept'] : null),
       // What the page set, read after the take: a Follow whose body it never drew is a wide by then.
-      const said = named ? await p.evaluate(() => document.querySelector('canvas[aria-label="Live 3D view of the world"]')?.dataset.cameraShot ?? null) : null;
-      return { ...taken, drawnUs, spot: aimed.spot, older, said };
+      after: async (p, older) => ({ said: asked && !older ? await p.evaluate(() => document.querySelector('canvas[aria-label="Live 3D view of the world"]')?.dataset.cameraShot ?? null) : null }),
     });
-    cost.totalMs = Date.now() - t0;
   } catch (e) {
     if (e.code === 'no-browser') return refuse('cannot-draw', cannotDraw(missingOf(e.message), link));
     throw e;
   }
+  const { chunks } = take;
   if (take.refused) return refuse(...take.refused, { asked: moment.worldUs, drawn: take.drawnUs ?? null, clock: moment.clock ?? 'wall' });
   if (take.error) return refuse('cannot-draw', cannotDraw(take.error === 'no-recorder' ? MISSING.recorder : MISSING.webgl, link));
   const facts = { size: take.size, fps: take.fps, frames: take.frames, seconds: take.seconds, worldSeconds: Number.isFinite(take.worldTo) ? +((take.worldTo - take.worldFrom) / 1e6).toFixed(2) : null, mime: take.mime, bps };
