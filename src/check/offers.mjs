@@ -124,7 +124,7 @@ function needWords(entry, n) {
       return lo !== undefined && hi !== undefined ? `${f} is ${lo} to ${hi}` : lo !== undefined ? `${f} is at least ${lo}` : `${f} is at most ${hi}`;
     }
     case 'slot_free': return n.slot?.arg ? `the ${n.slot.arg} given is free` : n.slot?.slot ? `${n.slot.slot} of ${valueWord(n.slot.node)} is free` : `its ${n.slot} is free`;
-    case 'within_reach': return `within reach of ${whose(n)} ${n.point}`;
+    case 'within_reach': return n.point?.arg ? `within reach of the ${n.point.arg}` : `within reach of ${whose(n)} ${n.point}`;
     case 'hand': return n.empty ? 'empty hands' : n.holds ? `a hand holding a ${kindWords(n.holds)}` : 'a free hand';
     case 'held_by_actor': return n.thing?.arg ? `the ${n.thing.arg} in your hand` : 'it in your hand';
     case 'not_in_hand': return 'it in no one\'s hand';
