@@ -129,10 +129,10 @@ test('waiting for a bus: it is back at the stop this Soul stands at, not at the 
 test('a bus that nobody drives: it stands, its wheel is free, and a rise gets off', () => {
   const alone = [8, 4];
   const [a, words] = said(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone]), 45 * S, 45 * S);
-  assert.equal(words, 'aboard "round bus", at beach; nobody drives it, so it stands here until somebody does: act drive:73636f7065-9');
+  assert.equal(words, 'aboard "round bus", at beach; nobody drives it, so it stands here until somebody does: rise, then act drive:73636f7065-9');
   assert.deepEqual([a.mayLeave, a.takesOffInS], [true, null]);
-  assert.equal(said(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone]), 45 * S, 45 * S, { refused: true })[1], 'aboard "round bus", at beach: rise to get off; nobody drives it, so it stands here until somebody does: act drive:73636f7065-9');
-  assert.equal(said(street([[3, 2], alone]), 52 * S)[1], 'aboard "round bus", under way; nobody drives it, so it stays at its next stop, cafe in 8 s: at that stop, rise to get off, or act drive:73636f7065-9 to take the wheel');
+  assert.equal(said(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone]), 45 * S, 45 * S, { refused: true })[1], 'aboard "round bus", at beach: rise to get off; nobody drives it, so it stands here until somebody does: rise, then act drive:73636f7065-9');
+  assert.equal(said(street([[3, 2], alone]), 52 * S)[1], 'aboard "round bus", under way; nobody drives it, so it stays at its next stop, cafe in 8 s: at that stop, rise to get off; from the ground, act drive:73636f7065-9 takes the wheel');
   assert.equal(offWords(onCourse(street([[2, 1], [3, 2], [4, ['souls:somebody']], alone], { parent: 'g' }).get('73636f7065-9'), { courseAt: busAt(45 * S), now: 45 * S, rows: street([]) })), 'off "round bus", on the ground at beach; nobody drives it, so it stands there');
 });
 

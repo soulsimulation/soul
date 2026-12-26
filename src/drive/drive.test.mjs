@@ -507,7 +507,8 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
   const at = (seats, row = 30) => { const w = street(seats); return lineDriver(w.rows.get(id(row)), w)?.id ?? null; };
   assert.deepEqual([at({ 11: 2 }), at({ 11: 1 }), at({ 11: 2 }, 3), at({}, 31)], [id(11), null, null, null], 'who drives it; a car and a stop are no such thing');
   assert.deepEqual(driveAct(id(30), street({})), { word: `take_the_wheel:${id(30)}` });
-  assert.deepEqual(driveAct(id(30), street({ 11: 1 })), { word: `take_the_wheel:${id(30)}` }, 'a rider moves up to the wheel');
+  const up = { command: `plan 'act rise' 'act take_the_wheel:${id(30)}'` }, seated = refusal(() => driveAct(id(30), street({ 11: 1 })));
+  assert.deepEqual([seated.code, seated.message, seated.try], ['drive-wheel-free', 'nobody drives "Round Bus", and you are in another seat: rise at a stop, then take the wheel', up], 'no step from seat to seat reaches the wheel');
   const taken = refusal(() => driveAct(id(30), street({ 12: 2 })));
   assert.deepEqual([taken.code, taken.message, taken.try.act], ['drive-passenger', 'Bo drives "Round Bus": get on as a passenger where it stops', `board:${id(30)}`]);
   assert.match(refusal(() => driveAct(id(30), street({ 11: 2 }))).message, /^you sit at the wheel of "Round Bus", and it goes from stop to stop by itself/);
@@ -517,6 +518,6 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
   assert.match(refusal(() => driveAct('88,20', street({ 11: 2 }))).message, /^you sit at the wheel of "Round Bus", .* rise at "Beach Stop", its stop nearest to /, 'a point is a place too');
   assert.equal(refusal(() => driveAct('88,20', street({ 11: 1 }))).code, 'drive-wheel-free');
   const rider = refusal(() => driveAct('the inn', street({ 11: 1 })));
-  assert.deepEqual([rider.code, rider.try.act], ['drive-wheel-free', `take_the_wheel:${id(30)}`]);
+  assert.deepEqual([rider.code, rider.try], ['drive-wheel-free', up]);
   assert.match(refusal(() => driveAct('the inn', street({ 11: 1, 12: 2 }))).message, /^Bo drives "Round Bus", which goes from stop to stop: rise at "Beach Stop"/);
 });

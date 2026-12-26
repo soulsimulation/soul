@@ -176,7 +176,7 @@ function lineWords(a, refused) {
   const next = a.next?.stop ? `next stop ${nameSaid(a.next.stop)}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
   const drives = a.drives ? 'you sit at its wheel, and it goes from stop to stop while you do' : null;
   const say = (...parts) => [...parts, drives].filter(Boolean).join('; ');
-  if (a.atStop && a.alone) return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, `nobody drives it, so it stands here until somebody does: act drive:${a.id}`);
+  if (a.atStop && a.alone) return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, `nobody drives it, so it stands here until somebody does: rise, then act drive:${a.id}`);
   if (a.atStop) {
     const stays = a.waits ? `it waits for ${a.waits.for}${a.waits.upToS === undefined ? '' : `, ${a.waits.upToS} s at most`}` : a.takesOffInS == null ? null : `it leaves in ${a.takesOffInS} s`;
     return say(`aboard ${nameSaid(a.name)}, at ${nameSaid(a.stop, 'a stop')}${refused ? ': rise to get off' : ''}`, stays, next);
@@ -185,7 +185,7 @@ function lineWords(a, refused) {
     const off = a.waits.upToS === undefined ? 'rise to get off here, or stay' : `if it still stands in ${a.waits.upToS} s, you can get off here`;
     return say(`aboard ${nameSaid(a.name)}, which stands on its way for ${a.waits.for}`, off, next);
   }
-  if (a.alone) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: at that stop, rise to get off, or act drive:${a.id} to take the wheel`);
+  if (a.alone) return say(`aboard ${nameSaid(a.name)}, under way`, `nobody drives it, so it stays at its next stop${next ? `, ${next.slice('next stop '.length)}` : ''}: at that stop, rise to get off; from the ground, act drive:${a.id} takes the wheel`);
   return say(`aboard ${nameSaid(a.name)}, under way`, next ? `${next}: rise there to get off` : 'rise at its next stop to get off');
 }
 

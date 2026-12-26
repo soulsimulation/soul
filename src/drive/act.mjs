@@ -39,13 +39,15 @@ export const lineDriver = (row, ctx) => {
   const e = ctx.entryOf(row), place = lineWheel(e), n = place ? Object.keys(e.slots).indexOf(place) + 1 : null;
   return n === null ? null : [...ctx.rows.values()].find((r) => r.parent === row.id && r.soul !== undefined && ctx.slotOf(r.id) === n) ?? null;
 };
+/** From another seat of a thing on a line to its wheel: over the ground, a step from seat to seat does not reach it. */
+const wheelFromSeat = (e, id) => steps('rise', wheelAct(e, id));
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
 function onLine(on, at, name, ctx) {
   const driver = lineDriver(on, ctx), bus = nameSaid(on.name);
   const off = (p) => (p && at ? Math.hypot(p[0] - at[0], p[1] - at[1]) : Infinity);
   const stops = (callsOf(on)?.calls ?? []).map((c) => ctx.rows.get(c.stop)).filter(Boolean).sort((a, b) => off(ctx.placeAt(a.id)) - off(ctx.placeAt(b.id)));
   const rise = stops.length && at ? `rise at ${nameSaid(stops[0].name)}, its stop nearest to ${nameSaid(name)}` : `rise at the stop nearest to ${nameSaid(name)}`;
-  if (!driver) throw refuse('drive-wheel-free', `nobody drives ${bus}, and its wheel is free: take it, and it goes to its stops; ${rise}`, { act: wheelAct(ctx.entryOf(on), on.id) });
+  if (!driver) throw refuse('drive-wheel-free', `nobody drives ${bus}, and its wheel is free: rise, then take it, and it goes to its stops; ${rise}`, wheelFromSeat(ctx.entryOf(on), on.id));
   if (driver.id === ctx.me.id) throw refuse('drive-line', `you sit at the wheel of ${bus}, and it goes from stop to stop by itself while you do: ${rise}`, { command: 'look' });
   throw refuse('drive-line', `${nameSaid(driver.name)} drives ${bus}, which goes from stop to stop: ${rise}`, { command: 'look' });
 }
@@ -88,6 +90,7 @@ export function driveAct(said, ctx) {
     const driver = lineDriver(row, ctx);
     if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });
     if (driver) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}: get on as a passenger where it stops`, { act: `board:${row.id}` });
+    if (ctx.me.parent === row.id) throw refuse('drive-wheel-free', `nobody drives ${nameSaid(row.name)}, and you are in another seat: rise at a stop, then take the wheel`, wheelFromSeat(ctx.entryOf(row), row.id));
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
   const to = point ? `${said}` : row.id, name = point ? said : row.name;
