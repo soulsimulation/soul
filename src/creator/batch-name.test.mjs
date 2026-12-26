@@ -47,3 +47,11 @@ test('the help page shows a one-thing batch that parses as written', () => {
   assert.ok(Number.isInteger(op.name) && op.fields[4].words, 'a number for its name and a title');
   assert.ok(Buffer.byteLength(page) < 2500, 'help pages stay under 2,500 bytes');
 });
+
+test('soulsimulation#11027: too many operations: what the world says of its houses is kept, and the hint adds what a house counts', () => {
+  const detail = 'eden:cottage brings 18 parts (floors, rooms, doors and their ways), which takes this batch over 1024 with its parts: its first 53 operations fit in one';
+  const out = withFix({ ok: false, code: 'edit.too-many-operations', op: 53, detail });
+  assert.equal(out.detail, detail);
+  assert.match(out.fix, /at most 256 operations in one, and fewer when they place houses/);
+  assert.match(out.fix, /if the world says how many fit, send that many first/);
+});
