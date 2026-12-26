@@ -139,7 +139,7 @@ test('a body the world does not have is refused, the ones it has are listed, and
   const right = async (body) => { writeFileSync(file, JSON.stringify({ world: url, souls: [{ name: 'Quill', character: 'Quill hums.', body }] })); return cli('cast', 'up', file); };
   const mended = await right('ada');
   assert.deepEqual([mended.code, mended.answer.souls[0].dressed], [0, true], JSON.stringify(mended.answer));
-  assert.match(mended.answer.say, /Never dressed until now: Quill\./);
+  assert.match(mended.answer.say, /Dressed only now: Quill\./);
   for (const until = Date.now() + 10_000; !(await wears());) { assert.ok(Date.now() < until, 'Quill wears ada'); await sleep(100); }
   // dressed now: another body in the file changes nothing
   const later = await right('nyx');
