@@ -141,7 +141,7 @@ export const lookSaid = (no_look) => `${no_look.length === 1 ? 'One of these kin
 function kindsSaid({ new_kinds: fresh, as_released: other, renamed, more_renamed: more = 0 }, dry) {
   const sum = (by) => things(Object.values(by).reduce((n, v) => n + v, 0)), kinds = (by) => { const n = Object.keys(by).length; return n === 1 ? 'one kind' : `${n} kinds`; };
   return [...(fresh ? [`${sum(fresh)} of the file ${dry ? 'would bring' : 'brought'} ${kinds(fresh)} this world did not have (\`new_kinds\`).`] : []),
-    ...(other ? [`Of these, ${sum(other)} of ${kinds(other)} ${dry ? 'would look' : 'look'} as this world's release has them, not as the file does (\`as_released\`).`] : []),
+    ...(other ? [`${fresh ? 'Of these, ' : ''}${sum(other)} of ${kinds(other)} ${dry ? 'would look' : 'look'} as this world's release has them, not as the file does (\`as_released\`).`] : []),
     ...(renamed ? [`${((n) => (n === 1 ? 'One kind of the file has' : `${n} kinds of the file have`))(Object.keys(renamed).length + more)} another name here, for you have your own (\`renamed\`).`] : [])];
 }
 /** What an import did, or `dry` would do, in its answer's first words: how many of the file's things came, and how many stayed away. */
@@ -394,9 +394,10 @@ export function importOf(file, target, { pinned = [], without = false, had = {},
   // The kinds the world lacks and its release knows are asked for with the first things of them: for each plan anew, by what comes in it.
   const root = rest.nodes.find((n) => n.parent === null), its = new Set(file.nodes.filter((n) => definesKind(n) && !byEngine(n)).map((n) => n.fields?.[1])), has = new Set(pinned.map(plainKind));
   const theirs = looksOf(theGround(file.nodes)?.fields?.[F_LOOKS]), ours = looksOf(theGround(target.nodes)?.fields?.[F_LOOKS]), before = pinned;
+  const byName = new Set(target.nodes.filter((n) => definesKind(n) && byEngine(n)).map((n) => plainKind(n.fields[1])));
   const withKinds = (nodes) => {
     if (!knows?.size || !root || !before.length) return nodes;
-    const { asked, other, no_look, not } = kindsAsked(nodes, knows, (kind) => !its.has(kind) && !has.has(plainKind(kind)), theirs, ours), by = (m) => Object.fromEntries([...m].map(([full, n]) => [plainKind(full), n]));
+    const { asked, other, no_look, not } = kindsAsked(nodes, knows, (kind) => !its.has(kind) && !has.has(plainKind(kind)), theirs, ours, (kind) => !its.has(kind) && byName.has(plainKind(kind))), by = (m) => Object.fromEntries([...m].map(([full, n]) => [plainKind(full), n]));
     pinned = [...before, ...asked.keys()];
     how.notLooks = not;
     for (const [k, m] of [['new_kinds', asked], ['as_released', other]]) if (m.size) said[k] = by(m); else delete said[k];

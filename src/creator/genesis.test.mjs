@@ -569,6 +569,11 @@ test('a kind the file has otherwise than this world\'s release is never taken fo
   const other = [2, 0, { new_kinds: { 'eden:rug': 1 }, as_released: { 'eden:rug': 1 } }];
   assert.deepEqual(come('eden:rug', 'core-rug@1', []), [2, 0, { new_kinds: { 'eden:rug': 1 } }]);
   for (const [ref, looks] of [['core-rug@1', [rug]], ['core-rug@7', []]]) assert.deepEqual(come('eden:rug', ref, looks), other, ref);
+  // the same file again, now that the world has the kind by its name alone: the file's look still stays away, and the answer says it again
+  const again = world(S, [node(`${S}-2`, pin('eden:rug', 'f'), `${S}-1`, { 2: hexOf('core-rug@1') })]), had = world(T, [node(`${T}-100`, 'souls:kind@1', `${T}-0`, { 1: pin('eden:rug', 'c'), 2: { hex: '' } })]);
+  again.nodes[1].fields[102] = [rug];
+  const twice = importOf(again, had, { pinned: ['eden:ground@1', pin('eden:rug', 'c')], known, definition: 'souls:kind@1', without: true });
+  assert.deepEqual([drain(twice).flat().map((o) => o.op), twice.said], [['place'], { as_released: { 'eden:rug': 1 } }]);
   // one that names another kind's look would be drawn as that kind: it stays away
   for (const ref of ['core-house@1', 'rug']) assert.deepEqual(come('eden:rug', ref, []), [0, 0, { no_look: ['eden:rug'], left_out: { 'eden:rug': 1 } }], ref);
 });

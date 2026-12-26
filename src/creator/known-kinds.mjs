@@ -64,15 +64,18 @@ function versionOf(ref, look) {
 /** What an import of `nodes` asks this world for. Of the known kinds its things are of and the world lacks (`lacks(kind)`), each by its full
  *  name: `asked`, how many things; `other`, how many of these the file has otherwise than the release, whose own the page draws; `no_look`,
  *  the kinds that stay away, for a thing of them would have no look, or one the release does not know. `not`: the names of the
- *  looks that do not come. `looks`: the file's looks, `here`: the world's. */
-export function kindsAsked(nodes, known, lacks, looks, here) {
+ *  looks that do not come. `looks`: the file's looks, `here`: the world's. `askedBefore(kind)`: a kind the world has by its name
+ *  alone, as an import asked for it: the same looks stay away of it, so that the same command says and does the same again. */
+export function kindsAsked(nodes, known, lacks, looks, here, askedBefore = () => false) {
   const asked = new Map(), other = new Map(), no_look = new Set(), not = new Set(), more = (m, k) => m.set(k, (m.get(k) ?? 0) + 1), look = (ref) => here.get(ref) ?? looks.get(ref);
   for (const n of nodes) {
     const k = known.get(plainKind(n.kind));
-    if (!k || !lacks(n.kind)) continue;
-    more(asked, k.full);
+    const fresh = !!k && lacks(n.kind);
+    if (!fresh && !(k?.by === 'page' && askedBefore(n.kind))) continue;
+    if (fresh) more(asked, k.full);
     const ref = lookNamed(n);
     if (ref ? isOf(ref, plainKind(n.kind)) && k.versions.has(versionOf(ref, look)) : k.by === 'page') continue;
+    if (!fresh && !isOf(ref, plainKind(n.kind))) continue;
     if (ref) not.add(ref);
     // the page takes a thing by the look it names, then by its kind: one that names another kind's would be drawn as that
     if (k.by === 'page' && isOf(ref, plainKind(n.kind))) more(other, k.full); else no_look.add(k.full);
