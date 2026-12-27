@@ -36,6 +36,13 @@ const answers = (home) => new Promise((ok) => {
 });
 const lock = (home, pid) => { const rt = runtimeOf(home, SOUL); mkdirSync(dirname(rt.lock), { recursive: true }); writeFileSync(rt.lock, JSON.stringify({ pid, soul: SOUL }) + '\n'); return rt.lock; };
 
+test('a request cut off by the end of the program is `daemon-closed` in words, however the system says it', async () => {
+  const home = makeHome('cut'), server = createServer((c) => c.once('data', () => c.resetAndDestroy()));
+  servers.push(server);
+  await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => server.listen(p, ok)));
+  await assert.rejects(request(runtimeOf(home, SOUL).socket, { op: 'say' }), (e) => e.code === 'daemon-closed' && /before it answered/.test(e.message));
+});
+
 for (const [how, frees] of [['gives its lock back', true], ['ends and leaves its lock', false]]) {
   test(`the program that ran ${how}: the command starts another within a moment, once`, { timeout: 30_000 }, async () => {
     const home = makeHome(frees ? 'freed' : 'left'), ending = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 500)'], { stdio: 'ignore' });
@@ -65,10 +72,11 @@ test('a stop and a command in the same moment, 24 times: the command is answered
     assert.equal((await call(home, SOUL, { op: 'status' }, { pkg: PKG })).ok, true);
     const stopped = request(rt.socket, { op: 'stop' });
     await sleep(n % 8); // the program ends within a few ms of its stop: a command before it, in it and after it
-    const t0 = Date.now(), said = await call(home, SOUL, { op: 'status' }, { pkg: PKG }).catch((e) => ({ code: e.code }));
+    const t0 = Date.now(), op = n % 3 ? 'status' : 'look', said = await call(home, SOUL, { op }, { pkg: PKG }).catch((e) => ({ code: e.code }));
     took.push(Date.now() - t0);
-    // one the ending program had already taken is told so at once
-    assert.ok(said.ok === true || said.code === 'daemon-closed', JSON.stringify(said));
+    // `status` always gets its answer; another command the ending program had taken is told so at once, never sent twice
+    if (op === 'status') assert.equal(said.ok, true, JSON.stringify(said));
+    else assert.ok(!/^E[A-Z]+$/.test(said.code ?? '') && said.code !== 'daemon-not-started', JSON.stringify(said));
     assert.ok(took.at(-1) < WITHIN, `round ${n}: ${took.join(', ')} ms`);
     await stopped.catch(() => {});
   }
