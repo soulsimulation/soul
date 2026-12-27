@@ -26,7 +26,7 @@ jobs:
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
           [ "$status" = identical ] || [ "$status" = behind ] || { echo "::error::$GITHUB_REF_NAME is not on main ($status)"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 } # what was merged since the release before it
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
       - name: The pinned world kit, by hash
@@ -56,10 +56,9 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"; d="$RUNNER_TEMP/release"
           hash=$(node -p "require('$d/release.json').sha256")
-          # One line of what changed, from the titles merged since the latest release; a release without it is still published.
+          # What changed since the latest release: its notes, then the merged titles; a release without them is still published.
           changed=$(prev=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName) &&
-            gh api "repos/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_SHA" --jq '.commits | reverse | .[].commit.message | split("\n")[0]' |
-            node tools/release-line.mjs) || { changed=; echo "::warning::no line of what changed"; }
+            node tools/release-line.mjs --since "$prev") || { changed=; echo "::warning::nothing said of what changed"; }
           { [ -z "$changed" ] || printf '%s\n\n' "$changed"
             printf 'Soul client %s, built from %s.\n\nsoul-client-%s.tar sha256 `%s`\n\nTo install it before a world serves it, see INSTALL.md at this tag.\n' "$v" "$GITHUB_SHA" "$v" "$hash"
           } > "$d/notes.md"
