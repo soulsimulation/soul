@@ -1135,3 +1135,20 @@ test('a colour on a part that nobody would see is refused before anything is sen
   assert.deepEqual(sent.at(-1).match(/part:level-\d/g), ['part:level-0', 'part:level-1', 'part:level-2', 'part:level-3'], 'every storey it has');
   assert.equal((await paint('level-4')).code, 'recolor.no-part');
 });
+
+test('soulsimulation/soulsimulation#11169: a record refused for its vehicle section names the library\'s one nearest in size; any other refusal reads as it did', async () => {
+  let detail = 'a creator\'s kind has no vehicle section';
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting: new Map(),
+    heldKinds: () => ({ 'eden:bicycle': { kind: 'eden:bicycle', vehicle: { ground: 'level' }, geometry: { bounds_mm: [550, 1100, 1800] } }, 'eden:open_car': { kind: 'eden:open_car', vehicle: { ground: 'level' }, geometry: { bounds_mm: [1700, 1400, 3700] } } }),
+    home: '', INTENT_MOST: 1024, note() {}, queued: [], save() {}, scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
+    send() { throw new Error('nothing is sent'); }, wire: { defineName: () => JSON.stringify({ ok: false, code: 'kind.invalid', detail }), definedKinds: () => '{}' }, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const entry = { format: 'souls-entry/1', kind: 'yard:truck', owner: 'thing', vehicle: { drive: 'driver', ground: 'level' }, geometry: { bounds_mm: [2000, 2500, 6000] } };
+  const told = async () => { try { return await creatorOp({ op: 'edit', ops: [{ op: 'define', entry }] }); } catch (e) { return { code: e.code, detail: e.message }; } };
+  let r = await told();
+  assert.deepEqual([r.code, r.detail], ['kind.invalid', "a creator's kind has no vehicle section. The nearest to yours in size is eden:open_car"]);
+  detail = 'bounds_mm: three whole numbers';
+  r = await told();
+  assert.equal(r.detail, detail);
+});
