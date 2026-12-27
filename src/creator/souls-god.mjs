@@ -56,10 +56,10 @@
 //                         [--line-up] [--spread [--gap m]] [--between x0,z0,x1,z1] [--face <x,z or id> | --yaw r]
 //                                                onto one straight line, the same distance apart, turned towards a
 //                                                point (`arrange.mjs`), one edit too
-//                         [--lean deg] [--turn deg] [--shift m] [--fall 0..1] [--toward dx,dz] [--colors '#..,#..' [--part p]]
-//                         [--shade a..b] [--seed words]   each thing a little differently, by the seed (`vary.mjs`), one
-//                                                edit too; the answer counts what leaned, fell and changed colour, and
-//                                                what was not moved, and why
+//                         [--turn deg] [--shift m] [--colors '#..,#..' [--part p]] [--shade a..b]
+//                         [--seed words]   each thing a little differently, by the seed (`vary.mjs`), one
+//                                                edit too; the answer counts what was turned, shifted and coloured,
+//                                                and what was not moved, and why
 //                         [--expect <n>-<mark>] [--owned]   a change of over 20, those in them counted, is made once
 //                                                the first answer's `expect` is given back: it stands for these
 //                                                things and this change only. A Soul's own things are left as they
@@ -591,7 +591,7 @@ export const FIX = {
   'held.unknown': 'held lists the edits held now; held --done those sent or dropped',
   'held.sending': 'it is being sent: held --done gives its answer',
   'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
-  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace, --recolor or --lean and its like)',
+  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace, --recolor or --turn and its like)',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
   'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
@@ -706,7 +706,7 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p] | --lean deg --turn deg --shift m --fall 0..1 [--toward dx,dz] --colors '#..,#..' [--part p] --shade a..b [--seed words]] [--expect <n>] [--owned]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p] | --turn deg --shift m --colors '#..,#..' [--part p] --shade a..b [--seed words]] [--expect <n>] [--owned]",
   'select.how-many': 'read what it would change first; if that is what was meant, send the same words again with --expect <expect>, or narrow with --kind, --in, --area, --near or --ids, or leave some out with --not',
   'select.count-changed': 'something came or went since it was counted, or the words are others: read what it would change now, and send the same words with --expect <expect> if that is right',
   'select.owned': 'leave them; or, when their owner is meant too, add --owned',
@@ -1330,7 +1330,7 @@ export function worldVerbOf(verb, words) {
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
-    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'lean', 'turn', 'shift', 'fall', 'toward', 'colors', 'shade', 'seed', 'expect'],
+    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'turn', 'shift', 'colors', 'shade', 'seed', 'expect'],
     arrival: [],
   }[verb];
   if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }

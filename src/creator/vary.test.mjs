@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cornersOf, movedOf, sendVaried, toppled, varyOps, varyRefusal } from './vary.mjs';
 import { conj, qmul, rot, unit } from './named.mjs';
-import { selectRefusal } from './things.mjs';
+import { selectRefusal, VARY_LATER } from './things.mjs';
 import { worldVerbOf } from './souls-god.mjs';
 
 const Q = 2 ** 30, UP = [Q, 0, 0, 0], F_TINT = 145;
@@ -166,9 +166,11 @@ test('sendVaried: a refusal that is not about one thing\'s room is the answer, n
 });
 
 test('the words: what each takes, and a filter as for any change', () => {
-  assert.deepEqual(worldVerbOf('select', ['--in', 'park', '--lean', '8', '--fall', '0.2', '--toward', '-1,0', '--seed', 'b']), { verb: 'select', in: 'park', lean: '8', fall: '0.2', toward: '-1,0', seed: 'b' });
+  assert.deepEqual(worldVerbOf('select', ['--in', 'park', '--turn', '8', '--shift', '0.2', '--seed', 'b']), { verb: 'select', in: 'park', turn: '8', shift: '0.2', seed: 'b' });
+  // made here, and taken by no command before soul.game draws it right (`VARY_LATER`)
+  for (const f of VARY_LATER) assert.throws(() => worldVerbOf('select', ['--in', 'park', '--turn', '8', `--${f}`, '1']), /select takes/, f);
   assert.equal(worldVerbOf('select', ['--kind', 'house', '--colors', '#aabbcc,#ddeeff', '--part', 'Roof']).part, 'part:roof');
   for (const [w, says] of [[{ lean: '60' }, /--lean/], [{ lean: 'x' }, /--lean/], [{ fall: '2' }, /--fall/], [{ shade: '0..1' }, /--shade/], [{ colors: 'red' }, /--colors/], [{ toward: '0,0', lean: 1 }, /--toward/], [{ toward: '1,0' }, /goes with/], [{ seed: 'b' }, /--seed goes/]]) assert.match(varyRefusal(w) ?? '', says, JSON.stringify(w));
   assert.equal(varyRefusal({ lean: 0 }), null);
-  assert.match(selectRefusal({ lean: '5' }), /--lean needs a filter/);
+  assert.match(selectRefusal({ turn: '5' }), /--turn needs a filter/);
 });

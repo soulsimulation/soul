@@ -1,5 +1,5 @@
-// A street after a storm (soulsimulation/soulsimulation#11536) on a real local world: the test world, a creator, eight
-// kinds of the library. `god select` with --lean, --fall, --shift, --shade and --colors as one edit the world takes, what
+// A street a bit run down (soulsimulation/soulsimulation#11536) on a real local world: the test world, a creator, eight
+// kinds of the library. `god select` with --turn, --shift, --shade and --colors as one edit the world takes, what
 // it refuses left as it stood, and one undo. Run as places.world.test.mjs is run (the kit's world programs, or WORLDD,
 // GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under the OS temp dir.
 
@@ -100,7 +100,7 @@ after(async () => {
 const god = (...a) => cli(GOD, godHome, a);
 const tilt = (q) => (Math.acos(Math.min(1, rot(unit(q.map(Number)), [0, 1, 0])[1])) * 180) / Math.PI;
 
-test('a street after a storm: one edit, each its own, one undo', { timeout: 240_000 }, async () => {
+test('a street a bit run down: one edit, each its own, one undo', { timeout: 240_000 }, async () => {
   const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id;
   const row = (kind, n, x, z, gap) => Object.values(god('place', kind, '--in', ground, '--at', `${x},0,${z}`, '--row', String(n), '--gap', String(gap)).names);
   const lamps = row('eden:lamp_post', 10, 0, -40, 3), trees = row('eden:tree', 5, 0, -58, 7), benches = row('eden:bench', 4, 0, -48, 2);
@@ -109,44 +109,40 @@ test('a street after a storm: one edit, each its own, one undo', { timeout: 240_
   // all of each: where it stands, how high, its turn, its lean and its fields, a tint among them (a first tint undone is the
   // empty list, the engine's own word for none)
   const whole = () => { const f = join(dir, 'whole.json'); god('export', f); const by = new Map(JSON.parse(readFileSync(f, 'utf8')).nodes.map((n) => [n.id, n])); for (const n of by.values()) if (n.fields?.[145]?.length === 0) delete n.fields[145]; return Object.fromEntries(all.map((id) => [id, by.get(id)])); };
-  const was = stands(), before = whole(), words = ['--ids', all.join(','), '--lean', '10', '--fall', '0.3', '--shift', '0.4', '--shade', '0.6..0.9', '--toward', '1,0'];
+  const was = stands(), before = whole(), words = ['--ids', all.join(','), '--turn', '10', '--shift', '0.4', '--shade', '0.6..0.9'];
   const asked = god('select', ...words);
   assert.equal(asked.code, 'select.how-many');
   const t0 = Date.now(), did = god('select', ...words, '--expect', asked.expect);
   console.log(`one edit of ${all.length}: ${Date.now() - t0} ms`, JSON.stringify(did.varied), did.did);
   assert.equal(did.ok, true, did.detail);
-  assert.ok(did.varied.leaned >= 8 && did.varied.fell >= 3, JSON.stringify(did.varied));
+  assert.ok(did.varied.turned >= 15 && did.varied.shifted === did.varied.turned, JSON.stringify(did.varied));
   assert.equal(did.varied.shaded, all.length);
   assert.equal(did.varied.not_moved.buildings, 1);
   assert.ok(did.varied.not_moved['doors, windows, stairs and decks'] >= 1);
   const now = stands(), spot = (m, id) => JSON.stringify(m.get(id).at ?? m.get(id).pos);
   assert.equal(spot(now, house), spot(was, house)); assert.equal(spot(now, door), spot(was, door));
   assert.ok(lamps.filter((id) => spot(now, id) !== spot(was, id)).length >= 8, 'the lamps are out of line');
-  const leans = whole();
-  assert.equal(all.filter((id) => tilt(leans[id].pose.orientation) > 0.5).length, did.varied.leaned + did.varied.fell, 'as many lean or lie as the answer says');
+  const moved = whole(), stood = (m, id) => JSON.stringify(m[id].pose);
+  assert.equal(all.filter((id) => stood(moved, id) !== stood(before, id)).length, did.varied.turned, 'as many stand otherwise as the answer says');
+  assert.ok(all.every((id) => tilt(moved[id].pose.orientation) < 0.01), 'all of them upright');
   const undone = god('undo');
   assert.equal(undone.ok, true);
   const back = stands();
   for (const id of all) assert.equal(spot(back, id), spot(was, id), id);
-  assert.deepEqual(whole(), before, 'one undo puts all of it back: height, turn, lean and colour too');
+  assert.deepEqual(whole(), before, 'one undo puts all of it back: height, turn and colour too');
   // the same words come out the same; smaller numbers with the same seed, milder
   const send = (list) => god('select', ...list, '--expect', god('select', ...list).expect);
   assert.deepEqual(send(words).varied, did.varied);
   god('undo');
-  const mild = send(words.map((w) => ({ 10: '4', 0.3: '0.1' })[w] ?? w));
-  assert.ok(mild.ok && mild.varied.fell < did.varied.fell, JSON.stringify(mild.varied));
-  // somebody sits on one of them: that one stays, the others lean
+  const mild = send(words.map((w) => ({ 10: '4', 0.4: '0.1' })[w] ?? w)), far = (m, id) => Math.hypot(...[0, 2].map((k) => Number(m[id].pose.at[k]) - Number(before[id].pose.at[k]))), little = whole();
+  assert.ok(mild.ok, JSON.stringify(mild)); assert.ok(lamps.every((id) => far(little, id) <= far(moved, id)), 'each of them less far off its spot');
+  // somebody sits on one of them: that one stays, the others are turned
   god('undo');
   assert.equal(cli(SOULS, soulHome, ['act', `sit:${benches[1]}`, '--wait']).ok, true);
   await waitFor(async () => god('describe').nodes.some((n) => n.parent === benches[1]), 60_000);
-  const used = god('select', '--ids', benches.join(','), '--lean', '6');
-  assert.equal(used.ok, true, used.detail); assert.equal(used.varied.not_moved['in use'], 1); assert.equal(used.varied.leaned, 3);
-  assert.equal(god('select', '--ids', benches[1], '--lean', '6').code, 'edit.in-use');
-  // a bench that fell over: what the world tells a Soul who wants to sit there
-  const over = god('select', '--ids', benches[3], '--fall', '1');
-  assert.equal(over.varied?.seats_fell, 1, over.detail);
-  console.log('sit on a fallen bench:', JSON.stringify(cli(SOULS, soulHome, ['act', `sit:${benches[3]}`, '--wait'])).slice(0, 900));
-  console.log('and then:', JSON.stringify(god('describe').nodes.filter((n) => n.parent === benches[3])).slice(0, 400));
+  const used = god('select', '--ids', benches.join(','), '--turn', '6');
+  assert.equal(used.ok, true, used.detail); assert.equal(used.varied.not_moved['in use'], 1); assert.equal(used.varied.turned, 3);
+  assert.equal(god('select', '--ids', benches[1], '--turn', '6').code, 'edit.in-use');
   const pastel = god('select', '--kind', 'eden:lamp_post', '--colors', '#f4c2c2,#c2e0f4');
   assert.equal(pastel.ok, true, pastel.detail); assert.equal(pastel.varied.coloured, 10);
 });

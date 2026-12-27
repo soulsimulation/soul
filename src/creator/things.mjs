@@ -408,6 +408,9 @@ export function idsOf(nodes, { ids, not } = {}) {
 
 /** The words of `select` that change each thing a little differently (`vary.mjs`), all of which go together, and those that go with them. */
 export const VARY_ACTS = ['lean', 'turn', 'shift', 'fall', 'colors', 'shade'], VARY_WITH = ['toward', 'seed'];
+/** Those of them nobody is offered yet, and the world's program takes from nobody: soul.game draws a thing that is turned and leans
+ *  to the wrong side until the page of soulsimulation/soulsimulation#11566 is out. */
+export const VARY_LATER = ['lean', 'fall', 'toward'];
 /** What a `select` does with what it picks, and the filters that pick it. */
 export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor', 'lineUp', 'spread', 'between', 'face', ...VARY_ACTS], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near', 'ids'];
 /** The acts of `arrange.mjs`, which go together (a row lined up, spread and turned is one sentence), and `lineUp`'s flag. */

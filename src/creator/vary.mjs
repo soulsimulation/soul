@@ -1,14 +1,16 @@
 // soulsimulation/soulsimulation#11536: many things that stand, changed in one edit, each a little differently, as after
 // a storm or in a place nobody has kept: `select ...` with one or more of
 //
-//   --lean <degrees>          out of the upright, each its own way and by its own part of it (0: straight again)
+//   --lean <degrees>  (later) out of the upright, each its own way and by its own part of it (0: straight again)
 //   --turn <degrees>          round, to either side, up to that much
 //   --shift <metres>          off its spot, up to that far
-//   --fall <share>            0 to 1: that part of them lies on the ground, over an edge of its foot, resting on it
-//   --toward <dx,dz>          what leans or falls does so about that way (a wind), not each its own
+//   --fall <share>    (later) 0 to 1: that part of them lies on the ground, over an edge of its foot, resting on it
+//   --toward <dx,dz>  (later) what leans or falls does so about that way (a wind), not each its own
 //   --colors '#..,#..'        each one of these (--part <part>: that part of it)
 //   --shade <from>..<to>      0.1 to 1: each that much darker
 //   --seed <words>            another draw; the same seed with smaller numbers is the same picture, milder
+//
+// (later): made and tested here, offered by no command yet (`VARY_LATER`, things.mjs).
 //
 // The draw is of the seed and a thing's id alone, so a check and the edit after it come out the same. Not moved, and
 // counted in the answer: buildings (their rooms and those in them would go along), doors and windows, stairs and decks,
@@ -61,7 +63,7 @@ export function varyRefusal(w) {
   if (given(w, 'colors') && !coloursOf(w.colors)) return `--colors '#rrggbb,#rrggbb', at most 32, not ${w.colors}`;
   if (given(w, 'toward') && wayOf(w.toward) === null) return `--toward <dx,dz>, the way they go (1,0 is +x), not ${w.toward}`;
   if (given(w, 'toward') && !given(w, 'lean') && !given(w, 'fall')) return '--toward <dx,dz> goes with --lean or --fall';
-  if (given(w, 'seed') && !varies(w)) return '--seed goes with --lean, --turn, --shift, --fall, --colors or --shade';
+  if (given(w, 'seed') && !varies(w)) return '--seed goes with --turn, --shift, --colors or --shade';
   return null;
 }
 

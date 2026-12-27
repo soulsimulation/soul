@@ -22,7 +22,7 @@ import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as imp
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { movedOf, varyOps } from '../creator/vary.mjs';
-import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, VARY_ACTS } from '../creator/things.mjs';
+import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, VARY_ACTS, VARY_LATER } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
@@ -1097,8 +1097,10 @@ async function selectBatch(w) {
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
   const lost = selectRefusal(w);
   if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
+  const later = VARY_LATER.find((k) => w[k] !== undefined && w[k] !== false);
+  if (later) return { ok: false, code: 'select.flag', detail: `select takes no --${later}; nothing changed` };
   const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false), arrange = acts.length > 0 && acts.every((k) => ARRANGE_ACTS.includes(k)), vary = acts.length > 0 && acts.every((k) => VARY_ACTS.includes(k));
-  if (acts.length > 1 && !arrange && !vary) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set, --recolor, or --line-up, --spread and --face together, or --lean, --turn, --shift, --fall, --colors and --shade together, not ${acts.map((a) => `--${ARRANGE_FLAG[a] ?? a}`).join(' and ')}` };
+  if (acts.length > 1 && !arrange && !vary) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set, --recolor, or --line-up, --spread and --face together, or --turn, --shift, --colors and --shade together, not ${acts.map((a) => `--${ARRANGE_FLAG[a] ?? a}`).join(' and ')}` };
   const between = pair(w.between, 4, 'between'), { nodes, words } = viewOf(copy), byId = new Map(nodes.map((n) => [n.id, n]));
   if (between?.bad) return { ok: false, code: 'select.flag', detail: '--between x0,z0,x1,z1 in metres' };
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
