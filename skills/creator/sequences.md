@@ -1,5 +1,5 @@
 # god help sequences
-When: several movements in one act.
+When: movements in a row.
 
 A form's `steps` run in order: `move`, once or for whole seconds (`for_s`), and `wait` (`us`). Movements that need
 nothing else: `wave`, `bow`, `nod`, `shake_head`, `shrug`, `point`, `clap`, `cheer`, `stretch`, `jump`, `jumping_jacks`,

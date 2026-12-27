@@ -97,7 +97,7 @@ of the index below: stop here; come back for what a task needs.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
-- `sequences`: several movements in one act.
+- `sequences`: movements in a row.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
