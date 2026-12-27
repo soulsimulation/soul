@@ -18,6 +18,7 @@ import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { nearFor } from '../drive/drive.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
@@ -329,6 +330,8 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }
     if (out.length && (ID.test(w) || arg)) {
       const c = out.at(-1), args = (c.args ??= {});
+      // soulsimulation/soulsimulation#11422: a drive's place is its point; an x or z beside it would send the car elsewhere.
+      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `drive:${c.drive.id ?? c.drive.at.join(',')}` } });
       // #3603: a carrier verb's point is in metres, a decimal allowed.
       if (arg && c.carrier) { c.args[arg[1]] = /^-?\d{1,7}(\.\d{1,6})?$/.test(arg[2]) ? Number(arg[2]) : arg[2]; continue; }
       // #3686: a value that is not an id is a name (`pattern=along`) or a whole number (`grams=50`, or a world time in

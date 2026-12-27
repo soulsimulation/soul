@@ -260,6 +260,10 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.throws(() => actsOf([`${pre}:${id(5)}`, ...words], { resolve: true }), (e) => e.code === 'drive-wrong-vehicle' && e.message.includes(id(2)) && e.message.includes(id(5)), `${pre} ${words.join(' ')}`);
     if (words.length) assert.equal(actsOf([`${pre}:${id(2)}`, ...words], { resolve: true })[0].this, id(2), `the one it sits in: ${pre} ${words.join(' ')}`);
   }
+  // soulsimulation/soulsimulation#11422: a place and an x or a z are two places, and nothing goes to a third made of both
+  for (const words of [[`drive:${id(3)}`, 'x=180'], [`steer:${id(2)}`, id(3), 'z=4'], [`steer:${id(2)}`, `toward=${id(3)}`, 'x=1', 'z=2'], ['drive:the inn', 'x=180'], ['drive:9,5', 'x=180']]) {
+    assert.throws(() => actsOf(words, { resolve: true }), (e) => e.code === 'drive-place-and-point' && e.try.act === (words[0] === 'drive:9,5' ? 'drive:9,5' : `drive:${id(3)}`), words.join(' '));
+  }
   // toward another cart: a drive to where it stands, not a seat in it
   assert.deepEqual(actsOf([`steer:${id(2)}`, `toward=${id(5)}`], { resolve: true }).map((c) => [c.verb, c.this, c.drive.id]), [['carrier:steer', id(2), id(5)]]);
   cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};
