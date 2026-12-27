@@ -35,7 +35,7 @@ export function notYet(rows) {
  * from which the fewest of them stand behind something is taken, unless the side to stand on is given (`from`, degrees round from east to south). `{ waits }` while some of them are not
  * drawn or still coming to rest; `{ unseen }` those that have nothing drawn of their own; null: a page that cannot say.
  */
-export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway = true]) {
+export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway = true, last = []]) {
   const e = globalThis.__soulsEntity, world = globalThis.v2?.world, layer = e?.layer, built = layer?.drawn, model = layer?.model, c = e?.camera;
   if (!world?.nodes?.get || typeof built?.get !== 'function' || !c) return null;
   const V = c.position.constructor, keyed = (id) => id.replace(/-(\d+)$/, '.$1');
@@ -141,8 +141,9 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     return { eye: best.eye, target: best.target, metres: Math.round(best.far * 10) / 10, ...(best.hidden ? { behind: best.hidden } : {}), ...(best.inside ? { inside: true } : {}) };
   };
   const whole = stand(lo, hi, 3, boxes);
-  // near: the one with the most to see, by its size, that is not nearly all of it; one alone is seen from half as far
-  const bulk = (b) => Math.hypot(...b.lo.map((v, i) => b.hi[i] - v)), one = [...boxes].sort((a, b) => bulk(b) - bulk(a)).find((b) => boxes.length === 1 || bulk(b) < 0.6 * Math.hypot(...lo.map((v, i) => hi[i] - v))) ?? boxes[0];
+  // near: of the last edit's things the one with the most to see, by its size, that is not nearly all of it; one alone is seen from half as far
+  const lately = new Set(last.map(keyed)), of = boxes.some((b) => lately.has(b.id)) ? boxes.filter((b) => lately.has(b.id)) : boxes;
+  const bulk = (b) => Math.hypot(...b.lo.map((v, i) => b.hi[i] - v)), one = [...of].sort((a, b) => bulk(b) - bulk(a)).find((b) => boxes.length === 1 || bulk(b) < 0.6 * Math.hypot(...lo.map((v, i) => hi[i] - v))) ?? of[0];
   let near = stand(one.lo, one.hi, 1.6, [one]);
   if (boxes.length === 1) { const to = [near.target[0], one.lo[1] + (one.hi[1] - one.lo[1]) * 0.6, near.target[2]]; near = { ...near, target: to, eye: near.eye.map((v, i) => to[i] + (v - near.target[i]) * 0.55), metres: Math.round(near.metres * 5.5) / 10 }; }
   return { waits, unseen, count: boxes.length, size: lo.map((v, i) => Math.round((hi[i] - v) * 10) / 10), whole, near: { of: one.id, ...near } };
@@ -160,12 +161,13 @@ export const nearOf = (out) => `${out.slice(0, -extname(out).length)}-near${extn
  * has come to rest. What did not come in time is said in `note`, never left for the agent to find out. A Soul, a large
  * place and a page that cannot say where its things are go by `takeShot`.
  */
-export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
+export async function takeMade(o, { page, drawn, out, started = Date.now(), took = () => {} }) {
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
   const rows = o.made?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
   let late = rows.length ? await page.evaluate(notYet, rows) : [];
   for (const end = Date.now() + COMES_MS; late.length && Date.now() < end; late = await page.evaluate(notYet, rows)) await wait(40);
   if (late.length) notes.push(`the page does not show all of the last edit yet (${late.length} of ${rows.length}): look again in a moment`);
+  took('the edit on the page');
   if (o.made && !o.made.sure) await wait(Math.max(0, o.made.at + SHOWS_MS - Date.now()));
   let ids = rows.filter((r) => !r.gone).map((r) => r.id), spot = null;
   if (!o.made && !o.around) {
@@ -176,10 +178,11 @@ export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
     ids = [spot.id];
   }
   if (!ids.length && !around) throw Object.assign(new Error('what was last made is gone again: name what to look at, or give x,z in metres'), { code: 'made.nothing' });
-  const shape = [ids, o.size[0] / o.size[1], around, o.from ?? null, false];
+  const shape = [ids, o.size[0] / o.size[1], around, o.from ?? null, false, rows.filter((r) => r.last && !r.gone).map((r) => r.id)];
   let seen = await page.evaluate(viewsOf, shape);
   for (const t0 = Date.now(); seen && (seen.waits.length ? Date.now() < t0 + DRAWN_MS : seen.unseen.length > 0 && Date.now() < t0 + BUILT_MS); seen = await page.evaluate(viewsOf, shape)) await wait(40);
   if (seen?.waits.length) seen = await page.evaluate(viewsOf, shape.with(4, true));
+  took('all of it drawn');
   if (!seen?.whole || (spot?.role === 'place' && Math.max(...seen.size) > 80)) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);
@@ -195,7 +198,9 @@ export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
   };
   const whole = await shot(seen.whole, out);
   if (!whole) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
+  took('whole');
   const file = nearOf(out), near = await shot(seen.near, file);
+  took('near');
   return { ok: true, picture: out, ...(near ? { near: file, near_of: seen.near.of.replace(/\.(\d+)$/, '-$1') } : {}), ...(spot ? { spot } : o.made ? { made: seen.count } : {}), size_m: seen.size, from_m: [seen.whole.metres, seen.near.metres],
     ...(notes.length ? { note: notes.join('; ') } : {}), at: whole.at, browser: drawn.browser, ms: Date.now() - started };
 }

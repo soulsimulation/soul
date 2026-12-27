@@ -68,6 +68,12 @@ function walls(...corners) {
   const mesh = { isMesh: true, name: '', matrixWorld: moved(0, 0, 0), geometry: { attributes: { position }, boundingBox: { min: { x: Math.min(...xs), y: 0, z: Math.min(...zs) }, max: { x: Math.max(...xs), y: 6, z: Math.max(...zs) } } } };
   globalThis.__soulsEntity.layer.drawn.set('e_walls', { t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
 }
+test('soulsimulation/soulsimulation#11473: near is a thing of the last edit', () => {
+  pageWith({ 's.1': [0, 0, 1, 3], 's.2': [4, 0, 1, 1], 's.3': [8, 0, 1, 1] });
+  assert.equal(viewsOf([['s-1', 's-2', 's-3']]).near.of, 's.1', 'the largest, where nobody says which is the last');
+  assert.equal(viewsOf([['s-1', 's-2', 's-3'], 16 / 9, null, null, true, ['s-3']]).near.of, 's.3');
+});
+
 test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in between, and inside when walls are all round', () => {
   pageWith({ 's.1': [0, 0, 1, 1] });
   const free = viewsOf([['s-1']]).whole.eye;
@@ -140,6 +146,7 @@ test('soulsimulation/soulsimulation#11473: an edit has the page opened for the l
   await warm(profile, { address: 'http://a.test/w/a/' }, { start: () => { throw new Error('one is there'); } });
   await soon();
   assert.equal((await lookKept(profile, { o: asked, address: 'http://a.test/w/a/', out: join(home, 'x.jpg'), roots: [] }, { start: () => { throw new Error('one is there'); } })).page, 'kept open', 'the first look finds it open');
-  assert.deepEqual([started.length, seen.opened.length], [1, 1]);
+  await warm(profile, { address: 'http://a.test/w/a/?from=agent' });
+  assert.deepEqual([started.length, seen.opened.length], [1, 1], 'an open page is never thrown away ahead of a look');
   await end();
 });

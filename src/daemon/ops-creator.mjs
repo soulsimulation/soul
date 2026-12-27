@@ -1343,12 +1343,12 @@ async function worldBatch(req) {
 /** What this creator has just made or changed, for a look at it (soulsimulation/soulsimulation#11473): its things by id with the edit each
  *  came from, where land was shaped (`around`: x, z and how wide, m), when, and whether where they stand says all of the
  *  last edit (`sure`; a colour, words or the weather do not show so). A wish takes many edits: those of one build, and
- *  those that follow one another within `MADE_MS`, are one thing made, as far as they stand near the last one. */
+ *  those that follow one another within `MADE_MS`, are one thing made, as far as they hang together with the last one (`MADE_NEAR_M` from one to the next). */
 let made = null;
 /** When the world's page was last asked for ahead of a look (`lookSoon`), and how seldom that is done, ms. */
 let soon = 0;
 const SOON_MS = 10_000;
-const MADE_MS = 180_000, MADE_MOST = 2_000, MADE_NEAR_M = 60, SHOWS_BY_PLACE = ['place', 'move', 'remove', 'clone'];
+const MADE_MS = 180_000, MADE_MOST = 2_000, MADE_NEAR_M = 20, SHOWS_BY_PLACE = ['place', 'move', 'remove', 'clone'];
 /** Where the ground was shaped, `[x, z, metres wide]`, from a land verb's own words: a spot and its radius, or a path or an area. */
 export function landSpot(w) {
   const read = (v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } };
@@ -1373,10 +1373,11 @@ function madeWith(req, ops, names) {
 function madeNow(rows) {
   const here = (id) => { try { const p = placeOf(rows, id)?.pos; return p ? [Number(p[0]) / 1e6, Number(p[2]) / 1e6] : null; } catch { return null; } };
   const things = [...made.ids].filter(([id]) => { const r = rows.get(id); return !r || !(isGround(r) || r.parent === undefined || r.parent === null); });
-  const last = things.filter(([id, n]) => n === made.n && rows.has(id)).map(([id]) => here(id)).filter(Boolean);
-  const mid = made.around ?? (last.length ? [0, 1].map((k) => last.reduce((a, p) => a + p[k], 0) / last.length) : null);
-  const near = (id) => { const p = mid && here(id); return !p || Math.hypot(p[0] - mid[0], p[1] - mid[1]) < MADE_NEAR_M; };
-  return { rows: things.filter(([id, n]) => n === made.n || (rows.has(id) && near(id))).map(([id]) => { const r = rows.get(id); return r ? { id, ...(r.pos ? { pos: [...r.pos].map(Number) } : {}) } : { id, gone: true }; }) };
+  // one thing made is what hangs together with the last edit, from one thing to the next: a street does, a chair in another house does not
+  const spots = new Map(things.map(([id]) => [id, here(id)])), last = new Set(things.filter(([, n]) => n === made.n).map(([id]) => id)), together = new Set(last);
+  const by = [...last].map((id) => spots.get(id)).filter(Boolean); if (made.around) by.push([made.around[0], made.around[1], made.around[2] / 2]);
+  for (let i = 0; i < by.length; i++) for (const [id, p] of spots) if (p && !together.has(id) && Math.hypot(p[0] - by[i][0], p[1] - by[i][1]) < MADE_NEAR_M + (by[i][2] ?? 0)) { together.add(id); by.push(p); }
+  return { rows: things.filter(([id]) => together.has(id) && (rows.has(id) || last.has(id))).map(([id]) => { const r = rows.get(id), now = last.has(id) ? { last: true } : {}; return r ? { id, ...now, ...(r.pos ? { pos: [...r.pos].map(Number) } : {}) } : { id, ...now, gone: true }; }) };
 }
 
 export async function creatorOp(req) {
