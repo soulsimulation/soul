@@ -12,9 +12,9 @@ Two who greet, a short file (`help activities`):
  "card": "Two greet the day together: a wave, a clap, a bow.", "geometry": {"bounds_mm": [2400, 40, 900]},
  "state": {"going": {"n": 28, "type": "bool", "default": false, "audience": {"rule": "everyone"}}},
  "roles": {
-  "left": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"left_place": {"at_mm": [-700, 0, 0]}}},
+  "left": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"left_place": {"at_mm": [-700, 0, 0], "yaw_mdeg": 90000}}},
    "part": {"act": "greet", "on": "this", "while": {"field": "going", "is": true}, "on_beat": true}},
-  "right": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"right_place": {"at_mm": [700, 0, 0]}}},
+  "right": {"need": "required", "most": 1, "places": {"in": "this", "slots": {"right_place": {"at_mm": [700, 0, 0], "yaw_mdeg": 270000}}},
    "part": {"act": "greet", "on": "this", "while": {"field": "going", "is": true}, "on_beat": true}}},
  "forms": {
   "greet": {"who": "anyone", "starts": "act", "needs": [], "effects": [], "steps": [
