@@ -77,3 +77,40 @@ test('far too many parts: as many boxes as fit, and never one closed box', () =>
   assert.ok(rows.every((r) => r[2] <= 400 && r[3] <= 400));
   for (const r of rows) assert.ok(r.every(Number.isInteger) && r[2] > 0 && r[3] > 0 && r[6] > r[5], JSON.stringify(r));
 });
+
+test('a house on a plinth, with posts: its door stays open and every wall stands', () => {
+  const up = 0.5, w = 5, d = 4, post = (a) => [3.9 * Math.cos(a) - 0.05, 3.9 * Math.cos(a) + 0.05, up, up + 3, 2.9 * Math.sin(a) - 0.05, 2.9 * Math.sin(a) + 0.05];
+  const c = built([[-w, w, 0, up, -d, d], [-w, w, up, up + 3, -d, -d + 0.2], [-w, -0.6, up, up + 3, d - 0.2, d], [0.6, w, up, up + 3, d - 0.2, d], [-0.6, 0.6, up + 2.2, up + 3, d - 0.2, d],
+    [-w, -w + 0.2, up, up + 3, -d, d], [w - 0.2, w, up, up + 3, -d, d], ...Array.from({ length: 12 }, (_, i) => post(i / 12 * 2 * Math.PI))]);
+  const rows = walkBoxes(c, sizeOf(c)), above = rows.filter((r) => r[6] > up * 1000 + 220);
+  assert.ok(rows.some((r) => r[6] === 500 && r[2] > 4500 && r[3] > 3500), 'the plinth is one box');
+  assert.ok(rows.length <= 20, `${rows.length} boxes: a wall is one, with the plinth inside it`);
+  for (const [x, z] of [[0, 3.9], [0, 2], [0, 0]]) assert.ok(!shut(above, x, z, BODY), `open at ${x}, ${z}`);
+  for (let x = -4.9; x < 5; x += 0.1) assert.ok(shut(above, x, -3.9, 0.1) && (Math.abs(x) < 0.7 || shut(above, x, 3.9, 0.1)), `a wall at ${x}`);
+  for (let z = -3.9; z < 4; z += 0.1) assert.ok(shut(above, -4.9, z, 0.1) && shut(above, 4.9, z, 0.1), `a side wall at ${z}`);
+});
+
+test('what no kind may hold is never answered: a flat model, nothing at all, a triangle outside the box', () => {
+  assert.deepEqual(walkBoxes(Float32Array.of(-1000, 0, -1000, 1000, 0, -1000, 0, 0, 1000), [2000, 0, 2000]), [[0, 0, 1000, 1000, 0, 0, 1]]);
+  assert.deepEqual(walkBoxes(new Float32Array(0), [0, 0, 0]), [[0, 0, 5, 5, 0, 0, 1]]);
+  const wall = built([[-2, -0.6, 0, 3, -0.1, 0.1], [0.6, 2, 0, 3, -0.1, 0.1]]), size = sizeOf(wall), outside = [90_000, 0, 90_000, 91_000, 2000, 90_000, 90_000, 0, 91_000, -9e8, 500, -9e8, -8e8, 900, -9e8, -9e8, 500, -8e8];
+  assert.deepEqual(walkBoxes(Float32Array.from([...outside, ...wall]), size), walkBoxes(wall, size));
+});
+
+test('large triangles over one another by the thousand end soon and in little memory', () => {
+  const corners = Float32Array.from({ length: 2000 * 9 }, (_, i) => [-5000, 300 + Math.floor(i / 9) % 1500, -5000, 5000, 400 + Math.floor(i / 9) % 1500, -5000, 0, 350, 5000][i % 9]), was = process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed;
+  const rows = walkBoxes(corners, [10_000, 2000, 10_000]);
+  assert.ok(rows.length > 0 && shut(rows, 0, 0));
+  assert.ok(process.memoryUsage().arrayBuffers + process.memoryUsage().heapUsed - was < 500e6);
+});
+
+test('a round room on a round plinth, up two steps: each step has its own height, and the room is not filled', () => {
+  const turned = (n, f) => Array.from({ length: n }, (_, i) => f(i / n * 2 * Math.PI, i)), up = 0.42;
+  const rows = of([...turned(12, (a) => [-1.4, 1.4, 0, up, -2.7, 2.7, a / 2]), [-0.8, 0.8, 0, 0.32, 2.6, 3.4], [-0.8, 0.8, 0, 0.16, 3.4, 3.7],
+    ...turned(24, (a, i) => (i < 2 || i > 22 ? [-0.21, 0.21, 2.6, 3.4, 1.45, 1.6, a] : [-0.21, 0.21, up, 3.4, 1.45, 1.6, a])), ...turned(16, (a, i) => (i < 2 || i > 14 ? [0, 0, 0, 0, 0, 0] : [-0.03, 0.03, up, 1.4, 2.5, 2.56, a]))]);
+  const walls = rows.filter((r) => r[6] > up * 1000 + 220);
+  for (const z of [0, 1, 1.5, 2.3]) assert.ok(!shut(walls, 0, z, BODY), `open at ${z}`);
+  for (let a = 40; a <= 320; a += 5) assert.ok(shut(walls, Math.sin(a * Math.PI / 180) * 1.52, Math.cos(a * Math.PI / 180) * 1.52, 0.1), `the wall at ${a}`);
+  const high = (x, z) => Math.max(0, ...rows.filter((r) => shut([r], x, z)).map((r) => r[6]));
+  assert.deepEqual([high(0, 3.2), high(0, 3.6), high(0, 2.6)], [320, 0, 420]);
+});

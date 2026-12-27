@@ -36,7 +36,7 @@ import { COMPASS } from './space.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn, nameOf } from './models/problem.mjs';
-import { walkBoxes } from './models/walk-boxes.mjs';
+import { MOST, walkBoxes } from './models/walk-boxes.mjs';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -334,7 +334,14 @@ function withLight(a, file) {
 
 /** What a model that moves does in the world, in one line: only what fits as it is keeps its movement (models/, `movement.dropped`). */
 /** What of it is in a walker's way, in a line; nothing for a thing that fills its box. */
-const wayOf = ({ geometry: { solids_mm: boxes } }) => (boxes.length < 2 && !boxes.some(([cx, cz]) => cx || cz) ? {} : { walk: `Its walls are walls and its gaps are open: ${boxes.length === 1 ? 'one box stands' : `${boxes.length} boxes stand`} in a walker's way (\`geometry.solids_mm\` of the record), nothing above 1.8 m does. A gap lets everyone in from 0.95 m, most from 0.7 m.` });
+const wayOf = ({ geometry: { solids_mm: boxes, bounds_mm: [w, , d] } }) => {
+  if (boxes.length < 2 && !boxes.some(([cx, cz]) => cx || cz)) return {};
+  const side = Math.max(w, d), stand = boxes.length === 1 ? 'one box stands' : `${boxes.length} boxes stand`;
+  // Over 60 m a side the cells it is told in are coarser than a body's margin.
+  const gaps = side > 60_000 ? `In a model this wide a gap is surely open from ${Math.ceil(side / 160 * 3 / 100) / 10} m.` : 'A gap lets everyone in from 0.95 m, most from 0.7 m.';
+  const left = boxes.length >= MOST ? ' It has very many parts: the smallest may be left out, and one walks through them.' : '';
+  return { walk: `Its walls are walls and its gaps are open: ${stand} in a walker's way (\`geometry.solids_mm\` of the record), nothing above 1.8 m does. ${gaps}${left}` };
+};
 const movementOf = ({ moves }) => {
   if (!moves) return {};
   const name = moves.plays ? ` "${moves.plays}"` : '';

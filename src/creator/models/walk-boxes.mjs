@@ -8,14 +8,23 @@
 /** mm: the world's own measures of a walker (`sim::ground`: BODY_LOW, BODY_HIGH), and half the width the smallest one needs (its 200 and MARGIN). */
 const LOW = 220, HIGH = 1_800, HALF = 260;
 /** The least side of a cell, the most cells along a side, the most boxes (a kind holds 64, and more may be joined to it by hand). */
-const CELL = 40, CELLS = 160, MOST = 48;
+const CELL = 40, CELLS = 160;
+export const MOST = 48;
 /** The coarsest cell a door and a passage still show in. */
 const COARSE = 160;
 /** A small thing that fills so much of its box in plan stays one box: a round table, a barrel. No gap fits into what is left. */
 const SMALL = 1_500, FULL = 0.75;
 /** Two surfaces over one another with less than this between are one. */
 const BETWEEN = 250;
+/** Tops of a wall this near one another are one height; of a floor much nearer, or its steps would be one edge too high to climb. */
+const STEP = 300, EVEN = 80;
+/** The highest one is taken to stand on, rather than to walk round. */
+const STOOD = 1_350;
+/** A box may miss this much of a plinth's rim. */
+const RIM = 130;
 const TURNS = [0, 15, 30, 45, 60, 75];
+/** How many times a triangle may meet a cell: large triangles over one another by the thousand are told more coarsely, not for minutes. */
+const MEETS = 2_000_000;
 
 /**
  * `corners`: nine numbers a triangle, mm, in the thing's own frame (x and z from its middle, y from its base); `[w, h, d]`: its
@@ -23,84 +32,140 @@ const TURNS = [0, 15, 30, 45, 60, 75];
  * not enough the largest boxes stay and the smallest are left out: better a twig one walks through than a door that is shut.
  */
 export function walkBoxes(corners, [w, h, d]) {
-  const box = (from) => [[0, 0, Math.round(w / 2), Math.round(d / 2), 0, from, h]], side = Math.max(w, d), first = Math.max(CELL, side / CELLS);
+  const least = (x) => Math.max(5, Math.round(x)), side = Math.max(w, d);
+  const box = (from) => [[0, 0, least(w / 2), least(d / 2), 0, Math.max(0, from), Math.max(h, from + 1, 1)]];
+  let first = Math.max(CELL, side / CELLS);
+  while (meets(corners, w, d, first) > MEETS && first < side) first *= 1.5;
+  let was = 0, fine = null;
   for (let cell = first; cell <= Math.max(first, COARSE); cell *= 1.5) {
     const plan = planOf(corners, w, d, cell);
     if (side <= SMALL && plan.full > FULL) return box(0);
-    for (const step of [300, Infinity]) {
-      const rows = covered(plan, step, step === Infinity ? MOST : MOST / 2);
-      if (rows) return rows.length ? rows : box(Math.min(plan.over, h - 1)); // nothing in the way: what hangs, or the low thing it is
-    }
+    const rows = covered(plan, true, MOST / 2) ?? covered(plan, false, MOST), open = plan.openly();
+    // Coarser cells are no gain where they shut a door.
+    if (open < was * 0.95) break;
+    if (rows) return rows.length ? rows : box(Math.min(plan.over, h - 1)); // nothing in the way: what hangs, or the low thing it is
+    fine ??= plan;
+    was = Math.max(was, open);
   }
-  return covered(planOf(corners, w, d, first), Infinity, MOST, true);
+  return covered(fine, false, MOST, true);
 }
 
-/** The cells: `runs` in a body's way (`y0`, `y1`, and `box`, how much of the cell it takes), `shut` cells nobody gets to, and how high what hangs `over` a body begins, 0 for none. */
+/** The cells: `runs` in a body's way (`y0`, `y1`, and `box`, how much of the cell it takes), `shut`, the cells nobody gets to, and how high what hangs `over` a body begins, 0 for none. */
 function planOf(corners, w, d, cell) {
   const rim = Math.ceil(HALF / cell) + 2, nx = Math.ceil(w / cell) + 2 * rim, nz = Math.ceil(d / cell) + 2 * rim, x0 = -w / 2 - rim * cell, z0 = -d / 2 - rim * cell;
-  const found = new Map();
+  // What stands in a cell: runs `[y0, y1, how wide what of it is in a body's way]`, never two that touch.
+  const found = new Map(), low = (pts, k) => Math.min(...pts.map((p) => p[k])), high = (pts, k) => Math.max(...pts.map((p) => p[k]));
+  // The first and the last cell a shape meets, and whether it lies in one alone; what is outside the grid meets none.
+  const cells = (pts, k, o, n) => {
+    const a = Math.floor((low(pts, k) + 1e-3 - o) / cell), b = Math.max(a, Math.floor((high(pts, k) - 1e-3 - o) / cell));
+    return [Math.max(a, 0), Math.min(b, n - 1), a === b];
+  };
   for (let t = 0; t < corners.length; t += 9) {
-    const tri = [0, 3, 6].map((o) => [corners[t + o], corners[t + o + 1], corners[t + o + 2]]);
-    const from = (k, o) => Math.floor((Math.min(tri[0][k], tri[1][k], tri[2][k]) + 1e-3 - o) / cell), to = (k, o) => Math.floor((Math.max(tri[0][k], tri[1][k], tri[2][k]) - 1e-3 - o) / cell);
-    const i0 = from(0, x0), i1 = Math.max(i0, to(0, x0)), j0 = from(2, z0), j1 = Math.max(j0, to(2, z0));
+    const tri = [0, 3, 6].map((o) => [corners[t + o], corners[t + o + 1], corners[t + o + 2]]), [i0, i1, one] = cells(tri, 0, x0, nx);
     for (let i = i0; i <= i1; i++) {
-      const strip = i0 === i1 ? tri : cut(cut(tri, 0, x0 + i * cell, 1), 0, x0 + (i + 1) * cell, -1);
-      for (let j = j0; j <= j1 && strip.length; j++) {
-        const part = j0 === j1 ? strip : cut(cut(strip, 2, z0 + j * cell, 1), 2, z0 + (j + 1) * cell, -1);
-        if (!part.length || i < 0 || j < 0 || i >= nx || j >= nz) continue;
-        const span = (k) => part.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])], [Infinity, -Infinity]), at = i * nz + j, list = found.get(at) ?? [];
-        list.push([...span(1), ...span(0), ...span(2)]);
-        found.set(at, list);
+      const strip = one ? tri : cut(cut(tri, 0, x0 + i * cell, 1), 0, x0 + (i + 1) * cell, -1);
+      if (!strip.length) continue;
+      const [j0, j1, single] = cells(strip, 2, z0, nz);
+      for (let j = j0; j <= j1; j++) {
+        const part = single ? strip : cut(cut(strip, 2, z0 + j * cell, 1), 2, z0 + (j + 1) * cell, -1);
+        if (part.length) stands(found, i * nz + j, low(part, 1), high(part, 1), [low(part, 0), high(part, 0), low(part, 2), high(part, 2)]);
       }
     }
   }
   const n = nx * nz, y0 = new Float32Array(n), y1 = new Float32Array(n), box = new Float32Array(n * 4);
   let over = Infinity;
-  for (const [at, list] of found) {
-    list.sort((a, b) => a[0] - b[0]);
-    let run = null;
-    const runs = [];
-    for (const [a, b, ...wide] of list) {
-      // How wide it is, is told by what is in the way: not by the floor a wall stands on, nor by the beam it carries.
-      const over = b > LOW && a < HIGH;
-      if (run && a <= run[1] + BETWEEN) {
-        const were = run[1] > LOW && run[0] < HIGH;
-        if (over && !were) run.splice(2, 4, ...wide);
-        else if (over || !were) for (const k of [2, 4]) run[k] = Math.min(run[k], wide[k - 2]), run[k + 1] = Math.max(run[k + 1], wide[k - 1]);
-        run[1] = Math.max(run[1], b);
-      } else runs.push(run = [a, b, ...wide]);
-    }
-    const tall = runs.find((r) => r[1] > LOW && r[0] < HIGH); // the lowest: a lamp over a table is not part of its top
+  for (const [at, runs] of found) {
+    const tall = runs.filter((r) => r[2]).sort((a, b) => a[0] - b[0])[0]; // the lowest: a lamp over a table is not part of its top
     if (tall) {
       [y0[at], y1[at]] = tall;
-      box.set(tall.slice(2), at * 4);
+      box.set(tall[2], at * 4);
     } else over = Math.min(over, ...runs.filter((r) => r[0] >= HIGH).map((r) => r[0]));
   }
-  // Where the middle of a small body can be, walked to from outside; what it touches there is open.
-  const near = Math.ceil(HALF / cell) + 1, no = new Uint8Array(n), open = new Uint8Array(n), mid = (i, j) => [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell];
+  // Where the middle of a small body can be, walked to from outside, with only what `counts` in its way; what it
+  // touches there is open, and the rest is `shut`. For one who stands on a plinth that is the inside of the walls upon it.
+  const near = Math.ceil(HALF / cell) + 1, mid = (i, j) => [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell], known = new Map();
   const round = (i, j, f) => {
     for (let a = Math.max(0, i - near); a <= Math.min(nx - 1, i + near); a++) for (let b = Math.max(0, j - near); b <= Math.min(nz - 1, j + near); b++) f(a * nz + b, ...mid(a, b));
   };
+  const shut = (name, counts) => {
+    if (known.has(name)) return known.get(name);
+    const no = new Uint8Array(n), open = new Uint8Array(n), been = new Uint8Array(n), way = [0], stands = y1.map((y, at) => (y && counts(at) ? 1 : 0));
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        const at = i * nz + j;
+        // One inside others, taller or not, adds nothing.
+        if (!stands[at] || (i && j && i < nx - 1 && j < nz - 1 && stands[at - 1] && stands[at + 1] && stands[at - nz] && stands[at + nz] && (no[at] = 1))) continue;
+        const [a, b, c, e] = box.subarray(at * 4, at * 4 + 4);
+        round(i, j, (o, x, z) => { if (Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - z, 0, z - e)) < HALF) no[o] = 1; });
+      }
+    }
+    been[0] = 1;
+    while (way.length) {
+      const at = way.pop(), i = Math.floor(at / nz), j = at % nz, [x, z] = mid(i, j);
+      let edge = false;
+      for (const [a, b] of [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]) {
+        const o = a * nz + b;
+        if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+        if (no[o]) edge = true;
+        if (been[o] || no[o]) continue;
+        been[o] = 1;
+        way.push(o);
+      }
+      open[at] = 1;
+      if (edge) round(i, j, (o, p, q) => { if (Math.hypot(p - x, q - z) <= HALF) open[o] = 1; });
+    }
+    known.set(name, open.map((x, at) => (x || stands[at] ? 0 : 1)));
+    return known.get(name);
+  };
+  // Low and wide enough for a body to stand on: a plinth, its steps, a table. All else is wall, however low some bit of it is.
+  const floor = new Uint8Array(n);
   for (let i = 0; i < nx; i++) {
     for (let j = 0; j < nz; j++) {
-      const at = i * nz + j, [a, b, c, e] = box.subarray(at * 4, at * 4 + 4);
-      if (y1[at]) round(i, j, (o, x, z) => { if (Math.hypot(Math.max(a - x, 0, x - b), Math.max(c - z, 0, z - e)) < HALF) no[o] = 1; });
+      const y = y1[i * nz + j], under = [];
+      if (!y || y > STOOD) continue;
+      let even = true;
+      const [x, z] = mid(i, j);
+      round(i, j, (o, p, q) => { if (even && Math.hypot(p - x, q - z) <= HALF) even = y1[o] > 0 && Math.abs(y1[o] - y) <= STEP, under.push(o); });
+      if (even) for (const o of under) floor[o] = 1;
     }
   }
-  const way = [0], been = new Uint8Array(n);
-  been[0] = 1;
-  while (way.length) {
-    const at = way.pop(), i = Math.floor(at / nz), j = at % nz, [x, z] = mid(i, j);
-    round(i, j, (o, p, q) => { if (Math.hypot(p - x, q - z) <= HALF) open[o] = 1; });
-    for (const [a, b] of [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]) {
-      const o = a * nz + b;
-      if (a < 0 || b < 0 || a >= nx || b >= nz || been[o] || no[o]) continue;
-      been[o] = 1;
-      way.push(o);
-    }
+  // What is no higher above a floor beside it than a step is floor too: a threshold, a gap between boards, a rim.
+  const tread = new Float32Array(n);
+  floor.forEach((is, at) => { if (is) round(Math.floor(at / nz), at % nz, (o) => { tread[o] = Math.max(tread[o], y1[at]); }); });
+  tread.forEach((y, at) => { if (y && y1[at] && y1[at] <= y + LOW) floor[at] = 1; });
+  const all = () => shut('all', () => true), walls = () => shut('walls', (at) => !floor[at]);
+  const full = y1.reduce((c, y, at) => c + (y || all()[at] ? 1 : 0), 0) * cell * cell / (w * d);
+  // How much ground within the model's own box one can be on, its plinth too, m2.
+  const openly = () => {
+    let c = 0;
+    for (let i = rim; i < nx - rim; i++) for (let j = rim; j < nz - rim; j++) if (!walls()[i * nz + j] && !(y1[i * nz + j] && !floor[i * nz + j])) c++;
+    return c * (cell / 1000) ** 2;
+  };
+  return { nx, nz, x0, z0, cell, y0, y1, box, floor, shut, all, walls, openly, full, over: over < Infinity ? Math.round(over) : 0 };
+}
+/** How often the triangles meet cells of this size, about: by how much of the box's ground each covers, and its outline. */
+function meets(corners, w, d, cell) {
+  const within = (x, half) => Math.min(Math.max(x, -half), half);
+  let c = 0;
+  for (let t = 0; t < corners.length; t += 9) {
+    const [ax, bx, cx] = [0, 3, 6].map((k) => within(corners[t + k], w / 2)), [az, bz, cz] = [2, 5, 8].map((k) => within(corners[t + k], d / 2));
+    c += 1 + Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2 / cell ** 2 + (Math.hypot(bx - ax, bz - az) + Math.hypot(cx - bx, cz - bz) + Math.hypot(ax - cx, az - cz)) / cell;
   }
-  const shut = open.map((x, at) => (x || y1[at] ? 0 : 1)), full = y1.reduce((c, y, at) => c + (y || shut[at] ? 1 : 0), 0) * cell * cell / (w * d);
-  return { nx, nz, x0, z0, cell, y0, y1, box, shut, full, over: over < Infinity ? Math.round(over) : 0 };
+  return c;
+}
+/** One more piece in a cell, from `a` up to `b`: joined with every run it comes near. How wide a run is, is told by what of it is in the way, not by the floor a wall stands on nor by the beam it carries. */
+function stands(found, at, a, b, wide) {
+  const runs = found.get(at), both = (x, y) => (x && y ? [Math.min(x[0], y[0]), Math.max(x[1], y[1]), Math.min(x[2], y[2]), Math.max(x[3], y[3])] : x ?? y);
+  let mine = [a, b, b > LOW && a < HIGH ? wide : null];
+  if (!runs) return void found.set(at, [mine]);
+  for (let k = runs.length - 1; k >= 0; k--) {
+    const r = runs[k];
+    if (r[0] > mine[1] + BETWEEN || mine[0] > r[1] + BETWEEN) continue;
+    mine = [Math.min(r[0], mine[0]), Math.max(r[1], mine[1]), both(r[2], mine[2])];
+    runs.splice(k, 1);
+    k = Math.min(k, runs.length); // it may reach others now
+  }
+  runs.push(mine);
 }
 /** The part of the flat shape `pts` on one side (`sign`) of `at` along `k`. */
 function cut(pts, k, at, sign) {
@@ -113,18 +178,25 @@ function cut(pts, k, at, sign) {
   return out;
 }
 
-/** The boxes, those with tops more than `step` apart from one another each for itself; null if they are more than `most`, or with `part` the largest of them. */
-function covered(plan, step, most, part = false) {
-  const { nx, nz, y0, y1, shut } = plan, n = nx * nz, rows = [], groups = new Map();
+/** The boxes, `exact`ly those of each height for itself, or all walls together and only floors apart; null if they are more than `most`, or with `part` the largest of them. */
+function covered(plan, exact, most, part = false) {
+  const { nx, nz, y0, y1, floor } = plan, n = nx * nz, rows = [], groups = new Map(), level = new Map();
+  let base = -Infinity;
+  for (const y of [...new Set(y1.filter((y, o) => y && floor[o]))].sort((a, b) => a - b)) level.set(y, base = y - base > EVEN ? y : base);
   for (let o = 0; o < n; o++) {
     if (!y1[o]) continue;
-    const k = Math.round(Math.min(y1[o], HIGH) / step);
+    const k = floor[o] ? `floor ${level.get(y1[o])}` : exact ? Math.round(Math.min(y1[o], HIGH) / STEP) : 'wall';
     groups.has(k) ? groups.get(k).push(o) : groups.set(k, [o]);
   }
-  for (const [, cells] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
+  for (const [k, cells] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
     const mine = new Uint8Array(n), left = new Uint8Array(n);
-    for (const o of cells) mine[o] = left[o] = 1;
-    const may = mine.map((x, o) => (x || shut[o] ? 1 : 0));
+    let top = 0, least = Infinity;
+    const edge = !exact && floor[cells[0]] ? Math.max(1, Math.floor(RIM / plan.cell)) : 1;
+    for (const o of cells) mine[o] = left[o] = 1, top = Math.max(top, y1[o]), least = Math.min(least, y1[o]);
+    // A low one runs on under what is taller, and a plinth under any wall, where nobody gets through either: it is one box, not cut out
+    // round every wall on it.
+    // And a wall takes in the bit of plinth inside it.
+    const all = plan.all(), here = k === 'wall' ? plan.walls() : plan.shut(least, (o) => y1[o] >= least), may = mine.map((x, o) => (x || all[o] || here[o] || y1[o] > top || (floor[cells[0]] && y1[o] && !floor[o]) ? 1 : 0));
     for (let still = cells.length; still > 0;) {
       const best = largest(plan, may, left);
       if (rows.length >= most) return part ? rows : null;
@@ -135,7 +207,7 @@ function covered(plan, step, most, part = false) {
         if (u <= best.u0 || u >= best.u1 || v <= best.v0 || v >= best.v1) continue;
         if (mine[o]) took.push(o);
         // The cells round it are taken too: at an uneven edge nobody gets through what is left between two boxes.
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (left[o + a * nz + b]) still--, left[o + a * nz + b] = 0;
+        for (let a = -edge; a <= edge; a++) for (let b = -edge; b <= edge; b++) if (left[o + a * nz + b]) still--, left[o + a * nz + b] = 0;
       }
       if (!took.length) break;
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], grow = (i, a, b) => ([lo[i], hi[i]] = [Math.min(lo[i], a), Math.max(hi[i], b)]);
