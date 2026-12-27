@@ -615,7 +615,7 @@ export const FIX = {
   'ground.area-unknown': 'search <words> for the place, then name it by its id',
   'ground.area-ambiguous': 'name one of the places listed, by its id',
   'ground.area-kind': 'choose a palette the detail lists, or lay a kind yourself: place <kind> --area \'[[x,z],...]\'',
-  'sky.sun-follows-time': 'leave out --sun: the sun follows world time',
+  'sky.sun-follows-time': 'time <HH:MM> shows the sky at that hour (time 14:00 is day); time live gives the world\'s own back',
   'time.form': 'time HH:MM (24-hour, e.g. 18:30) or time live',
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
   'strike.where': 'strike x,z in metres, or an id describe lists',
@@ -2255,7 +2255,8 @@ export async function runLayer(l, ask) {
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
 export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow' };
+const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+  weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;

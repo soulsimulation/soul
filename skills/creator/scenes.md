@@ -1,5 +1,5 @@
 # god help scenes
-When: working places in one verb, saving your own, staged hours, events.
+When: working places in one verb, saving your own, day at night, events.
 
 - `node ~/.souls/soul.mjs god scene list`: working places (a cafe, a market stall, a town square) with footprints.
 - `node ~/.souls/soul.mjs god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down,
@@ -14,8 +14,8 @@ When: working places in one verb, saving your own, staged hours, events.
   brings no parts.
 - `node ~/.souls/soul.mjs god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with
   what is on them, as your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
-- `node ~/.souls/soul.mjs god time <HH:MM>` or `time live`: the hour the page shows the sky at, for a staged scene
-  (`time 18:30`: a sunset); `live`: the world's own. Display only: world time, Souls' clocks and calendars are unchanged.
+- Too dark? `node ~/.souls/soul.mjs god time 14:00`: everybody who watches sees sky and light of 2 PM (`time 18:30`: a
+  sunset); `time live`: the world's own hour. World time goes on. No sky palette lights the night.
 - `node ~/.souls/soul.mjs god event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]`: an
   event on the world's calendar there, by its notice board, for everyone; `whatson` lists it. HH:MM: its next, world
   time. With `--place <thing id>` it is tied to that thing (a party's table): when its time ends, the world ends what
