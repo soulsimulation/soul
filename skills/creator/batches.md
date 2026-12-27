@@ -5,7 +5,7 @@ Many commands as one edit, one `undo`, in the time of one: a line each, as you w
 
     node ~/.souls/soul.mjs god batch 'place eden:market_stall --at 65,153 --title "fruit stall" --stocked
     place eden:stool --beside "fruit stall" --dir w
-    place eden:lantern --on "fruit stall"
+    place eden:oil_lantern --on "fruit stall"
     set 1a2b-7 lit true'
 
 - `place`, `move`, `set`, `stock`, `about`, `hours`, `remove`; a later line may name a thing by the title an earlier one
