@@ -1425,7 +1425,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // soul#776: "stopped" is said once it is true: a listener that was open (one of an older client starts the Soul again)
       if (req.quit && answer?.ok === true && wasHeard(home, soul)) {
         const back = await stillRuns(home, soul, { name: listSouls(home).find((s) => s.id === soul)?.name ?? null, prefix: `${commandPrefix()} ` });
-        if (back) answer = { ...back, ...(answer.unsaved ? { unsaved: answer.unsaved } : {}) };
+        if (back) answer = { ...back, ...(answer.unsaved ? { unsaved: answer.unsaved } : {}), ...(awayOn ? { away: awayOn } : {}) };
       }
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);
       // K29: a wait that reached its time limit is a turn that found nothing: counted on the home's list, never charged.
