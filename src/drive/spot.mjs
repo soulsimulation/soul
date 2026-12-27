@@ -18,8 +18,8 @@ const SPARE = 0.3;
 export const BESIDE_M = 6;
 /** How near the place's edge a second try ends, and how far from the first one's goal, m. */
 const EDGE_M = 3, OTHER_M = 4;
-/** How far back along the way the car's heading at its end is read, in squares. */
-const BACK = 6;
+/** How far back along the way the car's heading at its end is read, in squares; and how much of it is driven straight in, m. */
+const BACK = 6, STRAIGHT_M = 6;
 /** A thing with no boxes of its own but its size: one larger than this says how far it is drawn, not what stands there, mm. */
 const DRAWN = 20_000;
 
@@ -96,13 +96,17 @@ export function spotFor({ ring, middle, from, half, boxes, edge = null }) {
       cost[j] = to; back[j] = i; push(to, j);
     }
   }
-  /** Whether the car fits on square `i`: as it arrives, or whichever way it stands. */
+  /** Whether the car can stand on square `i`: it fits as it arrives there, and all along the last metres driven straight in,
+   *  since it cannot turn on the spot between two stalls. */
   const fits = (i) => {
-    const p = at(i), near = boxes.filter((b) => offBox(b, p) < Math.hypot(...half) + SPARE);
+    const p = at(i), near = boxes.filter((b) => offBox(b, p) < Math.hypot(...half) + STRAIGHT_M + SPARE);
     if (!near.length) return true;
     let j = i; for (let k = 0; k < BACK && back[j] >= 0; k++) j = back[j];
-    const q = j === i ? from : at(j), l = far(p, q);
-    return l > 0 && !near.some((b) => meets(b, p, [(p[0] - q[0]) / l, (p[1] - q[1]) / l], half.map((v) => v + SPARE / 2)));
+    const q = j === i ? from : at(j), l = far(p, q), way = [0, 1].map((k) => (p[k] - q[k]) / l), size = half.map((v) => v + SPARE / 2);
+    const end = Math.min(STRAIGHT_M, far(p, from));
+    if (!(l > 0)) return false;
+    for (let m = 0; m <= end; m++) if (near.some((b) => meets(b, [p[0] - way[0] * m, p[1] - way[1] * m], way, size))) return false;
+    return true;
   };
   const got = [];
   for (let i = 0; i < cost.length; i++) if (cost[i] < Infinity) got.push(i);
