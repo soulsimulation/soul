@@ -219,6 +219,7 @@ import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { isMemberWait, keptLeave, leaveStands, MemberWaits } from '../carry/leave-waits.mjs';
 import { lateFor, loadWaitNote, loadWaitOf, standsOf, stillWaits, stillWhy } from '../carry/load-waits.mjs';
 import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
+import { askOver, askedAsideKeeper, askedAsideOf, asideEndOf } from '../together/asked-aside.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, endedAct, satInOf } from './afar.mjs';
 import { wornOf } from './worn.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
@@ -2415,6 +2416,21 @@ const makeWay = makeWayKeeper({
   note: (n) => note(n),
   now: () => { const clock = clockOf(copy); return clock ? worldNow(clock) : null; },
 });
+/** soulsimulation#11316: a build asks this Soul to make room: its agent is told once, and chooses (asked-aside.mjs); of
+ *  one build only the newest question waits, and none once it is answered. Returns whether `ev` was one of these. */
+const askedAside = askedAsideKeeper();
+function buildAsks(ev, mine, rows, sequence) {
+  const m = askedAsideOf(ev, mine), end = m ? null : asideEndOf(ev, mine);
+  if (!m && !end) return false;
+  const clock = clockOf(copy);
+  const n = end ? askedAside.over(end) : askedAside.told(m, { rows, now: clock ? worldNow(clock) : null, realMs: (us) => (clock ? realDeadline(clock, us) : null) });
+  if (!n) return true;
+  const over = askOver(m?.build ?? end.stays ?? null);
+  if (nextQueue.drop(over)) saveNext();
+  for (let i = events.length - 1; i >= 0; i--) if (over(events[i])) events.splice(i, 1);
+  note({ ...n, sequence });
+  return true;
+}
 /** 0.133: my walks' ends that say how far from their target they stood, newest last ({sequence, mm}). */
 const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 /** #5063: my acts' ends made from afar (a look or a point past its reach), newest last ({sequence, words}). */
@@ -2552,7 +2568,7 @@ function onEntry(e, raw = null) {
   // (`way_waits`, which `join` reads to try another free seat) and this Soul's own log; and a wait that names my body
   // as the one in the way (written on the waiter's node): it steps aside once, when it is idle (make-way.mjs).
   for (const ev of events) {
-    if (ev.name !== 'souls:place-way-waits' && ev.name !== 'souls:make-way') continue;
+    if (!['souls:place-way-waits', 'souls:make-way', 'souls:stays', 'souls:step-aside'].includes(ev.name)) continue;
     const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id, mine = [ME, body].filter(Boolean);
     const w = wayWaitsOf(ev, mine);
     if (w) {
@@ -2560,6 +2576,7 @@ function onEntry(e, raw = null) {
       if (wayWaitsSeen.length > 20) wayWaitsSeen.shift();
       note({ kind: 'way-waits', say: readableDetail(w.words, rows.values(), heldKinds()), sequence: e.sequence });
     }
+    if (buildAsks(ev, mine, rows, e.sequence)) continue;
     const m = makeWayOf(ev, mine);
     if (m) makeWay.told(m, { ...makeWayCtx(), sequence: e.sequence });
   }
