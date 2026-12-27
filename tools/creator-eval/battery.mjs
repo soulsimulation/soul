@@ -211,9 +211,10 @@ export function useOf(use, added, cli, { within = 8 * 60_000, now = Date.now } =
 const apart = (a, b) => (a?.length && b?.length ? Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))) : null);
 
 /** A brief's `done` conditions that the world does not meet, in words (none: done). `facts`: `added`, the nodes the run
- *  added; `standing`, per place of PLACES, what stands there now ({id, kind}); `sky`, the root's words; `outlines`, the
+ *  added; `standing`, per place of PLACES, what stands there now ({id, kind}); `hour`, the minute of the day its sky
+ *  is pinned at, null when none is; `outlines`, the
  *  outline of each landform or water the run shaped, by id, metres. */
-export function unmet(done, { added, standing = {}, sky = [], outlines = {} }) {
+export function unmet(done, { added, standing = {}, hour = null, outlines = {} }) {
   const out = [];
   for (const d of done) {
     const here = d.near ? standing[d.near] ?? [] : null;
@@ -223,7 +224,10 @@ export function unmet(done, { added, standing = {}, sky = [], outlines = {} }) {
       if (n < d.least) out.push(`${n} of ${d.least} ${d.defined ? 'things of a kind of its own' : d.added}${d.near ? ` at the ${d.near}` : ''}`);
     }
     if (d.none) { const left = here.filter((x) => named(d.none).test(plain(x))).length; if (left) out.push(`${left} ${d.none} still at the ${d.near}`); }
-    if (d.sky && !sky.some((w) => new RegExp(`^souls:(?:${d.sky})$`).test(w))) out.push(`the sky is not ${d.sky}`);
+    if (d.hour) {
+      const [from, to] = d.hour.map((h) => { const [hh, mm] = h.split(':').map(Number); return hh * 60 + mm; });
+      if (hour === null || hour < from || hour > to) out.push(`the sky is not shown at ${d.hour.join(' to ')}`);
+    }
     if (d.hill) {
       const hills = added.filter(isHill), ponds = added.filter(isPond);
       if (!hills.length || !ponds.length) out.push(`${hills.length} hills, ${ponds.length} ponds`);
@@ -251,9 +255,13 @@ async function factsOf(home, done, added) {
   for (const name of new Set(done.map((d) => d.near).filter(Boolean))) standing[name] = (await god(home, 'select', '--area', PLACES[name].join(',')))?.things ?? [];
   const about = async (id) => await god(home, 'describe', id);
   if (done.some((d) => d.hill)) for (const n of added.filter((x) => isHill(x) || isPond(x)).slice(0, 20)) outlines[n.id] = ((await about(n.id))?.fields?.['11'] ?? []).map(([x, z]) => [x / 1000, z / 1000]);
-  let sky = [];
-  if (done.some((d) => d.sky)) { const near = (await god(home, 'where', '0,0'))?.areas?.[0]?.id; sky = (near && (await about(near))?.in?.at(-1)?.text) ?? []; }
-  return { added, standing, sky, outlines };
+  let hour = null;
+  if (done.some((d) => d.hour)) {
+    const near = (await god(home, 'where', '0,0'))?.areas?.[0]?.id, world = near && (await about(near))?.in?.at(-1)?.id;
+    const us = world && (await about(world))?.fields?.['91'];
+    if (Number.isFinite(us)) hour = us / 60e6;
+  }
+  return { added, standing, hour, outlines };
 }
 
 const EDITS = /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place|adopt|land|sky|weather|expand|select\b.*--(?:remove|by)|define(?:-kit|-activity)?|stock|time|undo|redo)\b/;

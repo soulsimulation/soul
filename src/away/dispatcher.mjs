@@ -6,6 +6,7 @@ import { uptime } from 'node:os';
 import { call, request } from '../daemon/client.mjs';
 import { fileURLToPath } from 'node:url';
 import { clientOf, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { TAKEN } from '../home/taken.mjs';
 import { jobLoaded, launchError } from './install.mjs';
 import { lock, readState, writeState, withControl } from './state.mjs';
 import { costCap, keptSpending, ownerBudget, startedAt } from './budget.mjs';
@@ -37,14 +38,17 @@ const defaults = (o) => ({ ...o, souls: o.souls ?? soulsWithTokens(o.home), ask:
 async function restarted(o, soul, generation) {
   if (o.quit(soul)) return null;
   let snap = null, failure = null;
-  try { snap = await o.restart(soul, { op: 'away', do: 'snapshot' }); }
+  try {
+    snap = await o.restart(soul, { op: 'away', do: 'snapshot' });
+    if (snap?.code === TAKEN) failure = { code: TAKEN, say: String(snap.detail).slice(0, 300), at: new Date(o.now()).toISOString() };
+  }
   catch (e) { failure = { code: e.code ?? 'daemon-not-started', say: String(e.message ?? e).slice(0, 300), at: new Date(o.now()).toISOString() }; }
   await withControl(o.home, () => {
     const current = readState(o.home); if (current.generation !== generation) return;
     const { [soul]: _gone, ...rest } = current.restartFailed ?? {};
     current.restartFailed = failure ? { ...rest, [soul]: failure } : rest; writeState(o.home, current);
   });
-  return snap;
+  return snap?.code === TAKEN ? null : snap;
 }
 /** Each Soul Away serves whose daemon is not running and was not quit, started again: for a dispatch that starts no turn. */
 async function broughtBack(o, state) {
@@ -71,18 +75,21 @@ export async function setMode(options, enabled, launch) {
     const state = { ...(enabled ? { ...prior, ...(launch ? { template: undefined } : {}), ...launch } : kept), enabled, enabledAt, generation: randomUUID(), failedStarts: 0, restingReason: null };
     // Disable locally first: even a disconnected daemon cannot let the dispatcher start another turn.
     writeState(o.home, state);
-    const failures = [];
+    // soulsimulation/soulsimulation#11063: a Soul its owner took from this computer has no part in Away, and holds up no other
+    const failures = [], taken = [];
     for (const soul of o.souls) {
       try {
         const a = await o.ask(soul, { op: 'away', do: 'mode', enabled, generation: state.generation });
-        if (a.ok !== true) failures.push({ soul, code: a.code ?? 'away-mode-refused' });
+        if (a.code === TAKEN) taken.push({ soul, ...(a.name ? { name: a.name } : {}), code: TAKEN, say: a.detail });
+        else if (a.ok !== true) failures.push({ soul, code: a.code ?? 'away-mode-refused' });
       } catch (e) {
         // A daemon that is not running cannot act: for off it is already off, and it is not started just to be told.
         if (!enabled && notRunning(e)) continue;
         failures.push({ soul, code: e.code ?? 'daemon-unavailable' });
       }
     }
-    return { ok: failures.length === 0, enabled, generation: state.generation, failures };
+    if (enabled && taken.length && taken.length === o.souls.length) failures.push(...taken); // nobody left to serve
+    return { ok: failures.length === 0, enabled, generation: state.generation, failures, ...(taken.length ? { taken } : {}) };
   });
 }
 const matches = (home, generation) => { const state = readState(home); return state.enabled && state.generation === generation; };

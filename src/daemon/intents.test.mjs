@@ -232,8 +232,9 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
   const me = put([[1, ref(1)], [2, 'eden:humanoid'], [3, ref(2)], [9, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]], [10, []]]);
   const at = (x, z) => [7, new Map([[2, [x * 1e6, 0, z * 1e6]]])];
   const car = put([[1, ref(2)], [2, 'eden:cart'], [3, ref(9)], at(0, 0), [9, []], [10, [me]]]), inn = put([[1, ref(3)], [2, 'eden:hut'], [3, ref(9)], at(100, 30), [9, []], [10, []]]);
+  const other = put([[1, ref(5)], [2, 'eden:cart'], [3, ref(9)], at(40, 60), [9, []], [10, []]]);
   const road = put([[1, ref(4)], [2, 'eden:way'], [3, ref(9)], [6, new Map([[16, [[-200000, 0], [200000, 0]]], [17, 8000], [120, [2]]])], [9, []], [10, []]]);
-  const hall = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [car, inn, road]]]);
+  const hall = put([[1, ref(9)], [2, 'eden:ground'], [9, []], [10, [car, inn, road, other]]]);
   const cart = { vehicle: { drive: 'seat', steer: 'steer', ground: 'level' }, slots: { seat: { admits: 'body', posture: 'sit' } }, forms: { ride: {}, steer: {} } };
   const copy = { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, rows = rowsOf(copy), kinds = { 'eden:cart': cart, 'eden:humanoid': { forms: {} } };
   assert.deepEqual([rows.get(id(4)).line, rows.get(id(4)).wide, rows.get(id(4)).road], [[[-200000, 0], [200000, 0]], 8000, [2]], 'a way in the copy: its line, its width, and that it is a road');
@@ -254,6 +255,17 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
     assert.equal(actsOf([`${pre}steer:${id(2)}`, `toward=${id(3)}`])[0].drive.id, id(3), `${pre}steer toward a thing`);
     assert.deepEqual(carrierParams(actsOf([`${pre}steer:${id(2)}`, 'x=5', 'z=6'])[0]).params, { 1: [5_000_000, 6_000_000] }, `${pre}steer to a point`);
   }
+  // soulsimulation/soulsimulation#11390: the cart named is the cart driven: another than the one it sits in is refused, however it is said
+  for (const words of [[id(3)], [`toward=${id(3)}`], [`to=${id(3)}`], [`at=${id(3)}`], [`place=${id(3)}`], ['the', 'inn'], ['to=the inn'], ['toward=9,5'], []]) for (const pre of ['steer', 'eden:steer', 'carrier:steer']) {
+    assert.throws(() => actsOf([`${pre}:${id(5)}`, ...words], { resolve: true }), (e) => e.code === 'drive-wrong-vehicle' && e.message.includes(id(2)) && e.message.includes(id(5)), `${pre} ${words.join(' ')}`);
+    if (words.length) assert.equal(actsOf([`${pre}:${id(2)}`, ...words], { resolve: true })[0].this, id(2), `the one it sits in: ${pre} ${words.join(' ')}`);
+  }
+  // soulsimulation/soulsimulation#11422: a place and an x or a z are two places, and nothing goes to a third made of both
+  for (const words of [[`drive:${id(3)}`, 'x=180'], [`steer:${id(2)}`, id(3), 'z=4'], [`steer:${id(2)}`, `toward=${id(3)}`, 'x=1', 'z=2'], ['drive:the inn', 'x=180'], ['drive:9,5', 'x=180']]) {
+    assert.throws(() => actsOf(words, { resolve: true }), (e) => e.code === 'drive-place-and-point' && e.try.act === (words[0] === 'drive:9,5' ? 'drive:9,5' : `drive:${id(3)}`), words.join(' '));
+  }
+  // toward another cart: a drive to where it stands, not a seat in it
+  assert.deepEqual(actsOf([`steer:${id(2)}`, `toward=${id(5)}`], { resolve: true }).map((c) => [c.verb, c.this, c.drive.id]), [['carrier:steer', id(2), id(5)]]);
   cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};
   assert.throws(() => actsOf([`turn_wheel:${id(2)}`]), (e) => e.code === 'drive-where', 'by the name the entry gives it');
   assert.equal(wheelOnly(['dev:turn-wheel'], id(2), rows, kinds), id(2));

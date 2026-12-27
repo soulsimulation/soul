@@ -255,7 +255,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
-import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { slugOf } from '../home/world-key.mjs';
+import { TAKEN, takenFrom } from '../home/taken.mjs';
 import { worldOf } from '../pair/address.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
@@ -286,6 +288,7 @@ import { taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
+import { isQuit, quitSince, stillRuns, untilQuit, wasHeard } from './quit-mark.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
@@ -360,13 +363,16 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     return NEXT_EXIT.stopped;
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
-  const askOf = (soul, name) => ({ soul, name: name ?? null, front: frontOf({ id: soul, name }, listSouls(home)), ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) });
-  const asks = souls.filter((s) => !off.includes(s)).map((soul) => askOf(soul, names.get(soul)));
+  // soul#776: a run for all leaves one its owner quit alone while others are listened for, and takes it in once it runs again
+  const left = a.souls.length ? [] : souls.filter((s) => !off.includes(s) && isQuit(home, s)), quit = left.length + off.length < souls.length ? left : [];
+  const askOf = (soul, name) => ({ soul, name: name ?? null, front: frontOf({ id: soul, name }, listSouls(home)),
+    ask: untilQuit((r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }), quitSince(home, soul)) });
+  const asks = souls.filter((s) => !off.includes(s) && !quit.includes(s)).map((soul) => askOf(soul, names.get(soul)));
   // soulsimulation/soulsimulation#9535: with none named it listens for all, one paired while it waits too; and a run for
   // several Souls ends with who has a turn now and who has not, `woken` keeping for each what woke it, for its `turn`.
-  const several = { off: off.map((s) => names.get(s) ?? s), prefix: commandPrefix(),
+  const several = { off: off.map((s) => names.get(s) ?? s), quit: quit.map((s) => names.get(s) ?? s), prefix: commandPrefix(),
     woken: (soul, got) => keepWoken(home, soul, got), cannot: (soul, code) => newlyApart(home, soul, code),
-    ...(a.souls.length || a.now ? {} : { joined: (known) => soulsWithTokens(home).filter((s) => !known.has(s) && listeningOf(soulDirOf(home, s))?.answer !== 'no').map((s) => askOf(s, listSouls(home).find((x) => x.id === s)?.name)) }) };
+    ...(a.souls.length || a.now ? {} : { joined: (known) => soulsWithTokens(home).filter((s) => !known.has(s) && !isQuit(home, s) && listeningOf(soulDirOf(home, s))?.answer !== 'no').map((s) => askOf(s, listSouls(home).find((x) => x.id === s)?.name)) }) };
   // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
   if (signal) signal.addEventListener('abort', stop, { once: true });
@@ -449,14 +455,14 @@ function directCommand(home, words) {
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
-async function pairing(home, url, { name, words, look } = {}) {
+async function pairing(home, url, { name, words, look, soul } = {}) {
   const { pairAsk } = await import('../pair/here.mjs');
   if (!url) throw Object.assign(new Error('pair <world url> --name "<Name>"'), { code: 'pair-names-a-world' });
   // souls#7561: the look's params, as `look set` reads them; one that does not read is named and left out, and the
   // pairing goes on (the Soul arrives with its seeded look)
   const asked = look === undefined ? {} : lookParams(look);
   // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
-  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
+  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(soul ? { soul } : {}), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
     say: (v) => process.stderr.write(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : '')) });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code
@@ -704,7 +710,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
     const held = askedIn(home);
     const { exit, ...answer } = await startWait({ home, within, ...(words ? { words } : {}), tell: (t) => process.stderr.write(t) });
     if (exit !== 0) return { exit, answer };
-    paired = { ...answer, world: held?.world ?? null };
+    paired = { ...answer, world: worldsOf(home, answer.soul)[0] ?? held?.world ?? null };
   }
   const { soul } = paired ? { soul: paired.soul } : await chooseCommandSoul(home, named);
   const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
@@ -714,6 +720,8 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
     return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
       say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e)} \`${again}\` tries again.` } };
   }
+  // soulsimulation/soulsimulation#11063: its owner took it from this computer: never `Already running`
+  if (s.ok === false && s.code === TAKEN) return { exit: 1, paired, soul, name, answer: { ok: false, step: 'disconnected', code: s.code, soul, ...(name ? { name } : {}), say: s.detail, try: s.try } };
   // souls#7892: approved here, the answer starts with who and where the Soul is (where once its body is in), and its link
   const you = paired ? whereLine({ name: name ?? s.where?.name, spot: s.where ?? {}, world: worldNameIn(home, paired.world) ?? s.worldName ?? paired.world, see: seeOf(home, soul, paired.world) }) : null;
   return { exit: 0, paired, soul, name, answer: { ok: s.ok !== false, ...(you ? { you } : {}), step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
@@ -756,6 +764,9 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   const rows = listSouls(home), souls = soulsIn(home, address, rows);
   const named = (s) => name && s.name?.toLowerCase() === String(name).toLowerCase();
   const elsewhere = rows.find((s) => named(s) && !souls.some((t) => t.id === s.id));
+  // soulsimulation/soulsimulation#11279: refused in a world of this very name: another world of that name may stand in
+  // its row (an earlier client keeps one row for both). It is asked for again, itself, at the address named.
+  if (elsewhere && takenFrom(home, elsewhere.id) && readSeat(home, elsewhere.id).slug === address.world) return { soul: elsewhere.id, name: elsewhere.name };
   if (elsewhere) {
     throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
       `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
@@ -796,8 +807,8 @@ function worldNameIn(home, world) {
 }
 function seeOf(home, soul, world) {
   try {
-    const url = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world]?.url;
-    return url && world ? `${new URL(url).origin}/w/${encodeURIComponent(world)}/#soul/${soul}` : null;
+    const row = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world], url = row?.url;
+    return url && world ? `${new URL(url).origin}/w/${encodeURIComponent(slugOf(world, row))}/#soul/${soul}` : null;
   } catch { return null; }
 }
 /** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
@@ -1227,20 +1238,23 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // if it is down), another name refused `soul-here` unless `--another` is said; nothing is asked of the world.
       // souls#6418: with --another, only a Soul of that name answers (the same call at every stage); a name another
       // Soul of the home has is refused name-here. Both before anything is asked of the world.
+      // soulsimulation/soulsimulation#11063: one its owner took from this computer is asked for again, itself, on a card
+      let back = null;
       {
         const here = await soulHere(home, req.url ?? await waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
         // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
         // that answer, once; a Soul that has had it is answered `here`.
         const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
-        if (here && req.wait && firstStartOwed(home, here.soul)) {
+        if (here && takenFrom(home, here.soul)) back = { ...here, grant: `soul-${here.soul.slice('s_'.length)}` };
+        else if (here && req.wait && firstStartOwed(home, here.soul)) {
           const { exit, answer } = await startSoul(home, here, sameCommand(req));
           if (exit !== 0) { out(answer); process.exit(exit); }
           out(await startedAnswer(home, { soul: here.soul, name: here.name, world: listSouls(home).find((r) => r.id === here.soul)?.world ?? null }));
           markStarted(home, here.soul); process.exit(0);
         }
-        if (here) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
+        if (here && !back) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
       }
-      if (req.as || hasAccount(home)) {
+      if (!back && (req.as || hasAccount(home))) {
         const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true, look: req.look });
         if (req.wait && paired?.look_refused) process.stderr.write(`${JSON.stringify({ look_refused: paired.look_refused })}\n`);
         // Paired at once by the account: its name now, so its first join carries it.
@@ -1254,13 +1268,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       }
       if (!req.wait) {
         // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
-        out(await pairing(home, req.url, { name: req.name, look: req.look })); process.exit(0);
+        out(await pairing(home, req.url, back ? { name: back.name, soul: back.grant } : { name: req.name, look: req.look })); process.exit(0);
       }
       // souls#6416: pair, then start, in one process: the request asked (or the one waiting given again), its link and
       // code on stderr at once, then the wait; approved, the client starts and one answer says where the Soul is.
       const { PAIR_WAIT_S, askedIn, waitWords } = await import('../pair/here.mjs');
       const again = sameCommand(req), words = waitWords(again);
-      if (req.url) await pairing(home, req.url, { name: req.name, words, look: req.look });
+      if (req.url) await pairing(home, req.url, back ? { name: back.name, words, soul: back.grant } : { name: req.name, words, look: req.look });
       else if (!askedIn(home)) throw Object.assign(new Error('pair <world url> --name "<Name>" --wait'), { code: 'pair-names-a-world' });
       else process.stderr.write(approvalText(askedIn(home)));
       const { exit, answer, paired, soul, name } = await startHere(home, named, { within: req.within ?? PAIR_WAIT_S, words, again });
@@ -1299,13 +1313,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'presence' && req.do === 'hold') {
         const controller = new AbortController();
         const stop = () => controller.abort(); process.once('SIGTERM', stop); process.once('SIGINT', stop);
-        const result = await holdPresence({ ask: (r) => ask(r, DAEMON_PATIENCE_MS), output: out, signal: controller.signal });
+        const result = await holdPresence({ ask: untilQuit((r) => ask(r, DAEMON_PATIENCE_MS), quitSince(home, soul)), output: out, signal: controller.signal });
         process.removeListener('SIGTERM', stop); process.removeListener('SIGINT', stop); out(result); process.exit(result.ok === false ? 1 : 0);
       }
       // soulsimulation#9773: with a character budget the answer may be cut: the daemon is told after which words were shown whole;
       // `listen` prints that kept words wait, not the words
       if (fitChars && ['pending', 'wait', 'look'].includes(req.op)) req.tell = true;
-      if (req.op === 'listen') { await listen((r, within) => ask({ ...r, tell: 'never' }, within), out, { follow: req.follow === true }); process.exit(0); }
+      if (req.op === 'listen') { await listen(untilQuit((r, within) => ask({ ...r, tell: 'never' }, within), quitSince(home, soul)), out, { follow: req.follow === true }); process.exit(0); }
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
         const r = await ask(req, DAEMON_PATIENCE_MS);
@@ -1327,7 +1341,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const carried = globalThis[STREAM_CARRY] ?? null;
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
-        const code = await stream(ask, (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
+        const code = await stream(untilQuit(ask, quitSince(home, soul)), (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
           update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
@@ -1408,6 +1422,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, pendingOffers(home, soul));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
+      // soul#776: "stopped" is said once it is true: a listener that was open (one of an older client starts the Soul again)
+      if (req.quit && answer?.ok === true && wasHeard(home, soul)) {
+        const back = await stillRuns(home, soul, { name: listSouls(home).find((s) => s.id === soul)?.name ?? null, prefix: `${commandPrefix()} ` });
+        if (back) answer = { ...back, ...(answer.unsaved ? { unsaved: answer.unsaved } : {}), ...(awayOn ? { away: awayOn } : {}) };
+      }
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);
       // K29: a wait that reached its time limit is a turn that found nothing: counted on the home's list, never charged.
       if (req.op === 'wait' && answer?.timedOut === true) recordTurn(home, { at: Date.now(), cause: 'a wait reached its time limit', souls: [soul], charged: false, why: 'found nothing' });

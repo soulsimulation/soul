@@ -1,19 +1,30 @@
-// A GLB into the workshop's model (model.mjs). What stands in the file is kept as it is meant: every place a mesh
+// GLB and glTF into the workshop's model (model.mjs). What stands in the file is kept as it is meant: every place a mesh
 // stands in becomes a piece of its own, a figure with bones stands in its first pose, old "shine" materials become
 // rough and metal ones.
 import { readFileSync } from 'node:fs';
-import { numbers as read, openGlb, partsOf, Room } from './glb.mjs';
+import { DATA, lastOf, PICTURE } from './beside.mjs';
+import { describedIn, numbers as read, openGlb, partsOf, Room } from './glb.mjs';
 import { READS } from './limits.mjs';
 import { IDENTITY, moved, place, plainMaterial, times } from './model.mjs';
-import { pictureFacts } from './pictures.mjs';
+import { pictureOf as pictureFrom } from './pictures.mjs';
 import { circleIn, finding, nameOf, problem, reading, tooMuch } from './problem.mjs';
 
 const PACKED = { KHR_draco_mesh_compression: 'draco', EXT_meshopt_compression: 'meshopt', KHR_meshopt_compression: 'meshopt' };
 
-/** What stands in the file itself under a `data:` name. Anything else names another file, or the network: never followed. */
-const inside = (uri, what) => {
+/**
+ * What stands under `uri`: in the file itself (`data:`), or, for a glTF, in a file `beside` it (beside.mjs says which may be
+ * read; null when it is not there). Anything else, an address or a file named by a GLB, is never followed.
+ */
+const inside = (uri, what, beside, kinds) => {
   const data = typeof uri === 'string' && /^data:[^,]{0,200}?(;base64)?,/.exec(uri);
-  if (!data) throw problem('file.outside', `${what} is not inside the file`);
+  if (!data) {
+    if (!beside || typeof uri !== 'string') throw problem('file.outside', `${what} is not inside the file`);
+    let name = uri;
+    try {
+      name = decodeURIComponent(uri);
+    } catch { /* a name with a plain % in it */ }
+    return beside.read(name, kinds, what);
+  }
   const rest = uri.slice(data[0].length);
   return Buffer.from(data[1] ? rest : decodeURIComponent(rest), data[1] ? 'base64' : 'utf8');
 };
@@ -40,15 +51,16 @@ export function fromShine(diffuse, specular, gloss) {
   return { colour: fromD.map((x, i) => Math.min(Math.max(x + (fromS[i] - x) * metal * metal, 0), 1)), metal, rough: 1 - gloss };
 }
 
-export function readGltf(path) {
+/** `beside`: the files that may be read with it (a glTF), or null for one that is whole in itself (a GLB). */
+export function readGltf(path, beside = null) {
   return reading(() => {
-    const { json, bin } = openGlb(readFileSync(path));
-    return modelOf(json, bin);
+    const b = readFileSync(path), { json, bin } = b.length >= 4 && b.readUInt32LE(0) === 0x46546c67 ? openGlb(b) : describedIn(b);
+    return modelOf(json, bin, beside);
   });
 }
 
 /** Directions as the file gives them; a corner whose own is none (nought, or no number) gets the one of the faces round it. */
-function mended(at, towards, index) {
+export function mended(at, towards, index) {
   if (towards.length !== at.length) return null;
   const bad = new Set();
   for (let v = 0; v < at.length / 3; v++) if (!(Math.hypot(towards[v * 3], towards[v * 3 + 1], towards[v * 3 + 2]) > 0.1)) bad.add(v);
@@ -69,8 +81,8 @@ function mended(at, towards, index) {
   return towards;
 }
 
-/** The model of a glTF description and its GLB data. */
-export function modelOf(json, bin) {
+/** The model of a glTF description, its GLB data and the files beside it. */
+export function modelOf(json, bin, beside = null) {
   const most = (what, list, limit) => {
     if (list !== undefined && !Array.isArray(list)) throw problem('file.unreadable', `its ${what} are no list`);
     if (list?.length > limit) throw tooMuch(`its ${what}`, list.length, limit);
@@ -82,13 +94,12 @@ export function modelOf(json, bin) {
     packed = [
       ...new Set((json.extensionsRequired ?? []).concat(json.extensionsUsed ?? []).filter((e) => Object.hasOwn(PACKED, e)).map((e) => PACKED[e])),
     ];
-  if (packed.length) {
-    throw problem('mesh.packed', `its triangles are packed with ${packed.join(' and ')}`, {
-      where: packed.join(', '),
-      fixed_by_convert: false,
-    });
-  }
-  const buffers = (json.buffers ?? []).map((b, i) => (b.uri === undefined ? bin : inside(b.uri, `buffer ${i}`))),
+  const buffers = (json.buffers ?? []).map((b, i) => {
+      if (b.uri === undefined) return bin;
+      const bytes = inside(b.uri, `buffer ${i}`, beside, DATA);
+      if (!bytes) throw problem('file.part-missing', `buffer ${i} is not beside the model`, { where: nameOf(lastOf(b.uri), '') });
+      return bytes;
+    }),
     room = new Room(),
     numbers = (index, how) => read(json, buffers, index, { ...how, room });
 
@@ -102,9 +113,20 @@ export function modelOf(json, bin) {
   };
   const pictures = (json.images ?? []).map((im, i) => {
     const v = json.bufferViews?.[im.bufferView],
-      bytes = v ? lying(v) : im.uri !== undefined ? inside(im.uri, `picture ${i}`) : Buffer.alloc(0);
-    return { name: nameOf(im.name, `picture ${i + 1}`), bytes, ...(pictureFacts(bytes) ?? { kind: 'unknown', width: 0, height: 0 }) };
+      bytes = v ? lying(v) : im.uri !== undefined ? inside(im.uri, `picture ${i}`, beside, PICTURE) : Buffer.alloc(0);
+    if (!bytes) {
+      notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where: nameOf(lastOf(im.uri), '') }));
+    }
+    return pictureFrom(bytes ?? Buffer.alloc(0), nameOf(im.name, `picture ${i + 1}`), v ? '' : im.uri?.slice(-20));
   });
+  // Only now, with every name in it looked at: Blender, which can unpack it, would follow them.
+  if (packed.length) {
+    throw problem('mesh.packed', `its triangles are packed with ${packed.join(' and ')}`, {
+      where: packed.join(', '),
+      fixed_by_convert: false,
+      blender: packed.every((x) => x === 'draco'),
+    });
+  }
   const pictureOf = (t) => {
     if (!t) return null;
     const x = json.textures?.[t.index], i = x?.extensions?.EXT_texture_webp?.source ?? x?.extensions?.EXT_texture_avif?.source ?? x?.source;

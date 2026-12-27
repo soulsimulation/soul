@@ -2,6 +2,7 @@
 // every open message and unhandled wake (`replay`), then each new one. It holds the owner's presence while it runs
 // (D1; `--no-hold` does not), so no away turn runs beside a live chat. A failure is a line, never a silent retry.
 
+import { QUIT, QUIT_SAID } from './quit-mark.mjs';
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
 import { CHARS_LEAST, cutLine, printed, shownWhole } from './fit.mjs';
@@ -56,7 +57,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   if (hold) {
     const first = await claim('claim');
     if (STREAM_FATAL.has(first?.code)) { line({ kind: 'error', code: first.code, detail: first.detail ?? null, fatal: true }); return finish(1); }
-    if (first?.ok !== true) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
+    if (first?.ok !== true && first?.code !== QUIT) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
     // A lease that lapsed (the computer slept) is claimed again; a stop releases it and ends the stream at its read.
     renewing = setInterval(async () => { const r = await claim('renew'); if (r?.ok !== true) await claim('claim'); }, HOLD_RENEW_MS);
     renewing.unref?.();
@@ -91,6 +92,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
       .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
+    if (got?.code === QUIT) { line({ kind: 'stopped', why: 'quit', say: QUIT_SAID }); return finish(0); }
     if (got?.ok !== true) {
       // souls#6839: the hand-over stops the daemon once the new client is installed: the listener moves at once.
       const to = moved ? moved() : null;
@@ -170,9 +172,9 @@ export async function next(souls, print, { within = null, now = false, chars = n
   togetherMs = now ? NOW_TOGETHER_MS : TOGETHER_MS, patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
   const all = [...souls]; // soulsimulation#9535: and those paired while it waits
-  const ofSeveral = () => several !== null && all.length + (several.off?.length ?? 0) > 1;
+  const ofSeveral = () => several !== null && all.length + (several.off?.length ?? 0) + (several.quit?.length ?? 0) > 1;
   const frontOne = (s) => s.front ?? frontOf({ id: s.soul, name: s.name }, all.map((x) => ({ id: x.soul, name: x.name })));
-  const room = () => TURNS_ROOM + all.reduce((n, s) => n + 2 * frontOne(s).length + TURNS_EACH, 0) + (several?.off ?? []).join().length;
+  const room = () => TURNS_ROOM + all.reduce((n, s) => n + 2 * frontOne(s).length + TURNS_EACH, 0) + [...(several?.off ?? []), ...(several?.quit ?? [])].join().length;
   const budget = () => (chars && ofSeveral() ? Math.max(CHARS_LEAST, chars - room()) : chars);
   const done = new AbortController();
   signal?.addEventListener('abort', () => done.abort(), { once: true });
@@ -191,6 +193,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
         .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
       const got = await Promise.race([asked, ended.then(() => null)]);
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
+      if (got?.code === QUIT) return ofSeveral() ? { dropped: 'quit', soul } : { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'quit', say: QUIT_SAID } };
       if (got?.ok !== true) {
         // soulsimulation#9535: one of several that cannot go on, or was told to stop, leaves the others listened for
         if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null, news: several.cannot?.(soul, got.code) === true };
@@ -232,7 +235,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
   const held = dropped.filter((r) => r.dropped === 'held').map((r) => nameOf(r.soul)), lost = dropped.filter((r) => r.dropped === 'lost').map((r) => nameOf(r.soul));
   const first = results.find((r) => r.code === NEXT_EXIT.items) ?? results.find((r) => r.code === NEXT_EXIT.cannot) ?? results.find((r) => r.code === NEXT_EXIT.stopped);
   const at = () => clock().toISOString();
-  const why = { held: 'another chat listens for it', lost: 'another chat listens for it', off: 'you said no to listening', broken: 'it cannot go on: its `status` says why' };
+  const why = { held: 'another chat listens for it', lost: 'another chat listens for it', off: 'you said no to listening', quit: 'you quit it: a command for it starts it again', broken: 'it cannot go on: its `status` says why' };
   if (dropped.length && dropped.length === all.length && !held.length && !lost.length) {
     const broken = dropped.filter((r) => r.dropped === 'broken');
     for (const code of new Set(broken.map((r) => r.code))) { // one line for one cause, whichever Souls it stops
@@ -270,7 +273,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
     const left = waits.filter((w) => !turns.has(w.soul)), named = new Set([...turns.keys(), ...left.map((w) => w.soul), ...dropped.map((r) => r.soul)]);
     const l = turnsLine({ most: chars ? room() : null, turns: [...turns].map(([soul, lines]) => ({ name: nameOf(soul), front: frontOne(all.find((s) => s.soul === soul)), kinds: lines.map((x) => x.kind).filter((x) => x !== 'cut') })), waits: left, prefix: several.prefix,
       quiet: all.filter((s) => !named.has(s.soul)).map((s) => nameOf(s.soul)),
-      apart: [...dropped.map((r) => ({ name: nameOf(r.soul), why: why[r.dropped] })), ...(several.off ?? []).map((name) => ({ name, why: why.off }))] });
+      apart: [...dropped.map((r) => ({ name: nameOf(r.soul), why: why[r.dropped] })), ...(several.off ?? []).map((name) => ({ name, why: why.off })), ...(several.quit ?? []).map((name) => ({ name, why: why.quit }))] });
     print({ v: 1, ...l, clientNowUtc: at() });
   };
   // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.

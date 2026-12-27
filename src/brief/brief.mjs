@@ -64,8 +64,8 @@ export const bodyOf = (rows, me) => (me ? rows.get(me) ?? [...rows.values()].fin
 
 /** How far a room's doorway reaches past its outline, mm: a body standing in its wall's doorway is at that room. */
 export const DOORWAY_MM = 1000;
-/** How far `[x, z]` (mm) lies outside polygon `poly` ([[x, z] mm, ...]): 0 inside it. */
-function outside(poly, [x, z]) {
+/** How far `[x, z]` (mm) lies outside polygon `poly` ([[x, z] mm, ...]): 0 inside it, or with `signed` how far from its edge, as a negative. */
+function outside(poly, [x, z], signed = false) {
   let inside = false, d = Infinity;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, zi] = poly[i], [xj, zj] = poly[j], dx = xj - xi, dz = zj - zi, l = dx * dx + dz * dz;
@@ -73,7 +73,7 @@ function outside(poly, [x, z]) {
     const t = l ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / l)) : 0;
     d = Math.min(d, Math.hypot(x - xi - t * dx, z - zi - t * dz));
   }
-  return inside ? 0 : d;
+  return inside ? (signed ? -d : 0) : d;
 }
 /** `v` in the frame of a node posed at `pos` turned by `rot` ([w, x, y, z], any scale): the inverse of its pose. */
 function into(pos = [0, 0, 0], rot = [1, 0, 0, 0], v) {
@@ -82,6 +82,52 @@ function into(pos = [0, 0, 0], rot = [1, 0, 0, 0], v) {
   const t = [2 * (y * p[2] - z * p[1]), 2 * (z * p[0] - x * p[2]), 2 * (x * p[1] - y * p[0])];
   return [p[0] + w * t[0] + y * t[2] - z * t[1], p[1] + w * t[1] + z * t[0] - x * t[2], p[2] + w * t[2] + x * t[1] - y * t[0]];
 }
+// Walks need stronger evidence than a nearby doorway. Prove a single convex circuit in either
+// winding: every turn is strict and consistent, and the edges turn through horizontal upwards
+// only once. This rejects repeats, folds and stars without comparing all pairs of edges.
+function convexRing(poly) {
+  if (!Array.isArray(poly) || poly.length < 3) return false;
+  for (const point of poly) if (!vector(point, 2)) return false;
+  let sign = 0, rises = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], c = poly[(i + 2) % poly.length];
+    const left = (b[0] - a[0]) * (c[1] - b[1]), right = (b[1] - a[1]) * (c[0] - b[0]);
+    if (![left, right, left - right].every(Number.isSafeInteger)) return false;
+    const turn = Math.sign(left - right);
+    if (!turn || (sign && sign !== turn)) return false;
+    sign = turn;
+    if (b[1] <= a[1] && c[1] > b[1]) rises++;
+  }
+  return rises === 1;
+}
+/** `n` whole numbers. */
+function vector(v, n) {
+  if (!Array.isArray(v) || v.length !== n) return false;
+  for (const x of v) if (!Number.isSafeInteger(x)) return false;
+  return true;
+}
+
+/** The one room of `floor` that `body`, standing on it, is strictly inside, for a walk's answer
+ * (soulsimulation/soulsimulation#11421). On an edge (within one position unit), where rooms overlap, or beside a room
+ * whose outline can't be read, null: `roomOnFloor` keeps its doorway and its choice between two for `look`. */
+export function strictRoomOnFloor(rows, floor, body) {
+  if (!floor || !/:floor$/.test(floor.kind) || body.parent !== floor.id || !vector(body.pos, 3)) return null;
+  let found = null;
+  for (const r of rows.values()) {
+    if (r.parent !== floor.id || !/:room$/.test(r.kind)) continue;
+    if (!vector(r.pos, 3) || !convexRing(r.outline)) return null;
+    if (r.rot !== undefined && (!vector(r.rot, 4) || r.rot[1] || r.rot[3] || !(r.rot[0] || r.rot[2]))) return null;
+    const [x, , z] = into(r.pos, r.rot, body.pos);
+    const d = outside(r.outline, [x / 1000, z / 1000], true);
+    if (Math.abs(d) <= 0.001) return null;
+    if (d < 0) {
+      if (found) return null;
+      found = r;
+    }
+  }
+  return found;
+}
+
 /**
  * First-day round 2: a standing body's node is its floor's, never its room's (the world's frame is the floor). The
  * floor's room it stands in, by the rooms' outlines (`copy.mjs`), else the one whose doorway it stands in (within

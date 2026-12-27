@@ -1,13 +1,13 @@
 // #5946: whether a walk to a place left this Soul in it, and, when the place is raised (a deck, an upper floor), its
 // way up or why there is none, read from the copy brought current. A walk ends `done` where the world's walk ends it:
 // on the open ground under a deck, the nearest ground point is "there" (`away_m` 0), so the receipt says what the
-// copy says. In is by the node tree: the place holds the body, directly or through the floor or room it stands on.
+// copy says. In follows the node tree, or a unique room interior on the floor that holds the body.
 //
 // A way up is a thing beside the place's part (within WAY_M, as `look` measures) that is a stair, a ladder or a ramp
 // by its kind or name, or whose kind's entry has a `go_up` form (a flight's: `walk_to` its top). With `go_up` it is
 // named as acts to send (`try`); any other is named in `why` (the walk just sent did not climb it), so the agent stops
 // trying on foot. Routing a walk up such a stair is the engine's walk, not this.
-import { bodyOf } from '../brief/brief.mjs';
+import { bodyOf, strictRoomOnFloor } from '../brief/brief.mjs';
 import { metresFrom, placeOf } from '../daemon/reads.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
@@ -38,6 +38,9 @@ export function placeCheck(rows, kinds, me, id) {
   if (!PLACE.test(target.kind) && !floors.length) return null;
   // In: the place is the body's node or one above it.
   for (let at = body.parent, n = 0; at && n < 64; at = rows.get(at)?.parent, n++) if (at === target.id) return { in_place: true };
+  // soulsimulation/soulsimulation#11421: a standing body and the rooms on its floor are siblings, so the tree alone misses the room.
+  if (/:room$/.test(target.kind) && body.parent === target.parent &&
+      strictRoomOnFloor(rows, rows.get(body.parent), body) === target) return { in_place: true };
   const out = { in_place: false };
   // Raised: every floor of it is above a step (a deck at 2 m; not a building whose ground floor is walked into).
   const high = floors.length && floors.every((f) => heightOf(f) >= RAISED_MM) ? Math.min(...floors.map(heightOf)) : null;

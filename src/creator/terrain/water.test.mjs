@@ -34,6 +34,24 @@ test('no form of place leaves a name where water was meant: the rest is refused 
   assert.equal(refusal(() => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:river', in: 'g-1' }])]))[0], 'place.water');
 });
 
+test('soulsimulation/soulsimulation#11240: a hill or a mountain asked for by its kind is raised ground, whatever form asks for it', () => {
+  assert.deepEqual(world('place', 'eden:hill', '--at', '40,-5'), { verb: 'land', land: 'hill', at: '40,-5' });
+  assert.deepEqual(world('place', '--in', 'g-1', 'mountain@1220ab', '--at', '0,3,10', '--height', '90', '--size', '300x200'), { verb: 'land', land: 'mountain', in: 'g-1', height: '90', radius: '150', at: '0,10' });
+  assert.deepEqual(world('place', 'eden:hill', '--path', '[[0,0],[60,0]]', '--radius', '30'), { verb: 'land', land: 'hill', path: '[[0,0],[60,0]]', radius: '30' });
+  assert.equal(requestOf(['check', 'place', 'eden:hill', '--at', '1,2']).req.op, 'check');
+  // what the request says is a landform the verb makes, with the verb's own sizes where none are named
+  assert.deepEqual([landformOf('hill', world('place', 'eden:hill', '--at', '40,-5'), () => 0, 'l').landform].map(({ kind, c, r, h }) => [kind, c, r, h]), [['bump', [40, -5], 80, 25]]);
+  assert.equal(waterOf(['town:hill', '--at', '1,2']), null);
+  assert.equal(waterOf(['eden:pine', '--on', 'hill']), null, 'a thing on a hill');
+  for (const words of [[], ['--row', '3', '--at', '0,0'], ['--beside', 'g-4'], ['--at', 'here'], ['--at', '0,0', '--path', '[[0,0],[9,0]]'], ['--at', '0,0', '--size', '9x9', '--radius', '30'], ['--at', '0,0', '--title', 'Foo']]) {
+    const [code, said] = refusal(() => requestOf(['place', 'eden:hill', ...words])) ?? [];
+    assert.equal(code, 'place.hill', words.join(' ')); assert.match(said, /radius m/);
+  }
+  const batch = (op) => refusal(() => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:mountain', in: 'g-1', ...op }])]));
+  assert.equal(batch({})[0], 'place.hill');
+  assert.equal(batch({ fields: { 12: [] } }), null, 'one that says it is solid over nothing stands in nobody\'s way');
+});
+
 test('a river is as wide as asked, round its bends, and one that cannot be is refused', () => {
   const straight = courseOutline([[0, 0], [20, 0]], 6);
   assert.deepEqual(straight, [[0, 3], [20, 3], [20, -3], [0, -3]]);
@@ -65,4 +83,11 @@ test('find and recommend say how water is dug, and no example batch holds one', 
   const r = answer('recommend', ['a river and a pine'], entries);
   assert.deepEqual([r.example.map((o) => o.kind), r.dig.length], [['eden:pine'], 1]);
   assert.doesNotMatch(answer('recommend', ['a river', '--lines'], entries), /example batch/);
+});
+
+test('#11240: find and recommend say that a hill is raised, and never that it is water', () => {
+  const entries = [{ kind: 'eden:hill', owner: 'place', looks: {}, text: { card: 'A hill.' }, card: { text: 'card', category: 'land', synonyms: [] } }];
+  assert.match(answer('find', ['hill', '--lines'], entries), /Raise it: .*place eden:hill --at x,z --height m --radius m/);
+  const said = answer('recommend', ['a hill', '--lines'], entries);
+  assert.match(said, /a hill is raised ground, an edit of its own: .*place eden:hill/); assert.doesNotMatch(said, /water is dug|example batch/);
 });

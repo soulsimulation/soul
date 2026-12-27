@@ -28,6 +28,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Refused, soulsWithTokens } from './home.mjs';
+import { keyHeld } from './world-key.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { frontOf, turnRun } from '../wake/turn.mjs';
 import { LOOK_PRESETS } from '../cli/request.mjs';
@@ -196,8 +197,8 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   if (taken.length) fail('cast-name-taken', `${taken.join(', ')}: a name taken from this computer or its account; each Soul gets a character's own name`);
   const address = await io.address(cast.world);
   const local = loopback(address.directory);
-  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home));
-  const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === address.world && lower(s?.name) === lower(name))?.[0] ?? null;
+  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
+  const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
   const toPair = cast.souls.filter((s) => !keptOf(s.name));
   // soul.game (any world not on this computer): one login the owner made, never a pairing code per Soul.
   const how = local ? 'local' : 'account';

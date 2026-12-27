@@ -18,6 +18,7 @@ import { pointOf } from '../carry/carry.mjs';
 import { byOwnName, pointSaid, saidPlace } from './said-place.mjs';
 import { tokensOf } from '../find/find.mjs';
 import { driveAct, driveWords } from '../drive/act.mjs';
+import { nameSaid } from '../soul/clean.mjs';
 import { nearFor } from '../drive/drive.mjs';
 import { bodyActOn, bodyChoices, CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch, phraseAct, unmetAct } from '../check/wrong-form.mjs';
 
@@ -36,6 +37,8 @@ export function bind(d) {
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
+/** An act written after its thing (`<id>:ride`, `<id>:eden:ride`), with any params in the same quoted word. */
+const TURNED = /^([0-9a-f]{32}-\d+):(?!(?:[^:]*:)?[0-9a-f]{32}-\d+(?:\s|$))((?:[a-z][a-z0-9_-]*:)?[a-z][a-z0-9_-]*)(\s+[A-Za-z0-9_]+=[\s\S]*)?$/;
 
 /** The parameters of a rider's act on what it is aboard (`carrier:steer|stop|land`, #3603): its point, x and z in metres, as
  *  parameter 1, [x, z] in µm, and how far from it another place will do (`near`, m, #4932) as parameter 2, µm; `{ bad }`,
@@ -242,7 +245,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   // a thing's forms, or null when its kind is not in the copy (then nothing is read as the body's in its place)
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
   const list = words.map(String), kindSits = new Map();
-  const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS }))).get(w);
+  const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS, shown: (name) => Boolean(findOne?.(name, null)?.exact?.length) }))).get(w);
   // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
   if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {
     const phrase = phraseAct(list.join(' '), wrong(), { together: COMMANDS.has(list[0]) ? 'command' : 'list' });
@@ -267,11 +270,16 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     const word = form.replace(/-/g, '_');
     return (MOVES.has(word) || Object.hasOwn(own().forms, word) || (isActWord(form, wrong()) && !oneMatch(NS, form, wrong()))) && !nameGoesOn(list, i);
   };
+  /** soulsimulation/soulsimulation#11390: the thing a steer names, kept with the drive its words are read as, at that place in the list. */
+  let steers = null;
   /** A Soul in the copy goes by this name: `sit:Ada` is no kind to sit on. */
   const aSoul = (w) => { const n = w.toLowerCase(); return [...(rows ??= rowsOf(copy)).values()].some((r) => r.soul !== undefined && String(r.name).toLowerCase() === n); };
   for (let i = 0; i < list.length; i++) {
     attach();
     const w = list[i];
+    // `<id>:ride`, the thing before the act, is `ride:<id>`: sent as it was, the world took the nearest that offers `ride`
+    const turned = TURNED.exec(w.trim());
+    if (turned) { list.splice(i, 1, `${turned[2]}:${turned[1]}${turned[3] ?? ''}`); i--; continue; }
     // soulsimulation/soulsimulation#8523: `<act>:<id> k=v …` in one quoted word is that act and its params, as the
     // separate words are; one that could be read two ways is refused here, nothing sent
     const quoted = /^(\S+):(\S+)\s+([A-Za-z0-9_]+=[\s\S]*)$/.exec(w.trim());
@@ -299,16 +307,18 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
       const to = /^(?:toward|to|at|place)=(.+)$/i.exec(after ?? '')?.[1] ?? (after !== undefined && ID.test(after) ? after : null);
+      const point = !to && !more && /^[xz]=/.test(after ?? '');
+      if (!point) steers = { at: i, car: wheel[3] };
       if (to) { list.splice(i, 2, `drive:${to}`); i--; continue; }
       if (more) { list.splice(i, 1 + more, `drive:${list.slice(i + 1, i + 1 + more).join(' ')}`); i--; continue; }
-      if (!/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+      if (!point) { list.splice(i, 1, 'drive:'); i--; continue; }
       if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
     }
-    const ofWorld = prefixed(i);
-    if (!ofWorld && driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
+    const car = steers?.at === i ? steers.car : undefined, ofWorld = !car && prefixed(i);
+    if (!ofWorld && driveWords(w) !== null && (car || !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive))) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
-      const said = driveWords(w), ctx = { ...driveCtx(), beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
+      const said = driveWords(w), ctx = { ...driveCtx(), car, beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }
@@ -320,6 +330,8 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }
     if (out.length && (ID.test(w) || arg)) {
       const c = out.at(-1), args = (c.args ??= {});
+      // soulsimulation/soulsimulation#11422: a drive's place is its point; an x or z beside it would send the car elsewhere.
+      if (arg && c.drive && /^[xz]$/.test(arg[1])) throw Object.assign(new Error(`a drive goes to one place: ${nameSaid(c.drive.name)} or a point, not both, so nothing was sent; for a point: act drive:<x>,<z>`), { code: 'drive-place-and-point', try: { act: `drive:${c.drive.id ?? c.drive.at.join(',')}` } });
       // #3603: a carrier verb's point is in metres, a decimal allowed.
       if (arg && c.carrier) { c.args[arg[1]] = /^-?\d{1,7}(\.\d{1,6})?$/.test(arg[2]) ? Number(arg[2]) : arg[2]; continue; }
       // #3686: a value that is not an id is a name (`pattern=along`) or a whole number (`grams=50`, or a world time in

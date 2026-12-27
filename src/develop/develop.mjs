@@ -18,7 +18,7 @@ import { Refused } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The steps that have a page, in the journey's order; `known`, `work` and `mine` are commands, taught by their answers. */
-export const STEPS = Object.freeze(['setup', 'bench', 'own', 'tips', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
+export const STEPS = Object.freeze(['setup', 'bench', 'film', 'own', 'tips', 'case', 'request', 'built', 'claim', 'rehearse', 'change', 'engine', 'judge', 'submit', 'review', 'release', 'fork']);
 /** A page's text: `journey` (what `develop` alone prints) or a step's. */
 export const pageText = (page) => readFileSync(join(here, 'pages', `${page}.md`), 'utf8');
 
@@ -36,7 +36,7 @@ export async function developCommand(args = [], { home = null, env = process.env
     return { text: pageText(rest[0]) };
   }
   if (verb === 'known' || verb === 'work' || verb === 'mine') return (await import('./reads.mjs'))[verb](rest, { home, env, ...io });
-  if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env });
+  if (verb === 'folder') return (await import('./folder.mjs')).folder(rest, { env, short: io.short, temp: io.temp });
   if (verb === 'outgoing') return (await import('./outgoing.mjs')).outgoing(rest, { home });
   fail('develop-usage', USAGE);
 }
