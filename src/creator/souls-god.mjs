@@ -393,7 +393,7 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { entryFor, needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
+import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
@@ -2255,7 +2255,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
@@ -2458,7 +2458,7 @@ if (isMain(import.meta.url)) {
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
           let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
-          if (!at && self) {
+          if (!placeGiven(mv) && !plainMove(mv, self?.parent) && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
             try {
@@ -2468,9 +2468,11 @@ if (isMain(import.meta.url)) {
               yaw = r.ops[0].yaw ?? yaw;
             } catch (e) { if (e.code !== 'relation-unknown') throw e; }
           }
-          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw, on_ground }, world, kindsHere());
+          // the parent it is in already, with its place there named: the move as it is, not a new thing
+          const plain = plainMove(mv, world.nodes?.find((n) => n.id === String(mv.node))?.parent);
+          const { ops, not_carried } = plain ? { ops: [plain], not_carried: [] } : reparentOps({ ...mv, into, at, yaw, on_ground }, world, kindsHere());
           req = { ...req, ops };
-          moved = String(mv.node);
+          if (!plain) moved = String(mv.node);
           if (not_carried.length) asked.say = { ...asked.say, not_carried };
         }
         let kindOf;
