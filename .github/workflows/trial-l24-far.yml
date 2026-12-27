@@ -11,8 +11,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: 22 }
       - run: |
-          for v in before:86eb15f64 after:13f1ada3f851482c3559bf4627212cde6631f696; do git fetch -q origin main agent/l24-fewer-trips; git worktree add -q ../${v%%:*} ${v#*:}; done
-          git fetch -q origin 13f1ada3f851482c3559bf4627212cde6631f696
+          for v in before:86eb15f64 after:19ab9895eac926b4ad1c04d1291d1e006e8d5907; do git fetch -q origin main agent/l24-fewer-trips; git worktree add -q ../${v%%:*} ${v#*:}; done
+          git fetch -q origin 19ab9895eac926b4ad1c04d1291d1e006e8d5907
           npm install --no-audit --no-fund && node tools/kit.mjs fetch
           for v in before after; do cp -R kit node_modules ../$v/; done
       - run: |
@@ -23,7 +23,7 @@ jobs:
           B=$(dirname "$(find kit -name worldd -type f | head -1)"); chmod +x "$B"/*
           export WORLDD=$PWD/$B/worldd GATEWAYD=$PWD/$B/gatewayd DIRECTORYD=$PWD/$B/directoryd TESTWORLD=$PWD/$B/testworld SOULS_REPLICA_PKG=$PWD/kit/lib BRAIN_MODE=fake
           python3 .github/trial/l24/make.py far.mjs
-          for turn in 1; do for t in 0 2000; do for v in after; do echo "== $v, world of $t, turn $turn"; CLIENT_SRC=$(cd ../$v && pwd) THINGS=$t OUT=far-$v-$t-$turn.json ROUNDS=3 WAYS=0,40,80 node far.mjs || echo "world of $t: ended with $?"; done; done; done
+          for turn in 1 2; do for t in 0 2000; do for v in before after; do echo "== $v, world of $t, turn $turn"; CLIENT_SRC=$(cd ../$v && pwd) THINGS=$t OUT=far-$v-$t-$turn.json ROUNDS=4 WAYS=0,40,80 node far.mjs || echo "world of $t: ended with $?"; done; done; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with: { name: far, path: 'far-*.json' }
