@@ -35,7 +35,7 @@ export const RESTS = () => {
 };
 
 /** Looks through one page after another: `look({ o, address, out, roots })` and `end()`. `open` stands in for the browser in a test. */
-export function looker(profile, { open = openWorld, pw = (roots) => findPlaywright([...roots, globalNodeModules()]), now = Date.now } = {}) {
+export function looker(profile, { log = () => {}, open = openWorld, pw = (roots) => findPlaywright([...roots, globalNodeModules()]), now = Date.now } = {}) {
   let held = null;
   const end = async () => { const h = held; held = null; await h?.close(); };
   const load = async (address, size, roots) => {
@@ -45,17 +45,17 @@ export function looker(profile, { open = openWorld, pw = (roots) => findPlaywrig
   };
   const rests = (h) => h.page.evaluate((ms) => { globalThis.__souls_rest = ms; }, h.drawn.noCard ? SLOW_REST_MS : REST_MS).catch(() => {});
   const fits = (address) => held && held.address === address && held.drawn.ready !== 'loading' && now() - held.since <= AGE_MS && !held.page.isClosed?.();
-  /** The page opened for a look that is likely to come; one that is open and fits stays as it is. */
-  const warm = async ({ address, roots = [] }) => { if (!fits(address)) await rests(await load(address, LOOK_SIZE, roots)); };
+  /** The page opened for a look that is likely to come. Whatever page is open stays: the last look chose it, and may have named its address in another way. */
+  const warm = async ({ address, roots = [] }) => { if (!fits(held?.address ?? address)) await rests(await load(address, LOOK_SIZE, roots)); };
   const look = async ({ o, address, out, roots = [] }) => {
-    const started = now();
+    const started = now(), parts = [], took = (what) => { parts.push(`${what} ${now() - started}`); };
     let h = held, kept = true;
     // a page only nearly drawn, an old one, another world's, or one that has ended is not looked through again
-    if (!fits(address)) { h = await load(address, o.size, roots); kept = false; }
+    if (!fits(address)) { h = await load(address, o.size, roots); kept = false; took('page opened'); }
     const take = async () => {
       if (h.size.join() !== o.size.join()) { await h.page.setViewportSize({ width: o.size[0], height: o.size[1] }); h.size = o.size; }
       await h.page.evaluate(() => globalThis.__souls_wake?.());
-      try { return await (o.made || o.around || o.whole ? takeMade : takeShot)(o, { page: h.page, drawn: h.drawn, out, started }); } finally { await rests(h); }
+      try { return await (o.made || o.around || o.whole ? takeMade : takeShot)(o, { page: h.page, drawn: h.drawn, out, started, took }); } finally { log(`look, ms from its start: ${parts.join(', ')}, done ${now() - started}`); await rests(h); }
     };
     try { return { ...await take(), page: kept ? 'kept open' : 'opened' }; } catch (e) {
       // a refusal of the look itself stands; a page that broke meanwhile (its world restarted, the browser ended) is opened once more
@@ -133,5 +133,5 @@ if (isMain(import.meta.url)) {
   const said = (flag) => process.argv.flatMap((w, i) => (process.argv[i - 1] === flag ? [w] : [])), [profile] = said('--profile'), [address] = said('--open');
   if (!profile) { console.error('keeper.mjs --profile <folder> [--open <page>]: started by `god look`'); process.exit(2); }
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0));
-  serve(profile).then(() => (address ? warm(profile, { address, roots: said('--root') }, { start: () => {} }) : null)).catch((e) => { console.error(String(e?.message ?? e)); process.exit(1); });
+  serve(profile, { log: (line) => console.error(line) }).then(() => (address ? warm(profile, { address, roots: said('--root') }, { start: () => {} }) : null)).catch((e) => { console.error(String(e?.message ?? e)); process.exit(1); });
 }

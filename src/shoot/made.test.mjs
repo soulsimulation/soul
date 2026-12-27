@@ -61,22 +61,29 @@ test('soulsimulation/soulsimulation#11473: a spot of the land is seen as wide as
   assert.deepEqual(viewsOf([['s-1']]).unseen, ['s.1'], 'a thing nothing is drawn for is seen by where it is');
 });
 
-/** Upright walls between these corners, 6 m high, as one thing the page draws. */
-function walls(...corners) {
+/** Upright walls between these corners, 6 m high, with a flat roof from corner to corner or none, as one thing the page draws. */
+function walls(corners, roof) {
   const p = corners.slice(1).flatMap(([x1, z1], i) => { const [x0, z0] = corners[i]; return [[x0, 0, z0], [x1, 0, z1], [x1, 6, z1], [x0, 0, z0], [x1, 6, z1], [x0, 6, z0]]; });
+  if (roof) { const [[a, b], [c, d]] = roof; p.push([a, 6, b], [c, 6, b], [c, 6, d], [a, 6, b], [c, 6, d], [a, 6, d]); }
   const position = { count: p.length, getX: (i) => p[i][0], getY: (i) => p[i][1], getZ: (i) => p[i][2] }, xs = corners.map(([x]) => x), zs = corners.map(([, z]) => z);
   const mesh = { isMesh: true, name: '', matrixWorld: moved(0, 0, 0), geometry: { attributes: { position }, boundingBox: { min: { x: Math.min(...xs), y: 0, z: Math.min(...zs) }, max: { x: Math.max(...xs), y: 6, z: Math.max(...zs) } } } };
   globalThis.__soulsEntity.layer.drawn.set('e_walls', { t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
 }
+test('soulsimulation/soulsimulation#11473: near is a thing of the last edit', () => {
+  pageWith({ 's.1': [0, 0, 1, 3], 's.2': [4, 0, 1, 1], 's.3': [8, 0, 1, 1] });
+  assert.equal(viewsOf([['s-1', 's-2', 's-3']]).near.of, 's.1', 'the largest, where nobody says which is the last');
+  assert.equal(viewsOf([['s-1', 's-2', 's-3'], 16 / 9, null, null, true, ['s-3']]).near.of, 's.3');
+});
+
 test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in between, and inside when walls are all round', () => {
   pageWith({ 's.1': [0, 0, 1, 1] });
   const free = viewsOf([['s-1']]).whole.eye;
-  walls([free[0] - 0.5 * free[0] + 2, free[2] / 2 - 2], [free[0] / 2 - 2, free[2] / 2 + 2]);
+  walls([[free[0] / 2 + 2, free[2] / 2 - 2], [free[0] / 2 - 2, free[2] / 2 + 2]]);
   const other = viewsOf([['s-1']]).whole;
   assert.notDeepEqual(other.eye, free, 'another side');
   assert.equal(other.behind, undefined);
   pageWith({ 's.1': [0, 0, 1, 1] });
-  walls([-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3], [-1.3, -1.3]);
+  walls([[-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3], [-1.3, -1.3]], [[-1.3, -1.3], [1.3, 1.3]]);
   const room = viewsOf([['s-1']]).whole;
   assert.equal(room.inside, true);
   assert.ok(Math.abs(room.eye[0]) < 1.3 && Math.abs(room.eye[2]) < 1.3, 'the eye is in the room');
@@ -140,6 +147,7 @@ test('soulsimulation/soulsimulation#11473: an edit has the page opened for the l
   await warm(profile, { address: 'http://a.test/w/a/' }, { start: () => { throw new Error('one is there'); } });
   await soon();
   assert.equal((await lookKept(profile, { o: asked, address: 'http://a.test/w/a/', out: join(home, 'x.jpg'), roots: [] }, { start: () => { throw new Error('one is there'); } })).page, 'kept open', 'the first look finds it open');
-  assert.deepEqual([started.length, seen.opened.length], [1, 1]);
+  await warm(profile, { address: 'http://a.test/w/a/?from=agent' });
+  assert.deepEqual([started.length, seen.opened.length], [1, 1], 'an open page is never thrown away ahead of a look');
   await end();
 });
