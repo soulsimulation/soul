@@ -6,7 +6,8 @@
 // with both answers as commands. "I stay" is `activity:decline` on the build; going is a walk. What came of it: the
 // world's `souls:stays` (1 the body, 2 the build), or `souls:step-aside` with field 6, why, as it leads the body aside (4
 // from, 5 to, µm on that floor): a step on the ground, or, from up on a floor, a walk down, during which "I stay" still counts.
-import { decode } from 'cborg';
+
+import { decode } from '../brief/copy.mjs';
 import { textOf } from '../daemon/stuck.mjs';
 import { placeOf } from '../daemon/reads.mjs';
 import { nameSaid } from '../soul/clean.mjs';
