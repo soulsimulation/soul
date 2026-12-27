@@ -1,0 +1,1 @@
+A cast no longer needs a body or a look for each Soul: with neither, each keeps the look it was born with, a different one for every Soul. The guide's example uses that, so new Souls no longer all look alike.
