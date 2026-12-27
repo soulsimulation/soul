@@ -308,7 +308,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       // souls#6838: what the world's site posts from now on is news a command names once.
       metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
-      if (soulName) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world: key, name: soulName } };
+      if (soulName || config.souls?.[id]) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world: key, ...(soulName ? { name: soulName } : {}) } };
       // soulsimulation/soulsimulation#8102: from one Soul to two, the first stays where a command with no name goes.
       firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
