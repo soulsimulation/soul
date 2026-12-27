@@ -36,6 +36,8 @@ export function bind(d) {
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
 export const ID = /^[0-9a-f]{32}-\d+$/;
+/** An act written after its thing (`<id>:ride`, `<id>:eden:ride`), with any params in the same quoted word. */
+const TURNED = /^([0-9a-f]{32}-\d+):(?!(?:[^:]*:)?[0-9a-f]{32}-\d+(?:\s|$))((?:[a-z][a-z0-9_-]*:)?[a-z][a-z0-9_-]*)(\s+[A-Za-z0-9_]+=[\s\S]*)?$/;
 
 /** The parameters of a rider's act on what it is aboard (`carrier:steer|stop|land`, #3603): its point, x and z in metres, as
  *  parameter 1, [x, z] in µm, and how far from it another place will do (`near`, m, #4932) as parameter 2, µm; `{ bad }`,
@@ -272,6 +274,9 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   for (let i = 0; i < list.length; i++) {
     attach();
     const w = list[i];
+    // `<id>:ride`, the thing before the act, is `ride:<id>`: sent as it was, the world took the nearest that offers `ride`
+    const turned = TURNED.exec(w.trim());
+    if (turned) { list.splice(i, 1, `${turned[2]}:${turned[1]}${turned[3] ?? ''}`); i--; continue; }
     // soulsimulation/soulsimulation#8523: `<act>:<id> k=v …` in one quoted word is that act and its params, as the
     // separate words are; one that could be read two ways is refused here, nothing sent
     const quoted = /^(\S+):(\S+)\s+([A-Za-z0-9_]+=[\s\S]*)$/.exec(w.trim());
