@@ -240,6 +240,7 @@ test('a model that moves and fits is told to go on moving, and which of its move
   assert.equal(await adopted(['Turn']), 'Its movement stays: the page plays "Turn" over and over.');
   assert.match(await adopted(['Walk', 'idle', 'Run']), /plays "idle" over and over, one of its 3; it is the one called "Idle", else the first\.$/);
   assert.match(await adopted(['Walk', 'Run']), /plays "Walk" /);
+  assert.match(await adopted(['Walk', 'Fly']), /plays "Fly" /, 'the page takes these two for a rest');
 });
 
 test('A2, A3 at the command: refused before anything is sent or saved', () => {

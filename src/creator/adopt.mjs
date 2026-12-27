@@ -196,9 +196,9 @@ export function glbFacts(buf) {
     top_mm: mm(y / 100 - lo[1]), area_mm2: Math.round(g.area * 1e6), size_mm: [mm(g.hi[0] - g.lo[0]), mm(g.hi[1] - g.lo[1])],
     at_mm: [mm((g.lo[0] + g.hi[0]) / 2 - cx), mm((g.lo[1] + g.hi[1]) / 2 - cz)],
   })).filter((t) => t.top_mm >= 20 && t.area_mm2 >= TOP_LEAST_MM2).sort((a, b) => a.top_mm - b.top_mm) : [];
-  // The page plays one clip of a model, on and on: the one called Idle, else the first (gen-mesh/gltf-assets.ts, `play`).
+  // The page plays one clip of a model, on and on: the one called Idle, else Swim or Fly, else the first (gen-mesh/gltf-assets.ts, `pick`).
   const clips = (json.animations ?? []).map((a) => ({ name: nameOf(a?.name, ''), parts: a?.channels?.length ?? 0 })),
-    plays = clips.find((c) => c.name.toLowerCase() === 'idle') ?? clips[0];
+    plays = ['idle', 'swim', 'fly'].map((n) => clips.find((c) => c.name.toLowerCase() === n)).find(Boolean) ?? clips[0];
   return { bytes: buf.length, triangles, textures, moves: plays?.parts ? { clips: clips.length, plays: plays.name } : null, bounds_mm: [mm(hi[0] - lo[0]), mm(hi[1] - lo[1]), mm(hi[2] - lo[2])], tops, measured };
 }
 
