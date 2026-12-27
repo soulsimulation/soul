@@ -26,9 +26,10 @@
 //                                                from the copy: what an edit would be refused for (edit.in-use)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
-//   souls-god.mjs place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
+//   souls-god.mjs place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title '<name>'] [--what '<w>'] [--yaw r]
+//                         [--state name=v ...] [--stocked [n]]
 //                                                a new thing; metres in the parent; --title is the name Souls see it by
-//                                                ("rack frame 1"); --state a state field by its kind's name for it (lit)
+//                                                ("rack frame 1"), --what a line about it; --yaw r turns it (radians); --state a state field by its kind's name for it (lit)
 //                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
 //   souls-god.mjs place <part> --in <bay> --slot n [--joins a,b]   a part into a bay's slot makes the joints a Soul's
 //                                                put there makes, or those named (ids, or earlier names in a batch)
@@ -359,6 +360,7 @@ import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
+import { asksForms, formsOf } from './forms.mjs';
 import { BATCHED, lineFrom, linesOf, MANY_FORMS, runLines, sortOf } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
@@ -862,6 +864,13 @@ export function handled(ops) {
 /** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 
+/** `--yaw r` of a place, in radians as every other verb takes it, as an op has it (thousandths of a degree). */
+const turnGiven = (r) => {
+  if (r === undefined) return undefined;
+  if (!Number.isFinite(Number(r))) throw usage(`--yaw r in radians, not ${r} (--facing <id|n|e|s|w> turns it to a side)`);
+  return ((Math.round((Number(r) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
+};
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
@@ -869,24 +878,26 @@ export function opsOf(verb, words, { related = false, turned = false } = {}) {
     let ops;
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
-    const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
+    // Its `yaw` is radians, as every `--yaw`; up to a turn no thousandths of a degree (the world's own unit) are meant.
+    const metresAt = (o) => ({ ...o, ...(Array.isArray(o.at) ? { at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : {}),
+      ...(Number.isFinite(o.yaw) && Math.abs(o.yaw) <= 2 * Math.PI ? { yaw: turnGiven(o.yaw) } : {}) });
     if (Array.isArray(ops)) for (const o of ops) if (o?.op === 'define') drawable(recordIn(o.entry));
-    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map(metresAt) : ops;
+    return Array.isArray(ops) ? handled(noPaintedWater(ops)).map(titled).map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? metresAt(o) : o)) : ops;
   }
   if (verb === 'place') {
     const on = takeOpt(args, '--on');
     const into = takeOpt(args, '--in') ?? on, at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
-    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use'), what = takeOpt(args, '--what'), yaw = turnGiven(takeOpt(args, '--yaw'));
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
     if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
-    const how = 'place <kind> --at x,z | x,y,z [--in <id>] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]';
+    const how = 'place <kind> --at x,z | x,y,z [--in <id>] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] [--facing <id|n|e|s|w> | --yaw r] [--state name=v ...] [--stocked [n]]';
     if (!args[0]) throw usage(how);
     // with no parent named, what lies at the point is it: a room, a deck, the open ground (`stands-in.mjs`)
     if (into === undefined && (at === undefined || slot !== undefined)) throw usage(`${slot !== undefined ? '--slot goes with --in <id>: name the thing whose place it is' : `where does ${args[0]} go? --at x,z in metres, --in <id>, or beside, near, on or against a thing (--near <id>)`}. ${how}`);
-    noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
-    const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
-    const one = titled({ op: 'place', kind: args[0], ...(into !== undefined ? { in: node(into) } : {}), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
+    noMore(args, 1, '`god place --help` has every form');
+    const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}), ...(what !== undefined ? { what } : {}) };
+    const one = titled({ op: 'place', kind: args[0], ...(into !== undefined ? { in: node(into) } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
     if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? placeAt(at) : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
@@ -1253,13 +1264,14 @@ const ALIASES_MOST = 64, WHAT_MOST = 2000;
  *  `aliases` and its `uses`, as its fields 4, 101 and 109 in words, as `about` sets them after. A field's plain string
  *  is a name (`namespace:name`), not words. */
 export function titled(op) {
-  if (!op || typeof op !== 'object' || op.op !== 'place' || (op.title === undefined && op.aliases === undefined && op.uses === undefined)) return op;
-  const { title, aliases, uses, ...rest } = op;
+  if (!op || typeof op !== 'object' || op.op !== 'place' || (op.title === undefined && op.aliases === undefined && op.uses === undefined && op.what === undefined)) return op;
+  const { title, aliases, uses, what, ...rest } = op;
   const line = (t) => typeof t === 'string' && !!t.trim() && !/[\r\n]/.test(t);
   if (title !== undefined && !line(title)) throw usage('a title is one line of words');
   if (aliases !== undefined && !(Array.isArray(aliases) && aliases.length <= ALIASES_MOST && aliases.every(line))) throw usage(`aliases are 1 to ${ALIASES_MOST} lines of words`);
   const badUses = uses === undefined ? null : usesRefusal(uses);
   if (badUses) throw usage(badUses);
+  if (what !== undefined && !(typeof what === 'string' && what.trim() && Buffer.byteLength(what.trim()) <= WHAT_MOST)) throw usage(`a description is words, up to ${WHAT_MOST} bytes`);
   return {
     ...rest,
     fields: {
@@ -1267,6 +1279,7 @@ export function titled(op) {
       ...(title !== undefined ? { [ABOUT.title]: { words: title.trim() } } : {}),
       ...(aliases?.length ? { [ABOUT.aliases]: { words: [...new Set(aliases.map((a) => a.trim()))].join('\n') } } : {}),
       ...(uses?.length ? { [ABOUT.uses]: { words: usesWords(uses) } } : {}),
+      ...(what !== undefined ? { [ABOUT.what]: { words: what.trim() } } : {}),
     },
   };
 }
@@ -1370,8 +1383,8 @@ export function worldVerbOf(verb, words) {
   }
   if (verb === 'place') {
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
-    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
-    Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) }).fields);
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use'), what = takeOpt(args, '--what');
+    Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}), ...(what !== undefined ? { what } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
     if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
     out.kind = args.shift();
@@ -1436,6 +1449,7 @@ export function requestOf(argv) {
   const claim = takeOpt(args, '--claim');
   const under = claim === undefined ? {} : { claim: claimId(claim) };
   const [verb = 'status', ...rest] = args;
+  if (asksForms(rest) && formsOf(verb)) return { forms: formsOf(verb), creator };
   if (!VERBS.includes(verb)) throw Object.assign(new Error(`one of ${VERBS.join(', ')}`), { code: 'unknown-command' });
   // souls#6470: an edit held until the Souls in the way have moved, and the held edits
   const clear = whenClearOf(verb, rest);
@@ -1608,6 +1622,10 @@ export function requestOf(argv) {
   const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
   let relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
   let plain = relation ? withoutRelation(words) : words;
+  if (v === 'place' && relation && words.includes('--yaw')) {
+    if (relation.facing !== undefined) throw usage('--facing or --yaw, not both');
+    if (SOLVED.some((k) => relation[k] !== undefined)) throw usage(`--yaw goes with --at, --in, --on or --beside; --${SOLVED.find((k) => relation[k] !== undefined)} chooses a spot for the thing as it faces: say --facing <id|n|e|s|w> with it`);
+  }
   // souls#7503: in a thing with neither --at nor --slot (nor a row or grid), its first free slot that admits it
   const has = (k) => words.includes(k), placed = !relation || [relation.on, relation.beside, ...SOLVED.map((k) => relation[k])].every((x) => x === undefined);
   if (v === 'place' && placed && has('--in') && !['--at', '--slot', '--row', '--grid', '--gap', '--along'].some(has)) relation = { ...(relation ?? {}), fill: words[words.indexOf('--in') + 1] };
@@ -2304,6 +2322,7 @@ if (isMain(import.meta.url)) {
     let inWorld = takeOpt(words, '--world');
     const asked = requestOf(words);
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
+    if (asked.forms !== undefined) { process.stdout.write(inShape(asked.forms)); process.exit(0); }
     if (asked.help !== undefined) {
       const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : null);
       if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });

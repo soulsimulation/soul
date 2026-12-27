@@ -109,9 +109,9 @@ test('#9873: the refusal names the word and the form', () => {
   refused(['move', 'a:1', '--by', '1,0', '--turn', '2'], /^--turn: /);
 });
 
-test('#9873: --yaw on a place or a move says what turns a thing, and that command is sent', () => {
+test('#9873: --yaw on a move to a spot says what turns a thing, and that command is sent', () => {
   const says = /^--yaw: .*nothing was sent\. `--facing <id\|n\|e\|s\|w>` turns it/;
-  for (const words of [['place', 'eden:bench', '--in', 'g', '--at', '1,2'], ['place', 'eden:bench', '--beside', 'a:1'], ['move', 'a:1', '--at', '1,2'], ['move', 'a:1', '--in', 'g'], ['move', 'a:1']]) refused([...words, '--yaw', '1.5'], says);
+  for (const words of [['move', 'a:1', '--at', '1,2'], ['move', 'a:1', '--in', 'g'], ['move', 'a:1']]) refused([...words, '--yaw', '1.5'], says);
   assert.equal(requestOf(['place', 'eden:bench', '--in', 'g', '--at', '1,2', '--facing', 'n']).relation.facing, 'n');
   assert.equal(requestOf(['move', 'a:1', '--facing', 'n']).relation.facing, 'n');
   assert.deepEqual(requestOf(['move', 'a:1', '--by', '0,0', '--yaw', '1.5']).req.world, { verb: 'move', by: '0,0', yaw: '1.5', refs: ['a:1'] });
