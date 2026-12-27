@@ -23,12 +23,14 @@ import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
 import { answersTo, nameSaid } from '../soul/clean.mjs';
 
-export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
+export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id> [--most <1-8>] [--within <m>]  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
 export const GATHER_M = 80, FREE_M = 60, STEP_M = 1, THING_M = 0.5;
 /** The most things a words-`look` lists as in the named one. */
 export const HOLDS_MOST = 24;
 const NEAREST = 6;
+/** The most spots `free --most` gives, and the farthest `--within` looks, m. */
+export const SPOTS_MOST = 8, WITHIN_M = 250;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const size = (t) => {
@@ -43,7 +45,12 @@ export function parseSpace(verb, args) {
   const page = take('--page') ?? null;
   if (verb === 'where') { if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], page }; }
   if (verb === 'clear') { const s = take('--size'); if (a.length !== 1) throw fail('usage', USAGE); return { verb, at: a[0], size: size(s), page }; }
-  if (verb === 'free') { const near = take('--near'); if (a.length !== 1 || !near) throw fail('usage', USAGE); return { verb, at: near, size: size(a[0]), page }; }
+  if (verb === 'free') {
+    const near = take('--near'), whole = (k, least, most) => { const v = take(k); if (v === undefined) return undefined; if (!/^\d+$/.test(v) || +v < least || +v > most) throw fail('usage', `${k} is a whole number from ${least} to ${most}. ${USAGE}`); return +v; };
+    const most = whole('--most', 1, SPOTS_MOST), within = whole('--within', 1, WITHIN_M);
+    if (a.length !== 1 || !near) throw fail('usage', USAGE);
+    return { verb, at: near, size: size(a[0]), page, ...(most ? { most } : {}), ...(within ? { within } : {}) };
+  }
   throw fail('usage', USAGE);
 }
 
@@ -287,7 +294,7 @@ export function copySpace(nodes) {
       const fills = [], rooms = [], areas = [], things = [];
       for (const n of nodes) {
         const id = String(n.id), kind = plainKind(n.kind), outline = outlineOf(n);
-        if (outline) (kind === 'eden:room' ? rooms : areas).push({ id, name: n.name, outline });
+        if (outline) (kind === 'eden:room' ? rooms : areas).push({ id, name: n.name, outline, kind });
         // A thing drawn over an outline (a court, a pitch, an orchard) fills the ground its solids stand on, no more: the
         // rest of its outline is free, and its node, at the world's middle, is no place. `over` marks them, for they
         // count also when the thing itself is asked about, whose ground that is.
@@ -513,6 +520,28 @@ export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
     passed.push({ at: s.p, code: a.code });
   }
   return { near, size: sz, at: null, within: most, world: 'refuses', passed };
+}
+
+/**
+ * `free --most n` (soulsimulation/soulsimulation#11484): up to `n` spots the world takes, nearest first, no two in each
+ * other's ground, each with the areas it lies in and their kinds (a woodland, a lake's shore). Somebody who wants a
+ * place with a view, or none under trees, chooses from one answer: one agent asked for 140 spots one by one, 200 s.
+ */
+export async function freeMany(input, sz, nodes, ask, { most, within = FREE_M }) {
+  const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
+  if (!ground) return { near, size: sz, spots: [], world: 'unasked', why: 'this world has no open ground' };
+  const spots = [], passed = [], apart = (p, q) => Math.abs(p[0] - q[0]) >= sz[0] || Math.abs(p[1] - q[1]) >= sz[1];
+  let why;
+  for (const s of freeSpots(input, sz, within)) {
+    if (spots.length >= most || passed.length >= PROBE_MOST) break;
+    if (![...spots, ...passed].every((o) => apart(o.at, s.p))) continue;
+    const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
+    if (a.ok === false && !SPOT_TAKEN.has(a.code)) { why = a.code; break; }
+    if (a.ok === false) { passed.push({ at: s.p, code: a.code }); continue; }
+    const rect = rectOf(s.p, sz);
+    spots.push({ at: s.p, distance: r1(s.d), areas: input.areas.filter((x) => overlap(rect, x.outline)).map((x) => ({ name: x.name, kind: x.kind })) });
+  }
+  return { near, size: sz, within, spots, world: why ? 'unasked' : 'takes', ...(why ? { why } : {}), ...(passed.length ? { passed } : {}) };
 }
 
 // --- Place by relation (souls#6463), pure ---------------------------------------------------------------------------
@@ -832,9 +861,9 @@ async function copyOf(ask) {
 export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd(), pw, ask = null } = {}) {
   const o = parseSpace(verb, args);
   if (ask && !o.page) {
-    const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, reachOf(verb));
+    const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
-    const out = verb === 'free' ? await freeAsked(input, o.size, nodes, ask) : answerOf(verb, o, input);
+    const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany(input, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
     return { ok: true, ...out, from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);

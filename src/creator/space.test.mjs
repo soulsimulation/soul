@@ -337,6 +337,23 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
 // soulsimulation/soulsimulation#8271: the plan holds a picnic table's legs, not the box under its top, which the world
 // counts (`edit.overlaps-thing`). So free asks the world about each spot, as a check-only edit, and gives the first it
 // would take.
+test('soulsimulation/soulsimulation#11484: free --most gives several spots the world takes, none in another\'s ground, each with its areas', async () => {
+  const wood = { id: 'w-1', name: 'old wood', kind: 'eden:woodland@x', parent: 's-0', pos: [0, 0, 0], outline: [[24, 20], [60, 20], [60, 60], [24, 60]].map(([x, z]) => [x * 1000, z * 1000]) };
+  const nodes = [...copied().slice(0, 3), wood], sent = [];
+  const ask = async (r) => {
+    if (r.op === 'space') return { ok: true, nodes, at: 7 };
+    sent.push(r);
+    const [x, , z] = r.ops[1].at.map((v) => v / 1000);
+    return Math.hypot(x - 30, z - 30) < 3 ? { ok: false, code: 'edit.overlaps-thing' } : { ok: true, checked: true, names: {} };
+  };
+  const f = await runSpace('free', ['6x4', '--near', '30,30', '--most', '5', '--within', '40'], { home: tmpdir(), ask, pw: null });
+  assert.deepEqual([f.ok, f.world, f.spots.length], [true, 'takes', 5], JSON.stringify(f));
+  for (const [i, a] of f.spots.entries()) for (const b of f.spots.slice(i + 1)) assert.ok(Math.abs(a.at[0] - b.at[0]) >= 6 || Math.abs(a.at[1] - b.at[1]) >= 4, `${a.at} and ${b.at}`);
+  assert.deepEqual(f.spots[0].areas.filter((a) => a.name === 'old wood'), [{ name: 'old wood', kind: 'eden:woodland' }]);
+  assert.ok(sent.every((r) => r.check === true) && f.passed[0].code === 'edit.overlaps-thing');
+  for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
+});
+
 test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
   // A 2 x 1.6 m picnic table at 0,0: four 0.1 m legs at its corners, its top 0.75 m up. The world's own rule (a
   // stand-in here): a box over the table's span that reaches through its top's height overlaps it.
