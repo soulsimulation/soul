@@ -105,6 +105,7 @@ of the index below: stop here; come back for what a task needs.
 - `import`: an export into a world.
 - `furnish`: buildings, furnishing, placing beside, on, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
+- `mood`: colours of sky, light, haze and ground; fog; weather that stays.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
 - `many`: swap, line up, place many.

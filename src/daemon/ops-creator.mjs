@@ -13,7 +13,8 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
 import { F as F_SHAPE, shapeOps } from '../creator/shapes.mjs';
-import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
+import { areaColourOps, areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
+import { givesGround } from '../creator/mood.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { ownNames } from '../creator/own-names.mjs';
@@ -434,9 +435,9 @@ async function editOn(req, held) {
   // turn or height for one of its newest state.
   const version = daemon.copyVersion;
   // soulsimulation/soulsimulation#11526: `weather` with nothing after it says what it is, and changes nothing
-  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'minutes'].every((k) => req.world[k] === undefined)) {
+  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'fog', 'minutes', 'until', 'at'].every((k) => req.world[k] === undefined)) {
     const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy)));
-    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--minutes 5..360]' }, null, { age });
+    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--fog 0..1] [--minutes 5..360 | --until changed]' }, null, { age });
   }
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);
@@ -1331,11 +1332,11 @@ async function worldBatch(req) {
   if (req.world.verb === 'select') return ridden(await selectBatch(req.world));
   // soulsimulation#8369: one area's own ground cover, as one edit; the whole ground's answer names the areas that
   // keep their own cover over it, so a seat that set the palette is told what still draws over it
-  if (req.world.verb === 'ground' && req.world.palette !== undefined) {
+  if (req.world.verb === 'ground' && (req.world.palette !== undefined || givesGround(req.world))) {
     const ground = worldOf(copy).ground?.id, nodes = viewOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
-    if (req.world.area !== undefined) return ridden(areaCoverOps(nodes, ground, req.world, pinned(), names));
+    if (req.world.area !== undefined) return ridden((givesGround(req.world) ? areaColourOps : areaCoverOps)(nodes, ground, req.world, pinned(), names));
     const w = worldOps(copy, req.world, worldNowOrReal());
-    return w.ok === false || !ground ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names, pinned()) };
+    return w.ok === false || !ground || req.world.palette === undefined ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names, pinned()) };
   }
   return worldOps(copy, req.world, worldNowOrReal());
 }

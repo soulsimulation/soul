@@ -74,8 +74,13 @@
 //                                                "title" is the name Souls see it by, words (field 4, as about --title);
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
-//                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
+//                         [--fog 0..1] [--minutes 5..360 | --until changed]   the world's weather until then; E6's own
+//                                                weather resumes after
 //   souls-god.mjs sky --palette <name>           the sky's colours by day (clear-day, mars-desert, eden-summer)
+//   souls-god.mjs sky [--zenith|--horizon|--sun|--light|--haze '#rrggbb'] [--sun-strength 30..150] [--light-strength 50..150]
+//                     [--sight 100..2000] | --clear   colours and strengths of the world's own (mood.mjs); one undo
+//   souls-god.mjs ground [--color|--low|--base|--high|--rock '#rrggbb'] [--area <place>] | --clear   the ground's own
+//                                                colours beside its palette, the whole ground's or one place's
 //   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
 //                                                souls#8148): one edit, undone by undo; areas keep their own cover,
 //                                                and the answer names them
@@ -382,6 +387,7 @@ import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds
 import { adoptOf, runAdopt } from './adopt.mjs';
 import { kindCard, kindNamed, namesKind, onlyBodies, onTop } from './kind.mjs';
 import { insteadOps, makeOf, runMake } from './make.mjs';
+import { GROUND_FLAGS, SKY_FLAGS } from './mood.mjs';
 import { recolorOf, runRecolor, wholeRows } from './recolor.mjs';
 import { F_SCALE, NO_SIZE, partsOf } from './painted.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
@@ -600,17 +606,24 @@ export const FIX = {
   'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
-  'edit.weather-ended': 'give --minutes from 5 to 360',
-  'edit.weather-partial': 'use the weather verb: it sets kind, clouds, rain, wind and end together',
+  'edit.weather-ended': 'give --minutes from 5 to 360, or --until changed',
+  'edit.weather-partial': 'use the weather verb: it sets kind, clouds, rain, wind and end together, and a fog that ends with them',
   'edit.weather-no-sky': 'this world has no sky to set',
   'weather.kind-unknown': 'use clear, cloudy, rain, wind, fog or storm',
-  'weather.level': '--clouds, --rain and --wind are 0 to 1',
-  'weather.minutes': '--minutes is 5 to 360 world minutes',
-  'weather.nothing': 'give --kind, --clouds, --rain or --wind',
-  'sky.palette-unknown': 'run sky with no palette for the list',
+  'weather.level': '--clouds, --rain, --wind and --fog are 0 to 1',
+  'weather.minutes': '--minutes is 5 to 360 world minutes; --until changed holds it until you set another',
+  'weather.until': '--minutes 5..360, or --until changed',
+  'weather.whole-world': 'say it without --at for the whole world; a haze or a ground\'s colour is sky --haze, ground --color --area <place>',
+  'weather.nothing': 'give --kind, --clouds, --rain, --wind or --fog',
+  'mood.colour': "a colour is '#rrggbb', in quotes",
+  'mood.range': 'give a number in the range the detail names',
+  'mood.clear': 'first --clear, then the new colours, or the new colours alone: they replace what they name',
+  'mood.none': 'nothing was sent',
+  'edit.mood-malformed': 'use sky or ground: they send colours and strengths as the world takes them',
+  'sky.palette-unknown': 'run sky with no palette for the list, or copy the line that gives colours of your own',
   'sky.palette-hour': 'time <HH:MM>, as the detail says; time live gives the world\'s own hour back',
   'ground.palette': 'ground --palette <name>, one of the names listed',
-  'ground.palette-unknown': 'run ground with no palette for the list',
+  'ground.palette-unknown': 'run ground with no palette for the list, or copy the line that gives a colour of your own',
   'edit.ground-palette-unknown': 'ground --palette <name>, one of the names listed: the verb sets it on the open ground',
   'ground.area': 'ground --palette <name> --area <place>: a place\'s id or name, as search <words> gives it',
   'ground.area-unknown': 'search <words> for the place, then name it by its id',
@@ -1319,7 +1332,7 @@ export function worldVerbOf(verb, words) {
   if (PART_VERBS.includes(verb)) return partVerbOf(verb, words);
   const args = [...words], out = { verb };
   const flags = {
-    weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette', 'area'], strike: ['at'], time: ['speed'],
+    weather: ['kind', 'clouds', 'rain', 'wind', 'fog', 'minutes', 'until', 'at'], sky: ['palette', ...SKY_FLAGS], ground: ['palette', 'area', ...GROUND_FLAGS], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds', 'title'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
@@ -1328,6 +1341,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
+  if (verb === 'sky' || verb === 'ground') { const k = args.indexOf('--clear'); if (k >= 0) { args.splice(k, 1); out.clear = true; } }
   if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
@@ -2273,10 +2287,10 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'mood', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
-  weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
+  weather: 'grow', fog: 'mood', haze: 'mood', colour: 'mood', color: 'mood', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;

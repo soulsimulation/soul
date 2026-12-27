@@ -184,7 +184,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches` | skills/creator.md | 0.1.0 |
 | `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
-| `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
+| `ground` | `ground [--palette <name>] [--color\|--low\|--base\|--high\|--rock '#rrggbb'] [--area <place>]` \| `ground --clear` | `names`, `did` | skills/creator.md | 0.6.29 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
@@ -218,7 +218,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `select` | `select [--kind <k>] [--name <w>] [--in <id or area name>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--ids <id,id>] [--not <id,id>] [--remove\|--by <dx,dz> [--yaw <r>]\|--replace <kind> [--keep-title] [--drop-contents]\|--set <field>=<v>\|--recolor <#rrggbb> [--part <p>]\|--line-up\|--spread [--gap <m>]\|--between <x0,z0,x1,z1>\|--face <x,z or id>] [--expect <n>-<mark>] [--owned]` | `selected`, `things`, `names`, `did`; checked or refused: `expect`; refused: `thing`, `count`, `in_them` | skills/creator.md | 0.1.0 |
 | `search` | `search <words...> [--in <id or name>] [--verb <v>] [--state <s>] [--near <id>] [--limit <n>]` | as the Soul's `find`, each row with `path`, and `kinds`, `bytes` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `sky` | `sky [--palette <name>] [--zenith\|--horizon\|--sun\|--light\|--haze '#rrggbb'] [--sun-strength 30..150] [--light-strength 50..150] [--sight 100..2000]` \| `sky --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
 | `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
 | `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
@@ -231,7 +231,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
-| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
+| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--fog 0..1] [--minutes 5..360 \| --until changed]` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |

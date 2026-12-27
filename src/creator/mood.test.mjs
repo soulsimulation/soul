@@ -1,0 +1,78 @@
+// A world's own mood (soulsimulation/soulsimulation#11569): the sets the sky, the ground and the weather make of a creator's numbers.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { F_FOG, F_GROUND_COLOURS, F_MOOD, groundRows, lifted, moodOps } from './mood.mjs';
+import { areaColourOps } from './area-cover.mjs';
+import { SKY, UNTIL_CHANGED, groundOps, skyOps, weatherOps } from './world.mjs';
+import { worldVerbOf } from './souls-god.mjs';
+import { weatherOfFields, weatherText } from '../clock/weather.mjs';
+
+const world = (more = []) => ({ id: 'w1', fields: new Map([[SKY.WEATHER, 'souls:clear'], ...more]) });
+const asked = (words) => worldVerbOf(words[0], words.slice(1));
+const setsOf = (r) => { assert.notEqual(r.ok, false, JSON.stringify(r)); return new Map(r.ops.map((o) => [o.field, o.value])); };
+
+test('a sky takes any of its colours and strengths, and keeps what is not named', () => {
+  const pink = setsOf(skyOps(world(), asked(['sky', '--horizon', '#ff9ab0', '--sun', '#ffcc88', '--sight', '1200'])));
+  assert.deepEqual([...pink], [[F_MOOD, [['mood:horizon', 0xff9ab0], ['mood:sun', 0xffcc88], ['mood:sight', 1200]]]]);
+  const held = world([[F_MOOD, pink.get(F_MOOD)]]);
+  const more = setsOf(skyOps(held, asked(['sky', '--sight', '300', '--light-strength', '60'])));
+  assert.deepEqual(more.get(F_MOOD), [['mood:horizon', 0xff9ab0], ['mood:sun', 0xffcc88], ['mood:light-strength', 60], ['mood:sight', 300]]);
+  const named = setsOf(skyOps(world(), asked(['sky', '--palette', 'mars-desert', '--haze', '#c08060'])));
+  assert.deepEqual([...named.keys()], [SKY.PALETTE, F_MOOD], 'a palette and a colour are one edit');
+  assert.deepEqual(setsOf(skyOps(held, asked(['sky', '--clear']))).get(F_MOOD), []);
+  assert.equal(skyOps(world(), asked(['sky', '--clear'])).code, 'mood.none');
+});
+
+test('what the world would refuse is refused or lifted here, and said', () => {
+  assert.equal(moodOps(world(), { sight: '40' }).code, 'mood.range');
+  assert.equal(moodOps(world(), { zenith: 'pink' }).code, 'mood.colour');
+  const dark = moodOps(world(), { horizon: '#000000', haze: '#100800' });
+  assert.deepEqual(dark.ops[0].value, [['mood:horizon', 0x202020], ['mood:haze', 0x201000]]);
+  assert.match(dark.says, /#000000 for --horizon is too dark to see by: #202020/);
+  assert.equal(lifted(0x4a6fa5, 0x60), 0x4a6fa5);
+  assert.equal(skyOps(world(), asked(['sky', '--sun', '0.3'])).code, 'sky.sun-follows-time', 'an hour is no colour');
+  const purple = skyOps(world(), { palette: 'purple' });
+  assert.equal(purple.code, 'sky.palette-unknown');
+  assert.match(purple.detail, /or give colours of your own: sky --zenith '#/);
+});
+
+test('a ground takes one colour or four, for the whole of it or for one place', () => {
+  const ground = { id: 'g1', fields: new Map() };
+  const red = setsOf(groundOps(ground, asked(['ground', '--palette', 'sand', '--color', '#9c3b22'])));
+  assert.deepEqual([...red.keys()], [103, F_GROUND_COLOURS]);
+  assert.deepEqual(red.get(F_GROUND_COLOURS).map(([n]) => n), ['ground:low', 'ground:base', 'ground:high']);
+  assert.equal(red.get(F_GROUND_COLOURS)[1][1], 0x9c3b22);
+  assert.match(groundOps(ground, { palette: 'lava' }).detail, /ground --color '#/);
+  assert.deepEqual(groundRows([['ground:rock', 0x808080]], { base: '#402010' }).rows, [['ground:base', 0x402010], ['ground:rock', 0x808080]]);
+
+  const ring = [[0, 0], [9000, 0], [9000, 9000], [0, 9000]];
+  const place = { id: 'p1', kind: 'eden:place@1', parent: 'g1', fields: { 11: ring, 20: 'x' } };
+  const lawn = { id: 'l1', kind: 'eden:lawn@1', parent: 'g1', fields: { 11: ring } };
+  const kinds = { 'eden:lawn@1': { ground: { cover: 'plants', palettes: [] } }, 'eden:dirt@1': { ground: { cover: 'ground', palettes: ['garden'] } } };
+  const names = new Map([['p1', 'garden'], ['l1', 'lawn']]);
+  const earth = asked(['ground', '--color', '#2a1c14', '--area', 'garden']);
+  const one = areaColourOps([place, lawn], 'g1', earth, kinds, names);
+  assert.deepEqual(one.ops.map((o) => [o.op, o.node, o.field]), [['set', 'p1', F_GROUND_COLOURS]]);
+  const both = areaColourOps([place, lawn], 'g1', { ...earth, palette: 'garden' }, kinds, names);
+  assert.deepEqual(both.ops.map((o) => o.op), ['remove', 'place', 'set']);
+  const taken = areaColourOps([place, lawn], 'g1', { ...earth, palette: 'garden', area: 'l1' }, kinds, names);
+  assert.deepEqual(taken.ops.map((o) => o.op), ['remove', 'place'], 'the cover that was the area is gone');
+  assert.deepEqual(taken.ops[1].fields[F_GROUND_COLOURS], one.ops[0].value);
+});
+
+test('a weather has as much fog as asked and holds until it is changed', () => {
+  const pale = weatherOps(world(), asked(['weather', '--kind', 'cloudy', '--fog', '0.7', '--until', 'changed']), 5_000_000);
+  const sets = setsOf(pale);
+  assert.deepEqual([sets.get(SKY.WEATHER_UNTIL), sets.get(F_FOG)], [UNTIL_CHANGED, [70, UNTIL_CHANGED]]);
+  assert.ok(Number.isSafeInteger(UNTIL_CHANGED));
+  assert.match(pale.says, /fog 70% until you set another/);
+  assert.equal(setsOf(weatherOps(world(), { kind: 'rain' }, 0)).has(F_FOG), false, 'the five alone, as before');
+  assert.equal(weatherOps(world(), { kind: 'rain', until: 'changed', minutes: '10' }, 0).code, 'weather.until');
+  assert.equal(weatherOps(world(), { kind: 'rain', until: '18:00' }, 0).code, 'weather.until');
+  assert.match(weatherOps(world(), { kind: 'rain', minutes: '900' }, 0).detail, /--until changed/);
+  assert.equal(weatherOps(world(), { kind: 'rain', at: '3,4' }, 0).code, 'weather.whole-world');
+
+  const now = new Map([...sets, [79, UNTIL_CHANGED]]);
+  assert.equal(weatherText(weatherOfFields(now), null, 0), 'cloudy (fog 70%) until its creator changes it');
+  assert.equal(weatherOfFields(new Map([...now, [79, 7]])).levels.length, 0, 'a fog of a weather that is past');
+});

@@ -15,7 +15,7 @@ When: working places in one verb, saving your own, day at night, events.
 - `node ~/.souls/soul.mjs god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with
   what is on them, as your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
 - Too dark? `node ~/.souls/soul.mjs god time 14:00`: everybody who watches sees sky and light of 2 PM (`time 18:30`: a
-  sunset); `time live`: the world's own hour. World time goes on. No sky palette lights the night.
+  sunset); `time live`: the world's own hour. World time goes on. No palette lights the night (`help mood`).
 - `node ~/.souls/soul.mjs god event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]`: an
   event on the world's calendar there, by its notice board, for everyone; `whatson` lists it. HH:MM: its next, world
   time. With `--place <thing id>` it is tied to that thing (a party's table): when its time ends, the world ends what

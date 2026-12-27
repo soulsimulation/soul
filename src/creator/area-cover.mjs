@@ -10,6 +10,7 @@
 import { removeOps } from './things.mjs';
 import { shapeOps } from './shapes.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { F_GROUND_COLOURS, groundRows } from './mood.mjs';
 
 const ORIGIN = 1, OUTLINE = 11, SOLIDS = 12, LINE = 16, WATER = 18, PLACE_OF = 20;
 /** What each kind is as ground cover, from the world's own fact (soulsimulation#8371): a kind's entry says it (section
@@ -111,6 +112,24 @@ export function areaCoverOps(nodes, ground, a, kinds, names) {
   if (ops.length > 256) return no('edit.too-many-operations', `${gone.length} cover things in ${nameSaid(nameOf(area.node))}: at most 255 an edit`);
   const was = [...new Set(gone.map((c) => bare(c.node.kind)))];
   return { ops, says: `${nameSaid(nameOf(area.node))} is ${p}: ${bare(kind)} over its outline${gone.length ? `, its ${gone.length} cover things removed (${was.join(', ')})` : ''}` };
+}
+
+/** `ground --area <place>` with colours of its own (soulsimulation#11569), and with a palette's ground laid there when it
+ *  names one, as one edit: the colours are the place's, so they lie on whatever ground it has, now and later. */
+export function areaColourOps(nodes, ground, a, kinds, names) {
+  if (!ground) return no('ground.no-ground', 'this world has no open ground (no tiles) to colour');
+  const area = areaOf(nodes, ground, a.area, names, kinds);
+  if (area.ok === false) return area;
+  const own = groundRows(area.node.fields?.[F_GROUND_COLOURS], a), of = nameSaid(named(names)(area.node));
+  if (own.ok === false) return own;
+  const set = { op: 'set', node: area.node.id, field: F_GROUND_COLOURS, value: own.rows };
+  if (a.palette === undefined) return { ops: [set], says: `${of} has ${own.says}` };
+  const laid = areaCoverOps(nodes, ground, a, kinds, names);
+  if (laid.ok === false) return laid;
+  // the area itself may be a cover that the palette's ground takes the place of: then the new one has the colours
+  const gone = laid.ops.some((o) => o.op === 'remove' && o.node === area.node.id);
+  const ops = gone ? laid.ops.map((o) => (o.op === 'place' ? { ...o, fields: { ...o.fields, [F_GROUND_COLOURS]: own.rows } } : o)) : [...laid.ops, set];
+  return ops.length > 256 ? no('edit.too-many-operations', `${ops.length} operations: at most 256 an edit`) : { ops, says: `${laid.says}, with ${own.says}` };
 }
 
 /** What the whole-world answer adds: the areas that keep their own cover over palette `p`, each named by the smallest

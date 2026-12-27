@@ -18,6 +18,7 @@
 
 import { allFields, byRoots, childrenOf, F_TILES, fieldsButGround, heldRecord, idText, isChunk, plainKind, publicWordsOf } from '../brief/copy.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { F_GROUND_COLOURS, F_MOOD } from './mood.mjs';
 import { askFor, kindsAsked, looksNamed, looksOf, textOf } from './known-kinds.mjs';
 
 export const FORMAT = 'souls-world/1';
@@ -233,9 +234,9 @@ const hasWords = (v) => (Array.isArray(v) ? v.some(hasWords) : v !== null && typ
 export const depthOf = (v) => (Array.isArray(v) ? 1 + Math.max(0, ...v.map(depthOf)) : 0);
 export const PLACE_DEPTH = 3, SET_DEPTH = 4;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-/** The world node's fields an import carries: the sky's palette. Its clock, calendar and weather are the world's own
+/** The world node's fields an import carries: the sky's palette and the world's own mood. Its clock, calendar and weather are the world's own
  *  (E6 runs them, and its weather is set whole by the weather verb). */
-const ROOT_CARRIED = [89];
+const ROOT_CARRIED = [89, F_MOOD];
 /** The rule of its creator's a world's weather comes from, on its root (`replica::addons`): `{1: {1: ["rule:" and its name,
  *  hash]}, 2: since}`, the inner map empty once it has none. */
 const F_RULES = 170;
@@ -254,7 +255,7 @@ const isGround = (n) => plainKind(n.kind).endsWith(':ground');
 /** The only one of `nodes` that is such, or undefined. */
 const theOne = (nodes, such) => { const all = (nodes ?? []).filter(such); return all.length === 1 ? all[0] : undefined; };
 /** The world's and its ground's fields that are the land's, in words. */
-const LAND_SAID = { 24: 'land', 25: 'land', 89: 'sky', 103: 'ground cover' };
+const LAND_SAID = { 24: 'land', 25: 'land', 89: 'sky', 103: 'ground cover', [F_MOOD]: 'sky', [F_GROUND_COLOURS]: 'ground colours' };
 /** The outline and the line a thing is drawn on, in its parent's frame. */
 const DRAWN_ON = [11, 16];
 /** The boxes a thing is solid over. */
