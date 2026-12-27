@@ -329,7 +329,8 @@ async function saveOnce(a, ask, { mine, gateway, helper }) {
     if (file.length) throw fromFile(file);
     ({ say, ...left } = { ...sizesLeft(told, nodes), ...leftOf(told, nodes, a.around, scene) });
   }
-  const kinds = definitionsOf(made, eldestFirst([...wanted], made));
+  // over all that goes in: a record may name another kind of a name that is wanted too
+  const kinds = definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made));
   if (!kinds.size && !scene) throw refused('pack.empty', 'nothing to save');
   const list = [...kinds.values()], names = new Set([...kinds.keys()].map(plainOf));
   const sizes = scene?.ops.filter((o) => o.fields?.[F_SCALE] !== undefined).length ?? 0;

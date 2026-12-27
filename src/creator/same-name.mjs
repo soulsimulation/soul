@@ -11,12 +11,14 @@ const plainOf = (k) => String(k).split('@')[0];
 /** The most older ones named in one line. */
 const NAMED_MOST = 4;
 
-/** `fulls`, those of one plain name from the first made to the last, as `made` (scenes.mjs, madeIn) has them; as they are where that
- *  does not settle it. A world counts them in the order it takes them, so in the next world the plain name means the same one. */
+/** `fulls` from the first made to the last, as `made` (scenes.mjs, madeIn) has them, when two of them have one plain name: a world
+ *  counts them in the order it takes them, so in the next world the plain name means the same one. All of them, not only those two:
+ *  what a record names was made before it, so none is taken out of its turn. Where the record does not settle it for all, for each
+ *  name it settles; else as they are. */
 export function eldestFirst(fulls, made) {
-  const of = new Map();
-  for (const f of fulls) of.set(plainOf(f), [...(of.get(plainOf(f)) ?? []), f]);
-  return [...of.values()].flatMap((same) => (same.length > 1 ? inOrder(same, new Map(same.map((f) => [f, madeAt(made.get(f)?.id)])), null) : null) ?? same);
+  if (new Set(fulls.map(plainOf)).size === fulls.length) return fulls;
+  const at = new Map(fulls.map((f) => [f, madeAt(made.get(f)?.id)]));
+  return inOrder(fulls, at, null) ?? [...Map.groupBy(fulls, plainOf).values()].flatMap((same) => inOrder(same, at, null) ?? same);
 }
 
 /**
@@ -31,12 +33,12 @@ export async function sameName(ask, d, fresh) {
     const older = has.filter((n) => plainOf(n) === plain);
     if (!older.length) continue;
     made ??= await madeIn(ask, d).catch(() => new Map()); // a daemon older than this question: then it is not settled here
-    const scopes = new Set(older.map((n) => madeAt(made.get(n)?.id)?.scope)), settled = scopes.size === 1 && !scopes.has(undefined), many = older.length > 1;
+    const scopes = new Set(older.map((n) => madeAt(made.get(n)?.id)?.scope)), settled = scopes.size === 1 && !scopes.has(undefined), many = older.length > 1, came = fresh.filter((n) => plainOf(n) === plain);
     const long = (list) => `${list.slice(0, NAMED_MOST).map((n) => cleanName(shortOf(n, names))).join(', ')}${list.length > NAMED_MOST ? ` and ${list.length - NAMED_MOST} more` : ''}`;
     const older_as = `\`place\` takes the older ${many ? 'ones' : 'one'} as ${long(older)}`;
     out.push(`tell the creator: this world has ${many ? `${older.length} other kinds called ${cleanName(plain)}` : `another ${cleanName(plain)}`} already, and what stands of ${many ? 'them' : 'it'} keeps its own look and use; ${settled
-      ? `with the new one in, the plain name means the new one, and ${older_as}`
-      : `the plain name may not tell them apart: ${older_as} and the new one as ${long(fresh.filter((n) => plainOf(n) === plain))}`}`);
+      ? `with the new ${came.length > 1 ? 'ones' : 'one'} in, the plain name means ${came.length > 1 ? long(came.slice(-1)) : 'the new one'}, and ${older_as}`
+      : `the plain name may not tell them apart: ${older_as} and the new ${came.length > 1 ? 'ones' : 'one'} as ${long(came)}`}`);
   }
   return out;
 }

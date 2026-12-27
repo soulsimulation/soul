@@ -2,6 +2,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { definitionsOf } from './pack.mjs';
 import { eldestFirst, sameName } from './same-name.mjs';
 
 const H = (c) => `1220${c.repeat(64)}`, OLD = `mine:chair@${H('a')}`, OLDER = `mine:chair@${H('c')}`, NEW = `mine:chair@${H('b')}`, LAMP = `mine:lamp@${H('d')}`, KIND = `souls:kind@${H('0')}`;
@@ -44,7 +45,21 @@ test('where the record does not settle which is newest, or can\'t be read, the p
 
 test('two of one name go into a pack in the order they were made, so the plain name means the same one there', () => {
   const made = new Map([[NEW, { id: `${HERE}-9` }], [OLD, { id: `${HERE}-5` }], [LAMP, { id: `${HERE}-7` }]]);
-  assert.deepEqual(eldestFirst([NEW, LAMP, OLD], made), [OLD, NEW, LAMP]);
+  assert.deepEqual(eldestFirst([NEW, LAMP, OLD], made), [OLD, LAMP, NEW]);
+  assert.deepEqual(eldestFirst([NEW, LAMP], made), [NEW, LAMP], 'no two of one name: as they are');
   const unsettled = new Map([[NEW, { id: `${THERE}-9` }], [OLD, { id: `${FAR}-5` }]]);
   assert.deepEqual(eldestFirst([NEW, OLD], unsettled), [NEW, OLD], 'as they are');
+});
+
+test('two of one name of which another kind\'s record names one: still in the order they were made', () => {
+  const at = (k, names = []) => ({ id: `${HERE}-${k}`, kind: KIND, record: Buffer.from(JSON.stringify({ creates: names })) }), TREE = `mine:tree@${H('e')}`, TREE2 = `mine:tree@${H('f')}`;
+  const order = (made, wanted) => [...definitionsOf(made, eldestFirst([...definitionsOf(made, wanted).keys()], made)).keys()];
+  assert.deepEqual(order(new Map([[OLD, at(5)], [TREE, at(6, [OLD])], [NEW, at(9)]]), [NEW, TREE]), [OLD, TREE, NEW], 'the older one comes in with the tree alone');
+  assert.deepEqual(order(new Map([[OLD, at(5)], [NEW, at(6)], [TREE, at(9, [NEW])]]), [TREE, OLD]), [OLD, NEW, TREE], 'the tree is asked for first');
+  assert.deepEqual(order(new Map([[OLD, at(4)], [TREE, at(5)], [NEW, at(6)], [TREE2, at(9, [NEW])]]), [TREE, TREE2, OLD]), [OLD, TREE, NEW, TREE2], 'two trees and two chairs');
+});
+
+test('two new ones of one name beside an older one: the line says which of them the plain name means', async () => {
+  const w = world([OLD, `${HERE}-5`]), [line] = await sameName(w.ask, w.d, [OLDER, NEW]);
+  assert.match(line, /with the new ones in, the plain name means mine:chair@bbbbbbbb, and `place` takes the older one as mine:chair@aaaaaaaa$/);
 });
