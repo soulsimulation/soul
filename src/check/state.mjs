@@ -38,15 +38,14 @@ export function kindsIn(dir, body) {
  */
 export function kindsNamed(dir, kinds) {
   const out = {};
-  for (const kind of kinds) {
-    if (!/^[\w-]+:[\w-]+$/.test(kind)) return kindsIn(dir);
-    try {
-      const e = JSON.parse(readFileSync(join(dir, `${kind.replace(':', '.')}.json`), 'utf8'));
-      if (e?.format !== 'souls-entry/1' || e.kind !== kind) return kindsIn(dir);
+  try {
+    for (const kind of kinds) {
+      const e = /^[\w-]+:[\w-]+$/.test(kind) ? JSON.parse(readFileSync(join(dir, `${kind.replace(':', '.')}.json`), 'utf8')) : null;
+      if (e?.format !== 'souls-entry/1' || e.kind !== kind) throw new Error('not there');
       out[kind] = e;
-    } catch { return kindsIn(dir); }
-  }
-  return out;
+    }
+    return out;
+  } catch { return kindsIn(dir); }
 }
 /** `kindsIn` with each entry as it is printed (`shownEntry`); a creator's own edit reads `kindsIn`. */
 export const shownKindsIn = (dir, body) => shownEntries(kindsIn(dir, body));
