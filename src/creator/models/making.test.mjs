@@ -124,7 +124,7 @@ test('god look <file>: a kit and a model from four sides, with no world and no b
   assert.equal(readFileSync(said.look).subarray(1, 4).toString(), 'PNG');
   writeFileSync(path(dir, 'none.json'), '{"kind":"souls:thing"}');
   await assert.rejects(show(path(dir, 'none.json')), { code: 'look.no-shapes' });
-  assert.equal(requestOf(['look', 'a/b.glb']).show.endsWith('a/b.glb'), true);
+  assert.equal(requestOf(['look', kit]).show, kit);
   assert.throws(() => requestOf(['look', 'a.glb', '--eyes']), { code: 'usage' });
   assert.deepEqual(requestOf(['look', 'stone_well']).look, ['stone_well']);
 });

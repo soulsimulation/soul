@@ -254,7 +254,8 @@ Every module of the client that writes to disk, and where. The test checks this 
 that writes and is not here fails it.
 
 - `account/account.mjs`, `account/operator.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
-  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/pack.mjs`,
+  `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/import-record.mjs`, `creator/make.mjs`, `creator/models/index.mjs`, `creator/models/making.mjs`,
+  `creator/models/shown.mjs`, `creator/models/workshop.mjs`, `creator/pack.mjs`,
   `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`, `creator/uploads.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
   `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/state-saver-thread.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
