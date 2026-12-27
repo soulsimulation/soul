@@ -514,13 +514,15 @@ export function rowsOf(copy) {
     return d;
   };
   const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
+  // a kind defined or undone changes only the rows of its own things (`nodeOf`'s entry): a scene that brings one kept Eden's daemon reading for 0.2 s
+  const same = !was || was.ownKey === ownKey, owned = (n) => { const full = String(n.d.m.get(2)); return own.has(full) === was.own.has(full); };
   const walk = (renames, prev) => {
     const rows = new Map(), nodes = new Map(), decoded = new Map();
     const todo = Object.values(JSON.parse(roots)).map((h) => [h, TOP]);
     while (todo.length) {
       const [hash, at] = todo.pop();
       let n = prev?.get(hash);
-      if (!n || !sameAt(n.at, at)) {
+      if (!n || !sameAt(n.at, at) || !(same || owned(n))) {
         const d = read(hash);
         if (!d) continue;
         n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null, renames, was?.rows);
@@ -535,12 +537,12 @@ export function rowsOf(copy) {
   // souls#7822: walked with the import names' titles the last read found; when they changed, walked once more with them
   // (a title applied or undone), so every row and every path below a renamed node reads the title.
   let renames = was?.renames ?? NO_RENAMES;
-  let out = walk(renames, was && was.gen === gen && was.ownKey === ownKey ? was.nodes : null);
+  let out = walk(renames, was && was.gen === gen ? was.nodes : null);
   const found = renamesOf(out.rows);
   if (!sameRenames(found, renames)) out = walk((renames = found), null);
   for (const hash of out.nodes.keys()) taken?.delete(hash);
   DECODED.set(copy, out.decoded);
-  ROWS.set(copy, { roots, gen, ownKey, renames, nodes: out.nodes, rows: out.rows });
+  ROWS.set(copy, { roots, gen, own, ownKey, renames, nodes: out.nodes, rows: out.rows });
   return out.rows;
 }
 const NO_RENAMES = new Map();

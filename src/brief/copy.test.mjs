@@ -380,6 +380,23 @@ test('the key of the creator\'s kinds changes when one is defined, and not when 
   assert.notEqual(definedKey(copy), one, 'a kind defined');
 });
 
+test('soulsimulation/soulsimulation#11473: a kind defined or undone reads its own things again and no other', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  let roots = {};
+  const copy = { roots: () => JSON.stringify(roots), record: (h) => held.get(h) }, LAMP = 'mine:lamp@1220aa';
+  const thing = (n, kind) => put(new Map([[1, [scope, n]], [2, kind], [3, [scope, 1]], [10, []]])), things = [thing(2, 'eden:chair'), thing(3, LAMP)];
+  const world = (...kinds) => {
+    roots = { 0: put(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, [...kinds, ...things]]])).toString('hex') };
+    const rows = rowsOf(copy);
+    return [2, 3].map((n) => rows.get(`73636f7065-${n}`));
+  };
+  const [chair, lamp] = world(), [chair1, lamp1] = world(put(new Map([[1, [scope, 50]], [2, 'souls:kind'], [3, [scope, 1]], [6, new Map([[1, LAMP]])], [10, []]])));
+  assert.deepEqual([lamp.entry, lamp1.entry], [undefined, LAMP], 'its thing goes by the kind once it is defined');
+  const [chair2, lamp2] = world();
+  assert.equal(lamp2.entry, undefined, 'and no more once that is undone');
+  assert.ok(chair1 === chair && chair2 === chair, 'the chair is not read again');
+});
+
 // souls#7822 A1: an importer gave a region's zone and its area one import name; a names batch titled the zone and kept
 // the import name among its other names. The area, still named only by the import name, goes by the live title in
 // every place path `find` and `look` give, and is still found by the import name.

@@ -135,7 +135,7 @@ const ROOT = { p: [0, 0, 0], q: [1, 0, 0, 0] };
 export function copySpace(nodes) {
   const byId = new Map(nodes.map((n) => [String(n.id), n])), frames = new Map(), under = new Map();
   let waters;
-  for (const n of nodes) if (n.parent != null) under.set(String(n.parent), [...(under.get(String(n.parent)) ?? []), n]);
+  for (const n of nodes) if (n.parent != null) { const id = String(n.parent), held = under.get(id); if (held) held.push(n); else under.set(id, [n]); } // thousands stand on one ground
   const frame = (id, k = 0) => {
     if (frames.has(id)) return frames.get(id);
     const n = byId.get(id);
