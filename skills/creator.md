@@ -86,7 +86,7 @@ of the index below: stop here; come back for what a task needs.
 - Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe`: is each id where you meant? Report kinds and ids.
-- Name by `help names`; `names check <file>` checks a pass.
+- Names: `help names`; `names check <file>`.
 
 ## Pages
 
@@ -97,6 +97,7 @@ of the index below: stop here; come back for what a task needs.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
+- `sequences`: several movements in one act.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
