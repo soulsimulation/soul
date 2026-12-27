@@ -353,6 +353,15 @@ test('soulsimulation/soulsimulation#11484: free --most gives several spots the w
   assert.deepEqual(f.spots[0].areas.filter((a) => a.name === 'old wood'), [{ name: 'old wood', kind: 'eden:woodland' }]);
   assert.ok(f.spots.every(({ at: [, z] }) => Math.abs(z - 36) >= 4), `none on the path: ${JSON.stringify(f.spots.map((x) => x.at))}`);
   assert.ok(sent.every((r) => r.check === true) && f.passed[0].code === 'edit.overlaps-thing');
+  // A point deep in a wood, a meadow far off: the answer names both, and the open ground, not five spots under trees.
+  const land = [...copied().slice(0, 3), ...[['w-2', 'wood', -40, 40], ['m-2', 'meadow', 60, 160]].map(([i, name, x0, x1]) => ({ id: i, name, kind: `eden:${name}@x`, parent: 's-0', pos: [0, 0, 0], outline: [[x0, -40], [x1, -40], [x1, 40], [x0, 40]].map((p) => p.map((v) => v * 1000)) }))];
+  const over = async (no, args) => runSpace('free', ['10x10', '--near', '0,0', ...args], { home: tmpdir(), pw: null, ask: async (r) => (r.op === 'space' ? { ok: true, nodes: land, at: 7 } : no) });
+  const wide = await over({ ok: true }, ['--most', '5', '--within', '200']);
+  assert.equal(wide.spots.length, 5);
+  for (const only of ['wood', '', 'meadow']) assert.ok(wide.spots.some((x) => x.areas.map((a) => a.name).join() === only), `${only}: ${JSON.stringify(wide.spots)}`);
+  const none = await over({ ok: false, code: 'edit.overlaps-thing' }, ['--most', '5']);
+  assert.deepEqual([none.spots, none.world, none.passed.length], [[], 'refuses', 12]);
+  assert.match(none.note, /^the world refused 12 spots, and no more were asked about/);
   for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
 });
 

@@ -533,22 +533,32 @@ export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
  * `free --most n` (soulsimulation/soulsimulation#11484): up to `n` spots the world takes, nearest first, no two in each
  * other's ground, each with the areas it lies in and their kinds (a woodland, a lake's shore). Somebody who wants a
  * place with a view, or none under trees, chooses from one answer: one agent asked for 140 spots one by one, 200 s.
+ * So the first ones each lie in other areas than those before them, and all stand a quarter of `within` apart: five side
+ * by side in one wood are one place. Where there are no more of those, the rest are the nearest.
  */
 export async function freeMany(input, sz, nodes, ask, { most, within = FREE_M }) {
   const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
   if (!ground) return { near, size: sz, spots: [], world: 'unasked', why: 'this world has no open ground' };
   const spots = [], passed = [], apart = (p, q) => Math.abs(p[0] - q[0]) >= sz[0] || Math.abs(p[1] - q[1]) >= sz[1];
+  const inOf = (p) => { const rect = rectOf(p, sz); return input.areas.filter((x) => overlap(rect, x.outline)); }, keyOf = (l) => l.map((x) => x.id).sort().join(), seen = new Set();
   let why;
-  for (const s of freeSpots(input, sz, within)) {
-    if (spots.length >= most || passed.length >= PROBE_MOST) break;
-    if (![...spots, ...passed].every((o) => apart(o.at, s.p))) continue;
-    const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
-    if (a.ok === false && !SPOT_TAKEN.has(a.code)) { why = a.code; break; }
-    if (a.ok === false) { passed.push({ at: s.p, code: a.code }); continue; }
-    const rect = rectOf(s.p, sz);
-    spots.push({ at: s.p, distance: r1(s.d), areas: input.areas.filter((x) => overlap(rect, x.outline)).map((x) => ({ name: x.name, kind: x.kind })) });
+  search: for (const [gap, other] of [[within / 4, true], [within / 4, false], [0, false]]) {
+    for (const s of freeSpots(input, sz, within)) {
+      if (spots.length >= most || passed.length >= PROBE_MOST) break search;
+      if (![...spots, ...passed].every((o) => apart(o.at, s.p)) || spots.some((o) => Math.hypot(o.at[0] - s.p[0], o.at[1] - s.p[1]) < gap)) continue;
+      const areas = inOf(s.p), key = keyOf(areas);
+      if (other && seen.has(key)) continue;
+      const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
+      if (a.ok === false && !SPOT_TAKEN.has(a.code)) { why = a.code; break search; }
+      if (a.ok === false) { passed.push({ at: s.p, code: a.code }); continue; }
+      seen.add(key);
+      spots.push({ at: s.p, distance: r1(s.d), areas: areas.map((x) => ({ name: x.name, kind: x.kind })) });
+    }
   }
-  return { near, size: sz, within, spots, world: why ? 'unasked' : 'takes', ...(why ? { why } : {}), ...(passed.length ? { passed } : {}) };
+  spots.sort((a, b) => a.distance - b.distance);
+  // Fewer than asked for: whether there is no more room, or the asking ended.
+  const note = spots.length >= most || why ? null : passed.length >= PROBE_MOST ? `the world refused ${PROBE_MOST} spots, and no more were asked about: try from another place, or a smaller size` : `no more room for it within ${within} m`;
+  return { near, size: sz, within, spots, world: why ? 'unasked' : spots.length ? 'takes' : passed.length ? 'refuses' : 'unasked', ...(why ? { why } : {}), ...(note ? { note } : {}), ...(passed.length ? { passed } : {}) };
 }
 
 // --- Place by relation (souls#6463), pure ---------------------------------------------------------------------------
