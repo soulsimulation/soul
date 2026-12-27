@@ -7,10 +7,18 @@ import { describedIn, numbers as read, openGlb, partsOf, Room } from './glb.mjs'
 import { READS } from './limits.mjs';
 import { IDENTITY, moved, place, plainMaterial, times } from './model.mjs';
 import { pictureOf as pictureFrom } from './pictures.mjs';
-import { circleIn, finding, nameOf, problem, reading, tooMuch } from './problem.mjs';
+import { circleIn, finding, nameOf, problem, reading, stoodIn, tooMuch } from './problem.mjs';
 
 const PACKED = { KHR_draco_mesh_compression: 'draco', EXT_meshopt_compression: 'meshopt', KHR_meshopt_compression: 'meshopt' };
 
+/** The file name in an address, as it is written on the disk. */
+const named = (uri) => {
+  try {
+    return decodeURIComponent(uri);
+  } catch { // a name with a plain % in it
+    return uri;
+  }
+};
 /**
  * What stands under `uri`: in the file itself (`data:`), or, for a glTF, in a file `beside` it (beside.mjs says which may be
  * read; null when it is not there). Anything else, an address or a file named by a GLB, is never followed.
@@ -19,11 +27,7 @@ const inside = (uri, what, beside, kinds) => {
   const data = typeof uri === 'string' && /^data:[^,]{0,200}?(;base64)?,/.exec(uri);
   if (!data) {
     if (!beside || typeof uri !== 'string') throw problem('file.outside', `${what} is not inside the file`);
-    let name = uri;
-    try {
-      name = decodeURIComponent(uri);
-    } catch { /* a name with a plain % in it */ }
-    return beside.read(name, kinds, what);
+    return beside.read(named(uri), kinds, what);
   }
   const rest = uri.slice(data[0].length);
   return Buffer.from(data[1] ? rest : decodeURIComponent(rest), data[1] ? 'base64' : 'utf8');
@@ -113,7 +117,12 @@ export function modelOf(json, bin, beside = null) {
   };
   const pictures = (json.images ?? []).map((im, i) => {
     const v = json.bufferViews?.[im.bufferView],
-      bytes = v ? lying(v) : im.uri !== undefined ? inside(im.uri, `picture ${i}`, beside, PICTURE) : Buffer.alloc(0);
+      near = (there) => {
+        const found = there ? null : beside?.picture(named(im.uri));
+        if (found?.as) notes.push(stoodIn(lastOf(named(im.uri)), found.as));
+        return there ?? found?.bytes ?? null;
+      },
+      bytes = v ? lying(v) : im.uri !== undefined ? near(inside(im.uri, `picture ${i}`, beside, PICTURE)) : Buffer.alloc(0);
     if (!bytes) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where: nameOf(lastOf(im.uri), '') }));
     }

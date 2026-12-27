@@ -7,11 +7,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { picturesNear } from './beside.mjs';
 import { DATA_KINDS, MODIFIERS, NODES } from './blender-known.mjs';
 import { READS } from './limits.mjs';
 import { pictureFacts } from './pictures.mjs';
-import { finding, nameOf, problem, tooMuch } from './problem.mjs';
+import { finding, nameOf, problem, stoodIn, tooMuch } from './problem.mjs';
 import { readGltf } from './read-gltf.mjs';
 
 const MINUTES = 5;
@@ -45,10 +46,11 @@ import bpy, json, os, re, sys
 NODES = set(${names(Object.entries(NODES).flatMap(([start, l]) => words(l).map((n) => start + n)))})
 MODIFIERS = set(${names(words(MODIFIERS))})
 DATA_KINDS = set(${names(words(DATA_KINDS))})
-source, target, notes = sys.argv[sys.argv.index('--') + 1:][:3]
+source, target, notes, pictures_near = sys.argv[sys.argv.index('--') + 1:][:4]
+with open(pictures_near, encoding='utf-8') as f: FOUND = json.load(f)
 kind = source.rsplit('.', 1)[-1].lower()
 home = os.path.realpath(os.path.dirname(source))
-said = {'made': [], 'gone': [], 'left': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
+said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
 def done():
     with open(notes, 'w') as f: json.dump(said, f)
 def inside(path):
@@ -109,6 +111,10 @@ for i in list(bpy.data.images):
     # Beside the model, where its name leads or, as often, under the same name: the maker's folder was another.
     near = [bpy.path.abspath(i.filepath, library=i.library)] + [os.path.join(home, *d, named) for d in ([], ['textures'], ['Textures']) if named]
     at = next((os.path.realpath(n) for n in near if inside(n)), None) if one else None
+    # Where a download has it (beside.mjs, picturesNear), if need be in another kind.
+    if one and not at and named and not i.library:
+        at = FOUND['names'].get(named.lower()) or FOUND['stems'].get(os.path.splitext(named.lower())[0])
+        if at and os.path.basename(at).lower() != named.lower(): said['stood'].append([named, os.path.basename(at)])
     # From here on it has the name of the very file that was looked at, no link to it; one out of another file keeps its own.
     if at and i.library and os.path.realpath(near[0]) != at: at = None
     if at and not i.library: i.filepath = at; i.reload()
@@ -241,8 +247,9 @@ async function inFolder(work) {
 export function readByBlender(path, kind, { blender = blenderHere(), minutes = MINUTES } = {}) {
   if (!blender) throw problem('needs.blender', `a .${kind} file is read by Blender, which is not on this computer`, { where: kind });
   return inFolder(async (folder) => {
-    const glb = join(folder, 'model.glb'), told = join(folder, 'told.json');
-    await run(blender, MODEL, [resolve(path), glb, told], folder, minutes);
+    const glb = join(folder, 'model.glb'), told = join(folder, 'told.json'), near = join(folder, 'near.json');
+    writeFileSync(near, JSON.stringify(picturesNear(realpathSync(dirname(resolve(path))))));
+    await run(blender, MODEL, [resolve(path), glb, told, near], folder, minutes);
     const said = existsSync(told) ? JSON.parse(readFileSync(told, 'utf8')) : null, names = (l) => l.map((x) => nameOf(x, 'without a name'));
     if (said?.elsewhere) throw problem('file.part-missing', 'it takes parts from another Blender file', { where: nameOf(said.elsewhere, '') });
     if (said?.unknown) throw problem('blender.unknown-part', 'it holds what is not known to belong to the model alone', { where: nameOf(said.unknown, '') });
@@ -252,6 +259,7 @@ export function readByBlender(path, kind, { blender = blenderHere(), minutes = M
     const model = readGltf(glb), notes = [...model.notes], made = names(said.made);
     if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
     const left = names([...new Set(said.left ?? [])]);
+    for (const [name, taken] of (said.stood ?? []).slice(0, 20)) notes.push(stoodIn(name, taken));
     if (left.length) notes.push(finding('blender.left-out', left.length, { fixed_by_convert: false, where: left.slice(0, 3).join(', ') }));
     if (made.length) notes.push(finding('material.made-by-rule', made.length, { fixed_by_convert: false, where: made.slice(0, 5).join(', ') }));
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {

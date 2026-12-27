@@ -196,6 +196,10 @@ export const WORDS = {
     },
     ask: 'Put it in the folder of the model and adopt it again, or go on without it (--without-pictures): what it covers is then plain.',
   },
+  'picture.stood-in': {
+    found: (f) => `The model names the picture "${f.where}"; it is not there, and ${f.taken ? `"${f.taken}"` : 'one'} of the same name was taken for it.`,
+    false: 'If that is another picture, put the right one beside the model and adopt it again.',
+  },
   'picture.mask-apart': {
     found: (f) => `${cap(material(f))} says in a picture of its own where it is see-through.`,
     false: 'That picture is not read yet, so the part is solid. Export the model with the see-through parts inside the colour picture (PNG).',
