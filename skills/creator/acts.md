@@ -59,8 +59,8 @@ When: things that move, glow, sound, do something.
   it takes. `do`: `rotate` (an `axis`, millidegrees), `slide` (an `axis`, mm), `scale` (1000 as built), `show` (1 or 0),
   `glow`, `steam`, `flame` (0 to 1000), `tint` ("#rrggbb"), `sound`.
 - Round and round: turn by a count (`turns`), as here. By true and false it turns back again.
-- Always moving, untouched (a mill): a field of type `timed` with `"default": {"value": 0, "per_s": 30000, "set_us": 0}`,
-  `"min": 0, "max": 9000000000000`, and a `rotate` row with `range` and `to` both `[0, 9000000000000]`: 30 degrees a second.
+- Always moving, untouched (a mill): a field of type `timed` with
+  `"unit": "count", "default": {"value": 0, "per_s": 30000, "set_us": 0}, "min": 0, "max": 9000000000000`, and a `rotate` row with `range` and `to` both `[0, 9000000000000]`: 30 degrees a second.
 - Sounds: `tune` (its `mood`: happy, calm, eerie, festive, grand, sad, sleepy, tense, dance), `bell`, `chime`, `music`, `creak`,
   `hum`, `engine`, `water`, `stream`, `waves`, `fire`, `wind`, `leaves`, `birds`, `bees`, `frogs`, `crickets`, `chatter`,
   `kettle`. `"mode": "once"`: one stroke. `reach_mm`: how far it carries.
@@ -70,15 +70,15 @@ When: things that move, glow, sound, do something.
 ## What it does
 
 - `state`: `bool`, `int` (`min`, `max`), `enum` (`values`), `timed`; `n` from 28. A thing starts otherwise by
-  `place <kind> --state playing=true`: so you can look at each state.
+  `place <kind> --state playing=true`: so you can look at each state. No timer runs then: this one plays on; remove it.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
-- `steps`: `walk_to` (a `point`), `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within
+- `steps`: `walk_to` (a `point`; with no step at the thing an act is done from anywhere, however far), `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within
   600 mm of the body), `wait` (`us`), `sit`.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
 - There are no dice: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
 - An effect moves only what the Soul holds, or the Soul itself: a bar that lifts is a `slide` row, not a thing put elsewhere.
-- A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out (a world of 0.203 can: its forms say who may).
+- A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
 - A seat is a slot and a form:
   ```json
   {"slots": {"seat": {"admits": "body", "posture": "sit", "most": 1, "at_mm": [0, 450, 0], "stand": "front"}},
