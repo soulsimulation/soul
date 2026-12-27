@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
 import { driveAct, driveWords, lineDriver } from './act.mjs';
+import { gapToWay } from './spot.mjs';
 import { THERE_M, drivenAt, drivenWords, driveKeeper, nearFor, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
@@ -116,13 +117,44 @@ test('the car by its name is its wheel', () => {
   assert.deepEqual(driveAct('open car', world()), { word: `ride:${id(3)}` });
 });
 
-test('ways marked as roads are the roads; with none marked, those wide enough for two', () => {
+test('ways marked as roads are the roads; with none marked, the road and street kinds wide enough for two', () => {
   const { rows } = world();
   rows.set(id(5), { id: id(5), name: 'Footpath', line: [[0, 0], [0, 9000]], wide: 2500 });
   assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(1)]);
   rows.set(id(6), { id: id(6), name: 'Lane', line: [[0, 0], [0, 9000]], wide: 4000, road: [2] });
   assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(6)]);
   assert.equal(roadsOf(rows).marked, true);
+  // soulsimulation#11391: a wide line is no road by its width; and where the world says of one way that it is none, no kind is one
+  const wide = { line: [[0, 0], [0, 9000]], wide: 90000 };
+  for (const [n, kind] of [[7, 'eden:river'], [8, 'eden:place'], [9, 'eden:mountain'], [10, 'my:road_sign'], [13, 'eden:railroad']]) rows.set(id(n), { id: id(n), kind, ...wide });
+  rows.set(id(14), { id: id(14), kind: 'eden:street@2', ...wide });
+  rows.delete(id(6));
+  assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(1), id(14)]);
+  rows.get(id(14)).road = [];
+  assert.deepEqual([[...roadsOf(rows)], roadsOf(rows).marked], [[], true]);
+});
+
+test('soulsimulation#11391: a region is driven to on a road through it or along its edge, else in it, never at a road or a river farther off', () => {
+  const square = (x, z, h) => [[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];
+  const go = (ring, at, more = []) => { const w = world({ 11: 1 }, { at: [-190, 0] }); w.rows.set(id(30), { id: id(30), name: 'The Commons', kind: 'eden:area', at }); for (const r of more) w.rows.set(r.id, r); w.ringAt = (i) => (i === id(30) ? ring : null); return driveAct('the commons', w).goal; };
+  assert.deepEqual(go(square(50, 100, 20), [50, 100]).at, [50, 100], '80 m from the road: in the region, not on the road');
+  const by = go(square(50, 40, 34), [50, 40]).at;
+  assert.ok(by[1] === 1.75 && Math.abs(by[0] - 50) <= 4, `along its edge: on the road, abreast of its middle: ${by}`);
+  const river = { id: id(31), name: 'West River', kind: 'eden:river', line: [[-500000, 90000], [500000, 90000]], wide: 70000 };
+  assert.deepEqual(go(square(50, 160, 30), [50, 160], [river]).at, [50, 160], 'no river is a road');
+  // one arm of it reaches the road, though another road is nearer to its middle
+  const arm = [[0, 60], [100, 60], [100, 120], [20, 120], [20, -10], [0, -10]];
+  const near = { id: id(32), name: 'Back Road', kind: 'eden:road', line: [[-200000, 130000], [200000, 130000]], wide: 8000 };
+  const through = go(arm, [55, 90], [near]).at;
+  assert.ok(through[1] === 1.75 && through[0] >= 0 && through[0] <= 20, `on the road that runs into it: ${through}`);
+  // a room has an outline too, but it lies in a house: stopped at on the road before it, as its house is
+  const hall = world({ 11: 1 }, { at: [-190, 0] });
+  hall.rows.set(id(33), { id: id(33), name: 'Dining Hall', kind: 'eden:room@1', at: [50, 16] });
+  hall.ringAt = (i) => (i === id(33) ? square(50, 16, 4) : null);
+  assert.deepEqual(driveAct(id(33), hall).goal, { name: 'Dining Hall', id: id(33), at: [50, 1.75], place: [50, 16] });
+  // a middle that lies outside the outline (a bay): in the region all the same
+  const bay = [[0, 100], [100, 100], [100, 200], [80, 200], [80, 120], [20, 120], [20, 200], [0, 200]], at = go(bay, [50, 150]).at;
+  assert.ok(at[1] === 150 && ((at[0] > 0 && at[0] < 20) || (at[0] > 80 && at[0] < 100)), String(at));
 });
 
 test('what the thing says of its drive is read by the world\'s numbers', () => {
@@ -135,12 +167,12 @@ test('what the thing says of its drive is read by the world\'s numbers', () => {
 });
 
 /** A keeper on a thing the test moves: `sent` its steers, `said` what the act was told. */
-function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] } } = {}) {
+function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] }, ...more } = {}) {
   let kept = null, t = 0, n = 1;
   const sent = [], nears = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
   const braked = [], inIt = new Map(), logged = [];
   const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
-    going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
+    going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]), ...more });
   k.begin({ sequence: 1, car: 'car', goal });
   return { k, v, sent, nears, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
@@ -155,6 +187,132 @@ test('a drive ends when the thing is put down at its goal, not when it sets off'
   assert.equal(d.said[1][1], 'completed');
   assert.match(d.said[1][2], /^at "the inn"\./);
   assert.equal(d.k.current(), null);
+});
+
+test('soulsimulation#11391: a place without a road is driven to at a free spot, or refused at once with the nearest one', () => {
+  const ring = [[40, 90], [60, 90], [60, 110], [40, 110]], w = world({ 11: 1 }, { at: [-190, 0] });
+  w.rows.set(id(30), { id: id(30), name: 'The Kiosks', kind: 'eden:area', at: [50, 100] }); w.ringAt = (i) => (i === id(30) ? ring : null);
+  let asked = null; w.spot = (o) => { asked = o; return { at: [48, 93] }; };
+  assert.deepEqual(driveAct('the kiosks', w).goal, { name: 'The Kiosks', id: id(30), at: [48, 93], place: [50, 100], region: true });
+  assert.deepEqual([asked.ring, asked.middle, asked.from], [ring, [50, 100], [-190, 0]]);
+  w.spot = () => ({ none: true, at: [48, 80] });
+  const no = refusal(() => driveAct('the kiosks', w));
+  assert.equal(no.code, 'drive-no-room');
+  assert.match(no.message, /nothing was sent: .*"The Kiosks".*the nearest is 48,80, 10 m from it: drive there and walk the rest/);
+  assert.equal(no.try.act, 'drive:48,80');
+  w.spot = () => ({ none: true, at: null });
+  assert.match(refusal(() => driveAct('the kiosks', w)).message, /rise and walk there/);
+});
+
+const KIOSKS = { name: 'the kiosks', id: 'k', at: [100, 0], place: [105, 0], region: true };
+
+test('no way found in time: once more to the edge of the place, and then said in plain words', () => {
+  const edges = [], d = drive({ goal: KIOSKS, edge: (_, at) => { edges.push(at); return [90, 5]; } });
+  d.k.answered(1, 2, 'no-way-in-time', 'none was found in time');
+  assert.deepEqual([d.sent, d.said, edges], [[[90, 5]], [], [[0, 0]]]);
+  d.k.answered(d.last(), 2, 'no-way-in-time', 'none was found in time');
+  assert.equal(d.sent.length, 1, 'one more try, not two');
+  assert.deepEqual(d.said[0].slice(0, 2), [1, 'no-way-in-time']);
+  assert.match(d.said[0][2], /no way to "the kiosks", nor to its edge on this side, was found in time\. Ask for .*act drive:<place>, or act rise and walk there/);
+  const none = drive({ goal: KIOSKS });
+  none.k.answered(1, 2, 'no-way-in-time', 'none was found in time');
+  assert.deepEqual([none.sent, none.said[0][1]], [[], 'no-way-in-time'], 'no spot at the edge: refused at the first answer');
+});
+
+test('a spot the world names far from the place is not driven to: the edge first, then it is said with the way to it', () => {
+  const d = drive({ goal: KIOSKS, edge: () => [90, 5], gap: (_, [x]) => Math.max(0, 95 - x) });
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (60.0, 0.0) m, the nearest place a way was found to');
+  assert.deepEqual([d.sent, d.said], [[[90, 5]], []]);
+  d.k.answered(d.last(), 2, 'no-way-in-time', 'none was found in time');
+  assert.equal(d.sent.length, 1);
+  assert.match(d.said[0][2], /The nearest it can come to is 60,0, 35 m from it: act drive:60,0 and walk the rest, or act rise and walk there/);
+  const by = drive({ goal: KIOSKS, edge: () => [90, 5], gap: (_, [x]) => Math.max(0, 95 - x) });
+  by.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (91.0, 0.0) m, the nearest place a way was found to');
+  assert.deepEqual(by.sent, [[91, 0]], 'beside the place: as before');
+});
+
+test('a drive to a place with an outline is judged by the place, not by the spot in it', () => {
+  const to = (at, gap, more = {}) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.k.answered(1, 1, '-', ''); Object.assign(d.k.current(), more); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.equal(to([112, 0], 0)[1], 'completed', '12 m from the spot, but in the place');
+  assert.match(to([92, 0], 3)[2], /^beside "the kiosks", 3 m from its edge, as near as it has room for/);
+  assert.match(to([96, 0], 6)[2], /^beside "the kiosks", 6 m from its edge/, 'by the spot the drive chose');
+  assert.deepEqual([to([70, 0], 25)[1], to([70, 0], 25, { near: true })[1]], ['stopped-short', 'stopped-short'], '25 m off is not there, whatever it was sent to');
+  assert.match(to([70, 0], 25, { near: true })[2], /it stands 25 m short of "the kiosks", the nearest a way was found to from where it set off\. It stands at 70,0.*Next: act drive:k once more from here, or act rise and walk the rest/);
+});
+
+// The case Astra measured: from 62,12 the world named 61.6,34.2, outside the gardens and 25 m from the spot in them.
+test('put down at the nearest spot the world named, outside the place, it has not arrived', () => {
+  const garden = { name: 'the gardens', id: 'g', at: [53, 57.5], place: [53, 57.5], region: true };
+  const gap = (_, [x, z]) => Math.hypot(Math.max(28 - x, 0, x - 78), Math.max(40 - z, 0, z - 75));
+  const d = drive({ goal: garden, gap, edge: () => null });
+  d.v.at = [62, 12];
+  d.k.answered(1, 2, 'no-way-in-time', 'it can come to (61.6, 34.2) m, the nearest place a way was found to');
+  assert.deepEqual(d.sent, [[61.6, 34.2]]);
+  d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [61.6, 34.2] }); d.tick();
+  assert.equal(d.said.at(-1)[1], 'stopped-short');
+  assert.match(d.said.at(-1)[2], /it stands 6 m short of "the gardens".*Next: act drive:g once more from here/);
+  // the same for a second try at the edge, which is a spot of the drive's own
+  const e = drive({ goal: garden, gap, edge: () => [26, 39] });
+  e.k.answered(1, 2, 'no-way-in-time', ''); e.k.answered(e.last(), 1, '-', ''); e.v.moving = true; e.tick(); Object.assign(e.v, { moving: false, at: [24, 36] }); e.tick();
+  assert.match(e.said.at(-1)[2], /^beside "the gardens", 6 m from its edge/);
+});
+
+test('a road is come to anywhere on it, and is gone on to by its point: its id, said on the road, is its farther end', () => {
+  const w = world({ 11: 1 }, { at: [0, 60] }), { goal } = driveAct('main road', w), way = w.rows.get(id(1)), gap = (_, at) => gapToWay(way, at);
+  assert.deepEqual([goal.at, goal.way], [[0, 0], 'on']);
+  const put = (at) => { const d = drive({ goal, gap }); d.v.at = [0, 60]; d.k.answered(1, 2, 'place-taken', `it can come to (${at[0]}.0, ${at[1]}.0) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.deepEqual(put([15, 2]).slice(1), ['completed', 'at "Main Road", as near as it has room for. It stands at 15,2. Next: act rise to get out, or act drive:<the next place>']);
+  assert.match(put([15, 20])[2], /it stands 25 m short of "Main Road".*Next: act rise and walk the rest/);
+  // Told on the road to go to it, its farther end is meant: standing on it is not that.
+  w.rows.get(id(3)).at = [15, 2];
+  const end = driveAct('main road', w).goal, e = drive({ goal: end, gap });
+  assert.deepEqual([end.at[0], end.way], [-200, 'end']);
+  e.k.answered(1, 1, '-', ''); e.v.moving = true; e.tick(); Object.assign(e.v, { moving: false, at: [-100, 2] }); e.tick();
+  assert.match(e.said.at(-1)[2], /it stands 100 m short of "Main Road".*Next: act drive:-200,-?1\.75 to go on/);
+});
+
+test('cars parked before a house: the next one stops along the road and is there; far down the road it is not', () => {
+  const goal = { name: 'the inn', id: 'i', at: [100, 0], place: [100, 14] };
+  const put = (at, reason = 'place-taken') => { const d = drive({ goal }); d.k.answered(1, 2, reason, `if it can come to (${at[0]}.0, ${at[1]}.0) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.match(put([88, 0])[2], /^at "the inn", as near as it has room for\. It stands at 88,0/);
+  assert.equal(put([110, 8])[1], 'completed', 'beside the house, nearer to it than its stop');
+  assert.deepEqual([put([70, 0])[1], put([70, 0], 'no-way-in-time')[1]], ['stopped-short', 'stopped-short']);
+  assert.match(put([70, 0])[2], /Next: act rise and walk the rest, or act drive:<another place>$/, 'no room there: asked again it is refused again');
+  assert.match(put([70, 0], 'no-way-in-time')[2], /Next: act drive:i once more from here/);
+});
+
+test('a house no road comes by: at its front the car is there, though its middle is farther than a stop may be', () => {
+  const goal = { name: 'the inn', id: 'i', at: [100, 0], place: [100, 0] };
+  const put = (at) => { const d = drive({ goal }); d.k.answered(1, 2, 'no-way-for-its-size', `if it can come to (${at[0]}, ${at[1].toFixed(1)}) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.deepEqual(put([100, 6.5]).slice(1), ['completed', 'at "the inn", as near as it has room for. It stands at 100,6.5, 6.5 m S of "the inn". Next: act rise to get out, or act drive:<the next place>']);
+  assert.match(put([100, 14])[2], /^it stands 14 m short of "the inn"/);
+});
+
+test('stopped short far from anything named, the point it stands at is said', () => {
+  const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [40, 0] }); d.tick();
+  assert.deepEqual([heard[0].reason, heard[0].there], ['stopped-short', '40,0']);
+});
+
+test('where it stands is not known: it has not arrived, and no place is said for it', () => {
+  const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: null }); d.tick();
+  assert.deepEqual([heard[0].reason, heard[0].there], ['stopped-short', undefined]);
+});
+
+test('a car stopped in the place is in it: never 0 m short of it, whoever stopped it or got out', () => {
+  const stopped = (act, gap = 0) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.inIt.set('Bo', true); d.k.answered(1, 1, '-', ''); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); act(d); Object.assign(d.v, { moving: false, at: [70, 0], steer: { does: 'short', who: null } }); d.tick(); return d.said.find(([s, w]) => s === 1 && w !== 'going'); };
+  assert.match(stopped(() => {})[2], /^at "the kiosks"\. It stands at 70,0/);
+  assert.match(stopped((d) => { d.inIt.set('Bo', false); d.tick(); })[2], /^at "the kiosks"/);
+  assert.match(stopped((d) => { d.k.stops({ sequence: 50, car: 'car' }); d.k.answered(50, 1, '-', ''); })[2], /^at "the kiosks"/);
+  assert.match(stopped(() => {}, 25)[2], /^it stands 25 m short of "the kiosks": a rider told it to stop/, 'outside it is as before');
+});
+
+test('the nearest spot the world names is said only where it is nearer than the car stands', () => {
+  const d = drive({ goal: KIOSKS, gap: (_, [x]) => Math.max(0, 95 - x) });
+  d.v.at = [60, 0];
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (60.4, 0.0) m, the nearest place a way was found to');
+  assert.doesNotMatch(d.said[0][2] ?? '', /act drive:60/);
 });
 
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {
@@ -177,13 +335,14 @@ test('a goal farther than one steer reaches is driven to by legs, the next given
   assert.deepEqual(d.said.map((s) => s[1]), ['going', 'completed']);
 });
 
-test('no room at the goal: it goes to the nearest place the world names, and says how near', () => {
+test('no room at the goal: it goes to the nearest place the world names, and says that it is not there', () => {
   const d = drive();
   d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (80.0, 0.0) m, the nearest place a way was found to');
   assert.deepEqual(d.sent, [[80, 0]]);
   d.k.answered(d.last(), 1, '-', '');
   d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [80, 0] }); d.tick();
-  assert.match(d.said.at(-1)[2], /20 m from "the inn", as near as it has room for/);
+  assert.equal(d.said.at(-1)[1], 'stopped-short');
+  assert.match(d.said.at(-1)[2], /it stands 20 m short of "the inn", the nearest a way was found to.*Next: act rise and walk the rest, or act drive:<another place>/);
 });
 
 test('a place by its name is come to where there is room by it, a point in metres and the end of a leg are that point', () => {
@@ -599,4 +758,55 @@ test('drive:<the bus> takes its wheel; aboard it, a place is a stop to get off a
   const rider = refusal(() => driveAct('the inn', street({ 11: 1 })));
   assert.deepEqual([rider.code, rider.try], ['drive-wheel-free', up]);
   assert.match(refusal(() => driveAct('the inn', street({ 11: 1, 12: 2 }))).message, /^Bo drives "Round Bus", which goes from stop to stop: rise at "Beach Stop"/);
+});
+
+test('soulsimulation#11390: a steer that names a car goes in that car or in none, and never becomes getting into another', () => {
+  const two = (seats) => { const w = world(seats); w.rows.set(id(6), { id: id(6), name: 'Open Car', kind: 'eden:open_car', titled: true, at: [40, 0] }); return w; };
+  const on = two({ 11: 1 });
+  assert.equal(driveAct('the inn', { ...on, car: id(3) }).car, id(3), 'the one it sits in');
+  const other = refusal(() => driveAct(id(2), { ...on, car: id(6) }));
+  assert.equal(other.code, 'drive-wrong-vehicle');
+  for (const n of [3, 6]) assert.ok(other.message.includes(`"Open Car" (${id(n)})`), 'both, each by its id: they bear one name');
+  assert.ok(other.message.length <= 330, String(other.message.length));
+  assert.equal(other.try.command, `plan 'act rise' 'act ride:${id(6)}' 'act drive:${id(2)}'`);
+  assert.equal(refusal(() => driveAct('', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'with no place too');
+  assert.equal(refusal(() => driveAct('12,5', { ...on, car: id(6) })).code, 'drive-wrong-vehicle', 'and to a point');
+  // in nothing: told to take the wheel of the one named, not of the nearest
+  const out = refusal(() => driveAct('the inn', { ...two({}), car: id(6) }));
+  assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act drive:the inn'`]);
+  assert.match(out.message, /you sit in nothing you can drive/);
+  // a name that would end the command's quotes is left out of it
+  for (const said of ["Ada's inn", "x'; echo hi; echo 'y", 'a "b"']) assert.deepEqual(refusal(() => driveAct(said, { ...two({}), car: id(6) })).try, { act: `ride:${id(6)}` }, said);
+  // the place is itself a car: driven to where it stands, never got into; one under way, or the car itself, is no place
+  const there = driveAct(id(6), { ...on, car: id(3) });
+  assert.deepEqual([there.word, there.car, there.goal.id], [undefined, id(3), id(6)]);
+  on.rows.get(id(6)).moving = true;
+  assert.equal(refusal(() => driveAct(id(6), { ...on, car: id(3) })).code, 'drive-where');
+  assert.equal(refusal(() => driveAct(id(3), { ...world({ 11: 2 }), car: id(3) })).code, 'drive-where', 'from another seat of it too');
+  on.rows.get(id(6)).moving = false;
+  assert.deepEqual(driveAct(id(6), on), { word: `ride:${id(6)}` }, '`drive:<car>`, which names no other, still gets in');
+});
+
+// soulsimulation/soulsimulation#11280: a bus with no stops was said to go "from stop to stop by itself" while it stood.
+test('a bus that has no stops says so, and how it gets some', () => {
+  const BUS = { slots: { seat_1: {}, seat_4: {} }, ride: { line: { driver: 'seat_4', calls_at: ['eden:tram_stop'] } }, forms: { take_the_wheel: { effects: [{ change: 'reparent', what: 'actor', into: 'seat_4' }] } } };
+  const street = (seats, why) => {
+    const w = world(), bus = { id: id(30), name: 'Round Bus', kind: 'eden:open_bus', titled: true, at: [0, 0] }, { entryOf } = w;
+    if (why) Object.defineProperty(bus, 'calls', { value: new Map([[5, Buffer.from(why[0])], [6, Buffer.from(why[1])]]) });
+    w.rows.set(bus.id, bus);
+    for (const n of Object.keys(seats)) w.rows.get(id(Number(n))).parent = id(30);
+    return Object.assign(w, { entryOf: (r) => (r.id === id(30) ? BUS : entryOf(r)), slotOf: (b) => seats[Number(b.split('-')[1])] ?? null });
+  };
+  const few = ['line-few-stops', '1 of the 3 stops here stand beside its way on the side of its door, within 5200 mm of its middle; a line needs two'];
+  const mend = '; a creator gives it stops, two or more beside its road on the side of its door: god place eden:tram_stop --in <ground id> --at x,z';
+  for (const to of ['the inn', '88,20', id(30)]) for (const seats of [{ 11: 2 }, { 11: 1 }, { 11: 1, 12: 2 }]) {
+    const none = refusal(() => driveAct(to, street(seats)));
+    assert.deepEqual([none.code, none.message, none.try], ['drive-no-line', `"Round Bus" stands and goes nowhere: it has no stops yet${mend}; rise to get off`, { act: 'rise' }]);
+    assert.equal(refusal(() => driveAct(to, street(seats, few))).message, `"Round Bus" stands and goes nowhere: ${few[1]}${mend}; rise to get off`, "the world's own words");
+  }
+  const tight = refusal(() => driveAct('the inn', street({ 11: 2 }, ['line-bend-too-tight', 'its way turns too tightly'])));
+  assert.equal(tight.message, '"Round Bus" stands and goes nowhere: its way turns too tightly; rise to get off', 'more stops do not mend that');
+  const beside = refusal(() => driveAct(id(30), street({ 12: 2 })));
+  assert.deepEqual([beside.message, beside.try], [`"Round Bus" stands and goes nowhere: it has no stops yet${mend}`, { command: 'look' }], 'on the ground, with somebody at its wheel');
+  assert.deepEqual(driveAct(id(30), street({})), { word: `take_the_wheel:${id(30)}` }, 'its wheel can be taken all the same');
 });

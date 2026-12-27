@@ -18,3 +18,4 @@ When: an activity from a short file.
   A role's `join` and `leave` add `needs`, `steps`, `effects` and `events` to its forms; `howto` names its how-to.
 - `--ns` puts it in your namespace (the file's own may be `eden:`). A file the writer refuses is `activity.invalid`,
   each fault by path; a record the world refuses is refused as `define`'s is (`help refusals`).
+- A movement no kind has yet, drawn by you: `help movements`.

@@ -127,3 +127,30 @@ test('two chats in one home, each listening for its own Souls: neither ends the 
   const both = now('next', '--soul', 'Mira', '--soul', BO, '--now');
   assert.equal(both.code, 3, JSON.stringify(both));
 });
+
+/** How the quit Soul stays: asked on its socket alone, which starts nothing. */
+async function staysQuit(id, ms) { for (const until = Date.now() + ms; Date.now() < until; await sleep(100)) { const s = await status(id); if (s?.pid) pids.push(s.pid); assert.equal(s, null, `${SOULS[id]} was started again`); } }
+const running = async (id) => { now('--soul', id, 'status'); const s = await status(id); if (s?.pid) pids.push(s.pid); assert.ok(s, `${SOULS[id]} runs`); };
+
+test('soul#776: a `next` for all, run after one of them was quit, leaves that one quit, and takes it in once it runs again', { timeout: 90_000 }, async () => {
+  assert.equal(now('--soul', JUNIPER, 'quit').lines.at(-1).ok, true);
+  const all = chat('next', '--within', '25s');
+  await waiting([MIRA, BO]);
+  await staysQuit(JUNIPER, 6000);
+  await running(JUNIPER);
+  await waiting([JUNIPER, MIRA, BO]);
+  all.p.kill('SIGKILL');
+});
+
+for (const [name, args, ms] of [['listen --follow', ['--soul', JUNIPER, 'listen', '--follow'], 6000], ['presence hold', ['--soul', JUNIPER, 'presence', 'hold'], 13_000]]) test(`soul#776: \`${name}\` ends with the quit and starts nothing`, { timeout: 90_000 }, async () => {
+  await running(JUNIPER);
+  const p = spawn(process.execPath, [CLI, ...args], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  chats.push(p);
+  let said = ''; p.stdout.on('data', (d) => { said += d; });
+  await sleep(3000);
+  assert.equal(p.exitCode, null, said);
+  const quit = now('--soul', JUNIPER, 'quit').lines.at(-1);
+  await staysQuit(JUNIPER, ms);
+  assert.equal(quit.ok, true, JSON.stringify(quit));
+  assert.notEqual(p.exitCode, null, `it still runs: ${said}`);
+});

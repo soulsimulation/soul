@@ -289,7 +289,7 @@ test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'
   assert.doesNotMatch(NO_BROWSER, /\bnp[mx]\b/);
   const pictures = help(home, null, 'pictures').text; // K32 (#6083): the pictures page
   assert.match(pictures, /this computer's Chrome or Edge, driven by a small helper program; with none, the answer gives words and says why\./);
-  assert.ok(pictures.includes('`recordings setup`') && pictures.includes('On yes, `recordings setup --yes`.'));
+  assert.ok(pictures.includes('`recordings setup`') && pictures.includes('the question `next` gives, sizes and all; on yes, run the command it names.'));
   for (const camera of ['eyes', 'aimed', 'page']) assert.ok(pictures.includes(`("${camera}")`), camera);
 });
 

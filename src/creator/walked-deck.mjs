@@ -7,7 +7,7 @@
 // another form than the world's own planks, four corners each.
 
 /** Fields of a node: the mark on a floor that the world laid itself (`sim::decks::F_LAID`), and a floor's surfaces. */
-const F = { LAID: 171, SURFACES: 14 };
+const F = { LAID: 173, SURFACES: 14 };
 /** Less than this between two heights is level, mm. */
 const LEVEL = 50;
 /** The most things an answer says it of; past them the rest are counted. */

@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { kindsIn } from '../check/state.mjs';
-import { answersTo, authoredIn, calledOf, cleanAll, cleanEntry, cleanLine, cleanName, cleanText, nameSaid, saidWords, shownEntries, shownEntry, UNKNOWN_HERE, unticked } from './clean.mjs';
+import { answersTo, authoredIn, calledOf, cleanAll, cleanEntry, cleanLine, cleanName, cleanText, nameSaid, refusalSaid, saidWords, shownEntries, shownEntry, UNKNOWN_HERE, unticked } from './clean.mjs';
 
 const UNSEEN = ['\u0000', '\u001b', '\u007f', '\u0085', '\u00ad', '\u200b', '\u200e', '\u200f', '\u202a', '\u202e', '\u2028', '\u2029', '\u2060', '\u2066', '\u2069', '\ufeff', '\u{e0041}', '\u{e0100}', '\u3164', '\ud800'];
 
@@ -63,6 +63,18 @@ test('longer texts are printed whole: their line breaks and letters stay, nothin
   assert.deepEqual(JSON.parse(cleanLine(JSON.stringify(said))), { name: 'ab', list: ['cd', 'e\nf'], n: 3 }, 'still the same JSON');
 });
 
+test('a refusal is said whole, up to what to do next; an error nobody wrote for a reader is cut short, and says so', () => {
+  const said = `"Round Bus" stands and goes nowhere: ${'it has no stops yet; '.repeat(12)}god place eden:tram_stop --in <ground id> --at x,z`;
+  assert.ok(said.length > 300);
+  assert.equal(refusalSaid(Object.assign(new Error(said), { code: 'drive-no-line' })), said);
+  const long = refusalSaid(Object.assign(new Error('word '.repeat(900)), { code: 'edit.batch' }));
+  assert.ok(long.length <= 1000 && long.endsWith('word…'), 'a bounded length, after a whole word');
+  for (const e of [new Error(said), Object.assign(new Error(said), { code: 'ENOENT' }), Object.assign(new Error(said), { code: 'ERR_INVALID_ARG_TYPE' }), said]) {
+    assert.ok(refusalSaid(e).length <= 200 && refusalSaid(e).endsWith('…'));
+  }
+  assert.deepEqual([refusalSaid(new Error('short')), refusalSaid(undefined)], ['short', '']);
+});
+
 test('a kind\'s words are printed clean, and an entry with nothing to clean stays the same object', () => {
   const plain = { kind: 'my:lamp', text: { card: 'A lamp.' }, card: { synonyms: ['light'] }, state: { lit: { n: 200, type: 'bool' } } };
   assert.equal(cleanEntry(plain), plain);
@@ -96,9 +108,11 @@ const KNOWN = {
   'src/creator/first-build.mjs': [1, 'kinds\' forms and sizes, no words'],
   'src/creator/furnish.mjs': [1, 'matched against the furniture lists, not printed'],
   'src/creator/genesis.mjs': [2, 'an export: the words as they were written; a kind\'s model and name, cleaned where they are said (`ops-creator.mjs`)'],
+  'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
-  'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/souls-god.mjs': [2, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/terrain/land.mjs': [1, 'a kind\'s whole record, compared with one made here, not printed'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
   'src/daemon/next-step.mjs': [1, 'a refusal in its parts: cleaned where they are put together (`refusal.mjs`, `partsSaid`)'],
@@ -117,24 +131,24 @@ const KNOWN = {
 /** Where JSON is read and not cleaned on that line: why none of it is another's words as they were written, then each file (under `src/`) and its count. */
 const KNOWN_JSON = Object.fromEntries([
   ['this computer\'s own settings, locks, logs and marks',
-    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
-    'creator/session 1, creator/trace 1, daemon/client 3, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
+    'account/account 2, away/install 1, away/log 1, away/process 1, away/runner 1, away/state 3, cli/quit-mark 1, cli/rule 2, cli/souls 7, creator/pair-wait 1, ' +
+    'creator/session 1, creator/trace 1, daemon/client 4, daemon/ops-inspect 1, daemon/saved-copy 3, daemon/slow-storage-fixture 1, ' +
     'daemon/stream-lines 1, develop/private 2, feedback/case 5, feedback/feedback 2, feedback/report 2, home/acting 1, home/agent-trace 1, ' +
     'home/automation 1, home/away-review 3, home/cast 1, home/commands 3, home/daemons 1, home/dashboard-data 1, home/dashboard 1, home/doctor 7, ' +
     'home/elsewhere 2, home/guide 1, home/home 1, home/keeps 1, home/lock 1, home/output 2, home/scene 2, home/startup 1, mcp/door 1, mcp/local 2, mcp/oauth 4, ' +
-    'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/moments 1, shoot/recordings 2, shoot/setup 1, soul/home 6, ' +
+    'mcp/server 2, mcp/sessions 1, memory/memory 4, pair/first 1, pair/here 2, shoot/driver 1, shoot/moments 1, shoot/recordings 2, soul/home 6, ' +
     'stats/stats 2, stats/trace 1, upgrade/auto 2, upgrade/served 11, upgrade/upgrade 5, wake/hooks 3, wake/turn 2, wake/turns 4'],
   ['what whoever sends the command wrote',
-    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 2, home/cast-up 2, schedule/plan 2, ' +
+    'cli/request 6, cli/wake 1, cli/reflex 1, creator/adopt 2, creator/pack 5, creator/scenes 4, creator/shapes 1, creator/terrain/land 4, home/cast-up 2, schedule/plan 2, ' +
     'schedule/schedule 3'],
   ['the copy\'s roots, ids and the rules\' own answers, made of entries that are clean',
-    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
+    'brief/copy 3, check/check 1, check/words 1, check/state-fix 3, clock/clock 1, creator/genesis 2, creator/import-record 2, creator/known-kinds 1, creator/world 1, daemon/moves 1, schedule/world 1, sync/apply 4'],
   ['a creator\'s own batch, export or kinds, and the check of them',
-    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/souls-god 18, daemon/ops-creator 13'],
+    'creator/catalog 1, creator/named 4, creator/names 2, creator/make 1, creator/own-names 1, creator/souls-god 18, daemon/ops-creator 14'],
   ['a page that shows what this computer\'s own client answered',
     'home/automation-page 1, home/dashboard-app 1, home/log-app 1, home/log-data 1, home/map-read 1'],
   ['files of the client itself',
-    'help/ladders 1, history/day 2, schedule/retained-proof 2'],
+    'creator/kit 1, help/ladders 1, history/day 2, schedule/retained-proof 2'],
   ['codes, addresses and sizes alone',
     'carry/body-size 1, daemon/archived 1, daemon/mail-about 1, develop/github 2, pair/address 4, shoot/shoot 2'],
   ['a model file\'s description: numbers, and names that are cleaned where they are read (`nameOf`)', 'creator/models/blender 1, creator/models/glb 2'],

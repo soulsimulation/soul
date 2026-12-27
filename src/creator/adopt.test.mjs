@@ -86,7 +86,7 @@ test('--like a chair: its forms and state, the seat at the model\'s own height, 
   assert.deepEqual(record.points.front.at_mm, [0, 0, 470], 'out of the model\'s front, and a body\'s room beyond it');
   assert.equal(record.points.front.yaw_mdeg, 180000);
   assert.deepEqual(Object.keys(record.forms), Object.keys(like.forms));
-  assert.deepEqual([record.state, record.text, record.card], [like.state, like.text, like.card]);
+  assert.deepEqual([record.state, record.card], [like.state, like.card]);
   assert.equal(fitted.seat.top_mm, 450);
   assert.ok(record.points.back.at_mm[1] < 900, 'the grip scaled into the model');
   // A bench's two seats, spread along the model's seat.
@@ -112,6 +112,14 @@ test('--like a table, a shelf, a lamp: surfaces on the measured tops, points sca
   assert.ok(lamp.points.switch.at_mm[1] > 1000, 'the switch scaled up the post');
 });
 
+test('--like a boat says that it is one, so that it lies in the water; the look stays the model\'s own', () => {
+  const like = kindOf('vehicles/rowing_boat.json'), hull = glbFacts(boxesGlb([[-0.6, 0, -1.5, 0.6, 0.39, 1.5]]));
+  const { record } = fitRecord({ kind: 'mine:skiff', facts: hull, like });
+  assert.ok(like.looks.shape.tags.includes('boat'));
+  assert.deepEqual(record.looks, { model: 'upload:pending', shape: { tags: like.looks.shape.tags } });
+  assert.deepEqual(fitRecord({ kind: 'mine:post', facts: hull }).record.looks, { model: 'upload:pending' }, 'like nothing, it says nothing');
+});
+
 test('A3: --like a seat on a model with no seat-high top is refused adopt.no-seat', () => {
   assert.throws(() => fitRecord({ kind: 'mine:chair', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('seating/chair.json') }),
     (e) => e.code === 'adopt.no-seat' && /350 to 550 mm/.test(e.message) && /750 mm/.test(e.message) && /nothing was defined/.test(e.message));
@@ -128,6 +136,30 @@ test('the words: a name in the god\'s own namespace, --place with --at or --near
   assert.deepEqual(adoptOf(['m.glb', '--name', 'mine:chair', '--alias', 'Café chair']).aliases, ['café chair'], 'letters of any script');
   assert.throws(() => adoptOf(['m.glb', '--name', 'mine:chair', '--alias', 'x'.repeat(41)]), /at most 40 characters, not 41/);
   for (const ns of ['eden', 'souls']) assert.throws(() => adoptOf(['m.glb', '--name', `${ns}:chair`]), { code: 'adopt.name' });
+});
+
+test('how it looks is its owner\'s to say: never the borrowed kind\'s words (soulsimulation/soulsimulation#11101)', () => {
+  const like = kindOf('seating/chair.json'), facts = glbFacts(boxesGlb(CHAIR)), told = (more) => fitRecord({ kind: 'mine:red_chair', facts, like, ...more }).record;
+  assert.match(like.text.card, /wooden/, 'what the library says of its own chair');
+  const plain = told({});
+  assert.match(plain.text.card, /^A red chair, [\d.]+ cm wide, [\d.]+ cm high and [\d.]+ cm deep\. What one can do with it: sit, /);
+  assert.doesNotMatch(JSON.stringify(plain.text), /wooden|cushion/);
+  assert.equal(told({ about: 'a red enamel chair' }).text.card, 'a red enamel chair');
+  assert.deepEqual(find([{ id: 'c', name: 'thing 1', kind: 'mine:red_chair', scale: 'thing' }], 'seat', { kinds: { 'mine:red_chair': plain } }).found.map((r) => r.id), ['c'], 'and it is still found as a seat');
+  // a kind whose description stands under another name of its own
+  const { card, ...rest } = like.text, other = { ...like, text: { ...rest, told: card }, card: { ...like.card, text: 'told' } };
+  assert.doesNotMatch(JSON.stringify(fitRecord({ kind: 'mine:red_chair', facts, like: other }).record.text), /wooden/);
+  const words = ['m.glb', '--name', 'mine:chair'];
+  assert.equal(adoptOf([...words, '--about', ' A red chair, scratched. ']).about, 'A red chair, scratched.');
+  for (const bad of ['two\nlines', '<b>red</b>', 'x'.repeat(201)]) assert.throws(() => adoptOf([...words, '--about', bad]), /--about is one plain line/);
+});
+
+test('--facing turns what is placed; without --place, or with no direction, it is refused by name', () => {
+  const words = ['m.glb', '--name', 'mine:chair'];
+  assert.deepEqual(adoptOf([...words, '--place', '--at', '3,4', '--facing', 'e']).place, { at: [3, 4], facing: 'e' });
+  assert.deepEqual(adoptOf([...words, '--place', '--near', '17', '--facing', '18']).place, { near: '17', facing: '18' });
+  assert.throws(() => adoptOf([...words, '--facing', 'e']), /--facing goes with --place/);
+  assert.throws(() => adoptOf([...words, '--place', '--at', '3,4', '--facing', 'left']), /--facing takes n, .* not left/);
 });
 
 test('--alias: another name is a word of the card beside those it borrows, and `find` finds the thing by it', () => {
@@ -166,6 +198,13 @@ test('A4: the record is printed and saved in kinds-own, as defined; a held uploa
   assert.equal(JSON.parse(named.asked[1].ops[0].entry).text.also_deck_chair, 'deck chair', 'the other names reach the card that is defined');
   assert.equal(n.names, undefined);
 
+  // soulsimulation/soulsimulation#11101: what stands keeps its words, so the thing just placed goes first, by its id
+  const placing = async (extra, placed) => runAdopt({ file, kind: 'mine:placed', like: 'eden:chair', place: { at: [1, 1] }, ...extra }, { home, ask: standIn(allowed).ask, library: [kindOf('seating/chair.json')], keepUpload, withTops, place: () => placed });
+  const stands = await placing({}, { ok: true, names: { 1: 'w-17' } });
+  for (const line of [stands.about, stands.names]) assert.match(line, /`remove w-17` \(what stands keeps its words\), then the same command with --/);
+  assert.doesNotMatch(said.about + said.names, /remove/, 'nothing was placed');
+  const none = await placing({}, { ok: false, code: 'in-the-way' }); assert.equal(none.ok, false); assert.doesNotMatch(none.about + none.names, /remove/);
+  const both = await placing({ about: 'a red enamel chair', aliases: ['stool'] }, { ok: true, names: { 1: 'w-17' } }); assert.equal(both.about ?? both.names, undefined);
   const held = standIn({ ...allowed, state: 'held', reason: 'held for the owner\'s review' });
   const h = await runAdopt({ file, kind: 'mine:held', like: 'eden:chair' }, { home, ask: held.ask, library: [kindOf('seating/chair.json')], keepUpload, withTops });
   assert.deepEqual([h.ok, h.code, h.hash], [false, 'adopt.held', HASH]);

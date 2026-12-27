@@ -20,6 +20,19 @@ const MARKS = /(\p{M}{6})\p{M}+/gu;
 const NOT_IN_TEXT = /(?:(?![\n\t\u200C\u200D])[\p{Cc}\p{Cf}\p{Cs}\u034F\u115F\u1160\u3164\uFFA0\u{E0100}-\u{E01EF}])+/gu;
 const PLAIN = /^[!-_a-~]+(?: [!-_a-~]+)*$/;
 
+/** The most characters of a refusal's own words, which end with what to do next, and of an error nobody wrote for a reader. */
+const WHY_SHOWN = 1000, ERROR_SHOWN = 200;
+/** `text` in at most `most` characters: a longer one ends after a whole word, and the mark says that it was cut. */
+export function whyShown(text, most = WHY_SHOWN) {
+  const said = String(text ?? '');
+  if (said.length <= most) return said;
+  const cut = said.slice(0, most - 1), end = cut.lastIndexOf(' ');
+  return `${(end > most / 2 ? cut.slice(0, end) : cut).trimEnd()}…`;
+}
+/** What the thrown `e` says to who asked. The client's refusals bear a code of their own (`drive-no-line`) and are said whole;
+ *  what a program or the system threw (no code, or `ENOENT`, `ERR_...`) can be any length and helps nobody past its first words. */
+export const refusalSaid = (e) => whyShown(e?.message ?? e, typeof e?.code === 'string' && /[a-z]/.test(e.code) ? WHY_SHOWN : ERROR_SHOWN);
+
 /** A name as it is printed: one line, at most `most` characters. */
 export function cleanName(v, most = NAME_SHOWN) {
   const said = String(v ?? '');

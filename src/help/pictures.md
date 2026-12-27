@@ -15,6 +15,6 @@ Read the file and show it.
 - The browser: this computer's Chrome or Edge, driven by a small helper program; with none, the answer gives words and says why.
 - Give the command 3 minutes: without a graphics card a large world takes long. `note` says what may be missing.
 - `recordings setup`: what pictures need here (`driver`, `browser`, `ready`, `next`). It installs nothing.
-- Not ready: ask your owner, in your app's question form, the question `next` gives ("Pictures need a small helper program (about 3 MB) in your souls folder. It uses the Chrome already on this computer. Install it?"). On yes, `recordings setup --yes`.
+- Not ready: ask your owner, in your app's question form, the question `next` gives, sizes and all; on yes, run the command it names. One yes covers every world of theirs on this computer: what is there already is used.
 
 See also: `help account`

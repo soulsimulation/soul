@@ -22,6 +22,7 @@ import { addressOf } from './account.mjs';
 import { isOperator } from './operator-id.mjs';
 import { localId } from '../pair/pair.mjs';
 import { worldNameOf } from '../pair/address.mjs';
+import { keyAt } from '../home/world-key.mjs';
 
 const FOLDER = 'operator';
 /** A token with less than this left is not begun with: the next is asked for. */
@@ -104,7 +105,7 @@ export async function asOperator(main, name, { as, send = fetchFresh, get = fetc
   if (!/^https?:/.test(name) && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) fail('operator-world', 'name a world as its address does (eden in /w/eden/), or give the address');
   const at = await addressOf(/^https?:/.test(name) ? name : `${account.origin}/w/${slug}/`, get);
   if (at.directory !== account.origin) fail('operator-other-site', `that world is of another site than the one this computer is connected to as an operator (${account.origin})`);
-  const own = soulsWithTokens(main).find((id) => id.startsWith('c_') && worldsOf(main, id).includes(at.world) && originOf(c.worlds?.[at.world]?.url) === at.directory);
+  const here = keyAt(c.worlds, at), own = here && soulsWithTokens(main).find((id) => id.startsWith('c_') && worldsOf(main, id).includes(here));
   if (own) fail('operator-own-world', 'this home holds this world\'s creator\'s seat: run the command without --as-operator');
   const home = join(main, FOLDER, at.world), before = read(home, 'config.json');
   if (before.worlds?.[at.world] && originOf(before.worlds[at.world].url) !== at.directory) fail('world-conflict', 'this home keeps a world of that name of another site');

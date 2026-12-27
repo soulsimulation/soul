@@ -16,6 +16,7 @@ import { commandFirst, local, nextCommand, pendingOffers, requestOf } from '../c
 import { refusedAway } from '../cli/request.mjs';
 import { MOVED } from '../cli/rule.mjs';
 import { sawOwnerAct, sawPaired } from '../home/first-day.mjs';
+import { refusalSaid } from '../soul/clean.mjs';
 
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
@@ -24,7 +25,7 @@ export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'cat
 /** The local commands answered here: those `local()` serves (the rest have paths of their own in the command line). */
 export const FAST_LOCAL = new Set(['help', 'memory', 'remember', 'digest', 'consolidate', 'rule', 'schedule', 'routine', 'listening', 'first']);
 
-const refusal = (e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.ask ? { ask: e.ask } : {}) });
+const refusal = (e) => ({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.try ? { try: e.try } : {}), ...(e.ask ? { ask: e.ask } : {}) });
 
 /**
  * One command's answer, in this process when it can be: `{answer, fast}`. `home` is the home this server serves;

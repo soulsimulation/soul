@@ -1,0 +1,1 @@
+`sit`, `lie`, `walk`, `inspect` and `can` take a thing's name just as it is shown. If several bear that name, the nearest one that offers the act is meant, and the answer says so and names the others.

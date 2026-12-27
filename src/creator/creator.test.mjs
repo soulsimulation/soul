@@ -20,7 +20,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { call, DEFAULT_PKG } from '../daemon/client.mjs';
 import { readSeat } from '../home/home.mjs';
 import { pair } from '../pair/pair.mjs';
-import { areaOf, buildOf, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
+import { areaOf, buildOf, creatorPageText, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { groundOps } from './world.mjs';
 
@@ -162,6 +162,8 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['quit']).req, { op: 'stop' }, '#4700: quit ends the creator\'s daemon, as a Soul\'s');
   assert.deepEqual(opsOf('set', ['aa-3', '1', 'true']), [{ op: 'set', node: 'aa-3', field: 1, value: true }]);
   // a place's title is the name Souls see it by: field 4 in words, from the flag or a batch's "title"
+  assert.deepEqual(opsOf('place', ['mars:rack_upright', '--in', 'aa-0', '--name', 'rack frame 1']), opsOf('place', ['mars:rack_upright', '--in', 'aa-0', '--title', 'rack frame 1']), 'the word people try first');
+  assert.throws(() => opsOf('place', ['mars:rack_upright', '--in', 'aa-0', '--name', 'a', '--title', 'b']), { code: 'usage' });
   assert.deepEqual(opsOf('place', ['mars:rack_upright', '--in', 'aa-0', '--title', 'rack frame 1']), [{ op: 'place', name: 1, kind: 'mars:rack_upright', in: 'aa-0', fields: { 4: { words: 'rack frame 1' } } }]);
   assert.deepEqual(opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'k', in: 'aa-0', title: ' frame 1 ', fields: { 9: 2 } }, { op: 'remove', node: 'aa-1' }])]),
     [{ op: 'place', name: 1, kind: 'k', in: 'aa-0', fields: { 9: 2, 4: { words: 'frame 1' } } }, { op: 'remove', node: 'aa-1' }]);
@@ -262,11 +264,19 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
-  assert.equal((await god('check', 'sky', '--palette', 'dusk')).ok, true);
+  assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
+  const dusk = await god('sky', '--palette', 'dusk'); // soulsimulation/soulsimulation#11318: an hour, no colour
+  assert.equal(dusk.code, 'sky.palette-hour', JSON.stringify(dusk));
+  assert.match(dusk.detail, /time 18:45/); assert.match(dusk.fix, /time <HH:MM>/);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
-  assert.equal((await god('sky', '--palette', 'dusk', '--sun', '0.3')).code, 'sky.sun-follows-time');
+  // soulsimulation#11306: whoever wants day at night is told the one command that does it, wherever they try first
+  assert.match(sky.did, /time 14:00/, 'a palette set, which lights no night');
+  const sun = await god('sky', '--palette', 'mars-desert', '--sun', '0.3');
+  assert.equal(sun.code, 'sky.sun-follows-time');
+  assert.match(sun.detail, /time <HH:MM>/); assert.match(sun.fix, /time <HH:MM>/);
+  for (const word of ['sky', 'sun', 'light', 'day', 'night', 'dark', 'time']) assert.match(creatorPageText(word) ?? '', /god time 14:00`/, `god help ${word}`);
   // soulsimulation#8148: the whole ground's palette, one set on the open ground, from the one list the world checks by.
   // The fixture's world has no tiled ground: the verb is refused by name there and nothing is sent.
   const noGround = await god('ground', '--palette', 'desert');
@@ -553,7 +563,7 @@ test('undo --list tells the edits by number, and undo --edit takes the one that 
   const ids = Object.values(crates.names), lamp = await placed(page, 'r2:lamp', 3);
   const list = await god('undo', '--list', '3');
   assert.deepEqual([list.edits.length, list.edits[0].things, list.edits[1].things.length === 3 && list.edits[1].things.every((id) => ids.includes(id)), list.edits[1].when], [3, [lamp], true, 'just now'], JSON.stringify(list));
-  assert.match(list.edits[1].did, /^placed 4 item in /);
+  assert.match(list.edits[1].did, /^placed 4 items in /);
   assert.deepEqual([list.edits.map((e) => e.yours).slice(0, 2), /without `yours` was made on the page/.test(list.note)], [[undefined, true], true], 'the lamp was placed on the page');
   const n = String(list.edits[1].edit), gone = await god('undo', '--edit', n);
   assert.deepEqual([gone.ok, gone.undone, gone.what], [true, true, list.edits[1].did], JSON.stringify(gone));

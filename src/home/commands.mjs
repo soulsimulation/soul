@@ -237,14 +237,14 @@ export async function exportSoul(home, named, out) {
       const row = listSouls(home).find((s) => s.id === soul), world = row.world;
       if (!entry || !Object.values(entry).some((e) => typeof e?.token === 'string')) throw new Refused('no-token', 'this Soul has no token to move');
       if (!seatIsPrivate(join(home, CREDENTIALS)).ok) throw new Refused('credentials-too-open', 'run doctor before moving this Soul');
-      const { url, gateway, history } = config.worlds?.[world] ?? {};
+      const { url, gateway, history, slug } = config.worlds?.[world] ?? {};
       if (typeof url !== 'string' || typeof gateway !== 'string') throw new Refused('no-gateway', 'the Soul has no configured world');
       const files = filesIn(soulDir(home, soul));
       mkdirSync(to, { recursive: true, mode: 0o700 });
       copyFiles(files, soulDir(to, soul));
       const transit = { souls: { [soul]: entry } };
       put(join(to, CREDENTIALS), transit);
-      const meta = { id: soul, world, url, gateway, ...(typeof history === 'string' ? { history } : {}), name: row.name };
+      const meta = { id: soul, world, url, gateway, ...(typeof history === 'string' ? { history } : {}), ...(typeof slug === 'string' ? { slug } : {}), name: row.name };
       put(join(to, 'soul.json'), meta);
       verifyFiles(files, soulDir(to, soul));
       verifyFiles(files, soulDir(home, soul));
@@ -283,7 +283,7 @@ export function importSoul(home, folder) {
     try {
       const creds = credsOf(home), config = configOf(home);
       if (creds.souls[soul] || existsSync(soulDir(home, soul))) throw new Refused('already-here', 'the Soul already lives here');
-      const world = { url: meta.url, gateway: meta.gateway, ...(typeof meta.history === 'string' ? { history: meta.history } : {}) };
+      const world = { url: meta.url, gateway: meta.gateway, ...(typeof meta.history === 'string' ? { history: meta.history } : {}), ...(typeof meta.slug === 'string' ? { slug: meta.slug } : {}) };
       const old = config.worlds?.[meta.world];
       if (old && (old.url !== world.url || old.gateway !== world.gateway)) throw new Refused('world-conflict', 'this world key already names another address; the transit folder is kept');
       const files = filesIn(soulDir(from, soul));
@@ -319,7 +319,6 @@ export async function adoptSoul(home, named, url, { force = false, onAsk, as, mo
     url = worlds[0].url;
   }
   const spec = await pairAddress(url), world = spec.world;
-  if (config.worlds?.[world]?.url && new URL(config.worlds[world].url).origin !== spec.directory) throw new Refused('world-conflict', 'this world key already names another directory');
   force ||= move;
   return { ok: true, paired: true, ...(await pair({ home, world, ...spec, device: 'agent', label: 'souls adopt', soul: grant, force, onAsk })) };
 }

@@ -9,13 +9,16 @@
 // world's moves, the hands' words), and `hands`, the act of the own body each hands' word is (`take`: `pick_up`).
 
 import { askable, tokensOf } from '../find/find.mjs';
+import { oneOfName } from '../find/exact.mjs';
 import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { buildOf, rolesOf } from '../together/join.mjs';
 import { metresText } from '../view/where.mjs';
-import { NAME_SHOWN, nameSaid } from '../soul/clean.mjs';
+import { NAME_SHOWN, nameSaid, whyShown } from '../soul/clean.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
+/** The acts that change no thing: of several of one name they take the nearest (`oneMatch`). */
+const ONE_OF_NAME = new Set(['walk', 'sit', 'lie']);
 /** The most choices a refusal names. */
 const CHOICES_MOST = 4;
 export const CODES = ['act-needs-an-id', 'act-missing-colon', 'act-not-offered'];
@@ -63,7 +66,7 @@ function helped(code, detail, acts, reason = null) {
  */
 export function answerOf(e) {
   return { ok: false, code: e.reason ?? e.was ?? e.code, ...(e.reason ? { answer: 2, phase: 'refused', reason: e.reason } : {}), wrong: e.code,
-    detail: String(e.message).slice(0, 300), sent: false, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) };
+    detail: whyShown(e.message), sent: false, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) };
 }
 
 const snakeOf = (w) => String(w).replace(/-/g, '_');
@@ -105,12 +108,20 @@ function actsOnFound(verb, words, ctx, only = false) {
  * souls#6429: `<verb>:<words>` as the one act `find` on the copy gives for them, `{act, resolved}`; null when it finds
  * none, names several or had to drop a word (`unmatched`): never a guess. A walk takes any placed row (one with a
  * distance), and of several the words fit equally, the nearest when each other is elsewhere (`nearestOf`); any other
- * verb takes a row whose kind offers it (an act of the own body on any thing: any row), and never one of several.
+ * verb takes a row whose kind offers it (an act of the own body on any thing: any row), and never one of several, save a sit
+ * or a lie on things that bear just this name (`exact`): the nearest.
  * `resolved` says what was meant, and how a forgiven word was read (`read`).
  */
 export function oneMatch(verb, words, ctx) {
   const { findOne, me } = ctx, form = snakeOf(verb), onAny = form !== 'walk' && onAnyThing(form, ctx) && !offeringIt(words, form, ctx).length, any = form === 'walk' || onAny;
   const a = tokensOf(String(words ?? '')).length ? findOne?.(words, any ? null : form) : null;
+  // soulsimulation/soulsimulation#11396: named exactly as it is shown, for a sit and a walk: the nearest that bears the name and can be
+  // done there. Another act changes a thing, so of two it still asks which.
+  const same = ONE_OF_NAME.has(form) ? a?.exact?.filter((r) => r.id !== me?.id && (form !== 'walk' || r.metres !== undefined) && (form === 'walk' || r.soul === undefined)) : null;
+  if (same?.length) {
+    const r = { ...same[0], ...a.found?.find((f) => f.id === same[0].id) };
+    return { act: `${verb}:${r.id}`, resolved: { words, id: r.id, name: r.name, ...(r.metres !== undefined ? { metres: r.metres, ...(r.dir ? { dir: r.dir } : {}) } : {}), ...(r.in ? { in: r.in } : {}), ...oneOfName(same) } };
+  }
   // of several the words fit equally, the one alone that can be carried ("grab a cup" beside a cup's picture)
   const able = onAny && a?.tied && a.tied <= a.found.length ? a.found.slice(0, a.tied).filter((r) => canBeDone(form, r, ctx)) : [];
   const row = form === 'walk' ? nearestOf(a) : a?.tied ? (able.length === 1 ? able[0] : null) : a?.found?.[0];

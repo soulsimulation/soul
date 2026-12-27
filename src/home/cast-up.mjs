@@ -7,7 +7,8 @@
 //   { "world": "<world url>", "story": "<a line or two for the director's notes>",
 //     "souls": [ { "name": "Mira", "character": "<one paragraph>", "body": "<body preset>" },
 //                { "name": "Bo", "character": "...", "look": "punk" }, ... ] }
-// Each Soul has a body (`wear`, a preset of the world's catalogue) or a look (`look set`, a preset or params). Two
+// A Soul may have a body (`wear`, a preset of the world's catalogue) or a look (`look set`, a preset or params). With
+// neither it stands as it was born, in the varied look the page draws from its id: nothing is set (#10892). Two
 // example casts ship here (`picnic`, `workshop`), each Soul a different body; they name no world, so `--world` does.
 //
 // For each Soul, in order (pairing several at once trips nothing, and the home's files are written by one at a time):
@@ -28,6 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { Refused, soulsWithTokens } from './home.mjs';
+import { keyHeld } from './world-key.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { frontOf, turnRun } from '../wake/turn.mjs';
 import { LOOK_PRESETS } from '../cli/request.mjs';
@@ -111,7 +113,7 @@ export function readCast(text, { world } = {}) {
   let cast;
   if (Object.hasOwn(EXAMPLES, text)) cast = structuredClone(EXAMPLES[text]);
   else {
-    try { cast = JSON.parse(text); } catch { fail('cast-file', 'the cast file is not JSON: { "world", "souls": [{ "name", "character", "body" | "look" }] }'); }
+    try { cast = JSON.parse(text); } catch { fail('cast-file', 'the cast file is not JSON: { "world", "souls": [{ "name", "character" }] }, with "body" or "look" where you choose one'); }
   }
   if (!cast || typeof cast !== 'object' || Array.isArray(cast)) fail('cast-file', 'the cast file holds one JSON object');
   const extra = Object.keys(cast).find((k) => !CAST_KEYS.includes(k));
@@ -134,7 +136,7 @@ export function readCast(text, { world } = {}) {
     seen.add(lower(s.name));
     if (typeof s.character !== 'string' || !s.character.trim() || s.character.length > CHARACTER_MOST || /\n\s*\n/.test(s.character.trim())) fail('cast-file', `${who}: character is one paragraph of at most ${CHARACTER_MOST} characters`);
     s.character = s.character.trim();
-    if ((s.body === undefined) === (s.look === undefined)) fail('cast-file', `${who}: a body or a look, one of them`);
+    if (s.body !== undefined && s.look !== undefined) fail('cast-file', `${who}: a body or a look, not both; with neither it keeps the look it is born with`);
     if (s.body !== undefined && (typeof s.body !== 'string' || !BODY_NAME.test(s.body))) fail('cast-file', `${who}: body is a preset's name`);
     if (s.look !== undefined && !(LOOK_PRESETS.includes(s.look) || (s.look && typeof s.look === 'object' && !Array.isArray(s.look) && Buffer.byteLength(JSON.stringify(s.look)) <= 2048))) fail('cast-file', `${who}: look is ${LOOK_PRESETS.join(', ')} or an object of look params (at most 2 KiB)`);
   });
@@ -157,7 +159,7 @@ export function castUpArgs(args) {
 const loopback = (url) => { const h = new URL(url).hostname; return h === 'localhost' || h === '[::1]' || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(h) || h.endsWith('.localhost'); };
 const textOf = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { return {}; } };
-const lookOf = (s) => (s.body ? { body: s.body } : { look: typeof s.look === 'string' ? s.look : 'params' });
+const lookOf = (s) => (s.body ? { body: s.body } : s.look ? { look: typeof s.look === 'string' ? s.look : 'params' } : {});
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
@@ -178,7 +180,7 @@ export async function worldBodies(gateway, get = fetchFresh) {
 export function notesText({ world, story, rows, now }) {
   const at = new Date(now).toISOString().replace(/\.\d+Z$/, 'Z');
   return `# Director notes\nWorld: ${world}   Updated: ${at}\n\n## Cast\n` +
-    rows.map((r) => `- ${r.name} (${r.id}): ${r.character.split(/(?<=[.!?])\s/)[0]}; ${r.body ? `body ${r.body}` : `look ${typeof r.look === 'string' ? r.look : 'params'}`}`).join('\n') +
+    rows.map((r) => `- ${r.name} (${r.id}): ${r.character.split(/(?<=[.!?])\s/)[0]}; ${r.body ? `body ${r.body}` : r.look ? `look ${r.look}` : 'look as born'}`).join('\n') +
     `\n\n## Standing directions\n\n## Story so far\n${story ?? ''}\n\n## Moments\n`;
 }
 
@@ -196,8 +198,8 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
   if (taken.length) fail('cast-name-taken', `${taken.join(', ')}: a name taken from this computer or its account; each Soul gets a character's own name`);
   const address = await io.address(cast.world);
   const local = loopback(address.directory);
-  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home));
-  const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === address.world && lower(s?.name) === lower(name))?.[0] ?? null;
+  const config = readJson(join(home, 'config.json')), held = new Set(soulsWithTokens(home)), here = keyHeld(config.worlds, address);
+  const keptOf = (name) => Object.entries(config.souls ?? {}).find(([id, s]) => held.has(id) && s?.world === here && lower(s?.name) === lower(name))?.[0] ?? null;
   const toPair = cast.souls.filter((s) => !keptOf(s.name));
   // soul.game (any world not on this computer): one login the owner made, never a pairing code per Soul.
   const how = local ? 'local' : 'account';
@@ -253,7 +255,8 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     if (body) row.joined = true;
     // Its look. What a kept Soul wears is its own or its owner's choice. One of this file's that wears nothing was left so
     // by the run that made it (soulsimulation#11007), and gets the file's now; any other is left as born, and told of.
-    const worn = body && row.paired === 'kept' ? await wornBy(id, ours ? wornMs : 0) : 'none';
+    const chosen = s.body !== undefined || s.look !== undefined; // the file dresses it; else it stays as born
+    const worn = !chosen ? undefined : body && row.paired === 'kept' ? await wornBy(id, ours ? wornMs : 0) : 'none';
     if (ours && worn === 'unread') row.dressed = { unknown: 'look-unread' };
     if (body && worn === 'none' && row.paired === 'kept' && !ours) row.as_born = true;
     else if (body && worn === 'none') {

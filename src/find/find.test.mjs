@@ -794,7 +794,7 @@ test('#6451: a slot with no card name is named from its posture and its key; a c
 test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest bench, with its state and its act', () => {
   for (const rows of [park(), [...park().values()]]) {
     const f = askParts(rows, 'a free seat on the bench').found;
-    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, dir: 'E', state: 'free', act: 'sit:b1 seat=b1/right', why: ['part: right seat', 'of: bench'], apart: undefined });
+    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, dir: 'E', state: 'free', act: 'sit:b1 seat=right', why: ['part: right seat', 'of: bench'], apart: undefined });
     const left = f.find((x) => x.id === 'b1/left');
     assert.ok(!left || f.indexOf(left) > 0, 'the taken seat is not the free one');
     const taken = askParts(rows, 'the left seat of the bench').found[0];
@@ -804,12 +804,12 @@ test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest benc
 
 test('#6451 A2: "the break end of the pool table" gives the part its card names, in the table', () => {
   const f = askParts(park(), 'the break end of the pool table').found[0];
-  assert.deepEqual([f.id, f.name, f.in, f.state, f.act], ['pt/break_end', 'break end', 'pool table, park', 'free', 'play:pt place=pt/break_end']);
+  assert.deepEqual([f.id, f.name, f.in, f.state, f.act], ['pt/break_end', 'break end', 'pool table, park', 'free', 'play:pt place=break_end']);
   const ball = askParts(park(), 'cue ball on the pool table').found[0];
   assert.deepEqual([ball.id, ball.point, ball.act, ball.state], ['pt/cue_ball', 'cue_ball', 'walk:pt', undefined], 'a point: no state, walk to its thing');
   assert.deepEqual(askParts(park(), 'pool table break end').found.map((x) => x.id)[0], 'pt/break_end', 'a thing\'s words, then its part\'s');
   // a slot that takes things: the act names what it takes
-  assert.deepEqual(thingParts(park().get('bin'), binEntry, () => []).map((p) => [p.name, p.state, p.act]), [['in 1', 'free', 'put_in:bin thing=<id> place=bin/in_1']]);
+  assert.deepEqual(thingParts(park().get('bin'), binEntry, () => []).map((p) => [p.name, p.state, p.act]), [['in 1', 'free', 'put_in:bin thing=<id> place=in_1']]);
 });
 
 test('#6451: a part ranks below its thing; parts are never rows and come only when asked for', () => {
