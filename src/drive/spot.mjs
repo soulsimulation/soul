@@ -58,8 +58,8 @@ const offBox = (box, p) => { const d = [p[0] - box.c[0], p[1] - box.c[1]], [a, b
 
 /**
  * The spot for a car of half size `half` (`sizeOf`) that comes from `from` to the place with outline `ring` and middle
- * `middle`: `{ at }`, the middle where the car gets to it and fits, else the first spot on its way in the place, else the
- * first beside it, at most `BESIDE_M` off; one with ease anywhere of these before any it only just fits in. Where there is
+ * `middle`: `{ at }`, the middle where the car gets to it and fits, else a spot in the
+ * place, near its middle and on the car's side, else the first on its way beside it, at most `BESIDE_M` off; one with ease anywhere of these before any it only just fits in. Where there is
  * none, `{ none: true, at }`, `at` the nearest it gets to the place, or null. `edge`: the second try, for a spot by the place's
  * edge and not by the point `edge`. `boxes`: what stands about.
  */
@@ -68,7 +68,8 @@ export function spotFor(o) {
   return easy.none ? search(o, SPARE) : easy;
 }
 function search({ ring, middle, from, half, boxes, edge = null }, spare) {
-  const side = [0, 1].map((k) => ring.map((p) => p[k])), lo = [], n = [];
+  // The ground between the car and the place too, where it is near enough: which side it comes from depends on what is between.
+  const close = [0, 1].every((k) => Math.abs(from[k] - middle[k]) < MOST_M / 2 - ROUND_M), side = [0, 1].map((k) => [...ring, ...(close ? [from] : [])].map((p) => p[k])), lo = [], n = [];
   for (const k of [0, 1]) {
     const a = Math.max(Math.min(...side[k]) - ROUND_M, middle[k] - MOST_M / 2), b = Math.min(Math.max(...side[k]) + ROUND_M, middle[k] + MOST_M / 2);
     lo[k] = a; n[k] = Math.ceil((b - a) / CELL) + 1;
@@ -81,7 +82,6 @@ function search({ ring, middle, from, half, boxes, edge = null }, spare) {
     for (let z = b[0]; z <= b[1]; z++) for (let x = a[0]; x <= a[1]; x++) each(z * n[0] + x);
   };
   for (const b of boxes) if (b.sure) about(b.c, Math.hypot(...b.half) + clear, (i) => { if (!taken[i] && offBox(b, at(i)) < clear) taken[i] = 1; });
-  // From where the car stands, and from all round where it is farther off or may go round outside.
   const cost = new Float64Array(taken.length).fill(Infinity), back = new Int32Array(taken.length).fill(-1), heap = [];
   const push = (c, i) => { let k = heap.push([c, i]) - 1; while (k) { const up = (k - 1) >> 1; if (heap[up][0] <= heap[k][0]) break; [heap[up], heap[k]] = [heap[k], heap[up]]; k = up; } };
   const pop = () => {
@@ -90,17 +90,24 @@ function search({ ring, middle, from, half, boxes, edge = null }, spare) {
     return top;
   };
   const seed = (i) => { const c = far(at(i), from); if (!taken[i] && c < cost[i]) { cost[i] = c; push(c, i); } };
-  about(from, half[1] + 2, seed);
-  for (let x = 0; x < n[0]; x++) { seed(x); seed((n[1] - 1) * n[0] + x); }
-  for (let z = 0; z < n[1]; z++) { seed(z * n[0]); seed(z * n[0] + n[0] - 1); }
-  while (heap.length) {
-    const [c, i] = pop(), x = i % n[0], z = Math.floor(i / n[0]);
-    if (c > cost[i]) continue;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const j = (z + dz) * n[0] + x + dx, to = c + Math.hypot(dx, dz) * CELL;
-      if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= n[0] || z + dz >= n[1] || taken[j] || to >= cost[j]) continue;
-      cost[j] = to; back[j] = i; push(to, j);
+  const spread = () => {
+    while (heap.length) {
+      const [c, i] = pop(), x = i % n[0], z = Math.floor(i / n[0]);
+      if (c > cost[i]) continue;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const j = (z + dz) * n[0] + x + dx, to = c + Math.hypot(dx, dz) * CELL;
+        if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= n[0] || z + dz >= n[1] || taken[j] || to >= cost[j]) continue;
+        cost[j] = to; back[j] = i; push(to, j);
+      }
     }
+  };
+  about(from, half[1] + 2, seed);
+  spread();
+  // Farther off, or no way within this ground: it comes round from outside.
+  if (!close || !cost.some((c, i) => c < Infinity && gapTo(ring, at(i)) <= BESIDE_M)) {
+    for (let x = 0; x < n[0]; x++) { seed(x); seed((n[1] - 1) * n[0] + x); }
+    for (let z = 0; z < n[1]; z++) { seed(z * n[0]); seed(z * n[0] + n[0] - 1); }
+    spread();
   }
   /** Whether the car can stand on square `i`: it fits as it arrives there, and all along the last metres driven straight in,
    *  since it cannot turn on the spot between two stalls. */
@@ -125,7 +132,7 @@ function search({ ring, middle, from, half, boxes, edge = null }, spare) {
     return by ? { at: by } : { none: true, at: null };
   }
   if (first(got.filter((i) => far(at(i), middle) < CELL), (i) => far(at(i), middle))) return { at: middle };
-  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i]) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => cost[i]);
+  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i] + 2 * far(at(i), middle)) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => cost[i]);
   return spot ? { at: spot } : { none: true, at: first(got, (i) => off.get(i) * 1000 + cost[i]) };
 }
 
@@ -134,7 +141,7 @@ export function spotIn(rows, kinds, { car, ring, middle, from, edge = null }) {
   const half = sizeOf(kinds, car);
   if (!half) return null;
   const memo = new Map(), boxes = [];
-  const reach = Math.max(...ring.map((p) => far(p, middle))) + 2 * ROUND_M;
+  const reach = Math.max(Math.max(...ring.map((p) => far(p, middle))) + 2 * ROUND_M, Math.min(far(from, middle) + 2 * ROUND_M, MOST_M));
   for (const r of rows.values()) {
     if (r.soul !== undefined || r.moving || r.id === car.id || r.parent === car.id || /:(body|soul)$/.test(String(r.kind))) continue;
     for (const b of boxesAt(rows, kinds, r, memo)) if (b.y[1] > STEP && b.y[0] < BODY_HIGH && far(b.c, middle) - Math.hypot(...b.half) < reach) boxes.push(b);

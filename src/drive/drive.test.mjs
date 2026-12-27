@@ -218,6 +218,18 @@ test('no way found in time: once more to the edge of the place, and then said in
   assert.deepEqual([none.sent, none.said[0][1]], [[], 'no-way-in-time'], 'no spot at the edge: refused at the first answer');
 });
 
+test('a spot the world names far from the place is not driven to: the edge first, then it is said with the way to it', () => {
+  const d = drive({ goal: KIOSKS, edge: () => [90, 5], gap: (_, [x]) => Math.max(0, 95 - x) });
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (60.0, 0.0) m, the nearest place a way was found to');
+  assert.deepEqual([d.sent, d.said], [[[90, 5]], []]);
+  d.k.answered(d.last(), 2, 'no-way-in-time', 'none was found in time');
+  assert.equal(d.sent.length, 1);
+  assert.match(d.said[0][2], /The nearest it can come to is 60,0, 35 m from it: act drive:60,0 and walk the rest, or act rise and walk there/);
+  const by = drive({ goal: KIOSKS, edge: () => [90, 5], gap: (_, [x]) => Math.max(0, 95 - x) });
+  by.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (91.0, 0.0) m, the nearest place a way was found to');
+  assert.deepEqual(by.sent, [[91, 0]], 'beside the place: as before');
+});
+
 test('a drive to a place with an outline is judged by the place, not by the spot in it', () => {
   const to = (at, gap, more = {}) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.k.answered(1, 1, '-', ''); Object.assign(d.k.current(), more); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
   assert.equal(to([112, 0], 0)[1], 'completed', '12 m from the spot, but in the place');
