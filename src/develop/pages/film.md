@@ -11,6 +11,7 @@ When: your owner wants a picture or a film of a world that runs here (`develop g
    - `--from`: metres too. Four metres beside a thing at 5,3 (`<f>/god describe <id>` says where) is `9,1.6,3`. A Soul's name is its eyes.
    - **Light:** a film has the light of its hour, and by evening nobody's face can be made out. Before the scene `<f>/god time 14:00`
      (2 PM for whoever watches; the world's clock goes on), and `<f>/god time live` once the films and pictures are made.
+     With sources before 0.202 a film keeps the world's own hour.
    - 10 s, `--seconds 30` at most. The camera stands still. A longer scene becomes two films: don't hurry it to fit into one.
    - Refused as `usage`, though the words are right? The world has the client its sources name, and that one can be older than your
      owner's. Then the film goes through theirs, a detour for films only:
