@@ -75,7 +75,7 @@ export function rowOf(e) {
     ...(Object.keys(e.forms ?? {}).length ? { forms: Object.keys(e.forms) } : {}),
     ...(Object.keys(e.state ?? {}).length ? { state: Object.keys(e.state) } : {}),
     card: card.text ? said(e, card.text) : '',
-    // #11054: water is dug into the ground
+    // #11054, #11240: water is dug into the ground, a hill is raised out of it
     ...(waterCommand(e.kind) ? { dig: `${commandPrefix()} god ${waterCommand(e.kind)}` } : {}),
   };
 }
@@ -285,7 +285,9 @@ export function taxonomy(entries) {
 
 const leftOut = (n) => (n ? ` (${n} not drawn left out; --undrawn shows them)` : '');
 const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')).join('x');
-const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` Dig it: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
+/** Whether the command a kind is made by raises ground (#11240), and doesn't dig it. */
+const raises = (command) => / eden:(?:hill|mountain) /.test(command);
+const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.dig ? ` ${raises(r.dig) ? 'Raise it' : 'Dig it'}: ${r.dig}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries, { scenes = [] } = {}) {
@@ -316,7 +318,7 @@ export function answer(verb, args, entries, { scenes = [] } = {}) {
       `for "${q}"${leftOut(d.left_out)}:`,
       ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
-      ...(d.dig ?? []).map((c) => `water is dug, an edit of its own: ${c}`),
+      ...(d.dig ?? []).map((c) => `${raises(c) ? 'a hill is raised ground' : 'water is dug'}, an edit of its own: ${c}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
       ...(d.example.length ? [`example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`] : []),
     ].join('\n');

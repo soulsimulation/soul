@@ -629,6 +629,7 @@ export const FIX = {
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
+  'place.hill': 'send the command the detail names; Souls walk up ground that is raised',
   'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
   'bridge.things-there': 'move them first (move <id> --by dx,dz), or lay it beside them',
