@@ -18,6 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -104,8 +105,9 @@ after(async () => {
 test('A2: a paired home\'s kinds files hold the named parts of the three entries', async () => {
   const held = () => {
     const kinds = {};
-    for (const f of readdirSync(join(soulHome, 'kinds')).filter((f) => f.endsWith('.json'))) {
-      try { const e = JSON.parse(readFileSync(join(soulHome, 'kinds', f), 'utf8')); if (e?.kind) kinds[e.kind] = e; } catch { /* a mark */ }
+    const at = kindsDir(soulHome, 'local');
+    for (const f of readdirSync(at).filter((f) => f.endsWith('.json'))) {
+      try { const e = JSON.parse(readFileSync(join(at, f), 'utf8')); if (e?.kind) kinds[e.kind] = e; } catch { /* a mark */ }
     }
     return Object.keys(NAMED).every((k) => kinds[k]) ? kinds : null;
   };

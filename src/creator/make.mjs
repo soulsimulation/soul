@@ -28,7 +28,7 @@ import { cleanName, otherNameWrong } from '../soul/clean.mjs';
 import { ownRecord, withAliases } from './adopt.mjs';
 import { takeOpt, usage } from './flags.mjs';
 import { boxOf, kindNamed, namesKind, painted, paletteOf, shapesOf, shownAtFirst, topOf } from './kind.mjs';
-import { drawable } from './kit.mjs';
+import { asDrawn, drawable } from './kit.mjs';
 import { F_TINT, WHOLE, hex } from './recolor.mjs';
 import { reparentOps } from './state.mjs';
 
@@ -222,7 +222,7 @@ function joined(e, other, at, yaw) {
   const palette = { ...paletteOf(e) }, names = {};
   for (const [k, c] of Object.entries(paletteOf(other))) { let n = k; for (let i = 2; palette[n] !== undefined && palette[n] !== c; i++) n = `${k}_${i}`; names[k] = n; palette[n] = c; }
   const a = (yaw * Math.PI) / 180_000, turn = ([x, y, z]) => [round(x * Math.cos(a) + z * Math.sin(a)) + at[0], y + at[1], round(-x * Math.sin(a) + z * Math.cos(a)) + at[2]];
-  const mine = shapesOf(other).filter((s) => shownAtFirst(other, s)).map((s) => {
+  const mine = shapesOf(asDrawn(other)).filter((s) => shownAtFirst(other, s)).map((s) => {
     const { role: _r, pivot: _p, when: _w, ...rest } = s, out = { ...rest };
     for (const k of ['at', 'from', 'to']) if (Array.isArray(s[k])) out[k] = turn(s[k]);
     if (yaw && Array.isArray(s.at)) out.yaw = (s.yaw ?? 0) + yaw;
@@ -245,7 +245,7 @@ function joined(e, other, at, yaw) {
  */
 export function makeRecord(a, like, { other = () => null, tint = {}, near } = {}) {
   if (like.owner === 'place') throw refused('make.place', `${plainOf(like.kind)} is a place, and the ground takes only the library's own places: place it as it is, or draw your own (help shapes)`);
-  let e = placesFor(structuredClone(like));
+  let e = asDrawn(placesFor(structuredClone(like)));
   if (!shapesOf(e).length) throw refused('make.no-shape', `${plainOf(like.kind)} has no shapes of its own to change (it is drawn from a model, or not at all): find <words> names others`);
   // a colour a thing was given that its kind has no part for shows nowhere: left out
   const kept = Object.entries(tint).filter(([p]) => (p === '*' ? painted(e, tint[p]) : Object.keys(paletteOf(e)).some((k) => k.toLowerCase() === p))).map(([p, c]) => [p === '*' ? '' : p, c]);

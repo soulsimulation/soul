@@ -690,13 +690,15 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
     Object.defineProperty(row, 'line', { value: nums(line) });
     if (wide !== undefined) Object.defineProperty(row, 'wide', { value: Number(wide) });
     const road = fields.get(F_ROAD) ?? fields.get(BigInt(F_ROAD));
-    if (Array.isArray(road) && road.length) Object.defineProperty(row, 'road', { value: nums(road) });
+    // an empty list too: the world says that this way is no road (soulsimulation/soulsimulation#11391)
+    if (Array.isArray(road)) Object.defineProperty(row, 'road', { value: nums(road) });
   }
   // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
   const roam = roamOf(fields);
   if (roam) Object.defineProperty(row, 'roam', { value: roam });
-  // soulsimulation/soulsimulation#10182: a bus's or a train's stops, read the same way (`callsOf`; not enumerable)
-  const calls = moving ? fields.get(F_CALLS) ?? fields.get(BigInt(F_CALLS)) : null;
+  // soulsimulation/soulsimulation#10182: a bus's or a train's stops, read the same way (`callsOf`; not enumerable); #11250: also of
+  // one that stands with no course, which says there why
+  const calls = fields.get(F_CALLS) ?? fields.get(BigInt(F_CALLS));
   if (calls instanceof Map && calls.size) Object.defineProperty(row, 'calls', { value: calls });
   // #5940: an imported thing's old id (import-eden F_ORIGIN, field 1), which the world page's Explore names it by
   // (`find/page-names.mjs`; not enumerable: never printed)

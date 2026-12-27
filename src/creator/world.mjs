@@ -108,11 +108,11 @@ export function weatherOps(world, a, now) {
 /** The set a sky palette makes; or a refusal. */
 export function skyOps(world, a) {
   if (!world) return no('sky.no-sky', 'this world\'s node has no sky');
-  if (a.sun !== undefined) return no('sky.sun-follows-time', 'the sun follows the world\'s own time, which never stops (parity row 97): set a palette only');
+  if (a.sun !== undefined) return no('sky.sun-follows-time', 'a palette moves no sun. Which hour the sky and its light are shown at is another command: time <HH:MM> (time 14:00 is day), for everybody who watches; time live gives the world\'s own hour back. World time never stops');
   const p = a.palette === undefined ? undefined : String(a.palette).replace(/^souls:/, '');
   if (!p) return no('sky.palette', `sky --palette <name>: ${PALETTES.join(', ')}`);
   if (!PALETTES.includes(p)) return no('sky.palette-unknown', `${p} is not a palette: ${PALETTES.join(', ')}`);
-  return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }], says: `the sky's palette is ${p}` };
+  return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }], says: `the sky's palette is ${p}. It moves no sun and lights no night: time 14:00 shows day and time 22:00 night, for everybody who watches` };
 }
 
 /** The set a ground palette makes on the open ground, for the whole world (souls#8148); or a refusal. The world checks

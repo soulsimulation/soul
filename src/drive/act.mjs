@@ -3,13 +3,14 @@
 // who does.
 
 import { pointOf } from '../carry/carry.mjs';
-import { awayWords, callsOf } from '../check/aboard.mjs';
+import { awayWords, callsOf, lineFault } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
-import { inRing, placeMeant } from './place.mjs';
+import { indoors, placeMeant, stopIn } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
 import { nameSaid } from '../soul/clean.mjs';
+import { readableDetail } from '../daemon/refusal.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** `drive:<place>`, `drive <place>`, `drive to <place>`: the words after it, or null for another act. */
@@ -46,8 +47,19 @@ function driverAway(row, driver) {
   const said = callsOf(row);
   return said?.alone === undefined ? null : awayWords(nameSaid(driver.name), said.at === null ? 'stays at its next stop' : 'stands at its stop', `the wheel of ${nameSaid(row.name)}`);
 }
+/** The refusal for `on`, a thing that goes from stop to stop and has no stops to go to (soulsimulation/soulsimulation#11280); null while it
+ *  has, or is on its way. The world's own words say why (`lineFault`). Too few stops, or none
+ *  said yet, is what a creator mends, and with which command. */
+function noLine(on, ctx) {
+  if (callsOf(on) || on.course) return null;
+  const fault = lineFault(on), why = fault?.words, few = !fault || fault.name === 'line-few-stops', stop = ctx.entryOf(on)?.ride?.line?.calls_at?.[0], aboard = ctx.me.parent === on.id;
+  const mend = few && stop ? `; a creator gives it stops, two or more beside its road on the side of its door: god place ${stop} --in <ground id> --at x,z` : '';
+  return refuse('drive-no-line', `${nameSaid(on.name)} stands and goes nowhere: ${why ? readableDetail(why, ctx.rows.values()) : 'it has no stops yet'}${mend}${aboard ? '; rise to get off' : ''}`, aboard ? { act: 'rise' } : { command: 'look' });
+}
 /** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
 function onLine(on, at, name, ctx) {
+  const none = noLine(on, ctx);
+  if (none) throw none;
   const driver = lineDriver(on, ctx), bus = nameSaid(on.name);
   const off = (p) => (p && at ? Math.hypot(p[0] - at[0], p[1] - at[1]) : Infinity);
   const stops = (callsOf(on)?.calls ?? []).map((c) => ctx.rows.get(c.stop)).filter(Boolean).sort((a, b) => off(ctx.placeAt(a.id)) - off(ctx.placeAt(b.id)));
@@ -98,7 +110,8 @@ export function driveAct(said, ctx) {
   }
   // A thing that goes from stop to stop, a bus: get in at its wheel, or be told who sits there.
   if (row && !beside && lineWheel(ctx.entryOf(row))) {
-    const driver = lineDriver(row, ctx);
+    const driver = lineDriver(row, ctx), none = driver || ctx.me.parent === row.id ? noLine(row, ctx) : null;
+    if (none) throw none;
     if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });
     const away = driver ? driverAway(row, driver) : null;
     if (away) throw refuse('drive-passenger', away, { command: 'look' });
@@ -132,10 +145,10 @@ export function driveAct(said, ctx) {
   } else {
     const p = ctx.placeAt(row.id);
     if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
-    // a region (a town, a beach): the road nearest its middle that runs through it, else the road beside it
-    const ring = ctx.ringAt?.(row.id), stop = stopBefore(roads, p, from, { ...roads, marked: roads.marked, most: ring ? Infinity : undefined });
+    // a region (a town, a beach): on a road through it, else on one along its edge, else in it; a room: before it, as for its house
+    const ring = indoors(row) ? null : ctx.ringAt?.(row.id);
     if (!ring) own = p;
-    goal = !ring || inRing(ring, stop.at) || Math.hypot(stop.at[0] - p[0], stop.at[1] - p[1]) <= 300 ? stop.at : p;
+    goal = ring ? stopIn(roads, ring, p, from) : stopBefore(roads, p, from, { marked: roads.marked }).at;
   }
   if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < (point || beside ? 0.5 : 4)) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
   return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}) } };
