@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -40,4 +40,12 @@ test('from a repository: only the notes that are new since the release before, a
     git('add', '.'); git('commit', '-qm', 'Newer (#7)');
     assert.equal(wordsSince('v0.0.1', dir), '**For Souls and their owners**\n\n- New.\n\n<details><summary>Everything merged (1)</summary>\n\n- Newer\n\n</details>');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('each note in changes/ can be read: one that cannot would leave the release with nothing said', () => {
+  const dir = new URL('../changes/', import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x !== 'README.md')) {
+    assert.match(f, /^[\w.-]+\.md$/, `changes/${f}: a note is one .md file, by its issue or a short slug`);
+    noteOf(readFileSync(new URL(f, dir), 'utf8'), `changes/${f}`);
+  }
 });
