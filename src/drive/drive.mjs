@@ -23,6 +23,8 @@ export const nearFor = (goal) => (goal?.id === undefined ? undefined : THERE_M);
 const AGAIN = new Set(['somebody-getting-on', 'stopping', 'way-search-off']), AGAIN_MOST = 5, AGAIN_MS = 2500;
 /** How far from a house's stop the car still is at the house, m, where it is about as near to the house itself: others park there. */
 const PARKED_M = 20;
+/** How near a house's middle a car counts as at it, m, where no road comes by: its stop is that middle then, and it stands at the front. */
+const FRONT_M = 10;
 /** How often one drive goes to the nearest place a way was found to instead. */
 const NEARER_MOST = 2;
 /** A copy may be behind the steer's answer: a thing seen standing counts as put down only after so long, ms. */
@@ -104,7 +106,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     if (!at) return false;
     const { at: to, place: house, region, way } = d.goal, m = Math.round(off(d, at));
     if (region) return m <= EDGE_M || (m <= THERE_M && [to, d.edge].some((p) => p && Math.round(far(at, p)) <= THERE_M));
-    return m <= THERE_M || (way === 'on' && (gap(d, at) ?? Infinity) <= EDGE_M) || Boolean(house && m <= PARKED_M && far(at, house) <= far(to, house) + THERE_M);
+    return m <= THERE_M || (way === 'on' && (gap(d, at) ?? Infinity) <= EDGE_M) || Boolean(house && m <= PARKED_M && far(at, house) <= Math.max(far(to, house) + THERE_M, FRONT_M));
   };
   const short = (d, v) => { const m = v?.at ? Math.round(off(d, v.at)) : null; return m === 0 && d.goal.region ? `in ${place(d)}` : `${m === null ? '' : `${m} m `}short of ${place(d)}`; };
   const place = (d) => nameSaid(d.goal.name);
