@@ -1324,3 +1324,25 @@ test('soulsimulation/soulsimulation#11473: a thing on the open ground is asked a
   has = moves = true;
   assert.equal(await went({ op: 'edit', ops: set }), 'checked, under 01, sent', 'never under a version it was not worked out on');
 });
+
+test('soulsimulation/soulsimulation#11560: a kind named short is given in full as `place` takes it: the newest of a creator\'s own, and none for a name the world hasn\'t or has twice', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-full-kinds-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, 'kinds')); writeFileSync(join(home, 'kinds', 'local.kinds'), 'x');
+  const pin = (c) => `1220${c.repeat(64)}`, WORD = `souls:kind@${pin('e')}`, [OLD, NEW] = [`town:apple@${pin('b')}`, `town:apple@${pin('a')}`], CUP = `eden:cup@${pin('1')}`, HALLS = [`eden:hall@${pin('2')}`, `eden:hall@${pin('3')}`];
+  const scope = '2b'.repeat(16), at = (n) => [Uint8Array.from(Buffer.from(scope, 'hex')), n], records = new Map();
+  const make = (n, kind, up, said, kids = []) => {
+    const b = encode(new Map([[1, at(n)], [2, kind], ...(up ? [[3, at(up)]] : []), ...(said ? [[6, new Map([[1, said]])]] : []), [10, kids]])), h = createHash('sha256').update(b).digest('hex');
+    records.set(h, b);
+    return Uint8Array.from(Buffer.from(h, 'hex'));
+  };
+  const root = Buffer.from(make(1, `souls:place@${pin('0')}`, 0, null, [make(5, WORD, 1, OLD), make(9, WORD, 1, NEW)])).toString('hex');
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => JSON.stringify({ local: root }), record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting: new Map(), home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(), send() {},
+    wire: { editKinds: () => JSON.stringify(Object.fromEntries([CUP, ...HALLS].map((k) => [k, {}]))), definedKinds: () => JSON.stringify({ [OLD]: {}, [NEW]: {} }), definitionKind: () => WORD },
+    daemon: { copyVersion: `8450${scope}`, signedIn: true },
+  });
+  assert.deepEqual(await creatorOp({ op: 'full-kinds', kinds: ['town:apple', 'eden:cup', 'eden:hall', 'eden:cpu'] }), { ok: true, names: { 'town:apple': NEW, 'eden:cup': CUP } });
+  assert.deepEqual(await creatorOp({ op: 'full-kinds' }), { ok: true, names: {} });
+});

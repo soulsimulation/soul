@@ -291,6 +291,11 @@ test('soulsimulation/soulsimulation#11560: the purse and the stall in `help coin
   define('purse', purse.replace('"default": 10', '"default": 4'));
   const full = define('stall', stall).full_names;
   assert.match(full['eden:apple'], /^eden:apple@1220[0-9a-f]{64}$/, 'the name the page writes short is filled in');
+  // a kind of the creator's own, improved once: its newest revision, as `place` takes it
+  const bun = (mm) => define('bun', JSON.stringify({ format: 'souls-entry/1', kind: 'town:bun', owner: 'thing', geometry: { bounds_mm: [mm, mm, mm] }, motion: { how: 'one_hand' }, loose: { ever: true } })).defines[0];
+  const [first, newest] = [bun(80), bun(90)];
+  assert.notEqual(first, newest);
+  assert.equal(define('buns', stall.replace('town:stall', 'town:bun_stall').replace('eden:apple', 'town:bun')).full_names['town:bun'], newest);
   if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
   const own = placed(cli(GOD, godHome, ['place', 'town:purse', '--in', ground.id, '--at', '9,0,15'])), shop = placed(cli(GOD, godHome, ['place', 'town:stall', '--in', ground.id, '--at', '10,0,16']));

@@ -397,7 +397,7 @@ import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps,
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
-import { madeInFull, makesShort } from './made-kinds.mjs';
+import { madeInFull, madeShort } from './made-kinds.mjs';
 import { sameName } from './same-name.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
@@ -2512,8 +2512,9 @@ if (isMain(import.meta.url)) {
       try { req = { ...req, ops: withJoins(req.ops, kindsHere) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
     // soulsimulation/soulsimulation#11560: what a new kind makes is named in full for its creator.
-    if (req?.ops && makesShort(req.ops)) {
-      const { ops, filled } = madeInFull(req.ops, Object.keys((await ask({ op: 'describe' }).catch(() => ({}))).kinds ?? {}));
+    const short = req?.ops ? madeShort(req.ops) : [];
+    if (short.length) {
+      const { ops, filled } = madeInFull(req.ops, (await ask({ op: 'full-kinds', kinds: short }).catch(() => ({}))).names ?? {});
       req = { ...req, ops };
       if (Object.keys(filled).length) asked.say = { ...asked.say, full_names: filled };
     }

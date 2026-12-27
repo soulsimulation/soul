@@ -1357,6 +1357,12 @@ export async function creatorOp(req) {
       kinds: Object.fromEntries(Object.entries({ ...p.boot, ...p.own }).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),
       };
     }, { now: req.now === true });
+    // soulsimulation/soulsimulation#11560: the full name of each kind a creator named short, as `place` takes it (the newest
+    // revision of its own kind); one the world hasn't, or has twice, is left out, and the world answers for it
+    case 'full-kinds': {
+      const names = Object.keys(pinned()), of = (k) => { const hit = matching(names, k); return hit.length < 2 ? hit[0] : newestOf(hit, revisionFacts()); };
+      return { ok: true, names: Object.fromEntries((Array.isArray(req.kinds) ? req.kinds : []).map((k) => [k, of(k)]).filter(([, full]) => full)) };
+    }
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
     // only, so nothing goes to the world; souls#6453: `names todo`, what lacks names
     case 'names': {
