@@ -255,7 +255,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
-import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { ADDS, Refused, findHome, namedHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { slugOf } from '../home/world-key.mjs';
 import { TAKEN, takenFrom } from '../home/taken.mjs';
 import { worldOf } from '../pair/address.mjs';
@@ -762,7 +762,7 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   const elsewhere = rows.find((s) => named(s) && !souls.some((t) => t.id === s.id));
   // soulsimulation/soulsimulation#11279: refused in a world of this very name: another world of that name may stand in
   // its row (an earlier client keeps one row for both). It is asked for again, itself, at the address named.
-  if (elsewhere && takenFrom(home, elsewhere.id) && slugIn(home, elsewhere.world) === address.world) return { soul: elsewhere.id, name: elsewhere.name };
+  if (elsewhere && takenFrom(home, elsewhere.id) && readSeat(home, elsewhere.id).slug === address.world) return { soul: elsewhere.id, name: elsewhere.name };
   if (elsewhere) {
     throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
       `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
@@ -796,8 +796,6 @@ function pairListening(env) {
   return { command: env.CLAUDECODE ? 'next' : 'stream --next', say: '' };
 }
 export const listenOf = (env = process.env) => `${commandPrefix()} ${pairListening(env).command}`;
-/** The name in the address of the world this home keeps under `key`. */
-const slugIn = (home, key) => { try { return slugOf(key, JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[key]); } catch { return key; } };
 /** souls#6416: the Soul's link on its world's page. */
 /** souls#7892: the world's name as pairing kept it (its `/v1/config` title), or null. */
 function worldNameIn(home, world) {

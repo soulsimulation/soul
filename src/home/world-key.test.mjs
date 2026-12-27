@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 import { soulHere } from '../cli/souls.mjs';
 import { creatorIn } from '../creator/pair-wait.mjs';
 import { soulsIn } from '../pair/here.mjs';
+import { standing } from '../pair/address.mjs';
 import { pair, walksServed } from '../pair/pair.mjs';
 import { worldPage } from '../shoot/recordings.mjs';
 import { worldLabel } from './guide.mjs';
@@ -123,6 +124,14 @@ test('a refusal is held for the address that gave it alone', async () => {
   assert.equal(takenFrom(home, soul), null);
   at(a.gateway);
   assert.ok(takenFrom(home, soul));
+});
+
+test('a site whose old domain only sends on to the new one has moved: its address is renewed for everybody in it', async () => {
+  const worlds = { village: { url: 'https://old.example', gateway: 'wss://old.example/w/village/v2/ws' } }, souls = { a: { village: { token: 't' } }, b: { village: { token: 't' } } }, at = { world: 'village', directory: 'https://new.example' };
+  const site = (sends) => async (u, { redirect } = {}) => { if (sends && redirect === 'error') throw new Error('unexpected redirect'); return Response.json({ history: '/s/village/' }); };
+  const moved = await standing(worlds, at, { get: site(true) }), stands = await standing(worlds, at, { get: site(false) });
+  assert.deepEqual([[...moved], keyFor(worlds, souls, at, 'a', moved)], [[], 'village']);
+  assert.deepEqual([[...stands], keyFor(worlds, souls, at, 'a', stands)], [['village'], 'village-2'], 'one that answers itself is another world');
 });
 
 test('a local world back on another port: the same seat paired again renews its address, for everybody in it', async () => {

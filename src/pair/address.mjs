@@ -119,11 +119,13 @@ export async function historyOf({ gateway, directory, world, advert, get = fetch
 /**
  * Of the worlds a home keeps under the name of the one at `{world, directory}`, when that address is new to it: the keys
  * of those a world of that name still answers for at the address kept (soulsimulation/soulsimulation#11279). One that
- * doesn't has moved. Asked before a token comes, never after. Never throws.
+ * doesn't has moved, and so has one whose address only sends on to another (a site's old domain): no gateway is there.
+ * Asked before a token comes, never after. Never throws.
  */
 export async function standing(worlds, at, { get = fetchFresh, within = 2000 } = {}) {
   if (keyAt(worlds, at)) return new Set();
   const same = Object.entries(worlds ?? {}).filter(([k, w]) => slugOf(k, w) === at.world && typeof w?.gateway === 'string' && typeof w.url === 'string');
-  const found = await Promise.all(same.map(async ([k, w]) => (await historyOf({ gateway: w.gateway, directory: w.url, world: at.world, get, within }) ? k : null)));
+  const itself = (u, o) => get(u, { ...o, redirect: 'error' });
+  const found = await Promise.all(same.map(async ([k, w]) => (await historyOf({ gateway: w.gateway, directory: w.url, world: at.world, get: itself, within }) ? k : null)));
   return new Set(found.filter(Boolean));
 }
