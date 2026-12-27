@@ -37,6 +37,7 @@ import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn, nameOf } from './models/problem.mjs';
 import { walkBoxes } from './models/walk-boxes.mjs';
+import { walkOf } from './walked.mjs';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -334,7 +335,7 @@ function withLight(a, file) {
 
 /** What a model that moves does in the world, in one line: only what fits as it is keeps its movement (models/, `movement.dropped`). */
 /** What of it is in a walker's way, in a line; nothing for a thing that fills its box. */
-const wayOf = ({ geometry: { solids_mm: boxes } }) => (boxes.length < 2 && !boxes.some(([cx, cz]) => cx || cz) ? {} : { walk: `Its walls are walls and its gaps are open: ${boxes.length === 1 ? 'one box stands' : `${boxes.length} boxes stand`} in a walker's way (\`geometry.solids_mm\` of the record), nothing above 1.8 m does. A gap lets everyone in from 0.95 m, most from 0.7 m.` });
+const wayOf = ({ geometry: { solids_mm: boxes, bounds_mm: bounds } }) => { const { walk } = walkOf(boxes, bounds); return walk ? { walk } : {}; };
 const movementOf = ({ moves }) => {
   if (!moves) return {};
   const name = moves.plays ? ` "${moves.plays}"` : '';

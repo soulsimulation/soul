@@ -28,3 +28,7 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 - `segments` 3 to 32; 2 to 64 points; at most 96 shapes. No holes, no loft, no `pattern`,
   no `repeat`, `mirror` or `$params`.
 - `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. Then look: `look <id>`.
+- **A house one can go into** is walls with a gap, from the ground up: 0.95 m wide lets every Soul through (0.7 m most),
+  1.9 m high, with as much height inside. A floor is at most 0.11 m high: a higher one is a wall. The answer's `walk`
+  says what came of it: "one can walk in from its front, 0.9 m wide", or "closed all round". Then place a chair in it.
+  One storey only: floors above and stairs are said in a record. Your own `geometry.solids_mm` in a record wins.

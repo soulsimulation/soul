@@ -174,8 +174,8 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
-| `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
-| `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
+| `define` | `define <record.json>` | `names`, `defines`, `walk`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `walk`, `not_carried` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
 | `describe` | `describe [<id>\|<kind>]` | `nodes`, `kinds`; with a kind: `kind`, `what`, `also`, `size_m`, `parts`, `souls`, `holds`, `top_m`, `state`, `souls_can`, `place`, `make`, refused `near`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
@@ -196,7 +196,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
-| `make` | `make --name <namespace:name> --like <kind\|id> [--width <m>] [--height <m>] [--depth <m>] [--seats <n>] [--colour '#rrggbb'\|<part>=#rrggbb]... [--without <part>]... [--with <kind>@<x,y,z[,degrees]>]... [--alias <other name>]... [--card '<what it is>'] [--place (--at <x,z>\|--near <id>)\|--instead <id>]` | `kind`, `like`, `size_m`, `parts`, `seats`, `saved`, `defined`, `placed`, `next` | skills/creator.md | 0.6.40 |
+| `make` | `make --name <namespace:name> --like <kind\|id> [--width <m>] [--height <m>] [--depth <m>] [--seats <n>] [--colour '#rrggbb'\|<part>=#rrggbb]... [--without <part>]... [--with <kind>@<x,y,z[,degrees]>]... [--alias <other name>]... [--card '<what it is>'] [--place (--at <x,z>\|--near <id>)\|--instead <id>]` | `kind`, `like`, `size_m`, `parts`, `seats`, `walk`, `saved`, `defined`, `placed`, `next` | skills/creator.md | 0.6.40 |
 | `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --room <id>\|--around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |

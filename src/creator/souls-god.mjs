@@ -389,6 +389,7 @@ import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withUnderGround } from './under-ground.mjs';
+import { withWalk } from './walked.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
@@ -860,6 +861,16 @@ export function handled(ops) {
 
 /** The record a batch's `define` carries, written as text or as itself; null when it is none (the world says so). */
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
+
+/** `ops` with the walk boxes of each kind they define from shapes (walked.mjs), and what to say of them: a line, or one by kind. */
+export function walkedDefines(ops) {
+  const said = [], out = ops.map((o) => {
+    const was = o?.op === 'define' ? recordIn(o.entry) : null, { record, walk } = was ? withWalk(was) : {};
+    if (walk) said.push([was.kind, walk]);
+    return record === was || !was ? o : { ...o, entry: JSON.stringify(record) };
+  });
+  return { ops: out, walk: said.length > 1 ? Object.fromEntries(said) : said[0]?.[1] };
+}
 
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false } = {}) {
@@ -2444,6 +2455,12 @@ if (isMain(import.meta.url)) {
       const said = [];
       req = { ...req, ops: req.ops.map((o) => { if (o?.op !== 'define') return o; const t = withKeptTops(o, home); said.push(t.say); return t.op; }) };
       asked.say = { ...asked.say, ...said[0] };
+    }
+    // soulsimulation/soulsimulation#11535: a thing drawn from shapes is walked into and under as it is drawn
+    if (req?.ops?.some((o) => o?.op === 'define')) {
+      const { ops, walk } = walkedDefines(req.ops);
+      req = { ...req, ops };
+      if (walk) asked.say = { ...asked.say, walk };
     }
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
