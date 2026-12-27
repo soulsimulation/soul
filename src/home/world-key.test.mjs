@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { soulHere } from '../cli/souls.mjs';
 import { creatorIn } from '../creator/pair-wait.mjs';
 import { soulsIn } from '../pair/here.mjs';
 import { pair, walksServed } from '../pair/pair.mjs';
@@ -15,7 +16,7 @@ import { worldPage } from '../shoot/recordings.mjs';
 import { worldLabel } from './guide.mjs';
 import { readSeat } from './home.mjs';
 import { chooseSeat } from './seats.mjs';
-import { takenAnswer } from './taken.mjs';
+import { noteTaken, takenAnswer } from './taken.mjs';
 import { keyAt, keyFor, tokensWith } from './world-key.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'souls-world-key-'));
@@ -90,6 +91,18 @@ test('a Soul of the first world paired again in the second: it signs in there, a
   assert.equal(config(home).souls[ann.soul].world, 'village-2');
   assert.equal(readSeat(home, ben.soul).gateway, b.gateway);
   assert.equal(readSeat(home, cay.soul).gateway, a.gateway);
+});
+
+test('a Soul refused because an earlier client wrote the second address over the first is asked for again at its own', async () => {
+  const a = await site('56'.repeat(16)), b = await site('78'.repeat(16)), home = join(root, 'overwritten');
+  const ann = await enter(home, a, { name: 'Ann' }), c = config(home);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...c, worlds: { village: { ...c.worlds.village, url: b.directory, gateway: b.gateway } } }));
+  await assert.rejects(soulHere(home, a, 'Ann'), { code: 'name-here' }, 'a Soul the world has not refused lives where it is');
+  noteTaken(home, ann.soul);
+  assert.deepEqual(await soulHere(home, a, 'ann'), { soul: ann.soul, name: 'Ann' });
+  await assert.rejects(soulHere(home, { world: 'mars', directory: a.directory }, 'Ann'), { code: 'name-here' }, 'nor in a world of another name');
+  await enter(home, a, { soul: `soul-${ann.soul.slice(2)}` });
+  assert.equal(readSeat(home, ann.soul).gateway, a.gateway);
 });
 
 test('a local world back on another port: the same seat paired again renews its address, for everybody in it', async () => {
