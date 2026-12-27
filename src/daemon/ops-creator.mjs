@@ -10,7 +10,7 @@ import { clockOf, worldNow } from '../clock/clock.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
-import { shapeOps } from '../creator/shapes.mjs';
+import { F as F_SHAPE, shapeOps } from '../creator/shapes.mjs';
 import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
@@ -31,7 +31,7 @@ import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { singles } from '../creator/lines.mjs';
 import { underGround } from '../creator/under-ground.mjs';
-import { walkedIn } from '../creator/walked-deck.mjs';
+import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -52,10 +52,10 @@ import { calledOf as writtenOf, cleanName, nameSaid, saidWords } from '../soul/c
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
-let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat, send,
+let ageAfter, heldAge, itsOwn, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat, send,
   sendBulk, state, unhex, wire, daemon;
 export function bind(d) {
-  ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
+  ({ ageAfter, heldAge = () => null, itsOwn = () => {}, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
   held = null; exportedAt = new Map(); own.clear();
 }
@@ -385,6 +385,34 @@ let exportedAt = new Map();
  *  last exports said (soulsimulation/soulsimulation#10541), it is an edit of the world as that has it: what it touches or takes away
  *  with something is another since, or something was put in it since, and the world refuses it whole, `edit.stale`. */
 async function editOnce(req) {
+  // Asking the world how it stands before an edit, and again after, was most of what an edit costs where the world is far
+  // (five or six trips there and back for one bench). The world refuses an edit of anything that is another since the
+  // copy it was planned on, and a change elsewhere does not matter to it. So a plain edit goes at once, on the copy the
+  // world last confirmed, when this creator's own last edit is in it; what that copy cannot place, or the world calls
+  // stale, is planned again on one brought current, as every edit was.
+  // What stands on the open ground is asked about first: its height is the ground's, which the edit does not name, so the
+  // world would take one worked out on a ground that somebody has shaped since.
+  const held = plain(req) && !onOpenGround(req.ops) ? heldAge() : null;
+  if (held) {
+    const a = await editOn(req, held);
+    if (a.ok !== false || !(a.local === true || a.code === 'edit.stale')) return a;
+  }
+  return editOn(req, null);
+}
+/** Whether an edit is only what its operations say: no verb worked out from the whole copy, no undo, no check, no import. */
+const plain = (req) => req.op === 'edit' && !req.world && !req.going && req.check !== true && req.at === undefined;
+/** Whether a batch puts something on the open ground, or where the client is to find out what lies there. */
+const onOpenGround = (ops) => Array.isArray(ops) && ops.some((o) => o?.on_ground || (o?.op === 'place' && (o.in === undefined || o.in === null || isGround(rowsOf(copy).get(String(o.in))))));
+const F_LINE = F_SHAPE.LINE;
+/** Whether a batch lays, moves or changes what is walked on planks the world lays along a line: its answer says how (`walkedIn`). */
+function laysWalk(ops) {
+  const moved = new Set(ops.filter((o) => o?.op !== 'place' && o?.op !== 'remove').map((o) => String(o?.node)));
+  if (ops.some((o) => o?.fields?.[F_LINE] !== undefined || (o?.op === 'set' && Number(o.field) === F_LINE))) return true;
+  if (moved.size) for (const x of rowsOf(copy).values()) if (moved.has(String(x.parent)) && isLaid(x)) return true;
+  return false;
+}
+/** One edit asked of the world: planned on the copy as it is, of the age `held`, or on one brought current first (null). */
+async function editOn(req, held) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   // An undo or a redo (G4, #3694) carries no batch; a build's step carries its build's and step's names.
   const undo = req.op !== 'edit';
@@ -400,7 +428,10 @@ async function editOnce(req) {
   const as = undo || req.at === undefined ? null : exportedAt.get(Number(req.at));
   if (as === undefined) return { ok: false, code: 'edit.at-unknown', sent: false, local: true, detail: 'at is what one of the last exports of this running client said: export again' };
   const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
-  const age = await ageAfter();
+  const age = held ?? await ageAfter();
+  // The version the batch is worked out on: a sync that ends meanwhile makes it no newer, or the world would take an old
+  // turn or height for one of its newest state.
+  const version = daemon.copyVersion;
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
@@ -420,14 +451,14 @@ async function editOnce(req) {
     if (!v.ok) return closing({ ...namingThing(v, w), sent: false, local: true }, null, { age });
     defines = v.defines;
   }
-  if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
+  if (!version) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
   // The world keeps one sequence per creator, and the creator's page (its Build, Undo and weather) numbers its edits by
   // the clock in µs (apps/web creator-socket.ts): counted from 1 here, every edit after one from the page would be
   // `intent.stale-seq` for good. So a creator's edit is numbered by the clock too, and never below the last.
   const before = state.sequence;
   state.sequence = Math.max(state.sequence + 1, Date.now() * 1000);
   // Planned at the copy's version, or at the export's: its sequence is the version the world checks the batch's nodes against.
-  const planned = unhex(as ?? daemon.copyVersion);
+  const planned = unhex(as ?? version);
   let bytes;
   try {
     bytes = check
@@ -502,7 +533,10 @@ async function editOnce(req) {
   // soulsimulation/soulsimulation#11070: how what it laid is walked, read once the copy has the planks the world laid; an
   // edit that is only checked lays none
   const laid = a.answer === 1 && !undo && !check ? [...Object.values(a.names ?? {}), ...w.ops.map((o) => o?.node)] : [];
-  return closing(undo ? out : namingThing(withChoices(out, w.ops), w), laid.length ? (rows) => walkedIn(rows, laid) : undefined);
+  const walked = laid.length > 0 && laysWalk(w.ops);
+  // the next answer, whose copy has this edit, does not tell it as something that changed meanwhile
+  if (held && !walked) itsOwn(laid);
+  return closing(undo ? out : namingThing(withChoices(out, w.ops), w), walked ? (rows) => walkedIn(rows, laid) : undefined, { age: walked ? null : held });
 }
 
 /** On the answer of `undoBuild`: of an import, the numbers of the edits it took back (null for a step that is none of an import's). */
@@ -1336,6 +1370,7 @@ export async function creatorOp(req) {
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
     // only, so nothing goes to the world; souls#6453: `names todo`, what lacks names
     case 'names': {
+      await ageAfter({ now: true }); // this creator's own last edit is in the copy it reads
       const rows = rowsOf(copy), kinds = kindsIn(kindsDir(home, seat.world));
       return req.todo ? todoRows(rows, kinds, req.todo) : checkRows(rows, kinds, Array.isArray(req.rows) ? req.rows : null, { spot: (id) => placeOf(rows, id)?.pos });
     }
@@ -1379,6 +1414,7 @@ export async function creatorOp(req) {
       try { importing = { edits: 0 }; return await importFile(req.op === 'import-look' ? { ...req, dry: true } : req); } finally { importing = null; }
     }
     case 'check': {
+      await ageAfter({ now: true }); // waits only for this creator's own last edit, which is answered before the copy has it
       // On the copy as it is: no sync, no frame to the world (A4). A world verb (#3695) is made into its sets first.
       // A clone (#3728) is checked by its first edit, the copies' tops.
       if (req.world?.verb === 'clone') {
