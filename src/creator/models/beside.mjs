@@ -1,6 +1,7 @@
 // The files that belong to a model and lie beside it: its data, its pictures, its list of colours. The model names them, and a
 // model may come from a stranger, so a name is never simply followed: only a file of the wanted kind, not hidden, in the
-// model's own folder or below it, also after every link is followed. No address, no other folder. What was read is told.
+// model's own folder or below it, also after every link is followed. No address, no other folder; but a picture that is not where
+// the model says is looked for by its name where a download has it (`picturesNear`). What was read is told.
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { READS } from './limits.mjs';
@@ -10,6 +11,33 @@ export const DATA = /\.(bin|glbin|buffer)$/i, COLOURS = /\.mtl$/i, PICTURE = /\.
 const hidden = (path) => path.split(/[\\/]/).some((p) => p.startsWith('.') && p !== '.');
 /** The last part of a name, whatever computer it was written on. */
 export const lastOf = (name) => String(name).split(/[\\/]/).pop();
+
+/** Folders for a model's pictures inside its own; the ones that may stand beside it; and the folders of a model that have them there, as in `source/` and `textures/` of a download. Never `pictures/` or `images/` beside it: those may be the owner's own. */
+const WITHIN = /^(textures?|tex|maps?|images?|pictures?|materials?)$/i,
+  ASIDE = /^(textures?|tex|maps?)$/i,
+  PACKED = /^(source|src|fbx|obj|blend|blender|gltf|models?|mesh|meshes|scenes?)$/i;
+const NEAR = 10_000;
+const stem = (name) => name.toLowerCase().replace(/\.[^.]*$/, '');
+/** The first kinds to take when a picture is there in another kind than the model names. */
+const KINDS = ['png', 'jpg', 'jpeg'], rank = (name) => (KINDS.indexOf(name.toLowerCase().split('.').pop()) + KINDS.length + 1) % (KINDS.length + 1);
+/**
+ * The pictures where a model in `folder` may have them: `{ names, stems }`, whole paths by file name and by file name without its
+ * ending, in small letters. Plain files and folders only: no link, nothing hidden.
+ */
+export function picturesNear(folder) {
+  const list = (at) => {
+    try {
+      return readdirSync(at, { withFileTypes: true }).filter((d) => !d.name.startsWith('.')).sort((a, b) => (a.name < b.name ? -1 : 1));
+    } catch {
+      return [];
+    }
+  };
+  const folders = (at, named) => list(at).filter((d) => d.isDirectory() && named.test(d.name)).map((d) => join(at, d.name)),
+    at = [folder, ...folders(folder, WITHIN), ...(PACKED.test(basename(folder)) ? folders(dirname(folder), ASIDE) : [])],
+    files = at.flatMap((f) => list(f).filter((d) => d.isFile() && PICTURE.test(d.name)).map((d) => join(f, d.name))).slice(0, NEAR),
+    by = (l, key) => Object.fromEntries(l.map((f) => [key(basename(f)), f]).reverse()); // the first one stays
+  return { names: by(files, (n) => n.toLowerCase()), stems: by([...files].sort((a, b) => rank(a) - rank(b)), stem) };
+}
 
 export class Beside {
   constructor(path) {
@@ -34,6 +62,21 @@ export class Beside {
     if (!at) return null;
     const own = relative(this.folder, at);
     if (!at.startsWith(this.folder.endsWith(sep) ? this.folder : this.folder + sep) || hidden(own) || !kinds.test(own)) throw no();
+    return this.take(at);
+  }
+  /**
+   * The picture `name` where such a download has it, or null: `{ bytes, as }`, `as` when it is there in another kind only
+   * (`wall.png` for `wall.psd`).
+   */
+  picture(name) {
+    this.near ??= picturesNear(this.folder);
+    const own = lastOf(name), at = PICTURE.test(own) ? Object.hasOwn(this.near.names, own.toLowerCase()) && this.near.names[own.toLowerCase()] : null;
+    if (at) return { bytes: this.take(at), as: null };
+    const other = PICTURE.test(own) && Object.hasOwn(this.near.stems, stem(own)) ? this.near.stems[stem(own)] : null;
+    return other ? { bytes: this.take(other), as: basename(other) } : null;
+  }
+  take(at) {
+    const no = () => problem('file.outside', 'what lies there is no file', { where: '' });
     const had = this.kept.get(at);
     if (had) return had;
     const facts = statSync(at);
