@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { libraryOf } from '../creator/catalog.mjs';
 import { entriesMark, kindsDir, kindsDirs, ownKindsDir, ownMark } from './kinds-dir.mjs';
 
 const homes = [];
@@ -26,6 +27,14 @@ test('a world is read from its own folder once that is whole, and until then fro
   assert.equal(kindsDir(home, 'eden'), all, 'each world by itself');
   assert.equal(kindsDir(home, undefined), all, 'a reader that knows no world');
   assert.deepEqual(kindsDirs(home), [all, own]);
+});
+
+test('the library with no world (`god find` where no creator is paired yet) is what any world of the home keeps', () => {
+  const home = newHome(), own = ownKindsDir(home, 'mars');
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, 'eden.bench.json'), JSON.stringify({ format: 'souls-entry/1', kind: 'eden:bench' }));
+  writeFileSync(ownMark(home, 'mars'), '{}');
+  assert.deepEqual(libraryOf(home, undefined).map((e) => e.kind), ['eden:bench']);
 });
 
 test('a world\'s name never leads out of the kinds folder', () => {

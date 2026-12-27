@@ -26,7 +26,7 @@ import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
-import { entriesMark, kindsDir, ownKindsDir } from '../home/kinds-dir.mjs';
+import { entriesMark, kindsDir, kindsDirs, ownKindsDir } from '../home/kinds-dir.mjs';
 import { waterCommand } from './terrain/water.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
@@ -45,10 +45,11 @@ const said = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[ke
 /**
  * The entries a world's creator reads: those in `world`'s own folder. While it has none (a home of before,
  * `home/kinds-dir.mjs`), those its mark file lists of the one folder, else every entry there.
+ * With no `world` (a home where no creator is paired yet): what any world of the home keeps.
  */
 export function libraryOf(home, world) {
-  const dir = kindsDir(home, world), all = Object.values(kindsIn(dir));
-  if (!world || dir === ownKindsDir(home, world)) return all;
+  const dirs = world ? [kindsDir(home, world)] : kindsDirs(home), all = Object.values(Object.assign({}, ...dirs.map((d) => kindsIn(d))));
+  if (!world || dirs[0] === ownKindsDir(home, world)) return all;
   let files;
   try { files = JSON.parse(readFileSync(entriesMark(home, world), 'utf8')).files ?? []; } catch { return all; }
   const mine = new Set(files.map((f) => f.replace(/\.json$/, '')));
