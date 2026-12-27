@@ -811,14 +811,14 @@ test('an import says which kinds of the file this world would not take, by name,
 });
 
 // soulsimulation/soulsimulation#10986: a world that makes what an edit places, answers a number once, and can refuse an edit or lose its answer
-test('an import that stopped goes on by the same command, after a refusal and after its client ended, and every thing stands once', async (t) => {
+test('an import is whole or not at all: refused, it is taken back; stopped, the same command goes on, and every thing stands once', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-import-on-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d)), W = '4d'.repeat(16), F = '5e'.repeat(16), PINS = ['souls:place', 'eden:ground', 'eden:bench', 'eden:cup'].map((k, n) => `${k}@1220${String(n).repeat(64)}`), short = (k) => k?.split('@')[0] ?? '';
   const worldIn = (name) => {
     mkdirSync(join(home, 'kinds'), { recursive: true });
     writeFileSync(join(home, 'kinds', `${name}.kinds`), 'x');
-    const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0, builds: [], steps: [], stood: [] };
+    const things = new Map([[1, { kind: PINS[0], up: 0 }], [2, { kind: PINS[1], up: 1, fields: { 40: 7 } }]]), answers = new Map(), sent = [], w = { things, sent, most: 1 << 20, cut: 0, never: 0, lose: 0, drop: 0, refuse: 0, edits: 0, builds: [], steps: [], stood: [], asked: [], was: [], turned: [] };
     let next = 3, records = new Map();
     w.next = (n) => { next = n; };
     const make = (n) => {
@@ -832,7 +832,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
       bound({
         ageAfter: async () => ({}), answer: op, closing: (a) => a, copy: { roots: () => { records = new Map(); return JSON.stringify({ local: Buffer.from(make(1)).toString('hex') }); }, record: (h) => records.get(h) ?? null }, creatorTrace: { add() {} }, editsWaiting, heldKinds: () => ({}), home,
         INTENT_MOST: w.most, note() {}, queued: [], save() {}, scope: SCOPE, seat: { world: name, grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0, unanswered: [] }, unhex: () => new Uint8Array(),
-        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => `souls:kind@1220${'e'.repeat(64)}`, wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }), wireEditAsked: (...a) => { w.builds.push(a[6]); w.steps.push(a[7]); const read = JSON.parse(a[5]); w.stood.push(read.stood); return { length: 8, ops: read.ops ?? read }; } },
+        wire: { editCheck: () => '{"ok":true}', editKinds: () => JSON.stringify(Object.fromEntries(PINS.map((k) => [k, {}]))), definedKinds: () => '{}', definitionKind: () => `souls:kind@1220${'e'.repeat(64)}`, wireEdit: (...a) => ({ length: 8, ops: JSON.parse(a.at(-1)) }), wireEditCheck: (...a) => { const read = JSON.parse(a.at(-1)); return { length: 8, ops: read.ops ?? read, check: true }; }, wireTurnOf: (...a) => ({ length: 8, ops: [{ op: 'undo', of: Number(a[5]) }] }), wireEditAsked: (...a) => { if (a[4] === 'undo') return { length: 8, ops: [{ op: 'undo' }] }; w.builds.push(a[6]); w.steps.push(a[7]); const read = JSON.parse(a[5]); w.stood.push(read.stood); return { length: 8, ops: read.ops ?? read }; } },
         daemon: { copyVersion: '00', signedIn: true },
         // the upload's own answer: null when it was taken; `cut` is lost with the world having it, `never` before it got there
         sendBulk: async (bytes, sequence) => {
@@ -847,8 +847,20 @@ test('an import that stopped goes on by the same command, after a refusal and af
           const alone = (reason) => editsWaiting.get(sequence)?.({ kind: 'answer', sequence, answer: 2, reason }, new Map([[2, new Map([[3, 2]])]]));
           if (w.away && bytes.ops[0].op === 'remove') { const reason = w.away; w.away = 0; return alone(reason); }
           if (w.gone && w.edits + 1 === w.gone) { w.gone = 0; make1(bytes, sequence); return alone('act.timed-out'); }
+          if (bytes.check) { // judged, and nothing made
+            w.asked.push(bytes.ops);
+            const no = w.way?.(bytes.ops);
+            return editsWaiting.get(sequence)?.({ kind: 'answer', sequence, ...(no ? { answer: 2, ...no } : { answer: 1 }) }, new Map([[2, new Map([[3, no ? 2 : 1]])]]));
+          }
+          if (bytes.ops[0].op === 'undo') { // the newest edit, or the one named
+            const k = bytes.ops[0].of === undefined ? w.was.length - 1 : w.was.findIndex((x) => x.n === bytes.ops[0].of), [x] = w.was.splice(k, 1);
+            w.turned.push(x.n);
+            for (const n of x.made) things.delete(n);
+            for (const [n, fields] of x.set) things.get(n).fields = fields;
+            return editsWaiting.get(sequence)?.({ kind: 'answer', sequence, answer: 1 }, new Map([[2, new Map([[3, 1], [5, [900 + x.n]]])]]));
+          }
           if (!answers.has(sequence)) {
-            const { ops } = bytes;
+            const { ops } = bytes, first = next, set = ops.filter((o) => o.op === 'set').map((o) => Number(o.node.split('-')[1])).map((n) => [n, things.get(n)?.fields]);
             if (ops[0].op !== 'remove' && w.edits + 1 === w.drop) { w.drop = 0; w.lost(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
             sent.push(ops);
             if (ops[0].op === 'remove') answers.set(sequence, { answer: 2, reason: 'edit.node-unknown' });
@@ -856,9 +868,10 @@ test('an import that stopped goes on by the same command, after a refusal and af
             else if (w.through?.(ops)) answers.set(sequence, { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: w.through(ops) });
             else if ((w.no = w.not?.(ops))) answers.set(sequence, { answer: 2, reason: w.no, op: w.at?.(ops) });
             else { const names = {}; for (const o of ops) { if (short(o.kind) === 'souls:kind') { things.set(next, { kind: o.kind, up: 1, fields: { 1: Buffer.from(o.fields[2].hex, 'hex').toString() } }); names[o.name] = `${W}-${next++}`; continue; } if (o.op === 'set') { const x = things.get(Number(o.node.split('-')[1])); x.fields = { ...x.fields, [o.field]: o.value }; continue; } things.set(next, { kind: o.kind, up: Number(o.in.split('-')[1]), at: o.at }); names[o.name] = `${W}-${next++}`; } answers.set(sequence, { answer: 1, names }); }
+            if (answers.get(sequence).answer === 1) w.was.push({ n: w.edits, set, made: Array.from({ length: next - first }, (_, k) => first + k) });
             if (w.lose && w.edits === w.lose) { w.lose = 0; w.lost?.(); w.end = () => editsWaiting.get(sequence)?.(null); return; }
           }
-          editsWaiting.get(sequence)?.({ kind: 'answer', sequence, ...answers.get(sequence) }, new Map([[2, new Map([[3, 1]])]]));
+          editsWaiting.get(sequence)?.({ kind: 'answer', sequence, ...answers.get(sequence) }, new Map([[2, new Map([[3, 1], [5, [w.edits]]])]]));
         }),
       });
       const tell = (sequence) => editsWaiting.get(sequence)?.({ kind: 'answer', sequence, ...answers.get(sequence) }, new Map([[2, new Map([[3, 1]])]]));
@@ -925,7 +938,7 @@ test('an import that stopped goes on by the same command, after a refusal and af
   assert.deepEqual([dryL.ok, dryL.placed, dryL.new_kinds, dryW.sent.length], [true, 9, { 'eden:lamp': 2 }, 0], JSON.stringify(dryL));
   assert.match(dryL.say, /^9 things of the file would come in\. 2 things of the file would bring one kind this world did not have \(`new_kinds`\)\. Nothing would stay away\./);
   const [lampW, intoLamp] = await knowing('knows');
-  lampW.refuse = 2;
+  lampW.gone = 2;
   const half = await intoLamp(lampFile);
   assert.deepEqual([half.ok, half.placed], [false, 4], JSON.stringify(half));
   assert.match(half.detail, /^6 of the file's 11 things stand in this world now/);
@@ -939,15 +952,58 @@ test('an import that stopped goes on by the same command, after a refusal and af
   assert.match(by.detail, /^only the world's own creator imports a file.* Nothing changed$/);
   assert.equal((await intoHeldW(lampFile, { claim: 'c1', op: 'import-look' })).code, 'import.under-claim');
 
-  const a = worldIn('refused'), bring = await a.client('');
+  // soulsimulation/soulsimulation#11240: whole or not at all. Refused when most of it stood: that is taken back, and nothing is kept of it
+  const a = worldIn('refused'), bring = await a.client(''), bareA = stands(a);
   a.refuse = 3;
   const no = await bring();
-  assert.deepEqual([no.ok, no.code, no.edits, no.placed], [false, 'edit.overlaps-thing', 2, 4], JSON.stringify(no));
-  assert.match(no.detail, /^6 of the file's 8 things stand in this world now, and the same command goes on from there\. edit 3 was refused/);
+  assert.deepEqual([no.ok, no.code, no.taken_back, no.placed, no.undo_all, a.turned], [false, 'edit.overlaps-thing', 2, undefined, undefined, [2, 1]], JSON.stringify(no));
+  assert.equal(no.say, 'Nothing of the file came in: the world refused a thing of it, and the 4 things that had gone in before were taken back.');
+  assert.match(no.detail, /^edit 3 was refused .*All of that was taken back, and nothing changed$/);
+  assert.deepEqual([stands(a), readdirSync(join(home, 'imports'))], [bareA, []]);
   const on = await bring();
-  assert.deepEqual([on.ok, on.placed, on.stood], [true, 2, 4], JSON.stringify(on));
-  assert.deepEqual(stands(a), whole);
-  assert.deepEqual(readdirSync(join(home, 'imports')), [], 'whole: nothing is kept');
+  assert.deepEqual([on.ok, on.placed, on.stood, stands(a)], [true, 6, undefined, whole], JSON.stringify(on));
+  // in a build of the creator's own the edits of this import go, and nothing else of that build
+  const inOwn = worldIn('refused-in-a-build'), bringOwn = await inOwn.client('');
+  inOwn.refuse = 3;
+  const noOwn = await bringOwn(file, { build: 'plaza', step: 'houses' });
+  assert.deepEqual([noOwn.ok, noOwn.taken_back, inOwn.turned, stands(inOwn), readdirSync(join(home, 'imports'))], [false, 2, [2, 1], bareA, []], JSON.stringify(noOwn));
+  // somebody is in the way: named with the thing before anything goes in, whether or not the world says which of the edit it is
+  for (const says of [true, false]) {
+    const w = worldIn(`way-${says}`), into = await w.client(''), wide = join(home, 'wide.json'), w5 = JSON.parse(readFileSync(file, 'utf8'));
+    w5.nodes.push(...Array.from({ length: 300 }, (_, k) => put(100 + k, PINS[2], 1, [20 + k, 0, 5]))); writeFileSync(wide, JSON.stringify(w5));
+    const at = (ops) => ops.findIndex((o) => o.at?.[0] === 270 || o.atUm?.[0] === 270);
+    let here = true;
+    w.way = (ops) => (here && at(ops) >= 0 ? { reason: 'edit.would-bury', detail: `Soul ${W}-9 stands there`, ...(says ? { op: at(ops) } : {}) } : null);
+    const met = await into(wide);
+    assert.deepEqual([met.ok, met.code, met.in_the_way, w.sent.length, stands(w)], [false, 'edit.would-bury', [{ kind: 'eden:bench', at: '0,0', says: `"Soul ${W}-9 stands there"` }], 0, bareA], JSON.stringify(met));
+    assert.equal(met.say, 'Nothing of the file came in: somebody is where a thing of it would go (`in_the_way`).');
+    assert.match(met.detail, /Nothing changed$/);
+    assert.equal(met.fix, 'the same command, once whoever is there has moved');
+    assert.ok(w.asked.every((ops) => ops.length <= 256) && w.asked.length <= (says ? 3 : 20), String(w.asked.length));
+    here = false;
+    const free = await into(wide);
+    assert.deepEqual([free.ok, free.placed], [true, 306], JSON.stringify(free));
+  }
+  // what the question is refused for another reason than somebody there gets its answer with its edit
+  const other_ = worldIn('way-other'); other_.way = () => ({ reason: 'edit.off-ground' });
+  assert.equal((await (await other_.client(''))()).ok, true);
+  // somebody walks by meanwhile: the edit is asked for again
+  const by_ = worldIn('walks-by'), bringBy = await by_.client('');
+  let once = true;
+  by_.not = () => (once && by_.edits === 2 ? ((once = false), 'edit.would-bury') : null);
+  assert.equal((await bringBy()).ok, true); assert.deepEqual(stands(by_), whole);
+  // an edit that would make more than the world takes in one is made in halves
+  const much = worldIn('much'), bringMuch = await much.client('');
+  much.not = (ops) => (two(ops) ? 'edit.too-many-operations' : null);
+  assert.equal((await bringMuch()).ok, true); assert.deepEqual(stands(much), whole);
+  // a thing on something the file does not have can never stand: said before anything goes in, and the rest comes without it
+  const lone = worldIn('lone'), bringLone = await lone.client(''), loneFile = join(home, 'lone.json'), w6 = JSON.parse(readFileSync(file, 'utf8'));
+  w6.nodes.push(put(20, PINS[3], 77, [0, 1, 0]), put(21, PINS[3], 20, [0, 1, 0])); writeFileSync(loneFile, JSON.stringify(w6));
+  const lost_ = await bringLone(loneFile);
+  assert.deepEqual([lost_.ok, lost_.code, lost_.sent, lost_.kinds, lone.sent.length], [false, 'import.unplaced', false, { 'eden:cup': 2 }, 0], JSON.stringify(lost_));
+  assert.equal(lost_.detail, '2 things of the file are in or on something that is not in it. Nothing changed');
+  const without = await bringLone(loneFile, { without: true });
+  assert.deepEqual([without.ok, without.placed, without.left_out, stands(lone)], [true, 6, { 'eden:cup': 2 }, whole], JSON.stringify(without));
 
   const b = worldIn('ended'), first = await b.client('');
   const lost = new Promise((ok) => { b.lost = ok; });
@@ -1016,8 +1072,8 @@ test('an import that stopped goes on by the same command, after a refusal and af
   // what the creator did meanwhile stays: a thing of theirs is not the file's, and a field that was set is not set again
   const f = worldIn('meanwhile'), mine = await f.client(''), other = join(home, 'w2.json'), w2 = JSON.parse(readFileSync(file, 'utf8'));
   w2.nodes[1].fields = { 40: 9 }; writeFileSync(other, JSON.stringify(w2));
-  f.refuse = 3;
-  assert.equal((await mine(other)).code, 'edit.overlaps-thing');
+  f.gone = 3;
+  assert.equal((await mine(other)).code, 'edit.unanswered');
   assert.equal(f.things.get(2).fields[40], 9);
   f.things.get(2).fields = { 40: 1234 };
   f.things.set(90, { kind: PINS[3], up: 3, at: [7, 0, 7], fields: { 41: 5 } });
