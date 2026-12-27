@@ -10,7 +10,7 @@ import { notYet, viewsOf } from './made.mjs';
 import { landSpot } from '../daemon/ops-creator.mjs';
 
 class V { constructor(x, y, z) { Object.assign(this, { x, y, z }); } applyMatrix4(m) { this.x += m.elements[12]; this.y += m.elements[13]; this.z += m.elements[14]; return this; } }
-const moved = (x, y, z) => ({ elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] });
+const moved = (x, y, z) => ({ elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1], clone: () => moved(x, y, z), invert: () => moved(-x, -y, -z) });
 /** A page with these boxes: `{ id: [x, z, width, height] }`; `late`: the ids still falling into place; `undrawn`: on the page's list only. */
 function pageWith(things, { late = [], undrawn = [] } = {}) {
   const nodes = new Map(), built = new Map();
@@ -58,6 +58,27 @@ test('soulsimulation/soulsimulation#11473: a spot of the land is seen as wide as
   assert.deepEqual(notYet([{ id: 's-1', pos: [0, 0, 0] }, { id: 's-2', pos: [4e6, 0, 0] }, { id: 's-3', pos: [0, 0, 0] }, { id: 's-1', gone: true }, { id: 's-7', gone: true }]), ['s-2', 's-3', 's-1']);
   pageWith({ 's.1': [0, 0, 1, 1] }, { undrawn: ['s.1'] });
   assert.deepEqual(viewsOf([['s-1']]).unseen, ['s.1'], 'a thing nothing is drawn for is seen by where it is');
+});
+
+/** Upright walls between these corners, 6 m high, as one thing the page draws. */
+function walls(...corners) {
+  const p = corners.slice(1).flatMap(([x1, z1], i) => { const [x0, z0] = corners[i]; return [[x0, 0, z0], [x1, 0, z1], [x1, 6, z1], [x0, 0, z0], [x1, 6, z1], [x0, 6, z0]]; });
+  const position = { count: p.length, getX: (i) => p[i][0], getY: (i) => p[i][1], getZ: (i) => p[i][2] }, xs = corners.map(([x]) => x), zs = corners.map(([, z]) => z);
+  const mesh = { isMesh: true, name: '', matrixWorld: moved(0, 0, 0), geometry: { attributes: { position }, boundingBox: { min: { x: Math.min(...xs), y: 0, z: Math.min(...zs) }, max: { x: Math.max(...xs), y: 6, z: Math.max(...zs) } } } };
+  globalThis.__soulsEntity.layer.drawn.set('e_walls', { t0: -1e6, dur: 0.6, obj: { matrixWorld: moved(0, 0, 0), traverse: (f) => f(mesh) } });
+}
+test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in between, and inside when walls are all round', () => {
+  pageWith({ 's.1': [0, 0, 1, 1] });
+  const free = viewsOf([['s-1']]).whole.eye;
+  walls([free[0] - 0.5 * free[0] + 2, free[2] / 2 - 2], [free[0] / 2 - 2, free[2] / 2 + 2]);
+  const other = viewsOf([['s-1']]).whole;
+  assert.notDeepEqual(other.eye, free, 'another side');
+  assert.equal(other.behind, undefined);
+  pageWith({ 's.1': [0, 0, 1, 1] });
+  walls([-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3], [-1.3, -1.3]);
+  const room = viewsOf([['s-1']]).whole;
+  assert.equal(room.inside, true);
+  assert.ok(Math.abs(room.eye[0]) < 1.3 && Math.abs(room.eye[2]) < 1.3, 'the eye is in the room');
 });
 
 /** A stand-in browser: how often a page was opened and closed. */
