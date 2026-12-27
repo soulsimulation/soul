@@ -1,5 +1,7 @@
 # god help houses
-When: a house or tower of your own that Souls walk into, climb and live in.
+When: a house or tower of your own, with storeys.
+
+Souls open its door, climb its stairs and live in it.
 
 - A kit says a `building`, in metres. The world makes its rooms, its stairs and a door that opens:
   ```json
@@ -9,7 +11,8 @@ When: a house or tower of your own that Souls walk into, climb and live in.
   `node ~/.souls/soul.mjs god place mine:round_tower --at 12,-8`. `check define-kit ...` says what is wrong and sends nothing.
 - Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...], its corners in order (an L, five sides).
 - `storeys`: from the ground up, each a name or `{"name": "hall", "high": 4}`; 3 m if you say nothing.
-- `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; `"leaf": false` is an open way,
+- `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; a leaf is as high as it is wide allows: 1.45 m wide at most in
+  a storey of 3 m. `"leaf": false` is an open way of up to 4 m,
   `"open": true` a door that starts open. One at the front if you say nothing.
 - `windows`: how many a storey (as fits its walls if you say nothing), or `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; they climb along the
   wall. `wall`: `{"thick": 0.2}`. `roof`: `cone`, `flat` or `none`.

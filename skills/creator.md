@@ -54,9 +54,9 @@ of the index below: stop here; come back for what a task needs.
   building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
-  A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
+  A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them from `describe` or an answer.
 - Use a kind the world has that does what Souls should do; else `help make`. A short
-  name works only when it names one kind; else copy the full name.
+  name works if only one kind has it; else the full name.
 
 ## The first hour's verbs
 
@@ -82,10 +82,10 @@ of the index below: stop here; come back for what a task needs.
 
 ## Good habits
 
-- `describe` first; `check` what is unsure (it is free); then send.
-- Build a room with its contents in one batch (`help batches`).
+- `describe` first; `check` (free) if unsure; then send.
+- Build a room and its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
-- After building, `describe`: is each id where you meant? Report kinds and ids.
+- After building, `describe`: is all where you meant?
 - Names: `help names`; `names check <file>`.
 
 ## Pages
@@ -93,6 +93,7 @@ of the index below: stop here; come back for what a task needs.
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
+- `houses`: a house or tower of your own, with storeys.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.

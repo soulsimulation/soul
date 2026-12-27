@@ -42,6 +42,31 @@ test('up every flight, on the floor at both ends and through every door there is
   }
 });
 
+/** Whether a body gets from `from` to `to` on the floor of storey `k`, 0.34 m clear of all that stands there; asked on squares of 0.1 m. */
+function goes({ section, solids }, k, from, to) {
+  const { y, polygon } = section.floors.find((f) => f.level === k), there = solids.filter((s) => s[5] < y + 1800 && s[6] > y + 220), key = (p) => p.join(), asked = new Set(), next = [];
+  const visit = (p) => { if (asked.has(key(p))) return; asked.add(key(p)); const at = p.map((v) => v * 100); if (within(polygon, at) && there.every((s) => apart(s, at) >= 340)) next.push(p); }, near = (p, q) => Math.hypot(p[0] * 100 - q[0], p[1] * 100 - q[1]) < 350;
+  const [i, j] = from.map((v) => Math.round(v / 100)); for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (near([i + a, j + b], from)) visit([i + a, j + b]);
+  while (next.length) { const p = next.pop(); if (near(p, to)) return true; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) visit([p[0] + a, p[1] + b]); }
+  return false;
+}
+
+test('whoever comes in gets to the stairs, and from the top of each flight to the foot of the next', () => {
+  let seed = 11540; const some = () => (seed = (seed * 48271) % 2147483647) / 2147483647, from = (a, b) => Math.round((a + some() * (b - a)) * 10) / 10;
+  const high = (...h) => h.map((x, i) => ({ name: `s${i}`, high: x }));
+  const caught = [{ size: [6, 8], storeys: high(4, 4.3, 3.9), windows: 1 }, { size: [4.3, 13.2], storeys: high(3.7, 4.2, 2.9, 4.1, 4.2), doors: [{}, { side: 'right' }], windows: 1 }, { size: [11.5, 10.4], storeys: high(2.9, 3.7, 3.7, 3.2), windows: 1 }];
+  const any = Array.from({ length: 150 }, () => ({ ...(some() < 0.4 ? { round: from(3.5, 12) } : { size: [from(4, 14), from(4, 14)] }), storeys: high(...Array.from({ length: 2 + Math.floor(some() * 4) }, () => from(2.6, 4.5))), windows: 1 }));
+  let made = 0;
+  for (const b of [...Object.values(BUILDINGS), ...caught, ...any]) {
+    let r; try { r = building(b); } catch (e) { assert.equal(e.code, 'kit.building'); continue; }
+    const { stairs, openings } = r.section; made++;
+    if (!stairs.length) continue;
+    for (const o of openings.filter((x) => x.to)) { const a = (o.yaw / 180_000) * Math.PI; assert.ok(goes(r, 0, o.at.map((v, k) => v - (k ? Math.cos(a) : Math.sin(a)) * 1100), stairs[0].path[0]), `${JSON.stringify(b)}: from ${o.id}`); }
+    stairs.slice(1).forEach((f, i) => assert.ok(goes(r, i + 1, stairs[i].path.at(-1), f.path[0]), `${JSON.stringify(b)}: ${f.id}`));
+  }
+  assert.ok(made > 130, `${made} made`);
+});
+
 test('a page draws all of it, and the world takes its numbers: whole, within its bounds and the limits', () => {
   for (const [name, b] of Object.entries(BUILDINGS)) {
     const { entry } = kitEntry({ name, building: b }, { ns: 'mine' }), { geometry: g, building: s } = drawable(entry), [w, h, d] = g.bounds_mm;
@@ -66,6 +91,14 @@ test('its own shapes and colours go beside it, and there is no building without 
   assert.match(said(() => kitEntry({ name: 'nothing' })), /^kit\.invalid .*"building"/);
 });
 
+test('it stands about the middle of its plan, wherever that was drawn, and what it could not give is said', () => {
+  const far = building({ polygon: [[10, 10], [16, 10], [16, 16], [10, 16]] });
+  assert.ok(Math.max(...far.bounds) < 7_000, `${far.bounds}`);
+  assert.match(far.said, /about the middle of its plan, \[13,13\]/);
+  assert.match(building({ size: [8, 6], windows: { each: 6, wide: 6 } }).said, /; \d windows? a storey, not 6: /);
+  assert.throws(() => building({ size: [8, 6], doors: [{ wide: 2 }] }), /1\.45 m wide at most here\. .*"leaf": false/);
+});
+
 test('what finds no room is refused with what to change', () => {
   for (const [b, why] of [
     [{ round: 3, storeys: ['a', 'b'] }, /no room for the stairs from a to b: they go .* Make the building larger/],
@@ -75,6 +108,6 @@ test('what finds no room is refused with what to change', () => {
     [{ size: [8, 6], doors: [{ side: 'north' }] }, /side is front, right, back, left/],
     [{ size: [8, 6], doors: [{}, {}] }, /doors\[1\] is in the same wall as another/],
     [{ size: [8, 6], door: 1 }, /building\.door is no word of it: round, size/],
-    [{ round: 9, storeys: Array.from({ length: 12 }, (_, i) => `r${i}`) }, /12 storeys take \d+ shapes and a page draws 96 of one kind: fewer storeys, or fewer windows/],
+    [{ round: 9, storeys: Array.from({ length: 12 }, (_, i) => `r${i}`) }, /12 storeys take \d+ shapes and a page draws 96 of one kind: fewer storeys$/],
   ]) assert.match(said(() => building(b)), new RegExp(`^kit\\.building .*${why.source}`), JSON.stringify(b));
 });
