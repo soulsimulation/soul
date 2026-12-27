@@ -22,7 +22,7 @@ test('the two example casts: five Souls each, every one a different body, and bo
   assert.notDeepEqual(EXAMPLES.picnic.souls.map((s) => s.body), EXAMPLES.workshop.souls.map((s) => s.body));
 });
 
-test('a cast file names its world, and each Soul a name, one paragraph and a body or a look; the first thing wrong is named', () => {
+test('a cast file names its world, and each Soul a name and one paragraph, with a body, a look or neither; the first thing wrong is named', () => {
   const soul = { name: 'Mira', character: 'Keeps bees.', body: 'pip' };
   const file = (o) => JSON.stringify({ world: LOCAL, souls: [soul], ...o });
   assert.equal(readCast(file({})).souls[0].name, 'Mira');
@@ -33,7 +33,8 @@ test('a cast file names its world, and each Soul a name, one paragraph and a bod
   refusal(() => readCast(file({ souls: [] })), 'cast-file');
   refusal(() => readCast(file({ souls: [{ ...soul, bodyy: 'pip' }] })), 'cast-file');
   refusal(() => readCast(file({ souls: [{ ...soul, look: 'punk' }] })), 'cast-file');
-  refusal(() => readCast(file({ souls: [{ name: 'Mira', character: 'x' }] })), 'cast-file');
+  assert.deepEqual(readCast(file({ souls: [{ name: 'Mira', character: 'x' }] })).souls, [{ name: 'Mira', character: 'x' }], 'neither: as it is born');
+  assert.deepEqual(readCast(file({ souls: [{ name: 'Mira', character: 'x', look: { height: 1.6 } }] })).souls[0].look, { height: 1.6 }, 'one setting');
   refusal(() => readCast(file({ souls: [{ ...soul, character: 'One.\n\nTwo.' }] })), 'cast-file');
   refusal(() => readCast(file({ souls: [soul, { ...soul, name: 'mira' }] })), 'cast-file');
   refusal(() => readCast(file({ souls: [{ name: 'Bo', character: 'x', look: 'tuxedo' }] })), 'cast-file');
@@ -94,6 +95,20 @@ test('a local cast comes up: each Soul paired by the local world, joined, dresse
   assert.match(notes, /\n## Cast\n- Mira \(s_01\): Mira keeps bees and speaks in short, warm lines\.; body pip\n- Bo \(s_02\)/);
   assert.match(notes, /\n## Story so far\nMira wants a picnic/);
   assert.equal(a.notes, 'written');
+});
+
+test('soulsimulation#10892: with no body and no look nothing is set, on the first run and the second; one setting is sent as it is', async () => {
+  const { home, io, calls } = rig();
+  const cast = readCast(JSON.stringify({ world: LOCAL, souls: [{ name: 'Noor', character: 'She likes quiet.' }, { name: 'Ida', character: 'She is late.', look: { height: 1.6 } }] }));
+  const a = await castUp({ home, cast, names: NAMES, io, every: 1 });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(a.souls.map((s) => [s.name, s.joined, 'dressed' in s, 'look' in s]), [['Noor', true, false, false], ['Ida', true, true, true]]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'dress').map((c) => c.slice(1)), [['s_02', 'look-set', '{"height":1.6}']], 'Noor keeps the look she is born with');
+  assert.match(readFileSync(join(home, 'director', 'NOTES.md'), 'utf8'), /- Noor \(s_01\): She likes quiet\.; look as born\n- Ida \(s_02\): She is late\.; look params\n/);
+  calls.length = 0;
+  const again = await castUp({ home, cast: { ...cast, souls: cast.souls.slice(0, 1) }, names: NAMES, io, every: 1 });
+  assert.deepEqual([again.ok, calls.filter((c) => c[0] !== 'ask'), again.souls[0].as_born], [true, [], undefined]);
+  assert.ok(!/look set|wear/.test(again.say), again.say);
 });
 
 test('safe to run twice: every Soul kept, its look untouched, the owner\'s SOUL.md and notes never overwritten', async () => {
