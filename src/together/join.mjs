@@ -1931,7 +1931,9 @@ async function openBuild(ask, asked, plan, end, { tries = 50, sleep }) {
   const { answer: p, walked } = await nearFirst(ask, send, await end(send), end), moved = walked ? { walked } : {};
   if (p?.receiptUnavailable) return { answer: p };
   if (p?.ok === true && p.stillRunning) return { answer: { ...p, ok: true, joined: false, pending: true, ...moved, note: `opening the ${word} of ${what} asked: \`receipt ${p.sequence} --wait\`, then \`${cmd}\`` } };
-  for (let k = 0, most = p?.ok === true ? tries : 5; k < most; k++) {
+  // refused because one is open there already: it comes to this copy as this Soul's own would, so it is waited for as long
+  const comes = p?.ok === true || (p?.code ?? p?.reason) === 'activity-open-here';
+  for (let k = 0, most = comes ? tries : 5; k < most; k++) {
     if (k) await sleep(200);
     const now = await ask(asked);
     if (now?.ok === true && now.activity) {
