@@ -266,9 +266,20 @@ function built(b, most, windows = 8) {
     put(done, right, 0, top);
   }
 
-  const roof = b.roof ?? (b.round !== undefined ? 'cone' : 'flat'), reach = [0, 1].map((k) => Math.max(...outer.map((p) => Math.abs(p[k])))); let high = top;
-  if (!['cone', 'flat', 'none'].includes(roof)) throw refuse('building.roof is cone, flat or none (none: draw your own)');
+  const roof = b.roof ?? (b.round !== undefined ? 'cone' : b.size !== undefined ? 'gable' : 'flat'), reach = [0, 1].map((k) => Math.max(...outer.map((p) => Math.abs(p[k])))); let high = top;
+  if (!['cone', 'gable', 'flat', 'none'].includes(roof)) throw refuse('building.roof is cone, gable, flat or none (none: draw your own)');
+  if (roof === 'gable' && b.size === undefined) throw refuse('a gable roof goes on a building said by its size: roof flat, cone or none here');
   if (roof === 'flat') { shapes.push(flat(tidy(outer), top, SLAB, 'roof')); high += SLAB; }
+  if (roof === 'gable') { // its ridge along the longer way, two boards over a gable end of wall
+    const across = reach[0] >= reach[1], [half, short] = across ? reach : reach.toReversed(), rise = whole(short * 0.75), slope = Math.atan2(rise, short), eaves = 350, board = 140, long = short / Math.cos(slope) + eaves, turn = across ? 0 : 90_000;
+    for (const side of [0, 1]) {
+      const yaw = (turn + side * 180_000) % 360_000, a = (yaw * Math.PI) / 180_000, lie = (d, h) => [whole(Math.sin(a) * d), whole(top + h), whole(Math.cos(a) * d)];
+      shapes.push({ kind: 'wedge', at: lie(short / 2, rise / 2), size: [2 * whole(half), rise, whole(short)], round: 0, ...(yaw ? { yaw } : {}), tint: 'wall' });
+      const mid = long / 2, out = board / 2; // down the slope from the ridge, and up from it by half the board
+      shapes.push({ kind: 'box', at: lie(mid * Math.cos(slope) + out * Math.sin(slope), rise - mid * Math.sin(slope) + out * Math.cos(slope)), size: [2 * whole(half + eaves), board, whole(long + board * Math.tan(slope) / 2)], ...(yaw ? { yaw } : {}), pitch: mdeg(slope), tint: 'roof' });
+    }
+    high += whole(rise + 2 * board); const over = eaves + board; reach[0] += over; reach[1] += over;
+  }
   if (roof === 'cone') { const r = whole(Math.max(...reach) * 1.12), h = whole(r * 0.9); shapes.push({ kind: 'cone', at: [0, top + whole(h / 2), 0], r, h, segments: 24, tint: 'roof' }); high += h; reach.fill(r); }
   if (up) {
     const many = Math.min(whole(Math.max(...storeys.map((s) => s.high)) / RISER), Math.floor((most - shapes.length) / up));

@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { SHAPES_MOST, drawable, kitEntry } from './kit.mjs';
+import { withFix } from './souls-god.mjs';
 import { building } from './storeys.mjs';
 
 const BUILDINGS = {
@@ -110,4 +111,10 @@ test('what finds no room is refused with what to change', () => {
     [{ size: [8, 6], door: 1 }, /building\.door is no word of it: round, size/],
     [{ round: 9, storeys: Array.from({ length: 12 }, (_, i) => `r${i}`) }, /12 storeys take \d+ shapes and a page draws 96 of one kind: fewer storeys$/],
   ]) assert.match(said(() => building(b)), new RegExp(`^kit\\.building .*${why.source}`), JSON.stringify(b));
+});
+
+test('a world too old for such a house is said to be that, not a record to be mended', () => {
+  const { fix } = withFix({ ok: false, code: 'kind.invalid', detail: "a creator's kind has no building section" });
+  assert.match(fix, /older version.*god find house.*god help shapes/);
+  assert.doesNotMatch(withFix({ ok: false, code: 'kind.invalid', detail: 'x' }).fix, /older version/);
 });

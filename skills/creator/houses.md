@@ -15,7 +15,7 @@ Souls open its door, climb its stairs and live in it.
   a storey of 3 m. `"leaf": false` is an open way of up to 4 m,
   `"open": true` a door that starts open. One at the front if you say nothing.
 - `windows`: how many a storey (as fits its walls if you say nothing), or `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; they climb along the
-  wall. `wall`: `{"thick": 0.2}`. `roof`: `cone`, `flat` or `none`.
+  wall. `wall`: `{"thick": 0.2}`. `roof`: `gable` (with a `size`), `cone`, `flat` or `none`.
 - Colours: the kit's `palette` names `wall`, `floor`, `stair`, `rail`, `roof`, `trim`, `glass`. The kit's own `shapes` are drawn beside it (a sign, a
   chimney); all together at most 96, about six storeys.
 - What finds no room (stairs, a door) is refused with what to change. Another size is another kind: `make` and `scale` don't
