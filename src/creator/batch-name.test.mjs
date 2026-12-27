@@ -56,3 +56,10 @@ test('soulsimulation#11027: too many operations: what the world says of its hous
   assert.match(out.fix, /at most 256 operations in one, and fewer when they place houses/);
   assert.match(out.fix, /if the world says how many fit, send that many first/);
 });
+
+test('a thing refused by one slot is answered about its slots, by a whole kind about kinds (soulsimulation/soulsimulation#11484)', () => {
+  const no = (detail) => withFix({ ok: false, code: 'edit.child-not-admitted', detail }).fix;
+  assert.equal(no('yuya:hot_pool (name 1) does not admit yuya:steam (name 2) (slot Some(7))'), FIX['edit.child-not-admitted-slot']);
+  assert.match(FIX['edit.child-not-admitted-slot'], /slots by number.*no --slot takes the first free one/);
+  assert.equal(no('eden:room (1) does not admit eden:hill (name 1) (slot None)'), FIX['edit.child-not-admitted']);
+});
