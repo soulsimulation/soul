@@ -7,8 +7,9 @@ import { awayWords, callsOf, lineFault } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
-import { indoors, placeMeant, stopIn } from './place.mjs';
+import { indoors, placeMeant, stopIn, within } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
+import { gapTo } from './spot.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 
@@ -91,7 +92,7 @@ function asNamed(at, said, ctx) {
 /**
  * `drive:<said>` read on the copy: `{ word }`, another act word that stands for it (the wheel of the car named), or
  * `{ car, goal: { name, id?, at, place? } }`, `at` in metres, `place` where the place itself is, for one it stops before. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
- * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer), `wheelFree(row)`,
+ * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `spot({ car, ring, middle, from })` (`spotIn`'s answer), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer), `wheelFree(row)`,
  * `beside(words)` (a place said by a side, "5 m N of the inn": `{ of, ... }`, or null) and `pointBeside(it, row)` (its point, as a walk goes to it).
  * A point, and a place beside a thing, is the goal itself: the thing ends there. Any other place is stopped before.
  * `car` (soulsimulation/soulsimulation#11390): the thing the act names to steer, by its id. It is that one or none, and a
@@ -149,7 +150,7 @@ export function driveAct(said, ctx) {
     throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
-  let goal, own = null;
+  let goal, own = null, inIt = false;
   if (point || beside) goal = (point ?? spot.point).map((v) => v / 1e6);
   else if (row.line?.length > 1) {
     // A road or a path by its name: the nearest place on it, unless it stands there already; then its farther end.
@@ -163,7 +164,14 @@ export function driveAct(said, ctx) {
     const ring = indoors(row) ? null : ctx.ringAt?.(row.id);
     if (!ring) own = p;
     goal = ring ? stopIn(roads, ring, p, from) : stopBefore(roads, p, from, { marked: roads.marked }).at;
+    if (!goal) {
+      // No road there: a spot the car gets to and fits on, by the copy (`spot.mjs`); the place stays what the drive is judged by.
+      own = within(ring, p); inIt = true;
+      const spot = ctx.spot?.({ car: at.row, ring, middle: own, from });
+      if (spot?.none) throw refuse('drive-no-room', `nothing was sent: there is no spot in or by ${nameSaid(name)} that ${nameSaid(at.row.name)} gets to and has room on${spot.at ? `; the nearest is ${spot.at.join(',')}, ${Math.round(gapTo(ring, spot.at))} m from it: drive there and walk the rest` : ': rise and walk there'}`, spot.at ? { act: `drive:${spot.at.join(',')}` } : { act: 'rise' });
+      goal = spot?.at ?? own;
+    }
   }
   if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < (point || beside ? 0.5 : 4)) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
-  return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}) } };
+  return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}), ...(inIt ? { region: true } : {}) } };
 }
