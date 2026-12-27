@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameWords } from '../cli/command-names.mjs';
 import { driveAct, driveWords, lineDriver } from './act.mjs';
+import { gapToWay } from './spot.mjs';
 import { THERE_M, drivenAt, drivenWords, driveKeeper, nearFor, nearerOf, rideWatch, roadsOf, standsBy, steerOf } from './drive.mjs';
 
 const id = (n) => `${'0'.repeat(31)}1-${n}`;
@@ -256,6 +257,36 @@ test('put down at the nearest spot the world named, outside the place, it has no
   assert.match(e.said.at(-1)[2], /^beside "the gardens", 6 m from its edge/);
 });
 
+test('a road is come to anywhere on it, and is gone on to by its point: its id, said on the road, is its farther end', () => {
+  const w = world({ 11: 1 }, { at: [0, 60] }), { goal } = driveAct('main road', w), way = w.rows.get(id(1)), gap = (_, at) => gapToWay(way, at);
+  assert.deepEqual([goal.at, goal.way], [[0, 0], 'on']);
+  const put = (at) => { const d = drive({ goal, gap }); d.v.at = [0, 60]; d.k.answered(1, 2, 'place-taken', `it can come to (${at[0]}.0, ${at[1]}.0) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.deepEqual(put([15, 2]).slice(1), ['completed', 'at "Main Road", as near as it has room for. It stands at 15,2. Next: act rise to get out, or act drive:<the next place>']);
+  assert.match(put([15, 20])[2], /it stands 25 m short of "Main Road".*Next: act rise and walk the rest/);
+  // Told on the road to go to it, its farther end is meant: standing on it is not that.
+  w.rows.get(id(3)).at = [15, 2];
+  const end = driveAct('main road', w).goal, e = drive({ goal: end, gap });
+  assert.deepEqual([end.at[0], end.way], [-200, 'end']);
+  e.k.answered(1, 1, '-', ''); e.v.moving = true; e.tick(); Object.assign(e.v, { moving: false, at: [-100, 2] }); e.tick();
+  assert.match(e.said.at(-1)[2], /it stands 100 m short of "Main Road".*Next: act drive:-200,-?1\.75 to go on/);
+});
+
+test('cars parked before a house: the next one stops along the road and is there; far down the road it is not', () => {
+  const goal = { name: 'the inn', id: 'i', at: [100, 0], place: [100, 14] };
+  const put = (at, reason = 'place-taken') => { const d = drive({ goal }); d.k.answered(1, 2, reason, `if it can come to (${at[0]}.0, ${at[1]}.0) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.match(put([88, 0])[2], /^at "the inn", as near as it has room for\. It stands at 88,0/);
+  assert.equal(put([110, 8])[1], 'completed', 'beside the house, nearer to it than its stop');
+  assert.deepEqual([put([70, 0])[1], put([70, 0], 'no-way-in-time')[1]], ['stopped-short', 'stopped-short']);
+  assert.match(put([70, 0])[2], /Next: act rise and walk the rest, or act drive:<another place>$/, 'no room there: asked again it is refused again');
+  assert.match(put([70, 0], 'no-way-in-time')[2], /Next: act drive:i once more from here/);
+});
+
+test('stopped short far from anything named, the point it stands at is said', () => {
+  const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [40, 0] }); d.tick();
+  assert.deepEqual([heard[0].reason, heard[0].there], ['stopped-short', '40,0']);
+});
+
 test('where it stands is not known: it has not arrived, and no place is said for it', () => {
   const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
   d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: null }); d.tick();
@@ -304,7 +335,7 @@ test('no room at the goal: it goes to the nearest place the world names, and say
   d.k.answered(d.last(), 1, '-', '');
   d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [80, 0] }); d.tick();
   assert.equal(d.said.at(-1)[1], 'stopped-short');
-  assert.match(d.said.at(-1)[2], /it stands 20 m short of "the inn", the nearest a way was found to.*once more from here, or act rise and walk the rest/);
+  assert.match(d.said.at(-1)[2], /it stands 20 m short of "the inn", the nearest a way was found to.*Next: act rise and walk the rest, or act drive:<another place>/);
 });
 
 test('a place by its name is come to where there is room by it, a point in metres and the end of a leg are that point', () => {

@@ -193,7 +193,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
-import { gapTo, spotIn } from '../drive/spot.mjs';
+import { gapTo, gapToWay, spotIn } from '../drive/spot.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
 import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
@@ -3000,7 +3000,7 @@ const driving = driveKeeper({
   aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
   gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
   edge: (d, from) => { const c = driveCtx(), g = groundOf(c.rows, d.goal.id), car = c.rows.get(d.car); return g?.ring && car ? c.spot({ car, ring: g.ring, middle: d.goal.place ?? g.at, from, edge: d.goal.at })?.at ?? null : null; },
-  gap: (d, at) => { const ring = groundOf(rowsOf(copy), d.goal.id)?.ring; return ring ? gapTo(ring, at) : null; },
+  gap: (d, at) => { const rows = rowsOf(copy), ring = groundOf(rows, d.goal.id)?.ring; return ring ? gapTo(ring, at) : gapToWay(rows.get(d.goal.id), at); },
   look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
   standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
   going: (sequence, d) => {

@@ -91,7 +91,7 @@ function asNamed(at, said, ctx) {
 
 /**
  * `drive:<said>` read on the copy: `{ word }`, another act word that stands for it (the wheel of the car named), or
- * `{ car, goal: { name, id?, at, place? } }`, `at` in metres, `place` where the place itself is, for one it stops before. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
+ * `{ car, goal: { name, id?, at, place?, way? } }`, `at` in metres, `place` where the place itself is, for one it stops before, `way` for a road: `on` it, or its farther `end`. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
  * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `spot({ car, ring, middle, from })` (`spotIn`'s answer), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer), `wheelFree(row)`,
  * `beside(words)` (a place said by a side, "5 m N of the inn": `{ of, ... }`, or null) and `pointBeside(it, row)` (its point, as a walk goes to it).
  * A point, and a place beside a thing, is the goal itself: the thing ends there. Any other place is stopped before.
@@ -150,13 +150,14 @@ export function driveAct(said, ctx) {
     throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
-  let goal, own = null, inIt = false;
+  let goal, own = null, inIt = false, way = null;
   if (point || beside) goal = (point ?? spot.point).map((v) => v / 1e6);
   else if (row.line?.length > 1) {
     // A road or a path by its name: the nearest place on it, unless it stands there already; then its farther end.
     const line = row.line.map((p) => p.map((v) => v / 1000)), here = nearestOn([{ line }], from);
     const ends = [line[0], line.at(-1)].sort((p, q) => Math.hypot(q[0] - from[0], q[1] - from[1]) - Math.hypot(p[0] - from[0], p[1] - from[1]));
-    goal = stopBefore(roads, here.off > 10 ? here.at : ends[0], from, roads).at;
+    way = here.off > 10 ? 'on' : 'end';
+    goal = stopBefore(roads, way === 'on' ? here.at : ends[0], from, roads).at;
   } else {
     const p = ctx.placeAt(row.id);
     if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
@@ -173,5 +174,5 @@ export function driveAct(said, ctx) {
     }
   }
   if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < (point || beside ? 0.5 : 4)) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
-  return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}), ...(inIt ? { region: true } : {}) } };
+  return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}), ...(inIt ? { region: true } : {}), ...(way ? { way } : {}) } };
 }

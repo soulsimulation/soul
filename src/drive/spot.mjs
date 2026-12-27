@@ -28,6 +28,8 @@ const DRAWN = 20_000;
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** How far `p` is from the outline `ring`, 0 in it. */
 export const gapTo = (ring, p) => (inRing(ring, p) ? 0 : nearestOn([{ line: [...ring, ring[0]] }], p).off);
+/** How far `p` is from the way `row` drawn along a line, 0 on it; null for any other thing. */
+export const gapToWay = (row, p) => (row?.line?.length > 1 ? Math.max(0, nearestOn([{ line: row.line.map((q) => q.map((v) => v / 1000)) }], p).off - (row.wide ?? 0) / 2000) : null);
 
 /** The boxes of row `r` where it stands: `{ c, half, u }`, `u` the way its first side runs, and `sure`: they are its own boxes,
  *  not its size alone. A box is seven numbers; the ones an export wrote have two more behind them. */
