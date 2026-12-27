@@ -9,9 +9,9 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 - **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
 - **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z> --title "<name>"`, `<f>/god undo`. More:
   `<f>/god help`.
-- **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"frame": "fem", "top1": "navy"}}]}`,
-  each with a look of its own (`<f>/soul help looks`), then `<f>/soul cast up <file> --world <a>`. Each acts by its name:
-  `<f>/soul Noor act sit:<id> --wait`.
+- **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet."}]}`, then `<f>/soul cast up <file> --world <a>`.
+  Each is born with a look of its own; one your owner wants goes in whole as `"look"`: `<f>/soul help looks`.
+  Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
 - **Together:** an act for each, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
   `<f>/soul Noor rule add "in 1m" act sit:<id>`; under half a minute nobody sees it is late. Who sits there: `<f>/god describe <id>`, `holds`.
 - **A picture or a film,** from any side, also of what just happened (needs `--page`): `develop guide film`.
