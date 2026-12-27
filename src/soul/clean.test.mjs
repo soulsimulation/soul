@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { kindsIn } from '../check/state.mjs';
-import { answersTo, authoredIn, calledOf, cleanAll, cleanEntry, cleanLine, cleanName, cleanText, nameSaid, saidWords, shownEntries, shownEntry, UNKNOWN_HERE, unticked } from './clean.mjs';
+import { answersTo, authoredIn, calledOf, cleanAll, cleanEntry, cleanLine, cleanName, cleanText, nameSaid, refusalSaid, saidWords, shownEntries, shownEntry, UNKNOWN_HERE, unticked } from './clean.mjs';
 
 const UNSEEN = ['\u0000', '\u001b', '\u007f', '\u0085', '\u00ad', '\u200b', '\u200e', '\u200f', '\u202a', '\u202e', '\u2028', '\u2029', '\u2060', '\u2066', '\u2069', '\ufeff', '\u{e0041}', '\u{e0100}', '\u3164', '\ud800'];
 
@@ -61,6 +61,18 @@ test('longer texts are printed whole: their line breaks and letters stay, nothin
   for (const c of UNSEEN.filter((c) => !'\u2028\u2029\u0085'.includes(c))) assert.equal(cleanText(`a${c}\nb${c}`), 'a\nb', JSON.stringify(c));
   const said = { name: 'a\u202eb', list: ['c\u2066d', 'e\u2028f'], n: 3 };
   assert.deepEqual(JSON.parse(cleanLine(JSON.stringify(said))), { name: 'ab', list: ['cd', 'e\nf'], n: 3 }, 'still the same JSON');
+});
+
+test('a refusal is said whole, up to what to do next; an error nobody wrote for a reader is cut short, and says so', () => {
+  const said = `"Round Bus" stands and goes nowhere: ${'it has no stops yet; '.repeat(12)}god place eden:tram_stop --in <ground id> --at x,z`;
+  assert.ok(said.length > 300);
+  assert.equal(refusalSaid(Object.assign(new Error(said), { code: 'drive-no-line' })), said);
+  const long = refusalSaid(Object.assign(new Error('word '.repeat(900)), { code: 'edit.batch' }));
+  assert.ok(long.length <= 1000 && long.endsWith('word…'), 'a bounded length, after a whole word');
+  for (const e of [new Error(said), Object.assign(new Error(said), { code: 'ENOENT' }), Object.assign(new Error(said), { code: 'ERR_INVALID_ARG_TYPE' }), said]) {
+    assert.ok(refusalSaid(e).length <= 200 && refusalSaid(e).endsWith('…'));
+  }
+  assert.deepEqual([refusalSaid(new Error('short')), refusalSaid(undefined)], ['short', '']);
 });
 
 test('a kind\'s words are printed clean, and an entry with nothing to clean stays the same object', () => {

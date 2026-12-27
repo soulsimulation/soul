@@ -299,7 +299,7 @@ import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nex
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, shownWhole, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
-import { cleanLine } from '../soul/clean.mjs';
+import { cleanLine, refusalSaid } from '../soul/clean.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
 export { OPS, LOCAL, COMMAND_WORDS, UNLISTED, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
@@ -354,7 +354,7 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
   const tokens = soulsWithTokens(home);
   let souls;
   try { souls = a.souls.length ? [...new Set(a.souls.flatMap((s) => severalSouls(s, listSouls(home))?.ids ?? [s]).map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
-    say({ kind: 'error', code: e.code ?? 'no-such-soul', detail: String(e.message ?? e).slice(0, 200), fatal: true }); return NEXT_EXIT.usage;
+    say({ kind: 'error', code: e.code ?? 'no-such-soul', detail: refusalSaid(e), fatal: true }); return NEXT_EXIT.usage;
   }
   if (!souls.length) { say({ kind: 'error', code: 'not-paired', detail: 'no Soul is paired in this home', fatal: true }); return NEXT_EXIT.cannot; }
   const off = souls.filter((s) => listeningOf(soulDirOf(home, s))?.answer === 'no');
@@ -1441,7 +1441,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
   } catch (e) {
     if (req?.op === 'pending' && !req.list) {
-      process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }) + '\n');
+      process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }) + '\n');
       process.exitCode = 2;
     } else {
       const update = await updating; await feeding;
@@ -1450,7 +1450,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         : typeof e.try === 'string' ? { try: e.try } : {};
       // souls#6418: a refusal that tells the agent what to say (soul-here) carries it
       if (typeof e.say === 'string') tries.say = e.say;
-      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
+      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
       process.exitCode = 1;
     }
   }

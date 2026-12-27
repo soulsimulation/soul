@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
 import { CHARS_LEAST, cutLine, printed, shownWhole } from './fit.mjs';
 import { frontOf, turnsLine } from '../wake/turn.mjs';
+import { refusalSaid } from '../soul/clean.mjs';
 
 /** The presence lease a stream holds (the most the daemon takes) and how often it renews it. */
 export const HOLD_LEASE_MS = 60_000, HOLD_RENEW_MS = 10_000;
@@ -43,7 +44,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   let held = false, renewing = null, beating = null;
   const claim = async (step) => {
     try { const r = await ask({ op: 'presence', do: step, sessionId: session, leaseMs: HOLD_LEASE_MS }, patienceMs); held = r?.ok === true; return r; }
-    catch (e) { held = false; return { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }; }
+    catch (e) { held = false; return { ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }; }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
   let over = false, stopChecks;
@@ -89,7 +90,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   let since, daemon, backoff = 1000;
   for (;;) {
     const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], ...(turns ? { turns: true } : {}), seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
-      .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+      .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }));
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
     if (got?.code === QUIT) { line({ kind: 'stopped', why: 'quit', say: QUIT_SAID }); return finish(0); }
@@ -190,7 +191,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
       const asked = ask({ op: 'next', listener, start, now, seconds, confirm: true, ...(take ? { take: true } : {}), ...(chars ? { chars: budget() } : {}), ...(tell ? { tell } : {}) }, seconds * 1000 + patienceMs)
-        .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
+        .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e) }));
       const got = await Promise.race([asked, ended.then(() => null)]);
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
       if (got?.code === QUIT) return ofSeveral() ? { dropped: 'quit', soul } : { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'quit', say: QUIT_SAID } };

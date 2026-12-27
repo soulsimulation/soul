@@ -34,6 +34,7 @@ import { ON_TIME_MS } from './schedule.mjs';
 import { STEPS_MOST, advance, go, handBack, mayPass, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
 import { stoppedWords } from '../check/words.mjs';
+import { whyShown } from '../soul/clean.mjs';
 
 /** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
 export const HELD = ['resource-held', 'place-already-held'];
@@ -66,7 +67,7 @@ export function planRunner(file, self, deps) {
   const refused = (extra, now) => {
     if (!plan.routine && mayPass(plan, extra)) {
       deps.log(`plan ${plan.id}: refused at step ${plan.step + 1} (${extra.reason}); skipped, it goes on`);
-      advance(plan, now, { skipped: true, refused: String(extra.reason), ...(extra.detail ? { detail: String(extra.detail).slice(0, 200) } : {}) });
+      advance(plan, now, { skipped: true, refused: String(extra.reason), ...(extra.detail ? { detail: whyShown(extra.detail) } : {}) });
       save();
       again = true;
       return;
