@@ -55,3 +55,11 @@ test('many doors are counted, and a Soul this copy does not know goes by the id 
   assert.equal(givenSaid(id(9), { id: id(9), name: 'Ada' }, can).say, 'Ada can lock door 0, door 1, door 2, door 3 and 2 more now, and nobody else');
   assert.deepEqual(soulNamed(world(), id(77)), { id: id(77) });
 });
+
+test('things with other acts are said apart', () => {
+  const ada = { id: soul, name: 'Ada' }, door = (n) => ({ id: id(n), name: `door ${n}`, acts: ['lock', 'unlock'] }), bar = { id: id(3), name: 'the gate', acts: ['bar'] };
+  assert.equal(givenSaid(soul, ada, [door(1), bar, door(2)]).say, 'Ada can lock and unlock door 1 and door 2, and bar the gate now, and nobody else');
+  assert.equal(givenSaid('group:guild', undefined, [door(1), bar]).say, 'no Soul can lock or unlock door 1, or bar the gate now: that is their owner\'s');
+  const many = Array.from({ length: 6 }, (_, n) => ({ id: id(n), name: `thing ${n}`, acts: [`turn_${n}`] }));
+  assert.match(givenSaid(soul, ada, many).say, /, and turn 3 thing 3, and more \(`can`\) now, and nobody else$/);
+});

@@ -35,13 +35,17 @@ export function ownersActs(rows, entries, node, marks) {
   return out;
 }
 
-/** What `own` answers beside the edit: `can`, those things, and `say`, one sentence; nothing where there is none. */
+/** What `own` answers beside the edit: `can`, those things, and `say`, one sentence; nothing where there is none. Things with
+ *  other acts are said apart: a gate that is barred is not locked. */
 export function givenSaid(owner, soul, can) {
   if (!can.length || owner === 0) return {};
-  const things = can.slice(0, SAID).map((c) => c.name), more = can.length - things.length;
-  const acts = [...new Set(can.flatMap((c) => c.acts))].map((a) => a.replaceAll('_', ' '));
-  const all = more ? `${things.join(', ')} and ${more} more` : listed(things, 'and');
+  const alike = new Map();
+  for (const { name, acts } of can) alike.set(acts.join(), [...(alike.get(acts.join()) ?? []), name]);
+  const all = (last) => [...alike].slice(0, SAID).map(([acts, names]) => {
+    const more = names.length - SAID;
+    return `${listed(acts.replaceAll('_', ' ').split(','), last)} ${more > 0 ? `${names.slice(0, SAID).join(', ')} and ${more} more` : listed(names, 'and')}`;
+  }).join(`, ${last} `) + (alike.size > SAID ? `, ${last} more (\`can\`)` : '');
   return soul
-    ? { can, say: `${soul.name ?? soul.id} can ${listed(acts, 'and')} ${all} now, and nobody else` }
-    : { can, say: `no Soul can ${listed(acts, 'or')} ${all} now: that is their owner's` };
+    ? { can, say: `${soul.name ?? soul.id} can ${all('and')} now, and nobody else` }
+    : { can, say: `no Soul can ${all('or')} now: that is their owner's` };
 }

@@ -16,12 +16,13 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   `sky --palette <name>` (light: `help sky`); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
   `--area <place>` changes that one.
-- `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule at once.
+- `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule.
 - `set <id> <field> <value>`: one field by its kind's name (`lit`) or number: an integer, `true`, `false` or a name.
-  `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock (a
-  postbox's letters) full, or n.
+  `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock
+  (letters) full, or n.
 - `own <id> <soul id|god|none>`, `access <id> private|public|none`, `zone <name> <use> --rect ...`: who owns a thing or
-  place, with the doors in it (they alone lock them); a private one; a land-use zone. `history --at <place> | --thing <id> | --soul <name>`: what happened there.
+  place, with its doors' keys; a private one; a land-use zone. `history --at <place> | --thing <id> | --soul <name>`:
+  what happened.
 - `arrival <place>` or `arrival --clear`: where new Souls arrive, round the middle of a place (an area or line on the
   open ground: its `describe` id or facts id, `site`), from the next one born; `--clear`: the host's. Walled in or built
   over later: the host's spot, or the entry. Refusals: `help refusals`.
