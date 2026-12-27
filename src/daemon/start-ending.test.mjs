@@ -37,10 +37,11 @@ const answers = (home) => new Promise((ok) => {
 const lock = (home, pid) => { const rt = runtimeOf(home, SOUL); mkdirSync(dirname(rt.lock), { recursive: true }); writeFileSync(rt.lock, JSON.stringify({ pid, soul: SOUL }) + '\n'); return rt.lock; };
 
 test('a request cut off by the end of the program is `daemon-closed` in words, however the system says it', async () => {
-  const home = makeHome('cut'), server = createServer((c) => c.once('data', () => c.resetAndDestroy()));
+  let cuts = 0;
+  const home = makeHome('cut'), server = createServer((c) => { c.on('error', () => {}); if (cuts++ % 2) c.destroy(); else c.once('data', () => c.destroy()); });
   servers.push(server);
   await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => server.listen(p, ok)));
-  await assert.rejects(request(runtimeOf(home, SOUL).socket, { op: 'say' }), (e) => e.code === 'daemon-closed' && /before it answered/.test(e.message));
+  for (let n = 0; n < 40; n++) await assert.rejects(request(runtimeOf(home, SOUL).socket, { op: 'say', words: 'x'.repeat(n * 1000) }), (e) => e.code === 'daemon-closed' && /before it answered/.test(e.message), `cut ${n}`);
 });
 
 for (const [how, frees] of [['gives its lock back', true], ['ends and leaves its lock', false]]) {
