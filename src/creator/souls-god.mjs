@@ -513,7 +513,7 @@ export const FIX = {
   'kind.collision':'that kind is defined already: place it by the full name describe lists',
   'kind.model': 'looks.model names an upload as "upload:1220<64 hex>", the hash upload answered',
   'kind.model-unknown': 'upload the model first (souls-god upload <file>) and name the hash it answers; a held upload cannot be used until it is released',
-  'kind.building': 'the detail names the row of the building and what it has to be; a kit\'s `building` writes such a section for you: god help kinds',
+  'kind.building': 'the detail names the row of the building and what it has to be; a kit\'s `building` writes such a section for you: god help houses',
   'kind.in-use': 'remove the things of that kind first, and change or remove a kind whose form creates it, or do it in the same batch',
   'upload.size': 'a model is at most 3 MB and a picture 2 MB: make it smaller first',
   'upload.format': 'a GLB 2.0 model, a PNG or a JPEG',
@@ -542,7 +542,7 @@ export const FIX = {
   'on.out-of-reach': 'put it lower, or, only to look at, give its spot: --in <id> --at x,y,z',
   'on.no-room': 'take something off it, use a smaller thing, or give its spot: --in <id> --at x,y,z',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
-  'kit.building': 'the detail says what to change: help kinds has every word of a building',
+  'kit.building': 'the detail says what to change: help houses has every word of a building',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
   'edit.node-missing': 'that id is not there now: describe again and use an id it lists',
@@ -2275,9 +2275,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'houses', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { place: 'furnish', house: 'houses', building: 'houses', tower: 'houses', storeys: 'houses', stairs: 'houses', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {

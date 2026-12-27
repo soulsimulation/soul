@@ -158,7 +158,7 @@ export function asDrawn(record) {
 export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
   const { shapes = kit?.building ? [] : undefined } = kit ?? {};
-  if (!kit?.name || !Array.isArray(shapes) || (shapes.length === 0 && !kit.building)) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}, or {"name": .., "building": {..}} for a house with storeys, stairs and doors (help kinds)');
+  if (!kit?.name || !Array.isArray(shapes) || (shapes.length === 0 && !kit.building)) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}, or {"name": .., "building": {..}} for a house with storeys, stairs and doors (help houses)');
   if (shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(shapes.length));
   // a building's walls, floors and stairs are drawn beside the kit's own shapes, and walked by its own ways
   const house = kit.building && building(kit.building, SHAPES_MOST - shapes.length), parts = [...(house?.shapes ?? []), ...shapes.map(part)];

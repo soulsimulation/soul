@@ -1,0 +1,20 @@
+# god help houses
+When: a house or tower of your own that Souls walk into, climb and live in.
+
+- A kit says a `building`, in metres. The world makes its rooms, its stairs and a door that opens:
+  ```json
+  {"name": "round tower", "building": {"round": 6, "storeys": ["hall", "library", "reading room"], "windows": 3}}
+  ```
+  `node ~/.souls/soul.mjs god define-kit tower.kit.json --ns mine` makes `mine:round_tower`; then
+  `node ~/.souls/soul.mjs god place mine:round_tower --at 12,-8`. `check define-kit ...` says what is wrong and sends nothing.
+- Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...] that bulges outwards all round.
+- `storeys`: from the ground up, each a name or `{"name": "hall", "high": 4}`; 3 m if you say nothing.
+- `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; `"leaf": false` is an open way,
+  `"open": true` a door that starts open. One at the front if you say nothing.
+- `windows`: how many a storey, or `{"each": 3, "wide": 0.8, "high": 1.1, "sill": 1}`. `stairs`: `{"wide": 1}`; they climb along the
+  wall. `wall`: `{"thick": 0.2}`. `roof`: `cone`, `flat` or `none`.
+- Colours: the kit's `palette` names `wall`, `floor`, `stair`, `rail`, `roof`, `glass`. The kit's own `shapes` are drawn beside it (a sign, a
+  chimney); all together at most 96, about six storeys.
+- What finds no room (stairs, a door) is refused with what to change. Another size is another kind: `make` and `scale` don't
+  stretch one.
+- Then live in it: `describe <id>` lists its rooms; `help furnish` puts things in one.
