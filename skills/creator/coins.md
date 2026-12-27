@@ -1,5 +1,5 @@
 # god help coins
-When: coins, points, tokens: a number that Souls earn and spend.
+When: coins, points.
 
 A Soul has no number of its own; the purse in its hand has. Two whole records, as in `help acts`. The purse:
 ```json

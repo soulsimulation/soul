@@ -95,7 +95,7 @@ of the index below: stop here; come back for what a task needs.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
-- `coins`: a purse, a stall.
+- `coins`: coins, points.
 - `activities`: an activity from a short file.
 - `movements`: one of your own.
 - `sequences`: movements in a row.

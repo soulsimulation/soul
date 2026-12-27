@@ -1,5 +1,5 @@
 # god help furnish
-When: buildings, furnishing, placing beside, on, in rows.
+When: buildings; placing beside, on, in rows.
 
 - A building kind you place (`cottage`, `house`, `townhouse`, `shop`, `hall`, `tower` and the others) comes with its
   floors, rooms, doors and stairs in the same edit, so Souls walk in, go up and come out; `names` lists its parts after
