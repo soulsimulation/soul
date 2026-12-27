@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { standsIn, withParents } from './stands-in.mjs';
+import { standsIn, sunkSaid, withParents } from './stands-in.mjs';
 import { opsOf, requestOf, resolve, worldVerbOf } from './souls-god.mjs';
 
 // The open ground, a pier the world laid a deck on (0.15 m over the ground, a step of 0.12 m at its end), and a house
@@ -41,7 +41,7 @@ test('for a thing named into the ground only a deck the world laid counts, and o
 
 test('a place that names no parent gets one, and one in the ground over a deck gets the deck; the rest stay as they are', () => {
   let read = 0;
-  const run = (ops, may) => withParents(ops, { ground: 'g', nodes: () => { read++; return nodes; }, may });
+  const run = (ops, may) => withParents(ops, { ground: 'g', nodes: () => { read++; return nodes; }, may, laid: (id) => id === 'deck' });
   const place = opsOf('place', ['eden:stool', '--at', '2,10']);
   assert.deepEqual(run(place), { ops: [{ op: 'place', kind: 'eden:stool', name: 1, at: [2000, 150, 10_000], in: 'deck' }], stands: [{ name: 1, in: 'deck', on: 'pier' }] });
   assert.deepEqual(run(opsOf('place', ['eden:stool', '--at', '2,40'])).ops, [{ op: 'place', kind: 'eden:stool', name: 1, at: [2000, 0, 40_000], on_ground: true, in: 'g' }], 'nothing there but the ground');
@@ -51,6 +51,49 @@ test('a place that names no parent gets one, and one in the ground over a deck g
   const others = [...opsOf('place', ['eden:cup', '--in', 'table', '--at', '0,1,0']), ...opsOf('place', ['eden:cup', '--in', 'g', '--slot', '1']), { op: 'move', node: 'x', at: [0, 0, 10_000] }];
   assert.deepEqual(run(others), { ops: others, stands: [] });
   assert.equal(read, 0, 'the copy is read only when it is asked');
+});
+
+test('a turn given on the ground is written in the frame of what the thing stands in; with none it stands as that does', () => {
+  const run = (words, all = nodes) => withParents(requestOfOps(words), { ground: 'g', nodes: () => all }).ops[0];
+  const requestOfOps = (words) => { const a = requestOf(words); return resolve(a.req, a.relation ?? {}, { nodes: [] }).ops; };
+  // north is a half turn; in the house, a quarter turned, it is a quarter
+  assert.deepEqual([run(['place', 'eden:bench', '--at', '101,2', '--facing', 'n']).in, run(['place', 'eden:bench', '--at', '101,2', '--facing', 'n']).yaw], ['hall', 90_000]);
+  assert.equal(run(['place', 'eden:bench', '--at', '2,10', '--facing', 'n']).yaw, 180_000, 'an unturned deck');
+  const askew = nodes.map((n) => (n.id === 'pier' ? { ...n, pose: pose(0, 0, 0, Math.PI / 2) } : n));
+  assert.deepEqual([run(['place', 'eden:bench', '--at', '10,2', '--facing', 'n'], askew).in, run(['place', 'eden:bench', '--at', '10,2', '--facing', 'n'], askew).yaw], ['deck', 90_000], 'a turned deck');
+  const [w, , y] = pose(0, 0, 0, Math.PI).orientation, half = withParents([{ op: 'place', kind: 'k', at: [10_000, 0, 2000], on_ground: true, orientation: [w, 0, y, 0] }], { ground: 'g', nodes: () => askew }).ops[0].orientation;
+  assert.ok(Math.abs(half[0] - half[2]) < 4 && half[0] > 0, `a quarter is left of a half: ${half}`);
+  assert.equal(withParents([{ op: 'place', kind: 'k', at: [10_000, 0, 2000], on_ground: true }], { ground: 'g', nodes: () => askew }).ops[0].yaw, undefined);
+});
+
+test('a thing faces another that stands in another parent: both are read on the world\'s plan', () => {
+  for (const turn of [0, Math.PI / 2]) {
+    // a deck round 10,0 with a lamp 3 m north of its middle in the world, and a tree on the ground further north
+    const north = turn ? [3, 0.8, 0] : [0, 0.8, -3];
+    const all = [
+      { id: 'g', kind: 'eden:ground', parent: 'w', at: [0, 0, 0] }, { id: 'pier', kind: 'eden:pier', parent: 'g', at: [10_000, 0, 0] }, { id: 'deck', kind: 'eden:floor', parent: 'pier', at: [0, 0, 0] },
+      { id: 'lamp', kind: 'eden:lamp', parent: 'deck', at: north.map((v) => v * 1000) }, { id: 'tree', kind: 'eden:tree', parent: 'g', at: [10_000, 0, -50_000] },
+    ];
+    const space = [{ id: 'w', kind: 'souls:place', parent: null }, ...all.map((n) => ({ ...n, pos: n.at.map((v) => v * 1000), rot: pose(0, 0, 0, n.id === 'pier' ? turn : 0).orientation }))];
+    const copy = space.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, fields: n.id === 'deck' ? { 173: 1, 14: [[800, ring(-5, -5, 5, 5)]] } : {}, pose: { at: n.pos ?? [0, 0, 0], orientation: n.rot ?? [Q, 0, 0, 0] } }));
+    const yaw = (...words) => { const a = requestOf(['place', 'eden:bench', ...words]), r = resolve(a.req, a.relation, { nodes: all, space }).ops; const o = withParents(r, { ground: 'g', nodes: () => copy }).ops[0]; return [o.in, o.yaw]; };
+    const want = turn ? 90_000 : 180_000;
+    assert.deepEqual(yaw('--at', '10,0', '--facing', 'lamp'), ['deck', want]);
+    assert.deepEqual(yaw('--in', 'g', '--at', '10,0', '--facing', 'lamp'), ['deck', want]);
+    assert.deepEqual(yaw('--in', 'deck', '--at', '0,0', '--facing', 'tree'), ['deck', want], 'from a deck to a tree on the ground');
+    assert.deepEqual(yaw('--in', 'deck', '--at', '0,0', '--facing', 'lamp'), ['deck', want]);
+    assert.deepEqual(yaw('--at', '10,-20', '--facing', 'lamp'), ['g', 0], 'from the ground to a lamp on the deck');
+  }
+});
+
+test('in a deck named as the parent, x,z stands on the plank there; a height under it is kept, and said', () => {
+  const run = (...w) => withParents(opsOf('place', ['eden:stool', '--in', 'deck', '--at', ...w]), { ground: 'g', nodes: () => nodes });
+  assert.deepEqual(run('2,10'), { ops: [{ op: 'place', kind: 'eden:stool', in: 'deck', name: 1, at: [2000, 150, 10_000] }], stands: [] });
+  assert.deepEqual(run('2,0,10').stands, [{ name: 1, in: 'deck', on: 'pier', under_m: 0.15 }]);
+  assert.match(sunkSaid(run('2,0,10').stands), /^it is 0\.15 m down in the planks of pier: .*--at x,z/);
+  assert.equal(sunkSaid(run('2,10').stands), null);
+  assert.deepEqual(run('2,0.14,10').stands, []);
+  assert.deepEqual(run('2,2,10').stands, []);
 });
 
 test('the words: a refusal says what is missing; a line takes a title; a thing moved into another turns', () => {

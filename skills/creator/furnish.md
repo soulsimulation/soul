@@ -7,16 +7,16 @@ When: buildings, furnishing, placing beside, on, in rows.
   wall or floor would go refuses it.
 - `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: its
   own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
-  doorways and off the stairs; one that does not fit, or whose kind the world does not pin, is dropped and named. A
-  double bed with no room to reach it gives way to `eden:bunk`, and the answer says so; where none fits,
-  `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends none.
-- Where things go, from your copy (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
+  doorways and off the stairs; one that does not fit is named. A double bed with no room gives way
+  to `eden:bunk`; where none fits, `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends none.
+- Where things go (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
   `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
-  (the nearest free). A name two things share: `name-ambiguous`, ids in `choices`.
-- `place <kind> --at x,z` stands on what lies there: a room's floor, a pier's or bridge's deck, else the ground (`stands_in` names a room or deck). By relation, as `move` (`chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
+  (the nearest). A name two things share: `name-ambiguous`, ids in `choices`.
+- `place <kind> --at x,z` stands on what lies there: a room's floor, a deck (pier, bridge; under it: x,y,z), the ground.
+  By relation, as `move`: `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
   north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
-- Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
+- Many at once, all or none: `--along <path|id> --count <n> [--step m]`;
   `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` 1..n west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at
   most 64; `--facing` turns all). One refusal places none: `check` first.
 - Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);

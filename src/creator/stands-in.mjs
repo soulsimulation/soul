@@ -6,7 +6,7 @@
 // It is read from the walked surfaces of the copy's floors and from no list of kinds.
 
 import { floorsOn, inside, turn } from './under-ground.mjs';
-import { worldPose } from './named.mjs';
+import { conj, qmul, signed, unit, worldPose } from './named.mjs';
 
 /** Fields of a node: its outline, a floor's walked surfaces, and the mark on a floor the world laid itself. */
 const F = { OUTLINE: 11, SURFACES: 14, LAID: 173 };
@@ -44,30 +44,61 @@ export function standsIn(nodes, ground, [x, y, z], { laid = false, may = () => t
 
 /** The point `[x, z]` at height `y`, µm in the frame of `ground`, in `id`'s own frame: `[x, z, y]`. */
 function local(byId, ground, id, [x, z], y) {
-  const without = new Map(byId);
-  without.delete(ground);
-  const f = worldPose({ byId: without }, id), [w, a, b, c] = f.q, p = turn([w, -a, -b, -c], [x - f.at[0], y - f.at[1], z - f.at[2]]);
+  const f = worldPose({ byId: turnless(byId, ground) }, id), [w, a, b, c] = f.q, p = turn([w, -a, -b, -c], [x - f.at[0], y - f.at[1], z - f.at[2]]);
   return [p[0], p[2], p[1]];
 }
 
 /**
  * The batch with a parent for each new thing at a point: one with no `in` stands in what lies there, one in the open
  * ground (`ground`, its id) on the deck the world laid over it. A thing in a slot, or with a parent named, is left as it
- * is. `nodes()` is the copy's, asked for once and only when an operation needs it; `may(parent id, kind)` whether that
- * parent takes that kind. Gives `{ ops, stands: [{ name, in, on }] }`.
+ * is. `nodes()` is the copy's, asked for once and only when an operation needs it; `laid(id)` whether that is a deck the
+ * world laid; `may(parent id, kind)` whether that
+ * parent takes that kind. A turn its creator gave is one on the ground, and is written in the new parent's frame; with
+ * none it stands as that parent does. Gives `{ ops, stands: [{ name, in, on, under_m? }] }`, `under_m` how far down in a
+ * deck's planks a thing was put by the height given.
  */
-export function withParents(ops, { ground, nodes, may = () => true }) {
+export function withParents(ops, { ground, nodes, may = () => true, laid }) {
   const stands = [];
   let all;
+  laid ??= (id) => (all ??= nodes()).some((n) => n.id === id && n.fields?.[F.LAID] !== undefined);
   const out = ops.map((o) => {
     if (o?.op !== 'place' || !Array.isArray(o.at) || o.slot !== undefined && o.slot !== null || !ground) return o;
     const named = o.in !== undefined && o.in !== null;
-    if (named && String(o.in) !== String(ground)) return o;
+    if (named && String(o.in) !== String(ground)) return laid(String(o.in)) ? onPlanks(o, all ??= nodes(), stands) : o;
     const s = standsIn(all ??= nodes(), String(ground), o.on_ground ? [Number(o.at[0]), undefined, Number(o.at[2])] : o.at.map(Number), { laid: named, may: (id) => may(id, o.kind) });
     if (!s) return named ? o : { ...o, in: ground };
     const { on_ground: _, ...rest } = o;
     stands.push({ name: o.name ?? 1, in: s.in, on: s.on });
-    return { ...rest, in: s.in, at: s.at };
+    return { ...rest, in: s.in, at: s.at, ...turnIn(all, String(ground), s.in, o) };
   });
   return { ops: out, stands };
+}
+
+const Q = 2 ** 30, turnless = (byId, ground) => { const m = new Map(byId); m.delete(ground); return m; };
+/** `o`'s turn, given in the ground's frame, in `id`'s: its `yaw` (millidegrees) or `orientation`, whichever it has. */
+function turnIn(nodes, ground, id, o) {
+  if (o.yaw === undefined && o.orientation === undefined) return {};
+  const { q } = worldPose({ byId: turnless(nodes.map((n) => [n.id, n]), ground) }, id);
+  if (o.orientation !== undefined) return { orientation: signed(qmul(conj(q), unit(o.orientation.map(Number))).map((c) => Math.round(c * Q) || 0)) };
+  const own = (2 * Math.atan2(q[2], q[0]) * 180_000) / Math.PI;
+  return { yaw: ((Math.round(Number(o.yaw) - own) % 360_000) + 360_000) % 360_000 };
+}
+
+/** A thing put in a deck the world laid: given x,z it stands on the plank there, whose height is not the deck's zero;
+ *  given a height under the plank it is left so, and `stands` says how far down it is. */
+function onPlanks(o, nodes, stands) {
+  const deck = nodes.find((n) => n.id === String(o.in));
+  if (deck?.fields?.[F.LAID] === undefined || !Array.isArray(deck.fields[F.SURFACES])) return o;
+  const [x, y, z] = o.at.map(Number), plank = deck.fields[F.SURFACES].find(([, ring]) => Array.isArray(ring) && inside([x, z], ring.map(([a, b]) => [Number(a), Number(b)])));
+  if (!plank) return o;
+  const top = Number(plank[0]), { on_ground: given, ...rest } = o;
+  if (given) return { ...rest, at: [x, top, z] };
+  if ((top - y) * 1000 > ON_UM && (top - y) * 1000 < STOREY_UM) stands.push({ name: o.name ?? 1, in: deck.id, on: deck.parent, under_m: (top - y) / 1000 });
+  return o;
+}
+
+/** What an answer says of things put down in a deck's planks (`stands_in`), or null for none. */
+export function sunkSaid(stands) {
+  const low = (stands ?? []).filter((s) => s.under_m !== undefined);
+  return low.length ? `${low.length === 1 ? 'it is' : `${low.length} things are`} ${low[0].under_m.toFixed(2)} m down in the planks of ${low[0].on}: a deck's height 0 is not its planks; --at x,z, with no height, stands on them` : null;
 }

@@ -1659,6 +1659,8 @@ export function relationOf(words, spacing) {
   if (solved.length > 1 || (solved.length && (r.beside !== undefined || r.on !== undefined))) throw usage('one relation at a time: --beside, --on, --near, --inside, --against, --along or --between');
   return [r.beside, r.facing, r.on, ...solved].some((x) => x !== undefined) ? r : null;
 }
+/** Whether a relation turns the thing to another, whose place may be in another parent's frame. */
+export const facesThing = (r) => r?.facing !== undefined && !COMPASS[r.facing];
 const withoutRelation = (words) => {
   const args = [...words];
   for (const k of ['--beside', '--dir', '--dist', '--facing', '--near', '--inside', '--against', '--count']) takeOpt(args, k);
@@ -1746,9 +1748,17 @@ export function resolve(req, relation, world) {
       let d;
       if (point) d = point;
       else {
-        const other = known(relation.facing);
+        const other = known(relation.facing), into = o.in ?? (o.op === 'move' ? self?.parent : null) ?? ground;
         if (!other.at || !here) throw Object.assign(new Error(`cannot face ${relation.facing} from here`), { code: 'relation-unknown' });
         d = [other.at[0] - here[0], other.at[2] - here[2]];
+        // a thing in another parent has its place in that one's frame: both are read on the world's plan, and the turn
+        // is written in the frame this one stands in (with no parent named, the ground's: soulsimulation/soulsimulation#11484)
+        if (into !== null && String(other.parent) !== String(into)) {
+          const plan = copySpace(world.space ?? []), there = plan.planOf(other.id) && plan.pointOf(other.id, [0, 0, 0]);
+          if (!there) throw Object.assign(new Error(`cannot face ${relation.facing} from here: it is in ${other.parent}`), { code: 'relation-unknown' });
+          const [x, z] = plan.toLocal(String(into), there);
+          d = [x - here[0], z - here[2]];
+        }
       }
       o.yaw = ((Math.round((Math.atan2(d[0], d[1]) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
     }
@@ -2440,7 +2450,7 @@ if (isMain(import.meta.url)) {
       // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
       // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
       const now = asked.req.op === 'check' ? { now: true } : {};
-      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space', ...now }, 15_000) : null;
+      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) ? await ask({ op: 'space', ...now }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
       const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined ? { entries: kindsHere() } : {}) });
