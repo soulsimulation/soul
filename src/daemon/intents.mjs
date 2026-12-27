@@ -244,7 +244,7 @@ export function actsOf(words, { resolve = false, bound } = {}) {
   // a thing's forms, or null when its kind is not in the copy (then nothing is read as the body's in its place)
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
   const list = words.map(String), kindSits = new Map();
-  const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS }))).get(w);
+  const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS, shown: (name) => Boolean(findOne?.(name, null)?.exact?.length) }))).get(w);
   // soulsimulation#10850: an act of several words with its thing, not quoted (`act put out the fire`): one phrase, not acts by turns
   if (list.length > 1 && list.every((w) => /^[\p{L}\p{N}'’_.-]+$/u.test(w) && !ID.test(w) && !w.startsWith('-'))) {
     const phrase = phraseAct(list.join(' '), wrong(), { together: COMMANDS.has(list[0]) ? 'command' : 'list' });
@@ -269,6 +269,8 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     const word = form.replace(/-/g, '_');
     return (MOVES.has(word) || Object.hasOwn(own().forms, word) || (isActWord(form, wrong()) && !oneMatch(NS, form, wrong()))) && !nameGoesOn(list, i);
   };
+  /** soulsimulation/soulsimulation#11390: the thing a steer names, kept with the drive its words are read as, at that place in the list. */
+  let steers = null;
   /** A Soul in the copy goes by this name: `sit:Ada` is no kind to sit on. */
   const aSoul = (w) => { const n = w.toLowerCase(); return [...(rows ??= rowsOf(copy)).values()].some((r) => r.soul !== undefined && String(r.name).toLowerCase() === n); };
   for (let i = 0; i < list.length; i++) {
@@ -304,16 +306,18 @@ export function actsOf(words, { resolve = false, bound } = {}) {
     if (driven && (wheel[2] === 'steer' || (!byCourse && wheel[2].replace(/-/g, '_') === driven.form))) {
       const after = list[i + 1], more = after === undefined || /^[a-z_]+=|:/i.test(after) || ID.test(after) ? 0 : nameGoesOn(list, i);
       const to = /^(?:toward|to|at|place)=(.+)$/i.exec(after ?? '')?.[1] ?? (after !== undefined && ID.test(after) ? after : null);
+      const point = !to && !more && /^[xz]=/.test(after ?? '');
+      if (!point) steers = { at: i, car: wheel[3] };
       if (to) { list.splice(i, 2, `drive:${to}`); i--; continue; }
       if (more) { list.splice(i, 1 + more, `drive:${list.slice(i + 1, i + 1 + more).join(' ')}`); i--; continue; }
-      if (!/^[xz]=/.test(after ?? '')) { list.splice(i, 1, 'drive:'); i--; continue; }
+      if (!point) { list.splice(i, 1, 'drive:'); i--; continue; }
       if (!byCourse) { list.splice(i, 1, `carrier:steer:${wheel[3]}`); i--; continue; } // a point in metres: the engine's own steer
     }
-    const ofWorld = prefixed(i);
-    if (!ofWorld && driveWords(w) !== null && !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive)) {
+    const car = steers?.at === i ? steers.car : undefined, ofWorld = !car && prefixed(i);
+    if (!ofWorld && driveWords(w) !== null && (car || !(ID.test(driveWords(w)) && formsOf(driveWords(w))?.drive))) {
       const more = nameGoesOn(list, i);
       if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
-      const said = driveWords(w), ctx = { ...driveCtx(), beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
+      const said = driveWords(w), ctx = { ...driveCtx(), car, beside: (words) => saidPlace(words, rows ??= rowsOf(copy)), pointBeside: (p, r) => pointSaid(p, r, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row }) };
       if (said && !ID.test(said) && !pointOf(said) && !resolve) throw resolvable(Object.assign(new Error(`drive:${said}: its place is looked up on the current copy`), { code: 'drive-looked-up' }));
       const a = driveAct(said, ctx);
       if (a.word) { list.splice(i, 1, a.word); i--; continue; }

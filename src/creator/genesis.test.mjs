@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
+import { cloneFile } from './things.mjs';
 import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, plainValue, viewOf, modelsNamed, standsUnboxed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
 import { setsAsked } from './import-record.mjs';
@@ -385,6 +386,9 @@ test('soulsimulation/soulsimulation#11065: a hill comes in without boxes as it s
   // the same hill here already stays as it is: nothing is set on it, and it is not said to differ
   const here = importOf(world(S, [hill(2)]), world(T, [put(`${T}-2`, 'hill', G, [110, 0, -140], { 12: [] })]), { unboxed });
   assert.deepEqual([drain(here), here.kept?.length ?? 0], [[], 0]);
+  // #11240: one copied in its own world (`clone`) has none either
+  const own = world(T, [put(`${T}-2`, 'hill', G, [110, 0, -140])]), copied = importOf(cloneFile(own.nodes, `${T}-2`, { at: [-90, 40] }).file, own, { copy: true, unboxed });
+  assert.deepEqual(solids(copied), [['hill', []]]);
   // by the record: a thing (a chair, a load that is carried), and a place with boxes, ways or a building's plan of its own, are none
   for (const [entry, is] of [[{ owner: 'place', geometry: { bounds_mm } }, true], [{ owner: 'thing', geometry: { bounds_mm } }, false], [{ owner: 'place', geometry: { bounds_mm, solids_mm: box } }, false], [{ owner: 'place', geometry: { bounds_mm, stairs: [] } }, false],
     [{ owner: 'place', geometry: { bounds_mm, floors: [] } }, false], [{ owner: 'place', geometry: { bounds_mm }, building: {} }, false], [undefined, false]]) assert.equal(standsUnboxed(entry), is, JSON.stringify(entry));

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
+import { moveForm, onGround, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 
 const pkg = process.env.SOULS_REPLICA_PKG ?? join(resolve(dirname(fileURLToPath(import.meta.url)), '../..'), 'kit/lib');
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
@@ -48,4 +48,10 @@ test('soul#196: what waits for a rise: on the local check, a move elsewhere it r
   assert.equal(waitsForRise([onSeat], { onId: 's1', refused: true, verdict: free }), false, 'an act on the seat itself');
   assert.equal(waitsForRise([rise], { onId: null, refused: true, verdict: free }), false);
   assert.equal(waitsForRise([], { refused: true, verdict: free }), false);
+});
+
+test('soulsimulation#11396: a walk to a point as an act\'s words give it is asked about as it is sent', () => {
+  assert.deepEqual(onGround({ verb: 'eden:walk', point: [3e6, -4e6] }).point, [3e6, 0, -4e6]);
+  const whole = { verb: 'eden:walk', point: [1, 2, 3] }, thing = { verb: 'eden:walk', this: 'x' };
+  assert.deepEqual([onGround(whole), onGround(thing), onGround(undefined)], [whole, thing, undefined]);
 });
