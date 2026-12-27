@@ -326,7 +326,7 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
     const set = await setupCommand(home, ['--yes'], { ...computer, pin, get: async () => new Response(archive, { status: 200 }) });
     assert.deepEqual([set.ok, set.ready], [true, true], JSON.stringify(set));
 
-    const again = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, cwd: root, setup: computer });
+    const again = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, cwd: root, env: { SOULS_PICTURES: join(apps, 'souls-pictures') }, setup: computer });
     assert.deepEqual([again.ok, again.picture, again.next], [true, join(root, 'first-build.png'), undefined]);
     assert.equal(readFileSync(join(root, 'first-build.png'), 'utf8'), 'stand-in picture');
   } finally {

@@ -181,7 +181,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { whileGoing } from '../home/held.mjs';
 import { EXIT_KEPT_FROM, KEPT_FROM, atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/operator.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
@@ -190,6 +190,7 @@ import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../f
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
+import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
@@ -248,10 +249,11 @@ import { BuildWaits, ownWay, waitLine } from './build-waits.mjs';
 import { BuildParts } from './build-parts.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { wrongPlace } from '../schedule/bind.mjs';
-import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, makerOf, onEvent as dueOnEvent, overLines, pruneOccurrences, readSchedule, removeEntry, rung, rungBefore, runOver, runsOver, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
+import { flushed } from '../home/flushed.mjs';
 import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
@@ -266,7 +268,8 @@ import { Keep } from '../sync/keep.mjs';
 import { longDial, reconnectWait } from './reconnect.mjs';
 import { fetchFresh, patient } from '../home/fetch.mjs';
 import { ARCHIVED, ARCHIVED_ASKED, archivedSay, archivedWait, askAfter, askArchived, askEvery } from './archived.mjs';
-import { ARRIVES_MS, joinStands } from './arrival.mjs';
+import { SURE_MS, clearTaken, noteTaken, takenAnswer, takenFrom } from '../home/taken.mjs';
+import { ARRIVES_MS, joinStands, sendJoin } from './arrival.mjs';
 import { actsOf, carrierParams, intentArgs, notACommand, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, placesFor, readOnTheCopy, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, unreadEdits, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, prayerRefused, bind as bindPrayers } from './ops-prayers.mjs';
@@ -473,7 +476,7 @@ const counts = { apply: null, sent: 0, answered: 0, connects: 0, resumed: 0, can
 const viewKinds = [];
 let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
-const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
+const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, took: (keys) => { if (rung(state.schedule.marks, keys)) save(); }, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
@@ -859,7 +862,7 @@ function printedOf(listener, at, { again = at === null } = {}) {
     wakes.notPrinted(listener, of(back, 'wakeId'), Date.now(), { again });
     for (const l of back) u.untell.get(l)?.();
   }
-  wakes.taken(of(shown, 'wakeId')); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
+  wakes.taken(of(shown, 'wakeId'), { told: at !== null }); // after `notPrinted`, which gives the turn back only when no wake of the hand was printed
   if (shown.length) {
     for (const l of shown) if (l.kind === 'mail') handMail(l.id);
     if (!of(shown, 'wakeId').length) listDelivery(shown.filter((l) => !u.untell.has(l)));
@@ -1151,6 +1154,17 @@ const movesOf = new Map(); // sequence → its move's form (C14), until answered
 const joinsOf = new Set(); // own join sequences: only a successful receipt requests a post-birth copy
 
 // --- The socket to the gateway ------------------------------------------------------------------------------------
+// soulsimulation/soulsimulation#11063: a Soul's token the world refuses for good (`../home/taken.mjs`). A creator's seat, an
+// operator's and a hosted chat's have their own words. `wasTaken`: noted by a run before this one, so one refusal is enough.
+const endsTaken = () => seat.grant.actor !== 'creator' && !operating && process.env.SOULS_HOSTED !== '1';
+let wasTaken = takenFrom(home, soul) !== null, takenGone = false; // the note, also one about an older token, goes at the first sign-in
+const isTaken = () => endsTaken() && refusals >= (wasTaken ? 1 : 2);
+const TAKEN_TOLD_MS = 500, TAKEN_ASKED_MS = 8000;
+/** Waits for the world's word on a Soul noted as taken: whether it still is (false too when the world does not answer). */
+async function askedTaken() {
+  for (const end = performance.now() + TAKEN_ASKED_MS; wasTaken && !isTaken() && performance.now() < end;) await new Promise((ok) => setTimeout(ok, 20));
+  return isTaken();
+}
 let ws = null, signedIn = false, attempt = 0, refusals = 0, stopping = false, since = Date.now(), signedInAt = 0;
 let replacedAt = null; // when another client of this Soul took it, while this daemon waits for its next command
 let unopened = 0; // dials since the last that opened a socket
@@ -1777,11 +1791,9 @@ function arrive(synced = false) {
   if (!again && (state.sequence > 0 || hasBody())) { state.arrived = true; save(); return; } // born by its own first intent, or left
   const name = givenName();
   if (!name) return;
-  state.arrived = true;
-  state.arrival = sendIntent(['life:join'], { words: name }).sequence;
+  sendJoin(state, () => sendIntent(['life:join'], { words: name })); // it is written down as it is sent, whole
   joinedAt = performance.now();
   log(`arrived: life:join sent as ${JSON.stringify(name)}${again ? ', again' : ''}: the Soul had no body in the world`);
-  save();
 }
 /** How this client's own join stands (`joinStands`), while nothing else ever went for the Soul and it has no body; else null. */
 const ownJoin = () => (state.arrival && state.sequence === state.arrival && !hasBody() ? joinStands({
@@ -1977,11 +1989,19 @@ function dial() {
       }
       let { kind, a, b, c, d, names, op, detail: said } = answerParts(wire.wireFrame(bytes));
       if (kind === 'outcome') {
-        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.close(); return; }
+        if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
+          if (isTaken() && !stopping) {
+            try { noteTaken(home, soul, seat.gateway); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
+            log('this computer may not play this Soul any longer: ending');
+            setTimeout(() => stop(null), TAKEN_TOLD_MS); // those waiting have read why by then
+          }
+          sock.close(); return;
+        }
         if (a === 'stream.resumed') counts.resumed++;
         if (a === 'stream.cannot-resume') counts.cannotResume++;
         log(`signed in: ${a}`);
         refusals = 0;
+        if (!takenGone) { wasTaken = false; takenGone = true; clearTaken(home, soul); }
         downSince = null;
         archived = archivedDue = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
@@ -2123,7 +2143,8 @@ function dial() {
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
     // keeps repeating backs off to minutes too (souls#6351).
-    const wait = reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
+    // #11063: asked again at once only when this very dial was refused, not while no gateway answers
+    const wait = sock.refused && endsTaken() && refusals === 1 ? SURE_MS : reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
     // Signed in, this socket held the Soul and a newer client took it. Not signed in, it asked only if free and a live
     // client holds it; unless its agent asked meanwhile (`takeBack`): then it falls through, and the Soul is taken.
     const held = step === 'stream';
@@ -2351,7 +2372,7 @@ function remember(entries, { named = false } = {}) {
 const MEMORY_UNREAD = 'What you remember could not be read this time.';
 function remembered(rows, metres) {
   try {
-    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id) });
+    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id), over: overLines(scheduleNow(), state.schedule.marks) });
     return memory ? { memory } : {};
   } catch (e) {
     log(`memory not read: ${String(e.message ?? e).slice(0, 200)}`);
@@ -2921,7 +2942,7 @@ function rideNow(rows) {
       waits: v?.moving && v.steer?.does === 'waits' ? nameSaid(rows.get(v.steer.who)?.name, 'something in its way') : null,
       drive: d && d.car === on.row.id ? { name: d.goal.name, left_s: left ? Math.max(0, Math.round((Date.parse(left) - Date.now()) / 1000)) : null } : null }) };
   }
-  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
+  return aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal(), driver: (row) => lineDriver(row, c) });
 }
 
 // soulsimulation/soulsimulation#4932: the drive this Soul has under way (`act drive:<place>`), one act from its first steer to
@@ -2950,8 +2971,8 @@ const driveLegs = (from, to) => routeOf(roadsOf(rowsOf(copy)), from, to).legs;
 const driving = driveKeeper({
   kept: () => state.drive ?? null, keep: (d) => { if (d) state.drive = d; else delete state.drive; save(); },
   // A further steer is the drive's own, not one more act of the Soul's: `now`, `stop` and `pending` go by the drive.
-  steer: (car, to) => {
-    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] } }).params, basis: state.cursor, automatic: true });
+  steer: (car, to, near) => {
+    const { sequence } = sendIntent(['carrier:steer'], { target: car, params: carrierParams({ verb: 'carrier:steer', args: { x: to[0], z: to[1] }, near }).params, basis: state.cursor, automatic: true });
     const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1);
     return sequence;
   },
@@ -2981,6 +3002,8 @@ function beginDrive(sequence, c) {
   driving.begin({ sequence, car: c.this, goal: c.drive });
   return { ...driveSaid(c), note: `this act ends when you are there; to go elsewhere on the way, act drive:<place>; to stop, act carrier:stop:${c.this}` };
 }
+/** Where this Soul stands, `{ at_m: [x, z] }` in metres: the point `walk:<x>,<z>` and `drive:<x>,<z>` take; nothing with no body here. */
+const standAt = () => { const rows = rowsOf(copy), b = driveCtx().me, at = b && metresAt(rows, b.id); return at ? { at_m: at.map((v) => Math.round(v * 10) / 10) } : {}; };
 /** The drive `c` asks for, in short: what is driven, where to, how far and about how long. */
 function driveSaid(c) {
   const rows = rowsOf(copy), car = rows.get(c.this), at = metresAt(rows, c.this), legs = at ? driveLegs(at, c.drive.at) : [c.drive.at];
@@ -3434,6 +3457,7 @@ const OPS = new Set([
   'help',
   'history',
   'import',
+  'import-look',
   'inspect',
   'kept',
   'lie',
@@ -3480,10 +3504,12 @@ const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second 
 const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
-// the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
+// the world's name when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
 // (intent_limits.txt), and a placed world's key is its 67-byte instance name (place-world.sh), which no verb fits.
 const NS_MOST = 32;
-const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
+// soulsimulation/soulsimulation#11090: a world called like a prefix of the engine's own acts (`carry:turn`, `activity:join`) lends its name to none.
+const ENGINE_NS = new Set(['souls', 'life', 'hands', 'activity', 'carry', 'carrier', 'part']);
+const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.slug) && seat.slug.length <= NS_MOST && !ENGINE_NS.has(seat.slug) ? seat.slug : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
 const PASSIVE = new Set(['bind-acts', 'told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
@@ -3544,7 +3570,7 @@ async function answer(req, conn = null) {
     if (req.do === 'cancel') {
       const intention = intentions().find(i => i.intentionId === req.intentionId);
       if (!intention) return { ok: false, code: 'away-intention-not-found' };
-      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home }); stamp = null; }
+      if (intention.kind === 'schedule') { removeEntry(SCHEDULE, req.intentionId, { home, beside: true }); stamp = null; void flushed(SCHEDULE); }
       else wakes.remove(req.intentionId);
       return awayControl.cancel(req.intentionId, intention.reason);
     }
@@ -3769,7 +3795,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = withRoomFor(brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost }), req.away ? {} : standAt(), lookMost); // where it stands, unless that would cost a name
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
@@ -4242,7 +4268,7 @@ async function answer(req, conn = null) {
       }
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
-    case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
+    case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
@@ -4290,7 +4316,9 @@ async function answer(req, conn = null) {
       const done = plans.op({ ...req, by: req.away ? 'me' : 'owner' });
       if (req.do === 'set' && req.for !== undefined && done.ok !== false) tookUp(req.for);
       if (req.do !== undefined && req.do !== 'list' && errand.settled()) save(); // #10194: decided
-      return { ...done, ...ageNow() };
+      // soulsimulation/soulsimulation#11081: told once it is on disk, so that a power cut after the answer keeps it
+      const lost = ['set', 'go', 'stop'].includes(req.do) && done.ok !== false ? await flushed(planFile(home, soul)) : null;
+      return { ...done, ...(lost ? { unsaved: `the plan is not safely on the disk (${lost}): a power cut now may lose it` } : {}), ...ageNow() };
     }
     case 'event': {
       const e = req.event;
@@ -4431,7 +4459,7 @@ async function answer(req, conn = null) {
         // when this Soul can get off (on a refusal), worked out from the copy (`check/aboard.mjs`).
         const on = rideNow(rows), aboard = aboardWords(on, { refused });
         // soulsimulation/soulsimulation#10182: off a thing on a course, where this Soul stands and that it goes on
-        const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows })) : null;
+        const off = done && r.rodeIn && !on ? offWords(onCourse(rows.get(r.rodeIn), { courseAt: wire.courseAt, now: worldNowOrReal(), rows }), rows.get(r.rodeIn) && lineDriver(rows.get(r.rodeIn), driveCtx())) : null;
         // A dance or a workout with something in hand is refused `hand_not_empty`: name it and how to put it down.
         const held = refused && r.answers.at(-1)?.reason === 'hand_not_empty' ? holdingOf(rows, () => false).holding?.[0] : null;
         const why = aboard ?? (held ? `holding ${nameSaid(held.name)} (${held.id}): put it down first (set-down ${held.id} here), then send it again` : null);
@@ -4541,7 +4569,10 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
+        if (isTaken() && req.op !== 'stop') return takenAnswer(home, soul);
         const run = () => requestAuthority.run(req.away ?? null, () => garbage.during(op, () => busy.time(`cmd:${op}`, () => answer(req, c))));
+        // started again under a note: the world is asked first, so nothing is answered from the old copy meanwhile
+        if (wasTaken && endsTaken() && !['stop', 'log'].includes(req.op)) return askedTaken().then((gone) => (gone ? takenAnswer(home, soul) : run()));
         return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
@@ -4803,6 +4834,7 @@ function startRoutine(e, now, late) {
   try {
     const r = plans.op({ do: 'set', steps: e.plan, by: ruleMaker(e), routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
     s.marks[e.key].plan = r.plan.id;
+    runOver(s.marks, plans.plan);
     log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
   } catch (err) {
     s.marks[e.key] = { at: now, failed: err.code ?? 'refused' };
@@ -5072,8 +5104,11 @@ const plans = planRunner(planFile(home, soul), soul, runs = {
     save();
   },
   served: (id, state, outcome) => { if (mail.has(id)) closeMail(id, state, outcome); },
+  over: (plan) => { if (runOver(state.schedule.marks, plan)) save(); }, // a rule's run is over: `rule` and `look` say so
   log,
 });
+if (runsOver(state.schedule.marks, plans.plan)) save(); // what ended as the client went down, or under an older one
+if (rungBefore(state.schedule, wakes, awayControl.data.claims)) save(); // the same for a wake an older client rang
 plans.resume();
 
 /** A rule's act that is due: it gets up first, as a plan's step does, and one that does not happen is told (`../schedule/due-act.mjs`). */

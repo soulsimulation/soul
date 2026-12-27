@@ -314,6 +314,9 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   return out;
 }
 
+/** Brief `b` with `more` in it where that leaves it under `most` bytes, else as it is: what gives way before any name does. */
+export const withRoomFor = (b, more, most = BRIEF_MOST) => { const all = { ...b, ...more }; return Buffer.byteLength(JSON.stringify(all)) <= most ? all : b; };
+
 /** How far a named place may be for `look` to list it around my body, metres, and how many it lists. */
 export const NAMED_NEAR_M = 50, NAMED_SHOWN = 4;
 /**

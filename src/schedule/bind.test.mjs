@@ -43,6 +43,8 @@ test('a place the thing has not is refused when the rule is made, with those it 
   const sofa = { slots: { seat_1: {}, seat_2: {}, arm_l: {} }, forms: { sit: { takes: { seat: { type: 'slot', of: ['seat_1', 'seat_2'], select: { in: 'this' } } } } } };
   assert.deepEqual(says('sit', { seat: 'middle' }, sofa).choices, ['seat_1', 'seat_2'], 'the places this act takes');
   assert.equal(says('sit', { seat: 'arm_l' }, sofa), null, 'a place it has is left to the world');
+  const move = (args) => wrongPlace([{ this: id(9), verb: 'eden:sit', ...(args ? { args } : {}) }], [`sit:${id(9)}`], () => sofa, () => 'Sofa');
+  assert.deepEqual([move({ seat: 'middle' })?.choices, move({ seat: 'seat_2' }), move()], [['seat_1', 'seat_2'], null, null], 'as the client reads a sit: a move with no form');
   assert.equal(says('board', { place: 'middle' }, punt, ['board:punt', 'place=middle']), null, 'a kind: which one is chosen when the rule is due');
   assert.deepEqual([says('watch', { from: 'row_9' }), says('wave', { place: 'x' }), says('board', { place: 'middle' }, undefined), says('board', { place: 'middle' }, null)], [null, null, says('board', { place: 'middle' }), null]);
 });
