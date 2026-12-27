@@ -5137,6 +5137,7 @@ const unsaved = []; // what a stop could not write, each { file, code, detail }
  * What it could not write is named in the answer (`unsaved`), and the daemon ends all the same (soulsimulation/soulsimulation#10027).
  */
 function stop(c, said, quit = false) {
+  const heard = quit && (listeners > 0 || listenOff !== null); // soul#776: `quit` then looks once more
   if (!ended) {
     stopping = true;
     log(quit ? 'stopping: the owner quit' : 'stopping');
@@ -5163,7 +5164,7 @@ function stop(c, said, quit = false) {
   // #8723: answers made before the stop and waiting for their lines (`sending`) go out first; a caller gone before its
   // answer is not waited for.
   setTimeout(() => process.exit(0), 1000).unref();
-  if (said && unsaved.length) said = JSON.stringify({ ...JSON.parse(said), unsaved }) + '\n';
+  if (said && (unsaved.length || heard)) said = JSON.stringify({ ...JSON.parse(said), ...(unsaved.length ? { unsaved } : {}), ...(heard ? { listened: true } : {}) }) + '\n';
   const sent = Promise.allSettled([...sending]);
   if (!c || c.destroyed) sent.then(() => process.exit(0));
   else sent.then(() => c.end(said, () => process.exit(0)));

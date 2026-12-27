@@ -287,6 +287,7 @@ import { taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
+import { quitSince, stillRuns, untilQuit } from './quit-mark.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
@@ -361,7 +362,8 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     return NEXT_EXIT.stopped;
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
-  const askOf = (soul, name) => ({ soul, name: name ?? null, front: frontOf({ id: soul, name }, listSouls(home)), ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) });
+  const askOf = (soul, name) => ({ soul, name: name ?? null, front: frontOf({ id: soul, name }, listSouls(home)),
+    ask: untilQuit((r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }), quitSince(home, soul)) });
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => askOf(soul, names.get(soul)));
   // soulsimulation/soulsimulation#9535: with none named it listens for all, one paired while it waits too; and a run for
   // several Souls ends with who has a turn now and who has not, `woken` keeping for each what woke it, for its `turn`.
@@ -1333,7 +1335,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const carried = globalThis[STREAM_CARRY] ?? null;
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
-        const code = await stream(ask, (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
+        const code = await stream(untilQuit(ask, quitSince(home, soul)), (l) => process.stdout.write(cleanLine(JSON.stringify(l)) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
           update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
@@ -1414,6 +1416,12 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, pendingOffers(home, soul));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
+      // soul#776: "stopped" is said once it is true: a listener that was open (one of an older client starts the Soul again)
+      if (req.quit && answer?.listened) {
+        delete answer.listened;
+        const back = await stillRuns(home, soul, { name: listSouls(home).find((s) => s.id === soul)?.name ?? null, prefix: `${commandPrefix()} ` });
+        if (back) answer = { ...back, ...(answer.unsaved ? { unsaved: answer.unsaved } : {}) };
+      }
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);
       // K29: a wait that reached its time limit is a turn that found nothing: counted on the home's list, never charged.
       if (req.op === 'wait' && answer?.timedOut === true) recordTurn(home, { at: Date.now(), cause: 'a wait reached its time limit', souls: [soul], charged: false, why: 'found nothing' });

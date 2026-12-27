@@ -2,6 +2,7 @@
 // every open message and unhandled wake (`replay`), then each new one. It holds the owner's presence while it runs
 // (D1; `--no-hold` does not), so no away turn runs beside a live chat. A failure is a line, never a silent retry.
 
+import { QUIT, QUIT_SAID } from './quit-mark.mjs';
 import { randomUUID } from 'node:crypto';
 import { STREAM_FATAL, STREAM_KINDS } from '../daemon/stream-lines.mjs';
 import { CHARS_LEAST, cutLine, printed, shownWhole } from './fit.mjs';
@@ -56,7 +57,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
   if (hold) {
     const first = await claim('claim');
     if (STREAM_FATAL.has(first?.code)) { line({ kind: 'error', code: first.code, detail: first.detail ?? null, fatal: true }); return finish(1); }
-    if (first?.ok !== true) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
+    if (first?.ok !== true && first?.code !== QUIT) line({ kind: 'error', code: first?.code ?? 'presence', detail: 'presence was not held: away turns may run beside this chat', fatal: false });
     // A lease that lapsed (the computer slept) is claimed again; a stop releases it and ends the stream at its read.
     renewing = setInterval(async () => { const r = await claim('renew'); if (r?.ok !== true) await claim('claim'); }, HOLD_RENEW_MS);
     renewing.unref?.();
@@ -91,6 +92,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, tu
       .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
+    if (got?.code === QUIT) { line({ kind: 'stopped', why: 'quit', say: QUIT_SAID }); return finish(0); }
     if (got?.ok !== true) {
       // souls#6839: the hand-over stops the daemon once the new client is installed: the listener moves at once.
       const to = moved ? moved() : null;
@@ -191,6 +193,7 @@ export async function next(souls, print, { within = null, now = false, chars = n
         .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
       const got = await Promise.race([asked, ended.then(() => null)]);
       if (got === null) { asked.then((g) => { if (g?.lines?.length) late.push(itemsOf(soul, g)); }); return null; }
+      if (got?.code === QUIT) return ofSeveral() ? { dropped: 'off', soul } : { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'quit', say: QUIT_SAID } };
       if (got?.ok !== true) {
         // soulsimulation#9535: one of several that cannot go on, or was told to stop, leaves the others listened for
         if (STREAM_FATAL.has(String(got?.code)) && ofSeveral()) return { dropped: 'broken', soul, code: got.code, detail: got.detail ?? null, news: several.cannot?.(soul, got.code) === true };
