@@ -111,7 +111,7 @@ test('adopt says that a model lights what is near; an owner who wants none, or o
   const adopt = () => runAdopt({ file, kind: 'mine:pot' }, io), earlier = (lights) => { const r = JSON.parse(readFileSync(record, 'utf8')); writeFileSync(record, JSON.stringify({ ...r, looks: { ...r.looks, lights } })); };
   write(glowing('#ffcc88'));
   const first = await adopt(), own = first.record.looks.lights;
-  assert.match(first.lights, /^one place in it glows and lights what is near \(`looks.lights`\)\. Tell your owner; for none write \[\] there/);
+  assert.match(first.lights, /^one place in it glows: the record names it as a light on what is near \(`looks.lights`\), seen where the page draws such lights\. Tell your owner; for none write \[\] there/);
   earlier([]);
   for (const s of ['a', 'b', 'b']) { sent = s; const again = await adopt(); assert.deepEqual(again.record.looks.lights, []); assert.match(again.lights, /^none, as the record before says/); }
   // the same model keeps the ones that stand in its record; a new one has its own

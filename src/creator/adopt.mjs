@@ -346,8 +346,8 @@ function wroteIn(file, model) {
     return { off: Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object' && r.field === undefined) : [], lights: Array.isArray(lights) && (!lights.length || was === model) ? lights : null };
   } catch { return { off: [], lights: null }; }
 }
-/** That it lights what is near, in a line: nobody asked for it, the model's glowing surfaces did. */
-const lightsSaid = (lights, kept) => (lights?.length ? { lights: `${lights.length === 1 ? 'one place in it glows and lights' : `${lights.length} places in it glow and light`} what is near (\`looks.lights\`${kept ? ', kept from the record before' : ''}). Tell your owner; for none write [] there and \`define\` it` }
+/** That it lights what is near, in a line: nobody asked for it, the model's glowing surfaces did. Not every page draws it yet (soulsimulation/soulsimulation#11565). */
+const lightsSaid = (lights, kept) => (lights?.length ? { lights: `${lights.length === 1 ? 'one place in it glows: the record names it as a light' : `${lights.length} places in it glow: the record names them as lights`} on what is near (\`looks.lights\`${kept ? ', kept from the record before' : ''}), seen where the page draws such lights. Tell your owner; for none write [] there and \`define\` it` }
   : kept ? { lights: 'none, as the record before says (`looks.lights`: [])' } : {});
 
 /** What a model that moves does in the world, in one line: only what fits as it is keeps its movement (models/, `movement.dropped`). */
