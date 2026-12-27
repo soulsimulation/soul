@@ -5,8 +5,10 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { encode } from '../history/day.mjs';
-import { FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, kindsTwice, plainValue, viewOf, modelsNamed, weatherRuleOf } from './genesis.mjs';
+import { cameSaid, FORMAT, OPS_MOST, batchValue, checkFile, depthOf, exportOf, importOf, keptSaid, plainValue, viewOf, modelsNamed, standsUnboxed, weatherRuleOf } from './genesis.mjs';
 import { rowsOf } from '../brief/copy.mjs';
+import { setsAsked } from './import-record.mjs';
+import { knownHere, knownKinds, textOf } from './known-kinds.mjs';
 import { worldOf } from './world.mjs';
 import { requestOf } from './souls-god.mjs';
 
@@ -17,6 +19,10 @@ const world = (scope, rest = []) => ({ format: FORMAT, nodes: [
   node(`${scope}-1`, 'eden:ground@1', `${scope}-0`, { 24: 64000, 25: [[0, 0, { hex: '00' }, { hex: '01' }]] }),
   ...rest,
 ] });
+const hexOf = (t) => ({ hex: Buffer.from(t).toString('hex') });
+const hashOf = (look) => createHash('sha256').update(`{${Object.keys(look).sort().map((k) => `${JSON.stringify(k)}:${JSON.stringify(look[k])}`).join(',')}}`).digest('hex');
+/** A look as a world's ground has it: its name and its record, with the hash of what it says. */
+const lookRow = (ref, colour, more = {}) => { const look = { name: ref.split('@')[0], colour, ...more }; return [hexOf(ref), hexOf(JSON.stringify({ ...look, budget: 1, hash: hashOf(look), ref, by: 'x', born: 0 }))]; };
 const drain = (plan, answer = (ops) => Object.fromEntries(ops.filter((o) => o.op === 'place').map((o) => [o.name, `${T}-${100 + o.name}`]))) => {
   const edits = [];
   for (let ops; (ops = plan.next());) { edits.push(ops); plan.took(answer(ops)); }
@@ -31,13 +37,13 @@ test('a world into itself: every node is matched by id and nothing is sent', () 
 });
 
 test('the looks a file\'s ground keeps are added to the world\'s own: its own stay, none twice, and another look of the same name is named', () => {
-  const hex = (t) => ({ hex: Buffer.from(t).toString('hex') }), row = (name, look) => [hex(name), hex(look)];
-  const into = (own, given) => {
-    const [target, file] = [world(T), world(S)];
+  const row = lookRow;
+  const into = (own, given, of = given.map((r) => r[0])) => {
+    const [target, file] = [world(T), world(S, of.map((ref, k) => node(`${S}-${k + 2}`, 'eden:sign@1', `${S}-1`, { 2: ref })))];
     if (own) target.nodes[1].fields[102] = own;
     file.nodes[1].fields[102] = given;
     const plan = importOf(file, target);
-    return { set: drain(plan).flat().map((o) => [o.field, o.value]), said: plan.said };
+    return { set: drain(plan).flat().filter((o) => o.op === 'set').map((o) => [o.field, o.value]), said: plan.said };
   };
   const bench = row('own-bench@1', 'mine'), sign = row('beach-sign@1', 'wood'), palm = row('fan-palm@1', 'green');
   assert.deepEqual(into(null, [sign]), { set: [[102, [sign]]], said: {} });
@@ -45,6 +51,10 @@ test('the looks a file\'s ground keeps are added to the world\'s own: its own st
   assert.deepEqual(into([bench, sign], [sign, palm, palm]), { set: [[102, [bench, sign, palm]]], said: {} });
   assert.deepEqual(into([bench, sign], [sign]), { set: [], said: {} });
   assert.deepEqual(into([bench], [row('own-bench@1', 'theirs'), sign]), { set: [[102, [bench, sign]]], said: { looks_kept: ['own-bench@1'] } });
+  // only those its things name, with what these are made from, and none that isn't what its own hash is of
+  const old = row('old-palm@1', 'dry', { extends: 'fan-palm@1' }), broken = [hexOf('odd@1'), hexOf(textOf(row('odd@1', 'wood')[1]).replace('wood', 'gold'))];
+  assert.deepEqual(into(null, [sign, palm, old, broken], [old[0]]), { set: [[102, [palm, old]]], said: {} });
+  assert.deepEqual(into(null, [sign, broken]), { set: [[102, [sign]]], said: { looks_broken: ['odd@1'] } });
   // The names are the file's: one line each, cut, and the first of many.
   const many = Array.from({ length: 23 }, (_, i) => `a\nb${i} ${'x'.repeat(80)}`), { said } = into(many.map((n) => row(n, 'mine')), many.map((n) => row(n, 'theirs')));
   assert.equal(said.looks_kept.length, 20);
@@ -123,6 +133,11 @@ test('values: bytes, ids, depth', () => {
 test('the command: export and import take a file, made absolute', () => {
   assert.match(requestOf(['export']).req.file, /[\\/]world\.souls\.json$/);
   assert.equal(requestOf(['import', '/w/a.json']).req.file, resolve('/w/a.json'));
+  assert.equal(requestOf(['import', '/w/a.json', '--claim', 'c:1a2b3c4d']).req.claim, 'c:1a2b3c4d');
+  // a process from before looks were known would bring the file in: a look never goes out as an import
+  const look = requestOf(['import', '/w/a.json', '--dry', '--with-land']).req;
+  assert.deepEqual([look.op, look.file, look.land, 'dry' in look], ['import-look', resolve('/w/a.json'), true, false]);
+  assert.throws(() => requestOf(['import', '--dry']), { code: 'usage' });
   assert.throws(() => requestOf(['import']), { code: 'usage' });
 });
 
@@ -132,6 +147,28 @@ test('#3728: a file whose ground is larger grows the world first: its tiles are 
   const edits = drain(importOf(file, world(T)));
   assert.deepEqual(edits[0].map((o) => [o.op, o.node, o.field, o.value?.length]), [['set', `${T}-1`, 25, 3]]);
   assert.deepEqual(edits[1].map((o) => [o.op, o.kind, o.fields?.[20]]), [['place', 'eden:place@1', 'eden:extent'], ['place', 'eden:bench@1', undefined]]);
+});
+
+test('a land too large for one edit goes over in several, each within what an edit holds, and only the tiles that are other', () => {
+  const file = world(S), target = world(T), tile = (x, c) => [x, 0, { hex: c.repeat(4_000_000) }, { hex: '01' }];
+  file.nodes[1].fields[25] = [tile(0, 'a'), tile(1, 'b'), tile(2, 'c'), tile(3, 'd'), tile(4, 'e')];
+  target.nodes[1].fields[25] = [tile(1, 'b'), tile(0, 'f')];
+  const edits = drain(importOf(file, target)).flat();
+  assert.deepEqual(edits.map((o) => [o.op, o.node, o.field, o.rows.map((r) => r[0])]), [['rows', `${T}-1`, 25, [0, 2]], ['rows', `${T}-1`, 25, [3, 4]]]);
+  // stopped after the first, and the owner has shaped a tile of it since: only the second goes over
+  target.nodes[1].fields[25] = [tile(1, 'b'), tile(0, 'a'), tile(2, '9')];
+  const on = drain(importOf(file, target, { had: { set: new Set(setsAsked(edits.slice(0, 1))), land: true } })).flat();
+  assert.deepEqual(on.map((o) => o.rows.map((r) => r[0])), [[3, 4]]);
+});
+
+test('a thing in a slot that this world\'s own list of the kind has not stands at the very same place on the thing; one the list has stays in its slot', () => {
+  const desk = node(`${S}-2`, 'eden:desk@1', `${S}-1`, { 13: [[1, 100, 760, -200, 90000, 4]] }), pot = node(`${S}-3`, 'eden:pot@1', `${S}-2`);
+  pot.pose = { frame: `${S}-2`, slot: 1, at: [-150000, 0, -300000], orientation: [1073741824, 0, 0, 0], support: { which: 2 } };
+  const placed = (has) => drain(importOf(world(S, [desk, pot]), world(T), { slots: (k) => (k === 'eden:desk' ? new Set(has) : null) })).flat().find((o) => o.kind === 'eden:pot@1');
+  assert.deepEqual([placed([1]).slot, placed([1]).atUm, placed([1]).support], [1, [-150000, 0, -300000], undefined]);
+  const on = placed([]);
+  // from the slot's point in the desk's own axes, as the world and the page stand it: the slot's turn is a body's in it
+  assert.deepEqual([on.slot, on.atUm, on.orientation, on.support], [undefined, [-50000, 760000, -500000], [1073741824, 0, 0, 0], { which: 1, node: `${T}-101`, height: 0 }]);
 });
 
 test('#5006 row 33: a title and a calendar entry\'s words go over as words; a words record the file lacks is still not brought', () => {
@@ -338,6 +375,21 @@ test('the only one of its kind on each side is two things, and what stands on th
   assert.equal(brought(importOf(world(S, two), world(T, [put(`${T}-70`, 'post', G, [1, 0, 1])]))).length, 1);
 });
 
+test('soulsimulation/soulsimulation#11065: a hill comes in without boxes as it stood; whatever else has none in the file goes as it always did', () => {
+  const box = [[0, 0, 500, 500, 0, 0, 1000]], bounds_mm = [200000, 40000, 200000], unboxed = (kind) => standsUnboxed({ hill: { owner: 'place', geometry: { bounds_mm } }, place: { owner: 'place', geometry: { bounds_mm } }, street: { owner: 'place' } }[kind.split(/[:@]/)[1]] ?? { owner: 'thing', geometry: { bounds_mm } });
+  const rest = [put(`${S}-3`, 'bench', GS, [3, 0, 3], { 12: box }), put(`${S}-4`, 'chair', GS, [5, 0, 5]), put(`${S}-5`, 'street', GS, [0, 0, 0], { 16: [[0, 5], [9, 5]] }), put(`${S}-6`, 'place', GS, [0, 0, 0], { 11: [[0, 0], [9, 0], [0, 9]] })];
+  const hill = (n, more = {}) => put(`${S}-${n}`, 'hill', GS, [110, 0, -70 * n], more), solids = (p) => drain(p).flat().filter((o) => o.op === 'place').map((o) => [o.kind.split(/[:@]/)[1], o.fields[12]]);
+  assert.deepEqual(solids(importOf(world(S, [hill(2), hill(7, { 12: box }), ...rest]), world(T), { unboxed })), [['hill', []], ['hill', box], ['bench', box], ['chair', undefined], ['street', undefined], ['place', undefined]]);
+  // a file with no such place in it is sent word for word as if nobody had asked
+  assert.deepEqual(drain(importOf(world(S, rest), world(T), { unboxed })), drain(importOf(world(S, rest), world(T))));
+  // the same hill here already stays as it is: nothing is set on it, and it is not said to differ
+  const here = importOf(world(S, [hill(2)]), world(T, [put(`${T}-2`, 'hill', G, [110, 0, -140], { 12: [] })]), { unboxed });
+  assert.deepEqual([drain(here), here.kept?.length ?? 0], [[], 0]);
+  // by the record: a thing (a chair, a load that is carried), and a place with boxes, ways or a building's plan of its own, are none
+  for (const [entry, is] of [[{ owner: 'place', geometry: { bounds_mm } }, true], [{ owner: 'thing', geometry: { bounds_mm } }, false], [{ owner: 'place', geometry: { bounds_mm, solids_mm: box } }, false], [{ owner: 'place', geometry: { bounds_mm, stairs: [] } }, false],
+    [{ owner: 'place', geometry: { bounds_mm, floors: [] } }, false], [{ owner: 'place', geometry: { bounds_mm }, building: {} }, false], [undefined, false]]) assert.equal(standsUnboxed(entry), is, JSON.stringify(entry));
+});
+
 test('a lake, a hill, a street and a named area are of the land: they come with it, and stay away with it, counted, with what is in them', () => {
   const drawn = (id, g, kind, x, more = {}) => put(id, kind, g, [0, 0, 0], { 11: [[x, 0], [x + 9, 0], [x, 9]], ...more });
   const theirs = [drawn(`${S}-9`, GS, 'place', 50, { 18: -200, 20: 'eden:water' }), drawn(`${S}-10`, GS, 'place', 80, { 28: 1 }), put(`${S}-11`, 'street', GS, [0, 0, 0], { 16: [[0, 5], [9, 5]] }), put(`${S}-12`, 'floor', `${S}-11`, [0, 0, 0]), put(`${S}-13`, 'punt', GS, [52, 0, 1], {}, { pose: { frame: GS, at: [52e6, 0, 1e6], orientation: [1073741824, 0, 0, 0], support: { which: 3, node: `${S}-9` } } }), put(`${S}-14`, 'chair', GS, [3, 0, 3])];
@@ -407,11 +459,6 @@ test('the land stays, so a thing stands on this one\'s ground, a house with all 
   assert.deepEqual(importOf(file, mine, { land: true, half, heights: { there, here: () => null } }).nowhere, []);
 });
 
-test('a kind with the plain name of one here and another record is named', () => {
-  const kind = (id, scope, h) => node(id, 'souls:kind@1', `${scope}-0`, { 1: `mine:chair@1220${h}`, 2: { hex: h } }), mine = world(T, [kind(`${T}-7`, T, 'aa')]);
-  assert.deepEqual([['aa'], ['bb']].map(([h]) => kindsTwice(importOf(world(S, [kind(`${S}-8`, S, h)]), mine).placing(), mine)), [[], ['mine:chair']]);
-});
-
 test('what a friend pushed a little, or made wider, is the owner\'s, and stays; two close together are never taken for each other', () => {
   const half = () => [250_000, 250_000, 900_000], at = (x, z) => [x, 0, z], own = world(T, [put(`${T}-20`, 'chair', G, at(5, 5), { 4: 'North' }), put(`${T}-21`, 'chair', G, at(5.6, 5), { 4: 'South' })]);
   const differ = (p) => p.kept.map((k) => [k.here.id.slice(-2), k.stays.join()]);
@@ -457,4 +504,96 @@ test('--over-mine takes the name of a lake, not its level, while the land is the
   assert.deepEqual([sets({}), sets({ land: true })], [[4], [4, 18]]);
   const level = importOf(lake('My lake', -1200), lake('My lake', -200)), says = keptSaid(level, world(S), world(T), (f) => f);
   assert.deepEqual([says.yours_kept[0].differs, says.take_theirs], [['field 18'], undefined], 'what the word does not take, it is not offered for');
+});
+
+test('soulsimulation/soulsimulation#11065: in worlds of any make, what an import would bring is what it brings, and every thing of the file is accounted for', () => {
+  const A = '0'.repeat(32), G = `${A}-1`;
+  let seed = 7; // the same worlds every time
+  const R = (n) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n);
+  const node = (id, kind, parent, at, fields = {}) => ({ id, kind, parent, fields, pose: { frame: parent, at: at.map((v) => v * 1e6), orientation: [1073741824, 0, 0, 0], support: { which: 1, node: parent, height: 0 } } });
+  const base = () => [{ id: `${A}-0`, kind: 'souls:place@1', parent: null, fields: {} }, node(G, 'eden:ground@1', `${A}-0`, [0, 0, 0], { 25: [[0, 0, { hex: '00' }]] })];
+  const grow = (nodes, many, from) => { for (let k = 0; k < many; k++) {
+    const houses = nodes.filter((n) => n.kind === 'eden:house@1'), what = R(8), id = `${A}-${from + k}`;
+    if (what < 2) nodes.push(node(id, 'eden:house@1', G, [R(4) * 20, 0, R(3) * 20]));
+    else if (what === 2) nodes.push(node(id, 'eden:lake@1', G, [0, 0, 0], { 11: [[R(3), 0], [9, 0], [9, 9]] }));
+    else nodes.push(node(id, 'eden:chair@1', houses.length && what > 3 ? houses[R(houses.length)].id : G, [R(3), 0, R(3)], { 5: R(2) }));
+  } return nodes; };
+  const solid = (kind) => /house|chair/.test(kind), at = (n) => String(n.pose.at), total = { no_room: 0, off_land: 0, land: 0 };
+  // a world that takes no thing through another, and no house at its east edge; it names the pair, but not which is past the edge
+  const refuses = (nodes, ops, stood) => {
+    if (ops.some((o) => o.kind === 'eden:house@1' && o.atUm[0] === 60e6)) return 'edge';
+    const here = (id) => stood?.some(([f, n]) => { const by = Number(id.slice(33)) - Number(f.slice(33)); return by >= 0 && by < n; });
+    for (const o of ops) if (o.op === 'place' && solid(o.kind)) {
+      const other = nodes.find((n) => n.parent === o.in && solid(n.kind) && at(n) === String(o.atUm) && !here(n.id))?.id ?? (stood ? undefined : ops.find((x) => x.name < o.name && x.in === o.in && solid(x.kind) && String(x.atUm) === String(o.atUm))?.name);
+      if (other !== undefined) return [o.name, other];
+    }
+    return null;
+  };
+  let made = 1000;
+  for (let world = 0; world < 300; world++) {
+    const both = grow(base(), R(8), 20), mine = grow(structuredClone(both), R(6), 100), theirs = grow(structuredClone(both), R(12), 200), file = { format: FORMAT, nodes: theirs };
+    for (const marked of [false, true]) {
+      const nodes = structuredClone(mine), plan = () => importOf(file, { format: FORMAT, nodes: structuredClone(mine) }, { heights: { here: () => 0, there: () => 0 } }), look = plan(), real = plan();
+      for (let ops; (ops = look.next());) look.took(Object.fromEntries(ops.map((o) => [o.name, `${A}-${made++}`])));
+      for (let ops; (ops = real.next());) {
+        const no = refuses(nodes, ops, marked ? real.stoodHere() : null);
+        if (no) { assert.ok(no === 'edge' ? real.narrow() : real.leave(...no)); continue; }
+        const names = {};
+        for (const o of ops) { names[o.name] = `${A}-${made++}`; nodes.push({ id: names[o.name], kind: o.kind, parent: o.in, pose: { at: o.atUm } }); }
+        real.took(names);
+      }
+      const away = [...real.no_room, ...real.off_land].reduce((n, x) => n + 1 + x.inside, 0), land = (p) => Object.values(p.said.with_the_land ?? {}).flat().length + (p.said.with_the_land_in_them ?? 0), why = `world ${world}`;
+      assert.equal(look.counts.placed, real.counts.placed + away, why);
+      assert.deepEqual([look.counts.matched, look.said, look.left(), real.left()], [real.counts.matched, real.said, 0, 0], why);
+      assert.equal(real.counts.matched + real.counts.placed + away + land(real), theirs.length, why);
+      assert.equal(cameSaid(real).startsWith(`${real.counts.placed} thing`), true);
+      assert.equal(/Nothing stayed away/.test(cameSaid(real)), away + land(real) === 0, why);
+      if (marked) assert.ok(real.no_room.every((x) => !x.beside), why); // its own things stand through each other, as they did there
+      total.no_room += real.no_room.length; total.off_land += real.off_land.length; total.land += land(real);
+    }
+  }
+  assert.ok(Object.values(total).every((n) => n > 50), JSON.stringify(total)); // each of them came up
+});
+
+test('kinds this world\'s release knows are asked for with the first things of them, each by the name the release has it under', () => {
+  const pin = (kind, c) => `${kind}@1220${c.repeat(64)}`, bowl = lookRow('core-bowl@2', 'blue'), hash = (row) => JSON.parse(textOf(row[1])).hash;
+  const known = knownKinds(['{1: "eden:mug"}', `# souls-kind-known page ${pin('eden:shelf', 'a')} 2 1,2`, `# souls-kind-known file ${pin('eden:bowl', 'b')} 0 2=${hash(bowl)}`, `# souls-kind-known page ${pin('eden:rug', 'c')} 0 1`, '# souls-kind-known page eden:plain 0 1', '# souls-kind-known'].join('\n'));
+  assert.deepEqual([...known.keys()], ['eden:shelf', 'eden:bowl', 'eden:rug']);
+  const mug = pin('eden:mug', 'd'), definition = 'souls:kind@1220ee', of = (rows, looks = [bowl]) => { const f = world(S, rows); f.nodes[1].fields[102] = looks; return f; };
+  const thing = (n, kind, ref, more = {}) => node(`${S}-${n}`, pin(kind, 'f'), `${S}-1`, ref ? { 2: hexOf(ref) } : {}, more);
+  const come = (file, how = {}) => { const target = world(T), plan = importOf(file, target, { pinned: [mug, 'eden:ground@1'], known, definition, without: true, ...how }); return { edits: drain(plan), plan, target }; };
+  const shelf = thing(2, 'eden:shelf', 'core-shelf@1'), on = { ...thing(3, 'eden:bowl', 'core-bowl@2'), parent: `${S}-2` };
+  const { edits, plan } = come(of([shelf, on, thing(4, 'eden:shelf', 'core-shelf@2'), thing(5, 'eden:mug')])), places = edits.flat().filter((o) => o.op === 'place');
+  assert.deepEqual(places.map((o) => [o.kind, o.in]), [[definition, `${T}-0`], [definition, `${T}-0`], [pin('eden:shelf', 'a'), `${T}-1`], [pin('eden:shelf', 'a'), `${T}-1`], [mug, `${T}-1`], [pin('eden:bowl', 'b'), places.length ? plan.ids.get(`${S}-2`) : '']]);
+  // the full name alone goes over, and it is the world's own: nothing of the file is in it
+  assert.deepEqual(places.slice(0, 2).map((o) => o.fields), [pin('eden:shelf', 'a'), pin('eden:bowl', 'b')].map((full) => ({ 2: hexOf(full) })));
+  assert.deepEqual(plan.said, { new_kinds: { 'eden:shelf': 2, 'eden:bowl': 1 } });
+  assert.equal(plan.counts.placed, 4, 'a kind is no thing');
+  assert.deepEqual(plan.stands(), { now: 6, of: 6, stood: 0 });
+  assert.equal(cameSaid(plan), '4 things of the file came in. 3 things of the file brought 2 kinds this world did not have (`new_kinds`). Nothing stayed away.');
+  // in a world of a release that knows none, and once it has them
+  assert.deepEqual(come(of([shelf]), { known: new Map() }).plan.said.left_out, { 'eden:shelf': 1 });
+  const again = come(of([shelf]), { pinned: [mug, 'eden:ground@1', ...Object.keys(knownHere(known, [pin('eden:shelf', 'a')]))] });
+  assert.deepEqual([again.edits.flat().map((o) => o.kind), again.plan.said], [[pin('eden:shelf', 'a')], {}]);
+});
+
+test('a kind the file has otherwise than this world\'s release is never taken for the release\'s in silence', () => {
+  const pin = (kind, c) => `${kind}@1220${c.repeat(64)}`, bowl = lookRow('core-bowl@2', 'blue'), theirs = lookRow('core-bowl@2', 'red'), rug = lookRow('core-rug@1', 'loud'), hash = JSON.parse(textOf(bowl[1])).hash;
+  const known = knownKinds([`# souls-kind-known file ${pin('eden:bowl', 'b')} 0 2=${hash}`, `# souls-kind-known page ${pin('eden:rug', 'c')} 0 1`].join('\n'));
+  const come = (kind, ref, looks) => { const file = world(S, [node(`${S}-2`, pin(kind, 'f'), `${S}-1`, ref ? { 2: hexOf(ref) } : {})]); file.nodes[1].fields[102] = looks; const plan = importOf(file, world(T), { pinned: ['eden:ground@1'], known, definition: 'souls:kind@1', without: true }), ops = drain(plan).flat(); return [ops.filter((o) => o.op === 'place').length, ops.find((o) => o.op === 'set')?.value.length ?? 0, plan.said]; };
+  assert.deepEqual(come('eden:bowl', 'core-bowl@2', [bowl]), [2, 1, { new_kinds: { 'eden:bowl': 1 } }]);
+  // one that only its look draws stays away: another look under that name, another version, none, one that is another thing's
+  const away = [0, 0, { no_look: ['eden:bowl'], left_out: { 'eden:bowl': 1 } }];
+  for (const [ref, looks] of [['core-bowl@2', [theirs]], ['core-bowl@3', [lookRow('core-bowl@3', 'blue')]], ['core-bowl@2', []], ['', [bowl]], ['core-rug@1', [rug]]]) assert.deepEqual(come('eden:bowl', ref, looks), away, ref);
+  // one the page draws by its name comes as the page draws it, is named, and the file's look of it stays away
+  const other = [2, 0, { new_kinds: { 'eden:rug': 1 }, as_released: { 'eden:rug': 1 } }];
+  assert.deepEqual(come('eden:rug', 'core-rug@1', []), [2, 0, { new_kinds: { 'eden:rug': 1 } }]);
+  for (const [ref, looks] of [['core-rug@1', [rug]], ['core-rug@7', []]]) assert.deepEqual(come('eden:rug', ref, looks), other, ref);
+  // the same file again, now that the world has the kind by its name alone: the file's look still stays away, and the answer says it again
+  const again = world(S, [node(`${S}-2`, pin('eden:rug', 'f'), `${S}-1`, { 2: hexOf('core-rug@1') })]), had = world(T, [node(`${T}-100`, 'souls:kind@1', `${T}-0`, { 1: pin('eden:rug', 'c'), 2: { hex: '' } })]);
+  again.nodes[1].fields[102] = [rug];
+  const twice = importOf(again, had, { pinned: ['eden:ground@1', pin('eden:rug', 'c')], known, definition: 'souls:kind@1', without: true });
+  assert.deepEqual([drain(twice).flat().map((o) => o.op), twice.said], [['place'], { as_released: { 'eden:rug': 1 } }]);
+  // one that names another kind's look would be drawn as that kind: it stays away
+  for (const ref of ['core-house@1', 'rug']) assert.deepEqual(come('eden:rug', ref, []), [0, 0, { no_look: ['eden:rug'], left_out: { 'eden:rug': 1 } }], ref);
 });
