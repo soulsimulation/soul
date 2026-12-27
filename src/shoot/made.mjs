@@ -31,7 +31,7 @@ export function notYet(rows) {
 /**
  * Runs in the page (serialized: it uses nothing from this module): where the camera stands to see all of `ids` (`whole`)
  * and the most telling one of them (`near`), metres. Each thing's size is that of what the page draws for it, with what
- * stands in or on it. `around` (`x, z, wide`, m) is a spot of the land, seen as wide as asked. Of four corners the one
+ * stands in or on it. `around` (`x, z, wide`, m) is a spot of the land, seen as wide as asked. The side
  * from which the fewest of them stand behind something is taken, unless the side to stand on is given (`from`, degrees round from east to south). `{ waits }` while some of them are not
  * drawn or still coming to rest; `{ unseen }` those that have nothing drawn of their own; null: a page that cannot say.
  */
@@ -119,9 +119,14 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
     return first;
   };
   const stand = (lo, hi, least, seeing) => {
-    const mid = lo.map((v, i) => (v + hi[i]) / 2), size = lo.map((v, i) => hi[i] - v), flat = Math.hypot(size[0], size[2]), up = size[1] > flat ? 0.22 : flat > size[1] * 6 ? 0.62 : 0.42;
+    const mid = lo.map((v, i) => (v + hi[i]) / 2), size = lo.map((v, i) => hi[i] - v), flat = Math.hypot(size[0], size[2]), low = size[1] > flat ? 0.22 : flat > size[1] * 6 ? 0.62 : 0.42;
+    // up to twelve of them, taken from all over
+    const some = seeing.filter((_, i) => i % Math.ceil(seeing.length / 12) === 0), middle = (b) => [(b.lo[0] + b.hi[0]) / 2, b.lo[1] + (b.hi[1] - b.lo[1]) * 0.7, (b.lo[2] + b.hi[2]) / 2];
+    // the corners, then the sides, then all of them from higher up, until nothing hides any
+    const turns = from === null ? [45, 135, 225, 315, 0, 90, 180, 270] : [from], tries = [low, Math.max(low, 0.95)].flatMap((u) => turns.map((t) => [t, u]));
     let best = null;
-    for (const turn of from === null ? [45, 135, 225, 315] : [from]) {
+    for (const [turn, up] of tries) {
+      if (best && !best.hidden) break;
       const a = (turn * Math.PI) / 180, dir = [Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up)], right = [-Math.sin(a), 0, Math.cos(a)];
       const top = [-Math.cos(a) * Math.sin(up), Math.cos(up), -Math.sin(a) * Math.sin(up)], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
       // so far that every corner of the box is in the picture, with a tenth to spare
@@ -129,11 +134,11 @@ export function viewsOf([ids, wide = 16 / 9, around = null, from = null, anyway 
       for (let k = 0; k < 8; k++) { const p = [k & 1 ? size[0] / 2 : -size[0] / 2, k & 2 ? size[1] / 2 : -size[1] / 2, k & 4 ? size[2] / 2 : -size[2] / 2]; far = Math.max(far, dot(p, dir) + 1.12 * Math.max(Math.abs(dot(p, top)) / Math.tan(half), Math.abs(dot(p, right)) / (Math.tan(half) * wide))); }
       const eye = mid.map((v, k) => v + dir[k] * far);
       // what stands between: how many of the things to be seen lie behind something, from this side
-      const middle = (b) => [(b.lo[0] + b.hi[0]) / 2, b.lo[1] + (b.hi[1] - b.lo[1]) * 0.7, (b.lo[2] + b.hi[2]) / 2], hidden = seeing.slice(0, 12).filter((b) => clear(middle(b), eye) < 1).length;
+      const hidden = some.filter((b) => clear(middle(b), eye) < 1).length;
       if (!best || hidden < best.hidden) best = { hidden, eye, target: mid, far };
     }
     // behind something from every side: in a room. The eye comes in front of the wall, on the side with the most room.
-    if (best.hidden && best.hidden >= Math.min(12, seeing.length)) {
+    if (best.hidden && best.hidden >= some.length) {
       const up = [mid[0], Math.min(hi[1], lo[1] + 1), mid[2]], sides = Array.from({ length: 12 }, (_, k) => (k * Math.PI) / 6).map((a) => { const eye = [up[0] + Math.cos(a) * best.far, up[1] + 0.35 * best.far, up[2] + Math.sin(a) * best.far], full = Math.hypot(...eye.map((v, i) => v - up[i])); return { eye, room: clear(up, eye) * full, full }; });
       const most = sides.sort((p, q) => q.room - p.room)[0], m = Math.max(0.8, most.room - 0.3);
       best = { hidden: 0, target: up, far: m, eye: up.map((v, i) => v + ((most.eye[i] - v) * m) / most.full), inside: m < most.full - 0.5 };
@@ -157,19 +162,19 @@ export const nearOf = (out) => `${out.slice(0, -extname(out).length)}-near${extn
 
 /**
  * The two pictures: all of `o.made.rows` (what the last edit left), or of the thing called `o.name`, whole in `out` and
- * near beside it. First the page is waited for until it holds the edit, and then until what is to be seen is drawn and
+ * near beside it. `o.fresh`: an edit of a moment ago, which a look at a thing or a spot by its name waits for as well. First the page is waited for until it holds the edit, and then until what is to be seen is drawn and
  * has come to rest. What did not come in time is said in `note`, never left for the agent to find out. A Soul, a large
  * place and a page that cannot say where its things are go by `takeShot`.
  */
 export async function takeMade(o, { page, drawn, out, started = Date.now(), took = () => {} }) {
   if (!drawn.capture) return takeShot({ ...o, name: o.name ?? o.made?.rows.find((r) => !r.gone)?.id ?? '' }, { page, drawn, out, started });
-  const rows = o.made?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
+  const fresh = o.made ?? o.fresh, rows = fresh?.rows ?? [], around = o.around ?? o.made?.around ?? null, notes = [];
   let late = rows.length ? await page.evaluate(notYet, rows) : [];
   for (const end = Date.now() + COMES_MS; late.length && Date.now() < end; late = await page.evaluate(notYet, rows)) await wait(40);
   if (late.length) notes.push(`the page does not show all of the last edit yet (${late.length} of ${rows.length}): look again in a moment`);
   took('the edit on the page');
-  if (o.made && !o.made.sure) await wait(Math.max(0, o.made.at + SHOWS_MS - Date.now()));
-  let ids = rows.filter((r) => !r.gone).map((r) => r.id), spot = null;
+  if (fresh && !fresh.sure) await wait(Math.max(0, fresh.at + SHOWS_MS - Date.now()));
+  let ids = (o.made?.rows ?? []).filter((r) => !r.gone).map((r) => r.id), spot = null;
   if (!o.made && !o.around) {
     const aim = async () => (await page.evaluate((n) => globalThis.v2.capture.aim(n, false), o.name))?.spot;
     spot = await aim();

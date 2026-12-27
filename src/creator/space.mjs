@@ -897,6 +897,8 @@ export function parseLook(given, message = null) {
   return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(4, Math.min(400, Number(spot[3] ?? 24)))] } : last ? { ...o, last } : o;
 }
 
+/** An edit this young may not be on the page yet, ms. */
+const FRESH_MS = 10_000;
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
@@ -910,6 +912,10 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     const m = await ask({ op: 'made' });
     if (m?.ok !== true) throw Object.assign(new Error(m?.code === 'unknown-op' ? 'the client\'s process here is older than this command: `god quit`, then look again' : m?.detail ?? 'the client did not say what was made'), { code: m?.code ?? 'made.nothing' });
     o.made = { rows: m.rows, at: m.made_at, sure: m.sure, around: m.around };
+  } else if (ask && message === null) {
+    // an edit of this moment is waited for, whatever is looked at: a picture without it would say that it failed
+    const m = await ask({ op: 'made' }).catch(() => null);
+    if (m?.ok === true && Date.now() - m.made_at < FRESH_MS) o.fresh = { rows: m.rows.filter((r) => r.last), at: m.made_at, sure: m.sure };
   }
   let about;
   if (message !== null) {
