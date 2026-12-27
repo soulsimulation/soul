@@ -29,13 +29,16 @@ export function deckWalked(surfaces) {
   return { rises_m: up / 1000, long_m: Math.round(long / 10) / 100, step_m: step / 1000, words };
 }
 
+/** Whether the world laid this row, a floor, itself. */
+export const isLaid = (r) => at(r.fields, F.LAID) !== undefined;
+
 /** What the answer to an edit of the things `ids` says: `{ walked: [{ id, rises_m, long_m, step_m, say }], walked_more }`;
  *  `{}` for none. `rows`: the copy's, by id, brought current with the edit. */
 export function walkedIn(rows, ids) {
   const asked = new Set(ids), walked = [];
   let more = 0;
   for (const r of asked.size ? rows.values() : []) {
-    if (!asked.has(r.parent) || at(r.fields, F.LAID) === undefined) continue;
+    if (!asked.has(r.parent) || !isLaid(r)) continue;
     const surfaces = at(r.fields, F.SURFACES);
     if (!Array.isArray(surfaces) || !surfaces.length || !surfaces.every((s) => s?.[1]?.length === 4)) continue;
     if (walked.length === SAID_MOST) { more++; continue; }
