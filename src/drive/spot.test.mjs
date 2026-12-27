@@ -21,6 +21,7 @@ test('a taken middle: a spot in the place, on the side the car comes from', () =
 test('a full place: the nearest spot beside it, and one farther off is named and not driven to', () => {
   const { at, none } = go([box(0, 0, 10, 10)]);
   assert.ok(!none && gapTo(RING, at) > 0.85 && gapTo(RING, at) <= BESIDE_M, String(at));
+  assert.ok(gapTo(RING, at) < 4, `beside it means close by, not at the end of what still counts: ${at}`);
   const wide = go([box(0, 0, 30, 30)]);
   assert.equal(wide.none, true);
   assert.ok(gapTo(RING, wide.at) > BESIDE_M, String(wide.at));
@@ -57,4 +58,5 @@ test('what stands about is read from the copy: boxes of nine numbers too, and no
   assert.deepEqual(of(row('m', 'mat', 0, 0, { solids: [[0, 0, 4000, 4000, 0, 0, 100]] })), [0, 0], 'stepped over');
   assert.deepEqual(of(row('r', 'roof', 0, 0, { solids: [[0, 0, 4000, 4000, 0, 2500, 2700]] })), [0, 0], 'overhead');
   assert.deepEqual(of(row('s', 'pot', 0, 0, { soul: 'x' })), [0, 0], 'somebody walks on');
+  assert.deepEqual(of(row('s', 'body', 0, 0, { soul: 'x' }), row('b', 'pot', 0, 0, { parent: 's' })), [0, 0], 'and takes the backpack along');
 });

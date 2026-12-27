@@ -238,6 +238,21 @@ test('a drive to a place with an outline is judged by the place, not by the spot
   assert.match(to([70, 0], 25, { near: true })[2], /it stands 25 m short of "the kiosks", as near as it has room for.*act rise and walk there/);
 });
 
+test('a car stopped in the place is in it: never 0 m short of it, whoever stopped it or got out', () => {
+  const stopped = (act, gap = 0) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.inIt.set('Bo', true); d.k.answered(1, 1, '-', ''); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); act(d); Object.assign(d.v, { moving: false, at: [70, 0], steer: { does: 'short', who: null } }); d.tick(); return d.said.find(([s, w]) => s === 1 && w !== 'going'); };
+  assert.match(stopped(() => {})[2], /^at "the kiosks"\. It stands at 70,0/);
+  assert.match(stopped((d) => { d.inIt.set('Bo', false); d.tick(); })[2], /^at "the kiosks"/);
+  assert.match(stopped((d) => { d.k.stops({ sequence: 50, car: 'car' }); d.k.answered(50, 1, '-', ''); })[2], /^at "the kiosks"/);
+  assert.match(stopped(() => {}, 25)[2], /^it stands 25 m short of "the kiosks": a rider told it to stop/, 'outside it is as before');
+});
+
+test('the nearest spot the world names is said only where it is nearer than the car stands', () => {
+  const d = drive({ goal: KIOSKS, gap: (_, [x]) => Math.max(0, 95 - x) });
+  d.v.at = [60, 0];
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (60.4, 0.0) m, the nearest place a way was found to');
+  assert.doesNotMatch(d.said[0][2] ?? '', /act drive:60/);
+});
+
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {
   const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
   d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m');

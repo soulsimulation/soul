@@ -132,7 +132,7 @@ function search({ ring, middle, from, half, boxes, edge = null }, spare) {
     return by ? { at: by } : { none: true, at: null };
   }
   if (first(got.filter((i) => far(at(i), middle) < CELL), (i) => far(at(i), middle))) return { at: middle };
-  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i] + 2 * far(at(i), middle)) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => cost[i]);
+  const spot = first(got.filter((i) => off.get(i) === 0), (i) => cost[i] + 2 * far(at(i), middle)) ?? first(got.filter((i) => off.get(i) > 0 && off.get(i) <= BESIDE_M), (i) => cost[i] + 2 * off.get(i));
   return spot ? { at: spot } : { none: true, at: first(got, (i) => off.get(i) * 1000 + cost[i]) };
 }
 
@@ -142,8 +142,10 @@ export function spotIn(rows, kinds, { car, ring, middle, from, edge = null }) {
   if (!half) return null;
   const memo = new Map(), boxes = [];
   const reach = Math.max(Math.max(...ring.map((p) => far(p, middle))) + 2 * ROUND_M, Math.min(far(from, middle) + 2 * ROUND_M, MOST_M));
+  /** Somebody, the car, what is under way, and all that any of these has on or in it. */
+  const goes = (r) => Boolean(r) && (r.soul !== undefined || Boolean(r.moving) || r.id === car.id || /:(body|soul)$/.test(String(r.kind)) || goes(rows.get(r.parent)));
   for (const r of rows.values()) {
-    if (r.soul !== undefined || r.moving || r.id === car.id || r.parent === car.id || /:(body|soul)$/.test(String(r.kind))) continue;
+    if (goes(r)) continue;
     for (const b of boxesAt(rows, kinds, r, memo)) if (b.y[1] > STEP && b.y[0] < BODY_HIGH && far(b.c, middle) - Math.hypot(...b.half) < reach) boxes.push(b);
   }
   return spotFor({ ring, middle, from, half, boxes, edge });
