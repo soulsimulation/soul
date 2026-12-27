@@ -80,6 +80,17 @@ test('each way of not being the driver is refused with the next command', () => 
   const out = refusal(() => driveAct('the inn', world()));
   assert.equal(out.code, 'drive-not-aboard');
   assert.equal(out.try.command, `plan 'act ride:${id(3)}' 'act drive:${id(2)}'`);
+  // soulsimulation/soulsimulation#11169: who sits in what is not driven, a chair on wheels, is told that; who sits in a boat, how it goes.
+  const sits = (entry, seats = { 11: 1 }) => { const w = world(seats); w.rows.set(id(4), { id: id(4), name: 'Swivel', kind: 'yard:swivel', titled: true, at: [40, 0] }); w.rows.get(id(11)).parent = id(4); return Object.assign(w, { entryOf: (r) => (r.kind === 'yard:swivel' ? entry : r.kind === 'eden:open_car' ? CAR : null), wheelFree: () => true }); };
+  const chair = refusal(() => driveAct('the inn', sits({ slots: { seat: {} }, forms: { sit: {} } })));
+  assert.equal(chair.code, 'drive-not-aboard');
+  assert.match(chair.message, /^you are in Swivel, which is not a thing one drives: rise, take the wheel of "Open Car", then drive$/);
+  assert.equal(chair.try.command, `plan 'act rise' 'act ride:${id(3)}' 'act drive:${id(2)}'`);
+  const none = sits({ slots: { seat: {} }, forms: { sit: {} } }); none.rows.delete(id(3));
+  assert.equal(refusal(() => driveAct('the inn', none)).try.command, `plan 'act rise' 'act walk:${id(2)}'`);
+  const boat = refusal(() => driveAct('12.5,-40', sits({ slots: { oars: {} }, vehicle: { drive: 'oars', ground: 'deep_water' } })));
+  assert.match(boat.message, /^you are in Swivel, which goes over water/);
+  assert.equal(boat.try.command, `act carrier:steer:${id(4)} x=13 z=-40`);
   const rider = refusal(() => driveAct('the inn', world({ 11: 2, 12: 1 })));
   assert.equal(rider.code, 'drive-passenger');
   assert.match(rider.message, /Bo drives "Open Car"/);
