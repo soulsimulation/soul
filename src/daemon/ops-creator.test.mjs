@@ -770,11 +770,11 @@ test('soulsimulation/soulsimulation#9928: what the world says beside an edit\'s 
   says.push(words(99, ' (256 times)'), undefined, words(50));
   const all = await creatorOp({ op: 'import', file });
   assert.deepEqual([all.ok, all.edits, all.note], [true, 3, `${words(99, ' (256 times)')}; ${words(50)}`]);
-  // one that is refused part of the way says why, and what was changed before it
+  // one that is refused part of the way says why, and what it changed before is taken back
   says.push(words(99), { code: 'state.value', detail: 'the world\'s own words' });
   const part = await creatorOp({ op: 'import', file });
-  assert.deepEqual([part.ok, part.code, part.note], [false, 'state.value', words(99)]);
-  assert.match(part.detail, /1 edits were made: "the world's own words"$/);
+  assert.deepEqual([part.ok, part.code, part.taken_back, part.note], [false, 'state.value', 1, undefined]);
+  assert.match(part.detail, /1 edits were made: "the world's own words"\. All of that was taken back, and nothing changed$/);
 });
 
 // A kind made before a rule for new definitions stands and works where it is; a world its file is brought into refuses it.
@@ -836,6 +836,7 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
         daemon: { copyVersion: '00', signedIn: true },
         // the upload's own answer: null when it was taken; `cut` is lost with the world having it, `never` before it got there
         sendBulk: async (bytes, sequence) => {
+          if (bytes.check) { queueMicrotask(() => editsWaiting.get(sequence)?.({ kind: 'answer', sequence, answer: 1 }, new Map([[2, new Map([[3, 1]])]]))); return null; }
           const n = w.edits + 1, [cut, never] = [w.cut, w.never];
           if (n === never) { w.never = 0; return 'edit.bulk-unreachable'; }
           make1(bytes, sequence);
@@ -846,7 +847,7 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
           // the gateway's own word, while the world is away; `gone`: the edit was made, and the world went before it said so
           const alone = (reason) => editsWaiting.get(sequence)?.({ kind: 'answer', sequence, answer: 2, reason }, new Map([[2, new Map([[3, 2]])]]));
           if (w.away && bytes.ops[0].op === 'remove') { const reason = w.away; w.away = 0; return alone(reason); }
-          if (w.gone && w.edits + 1 === w.gone) { w.gone = 0; make1(bytes, sequence); return alone('act.timed-out'); }
+          if (w.gone && !bytes.check && w.edits + 1 === w.gone) { w.gone = 0; make1(bytes, sequence); return alone('act.timed-out'); }
           if (bytes.check) { // judged, and nothing made
             w.asked.push(bytes.ops);
             const no = w.way?.(bytes.ops);
@@ -944,7 +945,7 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
   assert.match(half.detail, /^6 of the file's 11 things stand in this world now/);
   assert.equal(half.say, 'The import stopped before its end: 4 things of the file came in, and 5 things did not (`detail` says why). `undo_all` takes back what it changed.');
   const rest = await intoLamp(lampFile);
-  assert.deepEqual([rest.ok, rest.placed, rest.stood, rest.new_kinds], [true, 5, 4, undefined], JSON.stringify(rest));
+  assert.deepEqual([rest.ok, rest.placed, rest.stood, rest.new_kinds], [true, 2, 7, undefined], JSON.stringify(rest));
   assert.deepEqual([...lampW.things.values()].filter((x) => /lamp|kind/.test(x.kind)).map((x) => x.fields?.[1] ?? x.kind), [LAMP, LAMP, LAMP], 'the kind once, by the world\'s own name, and a thing of it twice');
   // asked by who holds a part of the world alone: a plain no before anything is sent, looked at or not
   const [heldW, intoHeldW] = await knowing('knows-claim'), by = await intoHeldW(lampFile, { claim: 'c1' });
@@ -991,11 +992,13 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
   const by_ = worldIn('walks-by'), bringBy = await by_.client('');
   let once = true;
   by_.not = () => (once && by_.edits === 2 ? ((once = false), 'edit.would-bury') : null);
-  assert.equal((await bringBy()).ok, true); assert.deepEqual(stands(by_), whole);
+  const byA = await bringBy();
+  assert.equal(byA.ok, true, JSON.stringify(byA)); assert.deepEqual(stands(by_), whole);
   // an edit that would make more than the world takes in one is made in halves
   const much = worldIn('much'), bringMuch = await much.client('');
   much.not = (ops) => (two(ops) ? 'edit.too-many-operations' : null);
-  assert.equal((await bringMuch()).ok, true); assert.deepEqual(stands(much), whole);
+  const manyA = await bringMuch();
+  assert.equal(manyA.ok, true, JSON.stringify(manyA)); assert.deepEqual(stands(much), whole);
   // a thing on something the file does not have can never stand: said before anything goes in, and the rest comes without it
   const lone = worldIn('lone'), bringLone = await lone.client(''), loneFile = join(home, 'lone.json'), w6 = JSON.parse(readFileSync(file, 'utf8'));
   w6.nodes.push(put(20, PINS[3], 77, [0, 1, 0]), put(21, PINS[3], 20, [0, 1, 0])); writeFileSync(loneFile, JSON.stringify(w6));

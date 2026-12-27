@@ -739,7 +739,9 @@ async function runPlan(plan, under = {}, record = null, ask = answer) {
   };
   const way = record ? await inTheWay(plan, asItStood ? { stood: plan.stoodHere() } : {}) : [];
   if (way.length) return { ok: false, code: way[0].code, in_the_way: way, detail: wordsSaid(way[0].detail ?? way[0].code), ...summary(plan, 0, started) };
-  for (let ops, again = null, tries = 0; (ops = again ?? plan.next()); again = null) {
+  let again = null, tries = 0; // an edit to be asked for once more as it is
+  for (let ops; (ops = again ?? plan.next());) {
+    again = null;
     const stood = asItStood && ops.some((o) => o.op === 'place') ? { stood: plan.stoodHere() } : {};
     const a = await ask({ op: 'edit', ops, ...named, ...step(), ...(record ? { going: asks(ops), ...stood } : {}) });
     if (record && a.code !== 'edit.unanswered') {
@@ -914,7 +916,7 @@ async function importFile(req) {
     const { whole, steps, why, ...left } = back, had = things(plan.counts.placed + stood);
     if (whole) record.end();
     return { ok: false, code: made.code, say: whole ? `Nothing of the file came in: the world refused a thing of it, and the ${had} that had gone in before were taken back.` : `The import was refused part of the way, and not all it had brought could be taken back (\`detail\` says why).`,
-      taken_back: steps, ...left, ...(!whole && build ? { undo_all: `god undo --build ${build}` } : {}), ...(SOMEBODY.has(made.code) ? { fix: moved } : {}),
+      taken_back: steps, ...(whole ? {} : left), ...(!whole && build ? { undo_all: `god undo --build ${build}` } : {}), ...(SOMEBODY.has(made.code) ? { fix: moved } : {}),
       detail: `${made.detail}. ${whole ? 'All of that was taken back, and nothing changed' : why ? `Taking it back stopped: ${wordsSaid(why)}` : stood && !build ? 'What an earlier run of this import brought stands' : 'What was changed since it came in stays'}`, ...(whole ? await models.back() : models.sent.length ? { models: models.sent.length } : {}) };
   }
   // refused before anything was built: the models go too; an edit nobody answered may have gone in, so its models stay

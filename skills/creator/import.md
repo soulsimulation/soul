@@ -4,7 +4,9 @@ When: an export into a world.
 - `node ~/.souls/soul.mjs god import <file>` brings it in as edits, parents first, its models before them. What stands
   here stays as it is. A thing of the file is yours only when it is of the same kind at the same place in the same thing,
   or has its number too and still stands partly in its old place. Every other goes in as a new one.
-- `--dry` first: `say` tells what would come; nothing is sent. The world may still refuse some.
+- `--dry` first: `say` tells what would come; nothing is sent.
+- `in_the_way`: things that would go where somebody is, so nothing went in: ask them to move, then the same command.
+  Refused later, it takes back all that went in.
 - `yours_kept`: what the file has otherwise (name, turn, place, a value). Yours stays; `take_theirs` is the command that
   takes the file's. `no_room`: what stayed away, with all in it, as a thing of yours (`thing`) or of its own
   (`stands_in_its_own`) stands there; `off_land`: past the land's edge; `not_held`: in what holds no such thing here.
@@ -16,12 +18,11 @@ When: an export into a world.
 - `undo_all` takes it all back but what was edited since, until a restart.
 - `new_kinds`: kinds the release has and this world had not, brought by their things. `as_released`: the file has
   another; they look as the release's. `no_look`: stayed away; the release knows no such look.
-- Looks its things need come too. Of two under one name the world's stays (`looks_kept`).
+- Looks its things need come too; of two under one name the world's stays (`looks_kept`).
 - `import.kind-missing`: kinds this world lacks, each with how many things. `--without-them` brings the rest:
-  `left_out`, `left_out_with_them`. Nothing changed, nor at `import.kind`, `import.model`,
+  `left_out`, `left_out_with_them`. Nothing changed, nor at `import.unplaced`, `import.kind`, `import.model`,
   `import.looks-too-large` (4 MB) and `import.too-large` (400 MB).
-- It stopped (a refusal, no answer, the client ended): the same command goes on from there and places nothing twice.
-  What you changed meanwhile stays; what you took away of the file's is placed again.
+- No answer, or the client ended: the same command goes on and places nothing twice. What you changed stays.
 - `renamed`: kinds of the file you have otherwise, with their names here. Yours stay as they are.
 - `weather_rule`: the file's weather rule did not come along; how it is added.
 - A load carried together when the file was written lies where it first lay (`loads_laid`), or is left out if that
