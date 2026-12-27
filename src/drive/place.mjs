@@ -3,6 +3,7 @@
 // question; to a driver they are one place, on one road. Names in different places stay a question.
 
 import { nearestOf } from '../check/wrong-form.mjs';
+import { nearestOn, stopBefore } from './route.mjs';
 
 /** Two rows this near each other are one place to a driver, m. */
 const ONE_M = 60;
@@ -18,6 +19,40 @@ export function inRing(ring, p) {
     if ((az > p[1]) !== (bz > p[1]) && p[0] < ((bx - ax) * (p[1] - az)) / (bz - az) + ax) odd = !odd;
   }
   return odd;
+}
+
+/** How far past a road's own edge an outline still has that road along it, m, and how close its points are looked at. */
+const ALONG_M = 6, STEP_M = 4;
+/** A place in the outline `ring` for its middle `p`: `p` itself, or where the middle lies outside (a bay, an L) the middle of
+ *  the widest stretch of the ring level with it. */
+function within(ring, p) {
+  if (inRing(ring, p)) return p;
+  const cuts = ring.flatMap(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return (az > p[1]) !== (bz > p[1]) ? [((bx - ax) * (p[1] - az)) / (bz - az) + ax] : []; }).sort((x, y) => x - y);
+  let best = null;
+  for (let i = 0; i + 1 < cuts.length; i += 2) if (!best || cuts[i + 1] - cuts[i] > best[1] - best[0]) best = [cuts[i], cuts[i + 1]];
+  return best ? [(best[0] + best[1]) / 2, p[1]] : p;
+}
+/**
+ * Where a car stops for a region with outline `ring` and middle `p`, metres (soulsimulation/soulsimulation#11391): on the road
+ * that runs through it, as near its middle as that road comes; else on a road along its edge; else in the region itself. A
+ * road farther off is not at the place, however near it is to others.
+ */
+export function stopIn(roads, ring, p, from) {
+  const on = (at) => stopBefore(roads, at, from, { marked: roads.marked }).at, first = nearestOn(roads, p);
+  if (first && inRing(ring, first.at)) return on(first.at);
+  const edge = [{ line: [...ring, ring[0]] }], [xs, zs] = [0, 1].map((k) => ring.map((c) => c[k])), box = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  let best = null;
+  for (const r of roads) for (let i = 1, reach = r.wide / 2 + ALONG_M; i < r.line.length; i++) {
+    const a = r.line[i - 1], b = r.line[i], n = Math.max(1, Math.ceil(far(a, b) / STEP_M));
+    for (let k = 0; k <= n; k++) {
+      const at = [0, 1].map((j) => a[j] + ((b[j] - a[j]) * k) / n);
+      if (at[0] < box[0] - reach || at[1] < box[1] - reach || at[0] > box[2] + reach || at[1] > box[3] + reach) continue;
+      const inside = inRing(ring, at), d = far(at, p);
+      if (best && (best.inside > inside || (best.inside === inside && best.d <= d))) continue;
+      if (inside || nearestOn(edge, at).off <= reach) best = { at, inside, d };
+    }
+  }
+  return best ? on(best.at) : within(ring, p);
 }
 
 /** Points that stand for a row: along its line, else its one place; none where the copy gives none. */
