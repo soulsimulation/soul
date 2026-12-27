@@ -35,7 +35,7 @@ import { takeOpt, usage } from './flags.mjs';
 import { COMPASS } from './space.mjs';
 import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
-import { circleIn } from './models/problem.mjs';
+import { circleIn, nameOf } from './models/problem.mjs';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -196,7 +196,10 @@ export function glbFacts(buf) {
     top_mm: mm(y / 100 - lo[1]), area_mm2: Math.round(g.area * 1e6), size_mm: [mm(g.hi[0] - g.lo[0]), mm(g.hi[1] - g.lo[1])],
     at_mm: [mm((g.lo[0] + g.hi[0]) / 2 - cx), mm((g.lo[1] + g.hi[1]) / 2 - cz)],
   })).filter((t) => t.top_mm >= 20 && t.area_mm2 >= TOP_LEAST_MM2).sort((a, b) => a.top_mm - b.top_mm) : [];
-  return { bytes: buf.length, triangles, textures, bounds_mm: [mm(hi[0] - lo[0]), mm(hi[1] - lo[1]), mm(hi[2] - lo[2])], tops, measured };
+  // The page plays one clip of a model, on and on: the one called Idle, else Swim or Fly, else the first (gen-mesh/gltf-assets.ts, `pick`).
+  const clips = (json.animations ?? []).map((a) => ({ name: nameOf(a?.name, ''), parts: a?.channels?.length ?? 0 })),
+    plays = ['idle', 'swim', 'fly'].map((n) => clips.find((c) => c.name.toLowerCase() === n)).find(Boolean) ?? clips[0];
+  return { bytes: buf.length, triangles, textures, moves: plays?.parts ? { clips: clips.length, plays: plays.name } : null, bounds_mm: [mm(hi[0] - lo[0]), mm(hi[1] - lo[1]), mm(hi[2] - lo[2])], tops, measured };
 }
 
 /** The first of the world's limits the model is over, as a refusal with the limit and its own number; else null. */
@@ -324,6 +327,13 @@ function withLight(a, file) {
     ...(at ? ['--place', '--at', at.join(',')] : near !== undefined ? ['--place', '--near', word(String(near))] : []), ...(facing !== undefined ? ['--facing', word(facing)] : [])].join(' ');
 }
 
+/** What a model that moves does in the world, in one line: only what fits as it is keeps its movement (models/, `movement.dropped`). */
+const movementOf = ({ moves }) => {
+  if (!moves) return {};
+  const name = moves.plays ? ` "${moves.plays}"` : '';
+  return { movement: `Its movement stays: the page plays${name} over and over${moves.clips > 1 ? `, one of its ${moves.clips}: the one called "Idle", else "Swim" or "Fly", else the first` : ''}.` };
+};
+
 /** What to ask the owner for, when the command didn't say it. What stands keeps its words, and the same command places another: so `stands`, the thing just placed, goes first. */
 const advice = (a, record, stands) => {
   const again = `${stands ? `\`remove ${stands}\` (what stands keeps its words), then ` : ''}the same command`;
@@ -384,7 +394,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
-    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
+    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
     ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };

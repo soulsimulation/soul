@@ -6,7 +6,7 @@
 //
 //   place <kind> --path '[[x,z],...]' [--width m]     a road, a footpath, a hedge or a wall along a line (metres)
 //   place <kind> --area '[[x,z],...]' | --rect cx,cz,w,d | --circle cx,cz,r      a lawn, a pitch, a bed, a place
-//   [--in <id>] [--field n=v ...]                     the open ground unless named
+//   [--in <id>] [--title '<name>'] [--field n=v ...]  the open ground unless named
 
 /** N1's fields (`v2/tools/import-eden/src/lib.rs`). */
 export const F = { OUTLINE: 11, LINE: 16, LINE_WIDTH: 17, PLACE_OF: 20 };
