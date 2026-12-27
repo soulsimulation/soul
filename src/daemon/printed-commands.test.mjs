@@ -25,6 +25,7 @@ import { lineLine } from '../together/line.mjs';
 import { moveNotes } from '../together/members.mjs';
 import { restartNote } from './restarted.mjs';
 import { lineOf, mailLine, wakeLine } from './stream-lines.mjs';
+import { askedAsideKeeper, askedNote } from '../together/asked-aside.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const under = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(join(dir, e.name), ext) : e.name.endsWith(ext) ? [join(dir, e.name)] : []));
@@ -136,6 +137,8 @@ test('soulsimulation#9215: every command written in code in the client\'s source
 
 const T = `${'ab'.repeat(16)}-81`, WHO = `${'ab'.repeat(16)}-12`;
 const at = { thing: T, role: 'player' }, untold = { activity: T };
+/** A build's question to make room (soulsimulation#11316), with a place to step to, and what comes of it. */
+const ASIDE = askedAsideKeeper(), ASIDE_ROWS = new Map([[T, { id: T }]]), ASKS = { build: T, waiter: WHO, until: null, stepTo: { on: T, at: [3_500_000, 0, -1_250_000] } };
 /** One of each line that asks something, by the `case` of `lineOf` that makes it. A new case has its samples here. */
 const SAMPLES = {
   mail: [{ id: 'm_1', text: 'come back', at: 1 }],
@@ -160,6 +163,8 @@ const SAMPLES = {
   build: [{ what: 'over', ...untold, act: true }, { what: 'waits', ...untold, act: true, who: 'you' }, { what: 'waits', ...untold, act: true, who: 'Bo', body: WHO }, { what: 'waits', ...untold, act: true }],
   creator: ['moved', 'removed'].map((how) => ({ things: [{ id: T, name: 'bench 1', how, using: true }] })),
   restarted: ['resume-boxed-in', 'let-out'].map((how) => restartNote({ how, node: T }, new Map())),
+  'asked-aside': [ASIDE.told(ASKS, { rows: ASIDE_ROWS }), askedNote({ ...ASKS, stepTo: null }, { rows: new Map() })],
+  'aside-over': [{ stays: T }, { led: 'a post goes in where you stand' }, { led: 'a post goes in where you stand', down: true }].map((end) => ASIDE.over(end)),
   conversation: [{ what: 'invited', conversation: 'c_2', from: 'Bo' }], carry: [{ what: 'offered', offer: 'k_1', from: 'Bo' }], together: [{ what: 'offered', offer: 'o_4', touch: 'hug', from: 'Ada' }], give: [{ what: 'offered', offer: 'g_1', from: 'Ada' }],
 };
 /** What is wrong with a line's text: a command in it that does not work as printed, or one an agent must pick out of a

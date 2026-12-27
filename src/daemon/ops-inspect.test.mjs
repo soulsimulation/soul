@@ -51,6 +51,11 @@ test('inspect takes a name one thing here has, and says which it was; one severa
   assert.deepEqual([said.ok, said.id, said.resolved], [true, id(3), { words: 'the band', id: id(3), name: 'band 3' }]);
   assert.deepEqual(asked, [['the band', null]]);
   assert.equal('resolved' in await inspect({ this: id(3) }), false, 'an id is itself');
+  // soulsimulation/soulsimulation#11396: two named exactly so: the nearest, and the other is named
+  one({ found: [{ id: id(2), name: 'band' }, { id: id(3), name: 'band' }], tied: 2, exact: [{ id: id(3), name: 'band', metres: 2 }, { id: id(2), name: 'band', metres: 7 }] });
+  const near = await inspect({ this: 'band' });
+  assert.deepEqual([near.id, near.resolved.same_name], [id(3), `2 things here go by this name: this is the nearest, 2 m away; else ${id(2)}, 7 m away`]);
+  asked.length = 1;
   for (const none of [{ found: [{ id: id(3), name: 'band 3' }, { id: id(2), name: 'band 2' }], tied: 2 }, { found: [{ id: id(3), name: 'band 3' }], unmatched: ['red'] }, { found: [] }, null]) {
     one(none);
     const no = await inspect({ this: 'the red band' });
