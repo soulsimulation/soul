@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { clearNext, nextStep, wordsAsSent } from '../carry/carry.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
+import { QUIT, QUIT_SAID } from './quit-mark.mjs';
 
 /** How long a command waits for its daemon's answer before it says daemon-not-answering: on a busy machine a daemon
  *  answered after 9 to 25 s (first day, 26 Nov), which had read as every command failing. */
@@ -398,7 +399,7 @@ const SERVE = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close don
 
 /**
  * D2: the owner's messages, one line each: those open now, else the next to arrive; with `follow`, each as it
- * arrives until stopped. A message is printed once. A daemon that ended (quit, a crash) is started again by the next
+ * arrives until stopped or the owner quits. A message is printed once. A daemon that crashed is started again by the next
  * ask, and its open messages are read again from the start, so none is missed.
  */
 export async function listen(ask, print, { follow = false, seconds = 60, pause = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
@@ -407,6 +408,7 @@ export async function listen(ask, print, { follow = false, seconds = 60, pause =
   for (;;) {
     let got;
     try { got = await ask({ op: 'listen', seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + DAEMON_PATIENCE_MS); } catch (e) { got = { ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }; }
+    if (got?.code === QUIT) return print({ ok: true, kind: 'stopped', why: 'quit', say: QUIT_SAID });
     if (got?.ok !== true) {
       if (!follow) return print(got);
       // #5921: a failure is a line, once per code, and a fatal one ends it: a dead Soul never looks like a quiet one.

@@ -5162,7 +5162,7 @@ function stop(c, said, quit = false) {
     stopping = true;
     log(quit ? 'stopping: the owner quit' : 'stopping');
     if (quit) {
-      try { writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 }); } catch (e) {
+      try { writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString(), ...(listeners > 0 || listenOff !== null ? { listened: true } : {}) }) + '\n', { mode: 0o600 }); } catch (e) { // soul#776: `quit` then looks once more
         unsaved.push({ file: 'quit.json', code: e.code ?? null, detail: 'that you ended it is not noted: Away, if set up, may start it again' });
       }
     }
