@@ -18,7 +18,7 @@
 
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { atKeeper, findPlaywright, globalNodeModules, inWords, keeperAt, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
 import { lookKept, warm } from '../shoot/keeper.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -941,6 +941,9 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
   }
 }
+
+/** The page kept open for looks is closed, if there is one. */
+export const lookNoMore = (home) => atKeeper(keeperAt(join(home, 'cache', 'shoot-browser')), { op: 'quit' }, 3_000).catch(() => {});
 
 /** After an edit that made something: where this home has looked at its world before, its page is opened meanwhile, so
  *  the look that follows need not wait for it. Nothing here waits, and nothing that goes wrong is this edit's matter. */
