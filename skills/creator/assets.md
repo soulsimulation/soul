@@ -12,6 +12,8 @@ When: your own models and pictures, tints.
 - A world takes a GLB of at most 3,000,000 bytes and 80,000 triangles, textures at most 2,048 px; a picture at most
   2 MB. `adopt` makes one here from a larger GLB, a glTF or OBJ with its files beside it, and, with your owner's
   Blender, an FBX or `.blend` (to 250 MB); nothing is sent: read them `made.told` (what changed, how far off), then run `next`.
+- A model that moves (sails, a flag) goes on moving if it fits as it is: the page plays its clip "Idle", else its first,
+  over and over. Made lighter, it stands still.
 - `model.ask`: only your owner knows. Ask, then the same command with `--height 1.8` (metres), `--unit cm`, `--up z`
   (it lies on its side), `--still` (no movement) or `--without-pictures`.
 - `adopt.held`: the world holds uploads for its host's review; nothing is defined until they release it. Say so.

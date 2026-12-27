@@ -68,10 +68,11 @@ export async function madeForWorld(file, out, answers, name) {
     };
     const made = put('rich.glb', rich);
     put('report.json', `${JSON.stringify(report, null, 1)}\n`);
+    const found = (code) => report.findings.find((f) => f.code === code);
     return {
       file: made,
       made: {
-        told: inOneLine(report.source, report.rich, report.findings.some((f) => f.code === 'up.assumed'), report.findings.find((f) => f.code === 'blender.left-out')),
+        told: inOneLine(report.source, report.rich, !!found('up.assumed'), found('blender.left-out'), found('movement.dropped')),
         file: made,
         size: sizeWords(report.source),
         found: tell(report.findings),

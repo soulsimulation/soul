@@ -330,7 +330,7 @@ export function change(before, after) {
  * What was changed, for the owner, in one line: the file, its shape, its pictures, and by how much the outline is off.
  * Only what changed is named.
  */
-export function inOneLine(before, after, sideways = false, left = null) {
+export function inOneLine(before, after, sideways = false, left = null, moves = null) {
   const { most_mm: most, nearly_all_mm: nearly } = after.outline,
     off = (v) => (v < 1 ? 'less than 1 mm' : v < 1000 ? `${n(+v.toPrecision(2))} mm` : `${n(+(v / 1000).toPrecision(2))} m`),
     parts = [`${bytes(before.bytes)} to ${bytes(after.bytes)}`];
@@ -346,10 +346,11 @@ export function inOneLine(before, after, sideways = false, left = null) {
       ? `, read with ${before.files.slice(0, 4).join(', ')}${before.files.length > 4 ? ` and ${before.files.length - 4} more` : ''}`
       : '',
     turn = sideways ? ' The file does not say which way is up: if it lies on its side, adopt it again with --up z.' : '',
-    out = left ? ` Left out: ${leftOut(left)}.` : '';
+    out = left ? ` Left out: ${leftOut(left)}.` : '',
+    still = moves?.measured ? ' It stands still: its movement is left out, because making it lighter cannot keep that yet.' : '';
   return `Made ${before.kind === 'glb' || !before.kind ? 'light' : 'into a GLB'} on this computer${beside}: ${parts.join('; ')}. The outline is ${
     off(nearly)
-  } off nearly everywhere, ${off(most)} at worst. Your own file is unchanged.${out}${turn}`;
+  } off nearly everywhere, ${off(most)} at worst. Your own file is unchanged.${out}${still}${turn}`;
 }
 
 /** How true the result is, from its report: how far the outline moved, and from where nobody can see it. */
