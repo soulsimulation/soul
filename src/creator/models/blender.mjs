@@ -7,11 +7,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { picturesNear } from './beside.mjs';
 import { DATA_KINDS, MODIFIERS, NODES } from './blender-known.mjs';
 import { READS } from './limits.mjs';
 import { pictureFacts } from './pictures.mjs';
-import { finding, nameOf, problem, tooMuch } from './problem.mjs';
+import { finding, nameOf, problem, stoodIn, tooMuch } from './problem.mjs';
 import { readGltf } from './read-gltf.mjs';
 
 const MINUTES = 5;
@@ -45,10 +46,11 @@ import bpy, json, os, re, sys
 NODES = set(${names(Object.entries(NODES).flatMap(([start, l]) => words(l).map((n) => start + n)))})
 MODIFIERS = set(${names(words(MODIFIERS))})
 DATA_KINDS = set(${names(words(DATA_KINDS))})
-source, target, notes = sys.argv[sys.argv.index('--') + 1:][:3]
+source, target, notes, pictures_near = sys.argv[sys.argv.index('--') + 1:][:4]
+with open(pictures_near, encoding='utf-8') as f: FOUND = json.load(f)
 kind = source.rsplit('.', 1)[-1].lower()
 home = os.path.realpath(os.path.dirname(source))
-said = {'made': [], 'gone': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
+said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'beside': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
 def done():
     with open(notes, 'w') as f: json.dump(said, f)
 def inside(path):
@@ -72,19 +74,32 @@ else:
         else: bpy.ops.import_scene.fbx(filepath=source)
     else: bpy.ops.import_scene.gltf(filepath=source)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
-# Only what belongs to the model itself (blender-known.mjs), wherever in the file it stands.
-for kind_of in bpy.data.bl_rna.properties:
-    if kind_of.type == 'COLLECTION' and kind_of.identifier not in DATA_KINDS and len(getattr(bpy.data, kind_of.identifier)): no(kind_of.identifier.replace('_', ' '))
+# Only what belongs to the model itself (blender-known.mjs), wherever in the file it stands. What is not known is taken out of
+# the opened copy and told; were anything of it still there, the checks below stop it.
+def modifier_words(m): return 'modifier ' + m.type.replace('_', ' ').lower()
+def node_words(n): return 'node ' + re.sub('(?<=[a-z])(?=[A-Z])', ' ', re.sub('^(Geometry|Function|Shader)?Node', '', n.bl_idname))
+def other_kinds(): return [k.identifier for k in bpy.data.bl_rna.properties if k.type == 'COLLECTION' and k.identifier not in DATA_KINDS and len(getattr(bpy.data, k.identifier))]
+def without(what, whose, take):
+    try: take()
+    except Exception: return
+    said['left'].append(what + ' (' + whose + ')')
+for o in bpy.data.objects:
+    for m in [m for m in o.modifiers if m.type not in MODIFIERS]: without(modifier_words(m), o.name, lambda: o.modifiers.remove(m))
+for t in bpy.data.node_groups:
+    for n in [n for n in t.nodes if n.bl_idname not in NODES] if t.type == 'GEOMETRY' else []: without(node_words(n), t.name, lambda: t.nodes.remove(n))
+for k in other_kinds():
+    for d in list(getattr(bpy.data, k)): without(k.replace('_', ' '), d.name, lambda: bpy.data.batch_remove([d]))
+for k in other_kinds(): no(k.replace('_', ' '))
 def kept_outside(cache): return cache and (cache.use_external or cache.use_disk_cache)
 for o in bpy.data.objects:
     for m in o.modifiers:
-        if m.type not in MODIFIERS or getattr(m, 'is_external', False) or kept_outside(getattr(m, 'point_cache', None)): no('modifier ' + m.type.replace('_', ' ').lower())
+        if m.type not in MODIFIERS or getattr(m, 'is_external', False) or kept_outside(getattr(m, 'point_cache', None)): no(modifier_words(m))
     if any(kept_outside(p.point_cache) for p in o.particle_systems): no('particle cache')
 for c in bpy.data.scenes:
     if c.rigidbody_world and kept_outside(c.rigidbody_world.point_cache): no('rigid body cache')
 for t in bpy.data.node_groups:
     for n in (t.nodes if t.type == 'GEOMETRY' else ()):
-        if n.bl_idname not in NODES: no('node ' + re.sub('(?<=[a-z])(?=[A-Z])', ' ', re.sub('^(Geometry|Function|Shader)?Node', '', n.bl_idname)))
+        if n.bl_idname not in NODES: no(node_words(n))
 for f in bpy.data.fonts:
     if f.filepath != '<builtin>' and not f.packed_file and not inside(bpy.path.abspath(f.filepath, library=f.library)): no('font ' + f.name)
 gone = {}
@@ -96,6 +111,11 @@ for i in list(bpy.data.images):
     # Beside the model, where its name leads or, as often, under the same name: the maker's folder was another.
     near = [bpy.path.abspath(i.filepath, library=i.library)] + [os.path.join(home, *d, named) for d in ([], ['textures'], ['Textures']) if named]
     at = next((os.path.realpath(n) for n in near if inside(n)), None) if one else None
+    # Where a download has it (beside.mjs, picturesNear), if need be in another kind.
+    if one and not at and named and not i.library:
+        at = FOUND['names'].get(named.lower()) or FOUND['stems'].get(os.path.splitext(named.lower())[0])
+        if at and os.path.basename(at).lower() != named.lower(): said['stood'].append([named, os.path.basename(at)])
+        if at and not inside(at): said['beside'].append(os.path.relpath(at, home).replace(os.sep, '/'))
     # From here on it has the name of the very file that was looked at, no link to it; one out of another file keeps its own.
     if at and i.library and os.path.realpath(near[0]) != at: at = None
     if at and not i.library: i.filepath = at; i.reload()
@@ -228,21 +248,33 @@ async function inFolder(work) {
 export function readByBlender(path, kind, { blender = blenderHere(), minutes = MINUTES } = {}) {
   if (!blender) throw problem('needs.blender', `a .${kind} file is read by Blender, which is not on this computer`, { where: kind });
   return inFolder(async (folder) => {
-    const glb = join(folder, 'model.glb'), told = join(folder, 'told.json');
-    await run(blender, MODEL, [resolve(path), glb, told], folder, minutes);
+    const glb = join(folder, 'model.glb'), told = join(folder, 'told.json'), near = join(folder, 'near.json');
+    writeFileSync(near, JSON.stringify(picturesNear(realpathSync(dirname(resolve(path))))));
+    await run(blender, MODEL, [resolve(path), glb, told, near], folder, minutes);
     const said = existsSync(told) ? JSON.parse(readFileSync(told, 'utf8')) : null, names = (l) => l.map((x) => nameOf(x, 'without a name'));
     if (said?.elsewhere) throw problem('file.part-missing', 'it takes parts from another Blender file', { where: nameOf(said.elsewhere, '') });
     if (said?.unknown) throw problem('blender.unknown-part', 'it holds what is not known to belong to the model alone', { where: nameOf(said.unknown, '') });
     if (!said || !existsSync(glb)) throw problem('blender.failed', 'Blender wrote no model');
     const size = statSync(glb).size;
     if (size > READS.file) throw tooMuch('what Blender makes of it, in bytes', size, READS.file);
-    const model = readGltf(glb), notes = [...model.notes], made = names(said.made);
+    const left = names([...new Set(said.left ?? [])]);
+    let model;
+    try {
+      model = readGltf(glb);
+    } catch (e) {
+      // Nothing is left without what was taken out: that is what the owner needs to hear.
+      if (e.code !== 'file.empty' || !left.length) throw e;
+      throw problem('blender.unknown-part', 'without what is not known to belong to the model it holds nothing', { where: left.slice(0, 3).join(', ') });
+    }
+    const notes = [...model.notes], made = names(said.made);
     if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
+    for (const [name, taken] of (said.stood ?? []).slice(0, 20)) notes.push(stoodIn(name, taken));
+    if (left.length) notes.push(finding('blender.left-out', left.length, { fixed_by_convert: false, where: left.slice(0, 3).join(', ') }));
     if (made.length) notes.push(finding('material.made-by-rule', made.length, { fixed_by_convert: false, where: made.slice(0, 5).join(', ') }));
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where }));
     }
-    return { ...model, notes, unitScale: said.unit > 0 ? said.unit : 1 };
+    return { ...model, notes, files: names([...new Set(said.beside ?? [])]), unitScale: said.unit > 0 ? said.unit : 1 };
   });
 }
 

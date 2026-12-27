@@ -64,7 +64,7 @@ of the index below: stop here; come back for what a task needs.
 | --- | --- |
 | `describe [<id> or <kind>]` · `map` | what is there; one thing or kind in full; the world at a glance, where Souls arrive |
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, an example batch |
-| `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
+| `place <kind> --at x,z [--in <id>] [--title '<name>']` | a thing on what lies there; `names["1"]`: its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
@@ -86,7 +86,7 @@ of the index below: stop here; come back for what a task needs.
 - Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe`: is each id where you meant? Report kinds and ids.
-- Name by `help names`; `names check <file>` checks a pass.
+- Names: `help names`; `names check <file>`.
 
 ## Pages
 
@@ -97,6 +97,7 @@ of the index below: stop here; come back for what a task needs.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
+- `sequences`: movements in a row.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
