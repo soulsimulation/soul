@@ -30,6 +30,7 @@ import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { walkedIn } from '../creator/walked-deck.mjs';
+import { leftOpen } from '../creator/left-open.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
@@ -74,8 +75,9 @@ function heldEdits() {
     kept: state.held,
   });
 }
-/** `status`'s lines about held edits: how many, and once, those a stop dropped (only a creator holds edits). */
-export const heldStatus = () => (seat?.grant?.actor === 'creator' ? heldEdits().status() : {});
+/** `status`'s lines for a creator: its held edits, how many, and once, those a stop dropped (only a creator holds edits);
+ *  and what the world left open at its start (soulsimulation/soulsimulation#11141). */
+export const heldStatus = () => (seat?.grant?.actor === 'creator' ? { ...heldEdits().status(), ...leftOpen(rowsOf(copy)) } : {});
 
 /** `place|move|remove|batch ... --when-clear [--within m]`: sent now when no Soul is in the way, else held. */
 async function holdEdit(req) {
