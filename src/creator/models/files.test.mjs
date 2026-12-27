@@ -282,6 +282,14 @@ sign.modifiers.new('Letters', 'NODES').node_group = t
 smoke = bpy.data.volumes.new('Smoke'); smoke.filepath = ${JSON.stringify(secret)}; bpy.context.collection.objects.link(bpy.data.objects.new('Smoke', smoke))
 bpy.ops.wm.save_as_mainfile(filepath=AT + '/room.blend')
 bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_cube_add(size=1); cloth = bpy.context.object; cloth.name = 'Cloth'
+t = bpy.data.node_groups.new('Fall', 'GeometryNodeTree'); t.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); t.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+start, into, out, end = [t.nodes.new(n) for n in ('NodeGroupInput', 'GeometryNodeSimulationInput', 'GeometryNodeSimulationOutput', 'NodeGroupOutput')]
+into.pair_with_output(out)
+for a, b in ((start.outputs[0], into.inputs['Geometry']), (into.outputs['Geometry'], out.inputs['Geometry']), (out.outputs['Geometry'], end.inputs[0])): t.links.new(a, b)
+cloth.modifiers.new('Fall', 'NODES').node_group = t
+bpy.ops.wm.save_as_mainfile(filepath=AT + '/fall.blend')
+bpy.ops.wm.read_factory_settings(use_empty=True)
 with bpy.data.libraries.load(AT + '/room.blend', link=True) as (there, here): here.objects = ['Sign']
 bpy.context.collection.objects.link(here.objects[0])
 bpy.ops.wm.save_as_mainfile(filepath=AT + '/linked.blend')
@@ -293,6 +301,8 @@ bpy.ops.wm.save_as_mainfile(filepath=AT + '/linked.blend')
   // The same thing taken from another file beside it.
   const linked = await readModel(join(at, 'linked.blend'));
   assert.deepEqual([trianglesOf(linked.pieces), linked.notes.find((n) => n.code === 'blender.left-out').where], [12, 'node Import Text (Letters)']);
+  // The whole shape goes through what is not known: nothing is left, and that is said, not only that the file is empty.
+  await assert.rejects(readModel(join(at, 'fall.blend')), (e) => e.code === 'blender.unknown-part' && /Simulation.*\(Fall\)/.test(e.where ?? e.message));
 });
 
 test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {

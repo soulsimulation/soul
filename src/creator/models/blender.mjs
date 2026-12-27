@@ -249,9 +249,17 @@ export function readByBlender(path, kind, { blender = blenderHere(), minutes = M
     if (!said || !existsSync(glb)) throw problem('blender.failed', 'Blender wrote no model');
     const size = statSync(glb).size;
     if (size > READS.file) throw tooMuch('what Blender makes of it, in bytes', size, READS.file);
-    const model = readGltf(glb), notes = [...model.notes], made = names(said.made);
-    if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
     const left = names([...new Set(said.left ?? [])]);
+    let model;
+    try {
+      model = readGltf(glb);
+    } catch (e) {
+      // Nothing is left without what was taken out: that is what the owner needs to hear.
+      if (e.code !== 'file.empty' || !left.length) throw e;
+      throw problem('blender.unknown-part', 'without what is not known to belong to the model it holds nothing', { where: left.slice(0, 3).join(', ') });
+    }
+    const notes = [...model.notes], made = names(said.made);
+    if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
     if (left.length) notes.push(finding('blender.left-out', left.length, { fixed_by_convert: false, where: left.slice(0, 3).join(', ') }));
     if (made.length) notes.push(finding('material.made-by-rule', made.length, { fixed_by_convert: false, where: made.slice(0, 5).join(', ') }));
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {
