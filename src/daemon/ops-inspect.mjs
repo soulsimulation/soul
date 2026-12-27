@@ -20,6 +20,7 @@ import { activityTry, againTry, amountTry, crewTry, fullHandsTry, goneTry, hands
 import { ARCHIVED } from './archived.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
+import { oneOfName } from '../find/exact.mjs';
 import { titledRows } from '../brief/brief.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { cleanName, nameSaid } from '../soul/clean.mjs';
@@ -303,9 +304,12 @@ export function thingOf(id) {
 }
 
 /** The one thing `find` gives for `words` on the copy, as an act by name reads it (`oneMatch`): `{words, id, name}`; null
- *  when it finds none, several fit equally or a word had to be dropped. */
+ *  when it finds none, several fit equally or a word had to be dropped. A thing named exactly as it is shown is that one. */
 function oneNamed(words) {
-  const a = String(words ?? '').trim() ? findOne?.(words, null) : null, row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
+  const a = String(words ?? '').trim() ? findOne?.(words, null) : null, same = a?.exact ?? [];
+  // soulsimulation/soulsimulation#11396: named exactly as it is shown: the nearest of that name, and which others there are
+  if (same.length) return { words, id: same[0].id, name: same[0].name, ...oneOfName(same) };
+  const row = a && !a.tied && !a.unmatched?.length ? a.found?.[0] : null;
   return row ? { words, id: row.id, name: row.name } : null;
 }
 

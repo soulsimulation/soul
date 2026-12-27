@@ -184,7 +184,8 @@ import { IDLE_MS, LEFT_MS, operatorToken, operatorWorldOf } from '../account/ope
 import { BRIEF_MOST, QUOTED_NOTE, brief, withRoomFor, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { find, findLimit, keptWorldWords, verbsOf } from '../find/find.mjs';
+import { exactlyNamed } from '../find/exact.mjs';
 import { aboutOf, splitAbout } from './mail-about.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -203,7 +204,7 @@ import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, NO_USE_WAITING, ageOf, behindOf, followsAgain, oldCopyWords } from './age.mjs';
-import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
+import { moveForm, moveVerdict, onGround, seatedAfter, waitsForRise } from './moves.mjs';
 import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, groundOf, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { byId } from '../view/where.mjs';
@@ -259,7 +260,7 @@ import { flushed } from '../home/flushed.mjs';
 import { dueActs, tellAgain } from '../schedule/due-act.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
-import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
+import { reachableEntry, unreachedForms, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, namedAgain, readableDetail, sentDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { answerNext, answerParted, stepTry } from './next-step.mjs';
@@ -4085,7 +4086,9 @@ async function answer(req, conn = null) {
           return closing({ ok: true, can: 'no', reason: e.code, detail: e.message, ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}) }, null, { now: true });
         }
       }
-      const intent = Array.isArray(req.acts) ? actsOf(req.acts)[0] : req.intent;
+      // a name is looked up as `act` does it (soulsimulation/soulsimulation#11396): what can be sent is what is asked about
+      const asked = Array.isArray(req.acts) ? (await namedActs(req.acts)).candidates : null, meant = asked?.[0]?.resolved ? { resolved: asked[0].resolved } : {};
+      const intent = asked ? onGround(asked[0]) : req.intent;
       if (moveForm(intent?.verb)) {
         // C14: a move is checked as the world checks it, on the copy and the body's last known posture.
         const age = await ageAfter();
@@ -4097,12 +4100,12 @@ async function answer(req, conn = null) {
         // Aboard a thing on a course that is away from its stop, a rise is refused until it is back: say when.
         const aboard = rideNow(rows);
         if (aboard && moveForm(intent?.verb) === 'rise' && !(aboard.mayLeave ?? aboard.atStop)) v = { verdict: 'no', reason: 'boarding-frame-away' };
-        return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
+        return closing({ ok: true, ...meant, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
       }
-      const c = Array.isArray(req.acts) ? actsOf(req.acts)[0] ?? candidateOf(null) : candidateOf(req.intent);
+      const c = asked ? asked[0] ?? candidateOf(null) : candidateOf(req.intent);
       const age = await ageAfter();
       const [v] = verdicts([c]);
-      return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), c) }, null, { age });
+      return closing({ ok: true, ...meant, ...canOf(v, isCurrent(age, CURRENT_MS), c) }, null, { age });
     }
     case 'act': {
       // Q1: an errand's later step (`walk`, then `sit --for`) on a message an earlier step's end already closed goes
@@ -4524,7 +4527,7 @@ function riseBefore(candidates, { refused = false } = {}) {
   const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
   if (!inBodySlot(rows) && !(refused && state.seated === true)) return null;
   const nodes = heldState(heldKinds()).nodes;
-  const verdict = (c) => moveVerdict(wire.move_check, c, { nodes, seated: true });
+  const verdict = (c) => moveVerdict(wire.move_check, onGround(c), { nodes, seated: true });
   if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict })) return null;
   const c = candidates[0], verb = moveForm(c.verb) ?? String(c.verb).replace(/^.*:/, '');
   return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: verb === 'walk' && c.this ? c.this : `${verb}:${c.this ?? ''}`,
@@ -5237,7 +5240,12 @@ const readyChoices = (verb, words) => {
   try { return meantOf(readyIn(rowsOf(copy), words, { limit: MEANT_MOST, verb: String(verb).replace(/-/g, '_') }).found, `${verb} ${words}`); } catch { return []; }
 };
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
-const findOne = (words, verb) => findIn(words, verb, ME);
+/** `find`'s answer, with `exact`: the things shown by just these words that offer `verb`, nearest first (`find/exact.mjs`). */
+const findOne = (words, verb) => {
+  const rows = rowsOf(copy), kinds = heldKinds(), gone = unreachedNow(), offers = (r) => !verb || (verbsOf(kinds[r.entry ?? r.kind]).includes(verb) && !unreachedForms(gone, r.id).has(verb));
+  return { ...findIn(words, verb, ME), exact: exactlyNamed(rowsWithPlaces(namedRows(rows), kinds), words, { can: offers, self: ME,
+    metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) }) };
+};
 bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,

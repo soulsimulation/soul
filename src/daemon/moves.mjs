@@ -9,6 +9,9 @@ export function moveForm(verb) {
   return m && m[1] !== 'souls' ? m[2] : null;
 }
 
+/** An act read from words (`actsOf`), its point `[x, z]` as it is sent: on the ground (soulsimulation/soulsimulation#11396). */
+export const onGround = (c) => (c?.point?.length === 2 ? { ...c, point: [c.point[0], 0, c.point[1]] } : c);
+
 /** The verdict on move intent `{verb, this?, point?, gait?}` (a walk's gait also as its `gait=` argument, 0.135 G1):
  *  `check` is the WASM build's `move_check`. */
 export function moveVerdict(check, intent, { nodes, seated }) {
