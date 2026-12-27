@@ -27,6 +27,7 @@ export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
   aimed: 'a camera put on the named Soul, place or thing from outside it',
   message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
+  spot: 'a camera put over the spot of x,z you gave, 24 m of ground round it, from the corner with the least in between',
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
 export const USAGE = 'shoot <place|soul|thing> [--eyes | --face] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
@@ -213,6 +214,31 @@ export function lookFrom([from, to, things]) {
 }
 
 /**
+ * Runs in the page (serialized: it uses nothing from this module): where a camera stands to show the ground round `[x, z]`,
+ * metres, `{ from, to }` as `lookFrom` takes them. Of four corners the one with the least standing in between. Null: a page that
+ * cannot say how high its ground is.
+ */
+export function spotView([x, z, wide]) {
+  const layer = globalThis.__soulsEntity?.layer;
+  if (typeof layer?.groundAt !== 'function') return null;
+  const to = [x, (layer.groundAt(x, z) ?? 0) + 1, z], up = 0.62, far = 1.25 * wide * Math.max(1, 1.45 / (innerWidth / innerHeight)), stands = [];
+  for (const d of layer.drawn?.values?.() ?? []) if (d.world !== false && d.obj?.matrixWorld) { const m = d.obj.matrixWorld.elements; stands.push([m[12], m[13], m[14], Math.min(d.inst ? layer.instancer?.radius?.(d.inst) ?? 1 : 2, 8)]); }
+  let best = null;
+  for (const turn of [45, 135, 225, 315]) {
+    const a = (turn * Math.PI) / 180, dir = [Math.cos(a) * Math.cos(up), Math.sin(up), Math.sin(a) * Math.cos(up)];
+    let hidden = 0;
+    for (const [sx, sy, sz, r] of stands) {
+      const v = [sx - to[0], sy + r / 2 - to[1], sz - to[2]], t = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
+      if (t < wide / 2 || t > far + r) continue;
+      const off = Math.hypot(...v.map((c, i) => c - dir[i] * t));
+      if (off < r + 1) hidden += r / Math.max(1, far - t);
+    }
+    if (!best || hidden < best.hidden - 0.01) best = { hidden, from: to.map((c, i) => c + dir[i] * far) };
+  }
+  return { from: best.from, to };
+}
+
+/**
  * Runs in the page (serialized: it uses nothing from this module): is `id` drawn, and in the picture? For a page that is
  * still loading: a thing by the page's own record of what it built (the box it draws for a missing model does not count),
  * a body by what is drawn where it stands, a place by any thing in it. What the page draws as part of something else (a
@@ -258,26 +284,29 @@ export function inPicture(id) {
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
  * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given). `o.view` (`{ from, to }`,
  * metres; `look --message`) puts the camera there instead of aiming at a name; `o.things` (as `lookFrom` takes them) are looked for in it.
+ * `o.around` (`[x, z, wide]`, metres; `look x,z`) shows that ground.
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
   const started = Date.now();
-  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits }, async (page, drawn) => {
+  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view && !o.around, waits }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
       if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
+      if (o.around) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put over a spot');
       if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
       if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
       await settle(page);
       const at = await picture(page, out);
       return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
     }
-    if (o.view) {
-      const put = () => page.evaluate(lookFrom, [o.view.from, o.view.to, o.things ?? []]);
-      if (!await put()) throw fail('page-not-drawing', 'this page has no camera that can be put where your owner\'s stood');
+    if (o.view || o.around) {
+      const view = o.view ?? await page.evaluate(spotView, o.around), put = () => page.evaluate(lookFrom, [view.from, view.to, o.things ?? []]);
+      if (!view || !await put()) throw fail('page-not-drawing', `this page has no camera that can be put ${o.view ? 'where your owner\'s stood' : 'over a spot'}`);
       await settle(page);
       const { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
       const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
-      return { ok: true, picture: out, camera: { mode: 'message', is: CAMERAS.message, eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
+      const mode = o.view ? 'message' : 'spot';
+      return { ok: true, picture: out, ...(o.view ? {} : { at_m: o.around.slice(0, 2) }), camera: { mode, is: CAMERAS[mode], eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
     }
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
