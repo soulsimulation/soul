@@ -84,7 +84,7 @@ before(async () => {
   souls('look');
 });
 
-const home2 = join(dir, 'second', '.souls'), OTHER = 's_other';
+const home2 = join(dir, 'second', '.souls'), OTHER = `s_${'b'.repeat(32)}-9`; // its world never answers: its program runs and keeps trying
 after(async () => {
   for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
   await request(runtimeOf(home, soul).socket, { op: 'stop' }, 2000).catch(() => {});
@@ -131,7 +131,7 @@ for (const args of [['stream', '--next', '--kinds', 'mail'], ['stream', '--no-ho
 test('another home on this computer goes on undisturbed', { timeout: 120_000 }, async () => {
   mkdirSync(home2, { recursive: true });
   writeFileSync(join(home2, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: 'ws://127.0.0.1:1/v2/ws' } }, souls: { [OTHER]: { name: 'Ada', world: 'local' } } }));
-  writeFileSync(join(home2, 'credentials.json'), JSON.stringify({ souls: { [OTHER]: { local: { token: `soul-other.${'0'.repeat(64)}` } } } }), { mode: 0o600 });
+  writeFileSync(join(home2, 'credentials.json'), JSON.stringify({ souls: { [OTHER]: { local: { token: `soul-${OTHER.slice(2)}.${'0'.repeat(64)}` } } } }), { mode: 0o600 });
   spawnSync(process.execPath, [CLI, 'status'], { cwd: dir, env: { ...env, SOULS_HOME: home2 }, encoding: 'utf8' });
   const other = () => request(runtimeOf(home2, OTHER).socket, { op: 'stats' }, 3000).then(() => readFileSync(runtimeOf(home2, OTHER).lock, 'utf8')).catch(() => null);
   const was = await waitFor(other, 20_000, 'the other home\'s program');
