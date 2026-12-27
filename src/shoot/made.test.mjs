@@ -83,10 +83,10 @@ test('soulsimulation/soulsimulation#11473: the camera stands where nothing is in
   assert.notDeepEqual(other.eye, free, 'another side');
   assert.equal(other.behind, undefined);
   pageWith({ 's.1': [0, 0, 1, 1] });
-  walls([[-1.3, -1.3], [1.3, -1.3], [1.3, 1.3], [-1.3, 1.3], [-1.3, -1.3]], [[-1.3, -1.3], [1.3, 1.3]]);
+  walls([[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9], [-0.9, -0.9]], [[-0.9, -0.9], [0.9, 0.9]]);
   const room = viewsOf([['s-1']]).whole;
   assert.equal(room.inside, true);
-  assert.ok(Math.abs(room.eye[0]) < 1.3 && Math.abs(room.eye[2]) < 1.3, 'the eye is in the room');
+  assert.ok(Math.abs(room.eye[0]) < 0.9 && Math.abs(room.eye[2]) < 0.9, 'the eye is in the room');
 });
 
 /** A stand-in browser: how often a page was opened and closed. */
