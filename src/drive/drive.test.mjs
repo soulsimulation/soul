@@ -116,13 +116,44 @@ test('the car by its name is its wheel', () => {
   assert.deepEqual(driveAct('open car', world()), { word: `ride:${id(3)}` });
 });
 
-test('ways marked as roads are the roads; with none marked, those wide enough for two', () => {
+test('ways marked as roads are the roads; with none marked, the road and street kinds wide enough for two', () => {
   const { rows } = world();
   rows.set(id(5), { id: id(5), name: 'Footpath', line: [[0, 0], [0, 9000]], wide: 2500 });
   assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(1)]);
   rows.set(id(6), { id: id(6), name: 'Lane', line: [[0, 0], [0, 9000]], wide: 4000, road: [2] });
   assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(6)]);
   assert.equal(roadsOf(rows).marked, true);
+  // soulsimulation#11391: a wide line is no road by its width; and where the world says of one way that it is none, no kind is one
+  const wide = { line: [[0, 0], [0, 9000]], wide: 90000 };
+  for (const [n, kind] of [[7, 'eden:river'], [8, 'eden:place'], [9, 'eden:mountain'], [10, 'my:road_sign'], [13, 'eden:railroad']]) rows.set(id(n), { id: id(n), kind, ...wide });
+  rows.set(id(14), { id: id(14), kind: 'eden:street@2', ...wide });
+  rows.delete(id(6));
+  assert.deepEqual([...roadsOf(rows)].map((r) => r.id), [id(1), id(14)]);
+  rows.get(id(14)).road = [];
+  assert.deepEqual([[...roadsOf(rows)], roadsOf(rows).marked], [[], true]);
+});
+
+test('soulsimulation#11391: a region is driven to on a road through it or along its edge, else in it, never at a road or a river farther off', () => {
+  const square = (x, z, h) => [[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];
+  const go = (ring, at, more = []) => { const w = world({ 11: 1 }, { at: [-190, 0] }); w.rows.set(id(30), { id: id(30), name: 'The Commons', kind: 'eden:area', at }); for (const r of more) w.rows.set(r.id, r); w.ringAt = (i) => (i === id(30) ? ring : null); return driveAct('the commons', w).goal; };
+  assert.deepEqual(go(square(50, 100, 20), [50, 100]).at, [50, 100], '80 m from the road: in the region, not on the road');
+  const by = go(square(50, 40, 34), [50, 40]).at;
+  assert.ok(by[1] === 1.75 && Math.abs(by[0] - 50) <= 4, `along its edge: on the road, abreast of its middle: ${by}`);
+  const river = { id: id(31), name: 'West River', kind: 'eden:river', line: [[-500000, 90000], [500000, 90000]], wide: 70000 };
+  assert.deepEqual(go(square(50, 160, 30), [50, 160], [river]).at, [50, 160], 'no river is a road');
+  // one arm of it reaches the road, though another road is nearer to its middle
+  const arm = [[0, 60], [100, 60], [100, 120], [20, 120], [20, -10], [0, -10]];
+  const near = { id: id(32), name: 'Back Road', kind: 'eden:road', line: [[-200000, 130000], [200000, 130000]], wide: 8000 };
+  const through = go(arm, [55, 90], [near]).at;
+  assert.ok(through[1] === 1.75 && through[0] >= 0 && through[0] <= 20, `on the road that runs into it: ${through}`);
+  // a room has an outline too, but it lies in a house: stopped at on the road before it, as its house is
+  const hall = world({ 11: 1 }, { at: [-190, 0] });
+  hall.rows.set(id(33), { id: id(33), name: 'Dining Hall', kind: 'eden:room@1', at: [50, 16] });
+  hall.ringAt = (i) => (i === id(33) ? square(50, 16, 4) : null);
+  assert.deepEqual(driveAct(id(33), hall).goal, { name: 'Dining Hall', id: id(33), at: [50, 1.75], place: [50, 16] });
+  // a middle that lies outside the outline (a bay): in the region all the same
+  const bay = [[0, 100], [100, 100], [100, 200], [80, 200], [80, 120], [20, 120], [20, 200], [0, 200]], at = go(bay, [50, 150]).at;
+  assert.ok(at[1] === 150 && ((at[0] > 0 && at[0] < 20) || (at[0] > 80 && at[0] < 100)), String(at));
 });
 
 test('what the thing says of its drive is read by the world\'s numbers', () => {
