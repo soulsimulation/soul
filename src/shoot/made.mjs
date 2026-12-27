@@ -10,6 +10,10 @@ import { lookFrom, picture, takeShot } from './shoot.mjs';
 export const COMES_MS = 6_000, DRAWN_MS = 8_000;
 /** An edit the page does not show by what stands where (a colour, words, weather) is on a visitor's page within this, ms. */
 export const SHOWS_MS = 1_600;
+/** A thing the page holds is built a moment later; one still with nothing drawn after this has nothing to draw (an area), ms. */
+export const BUILT_MS = 1_500;
+/** An id as an edit's answer gives it: one the page doesn't hold yet is waited for, where a word that names nothing is said at once. */
+const AN_ID = /^[0-9a-f]{32}[-.]\d+$/;
 
 /**
  * Runs in the page (serialized: it uses nothing from this module). `rows`: what the edit left, `{ id, pos }` as the world
@@ -129,14 +133,16 @@ export async function takeMade(o, { page, drawn, out, started = Date.now() }) {
   if (o.made && !o.made.sure) await wait(Math.max(0, o.made.at + SHOWS_MS - Date.now()));
   let ids = rows.filter((r) => !r.gone).map((r) => r.id), spot = null;
   if (!o.made && !o.around) {
-    spot = (await page.evaluate((n) => globalThis.v2.capture.aim(n, false), o.name))?.spot;
+    const aim = async () => (await page.evaluate((n) => globalThis.v2.capture.aim(n, false), o.name))?.spot;
+    spot = await aim();
+    if (AN_ID.test(o.name)) for (const end = Date.now() + COMES_MS; !spot && Date.now() < end; spot = await aim()) await wait(40);
     if (!spot || spot.role === 'soul') return takeShot(o, { page, drawn, out, started });
     ids = [spot.id];
   }
   if (!ids.length && !around) throw Object.assign(new Error('what was last made is gone again: name what to look at, or give x,z in metres'), { code: 'made.nothing' });
   const shape = [ids, o.size[0] / o.size[1], around, o.from ?? null];
   let seen = await page.evaluate(viewsOf, shape);
-  for (const end = Date.now() + DRAWN_MS; seen?.waits.length && Date.now() < end; seen = await page.evaluate(viewsOf, shape)) await wait(40);
+  for (const t0 = Date.now(); seen && (seen.waits.length ? Date.now() < t0 + DRAWN_MS : seen.unseen.length > 0 && Date.now() < t0 + BUILT_MS); seen = await page.evaluate(viewsOf, shape)) await wait(40);
   if (!seen?.whole || (spot?.role === 'place' && Math.max(...seen.size) > 80)) return takeShot({ ...o, name: spot?.id ?? ids[0] ?? '' }, { page, drawn, out, started });
   if (seen.waits.length) notes.push(`${seen.waits.length} of ${ids.length} not drawn yet: look again in a moment`);
   if (drawn.note) notes.push(drawn.note);

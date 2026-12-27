@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { lookKept, looker, serve } from './keeper.mjs';
 import { notYet, viewsOf } from './made.mjs';
+import { landSpot } from '../daemon/ops-creator.mjs';
 
 class V { constructor(x, y, z) { Object.assign(this, { x, y, z }); } applyMatrix4(m) { this.x += m.elements[12]; this.y += m.elements[13]; this.z += m.elements[14]; return this; } }
 const moved = (x, y, z) => ({ elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] });
@@ -92,4 +93,11 @@ test('soulsimulation/soulsimulation#11473: the process that keeps the page answe
   const no = Date.now();
   assert.equal(await lookKept(profile, { o: asked, address: '', out: '' }, { start: () => { throw new Error('forbidden'); } }), null, 'where it may not be started the caller draws by itself');
   assert.ok(Date.now() - no < 1_000);
+});
+
+test('soulsimulation/soulsimulation#11473: shaped ground is looked at where its own words say it lies', () => {
+  assert.deepEqual(landSpot({ verb: 'land', land: 'hill', at: '-37,-42', radius: '20' }), [-37, -42, 50]);
+  assert.deepEqual(landSpot({ verb: 'land', land: 'river', path: '[[0,0],[40,10]]', width: '4' }), [20, 5, 50]);
+  assert.deepEqual(landSpot({ verb: 'land', land: 'lake', rect: '10,20,30,8' }), [10, 20, 60]);
+  assert.equal(landSpot({ verb: 'land', land: 'seed' }), null);
 });

@@ -1343,10 +1343,20 @@ async function worldBatch(req) {
  *  those that follow one another within `MADE_MS`, are one thing made, as far as they stand near the last one. */
 let made = null;
 const MADE_MS = 180_000, MADE_MOST = 2_000, MADE_NEAR_M = 60, SHOWS_BY_PLACE = ['place', 'move', 'remove', 'clone'];
+/** Where the ground was shaped, `[x, z, metres wide]`, from a land verb's own words: a spot and its radius, or a path or an area. */
+export function landSpot(w) {
+  const read = (v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } };
+  const at = typeof w.at === 'string' ? w.at.split(',').map(Number) : w.at, [cx, cz, wide, deep] = String(w.rect ?? '').split(',').map(Number);
+  const line = w.rect !== undefined ? [[cx - wide / 2, cz - deep / 2], [cx + wide / 2, cz + deep / 2]] : read(w.path) ?? read(w.area);
+  const pts = (Array.isArray(line) ? line.map((p) => [Number(p[0]), Number(p.at?.(-1))]) : Array.isArray(at) ? [[Number(at[0]), Number(at.at(-1))]] : []).filter((p) => p.every(Number.isFinite));
+  if (!pts.length) return null;
+  const [x0, x1, z0, z1] = [0, 0, 1, 1].map((k, i) => Math[i % 2 ? 'max' : 'min'](...pts.map((p) => p[k])));
+  return [(x0 + x1) / 2, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) + 2.5 * (Number(w.radius) || Number(w.width) || 12)];
+}
 function madeWith(req, ops, names) {
   const now = Date.now(), later = () => { if (made) made = { ...made, at: now, sure: false }; }, sky = /^(weather|sky|strike|time)/.test(req.world?.verb ?? '');
   if (req.op !== 'edit' || sky) return later();
-  const around = req.world?.verb === 'land' && Array.isArray(req.world.at) ? [Number(req.world.at[0]), Number(req.world.at.at(-1)), 3 * (Number(req.world.radius) || 12)] : null;
+  const around = req.world?.verb === 'land' ? landSpot(req.world) : null;
   const ids = around ? [] : [...Object.values(names ?? {}), ...(ops ?? []).map((o) => o?.node).filter((id) => typeof id === 'string')];
   if (!ids.length && !around) return later();
   const goes = made && (now - made.at < MADE_MS || (req.build !== undefined && made.build === req.build)), n = goes ? made.n + 1 : 1, all = goes ? made.ids : new Map();
