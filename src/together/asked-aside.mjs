@@ -56,13 +56,20 @@ export function metresOf(rows, p) {
   return at ? [at[0], at[2]].map((v) => Math.round(v / 1e4) / 100) : null;
 }
 
+/** What stands there to be built, by its name: the work itself is a thing of the world's own making ("carry_activity 0"), so
+ *  the plan it is on is named; else the work. */
+const buildSaid = (rows, id) => {
+  const row = rows.get(id), plan = /_activity(@|$)/.test(String(row?.kind ?? '')) ? rows.get(row.parent) : null;
+  return nameSaid(plan?.name, '') || nameSaid(row?.name, '');
+};
+
 /** The question as the agent reads it. `realMs(worldUs)`: when that is on this machine's clock, or null. */
 export function askedNote(m, { rows, realMs = () => null }) {
   const name = (id, other) => nameSaid(rows.get(id)?.name, other), to = metresOf(rows, m.stepTo), ms = m.until === null ? null : realMs(m.until);
   const by = Number.isFinite(ms) ? new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z') : null;
   const stay = `together decline ${m.build}`, go = to ? `act walk:${to.join(',')} --wait` : null;
   return { kind: 'asked-aside', what: 'asked-aside', build: m.build, who: m.waiter, ...(by ? { until: by } : {}), stay, ...(go ? { go } : {}),
-    say: `${name(m.waiter, 'a builder')} asks you to make room: the build ${name(m.build, '')} (${m.build}) needs the place where you stand`.replace('  ', ' '),
+    say: `${name(m.waiter, 'a builder')} asks you to make room: the build ${buildSaid(rows, m.build)} (${m.build}) needs the place where you stand`.replace('  ', ' '),
     next: `it is your choice. To stay where you are: \`${stay}\`. To go: ${go ? `\`${go}\`` : 'walk a few steps off'}. If you answer neither, you are led aside${by ? ` from ${by} on` : ' after a while'}; anything else you do puts that off once` };
 }
 
