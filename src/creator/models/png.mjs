@@ -3,8 +3,8 @@ import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { problem } from './problem.mjs';
 
 const COLOURS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-/** `{ width, height, data }` (r g b a), averaged over squares of `shrink` points as it is read. */
-export function readPng(b, shrink = 1) {
+/** `{ width, height, data }` (r g b a), averaged over squares of `shrink` points as it is read; at most `points` points. */
+export function readPng(b, shrink = 1, points = 2 ** 28) {
   const bad = (why) => {
     throw problem('picture.unreadable', `a PNG that does not read: ${why}`);
   };
@@ -24,7 +24,7 @@ export function readPng(b, shrink = 1) {
   if (!head || !packed.length) bad('it has no picture');
   const width = head.readUInt32BE(0), height = head.readUInt32BE(4), depth = head[8], type = head[9], woven = head[12], n = COLOURS[type];
   if (!n || !width || !height || ![1, 2, 4, 8, 16].includes(depth) || (type === 3 && !palette)) bad('its description is wrong');
-  if (width * height > 2 ** 28) throw problem('picture.too-large', 'more than 268 million points');
+  if (width * height > points) throw problem('picture.too-large', `more than ${points === 2 ** 28 ? '268 million' : points} points`);
   const passes = woven ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] : [[0, 0, 1, 1]],
     wideOf = (w) => Math.ceil(w * n * depth / 8),
     step = Math.max(n * depth / 8, 1);

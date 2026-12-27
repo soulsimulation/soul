@@ -37,12 +37,12 @@ const all = (e, at) => {
   for (let i = 0; i < at.length; i += 3) out.set(e.put(at[i], at[i + 1], at[i + 2]), i);
   return out;
 };
-/** For every point the nearest triangle: its depth and, with `places`, which it is and where in it. */
-function covered(P, index, side, places) {
+/** For every point the nearest triangle: its depth and, with `places`, which it is and where in it. `onlyFront(t)`: a triangle seen from behind is not there, as on a page. */
+function covered(P, index, side, places, onlyFront) {
   const depth = new Float32Array(side * side).fill(Infinity), tri = places ? new Int32Array(side * side).fill(-1) : null, v1 = places ? new Float32Array(side * side) : null, v2 = places ? new Float32Array(side * side) : null;
   for (let t = 0; t < index.length; t += 3) {
     const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3, ax = P[a], ay = P[a + 1], bx = P[b] - ax, by = P[b + 1] - ay, cx = P[c] - ax, cy = P[c + 1] - ay, d = bx * cy - by * cx;
-    if (!d) continue;
+    if (!d || (d > 0 && onlyFront?.(t))) continue;
     const x0 = Math.max(0, Math.ceil(Math.min(ax, P[b], P[c]) - 0.5)), x1 = Math.min(side - 1, Math.floor(Math.max(ax, P[b], P[c]) - 0.5));
     const y0 = Math.max(0, Math.ceil(Math.min(ay, P[b + 1], P[c + 1]) - 0.5)), y1 = Math.min(side - 1, Math.floor(Math.max(ay, P[b + 1], P[c + 1]) - 0.5));
     for (let y = y0; y <= y1; y++) {
@@ -124,7 +124,7 @@ export function drawn({ mesh, materials }, { sides = ['front', 'left', 'behind',
   const through = (t) => skin[index[t]] < GREY && materials[skin[index[t]]].see === 'through', firm = [], clear = [];
   for (let t = 0; t < index.length; t += 3) (through(t) ? clear : firm).push(index[t], index[t + 1], index[t + 2]);
   for (const [no, name] of sides.entries()) {
-    const e = eye(Array.isArray(name) ? name : SIDES[name], view, N, 1.1), P = all(e, at), light = new Float32Array(N * N * 3), half = unit([SUN[0] + e.back[0], SUN[1] + e.back[1], SUN[2] + e.back[2]]), behind = covered(P, firm, N, true), before = clear.length ? covered(P, clear, N, true) : null;
+    const e = eye(Array.isArray(name) ? name : SIDES[name], view, N, 1.1), P = all(e, at), light = new Float32Array(N * N * 3), half = unit([SUN[0] + e.back[0], SUN[1] + e.back[1], SUN[2] + e.back[2]]), one = (list) => (t) => skin[list[t]] < GREY && !materials[skin[list[t]]].both, behind = covered(P, firm, N, true, one(firm)), before = clear.length ? covered(P, clear, N, true, one(clear)) : null;
     for (let o = 0; o < N * N; o++) light.set(AIR, o * 3);
     for (const [{ tri, v1, v2, depth }, index] of before ? [[behind, firm], [before, clear]] : [[behind, firm]]) for (let o = 0; o < N * N; o++) {
       const t = tri[o];

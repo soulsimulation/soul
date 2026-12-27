@@ -128,7 +128,7 @@ export function rastersOf(s) {
   return out;
 }
 /** The same as files. */
-export const picturesOf = (s) => Object.fromEntries(Object.entries(rastersOf(s)).map(([k, r]) => [k, { bytes: writeJpeg(r, k === 'relief' ? 90 : 82, k === 'relief' ? { full: true } : {}), mimeType: 'image/jpeg' }]));
+export const picturesOf = (s) => Object.fromEntries(Object.entries(rastersOf(s)).map(([k, r]) => [k, { bytes: writeJpeg(r, k === 'relief' ? 80 : 82, k === 'relief' ? { full: true } : {}), mimeType: 'image/jpeg' }]));
 
 // ---- made skins: each takes a colour, and `more` changes any of its fields. The same words give the same skin, computed once.
 

@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { answer } from '../catalog.mjs';
 import { requestOf } from '../souls-god.mjs';
+import { drawn } from './draw.mjs';
 import { fileOf, finished } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
 import * as M from './making.mjs';
@@ -93,6 +94,24 @@ test('it says what hangs in the air, what is under the ground and what is too he
   assert.deepEqual(M.wrongWith(M.join(board.at(-0.5), board.at(0.5), board.at(0, 0.1, 0.3)), small), [], 'edge to edge and one on another are fine');
   assert.match(M.wrongWith(post.scale(0.001), small).join(), /no size/);
   assert.match(M.wrongWith(post, { bytes: LIMITS.bytes + 1, materials: 1 }).join(), /too heavy/);
+});
+
+test('small round things take few sides by themselves, and a heavy model says where its triangles are', () => {
+  const [apple, tower] = [M.ball(0.04), M.rod(3, 8)];
+  assert.ok(apple.triangles <= 160, `${apple.triangles}`);
+  assert.ok(tower.triangles >= 28 * 6, `${tower.triangles}`);
+  assert.equal(M.lighter(M.row(20, [0.1, 0, 0], () => apple), 100_000), null);
+  const heavy = M.join(M.row(100, [0.1, 0, 0], () => M.ball(0.04, 0.04, 0.04, { sides: 24, skin: M.paint('#a02020') })), M.box(1, 1, 1));
+  assert.match(M.lighter(heavy, 900_000), /^usual for a thing of which many stand: about 12000 triangles and 0\.5 MB\. This has \d+ and 0\.9 MB: .*: 52800 in 100 parts of paint \(each 528, 0\.08 m\)/);
+  // a cloth without thickness is one skin where its skin is seen from both sides, or the two would flicker
+  const flat = (skin) => M.sheet((u, v) => [u, v, 0], { across: 4, along: 4, thick: 0, skin }).triangles;
+  assert.deepEqual([flat(M.cloth('#ffffff')), flat(M.wood('#7d5634'))], [32, 64]);
+});
+
+test('its picture leaves out what a page leaves out: a side seen from behind', () => {
+  const wall = M.sheet((u, v) => [u - 0.5, v, 0], { across: 1, along: 1, thick: 0, skin: M.paint('#ff0000') }), one = new wall.constructor([wall.pieces[0]]);
+  const red = (way) => { const { data } = drawn(finished(one), { sides: [way], side: 64, person: false }); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] > 2 * data[i + 1]) n++; return n; };
+  assert.deepEqual([red([0, 0, -1]) > 500, red([0, 0, 1]) > 500].sort(), [false, true]);
 });
 
 test('god model: a script in the home that works as it is, is never written over, and finds the client after an upgrade', () => {
