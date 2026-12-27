@@ -12,7 +12,7 @@ test('soulsimulation/soulsimulation#11141: status names what stays open, why, an
   assert.equal(hedge.say, 'Souls still walk through this hedge: somebody was in it when the world last started. It closes at the next start that finds nobody there; to close it now, take it away and lay it again.');
   assert.match(wall.say, /^Souls still walk through this garden wall:/);
   const [fence, yard] = leftOpen(new Map([3, 4].map((mark) => thing(`f${mark}`, mark, { kind: 'eden:fence@3', entry: 'eden:fence' })))).left_open;
-  assert.match(fence.say, /^Souls still walk through this fence: a gate stands in it, and it has no opening\. Give it an opening, here 2 m wide and 4 m along its line: batch '.*'\. The rest closes at the next start\.$/);
+  assert.match(fence.say, /^Souls still walk through this fence: a gate stands in it, and it has no opening\. Give it an opening where the gate stands, for example 2 m wide and 4 m along its line: batch '.*'\. The rest closes at the next start\.$/);
   assert.match(yard.say, /^Souls still walk through this fence: it would shut in a house, or something to sit or lie on\. Give it an opening, /);
   // The command it names, typed as it stands, sets a list, which is what the world takes.
   for (const { id, say } of [fence, yard]) {

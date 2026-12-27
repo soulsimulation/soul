@@ -5,11 +5,11 @@
 
 /** The world's mark on a thing it laid something along (`sim::decks::F_LAID`), and why one was left open, by its value. */
 const F_LAID = 173;
-/** What closes it: the creator's own command that gives thing `id` an opening, as it is typed. */
-const opening = (id) => `Give it an opening, here 2 m wide and 4 m along its line: batch '[{"op":"set","node":"${id}","field":172,"value":[[4000,2000]]}]'. The rest closes at the next start.`;
+/** What closes it: an opening, with the creator's own command that gives thing `id` one, as it is typed. */
+const opening = (id, where = '') => `Give it an opening${where}, for example 2 m wide and 4 m along its line: batch '[{"op":"set","node":"${id}","field":172,"value":[[4000,2000]]}]'. The rest closes at the next start.`;
 const WHY = {
   2: () => 'somebody was in it when the world last started. It closes at the next start that finds nobody there; to close it now, take it away and lay it again.',
-  3: (id) => `a gate stands in it, and it has no opening. ${opening(id)}`,
+  3: (id) => `a gate stands in it, and it has no opening. ${opening(id, ' where the gate stands')}`,
   4: (id) => `it would shut in a house, or something to sit or lie on. ${opening(id)}`,
 };
 const why = (r) => WHY[Number(at(r.fields, F_LAID) ?? 0)];
