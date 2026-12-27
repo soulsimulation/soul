@@ -60,6 +60,7 @@ test('soulsimulation#11027: too many operations: what the world says of its hous
 test('a thing refused by one slot is answered about its slots, by a whole kind about kinds (soulsimulation/soulsimulation#11484)', () => {
   const no = (detail) => withFix({ ok: false, code: 'edit.child-not-admitted', detail }).fix;
   assert.equal(no('yuya:hot_pool (name 1) does not admit yuya:steam (name 2) (slot Some(7))'), FIX['edit.child-not-admitted-slot']);
-  assert.match(FIX['edit.child-not-admitted-slot'], /slots by number.*no --slot takes the first free one/);
+  assert.equal(no('yuya:hot_pool (a-3) slot 7 does not admit yuya:steam (a-9)'), FIX['edit.child-not-admitted-slot'], 'as the tree says it');
+  assert.match(FIX['edit.child-not-admitted-slot'], /describe <id [^>]*> lists its slots by number.*no --slot takes the first free one/, 'by its id: a kind\'s card gives them by name');
   assert.equal(no('eden:room (1) does not admit eden:hill (name 1) (slot None)'), FIX['edit.child-not-admitted']);
 });

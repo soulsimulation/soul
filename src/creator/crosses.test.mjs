@@ -8,7 +8,7 @@ const M = 1_000_000, Q = 2 ** 30, at = (x, z) => [x * M, 0, z * M];
 const KINDS = {
   'eden:house': { geometry: { bounds_mm: [10_000, 6000, 6000] } }, 'eden:bench': { geometry: { bounds_mm: [1600, 850, 600] } },
   'eden:boat': { vehicle: {}, geometry: { bounds_mm: [3000, 4000, 5000] } }, 'eden:leaves': { geometry: { bounds_mm: [5000, 100, 5000] } },
-  'eden:bridge': { owner: 'place', geometry: { bounds_mm: [10_000, 3000, 4000] } }, 'eden:punt': { card: { category: 'getting_around' }, geometry: { bounds_mm: [3400, 550, 1350] } },
+  'mine:dragon': { roams: {}, geometry: { bounds_mm: [6000, 3000, 9000] } }, 'eden:bridge': { owner: 'place', geometry: { bounds_mm: [10_000, 3000, 4000] } }, 'eden:punt': { card: { category: 'getting_around' }, geometry: { bounds_mm: [3400, 550, 1350] } },
   'mine:statue': { points: { look: { role: 'stand', at_mm: [0, 0, 4000], yaw_mdeg: 180_000 } }, slots: { look: { admits: 'body', posture: 'stand', stand: 'look', at_mm: [0, 0, 4000] } }, geometry: { bounds_mm: [1000, 2000, 1000] } },
   // two legs 8 m apart, and a beam 3 m up
   'mine:arch': { geometry: { bounds_mm: [9000, 4000, 1000], solids_mm: [[-4000, 0, 300, 300, 0, 0, 3000], [4000, 0, 300, 300, 0, 0, 3000], [0, 0, 4300, 300, 0, 3000, 4000]] } },
@@ -55,7 +55,7 @@ test('its turn counts, and only what stands on the ground: a path under an arch 
 });
 
 test('nothing is said, and no plan read, of what is small, low, a crossing, carries Souls, or goes into something else', () => {
-  for (const o of [place('eden:bench', 0, 0), place('eden:leaves', 0, 0), place('eden:boat', 40, 40), place('eden:punt', 40, 40), place('eden:bridge', 40, 40), place('eden:house', 0, 0, { in: 'r-1' }), place('eden:house', 0, 0, { slot: 1 }), { op: 'set', node: 'h-1' }]) {
+  for (const o of [place('eden:bench', 0, 0), place('eden:leaves', 0, 0), place('eden:boat', 40, 40), place('eden:punt', 40, 40), place('mine:dragon', 0, 0), place('eden:bridge', 40, 40), place('eden:house', 0, 0, { in: 'r-1' }), place('eden:house', 0, 0, { slot: 1 }), { op: 'set', node: 'h-1' }]) {
     const got = run([o]);
     assert.deepEqual([got.things, got.asked], [[], 0], JSON.stringify(o));
   }
@@ -87,7 +87,7 @@ test('the answer has a fix for each, one warning beside another, and no more row
   const row = { over: [{ id: 'p-1', name: 'mill path', what: 'path' }], nearest: { at: [0, 5], distance: 2 } };
   const made = withCrosses({ ok: true, warning: 'first', crosses: [{ ...row, id: 'a-9' }] }, 'pat');
   assert.match(made.crosses[0].fix, /god move a-9 --at 0,5 --creator pat$/);
-  assert.match(made.warning, /^first\. it stands across the path mill path \(p-1\), which the world allows; clear ground for it is 2 m away: `.*god move a-9 --at 0,5/);
+  assert.match(made.warning, /^first\. it stands across the path mill path \(p-1\), which the world allows; if it isn't meant to, clear ground is 2 m away: `.*god move a-9 --at 0,5/);
   assert.match(withCrosses({ ok: true, crosses: [{ ...row, name: 1 }] }).warning, /2 m away: --at 0,5$/, 'a check placed nothing');
   assert.deepEqual(withCrosses({ ok: true }), { ok: true });
 });

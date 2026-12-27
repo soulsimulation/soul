@@ -36,7 +36,8 @@ const spanOf = (plans, k) => { const v = plans.flat().map((p) => p[k]); return [
  * is not asked), null for none near. `space()` is the copy's plan (`copySpace`), asked for once and only when something
  * large is put on the ground. `refused`: the world would not have the edit, so each large thing is told, across something or
  * not, for its clear spot. Left out, as meant to be there: land and what is laid as a place (a hill, a bridge, a pier),
- * what carries Souls about (a boat, a wagon), and what is drawn along a line.
+ * what carries Souls about (a boat, a wagon), what goes about by itself (it has no box: it stands in nobody's way), and what is
+ * drawn along a line.
  */
 export function crosses(ops, { ground, entryOf, rowOf, space, refused = false }) {
   const out = { things: [], more: 0 };
@@ -46,7 +47,7 @@ export function crosses(ops, { ground, entryOf, rowOf, space, refused = false })
     const was = o.op === 'move' ? rowOf(String(o.node)) : { parent: o.in, kind: o.kind, fields: o.fields };
     if (!was || !ground || String((o.op === 'move' && o.in) || was.parent) !== String(ground)) continue;
     const entry = entryOf(was.kind), fields = was.fields ?? {};
-    if (!entry || entry.owner === 'place' || entry.vehicle || entry.card?.category === 'getting_around' || rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
+    if (!entry || entry.owner === 'place' || entry.vehicle || entry.roams || entry.card?.category === 'getting_around' || rows(fields[F.OUTLINE]).length || rows(fields[F.LINE]).length) continue;
     const q = Array.isArray(o.orientation) && (o.yaw === undefined || o.yaw === null) ? o.orientation.map((c) => Number(c) / Q) : o.yaw === undefined || o.yaw === null ? was.rot ?? [1, 0, 0, 0] : yawQ(o.yaw);
     const co = q[0] * q[0] - q[2] * q[2], si = 2 * q[0] * q[2], mm = Number(fields[F.SCALE] ?? 1e6) / 1e6, at = o.at.map((v) => Number(v) / 1000);
     const local = plansOf(entry, fields[F.SOLIDS], (x, z) => [at[0] + mm * (x * co + z * si), at[2] + mm * (z * co - x * si)]);
@@ -84,7 +85,7 @@ export function withCrosses(answer, creator) {
   const said = all.map(({ name: _, ...r }) => (r.id === undefined || !r.nearest ? r : { ...r, fix: `${commandPrefix()} god move ${r.id} --at ${r.nearest.at.join(',')}${creator ? ` --creator ${creator}` : ''}` }));
   const words = ({ over }) => over.slice(0, 3).map((w) => `${w.what === 'doorway' ? 'the doorway of' : w.what === 'water' ? 'the water' : 'the path'} ${w.name ? `${w.name} (${w.id})` : w.id}`).join(', ') + (over.length > 3 ? ` and ${over.length - 3} more` : '');
   const [first] = said, more = answer.crosses_more ?? 0;
-  const clear = first.nearest ? `clear ground for it is ${first.nearest.distance} m away: ${first.fix ? `\`${first.fix}\`` : `--at ${first.nearest.at.join(',')}`}` : 'no clear ground for it is near';
+  const clear = first.nearest ? `if it isn't meant to, clear ground is ${first.nearest.distance} m away: ${first.fix ? `\`${first.fix}\`` : `--at ${first.nearest.at.join(',')}`}` : 'no clear ground for it is near';
   const warning = `${said.length + more === 1 ? 'it stands' : `${said.length + more} large things stand across something, the first`} across ${words(first)}, which the world allows; ${clear}`;
   return { ...answer, crosses: said, warning: [answer.warning, warning].filter(Boolean).join('. ') };
 }
