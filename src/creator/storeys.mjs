@@ -34,7 +34,7 @@ const unit = (v) => { const l = len(v); return [v[0] / l, v[1] / l]; };
 /** Along side `i` of a ring, and out of it. */
 const along = (ring, i) => unit(add(ring[(i + 1) % ring.length], ring[i], -1)), out = (ring, i) => { const u = along(ring, i); return [-u[1], u[0]]; };
 
-/** The outline, bulging outwards all round, its corners in the order that has the outside on the left of each side. */
+/** The outline, its corners in the order that has the outside on the left of each side. */
 function outline(b, wide) {
   const given = ['round', 'size', 'polygon'].filter((k) => b[k] !== undefined);
   if (given.length !== 1) throw refuse('building has one of round (how wide it is), size [width, depth] or polygon [[x, z], ...], in metres');
@@ -54,14 +54,20 @@ function outline(b, wide) {
     if (ring.flat().some((v) => !(Math.abs(v) <= 30_000))) throw refuse(what);
     if (ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0) ring.reverse();
   }
-  ring.forEach((p, i) => { const u = along(ring, (i + ring.length - 1) % ring.length), v = along(ring, i); if (!(u[0] * v[1] - u[1] * v[0] < 0)) throw refuse(`building.polygon has to bulge outwards all round, and doesn't at its corner [${p.map((x) => x / 1000)}]: leave that corner out, or make two buildings of it`); });
+  ring = ring.filter((p, i) => { const u = add(p, ring[(i + ring.length - 1) % ring.length], -1), v = add(ring[(i + 1) % ring.length], p, -1); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 1e-3 * len(u) * len(v); }); // a corner on a straight side is none
+  if (ring.length < 3 || !simple(ring)) throw refuse('building.polygon names its corners in order round the building, and no two of its sides cross');
   return ring;
 }
-/** `ring` with every side moved in by `d`; null when that leaves nothing. */
+/** Whether no two sides of `ring` cross or touch, but for neighbours at their corner. */
+function simple(ring) {
+  const n = ring.length, side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return ring.every((a, i) => ring.every((c, j) => { if (j <= i + 1 || (!i && j === n - 1)) return true; const b = ring[i + 1], d = ring[(j + 1) % n]; return side(a, b, c) === side(a, b, d) || side(c, d, a) === side(c, d, b); }));
+}
+/** `ring` with every side moved in by `d`; null when that leaves nothing, or cuts it in two. */
 function inset(ring, d) {
   const n = ring.length, sides = ring.map((p, i) => ({ u: along(ring, i), p: add(p, out(ring, i), -d) }));
   const moved = sides.map((s, i) => { const t = sides[(i + n - 1) % n], w = add(s.p, t.p, -1); return add(t.p, t.u, (w[0] * s.u[1] - w[1] * s.u[0]) / (t.u[0] * s.u[1] - t.u[1] * s.u[0])); });
-  return moved.every((p, i) => { const v = add(moved[(i + 1) % n], p, -1); return v[0] * sides[i].u[0] + v[1] * sides[i].u[1] > 1; }) ? moved : null;
+  return moved.every((p, i) => { const v = add(moved[(i + 1) % n], p, -1); return v[0] * sides[i].u[0] + v[1] * sides[i].u[1] > 1; }) && simple(moved) ? moved : null;
 }
 /** A walk round `ring`: its length `all`; `spot(s)`, the side and how far along it that lies `s` from the first corner; `point` of a spot, on `ring` or on another with as many corners; `corners` passed from `a` to `b`. */
 function walk(ring) {
@@ -77,6 +83,14 @@ const tidy = (points, ring = true) => points.map(at).filter((p, i, a) => (!ring 
 /** `[x, z, half length, half thickness, turn, bottom, top]` from `a` to `b`, and as a shape. */
 const wall = (a, b, thick, y0, y1) => [...at(lerp(a, b, 0.5)), Math.max(1, Math.floor(len(add(b, a, -1)) / 2)), whole(thick / 2), lies(add(b, a, -1)), whole(y0), whole(y1)];
 const drawn = ([x, z, hx, hz, yaw, y0, y1], tint) => ({ kind: 'box', at: [x, whole((y0 + y1) / 2), z], size: [2 * hx, y1 - y0, 2 * hz], ...(yaw ? { yaw } : {}), tint });
+/** A flat piece of `polygon`, `h` high from `y`, its edges sharp: pieces that meet show no groove. */
+const flat = (polygon, y, h, tint) => ({ kind: 'extrude', at: [0, whole(y), 0], polygon: polygon.map(at), h, round: 0, tint });
+/** A line of points as a strip `half` to each side of it, its corners sharp (a page draws a `sweep` as a smooth bow through its points). */
+const strip = (line, half) => {
+  const way = line.slice(1).map((p, i) => unit(add(p, line[i], -1)));
+  const side = (k) => line.map((p, i) => { const u = way[Math.max(0, i - 1)], v = way[Math.min(i, way.length - 1)], m = [-(u[1] + v[1]), u[0] + v[0]]; return add(p, m, (k * half * 2) / Math.max(0.5, m[0] ** 2 + m[1] ** 2)); });
+  return [...side(1), ...side(-1).toReversed()];
+};
 
 /** `long` mm of wall: how many windows a storey gets when nobody says. */
 function windowsOf(w, long) {
@@ -129,7 +143,10 @@ function built(b, most, windows = 8) {
   // the ways out, each in the middle of the wall that faces its way
   const ways = new Map();
   doors.forEach((d, k) => {
-    const to = (SIDES[d.side] * Math.PI) / 180, facing = (i) => { const m = out(outer, i); return m[0] * Math.sin(to) + m[1] * Math.cos(to); }, i = outer.reduce((a, _, j) => (facing(j) > facing(a) + 1e-9 ? j : a), 0);
+    const to = (SIDES[d.side] * Math.PI) / 180, facing = (i) => { const m = out(outer, i); return m[0] * Math.sin(to) + m[1] * Math.cos(to); };
+    const far = (i) => { const m = lerp(outer[i], outer[(i + 1) % n], 0.5); return m[0] * Math.sin(to) + m[1] * Math.cos(to); };
+    // of two walls that face the same way, the one farther out
+    const i = outer.reduce((a, _, j) => (facing(j) > facing(a) + 1e-3 || (facing(j) > facing(a) - 1e-3 && far(j) > far(a) + 1) ? j : a), 0);
     if (ways.has(i)) throw refuse(`building.doors[${k}] is in the same wall as another`);
     if (d.wide + 100 > inside(i)) throw refuse(`building.doors[${k}] is ${d.wide / 1000} m wide and its wall ${Math.floor(inside(i) / 10) / 100} m: make the building larger or the door narrower`);
     if (d.high + SLAB > storeys[0].high) throw refuse(`building.doors[${k}] is ${d.high / 1000} m high, too high for its storey: make the door narrower or the storey higher`);
@@ -174,12 +191,12 @@ function built(b, most, windows = 8) {
       const rim = [ring.point(a, edge), ...over, ring.point(c, edge)], polygon = tidy([ring.point(c, inner), ...rest, ring.point(a, inner), ...rim]), rail = [ring.point(a, inner), ...rim];
       section.floors.push({ level: k + 1, y, polygon, tag: `storey-${k + 1}` });
       rail.slice(1).forEach((p, i) => { if (len(add(p, rail[i], -1)) > 40) solids.push(wall(rail[i], p, 50, y, y + RAIL)); });
-      shapes.push({ kind: 'extrude', at: [0, y - SLAB, 0], polygon, h: SLAB, tint: 'floor' }, { kind: 'sweep', at: [0, 0, 0], path: rail.map(at).map(([x, z]) => [x, y + RAIL, z]), r: 30, tint: 'rail' });
+      shapes.push(flat(polygon, y - SLAB, SLAB, 'floor'), flat(strip(rail, 30), y + RAIL - 60, 60, 'rail'));
       if (up < 4) for (const p of [rail[0], rail[1], rail.at(-1)]) shapes.push({ kind: 'cyl', at: [whole(p[0]), y + RAIL / 2, whole(p[1])], r: 25, h: RAIL, segments: 6, tint: 'rail' });
     });
   }
   section.floors.unshift({ level: 0, y: FOOT, polygon: tidy(inner), tag: 'storey-0' });
-  shapes.push({ kind: 'extrude', at: [0, 0, 0], polygon: tidy(outer), h: FOOT, tint: 'floor' });
+  shapes.push(flat(tidy(outer), 0, FOOT, 'floor'));
   storeys.forEach((s, k) => { text[`room_${k}`] = s.name; section.rooms.push({ id: `room-${k}`, name: `room_${k}`, floor: k, pose: [0, base[k], 0, 0], height: s.high - SLAB, polygon: tidy(inner) }); });
 
   const glass = windowsOf(b.windows, walk(inner).all); glass.each = Math.min(glass.each, windows);
@@ -192,7 +209,7 @@ function built(b, most, windows = 8) {
   const some = Math.min(glass.each, bays.length), lit = Array.from({ length: some }, (_, j) => bays[Math.floor(((j + 0.5) * bays.length) / some)]);
   for (let i = 0; i < n; i++) {
     const u = along(middle, i), d = ways.get(i), m = lerp(middle[i], middle[(i + 1) % n], 0.5), end = len(add(middle[(i + 1) % n], middle[i], -1)) / 2, [x, z] = at(m), yaw = faces(out(outer, i));
-    const put = (a, c, y0, y1) => { if (y1 > y0 && c - a > 1) { const row = wall(add(m, u, a), add(m, u, c), thick, y0, y1); solids.push(row); shapes.push(drawn(row, 'wall')); } };
+    const put = (a, c, y0, y1) => { if (y1 > y0 && c - a > 1) { const row = wall(add(m, u, a), add(m, u, c), thick, y0, y1); solids.push(row); shapes.push({ ...drawn(row, 'wall'), round: 0 }); } };
     const panes = storeys.map((s, k) => [base[k] + glass.sill, Math.min(base[k] + glass.sill + glass.high, base[k] + s.high - SLAB - 100)]);
     const pieces = [...(d ? [{ c: 0, half: d.wide / 2, gaps: [[0, d.high + FOOT]] }] : []), ...lit.filter(([side]) => side === i).map(([, c]) => ({ c, half: glass.wide / 2, gaps: panes, glazed: true }))].sort((a, c) => a.c - c.c);
     let done = -end;
@@ -214,7 +231,7 @@ function built(b, most, windows = 8) {
 
   const roof = b.roof ?? (b.round !== undefined ? 'cone' : 'flat'), reach = [0, 1].map((k) => Math.max(...outer.map((p) => Math.abs(p[k])))); let high = top;
   if (!['cone', 'flat', 'none'].includes(roof)) throw refuse('building.roof is cone, flat or none (none: draw your own)');
-  if (roof === 'flat') { shapes.push({ kind: 'extrude', at: [0, top, 0], polygon: tidy(outer), h: SLAB, tint: 'roof' }); high += SLAB; }
+  if (roof === 'flat') { shapes.push(flat(tidy(outer), top, SLAB, 'roof')); high += SLAB; }
   if (roof === 'cone') { const r = whole(Math.max(...reach) * 1.12), h = whole(r * 0.9); shapes.push({ kind: 'cone', at: [0, top + whole(h / 2), 0], r, h, segments: 24, tint: 'roof' }); high += h; reach.fill(r); }
   if (up) {
     const many = Math.min(whole(Math.max(...storeys.map((s) => s.high)) / RISER), Math.floor((most - shapes.length) / up));
@@ -222,7 +239,7 @@ function built(b, most, windows = 8) {
     for (const flight of flights) shapes.push(...flight(many));
   } else if (shapes.length > most) throw refuse(`this building takes ${shapes.length} shapes and a page draws ${most} of one kind: fewer windows, or fewer corners`, true);
   // what it can do without: a moulding round it at each storey, a sill under each window, as far as the shapes go
-  const round = storeys.slice(1).map((_, k) => ({ kind: 'sweep', at: [0, 0, 0], path: [...outer, outer[0]].map(at).map(([x, z]) => [x, base[k + 1], z]), r: 60, tint: 'trim' }));
+  const band = [...inset(outer, -60), inset(outer, -60)[0], middle[0], ...middle.slice(1).toReversed(), middle[0]], round = storeys.slice(1).map((_, k) => flat(band, base[k + 1] - 60, 120, 'trim'));
   for (const extra of [round, sills]) if (shapes.length + extra.length <= most) shapes.push(...extra);
   for (const s of shapes) s.material = MADE_OF[s.tint];
   return { section, solids, shapes, bounds: [2 * Math.ceil(reach[0] + 70), high + 20, 2 * Math.ceil(reach[1] + 70)], text,

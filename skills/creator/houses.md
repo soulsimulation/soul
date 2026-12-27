@@ -7,7 +7,7 @@ When: a house or tower of your own that Souls walk into, climb and live in.
   ```
   `node ~/.souls/soul.mjs god define-kit tower.kit.json --ns mine` makes `mine:round_tower`; then
   `node ~/.souls/soul.mjs god place mine:round_tower --at 12,-8`. `check define-kit ...` says what is wrong and sends nothing.
-- Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...] that bulges outwards all round.
+- Its ground plan, one of: `round` (how wide), `size` [width, depth], `polygon` [[x, z], ...], its corners in order (an L, five sides).
 - `storeys`: from the ground up, each a name or `{"name": "hall", "high": 4}`; 3 m if you say nothing.
 - `doors`: `[{"side": "front", "wide": 1.2}]`; a side is `front`, `back`, `left` or `right`; `"leaf": false` is an open way,
   `"open": true` a door that starts open. One at the front if you say nothing.

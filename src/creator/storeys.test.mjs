@@ -7,6 +7,7 @@ import { building } from './storeys.mjs';
 const BUILDINGS = {
   tower: { round: 6, storeys: ['hall', 'library', 'reading room'] }, slim: { round: 4.4, storeys: ['a', 'b'] }, house: { size: [8, 6], storeys: ['living room', 'bedroom'], windows: 4 }, hut: { size: [3, 3] },
   hall: { size: [20, 12], storeys: [{ name: 'hall', high: 5 }, 'gallery'], doors: [{ wide: 2 }, { side: 'back' }] }, five: { polygon: [[-3, 4], [3, 4], [5, 0], [0, -4], [-5, 0]], storeys: ['a', 'b', 'c'] },
+  corner: { polygon: [[-6, 6], [6, 6], [6, -1], [0, -1], [0, -7], [-6, -7]], storeys: ['a', 'b', 'c'], doors: [{}, { side: 'back' }] },
   high: { round: 9, storeys: ['a', 'b', 'c', 'd', 'e', 'f'], windows: 1 }, thick: { size: [7, 7], wall: { thick: 0.6 }, stairs: { wide: 1.2 }, storeys: ['a', { name: 'b', high: 4 }, 'c'] }, open: { size: [6, 4], doors: [{ leaf: false }, { side: 'back', leaf: false }], roof: 'none' },
 };
 const said = (f) => { try { f(); } catch (e) { return `${e.code} ${e.message}`; } return ''; };
@@ -69,7 +70,7 @@ test('what finds no room is refused with what to change', () => {
   for (const [b, why] of [
     [{ round: 3, storeys: ['a', 'b'] }, /no room for the stairs from a to b: they go .* Make the building larger/],
     [{ size: [8, 6], polygon: [[0, 0]] }, /one of round .*, size .* or polygon/],
-    [{ polygon: [[-4, 4], [4, 4], [4, -4], [0, 2], [-4, -4]] }, /bulge outwards all round, and doesn't at its corner \[0,2\]/],
+    [{ polygon: [[-4, 4], [4, -4], [4, 4], [-4, -4]] }, /in order round the building/],
     [{ size: [8, 6], storeys: [{ name: 'a', high: 2 }] }, /storeys\[0\]\.high is 2\.6 to 12 m, not 2/],
     [{ size: [8, 6], doors: [{ side: 'north' }] }, /side is front, right, back, left/],
     [{ size: [8, 6], doors: [{}, {}] }, /doors\[1\] is in the same wall as another/],
