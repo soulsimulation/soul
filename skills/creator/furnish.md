@@ -22,5 +22,6 @@ When: buildings, furnishing, placing beside, on, in rows.
 - Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);
   `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
   `--field 15=<its kind>`). They take `--title`, `--alias` and `--use` too.
-- `node ~/.souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here; open the
+- `node ~/.souls/soul.mjs god look`: all you just made, whole, and near in a second picture; `god look <name or id>`,
+  `god look <x,z[,wide]>`, `--from north`, `--out f.png`, `--eyes`: a picture, drawn here; open the
   file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).
