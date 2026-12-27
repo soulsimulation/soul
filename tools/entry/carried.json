@@ -7,6 +7,7 @@
     "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e",
     "content/ground/palettes.json": "e4acc80b31d2ebdf1b284a01cec01e48b7a00d894c59f328eea15354c5acdf45",
     "content/sky/palettes.json": "738353123e6b12c1f847265d289e3d5252a1eb87339a96277cc975e552c22aef",
-    "packages/form-rules/shapes.json": "1003fcfb8963614e14a4423c96738db864ca72202d89b287500fdaec6bfadc79"
+    "packages/form-rules/shapes.json": "1003fcfb8963614e14a4423c96738db864ca72202d89b287500fdaec6bfadc79",
+    "packages/form-rules/look-seeded.mjs": "db0fc20265c012f28971fac1945ddf47e84821454f6723cbf2d5c7db0bb023ea"
   }
 }
