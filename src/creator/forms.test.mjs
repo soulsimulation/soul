@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { formsOf } from './forms.mjs';
 import { opsOf, requestOf, VERBS } from './souls-god.mjs';
 
@@ -35,4 +37,10 @@ test('place takes --yaw, in radians as move does, and --what', () => {
 test('a turn in a JSON batch is radians too; the world\'s own thousandths of a degree still pass', () => {
   const turn = (yaw) => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:bench', at: [1, 0, 2], yaw }])])[0].yaw;
   assert.deepEqual([0.5, -1.5708, 0, 90_000].map(turn), [28_648, 270_000, 0, 90_000]);
+});
+
+test('help <command> answers with the command\'s forms where no page has its name', () => {
+  const said = (...words) => execFileSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), ...words], { encoding: 'utf8' });
+  assert.match(said('help', 'look'), /^god look <place\|thing/);
+  assert.match(said('help', 'place'), /^# god help furnish/, 'a page first');
 });
