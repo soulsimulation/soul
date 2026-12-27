@@ -197,10 +197,10 @@ test('soulsimulation#11391: a place without a road is driven to at a free spot, 
   w.spot = () => ({ none: true, at: [48, 80] });
   const no = refusal(() => driveAct('the kiosks', w));
   assert.equal(no.code, 'drive-no-room');
-  assert.match(no.detail, /nothing was sent: .*"The Kiosks".*the nearest is 48,80, 10 m from it: drive there and walk the rest/);
+  assert.match(no.message, /nothing was sent: .*"The Kiosks".*the nearest is 48,80, 10 m from it: drive there and walk the rest/);
   assert.match(no.try.command, /act.*drive:48,80/);
   w.spot = () => ({ none: true, at: null });
-  assert.match(refusal(() => driveAct('the kiosks', w)).detail, /rise and walk there/);
+  assert.match(refusal(() => driveAct('the kiosks', w)).message, /rise and walk there/);
 });
 
 const KIOSKS = { name: 'the kiosks', id: 'k', at: [100, 0], place: [105, 0], region: true };
