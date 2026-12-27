@@ -1,5 +1,5 @@
 // `help <activity>` (T6 of #5269): an activity's own how-to, read from its kind's entry as the world serves it (the
-// entries the daemon keeps in `<home>/kinds/`, `../pair/pair.mjs` `refreshEntries`). Facts only, in the entry's own
+// entries the daemon keeps in `<home>/kinds/<world>/`, `../pair/pair.mjs` `refreshEntries`). Facts only, in the entry's own
 // words: what it is (its card), its how-to lines (`text.howto_*`, with the acts of each how-to's steps), its places
 // (its links and stand points, or a structure's slots and what fits each) and the act each form takes, with who may
 // send it. So each kind teaches itself, and the skill stays small. Nothing here is a rule: the world admits each act.
@@ -7,11 +7,11 @@
 // K12: a creator's own kinds (`souls:kind` records, #3697) are in the Soul's copy, not the folder, so the Soul's
 // running client answers `help <activity>` from every kind it holds (`clientHelp`); with none running, the folder.
 
-import { join } from 'node:path';
 import { drivenOf } from '../check/offers.mjs';
 import { shownKindsIn } from '../check/state.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { kindsDirs } from '../home/kinds-dir.mjs';
 import { rolesOf } from '../together/join.mjs';
 
 const local = (k) => String(k ?? '').split('@')[0].replace(/^[^:]*:/, '');
@@ -94,8 +94,9 @@ export function entriesNamed(kinds, words) {
 }
 
 /** `help <activity>`: the how-to of each entry the words name (at most HOWTO_MOST), or null when none does. `kinds`:
- *  the entries to look in, by default this machine's folder; the daemon passes every kind its Soul holds. */
-export function activityHelp(home, words, kinds = shownKindsIn(join(home, 'kinds'))) {
+ *  the entries to look in, by default this home's folders, whichever world has the kind; the daemon passes every kind
+ *  its Soul holds. */
+export function activityHelp(home, words, kinds = Object.assign({}, ...kindsDirs(home).map((d) => shownKindsIn(d)))) {
   const found = entriesNamed(kinds, words);
   if (!found.length) return null;
   return { ok: true, activity: words, howto: found.slice(0, HOWTO_MOST).map(howToOf), note: '<id>: the thing\'s id, from `find` or `look`. The world admits or refuses each act.' };

@@ -329,3 +329,46 @@ test('list: what another world of theirs has, by a word for it', async () => {
   assert.deepEqual(said.packs.map((p) => p.pack), ['story-corner']);
   assert.deepEqual(said.worlds.find((w) => w.world === 'north').kinds.map((k) => [k.kind, k.one]), [['mine:story_bench', placed.bench]]);
 });
+
+// soulsimulation/soulsimulation#11296: another kind of the same plain name.
+test('a chair comes in beside another mine:chair: told first, what stands stays as it is, and each has a name that places it', async () => {
+  const low = join(dir, 'low.glb'), wide = join(dir, 'wide.glb'), kindOf = (world, id) => god(world, 'describe').nodes.find((n) => n.id === id)?.revision, place = (...w) => god('south', 'place', ...w);
+  writeFileSync(low, boxesGlb([[-0.3, 0, -0.3, 0.3, 0.4, 0.3]]));
+  writeFileSync(wide, boxesGlb([[-0.8, 0, -0.3, 0.8, 0.45, 0.3]]));
+  const first = god('south', 'adopt', low, '--name', 'mine:chair', '--place', '--at', '20,20'), theirs = Object.values(first.placed.names)[0], was = await whatIs('south', theirs), kind = kindOf('south', theirs);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.same_name, undefined, 'the first of its name');
+  const seen = await packIn('south', 'add', 'story-corner', '--at', '14,14'), [line, more] = seen.would.same_name;
+  assert.equal(more, undefined, 'the bench and the birdbath are new here');
+  assert.match(line, /^tell the creator: this world has another mine:chair already, and what stands of it keeps its own look and use; with the new one in, the plain name means the new one, and `place` takes the older one as mine:chair@[0-9a-f]{8,}$/);
+  assert.equal(line.split(' ').at(-1), kind, 'the longer name is the one describe says');
+  const said = await addIn('south', 'story-corner', '--at', '14,14');
+  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.deepEqual(said.same_name, seen.would.same_name);
+  const { full, ...stands } = await whatIs('south', theirs), { full: one, ...before } = was;
+  assert.deepEqual(stands, before);
+  assert.deepEqual([kindOf('south', theirs), full.length, one.length], [kind, 2, 1], 'theirs is what it was, beside the new one');
+  const ground = groundOf('south'), came = kindOf('south', said.ids['chair-1']);
+  assert.notEqual(came, kind);
+  assert.equal(kindOf('south', place('mine:chair', '--in', ground, '--at', '24,0,20').names['1']), came, 'the plain name means the new one');
+  assert.equal(kindOf('south', place(kind, '--in', ground, '--at', '28,0,20').names['1']), kind, 'the longer name takes the older one');
+  const third = god('south', 'adopt', wide, '--name', 'mine:chair');
+  assert.equal(third.ok, true, JSON.stringify(third));
+  assert.match(third.same_name[0], /this world has 2 other kinds called mine:chair already/);
+  for (const k of [kind, came]) assert.ok(third.same_name[0].includes(k), `${k}: ${third.same_name[0]}`);
+});
+
+test('two of one name in one pack: in the next world the plain name means the same one', async () => {
+  const wide = join(dir, 'wide.glb'), next = god('north', 'adopt', wide, '--name', 'mine:chair', '--place', '--at', '20,20'), newer = Object.values(next.placed.names)[0];
+  assert.equal(next.ok, true, JSON.stringify(next));
+  assert.equal(next.same_name?.length, 1);
+  const saved = await packIn('north', 'save', 'two-chairs', '--around', newer, placed.chair, '--what', 'Two chairs of one name');
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.equal(saved.kinds.length, 2);
+  const said = await addIn('opened', 'two-chairs', '--at', '40,40');
+  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.equal(said.same_name, undefined, 'the world had none of that name');
+  const means = (world) => god(world, 'check', 'place', 'mine:chair', '--in', groundOf(world), '--at', '50,0,50').revisions?.['mine:chair'];
+  assert.ok(means('north'));
+  assert.equal(means('opened'), means('north'));
+});
