@@ -35,7 +35,7 @@ test('soulsimulation#11316: the agent is handed the question as a turn, with who
   assert.equal(line.until, '2026-12-27T00:01:00Z');
   assert.ok(line.try.includes(`\`together decline ${build}\``), 'stay, whole');
   assert.ok(line.try.includes('`act walk:3.5,-1.25 --wait`'), 'go, whole');
-  assert.match(line.try, /If you answer neither, you are led aside from 2026-12-27T00:01:00Z on/);
+  assert.match(line.try, /If you answer neither, you are led aside from 2026-12-27T00:01:00Z on; anything else you do puts that off once$/);
   assert.equal(new NextQueue().add(line), true, 'it is queued for `next`, so it wakes the agent');
   assert.deepEqual(togetherIntents({ do: 'decline', offer: build }, {}), [{ verb: 'activity:decline', target: build }], 'and its command is the world\'s "I stay"');
 });
@@ -69,6 +69,18 @@ test('soulsimulation#11316: what came of it is news, and the question that waite
   assert.match(k.over(led).say, /a floor goes in where you stand$/);
   assert.equal(asideEndOf({ name: 'souls:step-aside', fields: { 1: ada, 2: 'i-9', 3: bo } }, mine), null, 'a walk\'s own step aside is none of a build\'s');
   assert.equal(asideEndOf({ name: 'souls:stays', fields: { 1: ada, 2: build } }, mine), null, 'another\'s');
+  const point = (at) => Buffer.from(encode(at)).toString('hex'), step = (from, to) => asideEndOf({ name: 'souls:step-aside', fields: { 1: ada, 2: 'i-9', 3: bo, 4: point(from), 5: point(to), 6: hex('a post goes in where you stand') } }, mine);
+  assert.deepEqual(step([0, 100_000, 0], [600_000, 0, 0]), { led: 'a post goes in where you stand' }, 'a step on the ground: over');
+  // up on a floor: the walk down begins, and "I stay" still counts; the build is the one that asked last
+  const down = step([0, 3_000_000, 0], [4_000_000, 0, 0]), up = askedAsideKeeper();
+  assert.equal(lineOf(up.over(down)).try, undefined, 'no build known: no command made up');
+  up.told(askedAsideOf(asks(), mine), ctx);
+  const line = lineOf(up.over(down));
+  assert.deepEqual([line.what, line.activity], ['led-down', build]);
+  assert.match(line.note, /walked down, out of a build's way: a post goes in where you stand$/);
+  assert.equal(line.try, `you can still stay up here: \`together decline ${build}\`. Without that answer another act only interrupts the walk down`);
+  assert.equal(new NextQueue().add(line), true, 'it wakes the agent');
+  assert.equal(askOver(build)(line), true, 'and goes once the build knows that it stays');
   const q = new NextQueue();
   q.add(lineOf(k.told(askedAsideOf(asks(), mine), ctx)));
   q.add(lineOf(k.told(askedAsideOf(asks({ 8: other }), mine), ctx)));

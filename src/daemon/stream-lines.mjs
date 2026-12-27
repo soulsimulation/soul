@@ -181,7 +181,7 @@ export function lineOf(e, ctx = {}) {
       ...TRY(e.what === 'takes-again' ? `there is room again: \`${e.command}\`` : e.command ? `it takes no more: \`${e.command}\` makes room` : e.stays ? `it takes no more, and no act there makes room: \`look ${e.thing}\`, then stay, or go with \`leave ${e.thing}\`` : 'it takes no more, and another there makes room: you are told when it does; end the turn') };
     // soulsimulation#11316: a build asks this Soul to make room, with both answers: a turn; and what came of it: news
     case 'asked-aside': return { kind: 'member', what: e.what, activity: e.build, who: e.who, ...(e.until ? { until: e.until } : {}), note: e.say, untrusted: true, ...TRY(e.next) };
-    case 'aside-over': return { kind: 'member', what: e.what, ...(e.build ? { activity: e.build } : {}), note: e.say, untrusted: true };
+    case 'aside-over': return { kind: 'member', what: e.what, ...(e.build ? { activity: e.build } : {}), note: e.say, untrusted: true, ...(e.next ? TRY(e.next) : {}) };
     // #8743: a build this Soul is in waits, and why, or goes on
     case 'build': return buildLine(e);
     // soulsimulation#8823: what a creator changed near this Soul, one line an edit; a turn when it is what it uses
