@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { withoutNotes } from '../src/creator/define-place.mjs';
 
 const CORE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
 const PAGE_FILES = readdirSync(new URL('./creator/', import.meta.url)).filter((f) => f.endsWith('.md')).sort();
@@ -35,7 +36,7 @@ function code(text) {
 
 test('every position in an example is metres, not millimetres', () => {
   // A kind's record (`souls-entry/1`, help acts) is the one thing in millimetres: a block that is one is passed over.
-  const isRecord = (text) => { try { return JSON.parse(text).format === 'souls-entry/1'; } catch { return false; } };
+  const isRecord = (text) => { try { return JSON.parse(withoutNotes(text)).format === 'souls-entry/1'; } catch { return false; } };
   const far = [], guide = GUIDE.replace(/```json\n([\s\S]*?)```/g, (block, text) => (isRecord(text) ? '' : block));
   assert.ok(guide.length < GUIDE.length && guide.includes('"birdbath"'), 'the record is passed over, the kit is read');
   for (const c of code(guide)) {
@@ -67,10 +68,10 @@ test('souls#6455: the guide never tells an agent to dump the world, redirect, pi
 });
 
 // `acts` alone is longer: it stands in for a 200 KB description that six of eight agents fetched before they made their
-// first thing that moves (soulsimulation/soulsimulation#11484).
-test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 8,000', () => {
+// first thing that moves, and it holds one whole thing to copy, its seat with it (soulsimulation/soulsimulation#11484).
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 9,000', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
-  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 8000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 9000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
   assert.deepEqual(over, [], 'pages longer than that');
 });
 

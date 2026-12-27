@@ -2,92 +2,99 @@
 When: things that move, glow, sound, do something.
 
 - Look first: `node ~/.souls/soul.mjs god find <words> --has form:ring`. Place a kind that does it, if there is one.
-- Else write a record (`souls-entry/1`): this whole page is what most need. Whole numbers only: mm, millidegrees, µs,
-  thousandths. This is a whole one, a music box: a Soul walks up and turns its crank; a tune plays 12 s, the
-  dancers go round, the lamp glows, then it stops by itself:
+- Else write a record (`souls-entry/1`), this whole page is what most need. Here is a loom: each `//` line says
+  what the next part is; put your own thing's there, and `node ~/.souls/soul.mjs god define loom.json --place --at 3,4`
+  makes the kind and puts one there. Whole numbers only: mm, millidegrees, µs, thousandths; `y` 0 the ground, `+z` the front.
   ```json
-  {"format": "souls-entry/1", "kind": "fair:music_box", "owner": "thing",
+  {"format": "souls-entry/1", "owner": "thing",
+  // Your own name for it.
+   "kind": "mine:loom",
+  // What it remembers: a yes or no, a count. What moves, glows or sounds follows one of these.
    "state": {
-    "playing": {"n": 28, "type": "bool", "default": false, "audience": {"rule": "everyone"}},
-    "turns": {"n": 29, "type": "int", "unit": "count", "min": 0, "max": 1000000, "default": 0,
-     "audience": {"rule": "everyone"}}},
-   "geometry": {"bounds_mm": [900, 1600, 1000], "solids_mm": [[0, 0, 380, 380, 0, 0, 1500]]},
-   "points": {"front": {"role": "stand", "at_mm": [0, 0, 850], "yaw_mdeg": 180000},
-    "crank": {"role": "contact", "at_mm": [0, 1010, 480]}},
+    "weaving": {"n": 28, "type": "bool", "default": false, "audience": {"rule": "everyone"}},
+    "rows": {"n": 29, "type": "int", "unit": "count", "min": 0, "max": 1000000, "default": 0, "audience": {"rule": "everyone"}}},
+  // Its size [wide, high, deep]; what a body walks into: [x, z, half width, half depth, yaw, from y, to y], the rest is walked through.
+   "geometry": {"bounds_mm": [1500, 1900, 1700],
+    "solids_mm": [[0, -350, 750, 450, 0, 0, 1800], [0, 600, 400, 150, 0, 0, 450]]},
+  // Where a Soul stands (350 mm clear of the solids), and what its hand goes to.
+   "points": {"side": {"role": "stand", "at_mm": [850, 0, 600], "yaw_mdeg": -90000},
+    "beater": {"role": "contact", "at_mm": [0, 950, 150]}},
+  // Each place to sit or `lie`: the seat's top, where one looks (0 is the front), the point one gets there from.
+   "slots": {"bench": {"admits": "body", "posture": "sit", "most": 1, "at_mm": [0, 450, 600], "yaw_mdeg": 180000, "stand": "side"}},
+  // What Souls do: needs, steps of the body, what is different after. Leave `sit` as it is.
    "forms": {
-    "play": {"who": "anyone", "starts": "act",
-     "needs": [{"need": "state", "field": "playing", "is": false, "says": "busy"}],
-     "steps": [{"step": "walk_to", "point": "front"}, {"step": "move", "move": "turn", "at": "crank"}],
-     "effects": [{"change": "set", "field": "playing", "to": true, "event": "struck_up"},
-      {"change": "set", "field": "turns", "by": 1, "event": "went_round"},
-      {"change": "timer", "form": "stop", "after_us": 12000000, "event": "will_stop"}]},
-    "stop": {"who": "world", "starts": "timer", "steps": [],
-     "needs": [{"need": "state", "field": "playing", "is": true}],
-     "effects": [{"change": "set", "field": "playing", "to": false, "event": "stopped"}]}},
+    "sit": {"who": "anyone", "starts": "act",
+     "takes": {"seat": {"type": "slot", "select": {"of": "free_slots", "in": "this", "anchor": "me", "order": "nearest", "rank": 1}}},
+     "needs": [{"need": "slot_free", "slot": {"arg": "seat"}}],
+     "steps": [{"step": "walk_to", "point": {"arg": "seat"}}, {"step": "sit", "slot": {"arg": "seat"}}],
+     "effects": [{"change": "reparent", "what": "actor", "into": {"arg": "seat"}, "event": "sat_down"}]},
+    "weave": {"who": "anyone", "starts": "act",
+     "needs": [{"need": "within_reach", "point": "beater", "says": "sit_first"}, {"need": "state", "field": "weaving", "is": false, "says": "busy"}],
+     "steps": [{"step": "move", "move": "tug", "at": "beater"}],
+     "effects": [{"change": "set", "field": "weaving", "to": true, "event": "began"},
+      {"change": "set", "field": "rows", "by": 1, "event": "wove_a_row"},
+      {"change": "timer", "form": "rest", "after_us": 6000000, "event": "will_rest"}]},
+    "rest": {"who": "world", "starts": "timer", "needs": [], "steps": [],
+     "effects": [{"change": "set", "field": "weaving", "to": false, "event": "rested"}]}},
    "looks": {
-    "shape": {"palette": {"wood": "#7a4a2c", "red": "#b3262e", "gold": "#d9a531", "cream": "#f3e3bd"}, "shapes": [
-     {"kind": "cyl", "at": [0, 500, 0], "r": 380, "h": 1000, "segments": 24, "tint": "wood", "material": "wood"},
-     {"kind": "cyl", "at": [0, 1220, 0], "r": 25, "h": 440, "tint": "gold", "material": "metal"},
-     {"kind": "cone", "at": [0, 1470, 0], "r": 400, "h": 160, "segments": 24, "tint": "red"},
-     {"kind": "sphere", "at": [0, 1555, 0], "r": 45, "tint": "gold", "role": "light", "glow": 1000},
-     {"kind": "cyl", "at": [0, 1020, 0], "r": 330, "h": 40, "tint": "cream", "role": "wheel", "pivot": [0, 1020, 0]},
-     {"kind": "cone", "at": [220, 1150, 0], "r": 70, "h": 220, "tint": "red", "role": "wheel", "pivot": [0, 1020, 0]},
-     {"kind": "cone", "at": [-220, 1150, 0], "r": 70, "h": 220, "tint": "gold", "role": "wheel", "pivot": [0, 1020, 0]},
-     {"kind": "box", "at": [0, 950, 400], "size": [40, 160, 20], "tint": "gold", "role": "crank", "pivot": [0, 890, 400]},
-     {"kind": "cyl", "at": [0, 1010, 440], "r": 22, "h": 80, "pitch": 90000, "tint": "wood", "role": "crank",
-      "pivot": [0, 890, 400]}]},
+  // Its colours by name; its shapes. Those of one `role` move or glow together, about its `pivot`.
+    "shape": {"palette": {"oak": "#8a5a34", "dark": "#4b2f1d", "yarn": "#efe3c8", "red": "#b5382f", "glass": "#ffd28a"}, "shapes": [
+     {"kind": "box", "at": [-690, 450, -350], "size": [80, 900, 800], "tint": "oak", "material": "wood"},
+     {"kind": "box", "at": [690, 450, -350], "size": [80, 900, 800], "tint": "oak", "material": "wood"},
+     {"kind": "box", "at": [-690, 1350, -400], "size": [80, 900, 90], "tint": "oak", "material": "wood"},
+     {"kind": "box", "at": [690, 1350, -400], "size": [80, 900, 90], "tint": "oak", "material": "wood"},
+     {"kind": "box", "at": [0, 1840, -400], "size": [1500, 90, 110], "tint": "dark", "material": "wood"},
+     {"kind": "cyl", "at": [0, 890, 0], "r": 50, "h": 1380, "roll": 90000, "tint": "dark", "material": "wood"},
+     {"kind": "box", "at": [0, 940, -350], "size": [1100, 8, 700], "tint": "yarn", "material": "fabric"},
+     {"kind": "box", "at": [0, 947, -150], "size": [1100, 10, 300], "tint": "red", "material": "fabric", "role": "fill", "pivot": [0, 947, 0]},
+     {"kind": "box", "at": [0, 1100, -400], "size": [1200, 420, 30], "tint": "dark", "role": "lever", "pivot": [0, 1100, -400]},
+     {"kind": "capsule", "at": [-450, 975, -230], "r": 25, "h": 160, "roll": 90000, "tint": "dark", "role": "slide", "pivot": [-450, 975, -230]},
+     {"kind": "cyl", "at": [810, 940, -700], "r": 170, "h": 40, "segments": 6, "roll": 90000, "tint": "dark", "role": "wheel", "pivot": [810, 940, -700]},
+     {"kind": "sphere", "at": [0, 1730, -400], "r": 70, "tint": "glass", "role": "light", "glow": 1000},
+     {"kind": "box", "at": [0, 425, 600], "size": [800, 50, 300], "tint": "oak", "material": "wood"},
+     {"kind": "box", "at": [0, 200, 600], "size": [640, 400, 60], "tint": "dark"}]},
+  // What each role does, and the field it follows: slides, turns a step a row, grows, glows, sounds.
     "table": [
-     {"do": "sound", "sound": "tune", "mood": "playful", "field": "playing", "at": {"true": 800, "false": 0}, "reach_mm": 15000},
-     {"do": "glow", "part": "light", "field": "playing", "at": {"true": 1000, "false": 50}},
-     {"do": "rotate", "part": "wheel", "axis": "y", "field": "turns", "range": [0, 1000000], "to": [0, 720000000000],
-      "over_us": 12000000},
-     {"do": "rotate", "part": "crank", "axis": "z", "field": "turns", "range": [0, 1000000], "to": [0, 720000000000],
-      "over_us": 3000000}]},
-   "text": {"card": "A music box: turn its crank for a tune.", "music": "music", "busy": "It is still playing."},
-   "card": {"text": "card", "category": "music"}}
+     {"do": "slide", "part": "slide", "axis": "x", "field": "weaving", "at": {"true": 900, "false": 0}, "over_us": 1500000},
+     {"do": "slide", "part": "lever", "axis": "y", "field": "weaving", "at": {"true": 90, "false": 0}, "over_us": 700000},
+     {"do": "rotate", "part": "wheel", "axis": "x", "field": "rows", "range": [0, 1000000], "to": [0, 60000000000], "over_us": 2000000},
+     {"do": "scale", "part": "fill", "axis": "z", "field": "rows", "range": [0, 12], "to": [100, 1000]},
+     {"do": "glow", "part": "light", "field": "weaving", "at": {"true": 1000, "false": 200}},
+     {"do": "sound", "sound": "creak", "field": "weaving", "at": {"true": 700, "false": 0}, "reach_mm": 12000}]},
+  // What it is, and what a refused Soul reads (`says`).
+   "text": {"card": "A loom: sit on its bench and weave, row by row.", "sit_first": "Sit on the bench first.", "busy": "The shuttle is still running."},
+   "card": {"text": "card", "category": "art"}}
   ```
-- `node ~/.souls/soul.mjs god define box.json`, then `node ~/.souls/soul.mjs god place fair:music_box --at 3,4`. A Soul
-  finds `play` with `inspect` and does `act play:<id>`.
+- Rough first: a few shapes, placed, then `look <id>`. Then finer: `define ... --place` again, and `remove` the old one.
+- A Soul finds `sit` and `weave` with `inspect` and does `act sit:<id>`, then `act weave:<id>`.
 
 ## How it looks
 
-- `shapes`: `help shapes`, here in mm. What moves or lights has a `role`; a row's `part` is that role, all its shapes
-  together. `pivot`: the point it turns about, the same for all of a role (each `wheel`, `gondola`, `lever` its own).
+- `shapes`: `help shapes`, here in mm. `pivot`: the same for all shapes of a role (each `wheel`, `gondola`, `lever` its own).
 - Roles: `wheel`, `crank`, `handle`, `lever`, `knob`, `needle`, `slide`, `drawer`, `lid`, `door`, `blade`, `boom`,
   `gondola`, `hang`, `rope`, `flip`, `key`, `blind`, `canopy`, `screen`, `light`, `flame`, `fill`, `fill.2` to `fill.5`.
 - A row follows one `field`: `at` names an amount per value, `range` and `to` run along a number. `over_us`: how long
   it takes. `do`: `rotate` (an `axis`, millidegrees), `slide` (an `axis`, mm), `scale` (1000 as built), `show` (1 or 0),
   `glow`, `steam`, `flame` (0 to 1000), `tint` ("#rrggbb"), `sound`.
-- Round and round: turn by a count (`turns`), as here. By true and false it turns back again.
+- Round and round: turn by a count (`rows`), as here; 360000 is a whole turn. By true and false it turns back again.
 - Always moving, untouched (a mill): a field of type `timed` with
   `"unit": "count", "default": {"value": 0, "per_s": 30000, "set_us": 0}, "min": 0, "max": 9000000000000`, and a `rotate` row with `range` and `to` both `[0, 9000000000000]`: 30 degrees a second.
 - Sounds: `tune` (its `mood`: happy, calm, eerie, festive, grand, sad, sleepy, tense, dance), `bell`, `chime`, `music`, `creak`,
   `hum`, `engine`, `water`, `stream`, `waves`, `fire`, `wind`, `leaves`, `birds`, `bees`, `frogs`, `crickets`, `chatter`,
   `kettle`. `"mode": "once"`: one stroke. `reach_mm`: how far it carries.
-- `solids_mm` [[x, z, half width, half depth, yaw, from y, to y], ...]: what a body walks into; the rest is walked
-  through. Left out: the whole of `bounds_mm`.
 
 ## What it does
 
 - `state`: `bool`, `int` (`min`, `max`), `enum` (`values`), `timed`; `n` from 28. A thing starts otherwise by
-  `place <kind> --state playing=true`: so you can look at each state. No timer runs then: this one plays on; remove it.
+  `place <kind> --state weaving=true`: so you can look at each state. No timer runs then: this one goes on; remove it.
 - `needs`, all of them: `state` (`is`, `not`, `at_least`, `at_most`), `within_reach` (a `point`), `slot_free` (a `slot`),
   `hand` (`free` true). `says`: a key of `text`, what a refused Soul reads.
-- `steps`: `walk_to` (a `point`; with no step at the thing an act is done from anywhere, however far), `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within
-  600 mm of the body), `wait` (`us`), `sit`.
+- `steps`: `walk_to` (a `point`; with no step at the thing an act is done from anywhere, however far), `wait` (`us`), `sit`,
+  `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within 600 mm of the body).
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
 - There are no dice: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
 - An effect moves only what the Soul holds, or the Soul itself: a bar that lifts is a `slide` row, not a thing put elsewhere.
 - A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out.
-- A seat is a slot and a form:
-  ```json
-  {"slots": {"seat": {"admits": "body", "posture": "sit", "most": 1, "at_mm": [0, 450, 0], "stand": "front"}},
-   "forms": {"sit": {"who": "anyone", "starts": "act",
-    "takes": {"seat": {"type": "slot", "select": {"of": "free_slots", "in": "this", "anchor": "me", "order": "nearest", "rank": 1}}},
-    "needs": [{"need": "slot_free", "slot": {"arg": "seat"}}],
-    "steps": [{"step": "walk_to", "point": {"arg": "seat"}}, {"step": "sit", "slot": {"arg": "seat"}}],
-    "effects": [{"change": "reparent", "what": "actor", "into": {"arg": "seat"}, "event": "sat_down"}]}}}
-  ```
 
 The rest (pouring, taking, vehicles, stairs, doors), 200 KB, only if this page does not have it:
 https://github.com/soulsimulation/soulsimulation/blob/main/docs/soul-actions/entry-format.md
