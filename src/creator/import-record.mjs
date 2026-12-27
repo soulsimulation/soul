@@ -74,6 +74,16 @@ export function recordOf(home, world, bytes) {
     asks(a) { if (stopped) throw stopped; ask = a; write({ ask: a }); },
     /** The asked edit's outcome: what of the file became what, or null for one that was not made. */
     took(ids) { tookIt(ids); if (!stopped) write({ took: ids ?? null }); },
+    /** Whether an edit of this import was made and not taken back. */
+    any: () => sets.some((_, k) => !back.has(k + 1)),
+    /** The newest edit that stands was taken back. */
+    back() {
+      const k = sets.findLastIndex((_, i) => !back.has(i + 1));
+      if (k < 0) return;
+      back.add(k + 1); sets[k] = [];
+      set.clear(); for (const f of sets.flat()) set.add(f);
+      if (!stopped) write({ back: [k + 1] });
+    },
     /** The import is whole. A record that stays by mistake places nothing twice. */
     end() { try { rmSync(path, { force: true }); begun = false; } catch { /* as said */ } },
   };

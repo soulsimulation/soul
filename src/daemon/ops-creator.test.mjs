@@ -985,6 +985,45 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
     const free = await into(wide);
     assert.deepEqual([free.ok, free.placed], [true, 306], JSON.stringify(free));
   }
+  // the world did not judge the edit: its line was full for a moment, and that passes, at the question and at the edit
+  const busy = worldIn('busy'), bringBusy = await busy.client('');
+  let full_ = 1;
+  busy.way = () => (busy.asked.length === 1 ? { reason: 'edit.checker-busy' } : null); busy.not = () => (busy.edits === 2 && full_-- > 0 ? 'edit.checker-busy' : null);
+  const busyA = await bringBusy();
+  assert.deepEqual([busyA.ok, stands(busy)], [true, whole], JSON.stringify(busyA));
+  // nobody there to judge it: what went in stands, and the same command goes on
+  const none = worldIn('no-checker'), bringNone = await none.client('');
+  none.not = () => (none.edits > 1 ? 'edit.no-checker' : null);
+  const noneA = await bringNone();
+  assert.deepEqual([noneA.ok, noneA.code, noneA.placed, none.turned, !!noneA.undo_all], [false, 'edit.no-checker', 2, [], true], JSON.stringify(noneA));
+  none.not = null;
+  const noneB = await bringNone();
+  assert.deepEqual([noneB.ok, stands(none)], [true, whole], JSON.stringify(noneB));
+  // the world went away at the question: it is not asked by halves of who is there
+  const gone_ = worldIn('gone-at-the-question'); gone_.way = () => ({ reason: 'world.restarting' });
+  await (await gone_.client(''))();
+  assert.equal(gone_.asked.length, 1);
+  // an earlier run only changed what was here: that is said, and can be taken back
+  const land = join(home, 'land.json'), wL = JSON.parse(readFileSync(file, 'utf8')); wL.nodes[1].fields = { 40: 9 }; writeFileSync(land, JSON.stringify(wL));
+  const early = worldIn('only-set'), cutOff = await early.client(''), off_ = new Promise((ok) => { early.lost = ok; });
+  early.lose = 1; const cutA = cutOff(land); await off_;
+  early.way = () => ({ reason: 'edit.would-bury', op: 0, detail: 'Soul x' });
+  const met_ = await (await early.client('again'))(land);
+  assert.match(met_.say, /^Nothing more of the file came in: /); assert.match(String(met_.undo_all), /^god undo --build import-/);
+  assert.equal(readdirSync(join(home, 'imports')).length, 1);
+  early.end(); await cutA; rmSync(join(home, 'imports'), { recursive: true });
+  // in a build of the creator's own, what this run set and took back again is set by the next
+  const over_ = join(home, 'over.json'), wO = JSON.parse(readFileSync(file, 'utf8')); wO.nodes[2].fields = { 40: 9 }; writeFileSync(over_, JSON.stringify(wO));
+  const mine_ = worldIn('own-set-again'), bringMine = await mine_.client(''), own_ = { build: 'plaza', step: 'h' };
+  mine_.things.set(3, { kind: PINS[2], up: 2, at: [5, 0, 5], fields: { 40: 7 } }); mine_.next(4); mine_.gone = 1;
+  const m1 = await bringMine(over_, own_);
+  assert.deepEqual([m1.code, mine_.things.get(3).fields], ['edit.unanswered', { 40: 7 }], JSON.stringify(m1));
+  mine_.not = () => (mine_.edits === 3 ? 'edit.node-kind' : null);
+  const m2 = await bringMine(over_, { ...own_, over: true });
+  assert.deepEqual([m2.code, m2.taken_back, mine_.things.get(3).fields], ['edit.node-kind', 1, { 40: 7 }], JSON.stringify(m2));
+  mine_.not = null;
+  const m3 = await bringMine(over_, { ...own_, over: true });
+  assert.deepEqual([m3.ok, mine_.things.get(3).fields], [true, { 40: 9 }], JSON.stringify(m3));
   // what the question is refused for another reason than somebody there gets its answer with its edit
   const other_ = worldIn('way-other'); other_.way = () => ({ reason: 'edit.off-ground' });
   assert.equal((await (await other_.client(''))()).ok, true);
