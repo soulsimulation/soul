@@ -339,7 +339,8 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
 // would take.
 test('soulsimulation/soulsimulation#11484: free --most gives several spots the world takes, none in another\'s ground, each with its areas', async () => {
   const wood = { id: 'w-1', name: 'old wood', kind: 'eden:woodland@x', parent: 's-0', pos: [0, 0, 0], outline: [[24, 20], [60, 20], [60, 60], [24, 60]].map(([x, z]) => [x * 1000, z * 1000]) };
-  const nodes = [...copied().slice(0, 3), wood], sent = [];
+  const path = { id: 'p-1', name: 'mill path', kind: 'eden:footpath@x', parent: 's-0', pos: [0, 0, 0], line: [[0, 36_000], [80_000, 36_000]], width: 4000 };
+  const nodes = [...copied().slice(0, 3), wood, path], sent = [];
   const ask = async (r) => {
     if (r.op === 'space') return { ok: true, nodes, at: 7 };
     sent.push(r);
@@ -350,6 +351,7 @@ test('soulsimulation/soulsimulation#11484: free --most gives several spots the w
   assert.deepEqual([f.ok, f.world, f.spots.length], [true, 'takes', 5], JSON.stringify(f));
   for (const [i, a] of f.spots.entries()) for (const b of f.spots.slice(i + 1)) assert.ok(Math.abs(a.at[0] - b.at[0]) >= 6 || Math.abs(a.at[1] - b.at[1]) >= 4, `${a.at} and ${b.at}`);
   assert.deepEqual(f.spots[0].areas.filter((a) => a.name === 'old wood'), [{ name: 'old wood', kind: 'eden:woodland' }]);
+  assert.ok(f.spots.every(({ at: [, z] }) => Math.abs(z - 36) >= 4), `none on the path: ${JSON.stringify(f.spots.map((x) => x.at))}`);
   assert.ok(sent.every((r) => r.check === true) && f.passed[0].code === 'edit.overlaps-thing');
   for (const bad of [['--most', '9'], ['--most', 'x'], ['--within', '900']]) assert.throws(() => parseSpace('free', ['6x4', '--near', '0,0', ...bad]), { code: 'usage' });
 });

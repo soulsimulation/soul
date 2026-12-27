@@ -165,6 +165,14 @@ export function copySpace(nodes) {
   };
   const thing = (n) => standing(n) && !n.outline && !n.line;
   const lineOf = (n) => (n.line?.length >= 2 ? n.line.map(([x, z]) => inWorld(String(n.id), [x / 1000, 0, z / 1000])) : null);
+  /** The ground a node drawn along a line covers by its width, a rectangle a stretch, each reaching half a width past its ends. */
+  const strips = (n) => {
+    const line = lineOf(n) ?? [], half = Number(n.width ?? 0) / 2000;
+    return line.slice(1).flatMap((b, i) => {
+      const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      return L > 0 && half > 0 ? [[[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])])] : [];
+    });
+  };
   // The middle of its outline; of a hedge or a fence, whose node is at the world's middle, the point halfway along it.
   const centre = (n) => {
     const o = outlineOf(n), line = !o && n.solids?.length ? lineOf(n) : null;
@@ -324,13 +332,12 @@ export function copySpace(nodes) {
      *  and width. They are no fills of their own accord: a duck is put on a pond, and a bridge goes over a river. */
     waters() {
       return waters ??= nodes.filter((n) => n.water || WATER.test(plainKind(n.kind))).flatMap((n) => {
-        const one = (poly) => ({ id: String(n.id), name: n.name, water: true, poly }), ring = outlineOf(n), line = lineOf(n) ?? [], half = Number(n.width ?? 0) / 2000;
-        return [...(ring ? [one(ring)] : []), ...line.slice(1).flatMap((b, i) => {
-          const a = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-          return L > 0 && half > 0 ? [one([[a, -1, -1], [b, 1, -1], [b, 1, 1], [a, -1, 1]].map(([p, k, s]) => [p[0] + half * (k * u[0] - s * u[1]), p[1] + half * (k * u[1] + s * u[0])]))] : [];
-        })];
+        const one = (poly) => ({ id: String(n.id), name: n.name, water: true, poly }), ring = outlineOf(n);
+        return [...(ring ? [one(ring)] : []), ...strips(n).map(one)];
       });
     },
+    /** What is walked or driven along on the open ground, the same way: a path, a road, a track, by its line and width. */
+    ways: () => nodes.filter((n) => n.line && !n.solids?.length && !n.water && !WATER.test(plainKind(n.kind))).flatMap((n) => strips(n).map((poly) => ({ id: String(n.id), name: n.name, poly }))),
     /** What is in `id` (at any depth, through floors and rooms), nearest its centre first: the first `most`. */
     holds(id, most = HOLDS_MOST) {
       const from = centre(byId.get(String(id))), out = [];
@@ -863,7 +870,7 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
   if (ask && !o.page) {
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
-    const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany(input, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
+    const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
     return { ok: true, ...out, from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
