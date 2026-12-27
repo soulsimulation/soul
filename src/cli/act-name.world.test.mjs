@@ -109,6 +109,15 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
   // the hall is two rows by one name (the building and its room): never a guess
   const hall = wren.cli('act', 'walk:the hall');
   assert.deepEqual([hall.ok, hall.wrong, hall.sent], [false, 'act-needs-an-id', false], JSON.stringify(hall));
+  // soulsimulation/soulsimulation#11396: by the name just as it is shown, the nearest of the two, and the answer names the other
+  const shown = hall.choices[0].name, asked = wren.cli('can', `walk:${shown}`), exact = wren.cli('act', `walk:${shown}`, '--wait');
+  assert.deepEqual([exact.ok, exact.phase, exact.resolved?.name], [true, 'done', shown], JSON.stringify(exact));
+  assert.match(exact.resolved.same_name, /^2 things here go by this name: this is the nearest, .* m away; else [0-9a-f]{32}-\d+/);
+  assert.deepEqual([asked.ok, asked.resolved?.name], [true, shown], JSON.stringify(asked));
+  assert.notEqual(asked.can, 'no', JSON.stringify(asked));
+  assert.equal(wren.cli('inspect', shown).resolved?.name, shown);
+  // and a point is asked about as it is walked to
+  assert.notEqual(wren.cli('can', 'walk:5,5').can, 'no');
   // A2: a name several things share: refused with the choices, nothing sent
   const tied = wren.cli('act', 'walk:rack beam', '--wait');
   assert.deepEqual([tied.ok, tied.wrong, tied.sent], [false, 'act-needs-an-id', false], JSON.stringify(tied));

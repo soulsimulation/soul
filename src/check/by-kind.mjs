@@ -16,9 +16,10 @@ const refusal = (code, detail) => Object.assign(new Error(detail), { code });
 /**
  * The kind `word` names: as given with a namespace; else the entry (or kind) of a thing in the copy whose plain name it
  * is (a Mars chair goes by `eden:chair`); else `<ns>:<word>`, or with `preferName` null when it is the whole name of a
- * thing here (`sit:street-bench-7`), which is then looked up as any name is.
+ * thing here (`sit:street-bench-7`), which is then looked up as any name is; `shown(word)`: whether a thing is shown by it (a
+ * name the page or its text gives it, which no row has, soulsimulation/soulsimulation#11396).
  */
-export function kindNamed(word, rows, ns, preferName = false) {
+export function kindNamed(word, rows, ns, preferName = false, shown = () => false) {
   if (word.includes(':')) return word;
   const want = word.replace(/-/g, '_').toLowerCase(), named = (k) => k && plainKind(k).replace(/^.*:/, '').toLowerCase() === want;
   for (const r of rows.values()) {
@@ -28,6 +29,7 @@ export function kindNamed(word, rows, ns, preferName = false) {
   if (preferName) {
     const name = word.toLowerCase();
     for (const r of rows.values()) if (String(r.name ?? '').toLowerCase() === name) return null;
+    if (shown(word)) return null;
   }
   return `${ns}:${want}`;
 }
@@ -37,10 +39,10 @@ export function kindNamed(word, rows, ns, preferName = false) {
  * included). The selector's node is the floor the Soul stands on, else the room it is in (`whereOf`): every seat on that
  * floor is filed under it, whichever room holds it. Throws `sit-kind-unplaced` when the copy does not place the Soul.
  */
-export function sitByKind(w, { rows, me, ns }) {
+export function sitByKind(w, { rows, me, ns, shown }) {
   const m = /^sit:(.+)$/.exec(String(w));
   if (!m || ID.test(m[1]) || !KIND.test(m[1])) return null;
-  const kind = kindNamed(m[1], rows, ns, true);
+  const kind = kindNamed(m[1], rows, ns, true, shown);
   if (!kind) return null;
   const at = whereOf(rows, me), node = at?.floor ?? at?.room;
   if (!node) throw refusal('sit-kind-unplaced', 'the copy does not show where this Soul is yet: run look, then sit by kind again');
