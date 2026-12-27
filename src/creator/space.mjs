@@ -5,13 +5,14 @@
 //
 //   where <x,z|name|id>                   the room and the areas it is in, and the nearest things
 //   clear <x,z|name|id> --size WxD         whether a W x D footprint there is free of things and buildings, and what is in it
-//   free WxD --near <x,z|name|id>          the nearest such footprint that is free, searched outward to FREE_M
+//   free WxD --near <x,z|name|id>          the nearest such footprint that is free, searched outward to FREE_M; from the
+//                                          copy also its ground in words (`ground-words.mjs`)
 //
 // What fills ground is a thing's footprint (its solids, at any height) or a building's room outline; a thing with no
 // solids counts as a disc of THING_M. Areas (a plaza, a quarter) hold ground and never fill it, nor do roads and paths;
 // what stands on one as its own solids (a tennis court's fences and net posts, a pitch's goals) does fill it, and so do
 // the solids of what is drawn along a line (a hedge, a fence, a bridge's rails).
-// Not here: the ground's height, slope and water (the terrain is not read), and `reach` (no route planner on the client).
+// Not here: `reach` (no route planner on the client).
 //
 // `look` with no picture (no browser here, or a page that draws nothing) answers in words from the same copy
 // (`lookInWords`): what the name is, where it stands, what is in it and what is around it, with ids and metres.
@@ -882,6 +883,16 @@ async function copyOf(ask) {
   return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [] };
 }
 
+/** The ground of the spot or the spots `free` gives, in words (`ground-words.mjs`), so that nobody draws bare ground to know it. */
+async function saidGround(out, { space, input, size: sz, nodes, ask }) {
+  const ground = nodes.find((n) => /:ground$/.test(plainKind(n.kind))), { groundWords } = await import('./ground-words.mjs');
+  if (!ground || !(out.at || out.spots?.length)) return {};
+  let lines;
+  // the spot is found and stands, whatever becomes of its words
+  try { lines = await groundWords(out.at ? [out.at] : out.spots.map((s) => s.at), sz, { space, input, ground: ground.id, ask, short: !out.at }); } catch (e) { return { ground: [`Ground: not read (${e.code ?? e.message}).`] }; }
+  return out.at ? { ground: lines[0] } : { spots: out.spots.map((s, i) => ({ ...s, ground: lines[i][0] })) };
+}
+
 /**
  * `souls-god where|clear|free …`: read from the creator's copy (`ask` reaches the daemon), with no browser; with
  * `--page`, or with no creator here, from the page drawn on this machine.
@@ -892,7 +903,8 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
     const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, verb === 'free' ? GATHER_M + Math.max(FREE_M, o.within ?? 0) : GATHER_M);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
     const out = verb !== 'free' ? answerOf(verb, o, input) : o.most ? await freeMany({ ...input, fills: [...input.fills, ...space.ways(), ...space.waters()] }, o.size, nodes, ask, o) : await freeAsked(input, o.size, nodes, ask, o.within);
-    return { ok: true, ...out, from: 'copy', version: at };
+    const said = verb === 'free' ? await saidGround(out, { space, input, size: o.size, nodes, ask }) : {};
+    return { ok: true, ...out, ...said, from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
   const roots = playwrightRoots(home, env, cwd);

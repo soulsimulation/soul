@@ -208,7 +208,7 @@ test('where, clear and free from the copy need no browser and no page', async ()
   const f = await runSpace('free', ['2x2', '--near', '0,-3'], { home, ask, pw: null });
   assert.equal(f.distance, 2);
   assert.equal(f.world, 'unasked', 'a daemon that cannot check an edit leaves the plan\'s spot, unasked');
-  assert.deepEqual(asked, ['space', 'space', 'space', 'edit']);
+  assert.deepEqual(asked, ['space', 'space', 'space', 'edit', 'space', 'fields'], 'the last two: the ground\'s heights and the arrival place, for its words');
   await assert.rejects(runSpace('where', ['nowhere'], { home, ask, pw: null }), { code: 'nothing-by-that-name' });
   await assert.rejects(runSpace('where', ['1,1'], { home, ask: async () => ({ ok: false, code: 'unknown-op' }), pw: null }), { code: 'unknown-op' }, 'an older daemon says so');
   // --page still reads the page drawn here
