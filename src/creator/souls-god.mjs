@@ -288,7 +288,9 @@
 //   souls-god.mjs taxonomy                       categories with counts, and what kinds offer (the --has names)
 //                                                these four read the world's kinds in the home; no daemon, no server;
 //                                                --lines prints them as lines instead of JSON
-//   souls-god.mjs look <place|thing|soul|id|x,z> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]
+//   souls-god.mjs look                            all you just made, whole, and near in a second picture (`near`)
+//   souls-god.mjs look <place|thing|soul|id> [--eyes] | look <x,z[,wide]>   one thing whole, or a spot so many metres wide
+//                 [--from north|southeast|...] the side to stand on  [--out f.png|.jpg] [--size WxH] [--page <url>]
 //                                                a picture of it, drawn here from the public stream (souls.mjs shoot);
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
