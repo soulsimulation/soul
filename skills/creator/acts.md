@@ -76,7 +76,9 @@ When: things that move, glow, sound, do something.
 - `steps`: `walk_to` (a `point`), `move` (`press`, `turn`, `tug`, `touch`, `knock`, `swing` or `pump` `at` a point within
   600 mm of the body), `wait` (`us`), `sit`.
 - `effects`: `set` (`to`, or `by`), `timer` (starts a form of `who` "world" after `after_us`). Each names its `event`.
-- The world has no dice yet: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
+- There are no dice: nothing is drawn by chance. In an order (three bells): an `int` counts the steps, each form needs its own number.
+- An effect moves only what the Soul holds, or the Soul itself: a bar that lifts is a `slide` row, not a thing put elsewhere.
+- A gate: `"doorway": "open"` in `geometry` names a `bool`: whoever walks through opens it, and nobody can be kept out (a world of 0.203 can: its forms say who may).
 - A seat is a slot and a form:
   ```json
   {"slots": {"seat": {"admits": "body", "posture": "sit", "most": 1, "at_mm": [0, 450, 0], "stand": "front"}},

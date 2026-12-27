@@ -239,6 +239,7 @@ test('the record in `help acts`, copied as it stands, is defined and placed, and
   const more = JSON.parse(text), add = JSON.parse(seat), mill = JSON.parse(`{${/`("default": \{[^`]*)`/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1]}}`);
   Object.assign(more, { kind: 'fair:seat_box', slots: add.slots });
   Object.assign(more.forms, add.forms);
+  more.state.open = { ...more.state.playing, n: 31 }, more.geometry.doorway = 'open'; // its gate
   more.state.mill = { n: 30, type: 'timed', unit: 'count', min: 0, max: 9000000000000, audience: { rule: 'everyone' }, ...mill };
   more.looks.table.push({ do: 'rotate', part: 'light', axis: 'y', field: 'mill', range: [0, 9000000000000], to: [0, 9000000000000] });
   writeFileSync(record, JSON.stringify(more));
