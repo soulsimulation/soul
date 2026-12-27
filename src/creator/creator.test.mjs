@@ -262,13 +262,16 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
     assert.equal(r.code, code, JSON.stringify(r));
     assert.ok(r.fix && r.detail, 'a refusal says why and what to do');
   }
-  assert.equal((await god('check', 'sky', '--palette', 'dusk')).ok, true);
+  assert.equal((await god('check', 'sky', '--palette', 'eden-summer')).ok, true);
+  const dusk = await god('sky', '--palette', 'dusk'); // soulsimulation/soulsimulation#11318: an hour, no colour
+  assert.equal(dusk.code, 'sky.palette-hour', JSON.stringify(dusk));
+  assert.match(dusk.detail, /time 18:45/); assert.match(dusk.fix, /time <HH:MM>/);
   const sky = await god('sky', '--palette', 'mars-desert');
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
   // soulsimulation#11306: whoever wants day at night is told the one command that does it, wherever they try first
   assert.match(sky.did, /time 14:00/, 'a palette set, which lights no night');
-  const sun = await god('sky', '--palette', 'dusk', '--sun', '0.3');
+  const sun = await god('sky', '--palette', 'mars-desert', '--sun', '0.3');
   assert.equal(sun.code, 'sky.sun-follows-time');
   assert.match(sun.detail, /time <HH:MM>/); assert.match(sun.fix, /time <HH:MM>/);
   for (const word of ['sky', 'sun', 'light', 'day', 'night', 'dark', 'time']) assert.match(creatorPageText(word) ?? '', /god time 14:00`/, `god help ${word}`);

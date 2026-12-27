@@ -17,6 +17,7 @@
 
 import { allFields, childrenOf, heldRecord, idText } from '../brief/copy.mjs';
 import GROUND_LIST from '../../content/ground/palettes.json' with { type: 'json' };
+import SKY_LIST from '../../content/sky/palettes.json' with { type: 'json' };
 
 /** E6's fields on the world node (`v2/crates/replica/src/sky.rs`). */
 export const SKY = { DAY_S: 60, WEATHER_UNTIL: 65, PALETTE: 89, HOUR: 91, STRIKE: 69, WEATHER: 75, CLOUD: 76, RAIN: 77, WIND: 78 };
@@ -27,8 +28,12 @@ const ORIGIN = 1, OUTLINE = 11, LINE = 16, TILE_SIZE = 24, TILES = 25;
 export const ARRIVAL = 92;
 /** E6's kinds and each one's cloud, rain and wind (`sim::daylight`). */
 export const KINDS = { clear: [10, 0, 10], cloudy: [75, 0, 20], rain: [90, 60, 30], wind: [30, 0, 70], fog: [60, 0, 5], storm: [100, 90, 80] };
-/** Today's sky palettes (`tools/god-skill/lib/sky.mjs`), stored as `souls:<name>`. */
-export const PALETTES = ['clear-day', 'golden-hour', 'dawn', 'sunset', 'dusk', 'twilight', 'night', 'midnight', 'mars-desert', 'lm-garden', 'eden-summer'];
+/** The sky's palettes on offer, stored as `souls:<name>`: those the page draws a sky of their own for (carried from
+ *  soulsimulation's `content/sky/palettes.json`, where a test asks that of each; soulsimulation/soulsimulation#11318). */
+export const PALETTES = [...SKY_LIST];
+/** Names that mean an hour, and the hour each is: a real-time world's sun rises near 06:00 and sets near 18:00 all
+ *  year. Some were palettes once, and drew no colour. */
+export const SKY_HOURS = { dawn: '06:00', sunrise: '06:15', morning: '08:00', noon: '12:00', day: '14:00', 'golden-hour': '17:15', sunset: '18:00', dusk: '18:45', evening: '18:45', twilight: '19:00', night: '22:00', midnight: '00:00' };
 /** The open ground's palette (`replica::ground_palette::F_GROUND_PALETTE`), `souls:<name>`, and the names: the one list
  *  the world checks a set by and the page draws (carried from soulsimulation's `content/ground/palettes.json`). */
 export const GROUND_PALETTE = 103;
@@ -111,6 +116,7 @@ export function skyOps(world, a) {
   if (a.sun !== undefined) return no('sky.sun-follows-time', 'a palette moves no sun. Which hour the sky and its light are shown at is another command: time <HH:MM> (time 14:00 is day), for everybody who watches; time live gives the world\'s own hour back. World time never stops');
   const p = a.palette === undefined ? undefined : String(a.palette).replace(/^souls:/, '');
   if (!p) return no('sky.palette', `sky --palette <name>: ${PALETTES.join(', ')}`);
+  if (Object.hasOwn(SKY_HOURS, p)) return no('sky.palette-hour', `${p} is an hour, no colour of the sky: time ${SKY_HOURS[p]} shows the sky at it, for everybody who watches`);
   if (!PALETTES.includes(p)) return no('sky.palette-unknown', `${p} is not a palette: ${PALETTES.join(', ')}`);
   return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }], says: `the sky's palette is ${p}. It moves no sun and lights no night: time 14:00 shows day and time 22:00 night, for everybody who watches` };
 }
