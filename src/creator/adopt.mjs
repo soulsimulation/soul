@@ -331,7 +331,7 @@ function withLight(a, file) {
 const movementOf = ({ moves }) => {
   if (!moves) return {};
   const name = moves.plays ? ` "${moves.plays}"` : '';
-  return { movement: `Its movement stays: the page plays${name} over and over${moves.clips > 1 ? `, one of its ${moves.clips}; it is the one called "Idle", else the first` : ''}.` };
+  return { movement: `Its movement stays: the page plays${name} over and over${moves.clips > 1 ? `, one of its ${moves.clips}: the one called "Idle", else "Swim" or "Fly", else the first` : ''}.` };
 };
 
 /** What to ask the owner for, when the command didn't say it. What stands keeps its words, and the same command places another: so `stands`, the thing just placed, goes first. */
