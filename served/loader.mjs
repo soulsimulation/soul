@@ -1,6 +1,6 @@
 // The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, NODE (the oldest
-// Node it runs on), ENTRY (the thin command's path), DIGEST and FILES (the client's modules by repo-relative path, packed
-// in the comment line under it) above it; not run on its own.
+// Node it runs on), ENTRY (the thin command's path), DIGEST and FILES (the client's modules by repo-relative path, in a
+// comment inside it) above it; not run on its own.
 //
 // - soulsimulation#8100: an older Node is refused first, before anything is read, written or fetched: one line, the
 //   start page's sentence and the version found, exit 1. Nobody presses Approve and then fails.
@@ -59,10 +59,11 @@ if (older(process.versions.node, NODE)) {
   await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
   process.exit(1);
 }
-/** The files this copy carries, read from the comment line under FILES: only a first command of a version needs them. */
+/** The files this copy carries, from the text of FILES as Node read it: only a first command of a version needs them. Never
+ *  from the disk: an upgrade may have put another client there since, whose files would then stand under this one's name. */
 function packed() {
-  const text = readFileSync(self, 'utf8'), at = text.indexOf('\n/*{') + 3;
-  return JSON.parse(text.slice(at, text.indexOf('*/', at)));
+  const text = String(FILES);
+  return JSON.parse(text.slice(text.indexOf('/*') + 2, text.lastIndexOf('*/')));
 }
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
@@ -193,7 +194,7 @@ const whole = () => existsSync(join(root, '.whole'));
 if (!handOff && !whole()) {
   const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
-  for (const [f, text] of Object.entries(FILES())) {
+  for (const [f, text] of Object.entries(packed())) {
     mkdirSync(dirname(join(tmp, f)), { recursive: true, mode: 0o700 });
     writeFileSync(join(tmp, f), text);
   }

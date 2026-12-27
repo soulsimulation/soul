@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { build, payloadFiles } from './build.mjs';
 import { removeDir } from '../tools/lib/remove.mjs';
 
@@ -59,7 +60,7 @@ test('#6344 A3: a client folder without its .whole marker (made by hand) is repl
 
 test('the files are packed in one comment line, and each comes out of it byte for byte, one that holds the end of a comment too', async () => {
   const text = readFileSync(soul, 'utf8');
-  assert.match(text, /^const FILES = \(\) => packed\(\);\n\/\*\{.*\}\*\/\n/m, 'nothing of the files is a program every command reads');
+  assert.match(text, /^const FILES = \(\) => \{ \/\*\{.*\}\*\/ \};\n/m, 'nothing of the files is a program every command reads');
   const cwd = join(dir, 'bytes');
   mkdirSync(cwd);
   assert.equal((await run(cwd, ['help', 'find'])).code, 0);
@@ -67,4 +68,21 @@ test('the files are packed in one comment line, and each comes out of it byte fo
   const source = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   assert.ok(files.some((f) => source(f).includes('*/')));
   assert.deepEqual(files.filter((f) => readFileSync(join(root, f), 'utf8') !== source(f)), []);
+});
+
+test('a client replaced on the disk as it starts for the first time unpacks its own files, never the next one\'s under its name', async () => {
+  const cwd = join(dir, 'replaced'), bin = join(cwd, '.souls', 'bin'), mine = join(bin, 'eden.mjs'), hook = join(dir, 'replace.mjs');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(mine, readFileSync(soul));
+  // The file Node has just read is another client's before it runs, as an upgrade beside it makes it.
+  writeFileSync(hook, `import { registerHooks } from 'node:module';
+import { readFileSync, writeFileSync } from 'node:fs';
+registerHooks({ load(url, c, next) { const r = next(url, c); if (url.endsWith('/bin/eden.mjs')) { const f = ${JSON.stringify(mine)}; writeFileSync(f, readFileSync(f, 'utf8').replaceAll('# help find', '# help next')); } return r; } });
+`);
+  const p = spawn(process.execPath, ['--import', pathToFileURL(hook).href, mine, 'help', 'find'], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(cwd, '.souls') }, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  p.stdout.on('data', (d) => { out += d; });
+  assert.equal(await new Promise((ok) => p.on('close', ok)), 0);
+  assert.match(readFileSync(mine, 'utf8'), /# help next/, 'it was replaced');
+  assert.match(out, /^# help find/);
 });
