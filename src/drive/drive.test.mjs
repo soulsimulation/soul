@@ -170,8 +170,8 @@ function drive({ legs = (a, b) => [b], goal = { name: 'the inn', at: [100, 0] },
   let kept = null, t = 0, n = 1;
   const sent = [], nears = [], said = [], v = { moving: false, at: [0, 0], steer: null, endsInS: null };
   const braked = [], inIt = new Map(), logged = [];
-  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo', ...more,
-    going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]) });
+  const k = driveKeeper({ brake: (car) => { braked.push(car); return 900 + braked.length; }, aboard: () => [...inIt].filter(([, is]) => is).map(([i]) => ({ id: i, name: i })), gotOut: (_, i) => inIt.get(i) === false, log: (l) => logged.push(l), kept: () => kept, keep: (d) => { kept = d; }, steer: (_, to, near) => { sent.push(to); nears.push(near); return ++n; }, look: () => v, legs, now: () => t, name: () => 'Bo',
+    going: (s) => said.push([s, 'going']), ended: (s, e) => said.push([s, e.reason, e.detail]), ...more });
   k.begin({ sequence: 1, car: 'car', goal });
   return { k, v, sent, nears, said, braked, inIt, logged, tick: (ms = 1000) => { t += ms; k.look(); }, last: () => n };
 }
@@ -233,9 +233,33 @@ test('a spot the world names far from the place is not driven to: the edge first
 test('a drive to a place with an outline is judged by the place, not by the spot in it', () => {
   const to = (at, gap, more = {}) => { const d = drive({ goal: KIOSKS, gap: () => gap }); d.k.answered(1, 1, '-', ''); Object.assign(d.k.current(), more); Object.assign(d.v, { moving: true, endsInS: 9 }); d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
   assert.equal(to([112, 0], 0)[1], 'completed', '12 m from the spot, but in the place');
-  assert.match(to([92, 0], 3)[2], /^at "the kiosks", as near as it has room for/);
+  assert.match(to([92, 0], 3)[2], /^beside "the kiosks", 3 m from its edge, as near as it has room for/);
+  assert.match(to([96, 0], 6)[2], /^beside "the kiosks", 6 m from its edge/, 'by the spot the drive chose');
   assert.deepEqual([to([70, 0], 25)[1], to([70, 0], 25, { near: true })[1]], ['stopped-short', 'stopped-short'], '25 m off is not there, whatever it was sent to');
-  assert.match(to([70, 0], 25, { near: true })[2], /it stands 25 m short of "the kiosks", as near as it has room for.*act rise and walk there/);
+  assert.match(to([70, 0], 25, { near: true })[2], /it stands 25 m short of "the kiosks", the nearest a way was found to from where it set off\. It stands at 70,0.*Next: act drive:k once more from here, or act rise and walk the rest/);
+});
+
+// The case Astra measured: from 62,12 the world named 61.6,34.2, outside the gardens and 25 m from the spot in them.
+test('put down at the nearest spot the world named, outside the place, it has not arrived', () => {
+  const garden = { name: 'the gardens', id: 'g', at: [53, 57.5], place: [53, 57.5], region: true };
+  const gap = (_, [x, z]) => Math.hypot(Math.max(28 - x, 0, x - 78), Math.max(40 - z, 0, z - 75));
+  const d = drive({ goal: garden, gap, edge: () => null });
+  d.v.at = [62, 12];
+  d.k.answered(1, 2, 'no-way-in-time', 'it can come to (61.6, 34.2) m, the nearest place a way was found to');
+  assert.deepEqual(d.sent, [[61.6, 34.2]]);
+  d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [61.6, 34.2] }); d.tick();
+  assert.equal(d.said.at(-1)[1], 'stopped-short');
+  assert.match(d.said.at(-1)[2], /it stands 6 m short of "the gardens".*Next: act drive:g once more from here/);
+  // the same for a second try at the edge, which is a spot of the drive's own
+  const e = drive({ goal: garden, gap, edge: () => [26, 39] });
+  e.k.answered(1, 2, 'no-way-in-time', ''); e.k.answered(e.last(), 1, '-', ''); e.v.moving = true; e.tick(); Object.assign(e.v, { moving: false, at: [24, 36] }); e.tick();
+  assert.match(e.said.at(-1)[2], /^beside "the gardens", 6 m from its edge/);
+});
+
+test('where it stands is not known: it has not arrived, and no place is said for it', () => {
+  const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
+  d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: null }); d.tick();
+  assert.deepEqual([heard[0].reason, heard[0].there], ['stopped-short', undefined]);
 });
 
 test('a car stopped in the place is in it: never 0 m short of it, whoever stopped it or got out', () => {
@@ -273,13 +297,14 @@ test('a goal farther than one steer reaches is driven to by legs, the next given
   assert.deepEqual(d.said.map((s) => s[1]), ['going', 'completed']);
 });
 
-test('no room at the goal: it goes to the nearest place the world names, and says how near', () => {
+test('no room at the goal: it goes to the nearest place the world names, and says that it is not there', () => {
   const d = drive();
   d.k.answered(1, 2, 'no-way-for-its-size', 'it can come to (80.0, 0.0) m, the nearest place a way was found to');
   assert.deepEqual(d.sent, [[80, 0]]);
   d.k.answered(d.last(), 1, '-', '');
   d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [80, 0] }); d.tick();
-  assert.match(d.said.at(-1)[2], /20 m from "the inn", as near as it has room for/);
+  assert.equal(d.said.at(-1)[1], 'stopped-short');
+  assert.match(d.said.at(-1)[2], /it stands 20 m short of "the inn", the nearest a way was found to.*once more from here, or act rise and walk the rest/);
 });
 
 test('a place by its name is come to where there is room by it, a point in metres and the end of a leg are that point', () => {

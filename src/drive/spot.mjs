@@ -17,8 +17,9 @@ const CELL = 0.5, ROUND_M = 20, MOST_M = 160;
 const EASY = 1, SPARE = 0.3;
 /** How far beside a place still is at it, m: as far as a drive's end may be from its goal (`THERE_M`). */
 export const BESIDE_M = 6;
-/** How near the place's edge a second try ends, and how far from the first one's goal, m. */
-const EDGE_M = 3, OTHER_M = 4;
+/** How near the place's edge a second try ends, and how far from the first one's goal, m. A car that near is at the place. */
+export const EDGE_M = 3;
+const OTHER_M = 4;
 /** How far back along the way the car's heading at its end is read, in squares; and how much of it is driven straight in, m. */
 const BACK = 6, STRAIGHT_M = 6;
 /** A thing with no boxes of its own but its size: one larger than this says how far it is drawn, not what stands there, mm. */

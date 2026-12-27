@@ -8,6 +8,7 @@
 
 import { drivenOf } from '../check/offers.mjs';
 import { LANES, nearestOn } from './route.mjs';
+import { EDGE_M } from './spot.mjs';
 import { awayText, dirOf } from '../view/where.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
@@ -80,7 +81,7 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
  * `at` is from a place with an outline, 0 in it, or null. Nobody is driven away from: a stand between two legs looks like the stop to who rides along.
  */
 export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, going, ended, name, now, standing = () => null, aboard = () => [], gotOut = () => false, edge = () => null, gap = () => null, log = () => {} }) {
-  const end = (d, kind, reason, detail) => { keep(null); log(`drive ${d.sequence}: ${reason}`); ended(d.sequence, { kind, reason, detail, ...(kind === 4 ? { there: standing(d.car) ?? place(d) } : {}) }); };
+  const end = (d, kind, reason, detail) => { const there = standing(d.car) ?? (reason === 'completed' ? place(d) : null); keep(null); log(`drive ${d.sequence}: ${reason}`); ended(d.sequence, { kind, reason, detail, ...(kind === 4 && there ? { there } : {}) }); };
   const over = (d, by) => { log(`drive ${d.sequence}: replaced by ${by.sequence}`); ended(d.sequence, { kind: 4, reason: 'claim-taken', detail: `you drive to ${nameSaid(by.goal.name)} now`, by: by.sequence }); };
   let stop = null; // the stop this Soul asked for, open until the thing stands: `{ sequence, car, at }`; `brake(car)` sends one of the drive's own
   const own = new Set(); // steers and stops the keeper sent for a drive that is over: their answers are nobody's news
@@ -92,6 +93,13 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
   const ask = (d, to, more = {}) => { riders(d); Object.assign(d, { asked: steer(d.car, to, nearAt(d, more)), askedAt: now(), to, ...more }); log(`drive ${d.sequence}: steer ${d.asked} to ${to.map((v) => Math.round(v))}, ${d.legs?.length ?? 0} legs after it, ${look(d.car)?.moving ? `${look(d.car).endsInS} s before the end of this one` : 'from a stand'}`); keep(d); };
   /** How far `at` is from where the drive is to end, m: from the place itself where it has an outline, wherever in or by it the goal is. */
   const off = (d, at) => (d.goal.region ? gap(d, at) : null) ?? far(at, d.goal.at);
+  /** Whether `at` is the drive's end: in the place where it has an outline or right at its edge, else by a spot the drive itself
+   *  chose there. The nearest one the world named instead is a way nearer and no more: who gets out there is not there. */
+  const arrived = (d, at) => {
+    if (!at) return false;
+    const m = Math.round(off(d, at));
+    return (d.goal.region && m <= EDGE_M) || (m <= THERE_M && [d.goal.at, d.edge].some((p) => p && Math.round(far(at, p)) <= THERE_M));
+  };
   const short = (d, v) => { const m = v?.at ? Math.round(off(d, v.at)) : null; return m === 0 && d.goal.region ? `in ${place(d)}` : `${m === null ? '' : `${m} m `}short of ${place(d)}`; };
   const place = (d) => nameSaid(d.goal.name);
   /** Where it stands, for whoever reads the end: the point as a drive takes one, and its way from the place itself. */
@@ -139,7 +147,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
     // No way there, or none while the act had time: once more, to the edge of the place on the side the thing comes from.
     if ((reason === 'no-way-in-time' || wide) && at && !d.legs?.length && !d.edge && !held(d)) {
       const to = edge(d, at);
-      if (to) { ask(d, to, { edge: true }); return; }
+      if (to) { ask(d, to, { edge: to }); return; }
     }
     if (reason === 'no-way-in-time' || (noWay && d.nearest)) {
       const to = d.nearest?.map((v) => Math.round(v * 10) / 10).join(',');
@@ -227,8 +235,7 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
         Object.assign(d, { out: out.map((w) => w.name), asked: null, againAt: null, legs: null }); keep(d);
       }
       // At the place itself getting out is what one does there: that drive is over as any.
-      const there = (v) => Boolean(v?.at) && off(d, v.at) <= THERE_M;
-      if (d.out && look(d.car)?.moving === false && !there(look(d.car))) {
+      if (d.out && look(d.car)?.moving === false && !arrived(d, look(d.car).at)) {
         const names = d.out.map((n) => nameSaid(n)), who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
         end(d, 4, 'stopped-short', `it stands ${short(d, look(d.car))}: ${who} got out on the way, so it did not go on.${stands(d, look(d.car)?.at)} Next: ask ${who} by name to get in again, then ${again(d)}; or, if ${who} ${d.out.length > 1 ? 'stay' : 'stays'} here, ${again(d)} now`);
         return;
@@ -266,10 +273,13 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       if (d.short && !inIt) { end(d, 4, 'stopped-short', `it stands ${m}: ${d.short.detail || d.short.reason}`); return; }
       if (d.legs?.length && held(d)) return;
       if (d.legs?.length) { log(`drive ${d.sequence}: it stands between two legs`); next(d); return; }
-      // A place with an outline is reached in it or beside it, and nowhere else.
-      if (left !== null && left > THERE_M && d.near && d.goal.region) { end(d, 4, 'stopped-short', `it stands ${m}, as near as it has room for.${stands(d, v.at)} Next: act rise and walk there, or act drive:<another place>`); return; }
-      if (left !== null && left > THERE_M && !d.near) { end(d, 4, 'stopped-short', `it stands ${m}.${stands(d, v.at)} Next: ${again(d)} to go on, or act rise to get out here`); return; }
-      end(d, 4, 'completed', left !== null && left > THERE_M ? `it stands ${left} m from ${place(d)}, as near as it has room for.${stands(d, v.at)} Next: act rise to get out, or act drive:<the next place>` : `at ${place(d)}${left > 1 ? ', as near as it has room for' : ''}.${stands(d, v.at)} Next: act rise to get out, or act drive:<the next place>`);
+      if (!v.at) { end(d, 4, 'stopped-short', `it stands, and where is not known yet: look says where, before you get out for ${place(d)}`); return; }
+      if (!arrived(d, v.at)) {
+        end(d, 4, 'stopped-short', `it stands ${m}${d.near ? ', the nearest a way was found to from where it set off' : ''}.${stands(d, v.at)} Next: ${again(d)} ${d.near ? 'once more from here, or act rise and walk the rest' : 'to go on, or act rise to get out here'}`);
+        return;
+      }
+      const by = d.goal.region ? Math.round(gap(d, v.at) ?? 0) : 0;
+      end(d, 4, 'completed', `${by ? `beside ${place(d)}, ${by} m from its edge` : `at ${place(d)}`}${left > 1 ? ', as near as it has room for' : ''}.${stands(d, v.at)} Next: act rise to get out, or act drive:<the next place>`);
     },
   };
 }
