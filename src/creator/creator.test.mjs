@@ -259,6 +259,8 @@ test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes a
   const softer = await god('weather', '--rain', '0.4');
   assert.equal(softer.ok, true, JSON.stringify(softer));
   assert.match(softer.did, /storm: clouds 100%, rain 40%/, 'the kind in force is kept');
+  const now = await god('weather'); // soulsimulation/soulsimulation#11526: alone it says what the weather is
+  assert.deepEqual([now.ok, now.sent, /^storm( until \d\d:\d\d|$)/.test(now.weather)], [true, false, true], JSON.stringify(now));
   for (const [args, code] of [[['weather', '--clouds', '2'], 'weather.level'], [['weather', '--kind', 'snow'], 'weather.kind-unknown'], [['weather', '--kind', 'rain', '--minutes', '600'], 'weather.minutes']]) {
     const r = await god(...args);
     assert.equal(r.code, code, JSON.stringify(r));
