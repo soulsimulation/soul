@@ -36,6 +36,13 @@ test('a longer bench: its slats grow, its legs keep their thickness, four sit ev
   assert.equal(r.text.card, 'A thing.', 'the old card\'s "room for two" would be untrue');
 });
 
+test('soulsimulation/soulsimulation#11032: a kind from one with a pattern, faces or an arc no page draws is made without them, and one added too', () => {
+  const [first, ...more] = bench.looks.shape.shapes, odd = { ...bench, looks: { ...bench.looks, shape: { ...bench.looks.shape, shapes: [{ ...first, pattern: 'planks', faces: [] }, { kind: 'cyl', at: [0, 200, 0], r: 50, h: 400, arc: 90000 }, { kind: 'torus', at: [0, 200, 0], r: 50, r2: 10, arc: 90000 }, ...more] } } };
+  const { record } = makeRecord(makeOf(['--name', 'mine:thing', '--like', 'bench', '--with', 'bench@0,0.87,0']), odd, { other: () => odd });
+  for (const s of shapesOf(record)) assert.ok(!('pattern' in s) && !('faces' in s) && (s.arc === undefined || s.kind === 'torus'), JSON.stringify(s));
+  assert.deepEqual([shapesOf(record).length, shapesOf(record).filter((s) => s.arc === 90000).length], [14, 2]);
+});
+
 test('seats alone make it longer; too many for a length are refused with the length they need', () => {
   assert.equal(make('--seats', '3').geometry.bounds_mm[0], 2400);
   assert.throws(() => make('--width', '1.6', '--seats', '6'), (e) => e.code === 'make.seats-too-close' && /at least 2\.9 m/.test(e.message));

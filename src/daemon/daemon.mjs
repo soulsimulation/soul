@@ -98,13 +98,13 @@
 //   and R16's (#2817), from the world's public history (`history` in its config) and the Soul's memory, the copy as
 //   it is (naming only), so it ends with `at` and not `changed`:
 //     {"op":"history","at":"<place>"} | {"thing":"<id>"} | {"soul":"<id or name>"}, "since"/"until": world µs
-//   and R8's (#2703), checking with R2's form rules on the copy (`../check/`), kind entries from `<home>/kinds/`:
+//   and R8's (#2703), checking with R2's form rules on the copy (`../check/`), kind entries from `<home>/kinds/<world>/`:
 //     {"op":"can","intent":{"verb":"..","this":"<id>","form":".."}}   yes, no with the reason, or unknown, and `current`
 //       (a move, `<ns>:walk|sit|lie|rise` with `this` and a walk's `point`, is checked with the world's own move
 //       check instead, C14 #3442: `moves.mjs`)
 //     {"op":"can","acts":["sit:<id>"]}  and  {"op":"act","acts":["sit:<id>","sit:<id>"]}   C10's (#3414): the thin
 //       command's words, each candidate on its own target, thing arguments after their act (`actsOf`)
-//   and #3686's, today's inspect and object, from the copy as it is and the kind entries in `<home>/kinds/`
+//   and #3686's, today's inspect and object, from the copy as it is and the kind entries in `<home>/kinds/<world>/`
 //   (`../check/offers.mjs`), asking the world nothing; an unknown id or offer is refused with `did_you_mean`:
 //     {"op":"inspect","this":"<id>"}      what the thing is, its state, and its own offers with their parameters; an
 //                                         activity's members and leave, a bay's slots (0.135: the copy brought current)
@@ -210,6 +210,7 @@ import { byId } from '../view/where.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
+import { kindsDir } from '../home/kinds-dir.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
@@ -1857,7 +1858,7 @@ function arrival() {
   return { in_world: false, say: 'Your Soul is not in the world. Run: act life:join, to come in.' };
 }
 
-/** #3760: at each sign-in, the world's kind entries into `<home>/kinds/` (an unchanged world answers 304), and for
+/** #3760: at each sign-in, the world's kind entries into `<home>/kinds/<world>/` (an unchanged world answers 304), and for
  *  its creator the world's kinds text (#1960), which a restart on a new build may change. */
 /** #5940: the world page's names for its places (Explore's), read in the background and used as aliases. */
 let pageNamesHeld = null;
@@ -1991,7 +1992,7 @@ function dial() {
       if (kind === 'outcome') {
         if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
           if (isTaken() && !stopping) {
-            try { noteTaken(home, soul); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
+            try { noteTaken(home, soul, seat.gateway); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
             log('this computer may not play this Soul any longer: ending');
             setTimeout(() => stop(null), TAKEN_TOLD_MS); // those waiting have read why by then
           }
@@ -2905,7 +2906,7 @@ function holdingOf(rows, quote = () => true) {
 /** #8452: the copy's calendar items, read once per copy version (a brief, the coming wakes and item entries share it). */
 let calendarRead = { version: null, items: null };
 function calendarNow() {
-  if (calendarRead.version !== copyAt() || !calendarRead.items) calendarRead = { version: copyAt(), items: calendarItems(copy, { ...definedIn(copy), ...folderKinds(join(home, 'kinds')) }) };
+  if (calendarRead.version !== copyAt() || !calendarRead.items) calendarRead = { version: copyAt(), items: calendarItems(copy, { ...definedIn(copy), ...folderKinds(kindsDir(home, seat.world)) }) };
   return calendarRead.items;
 }
 
@@ -3318,12 +3319,12 @@ async function worldAnswers() {
 }
 
 entriesFrom(heldKinds); // a thing laid on an outline has its places there (`../brief/laid.mjs`), in every answer
-/** The kind entries held in `<home>/kinds/` and the creator's own from the copy (#3697), the Soul's own body kind given
+/** The kind entries held for this world (`home/kinds-dir.mjs`) and the creator's own from the copy (#3697), the Soul's own body kind given
  *  its family's forms (E21, #2791). */
 function heldKinds() {
   // Kept while the copy's roots and the folder are the same (G-late): a form act read them all each time. A changed
   // copy reads the folder's entries again only if the folder changed too (`keptKinds`).
-  const dir = join(home, 'kinds'), stamp = folderStamp(dir);
+  const dir = kindsDir(home, seat.world), stamp = folderStamp(dir);
   return kindsKept.get([copy.roots(), stamp, markerBindings.revision], () => {
     const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
     // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
@@ -3504,12 +3505,12 @@ const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second 
 const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
-// the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
+// the world's name when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
 // (intent_limits.txt), and a placed world's key is its 67-byte instance name (place-world.sh), which no verb fits.
 const NS_MOST = 32;
 // soulsimulation/soulsimulation#11090: a world called like a prefix of the engine's own acts (`carry:turn`, `activity:join`) lends its name to none.
 const ENGINE_NS = new Set(['souls', 'life', 'hands', 'activity', 'carry', 'carrier', 'part']);
-const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && !ENGINE_NS.has(seat.world) ? seat.world : 'world';
+const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.slug) && seat.slug.length <= NS_MOST && !ENGINE_NS.has(seat.slug) ? seat.slug : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
 const PASSIVE = new Set(['bind-acts', 'told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
@@ -4231,8 +4232,8 @@ async function answer(req, conn = null) {
     // #3704 (today's `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
     case 'query': { const age = await readAge(req), rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), me = [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null; const q = query(rows, req.questions, { budget: req.budget, me, kinds: heldKinds() }); return q.ok ? closing(q, null, { age }) : { ...q, ...age }; }
     // K12: `help <activity>` from every kind this Soul holds, the creator's own (in the copy) with the folder's.
-    case 'help': return activityHelp(home, String(req.topic ?? ''), kindsHeld(join(home, 'kinds'), copy)) ?? { ok: false, code: 'help.none' };
-    case 'catalog': { const age = await readAge(req), rows = rowsOf(copy); return closing(catalog(rows, kindsHeld(join(home, 'kinds'), copy), { me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, cursor: req.cursor }), null, { age }); }
+    case 'help': return activityHelp(home, String(req.topic ?? ''), kindsHeld(kindsDir(home, seat.world), copy)) ?? { ok: false, code: 'help.none' };
+    case 'catalog': { const age = await readAge(req), rows = rowsOf(copy); return closing(catalog(rows, kindsHeld(kindsDir(home, seat.world), copy), { me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, cursor: req.cursor }), null, { age }); }
     // K11: the copy as a tree, a page at a time.
     case 'browse': { const age = await readAge(req); return closing(browse(rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), req.this ?? null, { cursor: req.cursor, kind: req.kind, all: req.all === true }), null, { age }); }
     case 'context': { const age = await readAge(req); return closing(context(namedRows(rowsOf(copy)), req.words ?? '', { cursor: req.cursor, kinds: req.kinds === true }), null, { age }); }
@@ -5227,7 +5228,7 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldK
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
   unreachedNow, drivesHere, verdicts, findOne, daemon });
-bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, seat, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });

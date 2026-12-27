@@ -627,3 +627,27 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   on.rows.get(id(6)).moving = false;
   assert.deepEqual(driveAct(id(6), on), { word: `ride:${id(6)}` }, '`drive:<car>`, which names no other, still gets in');
 });
+
+// soulsimulation/soulsimulation#11280: a bus with no stops was said to go "from stop to stop by itself" while it stood.
+test('a bus that has no stops says so, and how it gets some', () => {
+  const BUS = { slots: { seat_1: {}, seat_4: {} }, ride: { line: { driver: 'seat_4', calls_at: ['eden:tram_stop'] } }, forms: { take_the_wheel: { effects: [{ change: 'reparent', what: 'actor', into: 'seat_4' }] } } };
+  const street = (seats, why) => {
+    const w = world(), bus = { id: id(30), name: 'Round Bus', kind: 'eden:open_bus', titled: true, at: [0, 0] }, { entryOf } = w;
+    if (why) Object.defineProperty(bus, 'calls', { value: new Map([[5, Buffer.from(why[0])], [6, Buffer.from(why[1])]]) });
+    w.rows.set(bus.id, bus);
+    for (const n of Object.keys(seats)) w.rows.get(id(Number(n))).parent = id(30);
+    return Object.assign(w, { entryOf: (r) => (r.id === id(30) ? BUS : entryOf(r)), slotOf: (b) => seats[Number(b.split('-')[1])] ?? null });
+  };
+  const few = ['line-few-stops', '1 of the 3 stops here stand beside its way on the side of its door, within 5200 mm of its middle; a line needs two'];
+  const mend = '; a creator gives it stops, two or more beside its road on the side of its door: god place eden:tram_stop --in <ground id> --at x,z';
+  for (const to of ['the inn', '88,20', id(30)]) for (const seats of [{ 11: 2 }, { 11: 1 }, { 11: 1, 12: 2 }]) {
+    const none = refusal(() => driveAct(to, street(seats)));
+    assert.deepEqual([none.code, none.message, none.try], ['drive-no-line', `"Round Bus" stands and goes nowhere: it has no stops yet${mend}; rise to get off`, { act: 'rise' }]);
+    assert.equal(refusal(() => driveAct(to, street(seats, few))).message, `"Round Bus" stands and goes nowhere: ${few[1]}${mend}; rise to get off`, "the world's own words");
+  }
+  const tight = refusal(() => driveAct('the inn', street({ 11: 2 }, ['line-bend-too-tight', 'its way turns too tightly'])));
+  assert.equal(tight.message, '"Round Bus" stands and goes nowhere: its way turns too tightly; rise to get off', 'more stops do not mend that');
+  const beside = refusal(() => driveAct(id(30), street({ 12: 2 })));
+  assert.deepEqual([beside.message, beside.try], [`"Round Bus" stands and goes nowhere: it has no stops yet${mend}`, { command: 'look' }], 'on the ground, with somebody at its wheel');
+  assert.deepEqual(driveAct(id(30), street({})), { word: `take_the_wheel:${id(30)}` }, 'its wheel can be taken all the same');
+});

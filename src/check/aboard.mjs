@@ -7,7 +7,8 @@
 // 114, `callsOf`): every stop is one to get off at, and the answer names the next and says when it is there. Standing
 // between two stops for somebody in its way, it says for whom, and from when a rider may get off there.
 import { idText } from '../brief/copy.mjs';
-import { nameSaid } from '../soul/clean.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
+import { readableDetail } from '../daemon/refusal.mjs';
 
 /** How far ahead it looks for a take-off or a return to the stop, world µs: a balloon's lap is a few minutes. */
 export const LOOK_US = 30 * 60_000_000;
@@ -71,6 +72,30 @@ export function callsOf(row) {
   };
 }
 
+/** Why `row` runs no line, as the world says it there (field 114, `row.calls`: 5 the reason's name, 6 its words): `{ name, words }`, or null. */
+export function lineFault(row) {
+  const said = (k) => { const w = row?.calls instanceof Map ? row.calls.get(k) : null; return w instanceof Uint8Array && w.length ? cleanName(Buffer.from(w).toString('utf8'), Infinity) : null; };
+  const words = said(6);
+  return words ? { name: said(5), words } : null;
+}
+
+/**
+ * Why a line stands, in the world's words, for whoever is in `on` (soulsimulation/soulsimulation#11250); else null. A thing that
+ * runs no line has no course, and says why (`lineFault`). What a train hauls
+ * says nothing itself: the first of them says it, naming the one it stands for as the world does (`73:9`, the first byte of its
+ * scope and its number).
+ */
+function standsFor(rows, on) {
+  const why = (r) => lineFault(r)?.words ?? null;
+  const read = (w) => readableDetail(w, rows.values());
+  const own = why(on);
+  if (own) return read(own);
+  if (!on || on.course) return null;
+  const short = `${on.id.slice(0, 2)}:${on.id.split('-')[1]}`;
+  for (const r of rows.values()) { const w = r.parent === on.parent && r.id !== on.id ? why(r) : null; if (w?.startsWith(`${short} `)) return read(`it${w.slice(short.length)}`); }
+  return null;
+}
+
 /**
  * Where this Soul is aboard, or null: `rows` the copy's rows, `me` this Soul (its body is the row with `soul: me`),
  * `courseAt` the replica's, `now` world µs. → `{id, name, atStop, takesOffInS?, backInS?}`: at its stop, how long until
@@ -80,6 +105,8 @@ export function callsOf(row) {
  */
 export function aboardOf({ rows, me, courseAt, now, driver = null }) {
   const body = [...rows.values()].find((r) => r.id === me || r.soul === me), on = body?.parent ? rows.get(body.parent) : null;
+  const stands = standsFor(rows, on);
+  if (stands) return { id: on.id, name: on.name, line: true, atStop: true, mayLeave: true, stands };
   const a = onCourse(on, { courseAt, now, rows });
   const at = a?.line ? driver?.(on) : null;
   if (!at) return a;
@@ -182,6 +209,7 @@ function lineWords(a, refused) {
   const next = a.next?.stop ? `next stop ${nameSaid(a.next.stop)}${a.next.inS == null ? '' : ` in ${a.next.inS} s`}` : null;
   const drives = a.drives ? 'you sit at its wheel, and it goes from stop to stop while you do' : null;
   const say = (...parts) => [...parts, drives].filter(Boolean).join('; ');
+  if (a.stands) return say(`aboard ${nameSaid(a.name)}, which runs no line now: ${a.stands}`, 'rise to get off, or stay');
   if (a.atStop && a.alone) {
     // Whoever sits at the wheel is told that alone; the line says `alone` a moment longer when they sit down or are back.
     const why = a.drives ? null : a.away ? awayWords(a.away, 'stands here') : `nobody drives it, so it stands here until somebody does: rise, then act drive:${a.id}`;
