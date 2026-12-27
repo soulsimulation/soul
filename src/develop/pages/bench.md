@@ -9,8 +9,9 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 - **What is there:** `<f>/god map`, `<f>/god describe`; the ground is the thing of kind `eden:ground`.
 - **Put a thing there:** `<f>/god find <words>`, `<f>/god place <kind> --in <ground id> --at <x>,<z> --title "<name>"`, `<f>/god undo`. More:
   `<f>/god help`.
-- **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"height": 1.6}}]}`, then
-  `<f>/soul cast up <file> --world <a>`. Each acts by its name: `<f>/soul Noor act sit:<id> --wait`.
+- **More Souls:** a file `{"souls": [{"name": "Noor", "character": "She likes quiet.", "look": {"frame": "fem", "top1": "navy"}}]}`,
+  each with a look of its own (`<f>/soul help looks`), then `<f>/soul cast up <file> --world <a>`. Each acts by its name:
+  `<f>/soul Noor act sit:<id> --wait`.
 - **Together:** an act for each, side by side. A named seat goes bare: `act join_diner:<id> place=west_2`. One comes later:
   `<f>/soul Noor rule add "in 1m" act sit:<id>`; under half a minute nobody sees it is late. Who sits there: `<f>/god describe <id>`, `holds`.
 - **A picture or a film,** from any side, also of what just happened (needs `--page`): `develop guide film`.
@@ -20,8 +21,7 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
   and models too. There: `<other>/god pack add <file> --at 4,4` says what would come, and its `texts`: read a friend's to your owner.
   Again with `--yes <mark>`, it comes. For what two do, cast a second Soul there and try it with both.
   To a friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
-  `pack` not known there? The world has an older client. Then adopt or define the thing in the other world, from the same file, by the same name.
-- **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
-  made on soul.game.
+  `pack` not known there (an older client)? Adopt or define the thing there, same file, same name.
+- **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, a soul.game world's too.
 
 Give files by full path: the commands run in `<f>`. Trouble: `develop guide tips`.
