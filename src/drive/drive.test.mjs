@@ -292,6 +292,13 @@ test('cars parked before a house: the next one stops along the road and is there
   assert.match(put([70, 0], 'no-way-in-time')[2], /Next: act drive:i once more from here/);
 });
 
+test('a house no road comes by: at its front the car is there, though its middle is farther than a stop may be', () => {
+  const goal = { name: 'the inn', id: 'i', at: [100, 0], place: [100, 0] };
+  const put = (at) => { const d = drive({ goal }); d.k.answered(1, 2, 'no-way-for-its-size', `if it can come to (${at[0]}, ${at[1].toFixed(1)}) m`); d.k.answered(d.last(), 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at }); d.tick(); return d.said.at(-1); };
+  assert.deepEqual(put([100, 6.5]).slice(1), ['completed', 'at "the inn", as near as it has room for. It stands at 100,6.5, 6.5 m S of "the inn". Next: act rise to get out, or act drive:<the next place>']);
+  assert.match(put([100, 14])[2], /^it stands 14 m short of "the inn"/);
+});
+
 test('stopped short far from anything named, the point it stands at is said', () => {
   const heard = [], d = drive({ ended: (_, e) => heard.push(e) });
   d.k.answered(1, 1, '-', ''); d.v.moving = true; d.tick(); Object.assign(d.v, { moving: false, at: [40, 0] }); d.tick();

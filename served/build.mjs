@@ -159,8 +159,11 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   const files = Object.fromEntries(payload.map((f) => [f, readFileSync(join(REPO, f), 'utf8')]));
   for (const [name, from] of namedImports(payload)) Object.assign(files, vendored(name, from, { strict }));
   const loader = readFileSync(join(here, 'loader.mjs'), 'utf8');
+  // Every command reads this file, and only the first of a version unpacks it: the files are one comment, which Node passes
+  // over, inside a function whose own text gives them back. DIGEST names the folder they are unpacked into.
+  const packed = JSON.stringify(files);
   const bundle = Buffer.from(`#!/usr/bin/env node\n// Soul client ${version} (Engine v2 R17): kept at ~/.souls/soul.mjs, start with \`node ~/.souls/soul.mjs pair <world>\`.\n` +
-    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst NODE = "${NODE}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst FILES = ${JSON.stringify(files)};\n${loader}`);
+    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst NODE = "${NODE}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst DIGEST = "${sha256(packed).slice(0, 16)}";\nconst FILES = () => { /*${packed.replaceAll('*/', '*\\/')}*/ };\n${loader}`);
   const digest = sha256(bundle), source = sourceOf(commit);
   // K37: the client's name and its first one, the same bytes (the first is where every released client upgrades from).
   for (const name of NAMES) {

@@ -252,6 +252,30 @@ function god(home, ...args) {
   return JSON.parse(r.stdout.trim().split('\n').at(-1));
 }
 
+/** The model of `boxesGlb` with these movements, each a name: the box is turned by them. */
+function movingGlb(boxes, names) {
+  const b = boxesGlb(boxes), n = b.readUInt32LE(12), json = JSON.parse(b.toString('utf8', 20, 20 + n)), rest = b.subarray(20 + n);
+  json.animations = names.map((name) => ({ name, samplers: [{ input: 0, output: 0 }], channels: [{ sampler: 0, target: { node: 0, path: 'rotation' } }] }));
+  let text = JSON.stringify(json); while (Buffer.byteLength(text) % 4) text += ' ';
+  const head = Buffer.from(b.subarray(0, 20)); head.writeUInt32LE(Buffer.byteLength(text), 12); head.writeUInt32LE(20 + Buffer.byteLength(text) + rest.length, 8);
+  return Buffer.concat([head, Buffer.from(text), rest]);
+}
+test('a model that moves and fits is told to go on moving, and which of its movements the page plays', async () => {
+  const home = join(dir, 'moves', '.souls'), file = join(dir, 'mill.glb'); mkdirSync(home, { recursive: true });
+  const adopted = async (names) => {
+    writeFileSync(file, movingGlb(TABLE, names));
+    const d = standIn({ ok: true, hash: HASH, state: 'allowed', format: 'glb', tops: { version: 1, floors: [], higher: [] } });
+    const said = await runAdopt({ file, kind: 'mine:mill' }, { home, ask: d.ask, library: [], keepUpload, withTops });
+    assert.deepEqual(d.asked.map((r) => r.op), ['upload', 'edit'], 'the file goes as it is');
+    return said.movement;
+  };
+  assert.equal(await adopted([]), undefined, 'nothing moves');
+  assert.equal(await adopted(['Turn']), 'Its movement stays: the page plays "Turn" over and over.');
+  assert.match(await adopted(['Walk', 'idle', 'Run']), /plays "idle" over and over, one of its 3: the one called "Idle", else "Swim" or "Fly", else the first\.$/);
+  assert.match(await adopted(['Walk', 'Run']), /plays "Walk" /);
+  assert.match(await adopted(['Walk', 'Fly']), /plays "Fly" /, 'the page takes these two for a rest');
+});
+
 test('A2, A3 at the command: refused before anything is sent or saved', () => {
   const home = join(dir, 'cmd', '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true });

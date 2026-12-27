@@ -1,0 +1,1 @@
+A batch with a single `move` in it puts the thing where the move says. Until now, when the move also named its parent (`in`) and gave its place as `atUm` or `slot`, that place was passed over and the thing was placed anew at some free spot in there, often inside a house. A thing moved within the parent it is in already stays the same thing, with its id.

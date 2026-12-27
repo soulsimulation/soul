@@ -64,11 +64,11 @@ of the index below: stop here; come back for what a task needs.
 | --- | --- |
 | `describe [<id> or <kind>]` · `map` | what is there; one thing or kind in full; the world at a glance, where Souls arrive |
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, an example batch |
-| `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
+| `place <kind> --at x,z [--in <id>] [--title '<name>']` | a thing on what lies there; `names["1"]`: its id |
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
-| `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`: plan and parts; `help scenes`) |
+| `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`; `help scenes`) |
 | `check <verb> ...` | the same, on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
 
@@ -78,19 +78,17 @@ of the index below: stop here; come back for what a task needs.
 
 - Success: `{"ok": true, "names": {...}, "at": <version>, "changed": ...}`.
 - Refusal: `{"ok": false, "code": "edit.<why>", "op": <n>, "fix": "<what to do>"}`: nothing happened. Do what `fix`
-  says, then send again. `"local": true`: your copy caught it first. Codes: `help refusals`.
+  says, then resend. `"local": true`: your copy caught it first. Codes: `help refusals`.
 
 ## Good habits
 
 - `describe` first; `check` what is unsure (it is free); then send.
 - Build a room with its contents in one batch (`help batches`).
 - Space things 0.5 m apart, in the room, on the floor (`y` 0), unless a slot holds them.
-- After building, `describe` once: is each id where you meant? Report each kind and id.
-- Name by `help names`; `names check <file>` checks a pass.
+- After building, `describe`: is each id where you meant? Report kinds and ids.
+- Names: `help names`; `names check <file>`.
 
 ## Pages
-
-`god help <topic>` prints one.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
@@ -98,6 +96,8 @@ of the index below: stop here; come back for what a task needs.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
+- `movements`: a movement of your own.
+- `sequences`: movements in a row.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.

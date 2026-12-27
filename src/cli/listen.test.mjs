@@ -15,7 +15,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { WAKES } from './request.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { listen, requestOf, wakeOf } from './souls.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -258,7 +258,7 @@ test('#5670: the check a waited act makes for new messages takes none: listen --
 test('a reader that went away takes nothing: a message that comes after its wait stopped reaches the next wait', async () => {
   await ask({ op: 'wait', seconds: 0 }); // what came before, taken
   // A `wait` whose command was stopped: its socket closes while the daemon holds the wait.
-  const c = createConnection(rt.socket);
+  const c = atSocket(rt.socket, (path) => createConnection(path));
   await new Promise((ok) => c.on('connect', ok));
   c.write(JSON.stringify({ op: 'wait', seconds: 30 }) + '\n');
   await sleep(200);
