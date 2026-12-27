@@ -94,7 +94,7 @@ after(async () => {
 
 /** A listener as an app keeps it: its own program; its lines and its end. */
 function listener(...args) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] }); // `presence hold` ends when its input does
   chats.push(p);
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
@@ -104,7 +104,7 @@ const within = (promise, ms, what) => Promise.race([promise, sleep(ms).then(() =
 /** Nothing of the Soul answers here for `ms`: longer than a listener once took to start it again (about 3 s). */
 async function staysDown(ms = 6000) { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) assert.equal(await status(), null, 'the Soul runs again'); }
 async function startAgain() {
-  souls('status');
+  souls('--soul', 'Wren', 'status');
   await waitFor(async () => { const s = await status(); return s?.connected && !s.syncing; }, 30_000, 'the Soul to sign in again');
 }
 
@@ -114,16 +114,19 @@ test('without a listener: quit is ok, nothing runs, and the Soul starts again ri
   await startAgain();
 });
 
-for (const args of [['stream', '--next', '--kinds', 'mail'], ['stream', '--no-hold', '--kinds', 'mail'], ['next', '--within', '10m']])
+for (const args of [['stream', '--next', '--kinds', 'mail'], ['stream', '--no-hold', '--kinds', 'mail'], ['next', '--within', '10m'], ['listen', '--follow'], ['presence', 'hold']])
   test(`with \`${args.join(' ')}\` open: quit ends it, it says why, and nothing comes back; then the Soul starts again`, { timeout: 180_000 }, async () => {
     const l = listener(...args);
     await sleep(4000); assert.equal(l.p.exitCode, null, `the listener ended early: ${JSON.stringify(l.lines())}`);
     const { answer } = souls('quit');
     assert.equal(answer.ok, true, JSON.stringify(answer));
     assert.equal('listened' in answer, false, 'a word between the programs is not for the reader');
-    const code = await within(l.ended, 5000, 'the listener to end');
-    assert.equal(code, args[0] === 'next' ? 4 : 0);
-    assert.deepEqual(l.lines().filter((x) => x.kind === 'stopped').map((x) => x.why), ['quit']);
+    const code = await within(l.ended, args[0] === 'presence' ? 12_000 : 5000, 'the listener to end'); // presence renews every 10 s
+    if (args[0] === 'presence') assert.equal(l.lines().at(-1).presence, 'released', JSON.stringify(l.lines()));
+    else {
+      assert.equal(code, args[0] === 'next' ? 4 : 0);
+      assert.deepEqual(l.lines().filter((x) => x.kind === 'stopped').map((x) => x.why), ['quit']);
+    }
     await staysDown();
     await startAgain();
   });
@@ -155,4 +158,23 @@ test('a program that starts the Soul again after the quit is said: not ok, in pl
   assert.match(quit.detail, /Wren/); assert.match(quit.next, /Wren quit` again/);
   assert.equal(souls('quit').answer.ok, true);
   await staysDown(3000);
+});
+
+test('a `next` for all that is run again after the quit leaves the Soul quit, and a plain start brings it back', { timeout: 180_000 }, async () => {
+  const file = (n) => join(home, `${n}.json`), was = ['config', 'credentials'].map((n) => [n, readFileSync(file(n), 'utf8')]), [config, credentials] = was.map(([, t]) => JSON.parse(t));
+  // a second Soul of the home, so that there is somebody else to listen for; its world never answers
+  writeFileSync(file('config'), JSON.stringify({ ...config, worlds: { ...config.worlds, none: { url: 'http://127.0.0.1:1/', gateway: 'ws://127.0.0.1:1/v2/ws' } }, souls: { ...config.souls, [OTHER]: { name: 'Ada', world: 'none' } } }));
+  writeFileSync(file('credentials'), JSON.stringify({ ...credentials, souls: { ...credentials.souls, [OTHER]: { none: { token: `soul-${OTHER.slice(2)}.${'0'.repeat(64)}` } } } }), { mode: 0o600 });
+  try {
+    await startAgain();
+    assert.equal(souls('--soul', 'Wren', 'quit').answer.ok, true);
+    const l = listener('next', '--within', '10m');
+    await staysDown();
+    assert.equal(l.p.exitCode, null, `it listens for the other: ${JSON.stringify(l.lines())}`);
+    await startAgain();
+    l.p.kill('SIGKILL');
+  } finally {
+    await request(runtimeOf(home, OTHER).socket, { op: 'stop' }, 2000).catch(() => {});
+    for (const [n, t] of was) writeFileSync(file(n), t, { mode: 0o600 });
+  }
 });
