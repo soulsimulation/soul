@@ -1361,7 +1361,7 @@ export function worldVerbOf(verb, words) {
   const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
-  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use'] }[verb] ?? [];
+  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use', '--what'] }[verb] ?? [];
   noMore(args.filter((w) => !later.includes(w)), Infinity, `${verb} takes ${[...flags.map((f) => `--${f}`), ...later].join(' ') || 'no flag'}`.slice(0, 100));
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
@@ -1444,7 +1444,8 @@ export function sizedOf({ at, size, path, area, rect, circle }) {
 
 /** The daemon request the arguments make, and the creator named. */
 export function requestOf(argv) {
-  const args = [...argv];
+  // `--at=-3,4` is `--at -3,4`: what a shell's own commands take, and the usual way to give a value that begins with a minus
+  const args = argv.flatMap((w) => { const m = /^(--[a-z][a-z-]*)=([^]*)$/.exec(w); return m ? [m[1], m[2]] : [w]; });
   const creator = takeOpt(args, '--creator');
   const claim = takeOpt(args, '--claim');
   const under = claim === undefined ? {} : { claim: claimId(claim) };
@@ -2320,7 +2321,15 @@ if (isMain(import.meta.url)) {
     const words = process.argv.slice(2), inOperators = words.indexOf('--as-operator'), as = inOperators < 0 ? undefined : takeOpt(words, '--as');
     if (inOperators >= 0) words.splice(words.indexOf('--as-operator'), 1);
     let inWorld = takeOpt(words, '--world');
-    const asked = requestOf(words);
+    let asked = requestOf(words);
+    // a file, or the input, with a batch as operations and not as commands
+    if (asked.lines) {
+      const { from } = asked.lines;
+      let text;
+      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      if (/^\s*\[/.test(text)) asked = requestOf(words.map((w) => (w === from ? text : w)));
+      else asked.lines.text = text;
+    }
     if (inWorld !== undefined && (asked.pair !== undefined || asked.start)) throw usage('pair <world url> names the world, and start waits for every one asked: leave --world out');
     if (asked.forms !== undefined) { process.stdout.write(inShape(asked.forms)); process.exit(0); }
     if (asked.help !== undefined) {
@@ -2475,9 +2484,7 @@ if (isMain(import.meta.url)) {
      *  when the program starts, so a kind made a minute ago is not among them: soulsimulation/soulsimulation#11484). */
     const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? { ...kindsHere(), ...Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) } : kindsHere());
     if (asked.lines) {
-      const { from, verb, more } = asked.lines, scoped = helperClaim(home, creator);
-      let text;
-      try { text = from === '-' ? readFileSync(0, 'utf8') : /\s/.test(from.trim()) && !existsSync(from) ? from : readFileSync(from, 'utf8'); } catch (e) { throw Object.assign(new Error(`${from}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
+      const { text, verb, more } = asked.lines, scoped = helperClaim(home, creator);
       const sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
       const said = await runLines(linesOf(text), {
         requestOf, resolve, verb, more: { ...more, ...(scoped && more.claim === undefined ? { claim: scoped } : {}) },

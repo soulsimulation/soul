@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formsOf } from './forms.mjs';
 import { opsOf, requestOf, VERBS } from './souls-god.mjs';
@@ -45,4 +48,17 @@ test('help <command> answers with the command\'s forms where no page has its nam
   const said = (...words) => execFileSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), ...words], { encoding: 'utf8' });
   assert.match(said('help', 'look'), /^god look <place\|thing/);
   assert.match(said('help', 'place'), /^# god help furnish/, 'a page first');
+});
+
+test('--flag=value is the flag and its value; an area takes its words as a thing does', () => {
+  assert.deepEqual(requestOf(['place', 'eden:bench', '--at=-0.3,19.3', '--title=a = b']).req, requestOf(['place', 'eden:bench', '--at', '-0.3,19.3', '--title', 'a = b']).req);
+  assert.deepEqual(Object.values(requestOf(['place', 'eden:garden_wall', '--path', '[[8,17],[8,28]]', '--title', 'wall', '--what', 'Dry stone.']).req.world.fields), [{ words: 'wall' }, { words: 'Dry stone.' }]);
+});
+
+test('god batch takes a file with the operations as JSON too', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'l-')), file = join(dir, 'b.json');
+  writeFileSync(file, '\n[{"op": "place", "kind": 7}');
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('./souls-god.mjs', import.meta.url)), 'batch', file], { encoding: 'utf8' });
+  rmSync(dir, { recursive: true });
+  assert.match(r.stdout, /batch takes a JSON list of operations/, 'read as operations, not as command lines');
 });
