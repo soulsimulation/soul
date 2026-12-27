@@ -262,8 +262,13 @@ test('soulsimulation#4932: a drive is one steer to the place named, whichever wa
   }
   // soulsimulation/soulsimulation#11422: a place and an x or a z are two places, and nothing goes to a third made of both
   for (const words of [[`drive:${id(3)}`, 'x=180'], [`steer:${id(2)}`, id(3), 'z=4'], [`steer:${id(2)}`, `toward=${id(3)}`, 'x=1', 'z=2'], ['drive:the inn', 'x=180'], ['drive:9,5', 'x=180']]) {
-    assert.throws(() => actsOf(words, { resolve: true }), (e) => e.code === 'drive-place-and-point' && e.try.act === (words[0] === 'drive:9,5' ? 'drive:9,5' : `drive:${id(3)}`), words.join(' '));
+    assert.throws(() => actsOf(words, { resolve: true }), (e) => e.code === 'drive-place-and-point' && e.try.act === (words[0] === 'drive:9,5' ? 'drive:9,5' : words[0].startsWith('steer:') ? `steer:${id(2)} toward=${id(3)}` : `drive:${id(3)}`), words.join(' '));
   }
+  // steered toward another cart, the step offered is still the drive there: `drive:<that cart>` would get into it
+  assert.throws(() => actsOf([`steer:${id(2)}`, `toward=${id(5)}`, 'x=1'], { resolve: true }), (e) => {
+    assert.equal(e.try.act, `steer:${id(2)} toward=${id(5)}`);
+    return actsOf(e.try.act.split(' '), { resolve: true })[0].drive.id === id(5);
+  });
   // toward another cart: a drive to where it stands, not a seat in it
   assert.deepEqual(actsOf([`steer:${id(2)}`, `toward=${id(5)}`], { resolve: true }).map((c) => [c.verb, c.this, c.drive.id]), [['carrier:steer', id(2), id(5)]]);
   cart.vehicle.steer = 'turn_wheel'; cart.forms.turn_wheel = {};

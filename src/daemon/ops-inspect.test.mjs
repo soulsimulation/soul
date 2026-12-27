@@ -366,3 +366,12 @@ test('a tool kept on the thing it works on is the one to take, with the world\'s
     }
   }
 });
+
+test('a named seat held by another act: the step offered asks for that seat again, never for any', () => {
+  for (const [seat, said] of [[`${id(3)}/left`, `${id(3)}/left`], [{ node: id(3), slot: 'left' }, `${id(3)}/left`], [{ 23: 'left' }, 'left']]) {
+    assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { seat }))?.act, `deal:${id(3)} seat=${said}`);
+  }
+  const long = suggestionFor(refused('eden:deal', id(3), 'thing-reserved', { words: { 23: 'see you at nine' } }));
+  assert.deepEqual([long?.act, /with all you gave it$/.test(long?.why)], [`deal:${id(3)}`, true]);
+  assert.equal(suggestionFor(refused('eden:deal', id(3), 'thing-reserved'))?.act, `deal:${id(3)}`);
+});
