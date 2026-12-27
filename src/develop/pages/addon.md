@@ -6,19 +6,20 @@ Many other rules need no code: a thing with its own acts, `develop guide own`. T
 Accepted, an add-on is in the official sources, off in every world.
 
 **At home** (`rustup`, on their compute yes; no engine is built)
-1. In the sources copy `v2/addons/evening-rain` to `v2/addons/<name>`: `rule.rs`, whose first lines say all it does; `days.json`,
-   some days and the weather you expect. `v2/addons/build.sh <name>` makes the module `<n>.wasm` (`<name>` with `_` for `-`).
+1. In the sources, first: `echo 'v2/addons/<name>/' >> .git/info/exclude`, or the next start builds the engine. Copy
+   `v2/addons/evening-rain` to `v2/addons/<name>`: `rule.rs`, whose first lines say all it does; `days.json`, some days and
+   the weather you expect. `v2/addons/build.sh <name>` makes `<n>.wasm` (`<name>` with `_` for `-`).
 2. `<bin>/worldd addon --dir <f>/world --weather <n.wasm>`, by full path, then `kill -USR1 <pid of run.sh>` (`develop guide own`:
-   `<bin>`, `<f>`). Ask `--state` until it says `used since`: about 5 s, no fixed wait. `soul look` then names the weather.
+   `<bin>`, `<f>`). Ask `--state` until it says `used since`. `soul look` then names the weather.
    `--clear` ends it. The page's time panel names it. A fork or an import leaves it off.
 
 **To hand it in**
-3. That folder and nothing else. More is an engine change: `develop guide engine`. `<bin>/worldd addon --check v2/addons/<name>` says
-   what the first check will say. Then `develop guide submit`; the steps after it: CONTRIBUTING.md, "An add-on". Passing one is
+3. That folder alone (`git add -f`, in a second clone). `<bin>/worldd addon --check v2/addons/<name>` says what the
+   first check will. Then `develop guide submit`, and CONTRIBUTING.md, "An add-on". Passing is
    no permission to run in anybody's world.
 
 **To judge one:** read it as a diff; never check it out or build it. `develop guide judge`, all of it, and:
-4. **Does it do what its first lines and the pull request say, and nothing else?** Go through every branch of the code: a
+4. **Does it do what its first lines and the pull request say, and nothing else?** Go through every branch: a
    date, a weekday or a seed it treats otherwise and does not name is a finding, and so is a day that `days.json` leaves
    out for that. The program does not look for these; you do.
 5. **Is it there already** in `v2/addons`, or a creator's setting? Then: good for your own copy.

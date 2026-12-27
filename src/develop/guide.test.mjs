@@ -217,6 +217,7 @@ test('an add-on: made and run at home, handed in as its folder, judged line by l
   assert.ok(pages.judge.includes('`develop guide addon`') && pages.addon.includes('`develop guide submit`'));
   assert.match(pages.addon, /no permission to run in anybody's world/);
   assert.match(pages.addon, /never check it out or build it/);
+  assert.match(pages.addon, /echo 'v2\/addons\/<name>\/' >> \.git\/info\/exclude`, or the next start builds the engine/); // an own folder in v2/ is another engine to run.sh
   assert.match(pages.addon, /neither yes\s+nor no from you/);
   assert.match(pages.addon, /a maintainer decides; no agent merges one/i);
 });
