@@ -11,8 +11,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: 22 }
       - run: |
-          for v in before:86eb15f64 after:19ab9895eac926b4ad1c04d1291d1e006e8d5907; do git fetch -q origin main agent/l24-fewer-trips; git worktree add -q ../${v%%:*} ${v#*:}; done
-          git fetch -q origin 19ab9895eac926b4ad1c04d1291d1e006e8d5907
+          for v in before:8c20cb51fc71e6382996ec6550a4218e3906a86a after:cd6c7bee25d7dd23bcf26aab73564a04768c2d2d; do git fetch -q origin main agent/l24-behind-another; git worktree add -q ../${v%%:*} ${v#*:}; done
+          git fetch -q origin cd6c7bee25d7dd23bcf26aab73564a04768c2d2d
           npm install --no-audit --no-fund && node tools/kit.mjs fetch
           for v in before after; do cp -R kit node_modules ../$v/; done
       - run: |
