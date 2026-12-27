@@ -125,6 +125,7 @@ test('a thing on the ground in another\'s way takes the free spot beside it, onc
   assert.deepEqual(w.sent.at(-1).ops[0].at, [6000, 0, 5500]);
   const row = await run('place eden:barrel --in g-1 --at 5,0,5 --row 2 --gap 2\nplace eden:cup --in g-7 --at 5,0,5', worldOf(() => 'through the table; free spot: (4.50, 0.00, 5.00) m'));
   assert.equal(row.shifted, undefined, 'nor a row, nor what stands in another thing');
+});
 
 test('a line finds a thing where an earlier line puts it, and not where an earlier line takes it away', async () => {
   const w = worldOf();
