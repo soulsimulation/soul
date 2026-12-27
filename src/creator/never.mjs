@@ -12,7 +12,7 @@ const WHY = {
 };
 const INSTEAD = 'leave its front open in `solids_mm`, or move it to where one can stand';
 
-/** The rows of one record: `{ act | place | point, at?, why, instead }`. `wire`: the engine's library; one without `kindNever` finds no acts. */
+/** The rows of one record: `{ act | place | point, at?, why, instead, until? }`, `until` what the creator does by hand to have it done after all. `wire`: the engine's library; one without `kindNever` finds no acts. */
 export function neverOf(record, wire) {
   let acts = [], places = [];
   try { acts = typeof wire?.kindNever === 'function' ? JSON.parse(wire.kindNever(JSON.stringify(record))) : []; } catch { /* said by the refusal of the definition itself */ }
@@ -26,8 +26,8 @@ export function neverNote(ops, wire) {
   const records = (ops ?? []).filter((o) => o?.op === 'define').map(read).filter((r) => r && typeof r === 'object');
   const rows = records.flatMap((r) => neverOf(r, wire).map((n) => ({ ...(records.length > 1 ? { kind: r.kind } : {}), ...n })));
   if (!rows.length) return {};
-  const names = (key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].slice(0, MOST).join(', ');
-  const acts = names('act'), spots = [names('place'), names('point')].filter(Boolean).join(', ');
-  const said = [acts && `no Soul can ever do ${acts}`, spots && `nobody gets to ${spots}`].filter(Boolean).join(', and ');
+  const names = (key, of = rows) => [...new Set(of.map((r) => r[key]).filter(Boolean))].slice(0, MOST).join(', ');
+  const acts = names('act', rows.filter((r) => !r.until)), waits = names('act', rows.filter((r) => r.until)), spots = [names('place'), names('point')].filter(Boolean).join(', ');
+  const said = [acts && `no Soul can ever do ${acts}`, waits && `no Soul can do ${waits} until you do something by hand (\`until\`)`, spots && `nobody gets to ${spots}`].filter(Boolean).join(', and ');
   return { never: rows.slice(0, MOST), ...(rows.length > MOST ? { never_more: rows.length - MOST } : {}), warning: `${said}: \`never\` says why and what to write instead` };
 }
