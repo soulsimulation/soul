@@ -246,7 +246,7 @@ async function made(whole, wasShape, model, source, target, name) {
     }
     if (round > 20) throw problem('needs.parts', 'no single file of the allowed size holds this model');
     const want = mesh.index.length / 3 * 0.82;
-    if (by === null) ({ mesh, by } = await shared(whole, want, model.size, target));
+    if (by === null || round % 4 === 3) ({ mesh, by } = await shared(whole, want, model.size, target));
     else mesh = await reduced(whole, want, model.size, { by });
   }
 }

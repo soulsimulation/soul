@@ -350,11 +350,26 @@ export async function reduced(mesh, triangles, size, { steps = STEPS, by = 1 } =
   // Allowed error by steps: small loose parts may only go when they are smaller than the step, and a wide permission is asked for last.
   const goal = Math.floor(triangles) * 3;
   const seen = asItCounts(mesh, by);
-  let best = index;
-  for (const [error, flags, held] of steps) {
-    const [next] = MeshoptSimplifier.simplifyWithAttributes(index, seen, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
-    if (next.length && next.length < best.length) best = next;
-    if (best.length <= goal) break;
+  const stepped = (from, at, goal) => {
+    let best = from;
+    for (const [error, flags, held] of steps) {
+      if (best.length <= goal) break;
+      const [next] = MeshoptSimplifier.simplifyWithAttributes(from, at, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
+      if (next.length && next.length < best.length) best = next;
+    }
+    return best;
+  };
+  let best = stepped(index, seen, goal);
+  // Taken evenly, a thousand screws go in one step and leave much of the room unused: what the large parts leave is the small ones'.
+  if (!by && mesh.weight && best.length < goal * 0.9) {
+    const large = best.filter((_, i) => mesh.weight[best[i - i % 3]] < SMALL),
+      small = stepped(index.filter((_, i) => mesh.weight[index[i - i % 3]] >= SMALL), asItCounts(mesh, 1), goal - large.length);
+    if (large.length && small.length > best.length - large.length && small.length + large.length <= goal) {
+      const both = new Uint32Array(large.length + small.length);
+      both.set(large);
+      both.set(small, large.length);
+      best = both;
+    }
   }
   if (best.length > goal) {
     const [next] = MeshoptSimplifier.simplifySloppy(index, seen, 3, null, goal, 1);
@@ -364,26 +379,24 @@ export async function reduced(mesh, triangles, size, { steps = STEPS, by = 1 } =
 }
 
 /** The large parts alone: each at least about half as large as the largest. */
-const largeOf = (mesh) => tidy({ ...mesh, weight: null }, mesh.index.filter((_, i) => mesh.weight[mesh.index[i - i % 3]] < 1.5));
+/** A loose part that counts so much more than its size (`weight`) is a small one. */
+const SMALL = 1.5;
+const largeOf = (mesh) => tidy({ ...mesh, weight: null }, mesh.index.filter((_, i) => mesh.weight[mesh.index[i - i % 3]] < SMALL));
 /**
- * As near as `triangles` triangles come, where that is too few for all: `{ mesh, by }`. The small parts keep their share as long as
- * the large ones, measured alone, pay at most half again for it (or still look the same); else half of it; else none. A thousand
- * screws would leave nothing for the machine they hold together.
+ * As near as `triangles` triangles come, where that is too few for all: `{ mesh, by }`, `by` for `reduced`. The small parts keep
+ * their share as long as the large ones, measured alone, pay at most half again for it, or still look the same. Else they get what
+ * the large ones leave: a thousand screws would take nearly all from the machine they hold together.
  */
 export async function shared(mesh, triangles, size, target, { turn = 3 } = {}) {
-  if (!mesh.weight) return { mesh: await reduced(mesh, triangles, size), by: 0 };
-  const large = largeOf(mesh), wasShape = new Shape(large);
-  const tried = async (by) => {
-      const m = await reduced(mesh, triangles, size, { by }), l = largeOf(m);
-      return { mesh: m, by, off: l.index.length ? apart(large, l, { wasShape }) : { nearly: Infinity, most: Infinity, turned: Infinity } };
-    },
-    even = await tried(0),
-    least = { nearly: target.shift * size, most: target.shift * size * 4, turned: turn };
-  for (const by of [1, 0.5]) {
-    const x = await tried(by);
-    if (Object.entries(least).every(([k, l]) => x.off[k] <= Math.max(even.off[k] * 1.5, l))) return x;
-  }
-  return even;
+  const even = await reduced(mesh, triangles, size, { by: 0 });
+  if (!mesh.weight) return { mesh: even, by: 0 };
+  const large = largeOf(mesh), wasShape = new Shape(large), full = await reduced(mesh, triangles, size, { by: 1 }),
+    least = { nearly: target.shift * size, most: target.shift * size * 4, turned: turn },
+    [was, now] = [even, full].map((m) => {
+      const l = largeOf(m);
+      return l.index.length ? apart(large, l, { wasShape, points: 6_000 }) : { nearly: Infinity, most: Infinity, turned: Infinity };
+    });
+  return Object.entries(least).every(([k, l]) => now[k] <= Math.max(was[k] * 1.5, l)) ? { mesh: full, by: 1 } : { mesh: even, by: 0 };
 }
 
 /**
@@ -393,14 +406,20 @@ export async function shared(mesh, triangles, size, target, { turn = 3 } = {}) {
  */
 export async function fitted(mesh, target, size, { turn = 3, wasShape = new Shape(mesh) } = {}) {
   const most = Math.min(target.triangles, mesh.index.length / 3),
-    measure = (m) => (m === mesh ? { most: 0, usual: 0, nearly: 0, turned: 0 } : apart(mesh, m, { wasShape }));
+    good = (m) => {
+      if (m === mesh) return true;
+      const nowShape = new Shape(m), same = (weighted) => {
+        const x = apart(mesh, m, { wasShape, nowShape, weighted });
+        return x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn;
+      };
+      return same(false) && (!mesh.weight || same(true));
+    };
   let now = await reduced(mesh, most, size);
-  const good = (x) => x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn && (!x.felt || good(x.felt));
-  if (!good(measure(now))) return mesh.weight ? shared(mesh, most, size, target, { turn }) : { mesh: now, by: 0 };
+  if (!good(now)) return shared(mesh, most, size, target, { turn });
   for (let want = most * 0.7; want >= 200; want *= 0.7) {
     const next = await reduced(mesh, want, size);
     if (next.rough || next.index.length >= now.index.length) break;
-    if (!good(measure(next))) break;
+    if (!good(next)) break;
     now = next;
   }
   return { mesh: now, by: null };

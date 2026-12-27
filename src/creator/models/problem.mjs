@@ -36,8 +36,8 @@ export function reading(read) {
     throw e;
   }
 }
-/** A name out of a file as one short line: no signs that steer a screen, nothing long enough to be more than a name. */
-export const nameOf = (x, otherwise) => (typeof x === 'string' ? cleanName(x.slice(0, 200), 60) : '') || otherwise;
+/** A name out of a file as one short line: no signs that steer a screen, nothing long enough to be more than a name, no mark that ends the quotation it is told in. */
+export const nameOf = (x, otherwise) => (typeof x === 'string' ? cleanName(x.slice(0, 200).replaceAll('"', "'"), 60) : '') || otherwise;
 /** A picture that was there in another kind only: what the model names, and what was taken. */
 export const stoodIn = (named, taken) => finding('picture.stood-in', 1, { fixed_by_convert: false, where: nameOf(named, 'a picture'), taken: nameOf(taken, 'another') });
 /** One thing found in a file: `fixed_by_convert` is true, false, or 'ask' when only the owner knows; `answer` is the word that answers it. */

@@ -248,7 +248,8 @@ function through(n, shape, each) {
 /**
  * `{ most, usual, nearly, turned, other }`: the largest distance found between the two surfaces, the middle one, the one 99 of 100
  * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material;
- * `felt`, only where parts are of different size: the same once more with places and distances by what each loose part counts (`weight`, reduce.mjs); `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
+ * `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
+ * `weighted`: places and distances by what each loose part counts (`weight`, reduce.mjs), not evenly.
  */
 export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now), weighted = false } = {}) {
   const counts = weighted ? was.weight : null;
@@ -302,6 +303,5 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
     asked,
     other: other / there,
     turned: seen ? turn / seen * 180 / Math.PI : 0,
-    ...(was.weight && !weighted ? { felt: apart(was, now, { points: points / 2, wasShape, nowShape, weighted: true }) } : {}),
   };
 }
