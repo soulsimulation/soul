@@ -413,6 +413,7 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { printWhole } from '../cli/whole.mjs';
+import { withOffFloor } from './off-floor.mjs';
 import { withOffTop } from './off-top.mjs';
 import { withCrosses } from './crosses.mjs';
 import { withUnderGround } from './under-ground.mjs';
@@ -2166,7 +2167,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator, unde
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  return { ...withCrosses(withOffTop(withUnderGround(answer, creator), creator), creator), ...(chose ? { chose } : {}) };
+  return { ...withCrosses(withOffFloor(withOffTop(withUnderGround(answer, creator), creator), creator), creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2707,7 +2708,7 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: (kinds) => kindsNamed(kindsDir(home, creator && worldsOf(home, creator)[0]), kinds), mine: homeScenes(home) });
-      out(withFix({ ...withCrosses(withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), ...missed() }));
+      out(withFix({ ...withCrosses(withOffFloor(withOffTop(withUnderGround(await withNoWayIn(said, asked.creator, null), asked.creator), asked.creator), asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2804,7 +2805,7 @@ if (isMain(import.meta.url)) {
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
     if (answer.code === 'edit.not-done' && req?.op !== 'outcome' && !madeBefore(answer)) { const same = sameWords(process.argv.slice(2)); if (same) answer.fix = `send the same again: ${commandPrefix()} god ${same}`; }
     const said = await withNoWayIn(answer, asked.creator, levelNear);
-    out(withFix({ ...withCrosses(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withCrosses(withOffFloor(withOffTop(withUnderGround(said, asked.creator), asked.creator), asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     // the name of several things: which there are, nearest first, and the command ready (which-one.mjs)

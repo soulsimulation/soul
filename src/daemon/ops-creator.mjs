@@ -29,6 +29,7 @@ import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal
 import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
 import { copySpace, kindFacts } from '../creator/space.mjs';
+import { offFloor } from '../creator/off-floor.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
@@ -1152,12 +1153,13 @@ async function offTopOf(batch) {
       if (r && !seen.has(id)) seen.set(id, { parent: r.parent, kind: r.entry ?? r.kind, soul: r.soul, slot: r.slot, slots: r.slots, pos: r.pos, rot: r.rot, fields: { ...Object.fromEntries([...(r.fields ?? [])].map(([n, v]) => [Number(n), v])), ...(isGround(r) ? { [F_TILES]: true } : {}) } });
       return seen.get(id);
     };
-    const { things, more } = await offTop(list, {
+    const held = {
       all: { get: rowAt, * [Symbol.iterator]() { for (const id of rows.keys()) yield [id, rowAt(id)]; } },
       entryOf: (k) => kinds[k] ?? kinds[String(k).split('@')[0]],
       lift: async () => (await liftOf()).lift,
-    });
-    return things.length ? { off_top: things, ...(more ? { off_top_more: more } : {}) } : {};
+    };
+    const { things, more } = await offTop(list, held), beside = await offFloor(list, held);
+    return { ...(things.length ? { off_top: things, ...(more ? { off_top_more: more } : {}) } : {}), ...(beside.things.length ? { off_floor: beside.things, ...(beside.more ? { off_floor_more: beside.more } : {}) } : {}) };
   } catch { return {}; }
 }
 
