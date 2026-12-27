@@ -71,7 +71,7 @@ export async function madeForWorld(file, out, answers, name) {
     return {
       file: made,
       made: {
-        told: inOneLine(report.source, report.rich, report.findings.some((f) => f.code === 'up.assumed')),
+        told: inOneLine(report.source, report.rich, report.findings.some((f) => f.code === 'up.assumed'), report.findings.find((f) => f.code === 'blender.left-out')),
         file: made,
         size: sizeWords(report.source),
         found: tell(report.findings),

@@ -22,6 +22,8 @@ const material = (
   ? `the material "${String(f.where).slice(0, 60)}"`
   : 'a material');
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+/** What was left out of a Blender file: the first three by name, the rest counted (blender.mjs). */
+const leftOut = (f) => `${f.where}${f.measured > 3 ? ` and ${n(f.measured - 3)} more` : ''}`;
 /** What pictures of so many points take on a graphics card, with their smaller copies. */
 export const onCard = (points) => Math.round((points * 4 * 4) / 3);
 
@@ -220,6 +222,12 @@ export const WORDS = {
     false:
       'In Blender, on a copy: turn what shapes it into plain surfaces (Object > Apply > Visual Geometry to Mesh; a text: Object > Convert > Mesh), take out the rest, save, and adopt that; or export a GLB.',
   },
+  'blender.left-out': {
+    found: (f) =>
+      `Left out of the Blender file: ${leftOut(f)}. Only what surely belongs to the model itself is taken from it, and of ${f.measured > 1 ? 'these' : 'this'} that is not certain.`,
+    false:
+      'Look at the light file. If its shape is wrong without it: in Blender, on a copy, make plain surfaces of it (Object > Apply > Visual Geometry to Mesh), save, and adopt that.',
+  },
   'blender.too-long': {
     found: () => 'Blender took too long to read the file, and was stopped.',
     false: 'Open it in Blender yourself, leave out what is not needed (hidden parts, fine modifiers), and export it as a GLB.',
@@ -318,7 +326,7 @@ export function change(before, after) {
  * What was changed, for the owner, in one line: the file, its shape, its pictures, and by how much the outline is off.
  * Only what changed is named.
  */
-export function inOneLine(before, after, sideways = false) {
+export function inOneLine(before, after, sideways = false, left = null) {
   const { most_mm: most, nearly_all_mm: nearly } = after.outline,
     off = (v) => (v < 1 ? 'less than 1 mm' : v < 1000 ? `${n(+v.toPrecision(2))} mm` : `${n(+(v / 1000).toPrecision(2))} m`),
     parts = [`${bytes(before.bytes)} to ${bytes(after.bytes)}`];
@@ -333,10 +341,11 @@ export function inOneLine(before, after, sideways = false) {
   const beside = before.files?.length
       ? `, read with ${before.files.slice(0, 4).join(', ')}${before.files.length > 4 ? ` and ${before.files.length - 4} more` : ''}`
       : '',
-    turn = sideways ? ' The file does not say which way is up: if it lies on its side, adopt it again with --up z.' : '';
+    turn = sideways ? ' The file does not say which way is up: if it lies on its side, adopt it again with --up z.' : '',
+    out = left ? ` Left out: ${leftOut(left)}.` : '';
   return `Made ${before.kind === 'glb' || !before.kind ? 'light' : 'into a GLB'} on this computer${beside}: ${parts.join('; ')}. The outline is ${
     off(nearly)
-  } off nearly everywhere, ${off(most)} at worst. Your own file is unchanged.${turn}`;
+  } off nearly everywhere, ${off(most)} at worst. Your own file is unchanged.${out}${turn}`;
 }
 
 /** How true the result is, from its report: how far the outline moved, and from where nobody can see it. */

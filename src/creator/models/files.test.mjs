@@ -193,10 +193,12 @@ test("Blender and FBX files: only through a Blender that is here, with the file'
   writeFileSync(glb, shapeGlb([ball(12)], [{ name: 'paint' }]));
   await assert.rejects(readModel(file, { blender: null }), code('needs.blender'));
   const told = (o) => `cat > "$told" <<'X'\n${JSON.stringify({ made: [], gone: [], moves: 0, unit: 1, elsewhere: null, ...o })}\nX`;
-  const good = standIn(`cp '${glb}' "$out"\n${told({ gone: ['x`\u202e.png'], unit: 0.01 })}`);
+  const good = standIn(`cp '${glb}' "$out"\n${told({ gone: ['x`\u202e.png'], left: ['node Import Text (Sign)', 'a', 'a', 'b', 'c'], unit: 0.01 })}`);
   const m = await readModel(file, { blender: good });
   assert.equal(m.unitScale, 0.01);
   assert.doesNotMatch(m.notes.find((n) => n.code === 'picture.missing').where, /[`\u202e]/);
+  const left = m.notes.find((n) => n.code === 'blender.left-out');
+  assert.match(tell([left])[0].found, /^Left out of the Blender file: node Import Text \(Sign\), a, b and 1 more\. /);
   const args = readFileSync(`${good}.args`, 'utf8').split('\n');
   for (const a of ['--background', '--factory-startup', '--disable-autoexec']) assert.ok(args.includes(a), a);
   assert.equal(existsSync(readFileSync(`${good}.where`, 'utf8').trim()), false, 'its folder is gone afterwards');
@@ -262,6 +264,35 @@ bpy.ops.export_scene.fbx(filepath=AT + '/room.fbx', object_types={'MESH', 'LIGHT
   const m = await readModel(join(at, 'room.fbx'));
   assert.equal(trianglesOf(m.pieces), 12);
   assert.deepEqual(boxOf(m.pieces).flat().map((x) => Math.round(x * 100) / 100), [-1, -1, -1, 1, 1, 1]);
+});
+
+test('of a .blend, a part that is not known is left out and told, and brings nothing in from this computer', { skip: !real || !posix ? 'no Blender here' : false }, async () => {
+  const secret = join(folder({ 'secret.txt': 'KEY' }), 'secret.txt');
+  const at = madeHere(`
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_cube_add(size=1); chair = bpy.context.object; chair.name = 'Chair'
+chair.modifiers.new('Paint', 'DYNAMIC_PAINT')
+bpy.ops.wm.save_as_mainfile(filepath=AT + '/chair.blend')
+bpy.ops.mesh.primitive_cube_add(size=1, location=(3, 0, 0)); sign = bpy.context.object; sign.name = 'Sign'
+t = bpy.data.node_groups.new('Letters', 'GeometryNodeTree'); t.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); t.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+start, text, curves, fill, join, end = [t.nodes.new(n) for n in ('NodeGroupInput', 'GeometryNodeImportText', 'GeometryNodeStringToCurves', 'GeometryNodeFillCurve', 'GeometryNodeJoinGeometry', 'NodeGroupOutput')]
+text.inputs[0].default_value = ${JSON.stringify(secret)}
+for a, b in ((text.outputs[0], curves.inputs[0]), (curves.outputs[0], fill.inputs[0]), (fill.outputs[0], join.inputs[0]), (start.outputs[0], join.inputs[0]), (join.outputs[0], end.inputs[0])): t.links.new(a, b)
+sign.modifiers.new('Letters', 'NODES').node_group = t
+smoke = bpy.data.volumes.new('Smoke'); smoke.filepath = ${JSON.stringify(secret)}; bpy.context.collection.objects.link(bpy.data.objects.new('Smoke', smoke))
+bpy.ops.wm.save_as_mainfile(filepath=AT + '/room.blend')
+bpy.ops.wm.read_factory_settings(use_empty=True)
+with bpy.data.libraries.load(AT + '/room.blend', link=True) as (there, here): here.objects = ['Sign']
+bpy.context.collection.objects.link(here.objects[0])
+bpy.ops.wm.save_as_mainfile(filepath=AT + '/linked.blend')
+`);
+  const m = await readModel(join(at, 'room.blend')), left = m.notes.find((n) => n.code === 'blender.left-out');
+  assert.equal(trianglesOf(m.pieces), 24, 'the two cubes, and no letter');
+  assert.deepEqual([left.measured, left.where], [3, 'modifier dynamic paint (Chair), node Import Text (Letters), volumes (Smoke)']);
+  assert.match(tell([left])[0].found, /Import Text/);
+  // The same thing taken from another file beside it.
+  const linked = await readModel(join(at, 'linked.blend'));
+  assert.deepEqual([trianglesOf(linked.pieces), linked.notes.find((n) => n.code === 'blender.left-out').where], [12, 'node Import Text (Letters)']);
 });
 
 test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {

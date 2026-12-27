@@ -94,6 +94,8 @@ test('what was changed is one line, and names only what changed', () => {
     line,
     'Made light on this computer: 50 MB to 2.8 MB; 600,000 to 80,000 triangles; 2 pictures to 1; pictures at most 2,048 points a side, before 4,096. The outline is less than 1 mm off nearly everywhere, 7.2 mm at worst. Your own file is unchanged.',
   );
+  const same = { bytes: 1e5, triangles: 900, pictures: [], outline: { most_mm: 0, nearly_all_mm: 0 } };
+  assert.match(inOneLine(same, same, false, { where: 'a, b, c', measured: 5 }), /unchanged\. Left out: a, b, c and 2 more\.$/);
   assert.doesNotMatch(
     inOneLine({ bytes: 4e6, triangles: 900, pictures: [] }, { bytes: 1e5, triangles: 900, pictures: [], outline: { most_mm: 0, nearly_all_mm: 0 } }),
     /triangles|picture|\n/,

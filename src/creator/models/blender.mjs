@@ -48,7 +48,7 @@ DATA_KINDS = set(${names(words(DATA_KINDS))})
 source, target, notes = sys.argv[sys.argv.index('--') + 1:][:3]
 kind = source.rsplit('.', 1)[-1].lower()
 home = os.path.realpath(os.path.dirname(source))
-said = {'made': [], 'gone': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
+said = {'made': [], 'gone': [], 'left': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
 def done():
     with open(notes, 'w') as f: json.dump(said, f)
 def inside(path):
@@ -72,19 +72,32 @@ else:
         else: bpy.ops.import_scene.fbx(filepath=source)
     else: bpy.ops.import_scene.gltf(filepath=source)
 if bpy.context.object and bpy.context.object.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
-# Only what belongs to the model itself (blender-known.mjs), wherever in the file it stands.
-for kind_of in bpy.data.bl_rna.properties:
-    if kind_of.type == 'COLLECTION' and kind_of.identifier not in DATA_KINDS and len(getattr(bpy.data, kind_of.identifier)): no(kind_of.identifier.replace('_', ' '))
+# Only what belongs to the model itself (blender-known.mjs), wherever in the file it stands. What is not known is taken out of
+# the opened copy and told; were anything of it still there, the checks below stop it.
+def modifier_words(m): return 'modifier ' + m.type.replace('_', ' ').lower()
+def node_words(n): return 'node ' + re.sub('(?<=[a-z])(?=[A-Z])', ' ', re.sub('^(Geometry|Function|Shader)?Node', '', n.bl_idname))
+def other_kinds(): return [k.identifier for k in bpy.data.bl_rna.properties if k.type == 'COLLECTION' and k.identifier not in DATA_KINDS and len(getattr(bpy.data, k.identifier))]
+def without(what, whose, take):
+    try: take()
+    except Exception: return
+    said['left'].append(what + ' (' + whose + ')')
+for o in bpy.data.objects:
+    for m in [m for m in o.modifiers if m.type not in MODIFIERS]: without(modifier_words(m), o.name, lambda: o.modifiers.remove(m))
+for t in bpy.data.node_groups:
+    for n in [n for n in t.nodes if n.bl_idname not in NODES] if t.type == 'GEOMETRY' else []: without(node_words(n), t.name, lambda: t.nodes.remove(n))
+for k in other_kinds():
+    for d in list(getattr(bpy.data, k)): without(k.replace('_', ' '), d.name, lambda: bpy.data.batch_remove([d]))
+for k in other_kinds(): no(k.replace('_', ' '))
 def kept_outside(cache): return cache and (cache.use_external or cache.use_disk_cache)
 for o in bpy.data.objects:
     for m in o.modifiers:
-        if m.type not in MODIFIERS or getattr(m, 'is_external', False) or kept_outside(getattr(m, 'point_cache', None)): no('modifier ' + m.type.replace('_', ' ').lower())
+        if m.type not in MODIFIERS or getattr(m, 'is_external', False) or kept_outside(getattr(m, 'point_cache', None)): no(modifier_words(m))
     if any(kept_outside(p.point_cache) for p in o.particle_systems): no('particle cache')
 for c in bpy.data.scenes:
     if c.rigidbody_world and kept_outside(c.rigidbody_world.point_cache): no('rigid body cache')
 for t in bpy.data.node_groups:
     for n in (t.nodes if t.type == 'GEOMETRY' else ()):
-        if n.bl_idname not in NODES: no('node ' + re.sub('(?<=[a-z])(?=[A-Z])', ' ', re.sub('^(Geometry|Function|Shader)?Node', '', n.bl_idname)))
+        if n.bl_idname not in NODES: no(node_words(n))
 for f in bpy.data.fonts:
     if f.filepath != '<builtin>' and not f.packed_file and not inside(bpy.path.abspath(f.filepath, library=f.library)): no('font ' + f.name)
 gone = {}
@@ -238,6 +251,8 @@ export function readByBlender(path, kind, { blender = blenderHere(), minutes = M
     if (size > READS.file) throw tooMuch('what Blender makes of it, in bytes', size, READS.file);
     const model = readGltf(glb), notes = [...model.notes], made = names(said.made);
     if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
+    const left = names([...new Set(said.left ?? [])]);
+    if (left.length) notes.push(finding('blender.left-out', left.length, { fixed_by_convert: false, where: left.slice(0, 3).join(', ') }));
     if (made.length) notes.push(finding('material.made-by-rule', made.length, { fixed_by_convert: false, where: made.slice(0, 5).join(', ') }));
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where }));
