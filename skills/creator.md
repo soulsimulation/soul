@@ -68,7 +68,7 @@ of the index below: stop here; come back for what a task needs.
 | `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and all in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
-| `scene place <name> --at x,z` | a whole place in one edit (`help scenes`) |
+| `scene place <name> --at x,z` | a whole place in one edit (`rack-bay`; `help scenes`) |
 | `check <verb> ...` | the same, on your copy: nothing sent |
 | `undo [--edit <n>]` · `redo` | the newest edit, or one of `undo --list`, undone (`stays`: not as it was); redone |
 
