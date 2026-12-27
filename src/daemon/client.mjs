@@ -302,20 +302,31 @@ async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) 
     if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
       throw Object.assign(new Error(`the daemon ended as it started (${launched.exited})`), { code: 'start-ended' });
     }
-    return await firstAnswer(rt, req, ms, launched.ready ? Date.now() + 1000 : t0 + within);
+    return await firstAnswer(rt, req, ms, launched.ready ? Date.now() + 1000 : t0 + within, launched.ready ? null : () => !lockHeld(rt));
   } finally {
     clearTimeout(held);
     release?.();
   }
 }
 
-/** The first answer of a process just started: its socket is asked until it answers, or `until` has passed. */
-async function firstAnswer(rt, req, ms, until) {
-  for (;;) {
+/** Whether a process that runs holds the Soul's lock; one just made names nobody for a moment, and counts as held. */
+function lockHeld(rt) {
+  try { return alive(JSON.parse(readFileSync(rt.lock, 'utf8')).pid ?? process.pid); } catch (e) { return e.code !== 'ENOENT'; }
+}
+
+/**
+ * The first answer of a process just started: its socket is asked until it answers, or `until` has passed. soul#786:
+ * with `gone`, another process was there first; it may have been ending, so once it is gone (twice in a row: a lock
+ * being taken over is away for a moment) this is `start-ended`, and the caller starts one of its own.
+ */
+async function firstAnswer(rt, req, ms, until, gone = null) {
+  for (let away = 0; ;) {
     try {
       return { ...(await request(rt.socket, req, ms)), started: true };
     } catch (e) {
       if (!NOT_LISTENING.includes(e.code) || Date.now() > until) throw e;
+      away = gone?.() ? away + 1 : 0;
+      if (away > 1) throw Object.assign(new Error('the one that ran has ended'), { code: 'start-ended' });
       await sleep(25);
     }
   }
