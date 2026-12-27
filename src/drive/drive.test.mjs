@@ -315,6 +315,12 @@ test('the nearest spot the world names is said only where it is nearer than the 
   assert.doesNotMatch(d.said[0][2] ?? '', /act drive:60/);
 });
 
+test('a car that has no room at the place and stands as near as it can come is told so, never the world\'s own next command', () => {
+  const d = drive({}); d.v.at = [92, 0];
+  d.k.answered(1, 2, 'no-way-for-its-size', 'it has no room at (100.0, 0.0) m; next: carrier:steer to the nearest place that has, if it can come to (91.8, 0.0) m');
+  assert.deepEqual(d.said, [[1, 'no-way-for-its-size', 'it has no room at "the inn", and where it stands, 8 m from it, is about as near as it can come: act rise and walk the rest, or act drive:<another place>']]);
+});
+
 test('a goal farther than one steer reaches is driven to by legs, the next given before one ends', () => {
   const d = drive({ legs: () => [[40, 0], [70, 0], [100, 0]] });
   d.k.answered(1, 2, 'out-of-bounds', 'more than 1200 m');

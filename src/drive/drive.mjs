@@ -162,6 +162,10 @@ export function driveKeeper({ kept, keep, steer, brake = () => {}, look, legs, g
       const to = d.nearest?.map((v) => Math.round(v * 10) / 10).join(',');
       detail = `no way to ${place(d)}${d.edge ? ', nor to its edge on this side,' : ''} was found${reason === 'no-way-in-time' ? ' in time' : ''}. ${to ? `The nearest it can come to is ${to}, ${Math.round(gap(d, d.nearest))} m from it: act drive:${to} and walk the rest` : 'Ask for a place nearer to where you are, act drive:<place>'}, or act rise and walk there`;
     }
+    // It has no room there and stands about as near as it can come: said so, not with the world's own next command, which this drive has sent.
+    else if (noWay && near && at && !d.off && !d.was && !held(d) && far(near, d.goal.at) + THERE_M >= far(at, d.goal.at)) {
+      detail = `it has no room at ${place(d)}, and where it stands, ${Math.round(off(d, at))} m from it, is about as near as it can come: act rise and walk the rest, or act drive:<another place>`;
+    }
     // It never set off: the act is refused as the world refused it. On its way it goes on to the end of the leg it is on.
     // The drive it was to take the place of goes on: the thing still goes there.
     // For a way it looked for and did not find it has braked, and is put down.
