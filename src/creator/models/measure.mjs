@@ -191,8 +191,8 @@ function close(x, y, z, p, A, B, C) {
   return ex * ex + ey * ey + ez * ez;
 }
 
-/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). A loose part that counts more (`weight`, reduce.mjs) gets as many as if it were that much larger. */
-export function spread({ at, index, weight }, n) {
+/** `n` places spread evenly over the surface: `[triangle, a, b]` each, by the golden steps (no chance in it). With `weight`, a loose part gets as many as if it were that much larger. */
+export function spread({ at, index }, n, weight = null) {
   const m = index.length / 3, sum = new Float64Array(m + 1);
   for (let t = 0; t < m; t++) {
     const A = index[t * 3] * 3,
@@ -248,13 +248,14 @@ function through(n, shape, each) {
 /**
  * `{ most, usual, nearly, turned, other }`: the largest distance found between the two surfaces, the middle one, the one 99 of 100
  * stay under (all in the model's own length; a loose part that is gone counts as its own size), and by how many degrees the surface's direction is off on the average; `other`: the share of places that show another material;
- * `felt`: `most` and `nearly` once more, each distance times what its loose part counts; `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
+ * `felt`, only where parts are of different size: the same once more with places and distances by what each loose part counts (`weight`, reduce.mjs); `asked`: at how many places, fewer than `2 * points` only where the shape takes too long.
  */
-export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now) } = {}) {
-  let d = new Float32Array(points * 2), f = new Float32Array(points * 2), asked = 0, there = 0;
+export function apart(was, now, { points = 20_000, wasShape = new Shape(was), nowShape = new Shape(now), weighted = false } = {}) {
+  const counts = weighted ? was.weight : null;
+  let d = new Float32Array(points * 2), asked = 0, there = 0;
   let turn = 0, seen = 0, other = 0;
   [[was, now, nowShape], [now, was, wasShape]].forEach(([one, two, shape], way) => {
-    const s = spread(one, points);
+    const s = spread(one, points, weighted ? one.weight : null);
     const done = through(points, shape, (i) => {
       const t = s.t[i] * 3,
         A = one.index[t] * 3,
@@ -266,7 +267,7 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
         on = (p, k) => a * p[A + k] + b * p[B + k] + c * p[C + k],
         q = shape.nearest(on(one.at, 0), on(one.at, 1), on(one.at, 2));
       d[asked] = !way && was.reach ? Math.min(q.d, was.reach[one.index[t]]) : q.d;
-      f[asked] = d[asked] * (was.weight ? was.weight[was.index[way ? q.t * 3 : t]] : 1);
+      if (counts) d[asked] *= counts[was.index[way ? q.t * 3 : t]];
       asked++;
       if (!way && one.skin && two.skin && one.skin[one.index[t]] !== two.skin[two.index[q.t * 3]]) other++;
       if (way || !one.towards || !two.towards) return;
@@ -285,24 +286,22 @@ export function apart(was, now, { points = 20_000, wasShape = new Shape(was), no
     if (!way) there = done;
   });
   // Small things cover too little to be met by even points: the original's own corners are asked too, so a lost one is seen.
-  let far = 0, felt = 0;
+  let far = 0;
   const n = was.at.length / 3, step = Math.max(Math.floor(n / points), 1);
   through(Math.ceil(n / step), nowShape, (i) => {
     const v = i * step;
     const q = nowShape.nearest(was.at[v * 3], was.at[v * 3 + 1], was.at[v * 3 + 2]);
-    const x = was.reach ? Math.min(q.d, was.reach[v]) : q.d;
+    const x = (was.reach ? Math.min(q.d, was.reach[v]) : q.d) * (counts ? counts[v] : 1);
     if (x > far) far = x;
-    felt = Math.max(felt, x * (was.weight ? was.weight[v] : 1));
   });
   d = d.subarray(0, asked).sort();
-  f = f.subarray(0, asked).sort();
   return {
     most: Math.max(d[d.length - 1], far),
     usual: d[d.length >> 1],
     nearly: d[Math.floor(d.length * 0.99)],
-    felt: { most: Math.max(f[f.length - 1], felt), nearly: f[Math.floor(f.length * 0.99)] },
     asked,
     other: other / there,
     turned: seen ? turn / seen * 180 / Math.PI : 0,
+    ...(was.weight && !weighted ? { felt: apart(was, now, { points: points / 2, wasShape, nowShape, weighted: true }) } : {}),
   };
 }

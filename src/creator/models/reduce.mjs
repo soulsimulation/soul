@@ -147,7 +147,8 @@ function settle(mesh, grid) {
     for (let k = 0; k < 3; k++) mesh.middle[v * 3 + k] = (b[k] + b[k + 3]) / 2;
     if (mesh.reach[v] > largest) largest = mesh.reach[v];
   }
-  mesh.weight = mesh.reach.map((r) => shareOf(r, largest));
+  const weight = mesh.reach.map((r) => shareOf(r, largest));
+  mesh.weight = weight.some((w) => w > 1.01) ? weight : null;
   return mesh;
 }
 /**
@@ -155,10 +156,10 @@ function settle(mesh, grid) {
  * a quarter as large as the largest counts double; from a 64th on it stays at eight times, or every screw would keep its thread.
  */
 const shareOf = (reach, largest) => Math.min(Math.sqrt(largest / Math.max(reach, 1e-9)), 8);
-/** The corners with each loose part as large, about its own middle, as it counts: what the reducer sees. It gives back triangles, never places. */
-function asItCounts({ at, weight, middle }) {
-  if (!weight || weight.every((w) => w < 1.01)) return at;
-  return at.map((x, i) => middle[i] + (x - middle[i]) * weight[Math.floor(i / 3)]);
+/** The corners with each loose part as large, about its own middle, as it counts (`by`: 1 in full, 0 not at all): what the reducer sees. It gives back triangles, never places. */
+function asItCounts({ at, weight, middle }, by) {
+  if (!weight || !by) return at;
+  return at.map((x, i) => middle[i] + (x - middle[i]) * weight[Math.floor(i / 3)] ** by);
 }
 /** Only the corners that triangles still use, in the order they are used (kind to the graphics card's own memory). */
 export function tidy(mesh, index) {
@@ -302,7 +303,7 @@ const P = ['Prune'],
   PQ = ['Prune', 'Permissive'],
   STEPS = [[0.0005, P, 1], [0.002, P, 1], [0.006, P, 1], [0.006, PQ, 1], [0.02, PQ, 2], [0.06, PQ, 2], [0.2, PQ, 0], [0.5, PQ, 0]];
 /** `mesh` with about `triangles` triangles. What must not shift much is weighed: directions, tints, and the picture by how far it would slide. */
-export async function reduced(mesh, triangles, size, steps = STEPS) {
+export async function reduced(mesh, triangles, size, { steps = STEPS, by = 1 } = {}) {
   await MeshoptSimplifier.ready;
   const n = mesh.at.length / 3, { at, index } = mesh;
   if (index.length / 3 <= triangles) return mesh;
@@ -348,7 +349,7 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
   }
   // Allowed error by steps: small loose parts may only go when they are smaller than the step, and a wide permission is asked for last.
   const goal = Math.floor(triangles) * 3;
-  const seen = asItCounts(mesh);
+  const seen = asItCounts(mesh, by);
   let best = index;
   for (const [error, flags, held] of steps) {
     const [next] = MeshoptSimplifier.simplifyWithAttributes(index, seen, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
@@ -362,24 +363,45 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
   return relit(tidy(oneSkin(mesh, best === index ? index.slice() : best, places), best));
 }
 
+/** The large parts alone: each at least about half as large as the largest. */
+const largeOf = (mesh) => tidy({ ...mesh, weight: null }, mesh.index.filter((_, i) => mesh.weight[mesh.index[i - i % 3]] < 1.5));
+/**
+ * As near as `triangles` triangles come, where that is too few for all: `{ mesh, by }`. The small parts keep their share as long as
+ * the large ones, measured alone, pay at most half again for it (or still look the same); else half of it; else none. A thousand
+ * screws would leave nothing for the machine they hold together.
+ */
+export async function shared(mesh, triangles, size, target, { turn = 3 } = {}) {
+  if (!mesh.weight) return { mesh: await reduced(mesh, triangles, size), by: 0 };
+  const large = largeOf(mesh), wasShape = new Shape(large);
+  const tried = async (by) => {
+      const m = await reduced(mesh, triangles, size, { by }), l = largeOf(m);
+      return { mesh: m, by, off: l.index.length ? apart(large, l, { wasShape }) : { nearly: Infinity, most: Infinity, turned: Infinity } };
+    },
+    even = await tried(0),
+    least = { nearly: target.shift * size, most: target.shift * size * 4, turned: turn };
+  for (const by of [1, 0.5]) {
+    const x = await tried(by);
+    if (Object.entries(least).every(([k, l]) => x.off[k] <= Math.max(even.off[k] * 1.5, l))) return x;
+  }
+  return even;
+}
+
 /**
  * The fewest triangles that still look the same: from the most the target allows, halved as long as 99 of 100 places stay
  * within the target's `shift`, none goes beyond four times that (a thin pipe is little surface, but it is seen), and the surface's direction within `turn` degrees.
- * A loose part that is small beside the largest has a smaller `shift`, by as much as it counts more. `{ mesh, off }`; `off` is `apart`'s answer.
+ * A loose part that is small beside the largest has a smaller `shift`, by as much as it counts more. `{ mesh, by }`: `by` as `shared` gives it, null where the target holds.
  */
 export async function fitted(mesh, target, size, { turn = 3, wasShape = new Shape(mesh) } = {}) {
   const most = Math.min(target.triangles, mesh.index.length / 3),
-    measure = (m) => (m === mesh ? { most: 0, usual: 0, nearly: 0, turned: 0, felt: { most: 0, nearly: 0 } } : apart(mesh, m, { wasShape }));
-  let now = await reduced(mesh, most, size), off = measure(now);
-  const good = ({ felt, ...x }) => felt.nearly <= target.shift * size && felt.most <= target.shift * size * 4 && x.turned <= turn;
-  if (!good(off)) return { mesh: now, off };
+    measure = (m) => (m === mesh ? { most: 0, usual: 0, nearly: 0, turned: 0 } : apart(mesh, m, { wasShape }));
+  let now = await reduced(mesh, most, size);
+  const good = (x) => x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn && (!x.felt || good(x.felt));
+  if (!good(measure(now))) return mesh.weight ? shared(mesh, most, size, target, { turn }) : { mesh: now, by: 0 };
   for (let want = most * 0.7; want >= 200; want *= 0.7) {
     const next = await reduced(mesh, want, size);
     if (next.rough || next.index.length >= now.index.length) break;
-    const o = measure(next);
-    if (!good(o)) break;
+    if (!good(measure(next))) break;
     now = next;
-    off = o;
   }
-  return { mesh: now, off };
+  return { mesh: now, by: null };
 }
