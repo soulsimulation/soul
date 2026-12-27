@@ -98,6 +98,7 @@ of the index below: stop here; come back for what a task needs.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.
 - `activities`: an activity from a short file.
+- `movements`: a movement no kind has yet, drawn by you.
 - `scenes`: working places in one verb, saving your own, day at night, events.
 - `packs`: a thing of yours from another world.
 - `assets`: your own models and pictures, tints.
