@@ -271,3 +271,25 @@ test('a rack bay is refused on the slope, with the nearest flat ground; it goes 
     await onTheGround(frames, `rack-bay's frames at ${at}`, 0.038);
   }
 });
+
+// soulsimulation/soulsimulation#11484: a thing put on a pier belonged to the ground under it, where no Soul could reach it.
+test('what is laid along a line takes its title in the same command', () => {
+  const pier = placed(god('place', 'eden:pier', '--path', '[[-20,60],[-20,80]]', '--width', '6', '--title', 'the long pier'));
+  assert.equal(god('describe').nodes.find((n) => n.id === pier).name, 'the long pier');
+});
+test('a thing placed at a point on a pier stands in the pier\'s own deck, on its planks, with no parent named or the ground named', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#11070' }, async () => {
+  const pier = god('describe').nodes.find((n) => n.name === 'the long pier').id;
+  const deck = await waitFor(() => god('describe').nodes.find((n) => n.parent === pier && n.kind.startsWith('eden:floor')), 10_000);
+  for (const words of [['--at', '-20,70'], ['--in', ground, '--at', '-18,72'], ['--at', '-22,74', '--facing', 'e']]) {
+    const a = quiet(god('place', 'eden:bench', ...words)), id = placed(a), thing = god('describe', id);
+    assert.deepEqual(a.stands_in, [{ id, in: deck.id, on: pier }]);
+    assert.equal(thing.in[0].id, deck.id);
+    assert.ok(thing.at[1] > 0.05 && thing.at[1] < 0.6, `on the planks: ${thing.at}`);
+  }
+  assert.equal(god('check', 'place', 'eden:bench', '--at', '-20,78').ok, true, 'a check chooses the same');
+});
+test('a thing placed at a point on open ground stands in the ground, with no parent named', () => {
+  const free = quiet(god('place', 'eden:bench', '--at', '-30,70'));
+  assert.equal(free.stands_in, undefined);
+  assert.equal(god('describe', placed(free)).in[0].id, ground);
+});
