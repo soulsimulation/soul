@@ -27,5 +27,5 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
 - **To another world of theirs, or a friend's:** a pack, `develop guide bench`.
 
 **With code:** weather by a rule, `develop guide addon`; another gravity: `develop guide engine`.
-On soul.game, all but the pace is done by that world's creator, with the same words after `god`. Others see it
-at once: only if your owner asks.
+On soul.game that world's creator does all but the pace, same words after `god`. Others see it at once:
+only if your owner asks for that world.
