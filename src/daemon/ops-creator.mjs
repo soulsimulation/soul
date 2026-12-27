@@ -24,7 +24,7 @@ import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
-import { copySpace, kindFacts } from '../creator/space.mjs';
+import { copySpace, kindFacts, lookSoon } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
@@ -526,7 +526,10 @@ async function editOn(req, held) {
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
   if (a.answer === 1 && !check) madeWith(req, w.ops, a.names);
   // an agent that sees what it made mends it: the next step, said once something new stands
-  if (a.answer === 1 && req.op === 'edit' && !check && Object.keys(a.names ?? {}).length) out.see = 'god look shows what you just made';
+  if (a.answer === 1 && req.op === 'edit' && !check && Object.keys(a.names ?? {}).length) {
+    out.see = 'god look shows what you just made';
+    if (Date.now() - soon > SOON_MS) { soon = Date.now(); void lookSoon({ home, world: seat.world, env: process.env }); }
+  }
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -1342,6 +1345,9 @@ async function worldBatch(req) {
  *  last edit (`sure`; a colour, words or the weather do not show so). A wish takes many edits: those of one build, and
  *  those that follow one another within `MADE_MS`, are one thing made, as far as they stand near the last one. */
 let made = null;
+/** When the world's page was last asked for ahead of a look (`lookSoon`), and how seldom that is done, ms. */
+let soon = 0;
+const SOON_MS = 10_000;
 const MADE_MS = 180_000, MADE_MOST = 2_000, MADE_NEAR_M = 60, SHOWS_BY_PLACE = ['place', 'move', 'remove', 'clone'];
 /** Where the ground was shaped, `[x, z, metres wide]`, from a land verb's own words: a spot and its radius, or a path or an area. */
 export function landSpot(w) {

@@ -4,7 +4,8 @@
 // starts this process: it opens the page as `./shoot.mjs` does (anonymous, headless, the home's own profile), answers
 // looks one after another over a socket beside the profile, and ends by itself IDLE_MS after the last, or when another
 // command wants the browser. Between looks the page draws twice a second, not sixty times. It holds no token: it is
-// given the page's address, what to look at and the file to write.
+// given the page's address, what to look at and the file to write. Where pictures have been looked at before, an edit that
+// makes something has the page opened meanwhile (`warm`): the look that follows does not wait for the world to load.
 
 import { chmodSync, mkdirSync, openSync, closeSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -14,19 +15,21 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { atSocket } from '../home/home.mjs';
 import { takeMade } from './made.mjs';
-import { atKeeper, findPlaywright, globalNodeModules, keeperAt, openWorld, takeShot } from './shoot.mjs';
+import { LOOK_SIZE, atKeeper, findPlaywright, globalNodeModules, keeperAt, openWorld, takeShot } from './shoot.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 /** With no look for this long the browser is closed, ms; and a page this old is loaded anew at the next look. */
 export const IDLE_MS = 150_000, AGE_MS = 20 * 60_000;
+/** Without a graphics card a page takes a minute to load and every frame is dear: it is kept this many times as long, and draws this seldom, ms. */
+const SLOW_KEPT = 4, REST_MS = 500, SLOW_REST_MS = 5_000;
 /** A look through it is waited for this long, ms: opening the page, and one slow picture. */
 const LOOK_MS = 240_000;
 
-/** Before the page loads: its frames can be made rare (`__souls_rest`), so a page nobody looks at costs next to nothing. */
+/** Before the page loads: its frames can be made rare (`__souls_rest`, ms between two), so a page nobody looks at costs next to nothing. */
 export const RESTS = () => {
   const g = globalThis, raf = g.requestAnimationFrame.bind(g), caf = g.cancelAnimationFrame.bind(g), held = new Map();
   let n = 0;
-  g.requestAnimationFrame = (f) => { if (!g.__souls_rest) return raf(f); const id = -(++n); held.set(id, { f, t: setTimeout(() => { held.delete(id); raf(f); }, 500) }); return id; };
+  g.requestAnimationFrame = (f) => { if (!g.__souls_rest) return raf(f); const id = -(++n); held.set(id, { f, t: setTimeout(() => { held.delete(id); raf(f); }, g.__souls_rest) }); return id; };
   g.cancelAnimationFrame = (id) => { const h = held.get(id); if (!h) return caf(id); clearTimeout(h.t); held.delete(id); };
   g.__souls_wake = () => { g.__souls_rest = false; for (const { f, t } of [...held.values()]) { clearTimeout(t); raf(f); } held.clear(); };
 };
@@ -40,15 +43,19 @@ export function looker(profile, { open = openWorld, pw = (roots) => findPlaywrig
     const w = await open({ address, profile, size, pw: pw(roots), fallback: true, nearly: true, keeper: true, light: true, prepare: (page) => page.addInitScript(RESTS) });
     return (held = { ...w, address, size, since: now() });
   };
+  const rests = (h) => h.page.evaluate((ms) => { globalThis.__souls_rest = ms; }, h.drawn.noCard ? SLOW_REST_MS : REST_MS).catch(() => {});
+  const fits = (address) => held && held.address === address && held.drawn.ready !== 'loading' && now() - held.since <= AGE_MS && !held.page.isClosed?.();
+  /** The page opened for a look that is likely to come; one that is open and fits stays as it is. */
+  const warm = async ({ address, roots = [] }) => { if (!fits(address)) await rests(await load(address, LOOK_SIZE, roots)); };
   const look = async ({ o, address, out, roots = [] }) => {
     const started = now();
     let h = held, kept = true;
     // a page only nearly drawn, an old one, another world's, or one that has ended is not looked through again
-    if (!h || h.address !== address || h.drawn.ready === 'loading' || now() - h.since > AGE_MS || h.page.isClosed?.()) { h = await load(address, o.size, roots); kept = false; }
+    if (!fits(address)) { h = await load(address, o.size, roots); kept = false; }
     const take = async () => {
       if (h.size.join() !== o.size.join()) { await h.page.setViewportSize({ width: o.size[0], height: o.size[1] }); h.size = o.size; }
       await h.page.evaluate(() => globalThis.__souls_wake?.());
-      try { return await (o.made || o.around || o.whole ? takeMade : takeShot)(o, { page: h.page, drawn: h.drawn, out, started }); } finally { await h.page.evaluate(() => { globalThis.__souls_rest = true; }).catch(() => {}); }
+      try { return await (o.made || o.around || o.whole ? takeMade : takeShot)(o, { page: h.page, drawn: h.drawn, out, started }); } finally { await rests(h); }
     };
     try { return { ...await take(), page: kept ? 'kept open' : 'opened' }; } catch (e) {
       // a refusal of the look itself stands; a page that broke meanwhile (its world restarted, the browser ended) is opened once more
@@ -57,7 +64,7 @@ export function looker(profile, { open = openWorld, pw = (roots) => findPlaywrig
       return { ...await take(), page: 'opened again' };
     }
   };
-  return { look, end };
+  return { look, warm, end, slow: () => !!held?.drawn.noCard };
 }
 
 /** Listens beside `profile` until it is told to end or nobody has looked for `idle` ms. */
@@ -79,10 +86,11 @@ export async function serve(profile, { idle = IDLE_MS, over = () => process.exit
       if (req.op === 'quit') { row = row.then(() => end()).then(() => answer({ ok: true })).then(() => setTimeout(over, 20)); return; }
       clearTimeout(timer);
       if (ended || req.of !== SELF) return answer({ other: true }); // another version of the client asks: it opens its own
+      if (req.op === 'warm') { answer({ ok: true }); row = row.then(() => eyes.warm(req)).catch(() => {}).then(rest); return; } // what went wrong, the look says
       row = row.then(() => eyes.look(req)).then((a) => answer({ answer: a }), (e) => answer({ refused: { code: e.code ?? 'look-failed', message: String(e.message ?? e).split('\n')[0] } })).then(rest);
     });
   });
-  const rest = () => { clearTimeout(timer); timer = setTimeout(() => { row = row.then(() => end()).then(() => over()); }, idle); };
+  const rest = () => { clearTimeout(timer); timer = setTimeout(() => { row = row.then(() => end()).then(() => over()); }, eyes.slow() ? idle * SLOW_KEPT : idle); };
   const end = async () => { if (ended) return; ended = true; clearTimeout(timer); server.close(); if (process.platform !== 'win32') rmSync(socket, { force: true }); await eyes.end(); };
   return new Promise((ok, no) => {
     server.once('error', no);
@@ -110,15 +118,20 @@ export async function lookKept(profile, req, { start = begin, ms = LOOK_MS } = {
     return a.answer;
   }
 }
-function begin(profile) {
+/** Has the page opened ahead of a look, and waits for nothing: another command goes on. */
+export async function warm(profile, { address, roots = [] }, { start = begin } = {}) {
+  const said = await atKeeper(keeperAt(profile), { op: 'warm', of: SELF, address, roots }, 1_000).catch(() => null);
+  if (!said) start(profile, ['--open', address, ...roots.flatMap((r) => ['--root', r])]);
+}
+function begin(profile, more = []) {
   mkdirSync(dirname(profile), { recursive: true, mode: 0o700 });
   const log = openSync(`${profile}.log`, 'w', 0o600);
-  try { spawn(process.execPath, [SELF, '--profile', resolve(profile)], { detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref(); } finally { closeSync(log); }
+  try { spawn(process.execPath, [SELF, '--profile', resolve(profile), ...more], { detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref(); } finally { closeSync(log); }
 }
 
 if (isMain(import.meta.url)) {
-  const at = process.argv.indexOf('--profile');
-  if (at < 0 || !process.argv[at + 1]) { console.error('keeper.mjs --profile <folder>: started by `god look`'); process.exit(2); }
+  const said = (flag) => process.argv.flatMap((w, i) => (process.argv[i - 1] === flag ? [w] : [])), [profile] = said('--profile'), [address] = said('--open');
+  if (!profile) { console.error('keeper.mjs --profile <folder> [--open <page>]: started by `god look`'); process.exit(2); }
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0));
-  serve(process.argv[at + 1]).catch((e) => { console.error(String(e?.message ?? e)); process.exit(1); });
+  serve(profile).then(() => (address ? warm(profile, { address, roots: said('--root') }, { start: () => {} }) : null)).catch((e) => { console.error(String(e?.message ?? e)); process.exit(1); });
 }

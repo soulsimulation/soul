@@ -74,9 +74,12 @@ const SAY_MS = 10_000;
 
 const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 
+/** The size of a picture nobody named one for, px. */
+export const LOOK_SIZE = [1280, 720];
+
 /** The arguments as a shot, or `picture`'s upload. Throws the usage on anything it does not know. */
 export function parseShoot(args) {
-  const o = { name: null, eyes: false, face: false, page: null, out: null, size: [1280, 720], picture: null, world: null, directory: null, as: null };
+  const o = { name: null, eyes: false, face: false, page: null, out: null, size: LOOK_SIZE, picture: null, world: null, directory: null, as: null };
   const need = (i) => { const v = args[i + 1]; if (v === undefined || v.startsWith('--')) throw fail('usage', `${args[i]} needs a value. ${USAGE}`); return v; };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -118,13 +121,13 @@ export function anonymous(page, light = false) {
   return u.href;
 }
 
-/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the page of the home's only world. */
-export function pageOf(o, home, env = {}) {
+/** The world page to shoot: `--page`, else `SOULS_PAGE`, else the page of the home's world `key`, or of its only one. */
+export function pageOf(o, home, env = {}, key = null) {
   if (o.page) return o.page;
   if (env.SOULS_PAGE) return env.SOULS_PAGE;
   let worlds = {};
   try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
-  const all = Object.entries(worlds).map(([key, w]) => worldPage(key, w)).filter(Boolean);
+  const all = Object.entries(worlds).filter(([k]) => key === null || k === key).map(([k, w]) => worldPage(k, w)).filter(Boolean);
   if (all.length === 1) return all[0];
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }

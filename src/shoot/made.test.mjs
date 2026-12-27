@@ -1,12 +1,13 @@
 // `god look` with no name (soulsimulation/soulsimulation#11473): where the camera stands for what was just made, and the page kept
 // open between looks. The page here is a stand-in with the few things `viewsOf` reads.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { lookKept, looker, serve } from './keeper.mjs';
+import { lookKept, looker, serve, warm } from './keeper.mjs';
 import { notYet, viewsOf } from './made.mjs';
+import { lookSoon } from '../creator/space.mjs';
 import { landSpot } from '../daemon/ops-creator.mjs';
 
 class V { constructor(x, y, z) { Object.assign(this, { x, y, z }); } applyMatrix4(m) { this.x += m.elements[12]; this.y += m.elements[13]; this.z += m.elements[14]; return this; } }
@@ -121,4 +122,24 @@ test('soulsimulation/soulsimulation#11473: shaped ground is looked at where its 
   assert.deepEqual(landSpot({ verb: 'land', land: 'river', path: '[[0,0],[40,10]]', width: '4' }), [20, 5, 50]);
   assert.deepEqual(landSpot({ verb: 'land', land: 'lake', rect: '10,20,30,8' }), [10, 20, 60]);
   assert.equal(landSpot({ verb: 'land', land: 'seed' }), null);
+});
+
+test('soulsimulation/soulsimulation#11473: an edit has the page opened for the look that follows, where pictures were looked at before', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-soon-')), profile = join(home, 'cache', 'shoot-browser'), { seen, open, pw } = browser(), started = [];
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { a: { url: 'http://a.test/w/a/' }, b: { url: 'http://a.test/w/b/' } } }));
+  const env = { SOULS_PAGE: 'http://a.test/w/a/' }, soon = (more) => lookSoon({ home, world: 'a', env: { ...env, ...more }, start: (...x) => started.push(x) });
+  await soon();
+  assert.deepEqual(started, [], 'never looked here: no browser is opened unasked');
+  mkdirSync(profile, { recursive: true });
+  await soon({ SOULS_LOOK_KEPT: '0' });
+  assert.deepEqual(started, [], 'switched off');
+  await soon();
+  assert.deepEqual(started.map(([at, more]) => [at, more.slice(0, 2)]), [[profile, ['--open', 'http://a.test/w/a/']]]);
+  const { end } = await serve(profile, { idle: 5_000, over: () => {}, open, pw });
+  await warm(profile, { address: 'http://a.test/w/a/' }, { start: () => { throw new Error('one is there'); } });
+  await soon();
+  assert.equal((await lookKept(profile, { o: asked, address: 'http://a.test/w/a/', out: join(home, 'x.jpg'), roots: [] }, { start: () => { throw new Error('one is there'); } })).page, 'kept open', 'the first look finds it open');
+  assert.deepEqual([started.length, seen.opened.length], [1, 1]);
+  await end();
 });

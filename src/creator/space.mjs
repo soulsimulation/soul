@@ -16,9 +16,10 @@
 // `look` with no picture (no browser here, or a page that draws nothing) answers in words from the same copy
 // (`lookInWords`): what the name is, where it stands, what is in it and what is around it, with ids and metres.
 
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
-import { lookKept } from '../shoot/keeper.mjs';
+import { lookKept, warm } from '../shoot/keeper.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
@@ -933,6 +934,14 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
     if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
     return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
   }
+}
+
+/** After an edit that made something: where this home has looked at its world before, its page is opened meanwhile, so
+ *  the look that follows need not wait for it. Nothing here waits, and nothing that goes wrong is this edit's matter. */
+export async function lookSoon({ home, world = null, env = {}, cwd = process.cwd(), start }) {
+  const profile = join(home, 'cache', 'shoot-browser');
+  if (env.SOULS_LOOK_KEPT === '0' || !existsSync(profile)) return;
+  try { await warm(profile, { address: pageOf({}, home, env, world), roots: playwrightRoots(home, env, cwd).filter(Boolean) }, start ? { start } : {}); } catch { /* the look opens it */ }
 }
 
 /**
