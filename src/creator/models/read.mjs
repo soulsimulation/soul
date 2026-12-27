@@ -27,7 +27,7 @@ export async function readModel(path, options = {}) {
       if (!e.model) throw e; // else they stay as they are, and the owner is asked
     }
   }
-  return { ...model, bytes: size + beside.bytes, kind, files: beside.names };
+  return { ...model, bytes: size + beside.bytes, kind, files: [...beside.names, ...(model.files ?? [])] };
 }
 async function read(path, kind, beside, options) {
   if (kind === 'obj') return readObj(path, beside);
