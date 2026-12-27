@@ -139,11 +139,26 @@ function settle(mesh, grid) {
     }
   }
   mesh.reach = new Float32Array(up.length);
+  mesh.middle = new Float32Array(up.length * 3);
+  let largest = 0;
   for (let v = 0; v < up.length; v++) {
     const b = box.get(top(v));
     mesh.reach[v] = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+    for (let k = 0; k < 3; k++) mesh.middle[v * 3 + k] = (b[k] + b[k + 3]) / 2;
+    if (mesh.reach[v] > largest) largest = mesh.reach[v];
   }
+  mesh.weight = mesh.reach.map((r) => shareOf(r, largest));
   return mesh;
+}
+/**
+ * By how much a loose part counts more than its size says: a face is looked at from nearby, the stage it stands on from afar. A part
+ * a quarter as large as the largest counts double; from a 64th on it stays at eight times, or every screw would keep its thread.
+ */
+const shareOf = (reach, largest) => Math.min(Math.sqrt(largest / Math.max(reach, 1e-9)), 8);
+/** The corners with each loose part as large, about its own middle, as it counts: what the reducer sees. It gives back triangles, never places. */
+function asItCounts({ at, weight, middle }) {
+  if (!weight || weight.every((w) => w < 1.01)) return at;
+  return at.map((x, i) => middle[i] + (x - middle[i]) * weight[Math.floor(i / 3)]);
 }
 /** Only the corners that triangles still use, in the order they are used (kind to the graphics card's own memory). */
 export function tidy(mesh, index) {
@@ -169,6 +184,7 @@ export function tidy(mesh, index) {
     tint: pick(mesh.tint, 4),
     skin: pick(mesh.skin, 1, Uint32Array),
     lean: pick(mesh.lean, 1),
+    weight: pick(mesh.weight, 1),
     index: next,
     ...(mesh.mixed ? { mixed: mesh.mixed } : {}),
   };
@@ -215,6 +231,7 @@ function oneSkin(mesh, index, places) {
       tint: more(mesh.tint, 4),
       skin: more(skin, 1, Uint32Array),
       lean: more(mesh.lean, 1),
+      weight: more(mesh.weight, 1),
       index,
       mixed,
     };
@@ -275,6 +292,7 @@ function relit(mesh) {
     tint: more(mesh.tint, 4),
     skin: more(mesh.skin, 1, Uint32Array),
     lean: more(lean, 1),
+    weight: more(mesh.weight, 1),
   };
   all.towards.set(ways, n * 3);
   return tidy(all, index);
@@ -330,14 +348,15 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
   }
   // Allowed error by steps: small loose parts may only go when they are smaller than the step, and a wide permission is asked for last.
   const goal = Math.floor(triangles) * 3;
+  const seen = asItCounts(mesh);
   let best = index;
   for (const [error, flags, held] of steps) {
-    const [next] = MeshoptSimplifier.simplifyWithAttributes(index, at, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
+    const [next] = MeshoptSimplifier.simplifyWithAttributes(index, seen, 3, extra, wide, weights, [null, hold, pane][held], goal, error, flags);
     if (next.length && next.length < best.length) best = next;
     if (best.length <= goal) break;
   }
   if (best.length > goal) {
-    const [next] = MeshoptSimplifier.simplifySloppy(index, at, 3, null, goal, 1);
+    const [next] = MeshoptSimplifier.simplifySloppy(index, seen, 3, null, goal, 1);
     if (next.length) return { ...relit(tidy(oneSkin(mesh, next, places), next)), rough: true };
   }
   return relit(tidy(oneSkin(mesh, best === index ? index.slice() : best, places), best));
@@ -345,13 +364,14 @@ export async function reduced(mesh, triangles, size, steps = STEPS) {
 
 /**
  * The fewest triangles that still look the same: from the most the target allows, halved as long as 99 of 100 places stay
- * within the target's `shift`, none goes beyond four times that (a thin pipe is little surface, but it is seen), and the surface's direction within `turn` degrees. `{ mesh, off }`; `off` is `apart`'s answer.
+ * within the target's `shift`, none goes beyond four times that (a thin pipe is little surface, but it is seen), and the surface's direction within `turn` degrees.
+ * A loose part that is small beside the largest has a smaller `shift`, by as much as it counts more. `{ mesh, off }`; `off` is `apart`'s answer.
  */
 export async function fitted(mesh, target, size, { turn = 3, wasShape = new Shape(mesh) } = {}) {
   const most = Math.min(target.triangles, mesh.index.length / 3),
-    measure = (m) => (m === mesh ? { most: 0, usual: 0, nearly: 0, turned: 0 } : apart(mesh, m, { wasShape }));
+    measure = (m) => (m === mesh ? { most: 0, usual: 0, nearly: 0, turned: 0, felt: { most: 0, nearly: 0 } } : apart(mesh, m, { wasShape }));
   let now = await reduced(mesh, most, size), off = measure(now);
-  const good = (x) => x.nearly <= target.shift * size && x.most <= target.shift * size * 4 && x.turned <= turn;
+  const good = ({ felt, ...x }) => felt.nearly <= target.shift * size && felt.most <= target.shift * size * 4 && x.turned <= turn;
   if (!good(off)) return { mesh: now, off };
   for (let want = most * 0.7; want >= 200; want *= 0.7) {
     const next = await reduced(mesh, want, size);

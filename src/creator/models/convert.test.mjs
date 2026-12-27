@@ -13,7 +13,8 @@ import { openGlb } from './glb.mjs';
 import { readJpeg, writeJpeg } from './jpeg.mjs';
 import { LIGHT, LIMITS, RICH } from './limits.mjs';
 import { boxOf, facesOf } from './model.mjs';
-import { joined, reduced } from './reduce.mjs';
+import { apart } from './measure.mjs';
+import { joined, reduced, tidy } from './reduce.mjs';
 import { readPng, writePng } from './png.mjs';
 import { modelOf } from './read-gltf.mjs';
 import { takeAnswers } from './index.mjs';
@@ -107,6 +108,27 @@ test('where two materials meet nothing is torn, and no part is stretched from on
     const top = (glass) => boxOf(model.pieces.filter((p) => (model.materials[p.material].see === 'through') === glass));
     assert.ok(top(true)[0][1] > 0.5 && top(false)[1][1] < 0.62, 'each keeps to its half');
   }
+});
+
+test('a small detailed thing keeps its shape beside a large plain one', async () => {
+  const n = 40, wide = 22, floor = { at: [], index: [] }, lumpy = ball(110), small = 0.3;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) floor.at.push((i / n - 0.5) * wide, 0.05 * Math.sin(i * 0.9) * Math.cos(j * 0.7) - 0.05, (j / n - 0.5) * wide);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const k = i * (n + 1) + j;
+      floor.index.push(k, k + 1, k + n + 1, k + n + 1, k + 1, k + n + 2);
+    }
+  }
+  const head = { at: lumpy.at.map((x, i) => x * small + (i % 3 === 1 ? 0.2 : 0)), index: lumpy.index },
+    path = glb('head.glb', [{ ...head, material: 0 }, { ...floor, material: 1 }], [paint(0.9, 0.5, 0.4), paint(0.2, 0.3, 0.3)]);
+  const only = (bytes) => { // the head alone, both standing on the same ground
+    const m = joined(back(bytes).model.pieces.map((p) => ({ ...p, material: 0 })), wide), low = m.at.reduce((l, y, i) => (i % 3 === 1 ? Math.min(l, y) : l), Infinity);
+    return tidy({ ...m, at: m.at.map((y, i) => (i % 3 === 1 ? y - low : y)), weight: null }, m.index.filter((_, i) => m.reach[m.index[i - i % 3]] < 1));
+  };
+  const { rich, report } = await convert(path), off = apart(only(readFileSync(path)), only(rich));
+  assert.ok(report.source.triangles < LIMITS.triangles, 'it may keep every one');
+  assert.ok(off.nearly < 0.002 && off.most < 0.006, `the head, 30 cm high, is ${off.nearly * 1000} mm off nearly everywhere, ${off.most * 1000} at worst`);
+  assert.ok(report.rich.triangles < report.source.triangles / 3, `and still ${report.rich.triangles} triangles do`);
 });
 
 test('twenty paints are drawn in one part, and six small pictures from one sheet with their own colours', async () => {
