@@ -62,7 +62,8 @@ export function request(socket, req, ms = 5000) {
       const k = buf.indexOf('\n');
       if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
     });
-    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : reached && CUT.includes(e.code) ? closed() : e); });
+    // Reset while it still stood in line (Linux): it was never let in, so nothing was sent, as where nobody listens.
+    c.on('error', (e) => { settle(); fail(KEPT_FROM.includes(e.code) ? blocked(e.code) : !CUT.includes(e.code) ? e : reached ? closed() : Object.assign(e, { code: 'ECONNREFUSED' })); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
     c.on('close', () => { settle(); fail(closed()); });
   });
