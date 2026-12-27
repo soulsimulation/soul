@@ -141,12 +141,13 @@
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json,
 //                                                with the models its own kinds are drawn by
-//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine]   such a file's nodes into this world, as
+//   souls-god.mjs import <file> [--without-them] [--with-land] [--over-mine] [--dry]   such a file's nodes into this world, as
 //                                                edits, parents first; before them the models it lacks. What stands here
 //                                                stays as it is, land and names too, unless --with-land, --over-mine.
 //                                                Things of a kind this world does not have are named and nothing is
 //                                                sent; --without-them leaves them out. One that stopped goes on by the
-//                                                same command, and places nothing twice
+//                                                same command, and places nothing twice. --dry says what would come
+//                                                in and what would stay away, and sends nothing
 //   souls-god.mjs apply-batch <file> [--dry-run] [--terrain <file>]   a reviewed souls-named-batch/1 file (worlds/patches/*/batch.json):
 //                                                each thing it names (by its template name, or <building>/<thing>)
 //                                                found on the copy, never guessed; sent as edits of at most 256
@@ -370,7 +371,7 @@ import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
-import { noPaintedWater, waterOf } from './terrain/water.mjs';
+import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
@@ -628,6 +629,14 @@ export const FIX = {
   'place.water': 'send the land command the detail names; Souls go round water that is dug',
   'land.things-there': 'send the command the detail gives for free ground, or move what stands there first; --flood lets it sink',
   'land.steep': 'make it smaller or shorter where the ground is level, lay several ponds in steps, each over its own level ground, or level the ground first (land flatten)',
+  'bridge.things-there': 'move them first (move <id> --by dx,dz), or lay it beside them',
+  'bridge.kind-late': 'send the same command again',
+  'bridge.bent': 'lay it straight from bank to bank; round a bend, two bridges with ground between them',
+  'bridge.banks': 'cross where the banks are of nearly one height, or level one first (land flatten)',
+  'bridge.short': 'set its ends farther back from the water, or give a lower --height',
+  'bridge.long': 'cross where the water is narrower, or in two bridges with an island between them',
+  'bridge.wet-end': 'set that end farther back on the bank',
+  'bridge.ground': 'give a greater --height, or cross where the ground is lower',
   'land.over-bank': 'leave out --level, or give one below the lowest bank',
   'land.course': 'fewer or wider bends, or a smaller --width',
   'land.in': 'leave out --in',
@@ -649,6 +658,7 @@ export const FIX = {
   'import.model': 'the model a kind of the file is drawn by is neither in the file nor in this world: export again with this client where the kind comes from, then import that file',
   'import.format': 'import a souls-world/1 file, as export writes it',
   'import.kind': 'in the world the file comes from: `define` each kind again as its line asks (its record is `fields[2].hex` of its `id` in the file), `select --kind <kind> --replace <the new full name> --keep-title` for its things, `remove` the old definition (its `id` in `kinds`), `export` again, and import that file',
+  'import.under-claim': 'ask the world\'s creator to import it; under a claim, `place` and `batch` build',
   'import.kind-missing': 'the same command with --without-them brings the rest, without those things and what stands in or on them; or make the kinds here first (`define`)',
   'import.no-ground': 'make land there first (`land extend`, `land flatten`), or import into a world where nothing stands: the file\'s land goes in with its things there',
   'import.land-under-things': 'the same command without --with-land brings the things and leaves your land; or import into a world where nothing stands',
@@ -732,7 +742,7 @@ export const FIX = {
   'named.file': 'apply-batch <file>: a souls-named-batch/1 file readable here',
   'named.format': 'a souls-named-batch/1 file: {"schema": "souls-named-batch/1", "ops": [...]}, as worlds/patches/*/batch.json',
   'named.terrain': 'apply-batch --terrain <file>: {"tileSize": <the ground\'s field 24, mm>, "tiles": [[tx, tz, {"hex"}, {"hex"}], ...]}, as field 25 holds them',
-  'unknown-op': 'your daemon is older than this command: run quit, then the command again',
+  'unknown-op': `the client's process that runs for you here is older than this command, and nothing was sent: run \`${commandPrefix()} upgrade\`, then the same command again; if the upgrade finds nothing new, \`${commandPrefix()} god quit\` comes first`,
   'when.no-calendar': 'the copy has no world clock yet: run status until connected is true, or give --when <world µs>us',
   'not-the-creator': 'only the world\'s creator: pair with --creator <its creator grant>',
   'welcome-too-long': 'at most 500 characters',
@@ -1370,7 +1380,7 @@ export function worldVerbOf(verb, words) {
     out.ref = args.shift();
   }
   if (verb === 'land') {
-    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|water> [flags]');
+    if (!args[0]) throw usage('land <raise|lower|flatten|knoll|hill|mountain|plateau|terrace|valley|ditch|cliff|pond|lake|river|channel|bridge|water> [flags]');
     out.land = args.shift();
     if (out.title !== undefined && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--title names a pond, a lake, a river or a channel, not land ${out.land}`);
     if (out.flood && !['pond', 'lake', 'river', 'channel'].includes(out.land)) throw usage(`--flood is for a pond, a lake, a river or a channel, not land ${out.land}`);
@@ -1513,9 +1523,10 @@ export function requestOf(argv) {
     return { named: { file: absolute(files[0]), dry: rest.includes('--dry-run'), ...(terrain ? { terrain: absolute(terrain) } : {}) }, creator };
   }
   if (verb === 'export' || verb === 'import') {
-    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over' }, words = verb === 'import' ? rest.filter((w) => !(w in says)) : rest;
-    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine]' : '[file]'}`);
-    return { req: { op: verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}) }, creator };
+    const says = { '--without-them': 'without', '--with-land': 'land', '--over-mine': 'over' }, words = verb === 'import' ? rest.filter((w) => !(w in says) && w !== '--dry') : rest;
+    if (words.length > 1 || (verb === 'import' && (!words[0] || words[0].startsWith('--')))) throw usage(`${verb} ${verb === 'import' ? '<file> [--without-them] [--with-land] [--over-mine] [--dry]' : '[file]'}`);
+    // a look goes under an op of its own: a creator's process from before it refuses that one, and would bring in the file of an `import` it was only to look at
+    return { req: { op: verb === 'import' && rest.includes('--dry') ? 'import-look' : verb, file: absolute(words[0] ?? 'world.souls.json'), ...(verb === 'import' ? Object.fromEntries(Object.keys(says).filter((w) => rest.includes(w)).map((w) => [says[w], true])) : {}), ...(verb === 'import' ? under : {}) }, creator };
   }
   if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'make' || (verb === 'check' && rest[0] === 'make')) return { make: verb === 'make' ? makeOf(rest) : { ...makeOf(rest.slice(1)), dry: true }, creator };
@@ -2029,6 +2040,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
     if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
     words = ['place', kind, '--in', ground.id, '--at', where.at.join(',')];
   }
+  if (where.facing !== undefined) words.push('--facing', where.facing);
   const p = requestOf(words);
   let req = p.req, chose;
   try {
@@ -2405,7 +2417,7 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
-    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
     if (asked.relation) {
@@ -2471,7 +2483,7 @@ if (isMain(import.meta.url)) {
     }
     // A helper's seat sends every edit under its claim (#3727, souls#6581).
     const scoped = helperClaim(home, creator);
-    if (scoped && req && (req.op === 'edit' || req.op === 'check') && req.claim === undefined) req = { ...req, claim: scoped };
+    if (scoped && req && ['edit', 'check', 'import', 'import-look'].includes(req.op) && req.claim === undefined) req = { ...req, claim: scoped };
     if (asked.adopt) {
       // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
       const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
@@ -2569,7 +2581,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;

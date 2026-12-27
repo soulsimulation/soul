@@ -3457,6 +3457,7 @@ const OPS = new Set([
   'help',
   'history',
   'import',
+  'import-look',
   'inspect',
   'kept',
   'lie',
@@ -4267,7 +4268,7 @@ async function answer(req, conn = null) {
       }
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
-    case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
+    case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
