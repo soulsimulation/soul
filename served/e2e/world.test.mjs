@@ -52,6 +52,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { actEnd } from '../../src/cli/act-wait.mjs';
 import { request } from '../../src/daemon/client.mjs';
 import { runtimeOf } from '../../src/home/home.mjs';
+import { ownKindsDir } from '../../src/home/kinds-dir.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { programs } from '../../tools/kit.mjs';
 import { firstTry, readTrace } from '../../tools/client-eval/acts.mjs';
@@ -308,8 +309,8 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   stage('two Souls paired');
 
   // (b) The copy after pairing holds the world's kinds.
-  const kindFiles = readdirSync(join(A.home, 'kinds')).filter((f) => f.endsWith('.json'));
-  const heldKinds = kindFiles.map((f) => JSON.parse(readFileSync(join(A.home, 'kinds', f), 'utf8')).kind);
+  const kindsA = ownKindsDir(A.home, 'local'), kindFiles = readdirSync(kindsA).filter((f) => f.endsWith('.json') && !f.startsWith('.'));
+  const heldKinds = kindFiles.map((f) => JSON.parse(readFileSync(join(kindsA, f), 'utf8')).kind);
   for (const k of ['eden:bench', 'eden:chair', 'eden:door', 'eden:humanoid']) assert.ok(heldKinds.includes(k), `(b) A's copy holds ${k}: ${heldKinds.join(', ')}`);
 
   // Both join; each body is the one its own status names.

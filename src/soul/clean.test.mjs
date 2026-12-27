@@ -99,7 +99,7 @@ const KNOWN = {
   'src/creator/known-kinds.mjs': [1, 'a look and its name, matched by their hash and never printed here; what is said is of the world\'s own list'],
   'src/creator/named.mjs': [1, 'matched against a batch\'s names, not printed'],
   'src/creator/pack.mjs': [3, 'a kind\'s record, and the names a world has for its kinds, carried as they were written; what is said of them is cleaned (`said`)'],
-  'src/creator/souls-god.mjs': [9, 'kinds\' forms, sizes and states; field 110 read to be written again'],
+  'src/creator/souls-god.mjs': [2, 'kinds\' forms, sizes and states; field 110 read to be written again'],
   'src/creator/terrain/land.mjs': [1, 'a kind\'s whole record, compared with one made here, not printed'],
   'src/creator/things.mjs': [1, 'cleaned where it is listed (`selectOf`)'],
   'src/creator/world.mjs': [1, 'an import\'s old id, matched, not printed'],
