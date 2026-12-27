@@ -50,7 +50,7 @@ source, target, notes, pictures_near = sys.argv[sys.argv.index('--') + 1:][:4]
 with open(pictures_near, encoding='utf-8') as f: FOUND = json.load(f)
 kind = source.rsplit('.', 1)[-1].lower()
 home = os.path.realpath(os.path.dirname(source))
-said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
+said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'beside': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
 def done():
     with open(notes, 'w') as f: json.dump(said, f)
 def inside(path):
@@ -115,6 +115,7 @@ for i in list(bpy.data.images):
     if one and not at and named and not i.library:
         at = FOUND['names'].get(named.lower()) or FOUND['stems'].get(os.path.splitext(named.lower())[0])
         if at and os.path.basename(at).lower() != named.lower(): said['stood'].append([named, os.path.basename(at)])
+        if at and not inside(at): said['beside'].append(os.path.relpath(at, home).replace(os.sep, '/'))
     # From here on it has the name of the very file that was looked at, no link to it; one out of another file keeps its own.
     if at and i.library and os.path.realpath(near[0]) != at: at = None
     if at and not i.library: i.filepath = at; i.reload()
@@ -256,16 +257,24 @@ export function readByBlender(path, kind, { blender = blenderHere(), minutes = M
     if (!said || !existsSync(glb)) throw problem('blender.failed', 'Blender wrote no model');
     const size = statSync(glb).size;
     if (size > READS.file) throw tooMuch('what Blender makes of it, in bytes', size, READS.file);
-    const model = readGltf(glb), notes = [...model.notes], made = names(said.made);
-    if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
     const left = names([...new Set(said.left ?? [])]);
+    let model;
+    try {
+      model = readGltf(glb);
+    } catch (e) {
+      // Nothing is left without what was taken out: that is what the owner needs to hear.
+      if (e.code !== 'file.empty' || !left.length) throw e;
+      throw problem('blender.unknown-part', 'without what is not known to belong to the model it holds nothing', { where: left.slice(0, 3).join(', ') });
+    }
+    const notes = [...model.notes], made = names(said.made);
+    if (said.moves) notes.push(finding('movement.dropped', said.moves, { fixed_by_convert: 'ask', answer: '--still' }));
     for (const [name, taken] of (said.stood ?? []).slice(0, 20)) notes.push(stoodIn(name, taken));
     if (left.length) notes.push(finding('blender.left-out', left.length, { fixed_by_convert: false, where: left.slice(0, 3).join(', ') }));
     if (made.length) notes.push(finding('material.made-by-rule', made.length, { fixed_by_convert: false, where: made.slice(0, 5).join(', ') }));
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where }));
     }
-    return { ...model, notes, unitScale: said.unit > 0 ? said.unit : 1 };
+    return { ...model, notes, files: names([...new Set(said.beside ?? [])]), unitScale: said.unit > 0 ? said.unit : 1 };
   });
 }
 

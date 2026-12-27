@@ -144,11 +144,12 @@ test('pictures in `textures/` beside `source/` are found, also in another kind t
   assert.deepEqual([...m.files].sort(), ['../textures/wall.png', 'm.mtl', 'tex/Door.PNG'], 'what was read is told');
   const { json, bin } = openGlb(shapeGlb([ball(12, { across: true })], [{ name: 'paint', pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }]));
   json.buffers[0].uri = 'ball.bin';
-  json.images = [{ uri: 'pictures/red%20paint.jpg' }];
+  json.images = [{ uri: 'pictures/red%20paint.jpg' }, { uri: '../textures/Red%20Paint.png' }];
   json.textures = [{ source: 0 }];
   const gl = download({ 'ball.gltf': JSON.stringify(json), 'ball.bin': bin }, { 'textures/Red Paint.png': red });
   const g = await readModel(join(gl.source, 'ball.gltf'));
-  assert.deepEqual([g.pictures[0].kind, g.notes.find((n) => n.code === 'picture.stood-in').taken], ['png', 'Red Paint.png']);
+  assert.deepEqual([g.pictures.map((p) => p.kind), g.notes.filter((n) => n.code === 'picture.stood-in').map((n) => n.taken)], [['png', 'png'], ['Red Paint.png']]);
+  assert.deepEqual([...g.files].sort(), ['../textures/Red Paint.png', 'ball.bin']);
 });
 
 test("a model names no picture of the owner's: not in `Pictures/` beside it, not by a link, not hidden", async () => {
@@ -322,6 +323,7 @@ bpy.ops.export_scene.fbx(filepath=AT + '/a.fbx', path_mode='ABSOLUTE')
     const { source } = download({ [file]: readFileSync(join(made, file)) }, { 'textures/wall.png': red });
     const m = await readModel(join(source, file));
     assert.deepEqual([m.pictures.length, m.notes.filter((n) => /^picture/.test(n.code)).map((n) => [n.code, n.where, n.taken])], [1, [['picture.stood-in', 'Wall.psd', 'wall.png']]], file);
+    assert.deepEqual(m.files, ['../textures/wall.png'], `${file}: what was read is told`);
   }
 });
 
@@ -341,6 +343,14 @@ sign.modifiers.new('Letters', 'NODES').node_group = t
 smoke = bpy.data.volumes.new('Smoke'); smoke.filepath = ${JSON.stringify(secret)}; bpy.context.collection.objects.link(bpy.data.objects.new('Smoke', smoke))
 bpy.ops.wm.save_as_mainfile(filepath=AT + '/room.blend')
 bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_cube_add(size=1); cloth = bpy.context.object; cloth.name = 'Cloth'
+t = bpy.data.node_groups.new('Fall', 'GeometryNodeTree'); t.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); t.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+start, into, out, end = [t.nodes.new(n) for n in ('NodeGroupInput', 'GeometryNodeSimulationInput', 'GeometryNodeSimulationOutput', 'NodeGroupOutput')]
+into.pair_with_output(out)
+for a, b in ((start.outputs[0], into.inputs['Geometry']), (into.outputs['Geometry'], out.inputs['Geometry']), (out.outputs['Geometry'], end.inputs[0])): t.links.new(a, b)
+cloth.modifiers.new('Fall', 'NODES').node_group = t
+bpy.ops.wm.save_as_mainfile(filepath=AT + '/fall.blend')
+bpy.ops.wm.read_factory_settings(use_empty=True)
 with bpy.data.libraries.load(AT + '/room.blend', link=True) as (there, here): here.objects = ['Sign']
 bpy.context.collection.objects.link(here.objects[0])
 bpy.ops.wm.save_as_mainfile(filepath=AT + '/linked.blend')
@@ -352,6 +362,8 @@ bpy.ops.wm.save_as_mainfile(filepath=AT + '/linked.blend')
   // The same thing taken from another file beside it.
   const linked = await readModel(join(at, 'linked.blend'));
   assert.deepEqual([trianglesOf(linked.pieces), linked.notes.find((n) => n.code === 'blender.left-out').where], [12, 'node Import Text (Letters)']);
+  // The whole shape goes through what is not known: nothing is left, and that is said, not only that the file is empty.
+  await assert.rejects(readModel(join(at, 'fall.blend')), (e) => e.code === 'blender.unknown-part' && /Simulation.*\(Fall\)/.test(e.where ?? e.message));
 });
 
 test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {
