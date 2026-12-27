@@ -10,8 +10,9 @@ test('soulsimulation/soulsimulation#11141: status names what stays open, why, an
   assert.deepEqual([rest.length, more, hedge.id, hedge.name, wall.id, wall.name], [0, undefined, 'b', undefined, 'd', 'The long wall']);
   assert.equal(hedge.say, 'Souls still walk through this hedge: somebody was in it when the world last started. It closes at the next start that finds nobody there; to close it now, take it away and lay it again.');
   assert.match(wall.say, /^Souls still walk through this garden wall:/);
-  const [fence] = leftOpen(new Map([thing('f', 3, { kind: 'eden:fence@3', entry: 'eden:fence' })])).left_open;
-  assert.equal(fence.say, 'Souls still walk through this fence: a gate or a door stands in it, and it has no opening. Give it one (its field 172: [[how far along its line, how wide]], mm) or take the gate away, and the rest closes at the next start.');
+  const [fence, yard] = leftOpen(new Map([3, 4].map((mark) => thing(`f${mark}`, mark, { kind: 'eden:fence@3', entry: 'eden:fence' })))).left_open;
+  assert.equal(fence.say, 'Souls still walk through this fence: a gate stands in it, and it has no opening. Give it an opening (its field 172: [[how far along its line, how wide]], mm) or take the gate away, and the rest closes at the next start.');
+  assert.equal(yard.say, 'Souls still walk through this fence: it would shut in a house, or something to sit or lie on. Give it an opening (its field 172: [[how far along its line, how wide]], mm), and the rest closes at the next start.');
 });
 
 test('soulsimulation/soulsimulation#11141: nothing is said when nothing stays open, and many are counted', () => {

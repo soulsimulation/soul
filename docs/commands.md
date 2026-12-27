@@ -220,7 +220,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
-| `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it or a gate or a door stands in it | skills/creator.md | 0.1.0 |
+| `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
 | `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
 | `stop` | `stop` | none of its own | none | 0.1.0 |
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |
