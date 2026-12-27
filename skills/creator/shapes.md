@@ -22,7 +22,9 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
 
 - Each also takes `yaw` (about the upright), `pitch`, `roll`; there is no `rot`. `scale` [x, y, z].
 - Colour: `color` "#rrggbb", or `tint`, a name in the kit's `palette`, so that `recolor --part` finds it.
-- `material`: wood, stone, plaster, brick, glass, metal, fabric, thatch, tile, ceramic, grass, water, sand, leaf, bark,
-  paint, plastic, paper ...; never a colour's name. `glow` 0 to 1.
-- `segments` 3 to 32; 2 to 64 points; at most 96 shapes. No holes, no loft, no `repeat`, `mirror` or `$params`.
+- `material`: wood, stone, plaster, brick, glass, metal, fabric, thatch, tile, ceramic, grass, water, sand, gravel,
+  asphalt, cobble, dirt, rock, moss, mud, snow, leaf, bark, fur, feather, paint, plastic, paper, rubber, emissive;
+  never a colour's name. `glow` 0 to 1.
+- `segments` 3 to 32; 2 to 64 points; at most 96 shapes. No holes, no loft, no `pattern`,
+  no `repeat`, `mirror` or `$params`.
 - `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. Then look: `look <id>`.

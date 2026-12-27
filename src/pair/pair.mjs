@@ -6,7 +6,7 @@
 // souls#6346): the world's `/v1/bootstrap` beside its gateway first, else what it advertises in `views/world.json`
 // (R16b, #3480; `--advert`, else `<directory>/w/<world>/views/world.json`). Neither: no `history`, a `historyNote`,
 // and the pairing still succeeds.
-// Then it fetches the world's kind entries into `<home>/kinds/` from the gateway (#3760, `refreshEntries`), which
+// Then it fetches the world's kind entries into `<home>/kinds/<world>/` from the gateway (#3760, `refreshEntries`), which
 // the daemon does again at each sign-in, so a restarted or changed world's kinds reach the client's own checks. A
 // world's creator also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960), which
 // its edits are checked against: without it every library kind is `edit.kind-unknown`.
@@ -31,6 +31,7 @@ import { writeGuide } from '../home/guide.mjs';
 import { historyOf, standing, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome, readJson } from '../home/home.mjs';
+import { entriesMark, ownKindsDir, ownMark } from '../home/kinds-dir.mjs';
 import { moveHeld, putPrivate } from '../home/held.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { seatId } from '../home/seats.mjs';
@@ -58,15 +59,16 @@ export function entriesOf(gateway) {
 
 /**
  * The world's kind entries (#3760): fetched from the gateway's `GET /v2/entries` with the Soul's token, sent with the
- * tag of the last copy kept (`<home>/kinds/.entries-<world>.json`), so an unchanged world sends nothing. Each entry is
- * written as `<home>/kinds/<kind, : as .>.json`, where the checks read them (`check/state.mjs` `kindsIn`), and an
- * entry this world sent before and no longer does is removed. The world's activities as it serves them (one
+ * tag of the last copy kept (`<home>/kinds/<world>/.entries.json`), so an unchanged world sends nothing. Each entry is
+ * written as `<home>/kinds/<world>/<kind, : as .>.json`, where the checks read them (`check/state.mjs` `kindsIn`, in the
+ * folder `home/kinds-dir.mjs` names: a world of the same home on another release has its own), and an entry this world
+ * sent before and no longer does is removed. The world's activities as it serves them (one
  * `souls-activities/1` record after the entries: each one's served name, card, distance and place) go to
  * `<home>/kinds/.activities-<world>.json` (`activitiesServed`), removed when the world sends none. Resolves to
  * `{entries, changed}`; rejects on a refusal.
  */
 export async function refreshEntries({ home, world, gateway, token, within = 10000 }) {
-  const dir = join(home, 'kinds'), mark = join(dir, `.entries-${encodeURIComponent(world)}.json`);
+  const dir = ownKindsDir(home, world), mark = ownMark(home, world);
   let held = {};
   try { held = JSON.parse(readFileSync(mark, 'utf8')); } catch { /* none kept yet */ }
   if (!(held.files ?? []).every((f) => existsSync(join(dir, f)))) held = { files: held.files }; // a file gone: fetch all
@@ -164,7 +166,7 @@ export function noReachServed(home, world) {
 /** soulsimulation/soulsimulation#11070: the kinds this very world walks along the line they are laid on (`geometry.deck` in the
  *  entries it sent, `refreshEntries`). The files of the entries are one for all worlds of a home, so they can't say it. */
 export function walksServed(home, world) {
-  try { return cleanEntry(JSON.parse(readFileSync(join(home, 'kinds', `.entries-${encodeURIComponent(world)}.json`), 'utf8'))).walks ?? []; } catch { return []; }
+  try { return cleanEntry(JSON.parse(readFileSync(entriesMark(home, world), 'utf8'))).walks ?? []; } catch { return []; }
 }
 
 const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComponent(world)}.json`);

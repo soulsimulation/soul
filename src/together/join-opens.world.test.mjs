@@ -88,7 +88,7 @@ before(async () => {
   for (const d of daemons.slice(0, -1)) await waitFor(async () => { const s = await request(d.socket, { op: 'status' }); return s.connected && !s.syncing; });
   await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
   // No kind is laid in a home: each gets them from its world at its sign-in, as a real Soul's does; the mark comes last.
-  for (const h of [...homes, godHome]) await waitFor(() => existsSync(join(h, 'kinds', '.entries-local.json')));
+  for (const h of [...homes, godHome]) await waitFor(() => existsSync(join(h, 'kinds', 'local', '.entries.json')));
 });
 
 after(async () => {

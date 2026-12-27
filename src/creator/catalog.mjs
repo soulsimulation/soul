@@ -1,6 +1,6 @@
 // The library of kinds, searched on this machine (#3696, parity row 54): `catalog`, `find`, `recommend` and
 // `taxonomy`, as today's eden-god has them, read from the world's kind entries the pairing keeps in the home
-// (`<home>/kinds/*.json`, souls-entry/1, #3760). Nothing is asked of a server: no words resolver, no catalogue route.
+// (`<home>/kinds/<world>/*.json`, souls-entry/1, #3760). Nothing is asked of a server: no words resolver, no catalogue route.
 //
 // A kind's words are its own: its name, its card's text, category and synonyms (keys into its `text`), and its
 // look's tags. What it offers is what Souls can do with it: its slots (by name and posture), forms, point roles and
@@ -21,12 +21,12 @@
 // `find` and `recommend` leave such kinds out and say how many (`left_out`); `--undrawn` keeps them, each marked
 // `drawn: false`.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { kindsIn } from '../check/state.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { noteOf } from './receipt-note.mjs';
 import { cleanName } from '../soul/clean.mjs';
+import { entriesMark, kindsDir, kindsDirs, ownKindsDir } from '../home/kinds-dir.mjs';
 import { waterCommand } from './terrain/water.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
@@ -43,18 +43,17 @@ const singular = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y
 const said = (e, key) => cleanName(typeof e.text?.[key] === 'string' ? e.text[key] : key, Infinity);
 
 /**
- * The entries a world's creator reads: those the pairing fetched for `world` (its mark file lists them), else every
- * entry in the home's kinds folder.
+ * The entries a world's creator reads: those in `world`'s own folder. While it has none (a home of before,
+ * `home/kinds-dir.mjs`), those its mark file lists of the one folder, else every entry there.
+ * With no `world` (a home where no creator is paired yet): what any world of the home keeps.
  */
 export function libraryOf(home, world) {
-  const dir = join(home, 'kinds');
-  const all = kindsIn(dir);
-  const mark = world && join(dir, `.entries-${encodeURIComponent(world)}.json`);
-  if (!mark || !existsSync(mark)) return Object.values(all);
-  let files = [];
-  try { files = JSON.parse(readFileSync(mark, 'utf8')).files ?? []; } catch { return Object.values(all); }
+  const dirs = world ? [kindsDir(home, world)] : kindsDirs(home), all = Object.values(Object.assign({}, ...dirs.map((d) => kindsIn(d))));
+  if (!world || dirs[0] === ownKindsDir(home, world)) return all;
+  let files;
+  try { files = JSON.parse(readFileSync(entriesMark(home, world), 'utf8')).files ?? []; } catch { return all; }
   const mine = new Set(files.map((f) => f.replace(/\.json$/, '')));
-  return Object.values(all).filter((e) => mine.has(e.kind.replaceAll(':', '.')));
+  return all.filter((e) => mine.has(e.kind.replaceAll(':', '.')));
 }
 
 /** Whether the page draws the kind: its entry has a `looks` section. */
