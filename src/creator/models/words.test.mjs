@@ -96,6 +96,8 @@ test('what was changed is one line, and names only what changed', () => {
   );
   const same = { bytes: 1e5, triangles: 900, pictures: [], outline: { most_mm: 0, nearly_all_mm: 0 } };
   assert.match(inOneLine(same, same, false, { where: 'a, b, c', measured: 5 }), /unchanged\. Left out: a, b, c and 2 more\.$/);
+  assert.match(inOneLine(same, same, false, null, { measured: 2 }), /unchanged\. It stands still: its movement is left out, because making it lighter/);
+  assert.match(inOneLine(same, same, false, null, { measured: 0 }), /unchanged\.$/, 'bones that nothing moves');
   assert.doesNotMatch(
     inOneLine({ bytes: 4e6, triangles: 900, pictures: [] }, { bytes: 1e5, triangles: 900, pictures: [], outline: { most_mm: 0, nearly_all_mm: 0 } }),
     /triangles|picture|\n/,
