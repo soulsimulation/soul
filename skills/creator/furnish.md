@@ -13,7 +13,7 @@ When: buildings, furnishing, placing beside, on, in rows.
 - Where things go, from your copy (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
   `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
   (the nearest free). A name two things share: `name-ambiguous`, ids in `choices`.
-- `place <kind> --at x,z` (ground height) or `move` by relation (`chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
+- `place <kind> --at x,z` stands on what lies there: a room's floor, a pier's or bridge's deck, else the ground (`stands_in` names a room or deck). By relation, as `move` (`chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
   north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
 - Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
@@ -21,6 +21,6 @@ When: buildings, furnishing, placing beside, on, in rows.
   most 64; `--facing` turns all). One refusal places none: `check` first.
 - Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);
   `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
-  `--field 15=<its kind>`).
+  `--field 15=<its kind>`). They take `--title`, `--alias` and `--use` too.
 - `node ~/.souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here; open the
   file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).

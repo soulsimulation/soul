@@ -862,7 +862,7 @@ export function handled(ops) {
 const recordIn = (entry) => { if (typeof entry !== 'string') return entry; try { return JSON.parse(entry); } catch { return null; } };
 
 /** The batch a verb's words make. */
-export function opsOf(verb, words, { related = false } = {}) {
+export function opsOf(verb, words, { related = false, turned = false } = {}) {
   const args = [...words];
   if (verb === 'batch') {
     let ops;
@@ -879,10 +879,13 @@ export function opsOf(verb, words, { related = false } = {}) {
     const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
     if (fields[F_SCALE] !== undefined) throw Object.assign(new Error(NO_SIZE), { code: 'set.size' });
-    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
+    const how = 'place <kind> --at x,z | x,y,z [--in <id>] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]';
+    if (!args[0]) throw usage(how);
+    // with no parent named, what lies at the point is it: a room, a deck, the open ground (`stands-in.mjs`)
+    if (into === undefined && (at === undefined || slot !== undefined)) throw usage(`${slot !== undefined ? '--slot goes with --in <id>: name the thing whose place it is' : `where does ${args[0]} go? --at x,z in metres, --in <id>, or beside, near, on or against a thing (--near <id>)`}. ${how}`);
     noMore(args, 1, 'place <kind> --in <id> ...; `help furnish` has every form', '`--facing <id|n|e|s|w>` turns it');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
-    const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
+    const one = titled({ op: 'place', kind: args[0], ...(into !== undefined ? { in: node(into) } : {}), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
     if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? placeAt(at) : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
@@ -894,7 +897,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     noMore(args, 1, 'move <id> --at x,y,z | x,z [--slot n], --facing, --beside or --in; several: move <id> <id> --by dx,dz', '`--facing <id|n|e|s|w>` turns it, as does `move <id> --by dx,dz --yaw r`');
     // souls#6464: into another parent; the client makes it one batch of remove and place (state.mjs reparentOps)
     if (into !== undefined) {
-      if (args.length !== 1 || related || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z]: no relation, no --slot');
+      if (args.length !== 1 || (related && !turned) || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z] [--facing <id|n|e|s|w>]: no --slot and no other relation');
       return [{ op: 'move', node: node(args[0]), in: node(into), ...(at ? placeAt(at) : {}) }];
     }
     if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z | x,z [--slot n] (or --beside, --facing, --in)');
@@ -1198,7 +1201,9 @@ export function withAnnounce(ops, { words, minutes, start }) {
   const name = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0))) + 1;
   // #8543: tied to the thing (its place link), as an event at it is: the calendar names a notice's place by that link
   const tie = Number.isInteger(thing.name) ? [{ op: 'link', name: name + 1, type: `${ENTRY.kind.split(':')[0]}:place`, ends: [name, thing.name], owner: 0, bare: true }] : [];
-  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, ...(thing.on_ground ? { on_ground: thing.on_ground } : {}), name })), ...tie];
+  // a thing with no parent named: its notice stands in what lies there too
+  const beside = ({ in: into, ...o }) => (thing.in === undefined ? o : { ...o, in: into });
+  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...beside(o), ...(thing.on_ground ? { on_ground: thing.on_ground } : {}), name })), ...tie];
 }
 
 /** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
@@ -1342,7 +1347,7 @@ export function worldVerbOf(verb, words) {
   const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
-  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field'] }[verb] ?? [];
+  const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use'] }[verb] ?? [];
   noMore(args.filter((w) => !later.includes(w)), Infinity, `${verb} takes ${[...flags.map((f) => `--${f}`), ...later].join(' ') || 'no flag'}`.slice(0, 100));
   if (verb === 'strike' && out.at === undefined && args[0] !== undefined) out.at = args.shift();
   if (verb === 'time') {
@@ -1364,8 +1369,10 @@ export function worldVerbOf(verb, words) {
   }
   if (verb === 'place') {
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
+    const title = takeOpt(args, '--title') ?? takeOpt(args, '--name'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
+    Object.assign(fields, titled({ op: 'place', ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) }).fields);
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--title \'<name>\'] [--field n=v]');
     out.kind = args.shift();
     // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
     // an activity thing's places are laid out in it, as many as fit
@@ -1602,7 +1609,8 @@ export function requestOf(argv) {
   // in from describe.
   const other = relation && [relation.beside, relation.near, relation.against, relation.along, relation.between?.[0], relation.inside].find((x) => x !== undefined);
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
-  const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined });
+  const turned = !!relation && Object.keys(relation).every((k) => k === 'facing'); // it says which way, not where
+  const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined, turned });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
   return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}) };
 }
@@ -1734,7 +1742,7 @@ export function resolve(req, relation, world) {
     if (self?.moving && !self.now && !turned[0].at) throw Object.assign(new Error(`${self.id} is under way: it can be turned when it stands`), { code: 'relation-moving' });
     const point = COMPASS[relation.facing];
     for (const o of turned) {
-      const here = o.at ?? self?.at;
+      const here = o.at ?? (o.in === undefined ? self?.at : undefined); // into another parent with no spot yet: only a compass point
       let d;
       if (point) d = point;
       else {
@@ -1746,9 +1754,9 @@ export function resolve(req, relation, world) {
     }
     // R8a: a row or grid all face the compass point
     if (point) for (const o of ops) if (o.op === 'place') o.yaw = ops[0].yaw;
-    if (op.op === 'move') op.at ??= self.at;
+    if (op.op === 'move' && op.in === undefined) op.at ??= self.at;
   }
-  if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
+  if (ops[0].op === 'move' && !ops[0].at && ops[0].in === undefined) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
   // soulsimulation/soulsimulation#9775: beside what moves is beside where it last was, and the answer says so
   const by = [...new Set([relation.beside, relation.near, relation.against, relation.inside, relation.facing, ...(relation.between ?? [])].map((id) => nodes.get(String(id))))].filter((n) => (n?.moving || n?.now) && n.at);
   const moving = by.length ? { moving: by.map((n) => `${n.id} is ${n.moving ? 'moving' : 'away'}: this is by where it ${n.now ? 'was put' : 'last was'}, ${n.at.map(metres).join(',')} in ${n.parent}${n.now ? `; it is at ${n.now.map(metres).join(',')} now` : ''}`) } : null;

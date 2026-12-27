@@ -28,6 +28,7 @@ import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
+import { withParents } from '../creator/stands-in.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
@@ -489,7 +490,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.stands ? { stands_in: w.stands.map(({ name, ...s }) => ({ ...(a.names?.[name] === undefined ? {} : { id: a.names[name] }), ...s })) } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
   out[SENT_MS] = ms;
@@ -953,7 +954,28 @@ async function liftOf() {
 
 /** souls#8059, soulsimulation/soulsimulation#9634: a thing given no height stands at the ground's height there, and a
  *  move given no turn keeps the thing's (`creator/things.mjs` groundedOps). */
-async function grounded(ops) {
+async function grounded(given) {
+  const { ops, stands } = parented(given), g = await onGround(ops);
+  return g.ok === false || !stands.length ? g : { ...g, stands };
+}
+
+/** The batch with a parent for each new thing given a point and none, or the open ground where a deck lies over it
+ *  (`creator/stands-in.mjs`). */
+function parented(ops) {
+  const at = (o) => o?.op === 'place' && Array.isArray(o.at);
+  if (!Array.isArray(ops) || !ops.some(at)) return { ops, stands: [] };
+  const rows = rowsOf(copy), ground = [...rows.values()].find(isGround)?.id, kinds = { ...pins().boot, ...pins().own }, entries = heldKinds();
+  const list = (k) => kinds[k]?.admits ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1].admits;
+  const owner = (k) => (kinds[k] ?? Object.entries(kinds).find(([n]) => n.split('@')[0] === String(k).split('@')[0])?.[1])?.owner ?? entries[k]?.owner;
+  const fieldsOf = (r) => { const out = {}; for (const f of [11, F_SURFACES, 173]) { const v = r.fields?.get(f) ?? r.fields?.get(BigInt(f)); if (v !== undefined) out[f] = v; } return out; };
+  return withParents(ops, {
+    ground,
+    nodes: () => [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, fields: fieldsOf(r), pose: { at: r.pos ?? [0, 0, 0], orientation: r.rot ?? [2 ** 30, 0, 0, 0] } })),
+    may: (id, kind) => { const a = list(rows.get(id)?.entry ?? rows.get(id)?.kind); return !a || a.some((x) => x === kind || x === String(kind).split('@')[0] || x === (owner(kind) ?? 'thing')); },
+  });
+}
+
+async function onGround(ops) {
   const flat = Array.isArray(ops) && ops.some((o) => o?.on_ground);
   if (!flat && !(Array.isArray(ops) && ops.some((o) => o?.op === 'move'))) return { ops };
   // the ground's heights are read only for an edit that asks for them
