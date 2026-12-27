@@ -33,6 +33,7 @@ test('place takes --yaw, in radians as move does, and --what', () => {
   assert.deepEqual(opsOf('place', ['eden:bench', '--at', '1,0,2', '--row', '2', '--gap', '2', '--yaw', '3.14159'])
     .map((o) => o.yaw), [180_000, 180_000], 'each of a row');
   assert.throws(() => opsOf('place', ['eden:bench', '--at', '1,2', '--yaw', 'north']), /radians/);
+  assert.throws(() => opsOf('place', ['eden:bench', '--at', '1,2', '--yaw', '90']), /90 is more than a turn: a quarter turn is 1\.5708/);
   assert.throws(() => requestOf(['place', 'eden:bench', '--at', '1,2', '--yaw', '1', '--facing', 'n']), /not both/);
   assert.throws(() => requestOf(['place', 'eden:bench', '--near', '9-1', '--yaw', '1']), /--near chooses a spot/);
 });
@@ -40,6 +41,7 @@ test('place takes --yaw, in radians as move does, and --what', () => {
 test('a turn in a JSON batch is radians too; the world\'s own thousandths of a degree still pass', () => {
   const turn = (yaw) => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:bench', at: [1, 0, 2], yaw }])])[0].yaw;
   assert.deepEqual([0.5, -1.5708, 0, 90_000].map(turn), [28_648, 270_000, 0, 90_000]);
+  for (const degrees of [90, -45, 360]) assert.throws(() => turn(degrees), /more than a turn/, 'nobody means a thousandth of a degree by these');
   const at = (...xz) => opsOf('batch', [JSON.stringify([{ op: 'place', name: 1, kind: 'eden:bench', at: xz }])])[0];
   assert.deepEqual([at(1, 2).at, at(1, 2).on_ground, at(1, 0, 2).on_ground], [[1000, 0, 2000], true, undefined], 'and x,z is on the ground there');
 });
