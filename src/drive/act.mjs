@@ -70,7 +70,8 @@ export function wheelAct(e, id) {
 function asNamed(at, said, ctx) {
   const car = ctx.rows.get(ctx.car), seat = ctx.rows.get(ctx.me.parent), on = at?.row ?? (seat && lineWheel(ctx.entryOf(seat)) ? seat : null);
   if (!car || on?.id === car.id) return;
-  const get = [...(on ? ['rise'] : []), wheelAct(ctx.entryOf(car), car.id), ...(said ? [`drive:${said}`] : [])];
+  // the place goes into the command as an id, a point or plain words: a mark in a name, an apostrophe, would end its quotes
+  const get = [...(on ? ['rise'] : []), wheelAct(ctx.entryOf(car), car.id), ...(said && /^[\p{L}\p{M}\p{N} .,-]+$/u.test(said) ? [`drive:${said}`] : [])];
   throw refuse('drive-wrong-vehicle', `you named ${nameSaid(car.name)} (${car.id}), and you sit in ${on ? `${nameSaid(on.name)} (${on.id})` : 'nothing you can drive'}: nothing was driven. Take its wheel first${at ? ', or act drive:<place> in the one you sit in' : ''}`,
     get.length > 1 ? steps(...get) : { act: get[0] });
 }

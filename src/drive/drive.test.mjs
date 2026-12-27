@@ -616,6 +616,8 @@ test('soulsimulation#11390: a steer that names a car goes in that car or in none
   const out = refusal(() => driveAct('the inn', { ...two({}), car: id(6) }));
   assert.deepEqual([out.code, out.try.command], ['drive-wrong-vehicle', `plan 'act ride:${id(6)}' 'act drive:the inn'`]);
   assert.match(out.message, /you sit in nothing you can drive/);
+  // a name that would end the command's quotes is left out of it
+  for (const said of ["Ada's inn", "x'; echo hi; echo 'y", 'a "b"']) assert.deepEqual(refusal(() => driveAct(said, { ...two({}), car: id(6) })).try, { act: `ride:${id(6)}` }, said);
   // the place is itself a car: driven to where it stands, never got into; one under way, or the car itself, is no place
   const there = driveAct(id(6), { ...on, car: id(3) });
   assert.deepEqual([there.word, there.car, there.goal.id], [undefined, id(3), id(6)]);
