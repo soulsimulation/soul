@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { importsAgents, mergeSoulGuide } from '../soul/home.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { folderOf, soulsWithTokens, worldsOf } from './home.mjs';
+import { slugOf } from './world-key.mjs';
 import { cleanName } from '../soul/clean.mjs';
 
 function readConfig(root) {
@@ -20,8 +21,10 @@ function readConfig(root) {
  * bare key (first day, 27 Nov: "in eden" beside a page titled "Eden 2026" read as two worlds).
  */
 export function worldLabel(key, world) {
-  if (typeof world?.name === 'string' && cleanName(world.name, 60)) return cleanName(world.name, 60);
-  try { const u = new URL(world?.url); return /\/w\/[^/]+/.test(u.pathname) ? `${u.origin}${u.pathname.replace(/\/$/, '')}` : `${u.origin}/w/${key}`; } catch { return `the world at \`/w/${key}\``; }
+  const name = typeof world?.name === 'string' ? cleanName(world.name, 60) : '', slug = slugOf(key, world);
+  // the second world of a name in this home: its address beside it, since another here is called the same
+  if (name) return slug === key ? name : `${name} (${worldLabel(key, { ...world, name: undefined })})`;
+  try { const u = new URL(world?.url); return /\/w\/[^/]+/.test(u.pathname) ? `${u.origin}${u.pathname.replace(/\/$/, '')}` : `${u.origin}/w/${slug}`; } catch { return `the world at \`/w/${slug}\``; }
 }
 
 /** Who lives here: each Soul with a token, its name when the home has one, its world, and one command to look. */

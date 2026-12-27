@@ -1992,7 +1992,7 @@ function dial() {
       if (kind === 'outcome') {
         if (a === 'token.refused') { log('token.refused'); note({ kind: 'token-refused' }); refusals++; sock.refused = true;
           if (isTaken() && !stopping) {
-            try { noteTaken(home, soul); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
+            try { noteTaken(home, soul, seat.gateway); } catch (e) { log(`taken: not noted (${e.code ?? e.message})`); }
             log('this computer may not play this Soul any longer: ending');
             setTimeout(() => stop(null), TAKEN_TOLD_MS); // those waiting have read why by then
           }
@@ -3505,12 +3505,12 @@ const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second 
 const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
-// the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
+// the world's name when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
 // (intent_limits.txt), and a placed world's key is its 67-byte instance name (place-world.sh), which no verb fits.
 const NS_MOST = 32;
 // soulsimulation/soulsimulation#11090: a world called like a prefix of the engine's own acts (`carry:turn`, `activity:join`) lends its name to none.
 const ENGINE_NS = new Set(['souls', 'life', 'hands', 'activity', 'carry', 'carrier', 'part']);
-const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && !ENGINE_NS.has(seat.world) ? seat.world : 'world';
+const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.slug) && seat.slug.length <= NS_MOST && !ENGINE_NS.has(seat.slug) ? seat.slug : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
 const PASSIVE = new Set(['bind-acts', 'told', 'printed', 'away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
