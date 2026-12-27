@@ -115,14 +115,24 @@ export function modelOf(json, bin, beside = null) {
     }
     return b.subarray(from, from + long);
   };
+  // Where the file says, else by its name where a download has it. A way out of the model's folder is refused when there is none.
+  const pictureAt = (uri, what) => {
+    let there = null, no = null;
+    try {
+      there = inside(uri, what, beside, PICTURE);
+    } catch (e) {
+      if (e.code !== 'file.outside') throw e;
+      no = e;
+    }
+    if (there) return there;
+    const found = typeof uri === 'string' ? beside?.picture(named(uri)) : null;
+    if (!found && no) throw no;
+    if (found?.as) notes.push(stoodIn(lastOf(named(uri)), found.as));
+    return found?.bytes ?? null;
+  };
   const pictures = (json.images ?? []).map((im, i) => {
     const v = json.bufferViews?.[im.bufferView],
-      near = (there) => {
-        const found = there ? null : beside?.picture(named(im.uri));
-        if (found?.as) notes.push(stoodIn(lastOf(named(im.uri)), found.as));
-        return there ?? found?.bytes ?? null;
-      },
-      bytes = v ? lying(v) : im.uri !== undefined ? near(inside(im.uri, `picture ${i}`, beside, PICTURE)) : Buffer.alloc(0);
+      bytes = v ? lying(v) : im.uri !== undefined ? pictureAt(im.uri, `picture ${i}`) : Buffer.alloc(0);
     if (!bytes) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where: nameOf(lastOf(im.uri), '') }));
     }

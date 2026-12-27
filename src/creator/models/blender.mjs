@@ -50,7 +50,7 @@ source, target, notes, pictures_near = sys.argv[sys.argv.index('--') + 1:][:4]
 with open(pictures_near, encoding='utf-8') as f: FOUND = json.load(f)
 kind = source.rsplit('.', 1)[-1].lower()
 home = os.path.realpath(os.path.dirname(source))
-said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
+said = {'made': [], 'gone': [], 'left': [], 'stood': [], 'beside': [], 'moves': 0, 'unit': 1.0, 'elsewhere': None, 'unknown': None}
 def done():
     with open(notes, 'w') as f: json.dump(said, f)
 def inside(path):
@@ -115,6 +115,7 @@ for i in list(bpy.data.images):
     if one and not at and named and not i.library:
         at = FOUND['names'].get(named.lower()) or FOUND['stems'].get(os.path.splitext(named.lower())[0])
         if at and os.path.basename(at).lower() != named.lower(): said['stood'].append([named, os.path.basename(at)])
+        if at and not inside(at): said['beside'].append(os.path.relpath(at, home).replace(os.sep, '/'))
     # From here on it has the name of the very file that was looked at, no link to it; one out of another file keeps its own.
     if at and i.library and os.path.realpath(near[0]) != at: at = None
     if at and not i.library: i.filepath = at; i.reload()
@@ -273,7 +274,7 @@ export function readByBlender(path, kind, { blender = blenderHere(), minutes = M
     for (const where of names([...new Set(said.gone)].slice(0, 20))) {
       notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where }));
     }
-    return { ...model, notes, unitScale: said.unit > 0 ? said.unit : 1 };
+    return { ...model, notes, files: names([...new Set(said.beside ?? [])]), unitScale: said.unit > 0 ? said.unit : 1 };
   });
 }
 

@@ -144,11 +144,12 @@ test('pictures in `textures/` beside `source/` are found, also in another kind t
   assert.deepEqual([...m.files].sort(), ['../textures/wall.png', 'm.mtl', 'tex/Door.PNG'], 'what was read is told');
   const { json, bin } = openGlb(shapeGlb([ball(12, { across: true })], [{ name: 'paint', pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }]));
   json.buffers[0].uri = 'ball.bin';
-  json.images = [{ uri: 'pictures/red%20paint.jpg' }];
+  json.images = [{ uri: 'pictures/red%20paint.jpg' }, { uri: '../textures/Red%20Paint.png' }];
   json.textures = [{ source: 0 }];
   const gl = download({ 'ball.gltf': JSON.stringify(json), 'ball.bin': bin }, { 'textures/Red Paint.png': red });
   const g = await readModel(join(gl.source, 'ball.gltf'));
-  assert.deepEqual([g.pictures[0].kind, g.notes.find((n) => n.code === 'picture.stood-in').taken], ['png', 'Red Paint.png']);
+  assert.deepEqual([g.pictures.map((p) => p.kind), g.notes.filter((n) => n.code === 'picture.stood-in').map((n) => n.taken)], [['png', 'png'], ['Red Paint.png']]);
+  assert.deepEqual([...g.files].sort(), ['../textures/Red Paint.png', 'ball.bin']);
 });
 
 test("a model names no picture of the owner's: not in `Pictures/` beside it, not by a link, not hidden", async () => {
@@ -322,6 +323,7 @@ bpy.ops.export_scene.fbx(filepath=AT + '/a.fbx', path_mode='ABSOLUTE')
     const { source } = download({ [file]: readFileSync(join(made, file)) }, { 'textures/wall.png': red });
     const m = await readModel(join(source, file));
     assert.deepEqual([m.pictures.length, m.notes.filter((n) => /^picture/.test(n.code)).map((n) => [n.code, n.where, n.taken])], [1, [['picture.stood-in', 'Wall.psd', 'wall.png']]], file);
+    assert.deepEqual(m.files, ['../textures/wall.png'], `${file}: what was read is told`);
   }
 });
 
