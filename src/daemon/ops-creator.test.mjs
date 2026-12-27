@@ -922,6 +922,13 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
   const bare = await intoHeld();
   assert.deepEqual([bare.ok, bare.placed, bare.not_held], [true, 2, [{ kind: 'eden:cup', at: '0,0', with_in_it: 1 }, { kind: 'eden:cup', at: '0,0', with_in_it: 1 }]], JSON.stringify(bare));
   assert.match(bare.say, /4 in what does not hold it in this world \(`not_held`\)/);
+  // an edit that holds a link alone is refused by the link's own name: a link has a type, and no kind
+  const tied = worldIn('tied'), intoTied = await tied.client(''), linkFile = join(home, 'link.json'), linked = JSON.parse(readFileSync(file, 'utf8'));
+  linked.nodes[2].links = [{ id: `${F}-20`, type: 'eden:doorway', ends: [`${F}-2`, `${F}-3`], owner: 0 }]; linked.nodes[2].fields = { 41: [[{ id: `${F}-20` }, 1]] }; writeFileSync(linkFile, JSON.stringify(linked));
+  tied.not = (ops) => (ops[0].op === 'link' ? 'edit.link-not-admitted' : null);
+  const untied = await intoTied(linkFile);
+  assert.deepEqual([untied.ok, untied.code], [false, 'edit.link-not-admitted'], JSON.stringify(untied));
+  assert.match(untied.detail, /the first link "eden:doorway"\)/);
   // a world that takes things as they stood is told what of the file stands there; one that says no to it gets them as any edit
   for (const says of [true, false]) {
     const w = worldIn(`stood-${says}`), into = await w.client('');
