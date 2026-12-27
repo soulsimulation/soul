@@ -34,6 +34,19 @@ try {
       for (const id of made.slice(1)) if (id) await runs(['remove', id]);
       await sleep(500);
     }
+    // many things of one place: 55 in one batch, and ten one by one
+    for (let k = 0; k < 3; k++) {
+      const spot = (i) => [-60 + (i % 11) * 3, 0, 60 + Math.floor(i / 11) * 3];
+      const r = await runs(['batch', JSON.stringify(Array.from({ length: 55 }, (_, i) => ({ op: 'place', name: i + 1, kind: 'eden:bench', in: ground, at: spot(i) })))]);
+      (T['55 things, one batch'] ??= []).push(r); if (r.a.ok === false) console.log('batch', JSON.stringify(r.a).slice(0, 300));
+      await sleep(1500); const ids = Object.values(r.a.names ?? {});
+      if (ids.length) await runs(['batch', JSON.stringify(ids.map((node) => ({ op: 'remove', node })))]);
+      await sleep(1000);
+      const t = performance.now(), ten = []; for (let i = 0; i < 10; i++) ten.push(await runs(['place', 'eden:bench', '--in', ground, '--at', `${-60 + i * 3},50`]));
+      (T['10 things, one by one'] ??= []).push({ ms: Math.round(performance.now() - t), a: { ok: ten.every((x) => x.a.ok !== false) } });
+      const made = ten.flatMap((x) => Object.values(x.a.names ?? {})); if (made.length) await runs(['batch', JSON.stringify(made.map((node) => ({ op: 'remove', node })))]);
+      await sleep(1000);
+    }
     for (const [n, v] of Object.entries(T)) { const row = { way, name: n, ms: med(v.map((x) => x.ms)), all: v.map((x) => x.ms), ok: v.every((x) => x.a.ok !== false) }; out.rows.push(row); console.log(String(way).padStart(3), n.padEnd(22), row.ms, JSON.stringify(row.all), row.ok ? '' : 'REFUSED'); }
   }
 } finally { writeFileSync(process.env.OUT ?? 'far.json', JSON.stringify(out, null, 1)); WAY = 0; await end(); }
