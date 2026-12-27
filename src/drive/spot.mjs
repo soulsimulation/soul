@@ -58,9 +58,10 @@ const offBox = (box, p) => { const d = [p[0] - box.c[0], p[1] - box.c[1]], [a, b
 
 /**
  * The spot for a car of half size `half` (`sizeOf`) that comes from `from` to the place with outline `ring` and middle
- * `middle`: `{ at }`, the middle where the car gets to it and fits, else the first spot on its way in the place, else the first
- * beside it, at most `BESIDE_M` off, each with ease before any it only just fits in; `{ none: true, at }` where there is none, `at` the nearest it gets to the place, or
- * null. `edge`: the second try, for a spot by the place's edge and not by the point `edge`. `boxes`: what stands about.
+ * `middle`: `{ at }`, the middle where the car gets to it and fits, else the first spot on its way in the place, else the
+ * first beside it, at most `BESIDE_M` off; one with ease anywhere of these before any it only just fits in. Where there is
+ * none, `{ none: true, at }`, `at` the nearest it gets to the place, or null. `edge`: the second try, for a spot by the place's
+ * edge and not by the point `edge`. `boxes`: what stands about.
  */
 export function spotFor(o) {
   const easy = search(o, EASY);
