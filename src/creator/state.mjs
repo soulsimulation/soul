@@ -168,14 +168,26 @@ function keptTurn(nodes, n, into, entry) {
   return Math.max(...q.slice(1).map(Math.abs)) <= 4 ? {} : { orientation: q };
 }
 
+/** Whether a move says where in its parent the thing goes: `at` (mm), `atUm` (µm) or a slot. */
+export const placeGiven = (o) => Boolean(o?.at ?? o?.atUm) || o?.slot !== undefined;
+
+/** A batch's lone move `mv` that names in `in` the parent its thing has already, `parent`, and says where in it or how it
+ *  is turned: the move without its `in`, by which the thing stays the same one. Null for any other. */
+export function plainMove(mv, parent) {
+  if (parent === undefined || String(mv.in) !== String(parent) || !(placeGiven(mv) || mv.yaw !== undefined || mv.orientation)) return null;
+  const { in: _, ...rest } = mv;
+  return rest;
+}
+
 /**
  * `move <id> --in <parent> [--at x,y,z]` as one batch on the copy's export (`world`, souls-world/1): the thing removed
  * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent;
  * `on_ground`: no height given, so on the ground there when that is the open ground),
  * turned `yaw` (millidegrees), or with none given facing the way it did. `{ ops, not_carried }`: the
  * field numbers whose values have no batch form. `as`: another kind to be there instead, where it stands (make.mjs).
+ * `atUm`, `slot`, `orientation` and `support`: the place as a batch may name it, taken as it is.
  */
-export function reparentOps({ node: id, into, at, yaw, on_ground, as }, world, entries = {}) {
+export function reparentOps({ node: id, into, at, atUm, slot, yaw, orientation, support, on_ground, as }, world, entries = {}) {
   const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
   if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
   if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
@@ -193,6 +205,6 @@ export function reparentOps({ node: id, into, at, yaw, on_ground, as }, world, e
     if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
   }
   const spot = as === undefined ? {} : n.pose?.slot !== undefined ? { slot: Number(n.pose.slot) } : { atUm: (n.pose?.at ?? [0, 0, 0]).map(num), ...(n.pose?.support ? { support: n.pose.support } : {}) };
-  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(at && on_ground ? { on_ground } : {}), ...(yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
+  const place = { op: 'place', name: 1, kind: as ?? n.kind, ...spot, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(atUm ? { atUm } : {}), ...(slot !== undefined ? { slot } : {}), ...(support ? { support } : {}), ...(at && on_ground ? { on_ground } : {}), ...(orientation ? { orientation } : yaw !== undefined ? { yaw } : keptTurn(nodes, n, String(into), entryFor(entries, n.kind))), ...(Object.keys(fields).length ? { fields } : {}) };
   return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
 }
