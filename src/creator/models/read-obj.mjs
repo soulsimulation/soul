@@ -5,7 +5,7 @@ import { COLOURS, lastOf, PICTURE } from './beside.mjs';
 import { READS } from './limits.mjs';
 import { plainMaterial } from './model.mjs';
 import { pictureOf } from './pictures.mjs';
-import { finding, nameOf, problem, reading, tooMuch } from './problem.mjs';
+import { finding, nameOf, problem, reading, stoodIn, tooMuch } from './problem.mjs';
 import { mended } from './read-gltf.mjs';
 
 const CR = 13, LF = 10, SPACE = 32, TAB = 9, SLASH = 47, MINUS = 45, HASH = 35, NEXT = 92;
@@ -253,6 +253,9 @@ class ObjPictures {
         if (e.code !== 'file.outside') throw e;
       }
     }
+    const near = kinds === PICTURE ? this.beside.picture(own) : null;
+    if (near?.as) this.notes.push(stoodIn(own, near.as));
+    if (near) return near.bytes;
     this.notes.push(finding('picture.missing', 1, { fixed_by_convert: 'ask', answer: '--without-pictures', where: nameOf(own, 'without a name') }));
     return null;
   }
