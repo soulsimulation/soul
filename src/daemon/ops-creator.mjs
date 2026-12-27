@@ -387,11 +387,12 @@ async function editOnce(req) {
   // Asking the world how it stands before an edit, and again after, was most of what an edit costs where the world is far
   // (five or six trips there and back for one bench). The world refuses an edit of anything that is another since the
   // copy it was planned on, and a change elsewhere does not matter to it. So a plain edit goes at once, on the copy the
-  // world last confirmed, when this creator's own last edit is in it; what that copy cannot place, or the world calls
-  // stale, is planned again on one brought current, as every edit was.
+  // world last confirmed; one right behind another waits first until that one is in the copy. What the copy cannot place,
+  // or the world calls stale, is planned again on one brought current, as every edit was.
   // What stands on the open ground is asked about first: its height is the ground's, which the edit does not name, so the
   // world would take one worked out on a ground that somebody has shaped since.
-  const held = plain(req) && !onOpenGround(req.ops) ? heldAge() : null;
+  let held = plain(req) && !onOpenGround(req.ops) ? heldAge() : null;
+  if (!held && plain(req)) { await ageAfter(); held = heldAge(); }
   if (held) {
     const a = await editOn(req, held);
     if (a.ok !== false || !(a.local === true || a.code === 'edit.stale')) return a;
@@ -1430,7 +1431,7 @@ export async function creatorOp(req) {
         // `apart`: and those held in records of their own, as a large record of a creator's kind is (soulsimulation/soulsimulation#10890)
         const pairs = ownFields(req.apart === true ? { fields: row.fields } : row);
         // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
-        return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
+        return { id: row.id, kind: row.kind, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.wordsWritten ?? row.words } : {}) };
       }, { now: true });
     }
     // souls#6470: the held edits; one dropped; those sent or dropped, each with its answer

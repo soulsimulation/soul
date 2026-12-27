@@ -39,4 +39,7 @@ test('soulsimulation/soulsimulation#10091: a whole colour is sent as one for eac
   const sent = [], ask = async (r) => { sent.push(r); return r.op === 'fields' ? { ok: true, fields: { [F_TINT]: [[WHOLE, 0xff0000]] } } : r.op === 'describe' ? { ok: true, nodes: [{ id: 'aa-1', kind: 'eden:table@1220' }] } : { ok: true }; };
   await runRecolor({ node: 'aa-1', rgb: 0x2f6fb5, part: WHOLE }, ask, () => rows);
   assert.deepEqual(sent.at(-1).ops[0].value, rows, 'and the old colour of the whole is gone');
+  sent.length = 0;
+  await runRecolor({ node: 'aa-1', rgb: 1, part: WHOLE }, async (r) => { sent.push(r.op); return { ok: true, kind: 'eden:table@1220', fields: {} }; }, (kind) => (kind === 'eden:table@1220' ? rows : null));
+  assert.deepEqual(sent, ['fields', 'edit'], 'the thing says its own kind: the world is not described for one colour');
 });
