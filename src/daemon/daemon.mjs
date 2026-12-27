@@ -4161,7 +4161,7 @@ async function answer(req, conn = null) {
       // the CLI rises first and then sends it (riseFirst), so the world never refuses its first send.
       if (req.rise === true) {
         const age = await ageAfter();
-        const first = isCurrent(age, CURRENT_MS) ? riseBefore(candidates) : null;
+        const first = isCurrent(age, CURRENT_MS) ? riseBefore(candidates, { alone: true }) : null;
         if (first) return closing({ ok: false, code: 'rise-first', sent: false, try: first }, null, { age });
       }
       let age = null, keep = candidates, dropped = [];
@@ -4543,12 +4543,12 @@ async function answer(req, conn = null) {
  * `refused` (soul#196): the world has just refused these acts as held, so its verdict stands for the local check's, and
  * this Soul's own last move (a sit or a lie done) says it sits as well as the copy's body slot does.
  */
-function riseBefore(candidates, { refused = false } = {}) {
+function riseBefore(candidates, { refused = false, alone = false } = {}) {
   const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
   if (!inBodySlot(rows) && !(refused && state.seated === true)) return null;
   const nodes = heldState(heldKinds()).nodes;
   const verdict = (c) => moveVerdict(wire.move_check, onGround(c), { nodes, seated: true });
-  if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict })) return null;
+  if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict, alone })) return null;
   const c = candidates[0], verb = moveForm(c.verb) ?? String(c.verb).replace(/^.*:/, '');
   return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: verb === 'walk' && c.this ? c.this : `${verb}:${c.this ?? ''}`,
     why: on ? `${nameSaid(body.name)} is in ${nameSaid(on.name)}` : `${nameSaid(body?.name, 'this Soul')} sits or lies`, from: on?.name ?? null };
