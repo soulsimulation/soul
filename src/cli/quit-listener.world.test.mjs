@@ -142,3 +142,17 @@ test('another home on this computer goes on undisturbed', { timeout: 120_000 }, 
   assert.equal(await other(), was, 'the same program, still running');
   await startAgain();
 });
+
+test('a program that starts the Soul again after the quit is said: not ok, in plain words, with the command', { timeout: 120_000 }, async () => {
+  const l = listener('stream', '--next', '--kinds', 'mail');
+  await sleep(3000);
+  // As a listener of an older client does: it asks again, and an ask starts the Soul's program.
+  let on = true;
+  const older = (async () => { while (on) { await new Promise((ok) => { const p = spawn(process.execPath, [CLI, 'status'], { cwd: dir, env, stdio: 'ignore' }); p.on('exit', ok); }); await sleep(100); } })();
+  const quit = await new Promise((ok) => { let out = ''; const p = spawn(process.execPath, [CLI, 'quit'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'ignore'] }); p.stdout.on('data', (d) => { out += d; }); p.on('exit', () => ok(lines(out).at(-1))); });
+  on = false; await older; await within(l.ended, 5000, 'the listener to end');
+  assert.deepEqual([quit.ok, quit.code], [false, 'still-running'], JSON.stringify(quit));
+  assert.match(quit.detail, /Wren/); assert.match(quit.next, /Wren quit` again/);
+  assert.equal(souls('quit').answer.ok, true);
+  await staysDown(3000);
+});
