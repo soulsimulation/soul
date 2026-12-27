@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { putPrivate } from '../home/held.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate, soulsWithTokens } from '../home/home.mjs';
-import { keyFor, rowFor, slugOf } from '../home/world-key.mjs';
+import { keyFor, rowFor, slugOf, tokensWith } from '../home/world-key.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
@@ -159,7 +159,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   const soul = localId(b.grant), creds = read(home, CREDENTIALS), config = read(home, 'config.json');
   const key = keyFor(config.worlds, creds.souls, address, soul); // soulsimulation/soulsimulation#11279
   firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
-  creds.souls = { ...creds.souls, [soul]: { ...creds.souls?.[soul], [key]: { token: b.token } } }; put(home, CREDENTIALS, creds);
+  creds.souls = { ...creds.souls, [soul]: tokensWith(config.worlds, creds.souls?.[soul], key, address.world, b.token) }; put(home, CREDENTIALS, creds);
   const worldName = await worldNameOf(address.directory, address.world, { get });
   config.worlds = { ...config.worlds, [key]: { ...rowFor(config.worlds, key, address), url: address.url, gateway: address.gateway, ...(worldName ? { name: worldName } : {}) } };
   config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: key, ...(row?.name ? { name: row.name } : {}) } }; put(home, 'config.json', config);

@@ -3,7 +3,10 @@
 // `<name>-2`, with its name beside it (`slug` in config.json). A row without `slug` has its key for a name: every home
 // from before, so nothing in one changes.
 
-const siteOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+/** A site by its address. This computer's own names are one site: a page opened at localhost and one at 127.0.0.1 show the same world. */
+const siteOf = (url) => {
+  try { const u = new URL(url); return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) ? `${u.protocol}//localhost:${u.port}` : u.origin; } catch { return null; }
+};
 
 /** The name in the address of the world kept under `key`, `row` being its row in config.json. */
 export const slugOf = (key, row) => (typeof row?.slug === 'string' && row.slug ? row.slug : key);
@@ -21,19 +24,30 @@ export const keyHeld = (worlds, at) => keyAt(worlds, at) ?? (worlds?.[at.world]?
  * The key to keep the world at `{world, directory}` under when seat `id` (a Soul's or a creator's local id) is paired
  * there. `souls` are the tokens of credentials.json. In order: the key it has already; the one of that name this very
  * seat holds a token for, since a seat paired again at a new address is a world that moved (a local one on another
- * port), and its address is renewed for everybody; one of that name no seat stands in; a new key.
+ * port), and its address is renewed for everybody; the name itself where no row says an address for it (a login whose
+ * row was lost is paired again, as `doctor` says); one of that name no seat stands in; a new key.
  */
 export function keyFor(worlds, souls, { world, directory }, id) {
   const known = keyAt(worlds, { world, directory });
   if (known) return known;
   const holds = (seat, k) => typeof souls?.[seat]?.[k]?.token === 'string';
   const mine = Object.keys(souls ?? {}).filter((s) => s === id || s.startsWith(`${id}-in-`)), named = Object.keys(worlds ?? {}).filter((k) => slugOf(k, worlds[k]) === world);
-  const moved = named.find((k) => mine.some((s) => holds(s, k))) ?? named.find((k) => !Object.keys(souls ?? {}).some((s) => holds(s, k)));
+  const moved = named.find((k) => mine.some((s) => holds(s, k)));
   if (moved) return moved;
+  if (!worlds?.[world]?.url) return world;
+  const empty = named.find((k) => !Object.keys(souls ?? {}).some((s) => holds(s, k)));
+  if (empty) return empty;
   const free = (k) => !Object.hasOwn(worlds ?? {}, k) && !Object.keys(souls ?? {}).some((s) => holds(s, k));
   if (free(world)) return world;
   for (let n = 2; ; n++) if (free(`${world}-${n}`)) return `${world}-${n}`;
 }
+
+/**
+ * What a seat holds once `token` is kept under `key`, `held` being what it held: in place of any for another world named
+ * `world`. A Soul is in one of them, and its client signs in with the first token it finds (`readSeat`).
+ */
+export const tokensWith = (worlds, held, key, world, token) => ({
+  ...Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => k !== key && slugOf(k, worlds?.[k]) !== world)), [key]: { token } });
 
 /** The row under `key` to write the world at `{world, directory}` into: what is kept of it, or none of what was kept of
  *  another address (its history, its name), and its name where the key is another. */

@@ -16,7 +16,7 @@ import { worldLabel } from './guide.mjs';
 import { readSeat } from './home.mjs';
 import { chooseSeat } from './seats.mjs';
 import { takenAnswer } from './taken.mjs';
-import { keyAt, keyFor } from './world-key.mjs';
+import { keyAt, keyFor, tokensWith } from './world-key.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'souls-world-key-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -81,6 +81,17 @@ test('two worlds of one name: each seat signs in at its own world, whichever was
   }
 });
 
+test('a Soul of the first world paired again in the second: it signs in there, and nobody else moves', async () => {
+  const a = await site('12'.repeat(16)), b = await site('34'.repeat(16)), home = join(root, 'over');
+  const ann = await enter(home, a, { name: 'Ann' }), ben = await enter(home, b, { name: 'Ben' }), cay = await enter(home, a, { name: 'Cay' });
+  await enter(home, b, { soul: `soul-${ann.soul.slice(2)}` });
+  const seat = readSeat(home, ann.soul), token = createHash('sha256').update(`${b.scope} soul-${ann.soul.slice(2)}`).digest('hex');
+  assert.deepEqual([seat.world, seat.gateway, seat.token.split('.')[1]], ['village-2', b.gateway, token]);
+  assert.equal(config(home).souls[ann.soul].world, 'village-2');
+  assert.equal(readSeat(home, ben.soul).gateway, b.gateway);
+  assert.equal(readSeat(home, cay.soul).gateway, a.gateway);
+});
+
 test('a local world back on another port: the same seat paired again renews its address, for everybody in it', async () => {
   const scope = 'ef'.repeat(16), before = await site(scope), now = await site(scope, { history: false }), home = join(root, 'moved');
   const one = await enter(home, before, { name: 'Ann' }), two = await enter(home, before, { name: 'Ben' });
@@ -107,6 +118,26 @@ test('the key: as it was in every home from before, reused where nobody stands, 
   // a world whose own name is the key of another
   assert.equal(keyFor(two, held('eden', 'eden-2'), { world: 'eden-2', directory: 'https://a.example' }, 's_9'), 'eden-2-2');
   assert.equal(keyAt(two, { world: 'eden-2', directory: 'https://b.example' }), null);
+});
+
+test('a login whose row was lost, and a row that says no address, keep the plain name', () => {
+  const at = { world: 'eden', directory: 'https://a.example' }, held = { s_0: { eden: { token: 't' } } };
+  assert.equal(keyFor({}, held, at, 's_0'), 'eden', 'paired again, as doctor says');
+  assert.equal(keyFor({}, held, at, 's_9'), 'eden');
+  assert.equal(keyFor({ eden: { gateway: 'wss://a.example/w/eden/v2/ws' } }, held, at, 's_9'), 'eden');
+});
+
+test('this computer by any of its names is one site', () => {
+  const worlds = { pond: { url: 'http://localhost:7310' } }, held = { s_0: { pond: { token: 't' } } };
+  for (const name of ['localhost', '127.0.0.1', '[::1]']) assert.equal(keyFor(worlds, held, { world: 'pond', directory: `http://${name}:7310` }, 's_9'), 'pond');
+  assert.equal(keyFor(worlds, held, { world: 'pond', directory: 'http://127.0.0.1:7311' }, 's_9'), 'pond-2');
+});
+
+test('a Soul paired in the other world of that name holds that world\'s token alone', () => {
+  const worlds = { eden: { url: 'https://a.example' }, 'eden-2': { url: 'https://b.example', slug: 'eden' }, mars: { url: 'https://a.example' } };
+  assert.deepEqual(tokensWith(worlds, { eden: { token: 'old' }, mars: { token: 'm' } }, 'eden-2', 'eden', 'new'), { mars: { token: 'm' }, 'eden-2': { token: 'new' } });
+  assert.deepEqual(tokensWith(worlds, { 'eden-2': { token: 'old' } }, 'eden', 'eden', 'new'), { eden: { token: 'new' } });
+  assert.deepEqual(tokensWith({}, undefined, 'eden', 'eden', 'new'), { eden: { token: 'new' } });
 });
 
 test('a home from before is read as it is: no name beside the key, nothing written', () => {

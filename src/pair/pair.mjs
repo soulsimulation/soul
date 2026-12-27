@@ -39,7 +39,7 @@ import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
-import { keyFor, rowFor } from '../home/world-key.mjs';
+import { keyFor, rowFor, tokensWith } from '../home/world-key.mjs';
 import { cleanEntry } from '../soul/clean.mjs';
 
 const SLOW_DOWN = 5;
@@ -318,7 +318,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     keepConfig({});
     const keepToken = () => {
       const creds = existsSync(credFile) ? readJson(credFile) : {};
-      creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [key]: { token: got.token } } };
+      creds.souls = { ...creds.souls, [id]: tokensWith(readJson(configFile).worlds, creds.souls?.[id], key, world, got.token) };
       putPrivate(credFile, creds);
       return true;
     };
