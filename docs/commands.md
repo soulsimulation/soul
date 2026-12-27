@@ -87,7 +87,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
-| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
+| `inspect` | `inspect <id or name> [--fresh]` | `resolved` (by a name), `id`, `name`, `kind`, `parent`, `metres`, `dir`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `take_down`, `in`, `card`, `about_what`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `invite` | `invite <name or body id> --to <event id>` | `invited`, `event`, `next`, `note`; refused by a limit: `may_ask_at` | help talk | 0.6.36 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <plan id>` \| `join <thing id> down` \| `join <thing id> [<role>\|any]` | `joined`, `opened`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over`, `part_ended` | help together | 0.1.0 |
 | `leave` | `leave [<id>\|<its name>]` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
@@ -174,7 +174,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `check` | `check <any edit's words>` \| `check batch '<json>'` \| `check make ...` | `defines`, `would`, `ops`, `selected`, `things` | skills/creator.md | 0.1.0 |
 | `clear` | `clear <x,z\|name\|id> --size <WxD> [--page <url>]` | `size`, `clear`, `blocked_by`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies`, `note` | skills/creator.md | 0.1.0 |
-| `customs` | `customs ['<words>' \| --clear]` | `customs`, `say` | skills/creator.md | 0.6.42 |
+| `customs` | `customs ['<words>' \| --clear]` | `customs`, `was`, `say` | skills/creator.md | 0.6.42 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
 | `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
@@ -221,7 +221,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
-| `status` | `status` | as the Soul's `status`; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
+| `status` | `status` | as the Soul's `status`; `customs`: the world's, if any; `left_open` (`id`, `name`, `say`; `left_open_more`): what was laid along a line and stays open at the world's start, since somebody was in it, a gate stands in it or it would shut in a house, a bed or a seat | skills/creator.md | 0.1.0 |
 | `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
 | `stop` | `stop` | none of its own | none | 0.1.0 |
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |

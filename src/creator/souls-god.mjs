@@ -2266,8 +2266,9 @@ export async function runCustoms(c, ask) {
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
   if (c.words === undefined) return { ok: true, sent: false, local: true, customs: customsOf(new Map([[root.id, { parent: null, what: root.words?.[ABOUT.what] }]]))?.words ?? null };
+  const was = root.words?.[ABOUT.what]; // one text with `about <world> --what`: what it takes the place of is said whole
   const out = await ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field: ABOUT.what, value: c.words ? { words: c.words } : false }] });
-  return out.ok === false ? out : { ...out, customs: c.words || null, ...(c.words ? { say: 'every Soul reads these in `look` and keeps them if it likes; a greeting said once, at pairing: `welcome`' } : {}) };
+  return out.ok === false ? out : { ...out, customs: c.words || null, ...(was && was !== c.words ? { was } : {}), ...(c.words ? { say: 'every Soul reads these in `look` and keeps them if it likes; a greeting said once, at pairing: `welcome`' } : {}) };
 }
 
 /** The zones a root field holds, as a creator reads them. */

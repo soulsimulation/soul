@@ -20,6 +20,7 @@ test("customs: one set of the world's own words, cleared with false; alone it se
   const set = await runCustoms({ words: 'Everybody runs.' }, ask);
   assert.deepEqual([set.ok, set.customs, set.sequence], [true, 'Everybody runs.', 7]);
   assert.match(set.say, /`welcome`/);
+  assert.equal(set.was, 'Nobody runs.', 'what it took the place of, to be put back');
   assert.equal((await runCustoms({ words: '' }, ask)).customs, null);
   assert.deepEqual(sent.map((r) => r.ops[0]), [{ op: 'set', node: 'w-0', field: ABOUT.what, value: { words: 'Everybody runs.' } }, { op: 'set', node: 'w-0', field: ABOUT.what, value: false }]);
   const refused = { ok: false, code: 'which-root' };

@@ -3816,6 +3816,7 @@ async function answer(req, conn = null) {
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
         ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
+        ...(seat.grant.actor === 'creator' && customsOf(rows) ? { customs: customsOf(rows).words } : {}), // soulsimulation/soulsimulation#11545: a copied world brings the first creator's along
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }
