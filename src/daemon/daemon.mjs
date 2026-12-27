@@ -292,7 +292,7 @@ import { givesBack, limitHeapGrowth } from './heap.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice, unclaimNotice } from '../upgrade/auto.mjs';
-import { cleanLine, cleanText, nameSaid } from '../soul/clean.mjs';
+import { cleanLine, cleanText, nameSaid, refusalSaid } from '../soul/clean.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -4600,7 +4600,7 @@ const server = createServer((c) => {
         return operatorOut() && !['status', 'stop', 'log', 'wait'].includes(req.op) ? operatorIn().then(run) : run();
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => e.answer?.() ?? (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: refusalSaid(e), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -5256,7 +5256,7 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldK
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
   unreachedNow, drivesHere, verdicts, findOne, daemon });
-bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, seat, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, nextQueue, note, quietly, NS, receipts, refresh, save, saveNext, saveWakes, seat, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });

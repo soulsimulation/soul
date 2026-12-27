@@ -18,7 +18,8 @@ When: a world runs here already: stop it, see it, more Souls, a second world, a 
 - **A second world beside it:** `run.sh --copy pond-village --dir <other> --port 7500`.
 - **A thing or a corner into another world:** `<f>/god pack save <name> --around <id> --what '<one line>'`; the answer's `file` is all of it, kinds
   and models too. There: `<other>/god pack add <file> --at 4,4` says what would come, and its `texts`: read a friend's to your owner.
-  Again with `--yes <mark>`, it comes. To a friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
+  Again with `--yes <mark>`, it comes. For what two do, cast a second Soul there and try it with both.
+  To a friend only on your owner's yes: it leaves this computer. More: `<f>/god help packs`.
   `pack` not known there? The world has an older client. Then adopt or define the thing in the other world, from the same file, by the same name.
 - **A file of the world:** `<f>/god export <full path>`. `run.sh --copy <file> --dir <new>` opens one, also of a world your owner
   made on soul.game.
