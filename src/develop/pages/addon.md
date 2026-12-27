@@ -2,14 +2,15 @@
 When: your owner wants weather by a rule in their own world, hands that rule in, or asks you to judge one.
 
 An add-on answers one question of the engine, in a world whose creator switches it on: today, what weather a day has.
-Handed in and accepted, it is in the official sources, off in every world.
+Many other rules need no code: a thing with its own acts, `develop guide own`. The rest: `develop guide engine`.
+Accepted, an add-on is in the official sources, off in every world.
 
 **At home** (`rustup`, on their compute yes; no engine is built)
 1. In the sources copy `v2/addons/evening-rain` to `v2/addons/<name>`: `rule.rs`, whose first lines say all it does; `days.json`,
    some days and the weather you expect. `v2/addons/build.sh <name>` makes the module `<n>.wasm` (`<name>` with `_` for `-`).
 2. `<bin>/worldd addon --dir <f>/world --weather <n.wasm>`, by full path, then `kill -USR1 <pid of run.sh>` (`develop guide own`:
-   `<bin>`, `<f>`). Ask `--state` until it says `used since`: about 5 s, no fixed wait. `soul look`
-   then names the weather. `--clear` ends it. The time panel of the page names it. A copy of the world leaves it off.
+   `<bin>`, `<f>`). Ask `--state` until it says `used since`: about 5 s, no fixed wait. `soul look` then names the weather.
+   `--clear` ends it. The page's time panel names it. A copy of the world leaves it off.
 
 **To hand it in**
 3. That folder and nothing else. More is an engine change: `develop guide engine`. `<bin>/worldd addon --check v2/addons/<name>` says
