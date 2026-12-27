@@ -179,7 +179,9 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
       }
       let ops;
       try { ops = await finish(g.ops); } catch (e) { return { ok: false, code: e.code ?? 'edit.batch', detail: e.message }; }
-      const a = await ask({ op: verb, ops, ...more });
+      // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
+      const tried = tries > 0 && verb === 'edit' ? await ask({ op: 'check', ops, ...more }) : null;
+      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await ask({ op: verb, ops, ...more });
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
       if (tries >= REFUSED_MOST) return a;
       const of = ops.length === g.ops.length && Number.isInteger(a.op) ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
