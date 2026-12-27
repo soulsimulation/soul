@@ -263,6 +263,20 @@ test('only what belongs to the model itself is taken from a .blend: the lists ho
   assert.deepEqual(all.flat().filter((n) => /^Import|^Bake$|Simulation|CACHE|FLUID|OCEAN|^volumes$|^cache_files$/.test(n)), []);
 });
 
+test('looking for Blender does not stop at a folder one may not read', { skip: posix && process.getuid?.() !== 0 ? false : 'every folder can be read here' }, () => {
+  const home = folder({}), shut = join(home, 'Applications'), was = process.env.HOME;
+  mkdirSync(shut);
+  chmodSync(shut, 0);
+  process.env.HOME = home;
+  try {
+    assert.doesNotThrow(() => blenderHere({ PATH: shut }, 'darwin'));
+    assert.equal(blenderHere({ PATH: shut, ProgramFiles: shut }, 'win32'), null);
+  } finally {
+    process.env.HOME = was;
+    chmodSync(shut, 0o700);
+  }
+});
+
 const real = blenderHere();
 test('a picture in tiles is read like any other: only files beside the model', { skip: !real || !posix ? 'no Blender here' : false }, async () => {
   const at = folder({ 'one.png': red, 't.1001.png': red }), work = join(folder({ 't.png': red }), 'make.py');

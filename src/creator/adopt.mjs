@@ -37,6 +37,7 @@ import { madeForWorld, takeAnswers } from './models/index.mjs';
 import { LIKELY, LIMITS as WORLD, READS } from './models/limits.mjs';
 import { circleIn, nameOf } from './models/problem.mjs';
 import { walkBoxes } from './models/walk-boxes.mjs';
+import { tell } from './models/words.mjs';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve as absolute } from 'node:path';
 
@@ -66,7 +67,7 @@ export function adoptOf(words) {
   if (p >= 0) args.splice(p, 1);
   if (args.length !== 1 || !/\.(glb|gltf|obj|fbx|blend)$/i.test(args[0]) || !kind) throw usage(HOW);
   const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
-  if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
+  if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.split(':').pop().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
   if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
   if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
   if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
@@ -373,6 +374,19 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
     if (done.stop) return done.stop;
     ({ file, made } = done);
   }
+  // A file that goes as it is keeps its shapes and pictures to the byte; only a material the page would show wrong is set right.
+  let surfaces = {};
+  if (!made && !shown) {
+    const { mended } = await import('./models/mend.mjs'), { bytes, findings } = mended(readFileSync(file));
+    if (findings.length) {
+      mkdirSync(folder, { recursive: true });
+      const to = join(folder, 'mended.glb');
+      // Never over the owner's own file, should they have taken it out of that very folder.
+      file = existsSync(to) && realpathSync(to) === realpathSync(file) ? join(folder, 'mended-again.glb') : to;
+      writeFileSync(file, bytes);
+      surfaces = { mended: tell(findings) };
+    }
+  }
   const facts = glbFacts(readFileSync(file));
   const over = overLimit(facts);
   if (over) throw over;
@@ -401,7 +415,7 @@ export async function runAdopt(a, { home, ask, library, keepUpload, withTops, pl
   writeFileSync(recordFile, JSON.stringify(record, null, 2) + '\n');
   const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
   const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
-    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), ...wayOf(record), fitted, ...floors,
+    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, ...movementOf(facts), ...wayOf(record), ...surfaces, fitted, ...floors,
     defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision`,
     ...advice(a, record) };
   if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };

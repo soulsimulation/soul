@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { DATA, lastOf, PICTURE } from './beside.mjs';
 import { describedIn, numbers as read, openGlb, partsOf, Room } from './glb.mjs';
 import { READS } from './limits.mjs';
+import { DULL, unsaid } from './mend.mjs';
 import { IDENTITY, moved, place, plainMaterial, times } from './model.mjs';
 import { pictureOf as pictureFrom } from './pictures.mjs';
 import { circleIn, finding, nameOf, problem, reading, stoodIn, tooMuch } from './problem.mjs';
@@ -180,7 +181,11 @@ export function modelOf(json, bin, beside = null) {
           colour: numbersOf(p.baseColorFactor, [1, 1, 1, 1]),
           metal: number(p.metallicFactor, 1),
           rough: number(p.roughnessFactor, 1),
-        });}
+        });
+        if (unsaid(m)) {
+          Object.assign(o, DULL);
+          notes.push(finding('material.unsaid', 1, { where: o.name }));
+        }}
       const strong = number(ext.KHR_materials_emissive_strength?.emissiveStrength, 1);
       o.glow = numbersOf(m.emissiveFactor, [0, 0, 0]).map((x) => x * strong);
       o.see = m.alphaMode === 'MASK' ? 'cut' : m.alphaMode === 'BLEND' ? 'through' : 'solid';
