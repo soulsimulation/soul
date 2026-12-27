@@ -444,27 +444,33 @@ export const row = (n, step, what) => join(Array.from({ length: n }, (_, i) => m
 /** `n` in a circle, each turned with its place: a form that stands at its radius on +z, or `f(i)` that gives each. */
 export const around = (n, what, { from = 0, to = 360 } = {}) => join(Array.from({ length: n }, (_, i) => made(what, i, n)?.turn(from + (to - from) * i / (to - from === 360 ? n : Math.max(1, n - 1)))));
 
-/** The form as the workshop holds a finished one: `{ mesh, materials, pictures }`. */
+/** The form as the workshop holds a finished one: `{ mesh, materials, pictures }`. Skins without a picture that differ only in colour share a material. */
 export function finished(form) {
   if (!(form instanceof Form) || !form.pieces.length) wrong('there is nothing in it: give one form (join(...) puts several together)');
-  const skins = [...new Set(form.pieces.map((p) => p.skin ?? plainSkin))], pictures = [], materials = [], mesh = { at: [], towards: [], across: [], tint: [], skin: [], index: [] };
-  for (const s of skins) {
-    const files = { colour: null, relief: null, surface: null, glow: null };
-    for (const [k, p] of Object.entries(picturesOf(s))) {
-      const had = pictures.findIndex((q) => q.bytes.length === p.bytes.length && q.bytes.every((b, i) => b === p.bytes[i]));
-      files[k] = had < 0 ? pictures.push({ name: `${s.name} ${k}`, ...p }) - 1 : had;
+  const pictures = [], materials = [], had = new Map(), mesh = { at: [], towards: [], across: [], tint: [], skin: [], index: [] };
+  const materialOf = (s) => {
+    const key = s.draw ? s : JSON.stringify([s.rough, s.metal, s.glow, s.glow ? s.colour : 0, s.see, s.clear, s.both]);
+    if (!had.has(key)) {
+      const files = { colour: null, relief: null, surface: null, glow: null };
+      for (const [k, p] of Object.entries(picturesOf(s))) {
+        const same = pictures.findIndex((q) => q.bytes.length === p.bytes.length && q.bytes.every((b, i) => b === p.bytes[i]));
+        files[k] = same < 0 ? pictures.push({ name: `${s.name} ${k}`, ...p }) - 1 : same;
+      }
+      had.set(key, materials.push({ ...plainMaterial(s.name), colour: [1, 1, 1, s.see === 'through' ? s.clear : 1], metal: files.surface === null ? s.metal : 1, rough: files.surface === null ? s.rough : 1, glow: lightOf(s.colour).map((x) => x * s.glow), see: s.see, both: s.both, files, rasters: rastersOf(s) }) - 1);
     }
-    materials.push({ ...plainMaterial(s.name), colour: [...(files.colour === null ? lightOf(s.colour) : [1, 1, 1]), s.see === 'through' ? s.clear : 1], metal: files.surface === null ? s.metal : 1, rough: files.surface === null ? s.rough : 1, glow: lightOf(s.colour).map((x) => x * s.glow), see: s.see, both: s.both, files, rasters: rastersOf(s) });
-  }
+    return had.get(key);
+  };
   for (const [count, p] of form.pieces.entries()) {
-    const s = p.skin ?? plainSkin, grain = s.grain && p.along, q = directed({ at: Float32Array.from(p.at), towards: null, across: Float32Array.from(grain || p.across), tint: p.tint ? Float32Array.from({ length: p.at.length / 3 * 4 }, (_, i) => (i % 4 === 3 ? 1 : p.tint[(i >> 2) * 3 + i % 4])) : null, index: Uint32Array.from(p.index) }, p.crease);
+    const s = p.skin ?? plainSkin, grain = s.grain && p.along, no = materialOf(s), own = s.draw ? [1, 1, 1] : lightOf(s.colour), n = p.at.length / 3, tint = new Float32Array(n * 4).fill(1);
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 4 + k] = Math.min(1, own[k] * (p.tint ? p.tint[i * 3 + k] : 1));
+    const q = directed({ at: Float32Array.from(p.at), towards: null, across: Float32Array.from(grain || p.across), tint, index: Uint32Array.from(p.index) }, p.crease);
     // a picture closes round a pipe; with grain, no two boards show the same piece of the tree
-    const first = mesh.at.length / 3, no = skins.indexOf(s), fit = p.round ? whole(p.round / s.size) / p.round : 1 / s.size, k = grain ? [1 / s.size, fit] : [fit, 1 / s.size], off = s.grain ? [(count * 0.618) % 1, (count * 0.382) % 1] : [0, 0];
+    const first = mesh.at.length / 3, fit = p.round ? whole(p.round / s.size) / p.round : 1 / s.size, k = grain ? [1 / s.size, fit] : [fit, 1 / s.size], off = s.grain ? [(count * 0.618) % 1, (count * 0.382) % 1] : [0, 0];
     for (let i = 0; i < q.at.length; i++) mesh.at.push(q.at[i]), mesh.towards.push(q.towards[i]);
     for (let i = 0; i < q.at.length / 3; i++) {
       mesh.across.push(q.across[i * 2] * k[0] + off[0], q.across[i * 2 + 1] * k[1] + off[1]);
       mesh.skin.push(no);
-      for (let k = 0; k < 4; k++) mesh.tint.push(q.tint ? q.tint[i * 4 + k] : 1);
+      for (let c = 0; c < 4; c++) mesh.tint.push(q.tint[i * 4 + c]);
     }
     for (const i of q.index) mesh.index.push(first + i);
   }

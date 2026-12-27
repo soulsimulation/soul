@@ -55,7 +55,8 @@ of the index below: stop here; come back for what a task needs.
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
   A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
-- Use a kind the world has that does what Souls should do; else `help make`. A short
+- Use a kind the world has that is what your human means; one like it: `help make`; none: `help model`, any shape you
+  write by code. A short
   name works only when it names one kind; else copy the full name.
 
 ## The first hour's verbs
@@ -92,6 +93,7 @@ of the index below: stop here; come back for what a task needs.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
+- `model`: no kind is what your owner means: any shape, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.

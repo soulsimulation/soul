@@ -134,6 +134,11 @@
 //                 [--colour <part>=#rrggbb] [--with <kind>@x,y,z] [--place ... | --instead <id>]
 //                                                a kind of one's own from one that exists, without a record written
 //                                                by hand (make.mjs)
+//   souls-god.mjs model <name>                   a shape of one's own, written by code: puts models-own/<name>.mjs into the home,
+//                                                a script that works, to write over, and models-own/shapes.mjs, the shapes and
+//                                                surfaces it imports (models/making.mjs). Run with plain node it writes the
+//                                                model and a picture of four sides, and says the `adopt` that places it. This
+//                                                client never runs the script: it is code, and the asking is the agent's app's
 //   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
 //                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
 //   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
@@ -293,6 +298,9 @@
 //                                                with no browser here, or a page that draws nothing, it in words from
 //                                                the copy: its id, kind and spot, its room and areas, what is in it and
 //                                                the nearest things, each with its id and metres (space.mjs)
+//   souls-god.mjs look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]
+//                                                a model or shapes not yet in a world, from four sides (models/shown.mjs):
+//                                                drawn here, with no browser and no world
 //   souls-god.mjs look --message <id> [--out f.png|.jpg] [--size WxH]
 //                                                what the owner saw as they wrote that message (the view it came with), and
 //                                                where in the picture each thing they had selected stands (`in_picture`,
@@ -443,6 +451,7 @@ export const VERBS = [
   'look',
   'make',
   'map',
+  'model',
   'move',
   'name-place',
   'names',
@@ -1471,8 +1480,17 @@ export function requestOf(argv) {
   if (verb === 'search') return { search: searchRequest(rest), creator };
   if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
+  if (verb === 'model') {
+    if (rest.length !== 1 || !/^[a-z][a-z0-9_]{0,40}$/.test(rest[0])) throw usage('model <name>: small letters, digits and _, as `model dragon_statue`');
+    return { model: rest[0], creator };
+  }
+  if (verb === 'look' && /\.(glb|gltf|obj|json)$/i.test(rest[0] ?? '')) {
+    const [file, ...more] = rest, to = takeOpt(more, '--out');
+    if (more.length || (to !== undefined && !/\.png$/i.test(to))) throw usage('look <file.glb|gltf|obj|kit.json|record.json> [--out f.png]: a file is drawn from four sides');
+    return { show: absolute(file), ...(to === undefined ? {} : { out: absolute(to) }), creator };
+  }
   if (verb === 'look') {
-    const how = 'look <place|thing|soul|id> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
+    const how = 'look <place|thing|soul|id|file.glb|kit.json> [--eyes] | --message <id>, [--out f.png|.jpg] [--size WxH] [--page <url>]', message = takeOpt(rest, '--message');
     if (rest[0] === 'picture') throw usage(how);
     if (message !== undefined && (!message || rest.some((a) => a === '--eyes' || a === '--face') || (rest.length && !rest[0].startsWith('--')))) throw usage(`${how}: --message is a whole view, with no name beside it`);
     try { parseShoot(message === undefined ? rest : ['message', ...rest]); } catch (e) { throw usage(e.message.startsWith('shoot <') || /needs a value|unknown/.test(e.message) ? how : e.message); }
@@ -2255,9 +2273,9 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'model', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
-const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
+const CREATOR_ALIASES = { mesh: 'model', glb: 'model', sculpt: 'model', models: 'model', adopt: 'assets', place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
@@ -2289,6 +2307,8 @@ if (isMain(import.meta.url)) {
     }
     // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
     if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
+    // a file's picture asks no world and no home
+    if (asked.show !== undefined) { const { show } = await import('./models/shown.mjs'); out(await show(asked.show, { out: asked.out })); process.exit(0); }
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     let home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     splitSeats(home);
@@ -2300,6 +2320,7 @@ if (isMain(import.meta.url)) {
       answersFor = operator.world;
       inWorld = undefined;
     }
+    if (asked.model !== undefined) { const { startModel } = await import('./models/workshop.mjs'); out(startModel(asked.model, { home, command: commandPrefix() })); process.exit(0); }
     if (asked.pair !== undefined && asked.wait) {
       // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
       if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });

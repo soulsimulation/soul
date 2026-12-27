@@ -125,62 +125,70 @@ export function rastersOf(s) {
 /** The same as files. */
 export const picturesOf = (s) => Object.fromEntries(Object.entries(rastersOf(s)).map(([k, r]) => [k, { bytes: writeJpeg(r, k === 'relief' ? 90 : 82, k === 'relief' ? { full: true } : {}), mimeType: 'image/jpeg' }]));
 
-// ---- made skins: each takes a colour, and `more` changes any of its fields
+// ---- made skins: each takes a colour, and `more` changes any of its fields. The same words give the same skin, computed once.
 
-export const wood = (colour = '#8a5a34', { boards = 0, worn = 0.4, ...more } = {}) => skin('wood', {
+const had = new Map();
+const once = (name, make) => (...words) => {
+  if (words.some((w) => w && typeof w === 'object' && Object.values(w).some((x) => typeof x === 'function'))) return make(...words);
+  const key = JSON.stringify([name, ...words]);
+  if (!had.has(key)) had.set(key, make(...words));
+  return had.get(key);
+};
+
+export const wood = once('wood', (colour = '#8a5a34', { boards = 0, worn = 0.4, ...more } = {}) => skin('wood', {
   size: 1, points: 512, rough: 0.65, grain: !boards, ...more,
   draw: (u, v) => {
     const b = boards ? laid(u, v, 1, boards, 0.37, 0.05) : { edge: 1, id: 0.5 }, w = v + whole(b.id * 7) / 8, grain = cloudy(u, w, 2, 48, 3, 3), line = Math.abs(Math.sin((w * 24 + cloudy(u, w, 2, 5, 9, 3) * 7) * Math.PI)), knot = cells(u, v, 2, 5, 4).far;
     const t = 0.62 + grain * 0.5 + line * 0.16 - (knot < 0.1 ? 0.3 : 0) + (boards ? (b.id - 0.5) * 0.3 : 0);
     return { colour: mix(shade(colour, t * (0.4 + 0.6 * b.edge)), '#9b948a', worn * 0.45 * cloudy(u, v, 3, 9, 21)), high: grain * 0.0012 + line * 0.0006 + (boards ? b.edge * 0.004 : 0), rough: 0.55 + grain * 0.35 };
   },
-});
-export const stone = (colour = '#8d877c', { blocks = 0, moss = 0, ...more } = {}) => skin('stone', {
+}));
+export const stone = once('stone', (colour = '#8d877c', { blocks = 0, moss = 0, ...more } = {}) => skin('stone', {
   size: 1.5, points: 512, rough: 0.9, ...more,
   draw: (u, v) => {
     const b = blocks ? laid(u + cloudy(u, v, 6, 6, 5) * 0.01, v + cloudy(u, v, 6, 6, 8) * 0.012, Math.max(1, blocks / 2), blocks, 0.5, 0.09) : { edge: 1, id: 0.5 }, big = cloudy(u, v, 4, 4, 2, 5), fine = noise(u, v, 90, 90, 6), pit = cells(u, v, 22, 22, 7).far;
     const t = 0.72 + big * 0.42 + (fine - 0.5) * 0.18 + (blocks ? (b.id - 0.5) * 0.22 : 0) - (pit < 0.12 ? 0.16 : 0), grown = moss * clamp((cloudy(u, v, 3, 3, 31, 4) - 0.45) * 5) * (1.2 - 0.4 * b.edge);
     return { colour: mix(shade(colour, t * (0.5 + 0.5 * b.edge)), '#55692f', grown), high: big * 0.012 + fine * 0.0015 + (blocks ? b.edge * 0.014 : 0) - (pit < 0.12 ? 0.003 : 0), rough: 0.82 + fine * 0.16 };
   },
-});
-export const brick = (colour = '#9c4f38', { joint = '#b9b0a0', ...more } = {}) => skin('brick', {
+}));
+export const brick = once('brick', (colour = '#9c4f38', { joint = '#b9b0a0', ...more } = {}) => skin('brick', {
   size: 1, points: 512, rough: 0.9, ...more,
   draw: (u, v) => {
     const b = laid(u, v, 4, 12, 0.5, 0.13), f = cloudy(u, v, 12, 12, 3), on = clamp(b.edge * 1.6 - 0.3);
     return { colour: mix(shade(joint, 0.7 + f * 0.4), shade(colour, 0.68 + b.id * 0.4 + f * 0.25), on), high: on * 0.009 + f * 0.002, rough: 0.9 };
   },
-});
-export const plaster = (colour = '#e6dcc8', { stains = 0.4, ...more } = {}) => skin('plaster', {
+}));
+export const plaster = once('plaster', (colour = '#e6dcc8', { stains = 0.4, ...more } = {}) => skin('plaster', {
   size: 2, points: 512, rough: 0.92, ...more,
   draw: (u, v) => {
     const a = cloudy(u, v, 3, 3, 4, 5), f = cloudy(u, v, 24, 24, 9, 3);
     return { colour: shade(colour, 1.02 - stains * 0.35 * clamp((a - 0.45) * 3) + (f - 0.5) * 0.07), high: a * 0.004 + f * 0.002 };
   },
-});
+}));
 /** Woven; with `second`, `stripes` of it across the picture. */
-export const cloth = (colour = '#b5403a', { second, stripes = 4, ...more } = {}) => skin('cloth', {
+export const cloth = once('cloth', (colour = '#b5403a', { second, stripes = 4, ...more } = {}) => skin('cloth', {
   size: 1, points: 512, rough: 0.95, both: true, ...more,
   draw: (u, v) => {
     const on = second && Math.floor(u * stripes * 2) % 2, weave = Math.sin(u * 128 * 2 * Math.PI) * Math.sin(v * 128 * 2 * Math.PI), a = cloudy(u, v, 4, 4, 3);
     return { colour: shade(on ? second : colour, 0.86 + a * 0.22 + weave * 0.05), high: weave * 0.0007 + a * 0.004 };
   },
-});
-export const metal = (colour = '#b08a4a', { worn = 0.4, ...more } = {}) => skin('metal', {
+}));
+export const metal = once('metal', (colour = '#b08a4a', { worn = 0.4, ...more } = {}) => skin('metal', {
   size: 0.8, points: 256, rough: 0.35, metal: 1, ...more,
   draw: (u, v) => {
     const a = cloudy(u, v, 4, 4, 5, 5), dull = clamp((a - 0.5) * 4) * worn, f = cloudy(u, v, 40, 6, 9, 2);
     return { colour: mix(shade(colour, 0.92 + f * 0.14), shade(colour, 0.42), dull), high: a * 0.001, rough: clamp(0.24 + f * 0.14 + dull * 0.5), metal: 1 - dull * 0.7 };
   },
-});
-export const rust = (colour = '#7c4326', more = {}) => skin('rust', {
+}));
+export const rust = once('rust', (colour = '#7c4326', more = {}) => skin('rust', {
   size: 0.8, points: 256, rough: 0.9, ...more,
   draw: (u, v) => {
     const a = cloudy(u, v, 4, 4, 5, 5), f = cloudy(u, v, 30, 30, 9, 2);
     return { colour: mix(shade(colour, 0.55 + f * 0.5), '#b5683a', clamp((a - 0.5) * 3)), high: a * 0.003 + f * 0.0015, rough: 0.75 + f * 0.2 };
   },
-});
+}));
 /** Scales, shingles or roof tiles that lie over one another, `n` across the picture. */
-export const scales = (colour = '#4e7a4a', { edge = '#d8c46a', n = 10, ...more } = {}) => skin('scales', {
+export const scales = once('scales', (colour = '#4e7a4a', { edge = '#d8c46a', n = 10, ...more } = {}) => skin('scales', {
   size: 0.8, points: 512, rough: 0.5, ...more,
   draw: (u, v) => {
     const rows = 2 * whole(n), y = v * rows, f = cloudy(u, v, 20, 20, 5, 2);
@@ -194,7 +202,7 @@ export const scales = (colour = '#4e7a4a', { edge = '#d8c46a', n = 10, ...more }
     }
     return { colour: mix(shade(colour, 0.55 + id * 0.3 + f * 0.25 + low * 0.2), edge, clamp((r - 0.72) * 4) * 0.5), high: low * 0.012 - clamp((r - 0.85) * 6) * 0.006 + f * 0.001, rough: 0.35 + f * 0.3 };
   },
-});
+}));
 export const glass = (colour = '#cfe6e4', more = {}) => skin('glass', { colour, clear: 0.25, rough: 0.08, both: true, ...more });
 export const glowing = (colour = '#ffd27a', much = 2, more = {}) => skin('glowing', { colour, glow: much, rough: 0.5, ...more });
 export const paint = (colour, more = {}) => skin('paint', { colour, rough: 0.55, ...more });

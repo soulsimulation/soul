@@ -1,0 +1,31 @@
+# god help model
+When: no kind is what your owner means: any shape, with its own surfaces, written by code.
+
+A kit (`help kinds`) is flat-coloured blocks; a kind `make` changes is still that kind. For a thing people will look at
+(a statue, a stall full of goods, a boat), write a script of 50 to 150 lines. No Blender, no download.
+
+1. `node ~/.souls/soul.mjs god model dragon_statue` puts `~/.souls/models-own/dragon_statue.mjs` there: a well that works.
+   Read it, then write yours over it.
+2. `node ~/.souls/models-own/dragon_statue.mjs` writes the `.glb` and a `.png` beside it, and says what to `mend`.
+3. **Open the picture**: front, left, behind, above, beside a person of 1.7 m. Is it what was asked? What is
+   missing, thin, floating? Mend, run again: twice at least. `make(..., { near: [[x,y,z],[x,y,z]] })` adds a close view.
+4. Do its `next`: `adopt ... --place`, with `--like <kind>` if Souls should sit on it or use it (`help assets`).
+
+Metres, degrees; `y` 0 the ground, `+z` the front, the middle at 0,0.
+
+| Shape | |
+|---|---|
+| `box(w,h,d,{bevel})` `rod(r,h,{r2})` `ball(rx,ry,rz)` `lump(w,h,d)` | stand on `y` 0; `lump` is a stone |
+| `lathe([[r,y],...],{sides,smooth})` | an outline turned round: pots, towers, domes |
+| `tube(path, width, {smooth,square,up})` | along points; `width` may be `(t) => metres`, t 0 to 1: limbs, horns, rope |
+| `loft([ring, ...])` | a skin over rings of points: hulls, heads |
+| `extrude([[x,y],...], depth, {bevel,holes})` | a flat outline made thick: signs, gears, arches |
+| `sheet((u,v) => [x,y,z], {thick})` | cloth, wings, leaves, sails |
+
+- Each takes `skin`. Then `.at(x,y,z) .turn(yaw,pitch,roll) .scale(n) .mirror() .rough(m) .tint(c) .warp(f)`.
+  `join(a, b, ...)`; `row(n, step, make)`, `around(n, make, {r})`; `dice(seed)` for small differences.
+- Skins: `wood stone brick plaster cloth metal rust scales glass glowing paint`, each `(colour, {...})`. Your own:
+  `skin(name, { size, draw: (u,v,t) => ({ colour, high, rough }) })`, with `t.noise t.cells t.mix`.
+- What makes it look made: bevels, parts that overlap, two or three skins, small things that differ (`dice`), wear.
+- At most 80,000 triangles, 3,000,000 bytes: half of that is plenty.
+- A kit's or any model's picture before it is placed: `god look <file>`.

@@ -49,6 +49,8 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `startup/<job>.service` | the Linux systemd user service of the start entry | `away/install.mjs` | client | no | systemd |
 | `startup/<job>.xml` | the Windows scheduled task of the start entry | `away/install.mjs` | client | no | Task Scheduler |
 | `kinds-own/<namespace>.<name>.json` | a world creator's kind record made by `adopt` from their own model, or by `make` from a kind there is, to edit and define again | `creator/adopt.mjs`, `creator/make.mjs` | owner | no | the world's |
+| `models-own/<name>.mjs` | a model a world creator's agent writes by code (`model <name>`); its script writes `<name>.glb`, `<name>.png` beside it | `creator/models/workshop.mjs` | owner | no | none |
+| `models-own/shapes.mjs` | what those scripts import: the way to this client's shapes; written again by each `model` | `creator/models/workshop.mjs` | client | no | none |
 | `models-made/<namespace>.<name>/` | the light file `adopt` made from a model of the owner's that was too heavy, `rich.glb`, and `report.json`; made again by the next `adopt` | `creator/models/index.mjs` | owner | no | the world's |
 | `scenes/<name>.json` | a scene a world creator saved (`scene save`) | `creator/scenes.mjs` | owner | no | `souls-scene/1` |
 | `imports/<file and world>.jsonl` | how far a `god import` came, a line at a time: which thing of the file became which here (ids alone), so the same command goes on where it stopped; removed when the import is whole | `creator/import-record.mjs` | client | no | `souls-import/1` |

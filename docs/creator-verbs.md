@@ -36,7 +36,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | `mirror`, `snapshot`, `query`, `follow`, `stream` | the background process keeps a live copy; `describe`, `select` and `where` read it | retired: the copy is local |
 | `defs <words>`, `catalog`, `find`, `recommend`, `taxonomy` | `catalog`, `find <words>`, `recommend <what>`, `taxonomy`, from the kinds kept in the home | has |
 | `where`, `reach`, `clear`, `free`, `verify-use` | `where`, `clear` and `free`, read from the copy with no browser; `check` runs any edit on the copy and names the refusal | partial: no `reach` read |
-| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message | partial: no `thumbnail` or `kit look` |
+| `look`, `thumbnail`, `kit look` | `look`: a picture drawn here from the public stream, or with no picture the copy's words for it; `look --message <id>`: from where the owner looked as they wrote that message; `look <file.glb\|kit.json>`: from four sides before it is in a world | partial: no `thumbnail` |
 | `examples`, `gallery`, `parts` | the creator guide teaches by example | retired: docs |
 
 ## Building
@@ -50,6 +50,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 | (new) one at each, many spread | `place <kind> --each <kind or ids>`: one beside each thing picked, by `select`'s filters; `place <kind>[,<kind>...] --scatter <n> --in <area>` (or `--near --radius`, `--circle`, `--rect`, `--area`): that many over open ground, never in water, on a road, before a door or in another helper's area, with room to walk between; at most 64, one edit; over 20 ask first, with `expect` | has |
 | `set --param --state` | `set <id> <name or number> <value>`, `place ... --state name=v`, `place ... --stocked [n]`, `stock <id> [n]`: a state field by its kind's name for it (`state.unknown` lists them); a value it does not take is refused `state.value` with what it takes | has (souls#6464) |
 | new here | `make --like <kind\|id>`: a kind of one's own from one that exists, in another size, with more seats, other colours, parts added or left out | has |
+| new here | `model <name>`: a shape of one's own as a short script (`models-own/`), its model file and a picture from four sides | has |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]`: a tint on the thing or one named part (field 145), `walls` for every storey of a building; a part the page does not paint is refused with the ones it does; `undo` takes it back | has |
 | `remove` | `remove <id>` (and its subtree) | has |
 | `clone`, `select [filters] [--remove ...]` | `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]`; `select [--kind] [--name] [--in] [--area] [--near --radius] [--ids] [--not] [--remove \| --by dx,dz]`, one edit | has |

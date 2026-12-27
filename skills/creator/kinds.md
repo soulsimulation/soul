@@ -6,9 +6,8 @@ When: shapes of your own (a kit); the library's.
   `catalog [--category c] [--has ...]`: every kind once; `taxonomy`: categories, what kinds offer. All four
   read the kinds in your home, asking the world nothing; `--lines` prints a line per kind. Kinds with no shape
   yet are left out (`left_out`); `--undrawn` adds them.
-- Nearly right? `help make`. No kind near it: define one. It is kept in the world as data (a `souls:kind` node at the root, in
-  `describe`); then you place it like any other.
-- **A kit** is quickest: a name and shapes in metres, `y` 0 the ground, `+y` up, front `+z`.
+- Nearly right? `help make`. No kind near it, and it will be looked at? `help model`: any shape, real surfaces.
+- **A kit** is for plain things: a name and shapes in metres, `y` 0 the ground, `+y` up, front `+z`.
   ```json
   {"name": "birdbath", "box": [1, 1.2, 1],
    "shapes": [{"kind": "cyl", "at": [0, 0.4, 0], "r": 0.18, "h": 0.8, "material": "stone"},
