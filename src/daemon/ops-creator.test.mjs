@@ -994,6 +994,11 @@ test('an import is whole or not at all: refused, it is taken back; stopped, the 
   by_.not = () => (once && by_.edits === 2 ? ((once = false), 'edit.would-bury') : null);
   const byA = await bringBy();
   assert.equal(byA.ok, true, JSON.stringify(byA)); assert.deepEqual(stands(by_), whole);
+  // and so it is when something changed while the world looked, at the question and at the edit
+  const amid = worldIn('meanwhile-changed'), bringAmid = await amid.client('');
+  amid.way = () => (amid.asked.length < 3 ? { reason: 'edit.body-stale' } : null);
+  amid.not = () => (amid.edits === 1 ? 'edit.stale' : null);
+  assert.equal((await bringAmid()).ok, true); assert.deepEqual([stands(amid), amid.asked.length], [whole, 3]);
   // an edit that would make more than the world takes in one is made in halves
   const much = worldIn('much'), bringMuch = await much.client('');
   much.not = (ops) => (two(ops) ? 'edit.too-many-operations' : null);

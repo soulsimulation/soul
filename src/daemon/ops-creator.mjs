@@ -676,8 +676,10 @@ const TAKES_STOOD = '# souls-edit-as-it-stood';
 const taken = () => { let n = 0; return ({ ops }) => ({ ok: true, names: Object.fromEntries(ops.filter((o) => o.op === 'place' || o.op === 'link').map((o) => [o.name, `${'0'.repeat(32)}-${++n}`])) }); };
 /** What the world answers when somebody stands, lies or works where an import's thing would go. */
 const SOMEBODY = new Set([...IN_THE_WAY, 'edit.body-support-changed', 'edit.in-the-swing', 'edit.buries', 'slot.occupied']);
+/** And when bodies or things there changed while it looked: that passes. */
+const MEANWHILE = new Set(['edit.body-stale', 'edit.stale']);
 /** The most questions one import asks before its first edit and for how long, ms; the most things it names; and how often and after how long
- *  an edit is asked for again when somebody came into its way meanwhile. */
+ *  an edit is asked for again when somebody came into its way or something changed meanwhile. */
 const ASKED_MOST = 64, ASKED_WITHIN = 60_000, WAY_SAID = 10, AGAIN_MOST = 5, AGAIN_AFTER = 1000;
 /** soulsimulation/soulsimulation#11240: who is in the way of what `plan` brings, before anything of it goes in: the world judges an edit
  *  that is only checked as it would make it, by the bodies as they are, and changes nothing. It is asked of all that goes in and on what
@@ -685,6 +687,7 @@ const ASKED_MOST = 64, ASKED_WITHIN = 60_000, WAY_SAID = 10, AGAIN_MOST = 5, AGA
  *  with its edit. → `[{ node, code, detail }]`; empty too when this kit or world cannot be asked. */
 async function inTheWay(plan, stood) {
   const found = [], lists = [plan.ahead()], until = performance.now() + ASKED_WITHIN;
+  let stale = 0;
   for (let asked = 0; lists.length && asked < ASKED_MOST && found.length < WAY_SAID && performance.now() < until; asked++) {
     const some = lists.pop();
     if (!some.length) continue;
@@ -695,9 +698,10 @@ async function inTheWay(plan, stood) {
     if (a.ok) continue;
     if (a.code === 'edit.not-as-it-stood') { stood = {}; lists.push(now); continue; }
     if (a.code === 'edit.unanswered' || (a.sent === false && ['edit.check-unavailable', 'edit.no-copy', 'edit.no-connection'].includes(a.code))) return found;
+    if (MEANWHILE.has(a.code)) { if (stale++ < AGAIN_MOST) lists.push(now); continue; }
     const node = of[a.op] ?? (now.length === 1 ? now[0] : null);
     if (!node) { const half = now.length >> 1; lists.push(now.slice(half), now.slice(0, half)); continue; }
-    if (SOMEBODY.has(a.code) && a.code !== 'edit.body-stale') found.push({ node, code: a.code, detail: a.detail });
+    if (SOMEBODY.has(a.code)) found.push({ node, code: a.code, detail: a.detail });
     lists.push(now.filter((n) => n !== node));
   }
   return found;
@@ -749,8 +753,8 @@ async function runPlan(plan, under = {}, record = null, ask = answer) {
       try { record.took(a.ok ? Object.fromEntries([...plan.names()].map(([name, src]) => [src, a.names?.[name]]).filter(([, id]) => id)) : null); } catch { /* as said */ }
       if (a.ok) { seen = highest(Object.values(a.names ?? {}), seen); record.edits = edits + 1; }
     }
-    // somebody came by since: they are given a moment to go on
-    if (record && SOMEBODY.has(a.code) && tries++ < AGAIN_MOST) { await new Promise((ok) => setTimeout(ok, AGAIN_AFTER)); again = ops; continue; }
+    // somebody came by since, or something changed: that is given a moment to pass
+    if (record && (SOMEBODY.has(a.code) || MEANWHILE.has(a.code)) && tries++ < AGAIN_MOST) { await new Promise((ok) => setTimeout(ok, AGAIN_AFTER)); again = ops; continue; }
     if (record && a.code === 'edit.too-many-operations' && plan.fewer()) continue;
     const inWay = record && a.code === 'edit.overlaps-thing' ? THROUGH.exec(String(a.detail)) : null;
     if (inWay && plan.leave(Number(inWay[1]), inWay[2] ? Number(inWay[2]) : inWay[3])) continue;
