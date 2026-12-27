@@ -69,9 +69,8 @@ export function inside([x, z], pts) {
 }
 
 /** The walked floors of `nodes` (the copy's, `{ id, parent, fields, pose }`) that are in things on the open ground, each
- *  in the ground's own frame: `[{ of: the thing it is in, y, ring }]`, µm. */
-export function floorsOn(nodes, ground) {
-  const held = nodes.filter((n) => n.id !== ground && rows(n.fields?.[F.SURFACES]).length);
+ *  in the ground's own frame: `[{ id, of: the thing it is in, y, ring }]`, µm. `held`: those with surfaces, when known. */
+export function floorsOn(nodes, ground, held = nodes.filter((n) => n.id !== ground && rows(n.fields?.[F.SURFACES]).length)) {
   if (!held.length) return [];
   // without the ground itself, a pose composed up its parents is one in the ground's own frame
   const byId = new Map(nodes.filter((n) => n.id !== ground).map((n) => [n.id, n]));
@@ -82,7 +81,7 @@ export function floorsOn(nodes, ground) {
     const f = worldPose({ byId }, n.id);
     return rows(n.fields[F.SURFACES]).flatMap(([y, ring]) => {
       const pts = rows(ring).map(([x, z]) => plus(f.at, turn(f.q, [Number(x) * 1000, Number(y) * 1000, Number(z) * 1000])));
-      return pts.length < 3 ? [] : [{ of: top.id, y: pts[0][1], ring: pts.map((p) => [p[0], p[2]]) }];
+      return pts.length < 3 ? [] : [{ id: n.id, of: top.id, y: pts[0][1], ring: pts.map((p) => [p[0], p[2]]) }];
     });
   });
 }
