@@ -376,7 +376,7 @@ import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
-import { kindsIn } from '../check/state.mjs';
+import { kindsIn, kindsNamed } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
 import { chooseSeat, inWorldOf, nowHolds, pageOfWorld, sessionsOf, severalWorlds, splitSeats } from '../home/seats.mjs';
 import { adoptOf, runAdopt } from './adopt.mjs';
@@ -2535,7 +2535,7 @@ if (isMain(import.meta.url)) {
       // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: kindsOf(home, creator), mine: homeScenes(home) });
+      const { req: _sent, ...said } = await runScene(asked.scene, ask, { entries: (kinds) => kindsNamed(kindsDir(home, creator && worldsOf(home, creator)[0]), kinds), mine: homeScenes(home) });
       out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
