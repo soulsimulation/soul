@@ -181,7 +181,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `export` | `export [<file>]` | `file`, `nodes`, `bodies`, `models`, `without_model`, `weather_rule` | skills/creator.md | 0.1.0 |
-| `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches` | skills/creator.md | 0.1.0 |
+| `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches`, `your_own` | skills/creator.md | 0.1.0 |
 | `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
@@ -195,9 +195,10 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake\|river\|channel\|bridge> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
-| `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
+| `look` | `look <file.glb\|gltf\|obj\|kit.json\|record.json> [--out <f.png>]` (answer: `look`, `of`, `size_m`, `triangles`, `then`) \| `look <place\|thing\|soul\|id\|x,z> [--eyes] \| --message <message id>, [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `about`, `in_picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note`, `look`, `of`, `size_m`, `triangles`, `then` | skills/creator.md | 0.1.0 |
 | `make` | `make --name <namespace:name> --like <kind\|id> [--width <m>] [--height <m>] [--depth <m>] [--seats <n>] [--colour '#rrggbb'\|<part>=#rrggbb]... [--without <part>]... [--with <kind>@<x,y,z[,degrees]>]... [--alias <other name>]... [--card '<what it is>'] [--place (--at <x,z>\|--near <id>)\|--instead <id>]` | `kind`, `like`, `size_m`, `parts`, `seats`, `saved`, `defined`, `placed`, `next` | skills/creator.md | 0.6.40 |
 | `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
+| `model` | `model <name>` | `script`, `holds`, `kept`, `run`, `then`, `help` | skills/creator.md | 0.6.42 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --room <id>\|--around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
@@ -209,7 +210,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `prayers` | `prayers [--all] [--after <place>]` \| `prayers --aside <prayer id> [--undo]` | `prayers`, `waiting`, `more`, `handled`, `more_handled`, `note`; `--aside`: `prayer` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint`; refused `recolor.no-part`: `names` (the parts that take a colour) | skills/creator.md | 0.1.0 |
-| `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `dig`, `unmatched` | skills/creator.md | 0.1.0 |
+| `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `dig`, `unmatched`, `your_own` | skills/creator.md | 0.1.0 |
 | `redo` | `redo [--edit <n>]` | `redone`, `what`, `closed`, `note`, `stays` (read as undo's) | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |

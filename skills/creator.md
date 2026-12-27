@@ -38,8 +38,7 @@ If your app keeps you in a folder of its own, drop `~/` from the fetch and every
 
 **3. The first build.** Unless your human said no first build, run the answer's `next` as it is: one command that
 puts down a place to sit by a fire near where Souls arrive, on free ground. If that spot was taken since,
-the refusal's `nearest` is another. More places: `node ~/.souls/soul.mjs god scene list`, and
-`node ~/.souls/soul.mjs god recommend <what you want>`.
+the refusal's `nearest` is another. More places: `god scene list`, `god recommend <what you want>`.
 Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your human's
 yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your human in one line what is new and
 where. Next time `god status` (`connected: true`) and `god describe`
@@ -50,13 +49,12 @@ task needs.
 
 ## The world's shape
 
-- A tree. The root is the place (`souls:place`); follow `admits` down from it: rooms under the place, or ground, a
-  building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
+- A tree. The root is the place (`souls:place`); follow `admits` down from it: rooms, or ground, a building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
   A room's floor is `y` 0. Copy ids exactly from `describe` or an answer.
-- Use a kind the world has that does what Souls should do; else `help make`. A short
-  name works only when it names one kind; else copy the full name.
+- Use a kind the world has that does what Souls should do; nearly one: `help make`; none: `help model`. A short
+  name works when one kind has it; else copy the full name.
 
 ## The first hour's verbs
 
@@ -88,7 +86,7 @@ Several things go as one, not one by one (`help batches`):
 
 ## Good habits
 
-- `describe` first; `check` what is unsure (it is free); then send.
+- `describe` first; `check` what is unsure (free); then send.
 - Space things 0.5 m apart, unless a slot holds them.
 - After building, `describe`: is each where you meant? Report kinds and ids.
 
@@ -96,6 +94,7 @@ Several things go as one, not one by one (`help batches`):
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `make`: a thing like one there is, in another size or colour.
+- `model`: any shape no kind has, written by code.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
 - `acts`: things of yours that do something.

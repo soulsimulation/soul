@@ -2,6 +2,7 @@
 When: every shape and its fields.
 
 First: is there one nearly like it? `help make` changes its size, colour and parts, and it keeps what Souls do with it.
+Something people look at closely, or round and grown (an animal, a boat)? `help model`.
 
 A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): metres and radians. In a record
 (`looks.shape.shapes`, `help acts`): whole mm and millidegrees, `scale` and `glow` in thousandths.
@@ -27,4 +28,5 @@ A shape is `{"kind": "box", "at": [x, y, z], ...}`. In a kit (`define-kit`): met
   never a colour's name. `glow` 0 to 1.
 - `segments` 3 to 32; 2 to 64 points; at most 96 shapes. No holes, no loft, no `pattern`,
   no `repeat`, `mirror` or `$params`.
-- `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. Then look: `look <id>`.
+- `check define-kit <file> --ns mine` says what a page would not draw, and sends nothing. `look <file>` draws it from
+  four sides: open the picture before you define it.
