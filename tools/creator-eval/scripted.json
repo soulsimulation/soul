@@ -25,7 +25,7 @@
   ],
   "desert": [
     {"run": "ground --palette desert --area meadow"},
-    {"run": "sky --palette dusk"}
+    {"run": "time 18:45"}
   ],
   "benches": [
     {"run": "search park"},
