@@ -307,6 +307,10 @@
 //   souls-god.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]   what happened
 //                                                there, from the world's public history, a day by default (R8c), and
 //                                                your own edits in closed containers while they can be undone
+//   souls-god.mjs try <act>:<thing> [name=value ...] [--then <act>:<thing> ...] [--again <n>]   the acts done one
+//                                                after another by a stand-in in a throwaway copy of the thing and what
+//                                                stands around it: what each did or why it was refused, what began by
+//                                                itself in the ten minutes after, and how it ends; the world stays as it is
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
 //                                                time, verb, result and refusal; kept by the daemon across restarts
 //   souls-god.mjs arrival <place> | --clear       where new Souls arrive: a place of the world (an area or a line on
@@ -364,6 +368,7 @@ import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './ca
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { tryOf } from './try.mjs';
 import { drawable, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
@@ -472,6 +477,7 @@ export const VERBS = [
   'taxonomy',
   'time',
   'trace',
+  'try',
   'undo',
   'upload',
   'uploads',
@@ -574,6 +580,13 @@ export const FIX = {
   'rewind.no-step': 'no such step to go back to: its name is another (history lists the edits that stand), or it is from before the world\'s last start: then what came after it stands, and is changed or removed by id',
   'undo.took-another': 'two ways. To keep what was taken: redo brings it back, as long as nobody has edited since, and what is left of the build you remove by hand. Or leave it undone and send this again',
   'edit.at-unknown': 'export again and make the change in that file: the world may have changed since the old one',
+  'try.unavailable': 'have a Soul do it, or read `never` in the answer of define',
+  'try.busy': 'another try is under way, or the machine has no room for one: send it again in some seconds',
+  'try.no-thing': 'try <act>:<thing>, the thing by its id or its name: select --kind <kind> lists the ids',
+  'try.too-long': 'try fewer acts at once, or a lower --again',
+  'try.too-much': 'try fewer acts at once, or a lower --again',
+  'try.failed': '`detail` says why; nothing changed: have a Soul do it instead',
+  'try.unanswered': 'send it again in a moment: nothing changed',
   'undo.of-form': '`undo --list` gives each edit\'s number',
   'undo.cannot-name': 'change its things back by hand, or update the client when `detail` says so; plain undo takes the newest edit, whoever made it, so undoing down to that one would take later work with it, your owner\'s perhaps',
   'kept.cannot-say': 'history lists what was changed; plain undo takes back the newest edit',
@@ -1553,6 +1566,7 @@ export function requestOf(argv) {
   }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
+  if (verb === 'try') return { req: tryOf(rest), creator }; // soulsimulation/soulsimulation#11555
   if (verb === 'trace') {
     const n = rest[0] === undefined ? 20 : Number(rest[0]);
     if (!Number.isInteger(n) || n < 1 || n > TRACE_MOST || rest.length > 1) throw usage(`trace [n]: 1 to ${TRACE_MOST}`);

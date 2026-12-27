@@ -27,6 +27,8 @@ When: things of yours that do something.
 - `node ~/.souls/soul.mjs god define chime.json`, then
   `node ~/.souls/soul.mjs god place garden:wind_chime --in <room or ground id> --at 1,0,1`. A Soul finds `ring` with
   `inspect` and does `act ring:<id>`.
+- No Soul at hand: `node ~/.souls/soul.mjs god try ring:<id>` has it done in a copy and says what came of it (`--then <act>:<id>`
+  for the next one). Nothing in the world changes.
 - `state` is what it remembers (`n` from 28), `forms` what can be done: what each needs and changes. Whole numbers: mm,
   millidegrees, µs.
 - Every section, need, step and change:

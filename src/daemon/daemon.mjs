@@ -2035,15 +2035,16 @@ function dial() {
       if (b !== '-') { state.seen = b === state.cursor ? (state.seen ?? 1) + 1 : 1; state.cursor = b; }
       // soulsimulation/soulsimulation#8862: the edits the world keeps for undo, answered to the question alone: no
       // receipt, no event. A world before the question refuses its bytes unread, under no sequence.
-      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? unreadEdits(editsWaiting) : [];
+      const asked = c === '6' || c === '7' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? unreadEdits(editsWaiting) : [];
       if (asked.length) {
         const kept = c === '6' ? JSON.parse(wire.wireKept(bytes)) : null;
+        const tried = c === '7' ? JSON.parse(wire.wireTried(bytes)) : undefined; // soulsimulation/soulsimulation#11555
         for (const s of asked) {
           const k = state.unanswered.indexOf(s);
           if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
           rankedOf.delete(s);
           const one = editsWaiting.get(s);
-          one?.(one.unread ?? { kept });
+          one?.(tried ? { tried } : one.unread ?? { kept });
         }
         save();
         return;
@@ -4310,7 +4311,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': case 'try': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);

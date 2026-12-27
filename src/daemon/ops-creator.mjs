@@ -32,6 +32,11 @@ import { sunkSaid, withParents } from '../creator/stands-in.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { isLaid, walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
+import { neverNote } from '../creator/never.mjs';
+import { toldTry } from '../creator/try.mjs';
+import { actsOf, intentArgs } from './intents.mjs';
+import { answerParts, readableDetail } from './refusal.mjs';
+import { answerParted } from './next-step.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { chainOf, upOf } from '../find/find.mjs';
@@ -282,6 +287,46 @@ async function askKept(before) {
   const a = await got;
   return a?.kept ? { kept: a.kept } : a?.kept === null ? { never: true } : a?.reason ? { why: a.reason } : {}; // null: refused unread by a world before the question
 }
+const TRY_WITHIN = 25_000;
+/** soulsimulation/soulsimulation#11555: acts tried by a stand-in in a throwaway copy, one after another; a question: nothing is
+ *  written. The words are read as a Soul's are, on this creator's copy, so a thing goes by its id or its name. */
+async function tryActs(req) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'a Soul does its acts: only the world\'s creator has them tried in a copy' };
+  if (typeof wire?.wireTry !== 'function') return { ok: false, code: 'try.unavailable', detail: 'this client\'s kit cannot ask for a try: upgrade it' };
+  const age = await ageAfter();
+  if (!daemon.copyVersion || !daemon.signedIn) return closing({ ok: false, code: 'edit.no-connection', detail: UNREACHED }, null, { age });
+  const said = [], acts = [], hex = (b) => Buffer.from(b).toString('hex');
+  try {
+    for (const words of req.acts) {
+      const [c] = actsOf(words, { resolve: true }), { args, params } = intentArgs([c]);
+      if (!c.this) throw Object.assign(new Error(`${words.join(' ')} names no thing: try <act>:<thing>`), { code: 'try.no-thing' });
+      acts.push(hex(wire.wireIntent(scope, seat.grant.counter, c.verb, 1n, unhex(daemon.copyVersion), BigInt(Number.MAX_SAFE_INTEGER), String(c.this), c.words, args, params ? JSON.stringify(params) : undefined, false, undefined)));
+      said.push(words.join(' '));
+    }
+  } catch (e) { return closing({ ok: false, code: e.code ?? 'try.no-thing', detail: String(e.message ?? e).slice(0, 400), ...(e.try ? { try: e.try } : {}), sent: false }, null, { age }); }
+  const sequence = Math.max(state.sequence + 1, Date.now() * 1000);
+  let bytes;
+  try { bytes = wire.wireTry(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), acts.join(' '), BigInt(req.again ?? 1)); } catch (e) { return closing({ ok: false, code: 'try.too-much', detail: String(e.message ?? e).slice(0, 200), sent: false }, null, { age }); }
+  state.sequence = sequence;
+  save();
+  const got = new Promise((ok) => {
+    const end = (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); };
+    const t = setTimeout(() => end(null), TRY_WITHIN);
+    // a world before the question refuses it unread, under no sequence (`unreadEdits`)
+    editsWaiting.set(sequence, Object.assign(end, { unread: { answer: 2, reason: 'try.unavailable', detail: 'this world is of a version that cannot try acts in a copy' } }));
+  });
+  send(bytes, sequence, 1);
+  const a = await got;
+  if (!a) return closing({ ok: false, code: 'try.unanswered', detail: 'the world did not answer the try in time; nothing changed' }, null, { now: true });
+  if (!a.tried) return closing({ ok: false, code: a.reason ?? 'try.failed', ...(a.detail ? { detail: a.detail } : {}) }, null, { now: true });
+  const rows = rowsOf(copy), kinds = heldKinds();
+  const read = (answer) => {
+    const frame = unhex(answer), { c, d, detail } = answerParts(wire.wireFrame(frame));
+    return { answer: Number(c), reason: d, detail: detail ? readableDetail(detail, rows.values(), kinds, answerParted(c, frame)) : '' };
+  };
+  const nameOf = (id, kind) => { const r = rows.get(id), k = kind ?? r?.entry ?? r?.kind; return r?.name ? nameSaid(r.name) : `${k ? `${String(k).replace(/@.*$/, '')} ` : ''}${id}`; };
+  return closing({ ok: true, ...toldTry(a.tried, { acts: said, read, nameOf }) }, null, { now: true });
+}
 /** The edits that stand, newest first, read until `enough` of them says so: `{ edits }`, else as `askKept` when it has
  *  none. The world tells the undone ones first. */
 async function standing(enough) {
@@ -524,6 +569,10 @@ async function editOn(req, held) {
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.stands ? { stands_in: w.stands.map(({ name, ...s }) => ({ ...(a.names?.[name] === undefined ? {} : { id: a.names[name] }), ...s })), ...(sunkSaid(w.stands) ? { warning: sunkSaid(w.stands) } : {}) } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
+  if (a.answer === 1 && !undo) {
+    const never = neverNote(w.ops, wire); // soulsimulation/soulsimulation#11555
+    if (never.never) Object.assign(out, never, { warning: [out.warning, never.warning].filter(Boolean).join('. ') });
+  }
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -1457,6 +1506,7 @@ export async function creatorOp(req) {
     case 'redo': return editOnce(req);
     // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the
     // undone ones first, then the newest first; `before`: those after the edit of that `first` in this order
+    case 'try': return tryActs(req);
     case 'kept': {
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
       const before = req.before === undefined ? undefined : firstOf(req.before);
