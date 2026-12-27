@@ -12,13 +12,16 @@
 //
 // The draw is of the seed and a thing's id alone, so a check and the edit after it come out the same. Not moved, and
 // counted in the answer: buildings (their rooms and those in them would go along), doors and windows, stairs and decks,
-// what holds other things, what is in a place of another, and what the world refuses to move (somebody uses it, or no
-// room there): `sendVaried` leaves that one as it is and sends the others again.
+// what holds other things, what is in a place of another, and what the world refuses to move (somebody uses it or stands
+// there, or no room): `sendVaried` leaves that one as it is and sends the others again. What lies flat (a rug, a lawn, a
+// court) does not lean: half of it would go under the ground. The answer says how many seats and beds fell, and how many
+// tables no longer stand level, on which the world puts nothing down.
 
 import { createHash } from 'node:crypto';
 import { boxOf, shapesOf } from './kind.mjs';
 import { conj, qmul, quatOfYaw, rot, signed, unit } from './named.mjs';
 import { F_TINT, tintRows, WHOLE } from './recolor.mjs';
+import { hasSeat } from './space.mjs';
 import { F, framesOf, topsOf, VARY_ACTS } from './things.mjs';
 
 const Q = 2 ** 30, RAD = Math.PI / 180, no = (detail) => ({ ok: false, code: 'select.flag', detail });
@@ -30,6 +33,14 @@ const HUNG_UM = 300_000;
 const WIND_SPREAD = 30 * RAD;
 /** What the world refuses of one thing is passed over at most this often. */
 export const PASSED_MOST = 200;
+/** A thing lower than this part of its narrower side lies flat: it is turned and shifted, and does not lean. */
+const FLAT = 0.2;
+/** The world puts nothing down on a top that is farther than this off level (`replica::kinds::solid::tilted`), radians. */
+const LEVEL = 1 / 1024;
+/** Refusals that speak of one thing where it would stand, and what the answer calls them. Any other (another's claim, too
+ *  many operations, the world's checker away) is no matter of that thing's room: it is the answer, and nothing changes. */
+const ITS_OWN = new Map([['edit.in-use', 'in use'], ['edit.body-support-changed', 'in use'], ['edit.would-bury', 'somebody stands there'], ['edit.would-cut-off', 'it would shut somebody in'],
+  ...['edit.overlaps-thing', 'edit.off-ground', 'edit.free-place-blocked', 'edit.place-in-passage', 'edit.in-the-swing', 'edit.arrival-cut-off'].map((c) => [c, 'no room for it'])]);
 
 const plain = (kind) => String(kind).split('@')[0], short = (kind) => plain(kind).split(':').pop();
 const FIXED = /(^|_)(door|gate|window|doorway|stairs?|stair_flight|ladder|bridge|pier|deck|floor|wall|roof|pond|road|track|railway|stage)$/;
@@ -156,13 +167,15 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
     return c && highOf(c) > 0.4 * Math.min(...wideOf(c));
   });
   const fallen = new Set(can.sort((x, y) => draw(seed, x, 'fall') - draw(seed, y, 'fall') || (x < y ? -1 : 1)).filter((id) => tries(id) < 2).slice(0, can.length ? Math.max(1, Math.round(share * can.length)) : 0));
-  const movable = loose.filter((id) => { const kept = tries(id) >= 3 || (tries(id) === 1 && !fallen.has(id)); if (kept) stay(why[id] === 'edit.in-use' ? 'in use' : 'no room for it'); return !kept; });
+  const refused = (id) => stay(ITS_OWN.get(why[id]) ?? 'no room for it'), low = new Set(share ? loose.filter((id) => !can.includes(id)) : []);
+  const movable = loose.filter((id) => { const kept = tries(id) >= 3 || (tries(id) === 1 && !fallen.has(id)); if (kept) refused(id); return !kept; });
 
-  const ops = [], things = [];
+  const ops = [], things = [], lost = { seats: 0, tops: 0 };
   for (const id of movable) {
     const n = byId.get(id), e = entryOf(n.kind);
     const d = (what) => draw(seed, id, what), was = standing(n.pose.orientation), [x, y, z] = n.pose.at.map(Number), base = frame(byId.get(n.parent)).yaw, open = n.parent === ground && lift;
-    const corners = cornersOf(e, n.fields), plant = PLANT.test(short(n.kind)), falls = fallen.has(id);
+    const corners = cornersOf(e, n.fields), plant = PLANT.test(short(n.kind)), falls = fallen.has(id), flat = !!corners && highOf(corners) < FLAT * Math.min(...wideOf(corners));
+    let leaned = null; // what became of its stand: 'fell', 'leaned' or 'straightened'
     // how high it stood before it fell: its foot, not the origin a fall had raised
     const lying = was.tilt > Math.PI / 4 && corners && !plant, dirWas = Math.atan2(was.way[1], was.way[0]);
     const foot = y - (lying ? Math.round(toppled(corners, inOwn(was.yaw, dirWas)).up * 1000) : 0);
@@ -184,25 +197,32 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
         const reach = highOf(corners) * 1000, a = lift(nx, nz), b = lift(nx + Math.round(reach * Math.cos(way)), nz + Math.round(reach * Math.sin(way)));
         if (a !== null && b !== null) angle += Math.max(-25 * RAD, Math.min(25 * RAD, Math.atan2(a - b, reach)));
       }
-      count.fell++;
-    } else if (lean !== null || was.tilt > 1e-3) {
-      if (lean === null) { angle = was.tilt; way = dirWas; up = y - foot; } // only turned or shifted: as it leaned
+      leaned = 'fell';
+    } else if ((lean !== null && !(flat && lean > 0)) || was.tilt > 1e-3) {
+      if (lean === null || (flat && lean > 0)) { angle = was.tilt; way = dirWas; up = y - foot; } // only turned or shifted: as it leaned
       else {
         const [ox, oz] = inOwn(yaw, way), half = corners ? Math.max(...corners.points.filter((p) => p[1] < 300).map((p) => Math.abs(p[0] * ox + p[2] * oz)), 1) : 200;
         angle = Math.min(lean * (0.35 + 0.65 * d('lean')) * RAD, Math.asin(Math.min(1, LIFT_MOST / half)));
-        if (angle > 0) count.leaned++; else if (was.tilt > 1e-3) count.straightened++;
+        leaned = angle > 0 ? 'leaned' : was.tilt > 1e-3 ? 'straightened' : null;
       }
     }
     let ny = foot + up;
     if (open) {
       const h0 = lift(x, z), h1 = lift(nx, nz);
-      if (h1 === null) { stay('at the edge of the ground'); if (falls) count.fell--; else if (angle > 0 && lean !== null) count.leaned--; continue; }
+      if (h1 === null) { stay('at the edge of the ground'); continue; }
       ny += h1 - (h0 ?? h1);
     }
+    const orientation = tilted(yaw, way, angle);
+    if (nx === x && ny === y && nz === z && orientation.every((c, k) => Math.abs(c - Number(n.pose.orientation[k])) < 8)) {
+      // it stays as it is, and the answer does not say otherwise
+      if (tries(id)) refused(id); else if (flat && lean > 0) stay('lying flat'); else if (low.has(id)) stay('too low to fall');
+      continue;
+    }
+    if (leaned) count[leaned]++;
     if (turn) count.turned++;
     if (shift) count.shifted++;
-    const orientation = tilted(yaw, way, angle);
-    if (nx === x && ny === y && nz === z && orientation.every((c, k) => Math.abs(c - Number(n.pose.orientation[k])) < 8)) continue;
+    if (falls && hasSeat({ entry: e })) lost.seats++;
+    if (angle > LEVEL && e?.points?.top) lost.tops++;
     ops.push({ op: 'move', node: id, atUm: [nx, ny, nz], orientation, support: supportOf(n.pose.support) });
     things.push({ id, in: n.parent, at: [nx, nz] });
   }
@@ -213,22 +233,37 @@ export function varyOps(nodes, ids, w, { entryOf = () => null, rowsFor = () => n
     if (colours) { const rgb = colours[Math.floor(draw(seed, id, 'colour') * colours.length)]; rows = (part === WHOLE ? rowsFor(n.kind, rgb) : null) ?? tintRows(rows, part, rgb); count.coloured++; }
     if (shade) {
       const f = shade[0] + (shade[1] - shade[0]) * draw(seed, id, 'shade'), whole = rows.find((r) => r[0] === WHOLE)?.[1] ?? 0xffffff;
-      rows = tintRows(rows.map(([p, c]) => [p, times(c, f)]), WHOLE, times(whole, f));
+      rows = tintRows(rows, WHOLE, times(whole, f)); // the page multiplies every part by the whole's: a part made darker too would be so twice
       count.shaded++;
     }
     ops.push({ op: 'set', node: id, field: F_TINT, value: rows });
   }
   const did = Object.entries(count).filter(([, n]) => n), alone = Object.entries(left);
+  const also = [...(lost.seats ? [`seats and beds among what fell ${lost.seats}`] : []), ...(lost.tops ? [`tables no longer level, on which nothing can be put down, ${lost.tops}`] : [])];
   if (!ops.length) return { ok: false, code: 'select.nothing', detail: `none of the ${ids.length} is changed by that${alone.length ? `; not moved: ${alone.map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}. Nothing changed` };
   return {
-    ops, things, varied: { seed, ...Object.fromEntries(did), ...(alone.length ? { not_moved: left } : {}) },
-    says: `${did.map(([k, n]) => `${k} ${n}`).join(', ')} (seed ${seed})${alone.length ? `; not moved: ${alone.map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}`,
+    ops, things, varied: { seed, ...Object.fromEntries(did), ...(alone.length ? { not_moved: left } : {}), ...(lost.seats ? { seats_fell: lost.seats } : {}), ...(lost.tops ? { tops_not_level: lost.tops } : {}) },
+    says: `${did.map(([k, n]) => `${k} ${n}`).join(', ')} (seed ${seed})${alone.length ? `; not moved: ${alone.map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}${also.length ? `; ${also.join('; ')}` : ''}`,
   };
 }
 
 /**
+ * Which of the `things` an edit moves a refusal without an operation's number is about: one it names by its id, else the
+ * nearest to the spot it names (`spotOf(detail)`: `spotBlocking`'s, one of the things' `at`, or null). Only what the edit
+ * moves: one it only colours, such as a bench that stays and whose free place another covers, is not in the way. Where
+ * somebody stands, sits or lies is said as `node <id> at (x, z) m`, a spot as a seat's stand point is. Who would be shut
+ * in names no spot of the thing that shuts.
+ */
+export function movedOf({ code, detail }, things, spotOf) {
+  const said = String(detail ?? ''), moved = new Set(things.map((t) => t.id)), id = (said.match(/[0-9a-f]+-\d+/g) ?? []).find((x) => moved.has(x));
+  if (id || code === 'edit.would-cut-off') return id ?? null;
+  const spot = spotOf(said.replace(/\bnode ([0-9a-f]+-\d+) at (\(-?[\d.]+, -?[\d.]+\) m)/, 'stand point $2 on $1'));
+  return spot ? things.find((t) => t.at === spot).id : null;
+}
+
+/**
  * `send({ calm })` until the world takes the edit: a thing it refuses (`thing` in the answer) falls another way, then
- * only leans, then stays as it was, and the others are sent again. Any other refusal is the answer.
+ * only leans, then stays as it was, and the others are sent again. Any other refusal (`ITS_OWN`) is the answer.
  */
 export async function sendVaried(send) {
   const calm = {}, why = {};
@@ -237,7 +272,7 @@ export async function sendVaried(send) {
     const a = await send(n ? { calm, why } : {}), id = a?.thing;
     // nothing is left to change: the refusal that left the last one out says why
     if (a?.code === 'select.nothing' && last) return last;
-    if (a?.ok !== false || !id || !String(a.code).startsWith('edit.') || /tint|not-the-creator|stale/.test(a.code) || (calm[id] ?? 0) >= 3 || n >= PASSED_MOST) return a;
+    if (a?.ok !== false || !id || !ITS_OWN.has(a.code) || (calm[id] ?? 0) >= 3 || n >= PASSED_MOST) return a;
     calm[id] = (calm[id] ?? 0) + 1;
     why[id] = a.code;
     last = a;

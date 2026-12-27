@@ -1,7 +1,7 @@
 // Many things changed in one edit, each a little differently (soulsimulation/soulsimulation#11536).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cornersOf, sendVaried, toppled, varyOps, varyRefusal } from './vary.mjs';
+import { cornersOf, movedOf, sendVaried, toppled, varyOps, varyRefusal } from './vary.mjs';
 import { conj, qmul, rot, unit } from './named.mjs';
 import { selectRefusal } from './things.mjs';
 import { worldVerbOf } from './souls-god.mjs';
@@ -103,7 +103,7 @@ test('--colors and --shade: each one of them, a part by its name, darker by its 
   assert.deepEqual(varyOps(nodes, ['l0'], { colors: '#102030', part: 'part:door' }, { entryOf }).ops[0].value, [['part:door', 0x102030]]);
   assert.deepEqual(varyOps(nodes, ['l0'], { colors: '#102030' }, { entryOf, rowsFor: (k, rgb) => [['part:a', rgb], ['part:b', 1]] }).ops[0].value, [['part:a', 0x102030], ['part:b', 1]]);
   const painted = world(thing('l0', 'eden:crate', 0, 0, { fields: { [F_TINT]: [['part:lid', 0x804020]] } }));
-  assert.deepEqual(varyOps(painted, ['l0'], { shade: '0.5' }, { entryOf }).ops[0].value, [['tint:whole', 0x808080], ['part:lid', 0x402010]]);
+  assert.deepEqual(varyOps(painted, ['l0'], { shade: '0.5' }, { entryOf }).ops[0].value, [['tint:whole', 0x808080], ['part:lid', 0x804020]], 'the page darkens every part by the whole one\'s: the part is not made darker too');
   const s = varyOps(nodes, ids(30), { shade: '0.6..0.9' }, { entryOf }).ops.map((o) => (o.value[0][1] & 255) / 255);
   assert.ok(Math.min(...s) >= 0.598 && Math.max(...s) <= 0.902 && new Set(s).size > 10);
 });
@@ -124,6 +124,45 @@ test('sendVaried: what the world refuses falls another way, then leans, then sta
   assert.equal((await sendVaried(async () => (k++ ? { ok: false, code: 'select.nothing' } : { ok: false, code: 'edit.in-use', thing: 'l1' }))).code, 'edit.in-use', 'the only one, and in use: said so');
   let n = 0;
   assert.equal((await sendVaried(async () => { n++; return { ok: false, code: 'edit.in-use', thing: 'l1' }; })).code, 'edit.in-use'); assert.equal(n, 4);
+});
+
+test('what lies flat stays flat: a rug, a lawn and a court are counted, and turned all the same', () => {
+  const nodes = world(thing('rug', 'eden:rug', 0, 0), thing('l0', 'eden:lamp_post', 5, 0)), a = varyOps(nodes, ['rug', 'l0'], { lean: 10 }, { entryOf, ground: 'g' });
+  assert.deepEqual(a.ops.map((o) => o.node), ['l0']); assert.deepEqual(a.varied, { seed: '1', leaned: 1, not_moved: { 'lying flat': 1 } });
+  const b = varyOps(nodes, ['rug'], { lean: 10, turn: 20 }, { entryOf, ground: 'g' });
+  assert.ok(tilt(b.ops[0].orientation) < 1e-3); assert.deepEqual(b.varied, { seed: '1', turned: 1 });
+});
+
+test('the answer counts what the edit does: nothing for one that stays as it was, and why', () => {
+  const nodes = world(...row(3)), first = varyOps(nodes, ids(3), { lean: 8 }, { entryOf, ground: 'g' });
+  const now = nodes.map((n) => { const o = first.ops.find((x) => x.node === n.id); return o ? { ...n, pose: { ...n.pose, at: o.atUm, orientation: o.orientation } } : n; });
+  assert.deepEqual(varyOps(now, ids(3), { lean: 8, shade: '0.5' }, { entryOf, ground: 'g' }).varied, { seed: '1', shaded: 3 }, 'they lean so already');
+  const flat = world(...row(2), thing('rug', 'eden:rug', 20, 0)), all = [...ids(2), 'rug'];
+  assert.deepEqual(varyOps(flat, all, { fall: 1 }, { entryOf, ground: 'g', calm: { l1: 2 }, why: { l1: 'edit.would-bury' } }).varied, { seed: '1', fell: 1, not_moved: { 'too low to fall': 1, 'somebody stands there': 1 } });
+});
+
+test('seats that fell and tables no longer level are said', () => {
+  const its = { 'eden:bench': { ...KINDS['eden:bench'], slots: { left: { admits: 'body', posture: 'sit' } } }, 'eden:table': { ...box(1170, 735, 770), points: { top: { role: 'contact', at_mm: [0, 750, 0] } } } }, of = (k) => its[k.split('@')[0]] ?? entryOf(k);
+  const nodes = world(thing('b', 'eden:bench', 0, 0), thing('t', 'eden:table', 5, 0));
+  const fell = varyOps(nodes, ['b'], { fall: 1 }, { entryOf: of, ground: 'g' }), leans = varyOps(nodes, ['b', 't'], { lean: 5 }, { entryOf: of, ground: 'g' });
+  assert.equal(fell.varied.seats_fell, 1); assert.match(fell.says, /seats and beds among what fell 1/);
+  assert.equal(leans.varied.tops_not_level, 1); assert.equal(leans.varied.seats_fell, undefined); assert.match(leans.says, /on which nothing can be put down, 1/);
+});
+
+test('movedOf: the one it moves, by its id or where somebody is; never one it only colours', () => {
+  const f = 'abcdef01-7', things = [{ id: 'abcdef01-20', in: f, at: [0, 0] }, { id: 'abcdef01-21', in: f, at: [4, 0] }], asked = [], spotOf = (d) => { asked.push(d); return things[1].at; };
+  assert.equal(movedOf({ code: 'edit.in-use', detail: 'Soul abcdef01-3 is in abcdef01-20; fix: leave it' }, things, spotOf), 'abcdef01-20'); assert.equal(asked.length, 0);
+  assert.equal(movedOf({ code: 'edit.free-place-blocked', detail: `slot 2 of the bench abcdef01-30 is free, and this edit would cover its stand point (3.90, 0.10) m on ${f}: a Soul` }, things, spotOf), 'abcdef01-21', 'the bench stays: it is not the one');
+  assert.equal(movedOf({ code: 'edit.would-bury', detail: `would bury Soul abcdef01-3 where it stands, on node ${f} at (3.90, -0.10) m; fix: keep` }, things, spotOf), 'abcdef01-21');
+  assert.match(asked.at(-1), /stand point \(3\.90, -0\.10\) m on abcdef01-7;/);
+  assert.equal(movedOf({ code: 'edit.would-cut-off', detail: `would leave Soul abcdef01-3 no way out, on node ${f} at (3.90, 0.10) m` }, things, spotOf), null);
+});
+
+test('sendVaried: a refusal that is not about one thing\'s room is the answer, named or not', async () => {
+  for (const code of ['edit.claimed', 'edit.outside-claim', 'edit.too-many-operations', 'edit.unanswered', 'edit.checker-busy']) {
+    let n = 0;
+    assert.equal((await sendVaried(async () => { n++; return { ok: false, code, thing: 'l1' }; })).code, code); assert.equal(n, 1, code);
+  }
 });
 
 test('the words: what each takes, and a filter as for any change', () => {

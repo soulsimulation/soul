@@ -21,7 +21,7 @@ import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
-import { varyOps } from '../creator/vary.mjs';
+import { movedOf, varyOps } from '../creator/vary.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf, VARY_ACTS } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatterSpots, spotBlocking, standingIn } from '../creator/many-places.mjs';
@@ -1221,9 +1221,8 @@ function namingThing(v, w) {
     return { ...v, ...(spot ? { spot, kept: w.rest(spot) } : {}) };
   }
   if (v.op === undefined && w.things) { // `select --lean` and its like: the one somebody uses, or that covers a seat's free place
-    const changed = new Set(w.ops.map((o) => String(o.node))), id = (String(v.detail ?? '').match(/[0-9a-f]+-\d+/g) ?? []).find((x) => changed.has(x));
-    const spot = id ? null : spotBlocking(v.detail, w.things, w.space());
-    return id || spot ? { ...v, thing: id ?? w.things.find((t) => t.at === spot).id } : v;
+    const id = movedOf(v, w.things, (detail) => spotBlocking(detail, w.things, w.space()));
+    return id ? { ...v, thing: id } : v;
   }
   if (v.op === undefined) return v;
   if (!w.called) return v;

@@ -107,6 +107,7 @@ of the index below: stop here; come back for what a task needs.
 - `builds-and-helpers`: steps, helpers, held edits.
 - `owner`: owner's messages, prayers.
 - `many`: swap, line up, place many.
+- `vary`: after a storm, crooked, each its own colour.
 - `batches`: a batch, clone, move.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

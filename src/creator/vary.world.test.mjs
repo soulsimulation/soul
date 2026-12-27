@@ -106,8 +106,9 @@ test('a street after a storm: one edit, each its own, one undo', { timeout: 240_
   const lamps = row('eden:lamp_post', 10, 0, -40, 3), trees = row('eden:tree', 5, 0, -58, 7), benches = row('eden:bench', 4, 0, -48, 2);
   const house = Object.values(god('place', 'eden:house', '--in', ground, '--at', '40,0,-48').names)[0], door = Object.values(god('place', 'eden:door', '--in', ground, '--at', '28,0,-48').names)[0];
   const all = [...lamps, ...trees, ...benches, house, door], stands = () => { const by = new Map(god('describe').nodes.map((n) => [n.id, n])); return new Map(all.map((id) => [id, by.get(id)])); };
-  const pose = async (id) => (await request(daemons[1].socket, { op: 'fields', node: id })).pose ?? null;
-  const was = stands(), words = ['--ids', all.join(','), '--lean', '10', '--fall', '0.3', '--shift', '0.4', '--shade', '0.6..0.9', '--toward', '1,0'];
+  // all of each: where it stands, how high, its turn, its lean and its fields, a tint among them
+  const whole = () => { const f = join(dir, 'whole.json'); god('export', f); const by = new Map(JSON.parse(readFileSync(f, 'utf8')).nodes.map((n) => [n.id, n])); return Object.fromEntries(all.map((id) => [id, by.get(id)])); };
+  const was = stands(), before = whole(), words = ['--ids', all.join(','), '--lean', '10', '--fall', '0.3', '--shift', '0.4', '--shade', '0.6..0.9', '--toward', '1,0'];
   const asked = god('select', ...words);
   assert.equal(asked.code, 'select.how-many');
   const t0 = Date.now(), did = god('select', ...words, '--expect', asked.expect);
@@ -120,12 +121,13 @@ test('a street after a storm: one edit, each its own, one undo', { timeout: 240_
   const now = stands(), spot = (m, id) => JSON.stringify(m.get(id).at ?? m.get(id).pos);
   assert.equal(spot(now, house), spot(was, house)); assert.equal(spot(now, door), spot(was, door));
   assert.ok(lamps.filter((id) => spot(now, id) !== spot(was, id)).length >= 8, 'the lamps are out of line');
-  const p = await pose(lamps[0]);
-  if (p?.orientation) assert.ok(tilt(p.orientation) > 0.5);
+  const leans = whole();
+  assert.equal(all.filter((id) => tilt(leans[id].pose.orientation) > 0.5).length, did.varied.leaned + did.varied.fell, 'as many lean or lie as the answer says');
   const undone = god('undo');
   assert.equal(undone.ok, true);
   const back = stands();
   for (const id of all) assert.equal(spot(back, id), spot(was, id), id);
+  assert.deepEqual(whole(), before, 'one undo puts all of it back: height, turn, lean and colour too');
   // the same words come out the same; smaller numbers with the same seed, milder
   const send = (list) => god('select', ...list, '--expect', god('select', ...list).expect);
   assert.deepEqual(send(words).varied, did.varied);
