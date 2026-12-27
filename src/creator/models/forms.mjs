@@ -3,7 +3,7 @@
 // it is told). Every call gives a new form and leaves the old one as it was.
 import { directed, plainMaterial } from './model.mjs';
 import { cutFace } from './read-obj.mjs';
-import { lightOf, picturesOf, plainSkin, rastersOf, whole } from './skins.mjs';
+import { lightOf, picturesOf, plainSkin, rastersOf, shade, whole } from './skins.mjs';
 import { glbOf } from './write-glb.mjs';
 
 const RAD = Math.PI / 180;
@@ -80,7 +80,7 @@ export class Form {
   }
   /** Edges sharper than this many degrees stay sharp. */
   crease(degrees) {
-    return new Form(this.pieces.map((p) => ({ ...p, crease: degrees })));
+    return new Form(this.pieces.map((p) => ({ ...p, crease: degrees, lies: null })));
   }
   with(...others) {
     return join(this, ...others);
@@ -110,7 +110,16 @@ export class Form {
   }
 }
 const swapped = (across) => across.map((_, i) => across[i ^ 1]);
-const piece = (at, across, index, { skin = null, crease = 40, round = 0, along = null } = {}) => new Form([{ at, across, along, tint: null, index, skin, crease, round }]);
+/** `lies`: for each corner a triangle of the flat face it belongs to, whose direction it takes; what is between two faces is shaded round. */
+const piece = (at, across, index, { skin = null, crease = 40, round = 0, along = null, lies = null } = {}) => new Form([{ at, across, along, tint: null, index, skin, crease, round, lies }]);
+const byFace = (p) => {
+  const towards = new Float32Array(p.at.length);
+  for (const [v, t] of p.lies.entries()) {
+    const [a, b, c] = [0, 1, 2].map((k) => p.at.slice(p.index[t * 3 + k] * 3, p.index[t * 3 + k] * 3 + 3));
+    towards.set(unit(cross(less(b, a), less(c, a))), v * 3);
+  }
+  return { at: p.at, towards, across: p.across, tint: p.tint, index: p.index };
+};
 
 /** Forms (and lists of them) as one. */
 export function join(...forms) {
@@ -172,7 +181,15 @@ export function box(w, h, d, { bevel = Math.min(w, h, d) * 0.08, skin } = {}) {
     for (const y of [-1, 1]) for (const z of [-1, 1]) face(id(s(-1, y, z), p), id(s(1, y, z), p), id(s(1, y, z), q), id(s(-1, y, z), q));
   }
   for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) face(id([x, y, z], 0), id([x, y, z], 1), id([x, y, z], 2));
-  return wrapped(at, index, { skin, crease: 50 });
+  const size = [w, h, d], far = size.indexOf(Math.max(...size)), across = [], along = [], lies = [];
+  for (let v = 0; v < 24; v++) {
+    const f = v % 3, q = at.slice(v * 3, v * 3 + 3);
+    across.push(...(f === 1 ? [q[0], q[2]] : f === 0 ? [q[2], -q[1]] : [q[0], -q[1]]));
+    along.push(q[f === far ? (far + 1) % 3 : far], q[f === far ? (far + 2) % 3 : 3 - f - far]);
+  }
+  // a triangle with three corners of one face lies in it
+  for (let i = 0; i < index.length; i += 3) if (index[i] % 3 === index[i + 1] % 3 && index[i] % 3 === index[i + 2] % 3) for (let k = 0; k < 3; k++) lies[index[i + k]] = i / 3;
+  return piece(at, across, index, { skin, crease: 50, along, lies });
 }
 const smoothed = (points, steps, closed) => {
   const n = points.length, of = (i) => (closed ? points[(i + n) % n] : points[clamp(i, 0, n - 1)]), out = [];
@@ -442,7 +459,37 @@ const made = (x, i, n) => (typeof x === 'function' ? x(i, n) : x);
 /** `n` times, each `step` [x, y, z] on; the middle one stands in the middle. `what`: a form, or `f(i)` that gives each. */
 export const row = (n, step, what) => join(Array.from({ length: n }, (_, i) => made(what, i, n)?.at(...step.map((s) => s * (i - (n - 1) / 2)))));
 /** `n` in a circle, each turned with its place: a form that stands at its radius on +z, or `f(i)` that gives each. */
-export const around = (n, what, { from = 0, to = 360 } = {}) => join(Array.from({ length: n }, (_, i) => made(what, i, n)?.turn(from + (to - from) * i / (to - from === 360 ? n : Math.max(1, n - 1)))));
+export const around = (n, what, { from = 0, to = 360, r = 0 } = {}) => join(Array.from({ length: n }, (_, i) => made(what, i, n)?.at(0, 0, r).turn(from + (to - from) * i / (to - from === 360 ? n : Math.max(1, n - 1)))));
+
+/**
+ * A wall of blocks laid in courses from `a` to `b` ([x, z] each), standing on the ground: `high` in metres, or `(m) => metres` along it for a
+ * broken top. `holes`: `[{ at, width, sill, top, arch }]`, `at` metres along the wall, `top` where its straight sides end; `arch` closes it round.
+ */
+export function wall(a, b, { high = 3, thick = 0.4, course = 0.3, block = course * 2, holes = [], gap = 0.012, rough = 0.008, seed = 1, skin } = {}) {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]), chance = dice(seed), top = typeof high === 'function' ? high : () => high, most = Math.max(...Array.from({ length: 33 }, (_, i) => top(long * i / 32))), rows = Math.max(1, Math.round(most / course)), h = typeof high === 'function' ? course : most / rows, out = [];
+  const open = holes.map((o) => ({ sill: 0, top: 2, width: 1, arch: false, ...o })), ring = (o) => (o.arch ? course * 0.8 : 0);
+  // how far to each side of an opening's middle a course at `y` stays away: the arch's own stones have their ring
+  const half = (o, y) => { const up = y - o.top, r = o.width / 2 + ring(o); return y < o.sill ? 0 : up <= 0 ? o.width / 2 : o.arch && up < r ? Math.sqrt(r * r - up * up) : 0; };
+  const lay = (from, to, y, tall, deep) => out.push(box(to - from - gap, tall - gap, deep, { bevel: Math.min(0.02, tall * 0.08), skin }).tint(shade('#ffffff', chance(0.78, 1))).at((from + to) / 2, y, 0));
+  for (let r = 0; r < rows; r++) {
+    const y = (r + 0.5) * h;
+    for (let u = r % 2 ? -block / 2 : 0; u < long - 0.01;) {
+      const wide = block * chance(0.8, 1.25), from = Math.max(0, u), to = long - (u + wide) < block * 0.25 ? long : u + wide;
+      u = to;
+      const bits = open.reduce((list, o) => { const k = half(o, y); return k ? list.flatMap(([p, q]) => [[p, Math.min(q, o.at - k)], [Math.max(p, o.at + k), q]]) : list; }, [[from, to]]);
+      for (const [p, q] of bits) if (q - p > 0.05 && (typeof high !== 'function' || y < top((p + q) / 2) + chance(-0.12, 0.12) || open.some((o) => o.arch && Math.abs((p + q) / 2 - o.at) < o.width / 2 + ring(o) + block && y < o.top + o.width / 2 + ring(o)))) lay(p, q, r * h, h, thick * chance(0.96, 1.04));
+    }
+  }
+  for (const o of open) {
+    if (!o.arch) continue;
+    const n = Math.max(5, Math.round(Math.PI * (o.width / 2) / (course * 0.75)) | 1), inner = o.width / 2;
+    for (let i = 0; i < n; i++) {
+      const [p, q] = [i, i + 1].map((k) => Math.PI * k / n), at = (r, w) => [o.at + r * Math.cos(w), o.top + r * Math.sin(w)], e = gap / 2 / inner;
+      out.push(extrude([at(inner, p + e), at(inner + ring(o), p + e), at(inner + ring(o), q - e), at(inner, q - e)], thick * 1.06, { bevel: 0.01, skin }).tint(shade('#ffffff', chance(0.82, 1))));
+    }
+  }
+  return join(out).rough(rough, 0.35).at(-long / 2, 0, 0).turn(Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI).at((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2);
+}
 
 /** The form as the workshop holds a finished one: `{ mesh, materials, pictures }`. Skins without a picture that differ only in colour share a material. */
 export function finished(form) {
@@ -463,7 +510,7 @@ export function finished(form) {
   for (const [count, p] of form.pieces.entries()) {
     const s = p.skin ?? plainSkin, grain = s.grain && p.along, no = materialOf(s), own = s.draw ? [1, 1, 1] : lightOf(s.colour), n = p.at.length / 3, tint = new Float32Array(n * 4).fill(1);
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 4 + k] = Math.min(1, own[k] * (p.tint ? p.tint[i * 3 + k] : 1));
-    const q = directed({ at: Float32Array.from(p.at), towards: null, across: Float32Array.from(grain || p.across), tint, index: Uint32Array.from(p.index) }, p.crease);
+    const flat = { ...p, towards: null, across: Float32Array.from(grain || p.across), tint }, q = p.lies ? byFace(flat) : directed({ ...flat, at: Float32Array.from(p.at), index: Uint32Array.from(p.index) }, p.crease);
     // a picture closes round a pipe; with grain, no two boards show the same piece of the tree
     const first = mesh.at.length / 3, fit = p.round ? whole(p.round / s.size) / p.round : 1 / s.size, k = grain ? [1 / s.size, fit] : [fit, 1 / s.size], off = s.grain ? [(count * 0.618) % 1, (count * 0.382) % 1] : [0, 0];
     for (let i = 0; i < q.at.length; i++) mesh.at.push(q.at[i]), mesh.towards.push(q.towards[i]);

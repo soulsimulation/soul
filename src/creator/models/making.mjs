@@ -7,7 +7,7 @@ import { fileOf, finished, Form } from './forms.mjs';
 import { LIMITS } from './limits.mjs';
 import { writePng } from './png.mjs';
 
-export { around, ball, box, dice, extrude, join, lathe, loft, lump, rod, row, sheet, swell, tube } from './forms.mjs';
+export { around, ball, box, dice, extrude, join, lathe, loft, lump, rod, row, sheet, swell, tube, wall } from './forms.mjs';
 export { brick, cloth, glass, glowing, metal, mix, paint, plaster, rust, scales, shade, skin, stone, wood } from './skins.mjs';
 
 const m = (x) => +x.toFixed(2), place = (p) => p.map(m).join(', ');
@@ -44,7 +44,7 @@ export function wrongWith(form, { bytes, materials }) {
   if (Math.hypot(lo[0] + hi[0], lo[2] + hi[2]) > 0.4 * Math.max(hi[0] - lo[0], hi[2] - lo[2])) said.push(`its middle is at x ${m((lo[0] + hi[0]) / 2)}, z ${m((lo[2] + hi[2]) / 2)}: a world stands it on x 0, z 0`);
   if (floats.length) said.push(`${floats.length === 1 ? 'one part touches' : `${floats.length} parts touch`} nothing and would hang in the air: ${floats.slice(0, 3).map((f) => `at ${place(f.at)}, ${m(Math.max(...f.size))} m`).join('; ')}`);
   for (const p of form.pieces) by.set(p.skin?.name ?? 'plain', (by.get(p.skin?.name ?? 'plain') ?? 0) + p.index.length / 3);
-  if (form.triangles > LIMITS.triangles || bytes > LIMITS.bytes) said.push(`too heavy (a world takes ${LIMITS.triangles} triangles and ${LIMITS.bytes} bytes): most triangles are in ${[...by].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, t]) => `${n} (${t})`).join(', ')}; fewer sides, smooth or detail there, or smaller points in a skin`);
+  if (form.triangles > LIMITS.triangles || bytes > LIMITS.bytes) said.push(`too heavy: ${form.triangles} triangles (at most ${LIMITS.triangles}), ${bytes} bytes (at most ${LIMITS.bytes}). Most triangles are in ${[...by].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, t]) => `${n} (${t})`).join(', ')}; fewer sides, smooth or detail there, or smaller points in a skin`);
   if (materials > 24) said.push(`${materials} skins: each is drawn on its own; plain colours cost nothing (paint, or .tint over one skin)`);
   return said;
 }
