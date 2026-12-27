@@ -15,15 +15,16 @@ export function soulNamed(rows, id) {
 
 /**
  * The things of `node`, itself and all in it, with an act that is their owner's alone, when `node` is given to somebody:
- * `[{ id, name, acts }]`. What has a mark of its own nearer, another owner or private, is not `node`'s. `marks(row)`: its
- * `{ owner, access }`.
+ * `[{ id, name, acts }]`. What has a mark of its own nearer, another owner or private, is not `node`'s, nor what one of its
+ * own acts makes somebody's (a locker that is claimed). `marks(row)`: its `{ owner, access }`.
  */
 export function ownersActs(rows, entries, node, marks) {
   const out = [];
   for (const r of rows.values()) {
     const forms = (entries[r.entry] ?? entries[plain(r.entry ?? r.kind)] ?? entries[r.kind])?.forms ?? {};
     const acts = Object.keys(forms).filter((f) => forms[f]?.who?.link === 'owner');
-    if (!acts.length) continue;
+    const claimed = Object.values(forms).some((f) => f?.effects?.some?.((e) => e.change === 'link' && e.link === 'owner'));
+    if (!acts.length || (claimed && r.id !== node)) continue;
     let at = r;
     while (at && at.id !== node) {
       const { owner, access } = marks(at);

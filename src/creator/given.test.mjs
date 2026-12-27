@@ -23,6 +23,10 @@ test('a house brings its doors, but those that are somebody else\'s or private i
   assert.deepEqual(names(world({ [shed]: { owner: id(20) } }), house), ['the front door']);
   assert.deepEqual(names(world({ [shed]: { access: 2 } }), house), ['the front door']);
   assert.deepEqual(names(world({ [shed]: { owner: 'none', access: 1 } }), house), ['the front door', 'the shed door']);
+  // A gate that its first user claims is theirs in anybody's town, until it is itself given.
+  const claim = { ...kinds, 'mine:gate@1.h': { forms: { bar: mine, claim: { who: 'anyone', effects: [{ change: 'link', link: 'owner', from: 'actor' }] } } } };
+  const by = (node) => ownersActs(world(), claim, node, (r) => r.marks).map((c) => c.name);
+  assert.deepEqual([names(world(), town).includes('the gate'), by(town).includes('the gate'), by(gate)], [true, false, ['the gate']]);
   // The house's own mark is the one that is written now.
   assert.deepEqual(names(world({ [house]: { owner: 'owner:god', access: 2 } }), house), ['the front door', 'the shed door']);
 });
