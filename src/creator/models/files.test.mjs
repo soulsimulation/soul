@@ -239,6 +239,31 @@ for name in ('one', 't.1001'):
   assert.deepEqual([tiles.pictures.length, tiles.notes.filter((n) => n.code === 'picture.missing').map((n) => n.where)], [0, ['t.1001.png']]);
 });
 
+/** What `script` makes with the Blender that is here; `AT` in it is the folder given back. */
+function madeHere(script) {
+  const at = folder({}), work = join(folder({}), 'make.py');
+  writeFileSync(work, `import bpy\nAT = ${JSON.stringify(at)}\n${script}`);
+  const made = spawnSync(real, ['--background', '--factory-startup', '--python-exit-code', '3', '--python', work], {
+    stdio: 'ignore',
+    timeout: 60_000,
+    env: { ...process.env, HOME: join(work, '..') }, // it keeps a small picture of each file it writes there
+  });
+  assert.equal(made.status, 0);
+  return at;
+}
+test('an FBX with a lamp in it is read like any other', { skip: !real ? 'no Blender here' : false }, async () => {
+  // The elder of Blender's two readers falls over a lamp in Blender 5.1.
+  const at = madeHere(`
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_cube_add(size=2)
+bpy.ops.object.light_add(type='POINT', location=(0, 0, 3))
+bpy.ops.export_scene.fbx(filepath=AT + '/room.fbx', object_types={'MESH', 'LIGHT'})
+`);
+  const m = await readModel(join(at, 'room.fbx'));
+  assert.equal(trianglesOf(m.pieces), 12);
+  assert.deepEqual(boxOf(m.pieces).flat().map((x) => Math.round(x * 100) / 100), [-1, -1, -1, 1, 1, 1]);
+});
+
 test('ended while Blender works, by a time limit or by hand, it leaves neither Blender nor its folder behind', { skip: !posix }, async () => {
   const file = join(folder({ 'lamp.blend': 'BLENDER' }), 'lamp.blend'), read = new URL('./read.mjs', import.meta.url).href;
   const there = (pid) => {
