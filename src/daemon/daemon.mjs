@@ -193,6 +193,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { lineDriver } from '../drive/act.mjs';
 import { drivenAt, driveKeeper, drivenWords, rideWatch, roadsOf, standsBy, steerOf } from '../drive/drive.mjs';
+import { gapTo, gapToWay, spotIn } from '../drive/spot.mjs';
 import { routeOf } from '../drive/route.mjs';
 import { letGo, overItem, overLine, stillTold } from './mail-over.mjs';
 import { MailTime, OPEN_MOST_S } from './mail-time.mjs';
@@ -2971,7 +2972,7 @@ function driveCtx() {
   const rows = rowsOf(copy), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => kinds[r.entry ?? r.kind];
   const slotOf = (id) => poses.get(id)?.slot ?? null, me = [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null;
   const wheelFree = (car) => { const e = entryOf(car), n = Object.keys(e.slots).indexOf(drivenOf(e).drive) + 1; return ![...rows.values()].some((r) => r.parent === car.id && r.soul !== undefined && slotOf(r.id) === n); };
-  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree, drives: drivesHere() };
+  return { rows, me, entryOf, slotOf, placeAt: (id) => groundOf(rows, id)?.at ?? (drivenOf(entryOf(rows.get(id) ?? {})) ? metresAt(rows, id) : null), ringAt: (id) => groundOf(rows, id)?.ring ?? null, findOne: (words) => findOne(words, null), wheelFree, drives: drivesHere(), spot: (o) => spotIn(rows, kinds, o) };
 }
 /** Whether this world drives things on the ground: until it has refused one (`moves on no course`), and again once it runs another build. */
 function drivesHere() { return !state.noDriving || Boolean(counts.build && counts.build !== state.noDriving); }
@@ -2998,6 +2999,8 @@ const driving = driveKeeper({
   brake: (car) => { const { sequence } = sendIntent(['carrier:stop'], { target: car, basis: state.cursor, automatic: true }); const k = going.indexOf(sequence); if (k >= 0) going.splice(k, 1); return sequence; },
   aboard: (car) => [...rowsOf(copy).values()].filter((r) => r.parent === car && r.soul !== undefined && r.soul !== ME && r.id !== ME).map((r) => ({ id: r.id, name: r.name ?? 'somebody' })),
   gotOut: (car, id) => { const r = rowsOf(copy).get(id); return Boolean(r) && r.parent !== car; },
+  edge: (d, from) => { const c = driveCtx(), g = groundOf(c.rows, d.goal.id), car = c.rows.get(d.car); return g?.ring && car ? c.spot({ car, ring: g.ring, middle: d.goal.place ?? g.at, from, edge: d.goal.at })?.at ?? null : null; },
+  gap: (d, at) => { const rows = rowsOf(copy), ring = groundOf(rows, d.goal.id)?.ring; return ring ? gapTo(ring, at) : gapToWay(rows.get(d.goal.id), at); },
   look: lookAtDriven, legs: driveLegs, now: () => Date.now(), log, name: (id) => rowsOf(copy).get(id)?.name ?? null,
   standing: (car) => { const c = driveCtx(); return standsBy(c.rows, metresAt(c.rows, car), c.placeAt); },
   going: (sequence, d) => {

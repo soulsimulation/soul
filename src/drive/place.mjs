@@ -25,7 +25,7 @@ export function inRing(ring, p) {
 const ALONG_M = 6, STEP_M = 4;
 /** A place in the outline `ring` for its middle `p`: `p` itself, or where the middle lies outside (a bay, an L) the middle of
  *  the widest stretch of the ring level with it. */
-function within(ring, p) {
+export function within(ring, p) {
   if (inRing(ring, p)) return p;
   const cuts = ring.flatMap(([ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]; return (az > p[1]) !== (bz > p[1]) ? [((bx - ax) * (p[1] - az)) / (bz - az) + ax] : []; }).sort((x, y) => x - y);
   let best = null;
@@ -34,8 +34,8 @@ function within(ring, p) {
 }
 /**
  * Where a car stops for a region with outline `ring` and middle `p`, metres (soulsimulation/soulsimulation#11391): on the road
- * that runs through it, as near its middle as that road comes; else on a road along its edge; else in the region itself. A
- * road farther off is not at the place, however near it is to others.
+ * that runs through it, as near its middle as that road comes; else on a road along its edge; else null, and a
+ * spot in the region itself is looked for (`spot.mjs`). A road farther off is not at the place, however near it is to others.
  */
 export function stopIn(roads, ring, p, from) {
   const on = (at) => stopBefore(roads, at, from, { marked: roads.marked }).at, first = nearestOn(roads, p);
@@ -52,7 +52,7 @@ export function stopIn(roads, ring, p, from) {
       if (inside || nearestOn(edge, at).off <= reach) best = { at, inside, d };
     }
   }
-  return best ? on(best.at) : within(ring, p);
+  return best ? on(best.at) : null;
 }
 
 /** Points that stand for a row: along its line, else its one place; none where the copy gives none. */
