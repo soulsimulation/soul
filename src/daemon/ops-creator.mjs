@@ -771,7 +771,7 @@ async function runPlan(plan, under = {}, record = null, ask = answer) {
     if (stood.stood && a.code === 'edit.not-as-it-stood') { asItStood = false; plan.offer(); continue; }
     // a definition refused by a rule this client's kit lacks: its kind is named
     const kind = String(a.code).startsWith('kind.') ? kindOfRecord(ops[a.op]?.fields?.[2]?.hex) : '';
-    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ? nameSaid(String(ops[0].kind).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made), [FIRST]: made.map((a) => a[FIRST]) };
+    if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was ${a.code === 'edit.unanswered' ? 'not answered' : 'refused'} (${ops.length} operations, ${kind ? `at the kind ${nameSaid(kind)}` : `the first ${ops[0].op} ${ops[0].kind ?? ops[0].type ? nameSaid(String(ops[0].kind ?? ops[0].type).split('@')[0]) : ops[0].node}`}); ${edits} edits were made${a.detail ? `: ${record ? wordsSaid(a.detail) : a.detail}` : ''}`, ...summary(plan, edits, started), ...noteOf(made), [FIRST]: made.map((a) => a[FIRST]) };
     plan.took(a.names);
     made.push(a);
     edits++;
