@@ -2,7 +2,7 @@
 // one that crashed or was handed over leaves none. A listener outlives the program and asks again, and an ask starts
 // the program: so each of its asks goes through `untilQuit`, which sends nothing once the owner quit after it began.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { runtimeOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 
@@ -13,6 +13,9 @@ export const QUIT_SAID = 'your owner quit: this listener ended and starts nothin
 export function quitSince(home, soul, from = Date.now()) {
   return () => { try { return Date.parse(JSON.parse(readFileSync(runtimeOf(home, soul).quit, 'utf8')).quitAt) >= from; } catch { return false; } };
 }
+
+/** Whether this Soul is quit now: its mark is there until something starts it again. */
+export const isQuit = (home, soul) => existsSync(runtimeOf(home, soul).quit);
 
 /** A listener's `ask` that ends with the owner's quit: `{ok: false, code: 'owner-quit'}`, before an ask and after a broken one. */
 export function untilQuit(ask, quitted) {

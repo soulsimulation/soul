@@ -288,7 +288,7 @@ import { taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
-import { quitSince, stillRuns, untilQuit } from './quit-mark.mjs';
+import { isQuit, quitSince, stillRuns, untilQuit } from './quit-mark.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
@@ -363,14 +363,16 @@ export async function nextCommand(home, words, chars = null, { write = (text) =>
     return NEXT_EXIT.stopped;
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
+  // soul#776: a run for all leaves one its owner quit alone while others are listened for, and takes it in once it runs again
+  const left = a.souls.length ? [] : souls.filter((s) => !off.includes(s) && isQuit(home, s)), quit = left.length + off.length < souls.length ? left : [];
   const askOf = (soul, name) => ({ soul, name: name ?? null, front: frontOf({ id: soul, name }, listSouls(home)),
     ask: untilQuit((r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }), quitSince(home, soul)) });
-  const asks = souls.filter((s) => !off.includes(s)).map((soul) => askOf(soul, names.get(soul)));
+  const asks = souls.filter((s) => !off.includes(s) && !quit.includes(s)).map((soul) => askOf(soul, names.get(soul)));
   // soulsimulation/soulsimulation#9535: with none named it listens for all, one paired while it waits too; and a run for
   // several Souls ends with who has a turn now and who has not, `woken` keeping for each what woke it, for its `turn`.
-  const several = { off: off.map((s) => names.get(s) ?? s), prefix: commandPrefix(),
+  const several = { off: off.map((s) => names.get(s) ?? s), quit: quit.map((s) => names.get(s) ?? s), prefix: commandPrefix(),
     woken: (soul, got) => keepWoken(home, soul, got), cannot: (soul, code) => newlyApart(home, soul, code),
-    ...(a.souls.length || a.now ? {} : { joined: (known) => soulsWithTokens(home).filter((s) => !known.has(s) && listeningOf(soulDirOf(home, s))?.answer !== 'no').map((s) => askOf(s, listSouls(home).find((x) => x.id === s)?.name)) }) };
+    ...(a.souls.length || a.now ? {} : { joined: (known) => soulsWithTokens(home).filter((s) => !known.has(s) && !isQuit(home, s) && listeningOf(soulDirOf(home, s))?.answer !== 'no').map((s) => askOf(s, listSouls(home).find((x) => x.id === s)?.name)) }) };
   // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
   if (signal) signal.addEventListener('abort', stop, { once: true });
@@ -1311,13 +1313,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'presence' && req.do === 'hold') {
         const controller = new AbortController();
         const stop = () => controller.abort(); process.once('SIGTERM', stop); process.once('SIGINT', stop);
-        const result = await holdPresence({ ask: (r) => ask(r, DAEMON_PATIENCE_MS), output: out, signal: controller.signal });
+        const result = await holdPresence({ ask: untilQuit((r) => ask(r, DAEMON_PATIENCE_MS), quitSince(home, soul)), output: out, signal: controller.signal });
         process.removeListener('SIGTERM', stop); process.removeListener('SIGINT', stop); out(result); process.exit(result.ok === false ? 1 : 0);
       }
       // soulsimulation#9773: with a character budget the answer may be cut: the daemon is told after which words were shown whole;
       // `listen` prints that kept words wait, not the words
       if (fitChars && ['pending', 'wait', 'look'].includes(req.op)) req.tell = true;
-      if (req.op === 'listen') { await listen((r, within) => ask({ ...r, tell: 'never' }, within), out, { follow: req.follow === true }); process.exit(0); }
+      if (req.op === 'listen') { await listen(untilQuit((r, within) => ask({ ...r, tell: 'never' }, within), quitSince(home, soul)), out, { follow: req.follow === true }); process.exit(0); }
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
         const r = await ask(req, DAEMON_PATIENCE_MS);
