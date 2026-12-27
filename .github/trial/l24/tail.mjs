@@ -35,7 +35,7 @@ try {
       await sleep(500);
     }
     // many things of one place: 55 in one batch, and ten one by one
-    for (let k = 0; k < 1; k++) {
+    for (let k = 0; k < 2; k++) {
       const spot = (i) => [-60 + (i % 11) * 3, 0, 60 + Math.floor(i / 11) * 3];
       const r = await runs(['batch', JSON.stringify(Array.from({ length: 55 }, (_, i) => ({ op: 'place', name: i + 1, kind: 'eden:bench', in: ground, at: spot(i) })))]);
       (T['55 things, one batch'] ??= []).push(r); if (r.a.ok === false) console.log('batch', JSON.stringify(r.a).slice(0, 300));
