@@ -105,6 +105,12 @@ function stocked(entries, kind, count) {
 export const needsEntries = (ops) => needsKinds(ops) || (Array.isArray(ops) && ops.some((o) => o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))));
 /** Whether the batch names a state of a thing already there (a `set` by name, a `stock`): its kind is read first. */
 export const needsKinds = (ops) => Array.isArray(ops) && ops.some((o) => o?.op === 'stock' || (o?.op === 'set' && !isNumber(o.field)));
+/** Whether a state is named of a kind `entries` do not have, while they have others. */
+export function withoutEntry(ops, entries, kindOf = () => null) {
+  if (!needsEntries(ops) || !Object.keys(entries ?? {}).length) return false;
+  const placed = new Map(ops.filter((o) => o?.op === 'place').map((o) => [o.name, o.kind])), kind = (id) => (typeof id === 'number' ? placed.get(id) : kindOf(id));
+  return ops.some((o) => needsEntries([o]) && !entryFor(entries, o.op === 'place' ? o.kind : kind(o.node)));
+}
 
 /**
  * The batch with every state name as its number, and `stocked` and `stock` as the count fields they set. `kindOf(id)`

@@ -396,7 +396,7 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { entryFor, needsEntries, needsKinds, reparentOps, stateOps } from './state.mjs';
+import { entryFor, needsEntries, needsKinds, reparentOps, stateOps, withoutEntry } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 import { choicesFix } from './kind-choices.mjs';
@@ -2469,6 +2469,11 @@ if (isMain(import.meta.url)) {
     const sessions = sessionsOf(home, helpersOf(home)[creator]?.creator ?? creator); // each world's builds are its own
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     const { ask, missed, went } = askInSession(sessions, (req, ms = 60_000) => call(home, creator, req, { pkg, ms: ['import', 'import-look'].includes(req.op) || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 600_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms }));
+    // the kinds made in this world, newest first
+    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
+    /** The entries `ops` name states by: the home's, and the world's own kinds where one is of those (its files are read
+     *  when the program starts, so a kind made a minute ago is not among them: soulsimulation/soulsimulation#11484). */
+    const entriesFor = async (ops, kindOf) => (withoutEntry(ops, kindsHere(), kindOf) ? { ...kindsHere(), ...Object.fromEntries((await ownKinds()).reverse().map((e) => [String(e.kind), e])) } : kindsHere());
     if (asked.lines) {
       const { from, verb, more } = asked.lines, scoped = helperClaim(home, creator);
       let text;
@@ -2484,7 +2489,7 @@ if (isMain(import.meta.url)) {
         finish: async (ops) => {
           let kindOf;
           if (needsKinds(ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
-          return withJoins(needsEntries(ops) ? stateOps(ops, kindsHere(), kindOf) : ops, kindsHere);
+          return withJoins(needsEntries(ops) ? stateOps(ops, await entriesFor(ops, kindOf), kindOf) : ops, kindsHere);
         },
       });
       out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
@@ -2545,7 +2550,7 @@ if (isMain(import.meta.url)) {
         }
         let kindOf;
         if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
-        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, kindsHere(), kindOf) };
+        if (needsEntries(req.ops)) req = { ...req, ops: stateOps(req.ops, await entriesFor(req.ops, kindOf), kindOf) };
       } catch (e) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
         process.exit(1);
@@ -2619,7 +2624,6 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     // soulsimulation/soulsimulation#10091: a kind asked about by its name; a creator's own are read from the copy
-    const ownKinds = async () => { const d = await ask({ op: 'describe' }, 15_000); return d.ok === false ? [] : [...(await madeIn(ask, d)).values()].reverse().map((k) => JSON.parse(k.record)); };
     if (asked.thing !== undefined && namesKind(asked.thing)) {
       const e = kindNamed(Object.values(kindsHere()), asked.thing) ?? kindNamed(await ownKinds(), asked.thing);
       out(withFix(e ? kindCard(e) : { ok: false, code: 'kind.unknown', detail: `${cleanName(asked.thing)} is no kind of this world's library, nor one you made`, near: nearKinds(Object.values(kindsHere()), asked.thing.split(':').pop().replaceAll('_', ' ')) }));
