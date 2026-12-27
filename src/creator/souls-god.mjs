@@ -375,6 +375,7 @@ import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { freeSlot, noFreeSlot } from './free-slot.mjs';
+import { givenSaid } from './given.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { askInSession, sessionAct } from './session.mjs';
@@ -2235,7 +2236,12 @@ export async function runLayer(l, ask) {
   if (l.act === 'secret') return { ok: false, code: 'secret.off', detail: 'secret places are off (#1262, decided 10 Nov 2026): every place is on every Soul\'s map', secrets: [] };
   if (l.act === 'zone-suggest') return { ok: true, use: l.use, categories: ZONE_SUGGEST[l.use] };
   const edit = (ops) => ask({ op: 'edit', ops });
-  if (l.act === 'own') return edit([{ op: 'set', node: l.node, field: F_OWNER, value: l.owner }, ...(l.access !== undefined ? [{ op: 'set', node: l.node, field: F_ACCESS, value: l.access }] : [])]);
+  if (l.act === 'own') {
+    // soulsimulation/soulsimulation#11537: a Soul named by its body is the Soul, and the answer says what they can do now
+    const g = await ask({ op: 'given', node: l.node, owner: l.owner });
+    const out = await edit([{ op: 'set', node: l.node, field: F_OWNER, value: g.soul?.id ?? l.owner }, ...(l.access !== undefined ? [{ op: 'set', node: l.node, field: F_ACCESS, value: l.access }] : [])]);
+    return out.ok === false ? out : { ...out, ...givenSaid(l.owner, g.soul, g.can ?? []) };
+  }
   if (l.act === 'access') return edit([{ op: 'set', node: l.node, field: F_ACCESS, value: l.access }]);
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;

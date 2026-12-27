@@ -20,6 +20,7 @@ import { modelsSent, modelsTaken } from '../creator/uploads.mjs';
 import { knownHere, knownKinds, textOf } from '../creator/known-kinds.mjs';
 import { editOf, foundIn, highest, recordOf, rowsAsked, setsAsked, undone as importUndone } from '../creator/import-record.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
+import { ownersActs, soulNamed } from '../creator/given.mjs';
 import { arrangeOps } from '../creator/arrange.mjs';
 import { ARRANGE_ACTS, ARRANGE_FLAG, calledOf, changeOf, cloneFile, countRefusal, groundedOps, moveByOps, nodeOfOp, recolorOps, removeOps, replaceOps, roomsSaid, SELECT_ACTS, SELECT_MOST, idsOf, markOf, selectIn, selectOf, selectRefusal, setOps, soulsOf, spotsOf } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
@@ -1310,6 +1311,11 @@ export async function creatorOp(req) {
       const within = req.within === undefined ? undefined : Number(req.within);
       return { souls: whoRows(rows, { kinds: kindsIn(kindsDir(home, seat.world)), metres: from, within }) };
     }, { now: true }); // a read: the copy as it is, its age said, never a wait on the world
+    // soulsimulation/soulsimulation#11537: before `own` gives `node` to `owner`: which Soul that is, and what is its owner's alone to do
+    case 'given': {
+      const rows = rowsOf(copy), soul = /^[0-9a-f]{32}-\d+$/.test(req.owner) ? { soul: soulNamed(rows, req.owner) } : {};
+      return { ok: true, ...soul, can: ownersActs(rows, heldKinds(), String(req.node), (r) => marksOf(r).marks ?? {}) };
+    }
     case 'space': {
       // soulsimulation/soulsimulation#9634: `over: true` adds how high each thing on the open ground stands over it, µm
       const { ground, lift } = req.over === true || req.heights ? await liftOf() : {};

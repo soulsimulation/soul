@@ -30,7 +30,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 const dir = mkdtempSync(join(tmpdir(), 'souls-6804-'));
 const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json'], ['doors-door.json', 'doors/door.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -143,4 +143,16 @@ test('place and move --inside a room of the building: the table is in that room;
   const no = cli(GOD, godHome, ['place', 'eden:table', '--inside', other]);
   assert.equal(no.ok, false, JSON.stringify(no));
   assert.match(no.code, /^(place\.no-room|relation-unknown)$/);
+});
+
+test('soulsimulation/soulsimulation#11537: the building given to a Soul, by the id `who` shows: the answer names them and the door they can lock', async () => {
+  const building = cli(GOD, godHome, ['describe']).nodes.find((n) => /:building/.test(n.kind));
+  const floor = cli(GOD, godHome, ['describe']).nodes.find((n) => n.parent === building.id && /:floor/.test(n.kind));
+  const door = placed(cli(GOD, godHome, ['place', 'eden:door', '--in', floor.id, '--at', '0,0,0', '--title', 'the side door']));
+  const [soul] = cli(GOD, godHome, ['who']).souls;
+  const given = cli(GOD, godHome, ['own', building.id, soul.id]);
+  assert.equal(given.ok, true, JSON.stringify(given));
+  assert.deepEqual(given.can.find((c) => c.id === door), { id: door, name: 'the side door', acts: ['lock', 'unlock'] });
+  assert.match(given.say, /^.+ can lock and unlock .*the side door.* now, and nobody else$/);
+  assert.equal(cli(GOD, godHome, ['own', building.id, 'none']).say, undefined);
 });
