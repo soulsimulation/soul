@@ -151,7 +151,7 @@ export function planRunner(file, self, deps) {
     try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
     if (wrong) {
-      const named = { detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) };
+      const named = { detail: whyShown(wrong.message), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) };
       // souls#7441: a name not looked up because the copy was not yet current is not the name's fault: the step waits
       // for the copy and is checked again at the next beat. A copy still not current after COPY_WAIT_MS is handed back
       // by that cause (`copy-not-current`), never as the name's.
@@ -252,14 +252,14 @@ export function planRunner(file, self, deps) {
       const cur = plan?.current;
       if (cur?.rise && !cur.rise.answer && e.sequence !== null && cur.rise.sequence === e.sequence) {
         if (e.answer === 3) { if (e.left_ms !== undefined) { cur.rise.endsBy = deps.now() + e.left_ms; save(); } return; }
-        cur.rise.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };
+        cur.rise.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: whyShown(e.detail) } : {}) };
         save();
         tick();
         return;
       }
       if (!cur || e.sequence === null || cur.sequence !== e.sequence || cur.answer) return;
       if (e.answer === 3) { if (e.left_ms !== undefined) { cur.endsBy = deps.now() + e.left_ms; save(); } return; }
-      cur.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };
+      cur.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: whyShown(e.detail) } : {}) };
       save();
       tick();
     },

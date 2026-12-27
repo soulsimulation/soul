@@ -57,10 +57,12 @@ export function metresOf(rows, p) {
 }
 
 /** What stands there to be built, by its name: the work itself is a thing of the world's own making ("carry_activity 0"), so
- *  the plan it is on is named; else the work. */
+ *  the plan it is on is named. Work that was offered lies on the open ground, which is no build: it has only its id. */
 const buildSaid = (rows, id) => {
-  const row = rows.get(id), plan = /_activity(@|$)/.test(String(row?.kind ?? '')) ? rows.get(row.parent) : null;
-  return nameSaid(plan?.name, '') || nameSaid(row?.name, '');
+  const row = rows.get(id);
+  if (!/_activity(@|$)/.test(String(row?.kind ?? ''))) return nameSaid(row?.name, '');
+  const on = rows.get(row.parent);
+  return /:ground(@|$)/.test(String(on?.kind ?? '')) ? '' : nameSaid(on?.name, '');
 };
 
 /** The question as the agent reads it. `realMs(worldUs)`: when that is on this machine's clock, or null. */
