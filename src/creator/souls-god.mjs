@@ -364,6 +364,7 @@ import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './ca
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
+import { fromAnywhereNote } from './from-anywhere.mjs';
 import { drawable, kitEntry } from './kit.mjs';
 import { expand, shortErrors } from '../../tools/entry/activity.mjs';
 import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
@@ -2627,7 +2628,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => ({ ...n, ...(Array.isArray(n.at) ? { at: n.at.map(metres) } : {}), ...(Array.isArray(n.now) ? { now: n.now.map(metres) } : {}) }));
-    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, kindsHere, answer)), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
+    out(withFix({ ...withOffTop(withUnderGround(answer, asked.creator), asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : { ...undrawnNote(req, kindsHere, answer), ...fromAnywhereNote(req, answer) }), ...(answer.build === undefined ? went() : {}) }, { undo: ['undo', 'redo'].includes(req?.op) || asked.build?.act === 'rewind' }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: refusalSaid(e), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),

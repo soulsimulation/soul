@@ -7,8 +7,9 @@ When: things of yours that do something.
   {"format": "souls-entry/1", "kind": "garden:wind_chime", "owner": "thing",
    "state": {"ringing": {"n": 28, "type": "bool", "default": false, "audience": {"rule": "everyone"}}},
    "geometry": {"bounds_mm": [300, 1600, 300]},
+   "points": {"front": {"role": "stand", "at_mm": [0, 0, 700], "yaw_mdeg": 180000}},
    "forms": {
-    "ring": {"who": "anyone", "starts": "act", "steps": [],
+    "ring": {"who": "anyone", "starts": "act", "steps": [{"step": "walk_to", "point": "front"}],
      "needs": [{"need": "state", "field": "ringing", "is": false}],
      "effects": [{"change": "set", "field": "ringing", "to": true, "event": "rang"},
       {"change": "timer", "form": "fade", "after_us": 3000000, "event": "will_fade"}]},
@@ -27,6 +28,7 @@ When: things of yours that do something.
 - `node ~/.souls/soul.mjs god define chime.json`, then
   `node ~/.souls/soul.mjs god place garden:wind_chime --in <room or ground id> --at 1,0,1`. A Soul finds `ring` with
   `inspect` and does `act ring:<id>`.
+- `walk_to` brings the Soul to a point of the thing first. An act without it is done from anywhere, however far.
 - `state` is what it remembers (`n` from 28), `forms` what can be done: what each needs and changes. Whole numbers: mm,
   millidegrees, µs.
 - Every section, need, step and change:

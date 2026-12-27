@@ -217,6 +217,7 @@ test('the record in `help acts`, copied as it stands, is defined and placed, and
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const defined = cli(GOD, godHome, ['define', record]);
   assert.equal(defined.ok, true, JSON.stringify(defined));
+  assert.equal(defined.from_anywhere, undefined, 'one has to come to it');
   const chime = placed(cli(GOD, godHome, ['place', 'garden:wind_chime', '--in', ground.id, '--at', '9,0,12']));
   if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
@@ -233,6 +234,15 @@ test('the record in `help acts`, copied as it stands, is defined and placed, and
     await when(true);
   }
   await when(false); // it falls silent by itself
+  // from far off the Soul comes to it first; the same record without its walk says that it is done from anywhere
+  done(cli(SOULS, soulHome, ['act', 'walk:20,20', '--wait']));
+  done(cli(SOULS, soulHome, ['act', `ring:${chime}`, '--wait']));
+  const [x, , z] = cli(GOD, godHome, ['describe', cli(SOULS, soulHome, ['status']).body]).at;
+  assert.ok(Math.hypot(x - 9, z - 12) < 1.5, `it stands at ${x},${z}, the chime at 9,12`);
+  const far = JSON.parse(text); far.kind = 'garden:far_chime'; far.forms.ring.steps = [];
+  writeFileSync(record, JSON.stringify(far));
+  const warned = cli(GOD, godHome, ['define', record]);
+  assert.deepEqual([warned.ok, warned.from_anywhere], [true, { 'garden:far_chime': ['ring'] }], JSON.stringify(warned));
   // A record with a mistake is refused with where the format is written.
   writeFileSync(record, '{"format": "souls-entry/1", ');
   const wrong = cli(GOD, godHome, ['define', record]);
