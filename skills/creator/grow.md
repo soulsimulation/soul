@@ -12,7 +12,7 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   free ground named; `--flood` lets it sink. `undo` gives the ground back.
 - `place eden:bridge --path '[[x,z],[x,z]]' [--width m] [--height m]`, bank to bank, or `--at x,z` over a water: Souls
   walk it; bent only if the world can.
-- `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
+- `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then its own waits. Alone: what it is.
   `sky --palette <name>` (light: `help sky`); `strike <x,z | id>`: lightning.
   `ground --palette <name>`: the whole ground (`grass`, ...); an area keeps its own:
   `--area <place>` changes that one.

@@ -7,6 +7,8 @@ import { F_TILES, isGround, ownFields, posesOf, publicNames as toldNames, rowsOf
 import { courseSpot } from '../check/aboard.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { weatherOf, weatherText } from '../clock/weather.mjs';
+import { calendarOf } from '../schedule/world.mjs';
 import { fetchFresh } from '../home/fetch.mjs';
 import { kindsDir } from '../home/kinds-dir.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
@@ -400,6 +402,11 @@ async function editOnce(req) {
   if (as === undefined) return { ok: false, code: 'edit.at-unknown', sent: false, local: true, detail: 'at is what one of the last exports of this running client said: export again' };
   const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
   const age = await ageAfter();
+  // soulsimulation/soulsimulation#11526: `weather` with nothing after it says what it is, and changes nothing
+  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'minutes'].every((k) => req.world[k] === undefined)) {
+    const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy)));
+    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--minutes 5..360]' }, null, { age });
+  }
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
