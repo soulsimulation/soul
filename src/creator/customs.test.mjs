@@ -15,7 +15,10 @@ test('customs: the request its words make, and what is refused before anything i
 
 test("customs: one set of the world's own words, cleared with false; alone it sends nothing", async () => {
   const sent = [], ask = async (req) => { if (req.op === 'fields') return { ok: true, id: 'w-0', words: { [ABOUT.what]: 'Nobody runs.' } }; sent.push(req); return { ok: true, sequence: 7 }; };
-  assert.deepEqual(await runCustoms({}, ask), { ok: true, sent: false, local: true, customs: 'Nobody runs.' });
+  const alone = await runCustoms({}, ask);
+  assert.deepEqual([alone.sent, alone.customs.words, alone.customs.untrusted], [false, 'Nobody runs.', true]);
+  assert.match(alone.customs.say, /copied world.*`customs --clear`/, 'they may be another creator\'s');
+  assert.equal((await runCustoms({}, async () => ({ ok: true, id: 'w-0' }))).customs, null);
   assert.equal(sent.length, 0);
   const set = await runCustoms({ words: 'Everybody runs.' }, ask);
   assert.deepEqual([set.ok, set.customs, set.sequence], [true, 'Everybody runs.', 7]);

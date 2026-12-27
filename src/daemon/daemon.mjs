@@ -236,7 +236,7 @@ import { STATE_CHANGED, Wakes, addressedWords, ruleMaker, saysName } from '../wa
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { weatherOf, weatherText } from '../clock/weather.mjs';
-import { customsOf, customsTeller } from '../brief/customs.mjs';
+import { customsOf, customsTeller, customsToCreator } from '../brief/customs.mjs';
 import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/changes.mjs';
 import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
@@ -3816,7 +3816,7 @@ async function answer(req, conn = null) {
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
         ...(req.worn === true ? { worn: wornOf([...rows.values()].find((r) => r.soul === ME), signedIn && confirmedAt !== null && !ageNow().stale) } : {}), // soulsimulation#11007: `cast up`'s second run
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
-        ...(seat.grant.actor === 'creator' && customsOf(rows) ? { customs: customsOf(rows).words } : {}), // soulsimulation/soulsimulation#11545: a copied world brings the first creator's along
+        ...(seat.grant.actor === 'creator' && customsOf(rows) ? { customs: customsToCreator(customsOf(rows).words) } : {}), // soulsimulation/soulsimulation#11545: a copied world brings the first creator's along
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }

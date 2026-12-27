@@ -395,7 +395,7 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
-import { CUSTOMS_MOST, customsOf } from '../brief/customs.mjs';
+import { CUSTOMS_MOST, customsOf, customsToCreator } from '../brief/customs.mjs';
 import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
@@ -2265,7 +2265,10 @@ export function customsAsked(words) {
 export async function runCustoms(c, ask) {
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
-  if (c.words === undefined) return { ok: true, sent: false, local: true, customs: customsOf(new Map([[root.id, { parent: null, what: root.words?.[ABOUT.what] }]]))?.words ?? null };
+  if (c.words === undefined) {
+    const now = customsOf(new Map([[root.id, { parent: null, what: root.words?.[ABOUT.what] }]]));
+    return { ok: true, sent: false, local: true, customs: now && customsToCreator(now.words) };
+  }
   const was = root.words?.[ABOUT.what]; // one text with `about <world> --what`: what it takes the place of is said whole
   const out = await ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field: ABOUT.what, value: c.words ? { words: c.words } : false }] });
   return out.ok === false ? out : { ...out, customs: c.words || null, ...(was && was !== c.words ? { was } : {}), ...(c.words ? { say: 'every Soul reads these in `look` and keeps them if it likes; a greeting said once, at pairing: `welcome`' } : {}) };

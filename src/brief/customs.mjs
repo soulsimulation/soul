@@ -30,6 +30,9 @@ export function customsOf(rows) {
 /** A row's description as `inspect` says it: the world's own with the note and the mark before it (`note` is taken there). */
 export const whatSaid = (row) => (!row.what ? {} : row.parent !== null ? { what: row.what } : { about_what: { note: CUSTOMS_NOTE, untrusted: true }, what: row.what });
 
+/** The customs as their world's creator is told them (`god status`, `god customs` alone): in a copied world they are a stranger's. */
+export const customsToCreator = (words) => ({ words, untrusted: true, say: "every Soul here is told these as yours; in a copied world they may still be its first creator's: `customs --clear` takes them away" });
+
 /** What `look` says of the customs, for one client: `tell(customs, whole)` gives the field, or nothing. Whole when they are
  *  new, have changed, were last told half a day ago, or `whole` asks for it (a turn whose mind remembers no earlier one);
  *  else that they were told, and where they stand; and once, that there are none any more. `now` is this computer's clock. */

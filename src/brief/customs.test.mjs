@@ -1,7 +1,6 @@
 // soulsimulation/soulsimulation#11545: a world's customs reach a Soul's agent as the creator's words, whole once, and never as an order.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BRIEF_MOST, brief } from './brief.mjs';
 import { CUSTOMS_AGAIN_MS, CUSTOMS_MOST, CUSTOMS_NOTE, customsOf, customsTeller, whatSaid } from './customs.mjs';
 
 const rows = (what) => new Map([{ id: 'w-0', parent: null, ...(what === undefined ? {} : { what }) }, { id: 'w-1', parent: 'w-0', what: 'An old mill.' }].map((r) => [r.id, r]));
