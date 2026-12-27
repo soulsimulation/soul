@@ -23,6 +23,8 @@ steps and roles then use the name:
   phases add up to its length: half a second to a minute.
 - `"uses_held": true` makes it with the thing in the hand; without it the hand it needs must be empty (`hands-full`).
 - It moves one body where it stands: no steps, no turn, and no other body.
+- From afar a movement is read only when the hands leave the body's outline: to the side or above the head. Hands that go
+  only forward hardly show from the front, and a slow, small one is not read at all.
 - `"point"` is a point of the kind's own thing, which the step names with `"at"`: one hand goes there once, in a key at the
   moment `start_up_us` ends, between a key before it and one after. Without `"point"` a step has no `at`.
 - One hand drawn is made with that hand when it is empty, else with the other.

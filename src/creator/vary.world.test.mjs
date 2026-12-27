@@ -106,8 +106,9 @@ test('a street after a storm: one edit, each its own, one undo', { timeout: 240_
   const lamps = row('eden:lamp_post', 10, 0, -40, 3), trees = row('eden:tree', 5, 0, -58, 7), benches = row('eden:bench', 4, 0, -48, 2);
   const house = Object.values(god('place', 'eden:house', '--in', ground, '--at', '40,0,-48').names)[0], door = Object.values(god('place', 'eden:door', '--in', ground, '--at', '28,0,-48').names)[0];
   const all = [...lamps, ...trees, ...benches, house, door], stands = () => { const by = new Map(god('describe').nodes.map((n) => [n.id, n])); return new Map(all.map((id) => [id, by.get(id)])); };
-  // all of each: where it stands, how high, its turn, its lean and its fields, a tint among them
-  const whole = () => { const f = join(dir, 'whole.json'); god('export', f); const by = new Map(JSON.parse(readFileSync(f, 'utf8')).nodes.map((n) => [n.id, n])); return Object.fromEntries(all.map((id) => [id, by.get(id)])); };
+  // all of each: where it stands, how high, its turn, its lean and its fields, a tint among them (a first tint undone is the
+  // empty list, the engine's own word for none)
+  const whole = () => { const f = join(dir, 'whole.json'); god('export', f); const by = new Map(JSON.parse(readFileSync(f, 'utf8')).nodes.map((n) => [n.id, n])); for (const n of by.values()) if (n.fields?.[145]?.length === 0) delete n.fields[145]; return Object.fromEntries(all.map((id) => [id, by.get(id)])); };
   const was = stands(), before = whole(), words = ['--ids', all.join(','), '--lean', '10', '--fall', '0.3', '--shift', '0.4', '--shade', '0.6..0.9', '--toward', '1,0'];
   const asked = god('select', ...words);
   assert.equal(asked.code, 'select.how-many');
@@ -141,6 +142,11 @@ test('a street after a storm: one edit, each its own, one undo', { timeout: 240_
   const used = god('select', '--ids', benches.join(','), '--lean', '6');
   assert.equal(used.ok, true, used.detail); assert.equal(used.varied.not_moved['in use'], 1); assert.equal(used.varied.leaned, 3);
   assert.equal(god('select', '--ids', benches[1], '--lean', '6').code, 'edit.in-use');
+  // a bench that fell over: what the world tells a Soul who wants to sit there
+  const over = god('select', '--ids', benches[3], '--fall', '1');
+  assert.equal(over.varied?.seats_fell, 1, over.detail);
+  console.log('sit on a fallen bench:', JSON.stringify(cli(SOULS, soulHome, ['act', `sit:${benches[3]}`, '--wait'])).slice(0, 900));
+  console.log('and then:', JSON.stringify(god('describe').nodes.filter((n) => n.parent === benches[3])).slice(0, 400));
   const pastel = god('select', '--kind', 'eden:lamp_post', '--colors', '#f4c2c2,#c2e0f4');
   assert.equal(pastel.ok, true, pastel.detail); assert.equal(pastel.varied.coloured, 10);
 });

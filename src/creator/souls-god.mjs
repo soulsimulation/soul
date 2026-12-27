@@ -2075,7 +2075,7 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   let req = p.req, chose;
   try {
     if (p.relation) {
-      const s = await ask({ op: 'space' }, 15_000);
+      const s = await ask({ op: 'space', now: true }, 15_000); // the copy `describe` has just had confirmed
       if (s.ok === false) return s;
       ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsOf(home, creator), [kind]: record } }));
     }
@@ -2278,7 +2278,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'builds-and-helpers', 'owner', 'many', 'vary', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many', storm: 'vary', crooked: 'vary', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
   weather: 'grow', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
@@ -2455,7 +2455,8 @@ if (isMain(import.meta.url)) {
       // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
       // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
       const now = asked.req.op === 'check' ? { now: true } : {};
-      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) ? await ask({ op: 'space', ...now }, 15_000) : null;
+      // one question to the world: `describe` has it confirm the copy, and the plan is of that copy
+      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) || facesThing(asked.relation) ? await ask({ op: 'space', now: true }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
       const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [] } : {}), ...(s || asked.relation.on !== undefined ? { entries: kindsHere() } : {}) });
@@ -2483,7 +2484,7 @@ if (isMain(import.meta.url)) {
           let into = mv.in, at = mv.at, yaw = mv.yaw, on_ground = mv.on_ground;
           if (!placeGiven(mv) && !plainMove(mv, self?.parent) && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
-            const s = sure(await ask({ op: 'space' }, 15_000));
+            const s = sure(await ask({ op: 'space', now: true }, 15_000)); // the copy `describe` has just had confirmed
             try {
               // asked for the thing itself, as move --inside does: room for it as it is turned, and no turn unless one is chosen
               const r = resolve({ op: 'edit', ops: [{ op: 'move', node: self.id }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries: kindsHere() });
