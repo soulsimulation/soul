@@ -29,6 +29,7 @@ import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
 import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { sunkSaid, withParents } from '../creator/stands-in.mjs';
+import { singles } from '../creator/lines.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { walkedIn } from '../creator/walked-deck.mjs';
 import { leftOpen } from '../creator/left-open.mjs';
@@ -959,6 +960,8 @@ async function grounded(given) {
   return g.ok === false || !stands.length ? g : { ...g, stands };
 }
 
+const oneByOne = singles();
+
 /** What an answer says of the room or deck each thing went into (`stands_in`), by its new id once it has one (`names`). */
 function standsSaid(stands, names) {
   if (!stands?.length) return {};
@@ -1423,7 +1426,9 @@ export async function creatorOp(req) {
         const out = await runPlan(c.plan, req);
         return out.ok ? { ...out, did: c.says, copies: c.copies.map((id) => c.plan.ids.get(id) ?? null) } : out;
       }
-      return editOnce(req);
+      const a = await editOnce(req);
+      // edits sent one by one that could go as one: said once there are three in a row (`creator/lines.mjs`)
+      return a.ok === false || req.check === true ? a : { ...a, ...oneByOne(typeof req.line === 'string' ? req.line.slice(0, 400) : null) };
     }
     case 'redo': return editOnce(req);
     // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the

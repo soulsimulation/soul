@@ -9,11 +9,14 @@
 // - A line that is laid along a line or over an area (`place <kind> --path …`) is an edit of its own, in its turn.
 // - Any other command, or a line that cannot be read, refuses them all before anything is sent.
 
+import { commandPrefix } from '../cli/help-text.mjs';
 import { OPS_MOST } from './genesis.mjs';
 
 /** How `batch` is written. */
 export const MANY_FORMS = "batch '<a command on each line, as place eden:bench --at 3,4>' | batch <file of such lines> | batch - (from the input) | batch '<json list of operations>'";
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+/** The verbs of a line that change a thing already there, or put one there. */
+export const BATCHED = ['place', 'move', 'set', 'stock', 'about', 'hours', 'remove'];
 /** The flags whose word is a thing, and how many words each takes. */
 const NAMES = { '--in': 1, '--on': 1, '--near': 1, '--beside': 1, '--against': 1, '--inside': 1, '--facing': 1, '--between': 2 };
 /** The relations read on the copy's plan. */
@@ -44,6 +47,25 @@ export function wordsOf(line) {
   return out;
 }
 
+/** `words` as one line that `wordsOf` reads back. */
+export const lineFrom = (words) => words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `"${String(w).replace(/[\r\n]+/g, ' ').replace(/["\\$`]/g, '\\$&')}"`)).join(' ');
+/** The command that sends `lines` as one edit, for a shell. */
+export const asBatch = (lines) => `${commandPrefix()} god batch '${lines.join('\n').replaceAll("'", "'\\''")}'`;
+
+/** After the third edit in a row sent by itself that could have gone with the others, and then at the tenth, the twentieth
+ *  and so on, what says so: `(line, now ms) => { as_one } | {}`; `null` for a line starts the count again, as two minutes
+ *  without an edit do. */
+export function singles({ apart_ms = 120_000 } = {}) {
+  let row = [], n = 0, last = 0;
+  return (line, now = Date.now()) => {
+    if (line === null || now - last > apart_ms) { row = []; n = 0; }
+    last = now;
+    if (line === null) return {};
+    row = [...row, line].slice(-3); n++;
+    return n !== 3 && n % 10 !== 0 ? {} : { as_one: `${n} edits one by one: send the next ones as one, a command on each line, in the time of one and with one undo. The last three so: ${asBatch(row)}` };
+  };
+}
+
 /** The commands of `text`, `[{ line, words }]`: blank lines and `#` notes left out, a line ending in `\` goes on in the
  *  next, and a whole command (`node …/soul.mjs god place …`) is taken from its verb. */
 export function linesOf(text) {
@@ -70,13 +92,13 @@ const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLow
 export function withEarlier(words, idFor) {
   const out = [...words];
   const put = (k) => { const id = out[k] === undefined ? undefined : idFor(out[k]); if (id !== undefined) out[k] = String(id); };
-  if (['move', 'set', 'stock', 'about', 'hours', 'remove'].includes(out[0])) put(1);
+  if (out[0] !== 'place' && BATCHED.includes(out[0])) put(1);
   for (let k = 1; k < out.length; k++) for (let n = NAMES[out[k]] ?? 0; n > 0; n--) put(k + n);
   return out;
 }
 
 /** Whether what a line asks can go in an edit with others: `edit`, or alone in its turn: `alone`; else why not. */
-function sortOf(asked) {
+export function sortOf(asked) {
   const { req, relation, creator: _, ...more } = asked;
   if (req?.op !== 'edit' || Object.keys(more).length) return { no: 'it is no edit of a thing, or takes more than an edit' };
   if (req.whenClear || req.build || req.claim) return { no: '--when-clear, --build and --claim go with the whole batch, not with a line' };

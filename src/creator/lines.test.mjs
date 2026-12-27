@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linesOf, readable, runLines, wordsOf } from './lines.mjs';
+import { lineFrom, singles, linesOf, readable, runLines, wordsOf } from './lines.mjs';
 import { requestOf, resolve } from './souls-god.mjs';
 
 const refusal = (f) => { try { f(); } catch (e) { return e; } return null; };
@@ -103,4 +103,14 @@ test('more than one edit holds goes as two; check sends nothing to be made', asy
   assert.deepEqual([a.made, a.edits, w.sent.map((r) => r.ops.length)], [300, 2, [150, 150]]);
   const c = worldOf(), b = await run('place eden:bench --at 1,2 --title x', c, { verb: 'check' });
   assert.deepEqual([b.ok, b.ready, b.made, b.ids, c.sent[0].op], [true, 1, undefined, undefined, 'check']);
+});
+
+test('the third edit in a row sent by itself is answered with the three as one, and what it gives reads back', () => {
+  const said = singles(), one = ['place', 'eden:bench', '--at', '1,2', '--title', "Ana's \"long\" bench"];
+  assert.deepEqual([said(lineFrom(one), 0), said('set a-1 lit true', 1000)], [{}, {}]);
+  const { as_one } = said('remove a-2', 2000), quoted = as_one.match(/god batch '([^]*)'$/)[1].replaceAll("'\\''", "'");
+  assert.deepEqual(linesOf(quoted).map((l) => l.words), [one, ['set', 'a-1', 'lit', 'true'], ['remove', 'a-2']]);
+  assert.deepEqual(said('remove a-3', 3000), {}, 'not at each one after it');
+  assert.deepEqual([said(null, 4000), said('a', 5000), said('b', 6000)], [{}, {}, {}], 'a batch starts the count again');
+  assert.deepEqual([said('c', 200_000), said('d', 201_000)], [{}, {}], 'and so does a pause');
 });

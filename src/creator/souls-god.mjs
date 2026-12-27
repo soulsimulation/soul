@@ -359,7 +359,7 @@ import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
 import { isHeld, putPrivate, readHeld } from '../home/held.mjs';
 import { noMore, takeAll, takeOpt, usage } from './flags.mjs';
-import { linesOf, MANY_FORMS, runLines } from './lines.mjs';
+import { BATCHED, lineFrom, linesOf, MANY_FORMS, runLines, sortOf } from './lines.mjs';
 import { selectRefusal } from './things.mjs';
 import { answer as libraryAnswer, libraryOf, nearKinds, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
@@ -2471,6 +2471,11 @@ if (isMain(import.meta.url)) {
       out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...missed() }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
+    }
+    // what a batch could have taken with others goes with its words, for the daemon's count of those sent one by one
+    if (asked.req && sortOf(asked).edit) {
+      const seat = words.indexOf('--creator'), line = seat < 0 ? words : words.toSpliced(seat, 2);
+      if (BATCHED.includes(line[0])) asked.req = { ...asked.req, line: lineFrom(line) };
     }
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
     let req = asked.req;
