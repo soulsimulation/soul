@@ -38,12 +38,18 @@ export function drivenAt(rows, id, { entryOf, slotOf }) {
   return seat === null ? null : { row, entry, seat, wheel: seat === driven.drive, driver: inIt.get(driven.drive) ?? null, free: names.filter((n) => !inIt.has(n)) };
 }
 
-/** The ways of `rows` a car keeps to, metres: those the world marks as roads, else (a world that marks none) each as wide
- *  as two cars that meet need. `marked` says which. */
+/** A way that is drawn as a road, by its kind's own name, in whichever world. */
+const ROAD_KIND = /(^|:)(road|street)(@|$)/;
+/**
+ * The ways of `rows` a car keeps to, metres: those the world marks as roads, as it takes them itself. A river, a shore, a
+ * mountain range and a place are drawn along a wide line too, so a width says nothing (soulsimulation/soulsimulation#11391). A
+ * world that says of no way whether it is a road (an older one) has its road and street kinds, wide enough for two cars that
+ * meet; one that says of some that they are none has only those it marks. `marked` says which.
+ */
 export function roadsOf(rows) {
-  const ways = [...rows.values()].filter((r) => r.line?.length > 1), marked = ways.filter((r) => r.road);
-  const roads = (marked.length ? marked : ways.filter((r) => r.wide >= LANES * 1000)).map((r) => ({ id: r.id, line: r.line.map((p) => p.map((v) => v / 1000)), wide: (r.wide ?? 0) / 1000 }));
-  return Object.assign(roads, { marked: marked.length > 0 });
+  const ways = [...rows.values()].filter((r) => r.line?.length > 1), marked = ways.some((r) => r.road);
+  const roads = ways.filter((r) => (marked ? r.road?.length > 0 : r.wide >= LANES * 1000 && ROAD_KIND.test(String(r.kind))));
+  return Object.assign(roads.map((r) => ({ id: r.id, line: r.line.map((p) => p.map((v) => v / 1000)), wide: (r.wide ?? 0) / 1000 })), { marked });
 }
 
 /** What a driven thing's record says of its drive (the world's field 87), metres: `does` is `goes`, `waits`, `stops`, or

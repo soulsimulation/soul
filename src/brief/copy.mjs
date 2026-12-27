@@ -690,7 +690,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
     Object.defineProperty(row, 'line', { value: nums(line) });
     if (wide !== undefined) Object.defineProperty(row, 'wide', { value: Number(wide) });
     const road = fields.get(F_ROAD) ?? fields.get(BigInt(F_ROAD));
-    if (Array.isArray(road) && road.length) Object.defineProperty(row, 'road', { value: nums(road) });
+    // an empty list too: the world says that this way is no road (soulsimulation/soulsimulation#11391)
+    if (Array.isArray(road)) Object.defineProperty(row, 'road', { value: nums(road) });
   }
   // soulsimulation/soulsimulation#10179: the walk the world has it on, for where it is now (`roams.mjs`; not enumerable: never printed)
   const roam = roamOf(fields);
