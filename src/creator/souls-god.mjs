@@ -671,7 +671,7 @@ export const FIX = {
   'import.unsettled': 'send the same command again in a minute',
   'import.record': 'an import keeps how far it came in the home\'s folder `imports`: make room there or let this client write there, then send the same command again',
   'import.record-unread': 'without this file nobody can say what this import placed: `undo` its edits first, then take the file away and import again (what still stands would be placed a second time)',
-  'import.unplaced': 'some nodes name a parent or support that was not placed. A file exported again is another import and places everything again: `undo` the edits of this one first, then export the source again and import that',
+  'import.unplaced': 'the same command with --without-them brings the rest, without those things and what stands in or on them',
   'shape.flag': 'place <kind> --path \'[[x,z],[x,z]]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r, in metres',
   'shape.no-ground': 'name the parent with --in <id>',
   'place.point': 'point one way: --room <a thing or Soul in it>, --around <ids of things describe lists>, --here <your Soul> [--size w,d], or --rect | --circle | --area in metres [--in <building> --level n]',
