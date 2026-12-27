@@ -3,6 +3,7 @@
 // who does.
 
 import { pointOf } from '../carry/carry.mjs';
+import { awayWords, callsOf } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
@@ -27,43 +28,92 @@ function nearestFree(ctx) {
   return [...ctx.rows.values()].filter((r) => drivenOf(ctx.entryOf(r)) && ctx.wheelFree(r))
     .map((r) => ({ r, p: ctx.placeAt(r.id) })).filter((x) => x.p && at).sort((a, b) => Math.hypot(a.p[0] - at[0], a.p[1] - at[1]) - Math.hypot(b.p[0] - at[0], b.p[1] - at[1]))[0]?.r ?? null;
 }
+/** The place a thing of entry `e` that goes from stop to stop is driven from (a bus: `ride.line.driver`), or null: it
+ *  goes on its line only while somebody sits there (soulsimulation/soulsimulation#10926), and nowhere else. */
+export function lineWheel(e) {
+  const place = e?.ride?.line?.driver;
+  return place && e.slots?.[place] ? place : null;
+}
+/** Who sits where `row` is driven from, a thing on a line: the body's row; null for nobody, or a thing with no such place. */
+export const lineDriver = (row, ctx) => {
+  const e = ctx.entryOf(row), place = lineWheel(e), n = place ? Object.keys(e.slots).indexOf(place) + 1 : null;
+  return n === null ? null : [...ctx.rows.values()].find((r) => r.parent === row.id && r.soul !== undefined && ctx.slotOf(r.id) === n) ?? null;
+};
+/** From another seat of a thing on a line to its wheel: over the ground, a step from seat to seat does not reach it. */
+const wheelFromSeat = (e, id) => steps('rise', wheelAct(e, id));
+/** Somebody has the wheel of `row`, a thing on a line, and is away (the line says nobody drives it): why it stands; null otherwise. */
+function driverAway(row, driver) {
+  const said = callsOf(row);
+  return said?.alone === undefined ? null : awayWords(nameSaid(driver.name), said.at === null ? 'stays at its next stop' : 'stands at its stop', `the wheel of ${nameSaid(row.name)}`);
+}
+/** `drive:<place>` aboard `on`, which goes from stop to stop: it goes to its stops and nowhere else, so what to do for the place at `at`, metres. */
+function onLine(on, at, name, ctx) {
+  const driver = lineDriver(on, ctx), bus = nameSaid(on.name);
+  const off = (p) => (p && at ? Math.hypot(p[0] - at[0], p[1] - at[1]) : Infinity);
+  const stops = (callsOf(on)?.calls ?? []).map((c) => ctx.rows.get(c.stop)).filter(Boolean).sort((a, b) => off(ctx.placeAt(a.id)) - off(ctx.placeAt(b.id)));
+  const rise = stops.length && at ? `rise at ${nameSaid(stops[0].name)}, its stop nearest to ${nameSaid(name)}` : `rise at the stop nearest to ${nameSaid(name)}`;
+  if (!driver) throw refuse('drive-wheel-free', `nobody drives ${bus}, and its wheel is free: rise, then take it, and it goes to its stops; ${rise}`, wheelFromSeat(ctx.entryOf(on), on.id));
+  if (driver.id === ctx.me.id) throw refuse('drive-line', `you sit at the wheel of ${bus}, and it goes from stop to stop by itself while you do: ${rise}`, { command: 'look' });
+  // Its driver is away: it comes to no other stop, so the rest of the way is on foot.
+  const away = driverAway(on, driver);
+  if (away) throw refuse('drive-line', `${away}: rise at that stop and walk from there`, { command: 'look' });
+  throw refuse('drive-line', `${nameSaid(driver.name)} drives ${bus}, which goes from stop to stop: ${rise}`, { command: 'look' });
+}
 /** The act that takes the wheel of a thing with entry `e` (its form that sits where it is driven from). */
 export function wheelAct(e, id) {
-  const drive = drivenOf(e)?.drive, puts = (f) => (f.effects ?? []).some((x) => x?.change === 'reparent' && x.what === 'actor' && x.into === drive);
+  const drive = drivenOf(e)?.drive ?? lineWheel(e), puts = (f) => (f.effects ?? []).some((x) => x?.change === 'reparent' && x.what === 'actor' && x.into === drive);
   const f = Object.entries(e?.forms ?? {}).find(([, x]) => puts(x))?.[0] ?? 'sit';
   return `${f}:${id}`;
 }
 
 /**
  * `drive:<said>` read on the copy: `{ word }`, another act word that stands for it (the wheel of the car named), or
- * `{ car, goal: { name, id?, at } }`, `at` in metres. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
- * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer) and `wheelFree(row)`.
+ * `{ car, goal: { name, id?, at, place? } }`, `at` in metres, `place` where the place itself is, for one it stops before. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
+ * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer), `wheelFree(row)`,
+ * `beside(words)` (a place said by a side, "5 m N of the inn": `{ of, ... }`, or null) and `pointBeside(it, row)` (its point, as a walk goes to it).
+ * A point, and a place beside a thing, is the goal itself: the thing ends there. Any other place is stopped before.
  */
 export function driveAct(said, ctx) {
   if (!ctx.me) throw refuse('drive-no-body', 'you are not in the world yet: come in first (act life:join)');
-  const at = drivenAt(ctx.rows, ctx.me.id, ctx), point = pointOf(said);
+  const at = drivenAt(ctx.rows, ctx.me.id, ctx), point = pointOf(said), beside = said && !point ? ctx.beside?.(said) ?? null : null;
+  const thing = beside ? beside.of : said, side = beside ? said.slice(0, Math.max(said.lastIndexOf(thing), 0)) : '';
   let row = null;
   if (!said) throw refuse('drive-where', `drive:<place>: name the place to go to, as find names it${at ? '' : '; first take the wheel of a car: act ride:<car>'}`);
-  if (!point) {
-    if (ID.test(said)) row = ctx.rows.get(said) ?? null;
+  if (!point && !(beside && thing === 'me')) {
+    if (ID.test(thing)) row = ctx.rows.get(thing) ?? null;
     else {
-      const a = ctx.findOne(said);
-      row = placeMeant(said, a, ctx);
+      const a = ctx.findOne(thing);
+      row = placeMeant(thing, a, ctx);
       if (!row && a?.found?.length) {
-        const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
+        const some = a.found.slice(0, 5).map((r) => ({ act: `drive:${side}${r.id}`, name: r.name, ...(r.metres !== undefined ? { metres: r.metres } : {}) }));
         throw refuse('drive-which', `drive:${said} could be ${some.map((s) => nameSaid(s.name)).join(', ')}: send one of the choices`, { act: some[0].act, name: some[0].name }, some);
       }
     }
-    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${said}": find it by other words, then drive:<its id>`, { command: 'context' });
+    if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${thing}": find it by other words, then drive:${side}<its id>`, { command: 'context' });
   }
   // The car itself: get in at its wheel.
-  if (row && drivenOf(ctx.entryOf(row))) {
+  if (row && !beside && drivenOf(ctx.entryOf(row))) {
     if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}: name the place to go to, drive:<place>`);
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
-  const to = point ? `${said}` : row.id, name = point ? said : row.name;
+  // A thing that goes from stop to stop, a bus: get in at its wheel, or be told who sits there.
+  if (row && !beside && lineWheel(ctx.entryOf(row))) {
+    const driver = lineDriver(row, ctx);
+    if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });
+    const away = driver ? driverAway(row, driver) : null;
+    if (away) throw refuse('drive-passenger', away, { command: 'look' });
+    if (driver && ctx.me.parent === row.id) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}, and you are aboard: it goes from stop to stop, rise at one to get off`, { command: 'look' });
+    if (driver) throw refuse('drive-passenger', `${nameSaid(driver.name)} drives ${nameSaid(row.name)}: get on as a passenger where it stops`, { act: `board:${row.id}` });
+    if (ctx.me.parent === row.id) throw refuse('drive-wheel-free', `nobody drives ${nameSaid(row.name)}, and you are in another seat: rise at a stop, then take the wheel`, wheelFromSeat(ctx.entryOf(row), row.id));
+    return { word: wheelAct(ctx.entryOf(row), row.id) };
+  }
+  const spot = beside && ctx.pointBeside(beside, row);
+  if (spot?.code) throw refuse(spot.code, spot.detail);
+  const to = point ? `${said}` : beside && row ? `${side}${row.id}` : beside ? said : row.id, name = point ? said : beside ? spot.place.replace(/ \([0-9a-f]{32}-\d+\)$/, '') : row.name;
   if (ctx.drives === false) throw refuse('drive-not-here', `this world drives nothing on the ground yet: ${at ? 'rise, then walk there' : 'walk there'}`, { act: at ? 'rise' : `walk:${to}` });
   if (!at) {
+    const on = ctx.rows.get(ctx.me.parent);
+    if (on && lineWheel(ctx.entryOf(on))) onLine(on, (point ?? spot?.point)?.map((v) => v / 1e6) ?? (row && ctx.placeAt(row.id)) ?? null, name, ctx);
     const car = nearestFree(ctx);
     throw refuse('drive-not-aboard', `you are in nothing you can drive${car ? `: take the wheel of ${nameSaid(car.name)} first` : ', and there is no car with a free wheel here'}`, car ? steps(wheelAct(ctx.entryOf(car), car.id), `drive:${to}`) : { command: 'find car' });
   }
@@ -72,8 +122,8 @@ export function driveAct(said, ctx) {
     throw refuse('drive-wheel-free', `nobody sits at the wheel of ${nameSaid(at.row.name)}, and you are in another seat: take the wheel, then drive`, steps(wheelAct(at.entry, at.row.id), `drive:${to}`));
   }
   const from = ctx.placeAt(at.row.id), roads = roadsOf(ctx.rows);
-  let goal;
-  if (point) goal = point.map((v) => v / 1e6);
+  let goal, own = null;
+  if (point || beside) goal = (point ?? spot.point).map((v) => v / 1e6);
   else if (row.line?.length > 1) {
     // A road or a path by its name: the nearest place on it, unless it stands there already; then its farther end.
     const line = row.line.map((p) => p.map((v) => v / 1000)), here = nearestOn([{ line }], from);
@@ -84,8 +134,9 @@ export function driveAct(said, ctx) {
     if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
     // a region (a town, a beach): the road nearest its middle that runs through it, else the road beside it
     const ring = ctx.ringAt?.(row.id), stop = stopBefore(roads, p, from, { ...roads, marked: roads.marked, most: ring ? Infinity : undefined });
+    if (!ring) own = p;
     goal = !ring || inRing(ring, stop.at) || Math.hypot(stop.at[0] - p[0], stop.at[1] - p[1]) <= 300 ? stop.at : p;
   }
-  if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < 4) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
-  return { car: at.row.id, goal: { name, ...(row ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000) } };
+  if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < (point || beside ? 0.5 : 4)) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
+  return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}) } };
 }

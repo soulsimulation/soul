@@ -109,7 +109,14 @@ test('in a build, look names the part the Soul holds; a part\'s crew that ends i
   const end = await says('souls:activity-ended', BO, CREW);
   assert.deepEqual([end.note, end.next], ['the crew for this part is over, not the build', undefined]);
   // the build's own events keep the one command, and a Soul that left the build is said to have left
-  assert.match((await says('souls:activity-started', BO, BUILD)).next, /the world walks you to your place and runs the steps: hold `wait`$/);
+  assert.match((await says('souls:activity-started', BO, BUILD)).next, /the world walks you to your place and runs the steps: end your turn; `next` wakes you for what is in the way or missing, and when it is over$/);
+  // A `wait` held by hand: the crews that form and part end none (they ended 359 in an hour), and it says that none is needed.
+  await ask('wait', { seconds: 0 });
+  const held = ask('wait', { seconds: 3 });
+  for (const what of ['joined', 'started', 'left', 'ended']) await says(`souls:activity-${what}`, BO, CREW);
+  const waited = await held;
+  assert.deepEqual([waited.timedOut, waited.events.filter((e) => e.kind !== 'synced').map((e) => e.what)], [true, ['joined', 'started', 'left', 'ended']], 'they are told, once it ends by itself');
+  assert.match(waited.next, /^the work goes on by itself: end your turn, with no more `wait`; .* wakes you for what is in the way or missing, and when it is over$/);
   roots.now = building(5, { crew: true, left: true });
   await shows('Bo out of the build', (a) => a.in?.[0]?.includes('1 member'));
   assert.match((await says('souls:activity-left', BO, CREW)).note, /left the carry$/);

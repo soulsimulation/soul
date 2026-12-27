@@ -5,16 +5,16 @@ When: buildings, furnishing, placing beside, on, in rows.
   floors, rooms, doors and stairs in the same edit, so Souls walk in, go up and come out; `names` lists its parts after
   your own, one `undo` takes it all back. Place it on open ground, at the ground's height: a Soul standing where a
   wall or floor would go refuses it.
-- `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: the
-  building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
+- `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: its
+  own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
   doorways and off the stairs; one that does not fit, or whose kind the world does not pin, is dropped and named. A
   double bed with no room to reach it gives way to `eden:bunk`, and the answer says so; where none fits,
-  `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends nothing.
+  `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends none.
 - Where things go, from your copy (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
   `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
   (the nearest free). A name two things share: `name-ambiguous`, ids in `choices`.
 - `place <kind> --at x,z` (ground height) or `move` by relation (`chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
-  north is -z); `--on <id>` or `--in` alone (first free slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
+  north is -z); `--on <id>` (first free slot, else its top) or `--in` alone (a slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it; a room's id: its wall), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
 - Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
   `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` 1..n west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at

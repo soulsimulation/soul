@@ -15,9 +15,10 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { nameSaid } from '../soul/clean.mjs';
 import { worldPage } from './recordings.mjs';
+import { PIN, browserAt, browserFolders, ownLibs, revisionIn } from './driver.mjs';
 
 /** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
 export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
@@ -25,6 +26,7 @@ export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
   aimed: 'a camera put on the named Soul, place or thing from outside it',
+  message: "where your owner's camera stood as they wrote the message, drawn as the world is now",
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
 export const USAGE = 'shoot <place|soul|thing> [--eyes | --face] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
@@ -123,22 +125,24 @@ export function pageOf(o, home, env = {}) {
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }
 
-/** souls#6569: the home's own folder for the driver `recordings setup --yes` installs (`node_modules/`) and its browser (`browsers/`). */
-export const homeLib = (home) => join(home, 'bin', 'lib');
-/** Where Playwright is looked for, in order: the home's `bin/lib`, SOULS_PLAYWRIGHT, the folder asked from, the home. */
-export const playwrightRoots = (home, env = {}, cwd = process.cwd()) => [home && homeLib(home), env.SOULS_PLAYWRIGHT, cwd, home];
+/** Where Playwright is looked for, in order: the client's own two folders (./driver.mjs), SOULS_PLAYWRIGHT, the folder asked from, the home. */
+export const playwrightRoots = (home, env = {}, cwd = process.cwd()) => [...ownLibs(home, { env }), env.SOULS_PLAYWRIGHT, cwd, home];
 
 /**
- * Playwright from the first of these folders that has it, else the global npm folder; null when none. From a home's
- * `bin/lib` with a `browsers/` (after `recordings setup --yes --browser`), its own browser is there, unless the
- * environment already names a folder for it.
+ * Playwright from the first of these folders that has it, else the global npm folder; null when none. Where a whole
+ * browser of the revision it drives is in one of these folders, the driver is told so, unless the folder the environment
+ * already names holds one.
  */
 export function findPlaywright(roots) {
-  for (const root of roots.filter(Boolean).map((r) => resolve(r))) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
+  const all = roots.filter(Boolean).map((r) => resolve(r));
+  for (const root of all) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
     const req = createRequire(join(root, 'noop.js'));
     try { req.resolve(name); } catch { continue; }
-    const own = join(root, 'browsers');
-    if (root.endsWith(join('bin', 'lib')) && !process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(own)) process.env.PLAYWRIGHT_BROWSERS_PATH = own;
+    let revision = null;
+    try { revision = revisionIn(dirname(req.resolve(`${name}/package.json`))); } catch { /* a package that hides it */ }
+    // `playwright` and `@playwright/test` do not say here which browser they drive: what the environment names stays
+    const at = (revision || name === PIN.name) && browserAt(browserFolders(all, process.env), revision ?? undefined);
+    if (at) process.env.PLAYWRIGHT_BROWSERS_PATH = at;
     try { return req(name); } catch { /* not loadable here */ }
   }
   return null;
@@ -152,9 +156,11 @@ async function launch(pw, profile, size) {
   // souls#6569: the computer's own Chrome, else Edge, else Playwright's full Chromium, else its default (the headless
   // shell where only it is installed). The first two need only the driver.
   const tries = [{ channel: 'chrome' }, { channel: 'msedge' }, { channel: 'chromium' }, {}];
-  const gpu = [['--ignore-gpu-blocklist'], ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']];
+  // The headless shell on a Mac draws on the processor unless it is told of the graphics card: 80 ms a frame, 3 with it.
+  const card = (t) => ['--ignore-gpu-blocklist', ...(!t.channel && process.platform === 'darwin' ? ['--use-angle=metal'] : [])];
+  const software = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   let last = null;
-  for (const t of tries) for (const args of gpu) {
+  for (const t of tries) for (const args of [card(t), software]) {
     let ctx = null;
     try {
       ctx = await pw.chromium.launchPersistentContext(profile, {
@@ -183,6 +189,27 @@ async function launch(pw, profile, size) {
   const none = /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '');
   if (!none && /lock|in use|SingletonLock/i.test(last ?? '')) throw fail('no-browser', `another picture is being drawn on this computer, and one is drawn at a time. ${SOON}`);
   throw fail('no-browser', `${NO_BROWSER} (${none ? 'no Chrome, Edge or Chromium found' : last})`);
+}
+
+/**
+ * Runs in the page (serialized: it uses nothing from this module): the camera put at `from`, looking at `to` (metres),
+ * by the page's own shot camera (`?shot=1`, LiveWorld `shotCamera`), which holds it there until the picture and brings an
+ * eye under the ground clear of it (`lifted`, `closer` m, `raised` degrees). `things`: `[id, m over its own spot]`, each
+ * answered with where it stands in the picture, px from its top left; else `out of the picture`, or `not on this page`.
+ * null: a page without that camera.
+ */
+export function lookFrom([from, to, things]) {
+  const e = globalThis.__soulsEntity, world = globalThis.v2?.world, c = e?.camera;
+  if (typeof e?.shotCamera !== 'function' || !c || !world) return null;
+  const pin = e.shotCamera(from, to), P = c.position.constructor;
+  c.updateMatrixWorld();
+  const spot = ([id, up]) => {
+    const key = id.replace(/-(\d+)$/, '.$1');
+    if (!world.nodes.has(key)) return 'not on this page';
+    const m = world.frame(key).elements, p = new P(m[12], m[13] + up, m[14]).project(c);
+    return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1 ? [Math.round((p.x + 1) / 2 * innerWidth), Math.round((1 - p.y) / 2 * innerHeight)] : 'out of the picture';
+  };
+  return { eye: pin.eye, target: pin.at, ...Object.fromEntries(['lifted', 'closer', 'raised'].filter((k) => pin[k] > 0).map((k) => [k, pin[k]])), at: Object.fromEntries(things.map((t) => [t[0], spot(t)])) };
 }
 
 /**
@@ -229,18 +256,28 @@ export function inPicture(id) {
 
 /**
  * One shot of `o.name` from the page at `page` into `out` (absolute). Answers what was shot: the spot, the camera, the
- * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given).
+ * world time drawn and the milliseconds taken. `pw` is Playwright (found when not given). `o.view` (`{ from, to }`,
+ * metres; `look --message`) puts the camera there instead of aiming at a name; `o.things` (as `lookFrom` takes them) are looked for in it.
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
   const started = Date.now();
-  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: true, waits }, async (page, drawn) => {
+  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
+      if (o.view) throw fail('page-not-drawing', 'this page has no capture hook, so its camera cannot be put where your owner\'s stood');
       if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
       if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
       await settle(page);
       const at = await picture(page, out);
       return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
+    }
+    if (o.view) {
+      const put = () => page.evaluate(lookFrom, [o.view.from, o.view.to, o.things ?? []]);
+      if (!await put()) throw fail('page-not-drawing', 'this page has no camera that can be put where your owner\'s stood');
+      await settle(page);
+      const { at: found, eye, target, ...moved } = await put(), at = await picture(page, out); // again: what was selected may move
+      const r1 = (p) => p.map((n) => Math.round(n * 10) / 10);
+      return { ok: true, picture: out, camera: { mode: 'message', is: CAMERAS.message, eye: r1(eye), target: r1(target), ...moved }, ...(o.things?.length ? { in_picture: found } : {}), at, browser: drawn.browser, ms: Date.now() - started };
     }
     const frame = o.face ? 'face' : undefined;
     const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
@@ -272,7 +309,11 @@ export async function picture(page, out, clip = null) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const at = await page.evaluate(() => globalThis.v2?.director?.t ?? null);
   const jpeg = /\.jpe?g$/i.test(out);
-  await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) });
+  try { await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) }); } catch (e) {
+    // The browser's own limit (30 s), not reached with a graphics card: the same refusal as a page that is still drawing
+    if (e?.name !== 'TimeoutError' && !/Timeout \d+ms exceeded/.test(e?.message ?? '')) throw e;
+    throw fail('page-not-drawing', `the page is there, and this computer did not get a picture of it drawn in time. ${AGAIN}`);
+  }
   return at;
 }
 
@@ -284,7 +325,7 @@ const DRAWN = () => {
   return g.__shotReady && !g.v2?.capture ? 'shot-ready' : false;
 };
 /** What to do after a refusal: every one of them ends with a next step. */
-const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Ask again once: what the page fetched is kept. ${ONCE}`, SOON = `Ask again in a minute. ${ONCE}`;
+const ONCE = 'If it is refused again, go on without the picture and tell your owner so.', AGAIN = `Give the same command once more: what the page fetched is kept. ${ONCE}`, SOON = `Give the same command again in a minute. ${ONCE}`;
 /** In the page: does it say it is loading, has its world come (its snapshot: a page whose server is gone marks the
  *  steps after it all the same), and how long ago did anything new come (a step of its arrival, or a file
  *  not fetched before: one asked for again and again is nothing new), ms; `seen`: its opening card is gone and it can
@@ -321,7 +362,7 @@ export async function drawnOf(page, { fallback = false, nearly = false, within =
     const now = await loadingOf(page);
     if (over || !goesOn(now, within)) return;
     say(`Still waiting for the picture: ${noCard ? 'this computer draws without a graphics card, so one can take up to 3 minutes'
-      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}.`);
+      : `${now.here || now.busy ? 'the world is there, and its models and light are being prepared, which takes longest the first time' : 'the world is still arriving'}; this can take up to ${Math.round(upTo / 1000)} s`}. If this command is cut off before it answers, give it once more, with more time.`);
   }, sayAt);
   try {
     how = await drawn(within);

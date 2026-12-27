@@ -213,6 +213,22 @@ test('place --in a thing with neither --at nor --slot takes its first free slot 
   assert.deepEqual(refused('place', 'lamp', '--in', 'a-3').tried.map((t) => t.not), ['held', 'admits body', 'held', 'held']);
 });
 
+test('soulsimulation/soulsimulation#10091: --on a thing with no places of its own stands on its level top, and says where', () => {
+  const desk = { kind: 'r2:desk', geometry: { bounds_mm: [1300, 760, 600] }, looks: { shape: { palette: { wood: '#805030' }, shapes: [{ kind: 'box', at: [0, 740, 0], size: [1300, 40, 600], tint: 'wood' }] } } };
+  const world = { nodes: [{ id: 'a-1', kind: 'souls:room', parent: 'a-0', at: [0, 0, 0] }, { id: 'a-3', kind: 'r2:desk@00', parent: 'a-1', at: [0, 0, 0] }, { id: 'a-4', kind: 'r2:ball@00', parent: 'a-1', at: [0, 0, 0] }],
+    kinds: { 'r2:desk@00': {}, 'r2:ball@00': {} }, entries: { 'r2:desk': desk, 'r2:ball': { kind: 'r2:ball', looks: { shape: { shapes: [{ kind: 'sphere', at: [0, 300, 0], r: 300 }] } } }, 'r2:lamp': { kind: 'r2:lamp', geometry: { bounds_mm: [200, 400, 200] } } } };
+  world.kinds['r2:desk@00'] = { admits: ['thing'], slots: { 1: ['thing'] } }; // a body's place, as the world lists it
+  const of = (...a) => { const r = requestOf(a); return resolve(r.req, r.relation, world); };
+  const got = of('place', 'lamp', '--on', 'a-3');
+  assert.deepEqual(got.ops[0], { op: 'place', name: 1, kind: 'lamp', in: 'a-3', at: [0, 760, 0] });
+  assert.deepEqual(got.chose, { on: 'a-3', at: [0, 0.76, 0], top_m: 0.76 });
+  assert.deepEqual(of('place', 'lamp', '--on', 'a-3', '--at', '0.4,0').ops[0].at, [400, 760, 0], 'a spot on it as asked, at its top');
+  world.nodes.push({ id: 'a-5', kind: 'r2:lamp@00', parent: 'a-3', at: [0, 760, 0] });
+  const next = of('place', 'lamp', '--on', 'a-3').ops[0].at;
+  assert.ok(Math.max(Math.abs(next[0]), Math.abs(next[2])) >= 200, `beside the lamp that stands there: ${next}`);
+  assert.throws(() => of('place', 'lamp', '--on', 'a-4'), (e) => e.code === 'on.no-top');
+});
+
 test('souls#7997: an event for a place with no --at stands beside it at a free spot, its link kept; --at is kept', async () => {
   const { eventOps, eventRelation } = await import('./souls-god.mjs');
   const e = requestOf(['event', 'g-1', 'party', '--when', '5us', '--place', 't-2']).event;
@@ -318,12 +334,13 @@ test('soulsimulation/soulsimulation#9634: a relation gives no height: on the ope
 
 test('soulsimulation/soulsimulation#9634: adopt --place stands the new thing on the ground, at x,z or near a thing', async () => {
   const home = mkdtempSync(join(tmpdir(), 'souls-adopt-place-')), record = { kind: 'mine:post', geometry: { bounds_mm: [300, 3000, 300] } };
-  for (const where of [{ at: [3, 4] }, { near: 't-2' }]) {
+  for (const where of [{ at: [3, 4] }, { near: 't-2' }, { at: [3, 4], facing: 'e' }, { near: 't-2', facing: 'e' }]) {
     const sent = [], ask = async (r) => { sent.push(r); return r.op === 'describe' ? { ok: true, nodes: WORLD.nodes, kinds: WORLD.kinds } : r.op === 'space' ? { ok: true, nodes: SPACE } : { ok: true, names: { 1: 'n-1' } }; };
     const a = await placeAdopted('mine:post', record, where, ask, home);
     assert.equal(a.ok, true, JSON.stringify(a));
     const [op] = sent.at(-1).ops;
     assert.deepEqual([sent.at(-1).op, op.in, op.at[1], op.on_ground], ['edit', 'g-1', 0, true], JSON.stringify(where));
+    if (where.facing) assert.equal(op.yaw, 90_000, 'turned east (soulsimulation/soulsimulation#11101)');
   }
   rmSync(home, { recursive: true, force: true });
 });

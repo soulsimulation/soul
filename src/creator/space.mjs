@@ -866,19 +866,40 @@ export async function lookInWords(o, why, ask) {
   };
 }
 
+/** What the owner's message `id` is about, by the creator's daemon; refused when it says no view, with what to look at instead. */
+async function messageAbout(id, ask) {
+  if (!ask) throw fail('look.no-creator', 'look --message reads your owner\'s message: this home has no creator\'s seat');
+  const a = await ask({ op: 'about', id });
+  if (a?.ok !== true) throw fail(a?.code ?? 'look.message', a?.detail ?? 'no answer from the daemon');
+  if (a.about?.view) return a;
+  const first = a.about?.selected?.find((s) => !s.gone)?.id, spot = a.about?.point;
+  throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
+}
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
- * as `shoot` does.
+ * as `shoot` does. `message` (`look --message <id>`): what the owner saw as they wrote it, from the view their message
+ * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {} } = {}) {
-  const o = parseShoot(args);
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null } = {}) {
+  const o = parseShoot(message === null ? args : [`message-${message.slice(0, 12)}`, ...args]);
+  let about;
+  if (message !== null) {
+    const said = await messageAbout(message, ask);
+    about = said.about;
+    o.view = about.view;
+    // an area, a room or the ground has no `at`: its own spot is often the world's middle, not where it lies
+    o.things = (about.selected ?? []).filter((s) => !s.gone && s.at).map((s) => [s.id, said.middle?.[s.id] ?? 0]);
+    o.name = about.selected?.find((s) => !s.gone)?.id ?? about.point ?? `${about.view.to[0]},${about.view.to[2]}`; // for the words, when no picture is drawn
+  }
   try {
     const page = pageOf(o, home, env);
-    return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
+    const drawn = await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
+    return about ? { ...drawn, about } : drawn;
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
-    const step = e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {};
+    const step = { ...(about ? { about } : {}), ...(e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {}) };
     if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
     return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
   }

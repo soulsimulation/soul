@@ -21,7 +21,7 @@ import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readReco
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
-export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings setup [--yes [--browser]]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30] [--camera follow|wide|broadcast]  [--page <url>] [--soul <id>]';
+export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings setup [--yes [--browser]]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30] [--camera follow|wide|broadcast]  [--page <url>] [--soul <id>]  |  recordings clip --time <world time> | --ago <5m> --from <x,y,z | name> --look <x,y,z | name>: any past moment, from any place';
 const SIZE = [1280, 720];
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
