@@ -1298,3 +1298,29 @@ test('soulsimulation/soulsimulation#11473: a plain edit goes on the copy the wor
   assert.equal((await ask({ op: 'edit', check: true, ops })).ok, true);
   assert.equal(questions > 0, true, 'a check asks as it did');
 });
+
+test('soulsimulation/soulsimulation#11473: a thing on the open ground is asked about first, a check right behind an edit waits for that edit, and a batch goes under the version it was worked out on', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-edit-behind-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), daemon = { copyVersion: '01', signedIn: true }, log = [];
+  let has = true, moves = false;
+  bind({
+    ageAfter: async ({ now = false } = {}) => { if (!now || !has) log.push('asked'); has = true; return { age: 0 }; }, heldAge: () => (has ? { age: 40 } : null),
+    closing: async (a) => a, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: (v) => { log.push(`under ${v}`); return new Uint8Array(); },
+    send: (_bytes, sequence) => { log.push('sent'); queueMicrotask(() => { has = false; editsWaiting.get(sequence)({ kind: 'answer', sequence, answer: 1, names: {} }); }); },
+    // a sync that ends while the batch is worked out
+    wire: { editCheck: () => { log.push(has ? 'checked' : 'checked without the last edit'); if (moves) daemon.copyVersion = '02'; return '{"ok":true}'; }, wireEdit: () => new Uint8Array(8), wireEditCheck: () => new Uint8Array(8) },
+    daemon,
+  });
+  const went = async (req) => { log.length = 0; await creatorOp(req); return log.join(', '); };
+  const set = [{ op: 'set', node: 'a-1', field: 4, value: 1 }], stool = { op: 'place', name: 1, kind: 'eden:stool', at: [0, 0, 0] };
+  assert.equal(await went({ op: 'edit', ops: set }), 'checked, under 01, sent');
+  assert.equal(await went({ op: 'check', ops: set }), 'asked, checked', 'the edit before it is in the copy');
+  assert.equal(await went({ op: 'check', ops: set }), 'checked', 'and a check asks nothing else');
+  assert.equal(await went({ op: 'edit', ops: [{ ...stool, in: 'room-1' }] }), 'checked, under 01, sent');
+  has = true;
+  assert.equal(await went({ op: 'edit', ops: [stool] }), 'asked, checked, under 01, sent', 'what lies there is the client\'s to find out');
+  has = moves = true;
+  assert.equal(await went({ op: 'edit', ops: set }), 'checked, under 01, sent', 'never under a version it was not worked out on');
+});
