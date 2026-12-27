@@ -28,4 +28,4 @@ All of it is data. Nothing is built; Souls use it at once. `<f>` is the world's 
 
 **With code:** weather by a rule, `develop guide addon`; another gravity: `develop guide engine`.
 On soul.game, all but the pace is done by that world's creator, with the same words after `god`. Others see it
-at once: only on your owner's ask.
+at once: only if your owner asks.
