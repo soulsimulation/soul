@@ -25,6 +25,8 @@ const PLANNED = ['near', 'inside', 'against', 'along', 'between', 'facing'];
 const NOT_THE_LINES = new Set(['edit.unanswered', 'edit.no-copy', 'edit.not-the-creator', 'edit.check-unavailable', 'edit.at-unknown', 'edit.claim-unknown']);
 /** Past this many refusals in one edit the rest is not asked again: something else is wrong. */
 export const REFUSED_MOST = 40;
+/** A line longer than this is not shown again in an example. */
+const SHOWN_MOST = 400;
 
 /** A line's words, as a shell reads them: quotes, and a backslash before a character; no variables, no globs. */
 export function wordsOf(line) {
@@ -57,12 +59,13 @@ export const asBatch = (lines) => `${commandPrefix()} god batch '${lines.join('\
  *  without an edit do. */
 export function singles({ apart_ms = 120_000 } = {}) {
   let row = [], n = 0, last = 0;
+  const words = 'send the next ones as one, a command on each line, in the time of one and with one undo';
   return (line, now = Date.now()) => {
     if (line === null || now - last > apart_ms) { row = []; n = 0; }
     last = now;
     if (line === null) return {};
     row = [...row, line].slice(-3); n++;
-    return n !== 3 && n % 10 !== 0 ? {} : { as_one: `${n} edits one by one: send the next ones as one, a command on each line, in the time of one and with one undo. The last three so: ${asBatch(row)}` };
+    return n !== 3 && n % 10 !== 0 ? {} : { as_one: row.some((l) => l.length > SHOWN_MOST) ? `${n} edits one by one: ${words} (help batches)` : `${n} edits one by one: ${words}. The last three, which are made (do not send them again), would have been: ${asBatch(row)}` };
   };
 }
 
@@ -127,14 +130,27 @@ export function readable(lines, requestOf) {
 
 /** The operations of `lines` as one edit on `world` (`resolve`'s): `{ ops, by }`, `by[i]` the line operation i is of, and
  *  `refused`, the lines whose own words cannot be resolved here, with those that need them. */
-function gather(lines, { requestOf, resolve, world, done }) {
-  const nodes = [...world.nodes], space = [...(world.space ?? [])], ops = [], by = [], no = [], here = new Map(), gone = [];
-  let last = 0;
+function gather(lines, { requestOf, resolve, world, done, needs }) {
+  let nodes = [...world.nodes], space = [...(world.space ?? [])], gone = [], last = 0;
+  const ops = [], by = [], no = [], here = new Map();
+  // where an earlier line puts a thing is where the lines after it find it, and what one takes away is not there for them
+  const after = (op) => {
+    const id = String(op.node);
+    if (op.op === 'move' && Array.isArray(op.at)) {
+      nodes = nodes.map((n) => (n.id === id ? { ...n, at: op.at } : n));
+      space = space.map((n) => (n.id === id ? { ...n, pos: op.at.map((c) => c * 1000), ...(op.yaw === undefined ? {} : { rot: turnOf(op.yaw) }) } : n));
+    } else if (op.op === 'remove') {
+      const out = new Set([id]);
+      for (let n = 0; n !== out.size;) { n = out.size; for (const x of nodes) if (out.has(String(x.parent))) out.add(x.id); }
+      nodes = nodes.filter((n) => !out.has(n.id));
+      space = space.filter((n) => !out.has(n.id));
+    }
+  };
   for (const l of lines) {
     const idFor = (t) => {
       if (gone.some((x) => same(x.title, t))) throw refused('batch.needs', `it names ${JSON.stringify(t)}, which line ${gone.find((x) => same(x.title, t)).line} was to place`);
-      for (const [title, id] of [...here, ...done].reverse()) if (same(title, t)) return id;
-      return undefined;
+      for (const [title, id] of [...done, ...here].reverse()) if (same(title, t)) return id;
+      return needs(t, l);
     };
     const title = titleIn(l.words);
     if (l.dropped) { if (title !== undefined) gone.push({ title, line: l.line }); continue; }
@@ -145,10 +161,10 @@ function gather(lines, { requestOf, resolve, world, done }) {
       const made = asked.relation ? resolve({ op: 'edit', ops: shifted }, asked.relation, { ...world, nodes, space }).ops : shifted;
       for (const [k, o] of made.entries()) {
         const { own: _, name: __, ...op } = o;
-        if (o.op !== 'place') { ops.push(op); by.push(l); continue; }
+        if (o.op !== 'place') { ops.push(op); by.push(l); after(op); continue; }
         const name = ++last;
         ops.push({ ...op, name }); by.push(l);
-        if (k === 0 && title !== undefined) here.set(title, name);
+        if (k === 0 && title !== undefined) { here.set(title, name); gone = gone.filter((x) => !same(x.title, title)); }
         // it stands there for the lines after it: found by its name, its ground taken
         const parent = op.in === undefined ? world.ground : String(op.in), at = op.at ?? (op.slot === undefined ? [0, 0, 0] : undefined);
         nodes.push({ id: String(name), kind: op.kind, parent, ...(at ? { at } : {}), ...(op.slot === undefined ? {} : { slot: op.slot }) });
@@ -178,20 +194,44 @@ const boxOf = (entries, kind) => {
 export async function runLines(lines, { requestOf, resolve, ask, world, finish = async (ops) => ops, verb = 'edit', more = {} }) {
   readable(lines, requestOf);
   if (verb === 'check' && lines.some((l) => sortOf(requestOf(withEarlier(l.words, () => '1'))).alone)) throw refused('usage', 'check batch takes no line laid along a path or over an area: check that one by itself');
-  const done = new Map(), ids = {}, no = [], beside = {}, said = [];
+  const done = new Map(), ids = {}, no = [], beside = {}, said = [], held = [];
   let made = 0, edits = 0;
+  /** Refuses line `l`, which names the title `t` of a line before it that was not made; nothing for any other word. */
+  const needs = (t, l) => {
+    const of = lines.find((x) => x.dropped && x.line < l.line && x.words[0] === 'place' && titleIn(x.words) !== undefined && same(titleIn(x.words), t));
+    if (of) throw refused('batch.needs', `it names ${JSON.stringify(t)}, which line ${of.line} was to place`);
+  };
+  /** What the daemon says of `req`, asked for the lines `ls`; `unsure`: those of which nobody knows whether they were made. */
+  const send = async (req, ls) => {
+    let a;
+    try { a = await ask(req); } catch (e) { a = { ok: false, code: e.code ?? 'edit.unanswered', detail: e.message, sent: true }; }
+    return a.ok === false && req.op === 'edit' && (a.code === 'edit.unanswered' || a.sent === true) ? { ...a, unsure: ls.map((l) => l.line) } : a;
+  };
   const refuse = (l, a) => { l.dropped = true; no.push({ line: l.line, said: l.words.join(' ').slice(0, 160), code: a.code, detail: a.detail, ...(a.nearest !== undefined ? { nearest: a.nearest } : {}), ...(a.choices?.length ? { choices: a.choices.slice(0, 6) } : {}) }); };
-  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'walked', 'held', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.warning) said.push(a.warning); };
+  const keep = (a) => { for (const k of ['stands_in', 'under_ground', 'off_top', 'walked', 'same_name']) if (Array.isArray(a[k])) beside[k] = [...(beside[k] ?? []), ...a[k]]; if (a.warning) said.push(a.warning); };
   const took = (ls, a, here) => {
+    // held until a Soul has moved (--when-clear): nothing is made yet
+    if (a.sent === false && a.held !== undefined) { held.push({ held: a.held, lines: [...new Set(ls)].map((l) => l.line), ...(a.say ? { say: a.say } : {}) }); return; }
     edits++; made += new Set(ls).size; keep(a);
     for (const [title, name] of here) if (a.names?.[name] !== undefined) { done.set(title, a.names[name]); ids[title] = a.names[name]; }
   };
+  /** The first of `live` with which the operations cannot be finished (a state its kind has not, a join nobody declares). */
+  const wrongLine = async (g, live) => {
+    let from = 0, to = live.length - 1;
+    while (from < to) {
+      const mid = (from + to) >> 1, some = new Set(live.slice(0, mid + 1));
+      try { await finish(g.ops.filter((_, i) => some.has(g.by[i]))); from = mid + 1; } catch { to = mid; }
+    }
+    return live[from];
+  };
   const together = async (part) => {
-    const planned = part.some((l) => PLANNED.some((k) => l.words.includes(`--${k}`))), at = await world({ planned });
+    const planned = part.some((l) => PLANNED.some((k) => l.words.includes(`--${k}`)));
+    let at;
+    try { at = await world({ planned }); } catch (e) { return { ok: false, code: e.code ?? 'failed', detail: e.message }; }
     for (let tries = 0; ; tries++) {
       const live = part.filter((l) => !l.dropped);
       if (!live.length) return null;
-      const g = gather(part, { requestOf, resolve, world: at, done });
+      const g = gather(part, { requestOf, resolve, world: at, done, needs });
       if (g.no.length) { for (const { l, ...a } of g.no) refuse(l, a); continue; }
       if (g.ops.length > OPS_MOST) {
         // more than one edit holds: the first half, then the rest on the world as it is then
@@ -200,13 +240,18 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
         return (await together(live.slice(0, half))) ?? together(live.slice(half));
       }
       let ops;
-      try { ops = await finish(g.ops); } catch (e) { return { ok: false, code: e.code ?? 'edit.batch', detail: e.message }; }
+      try { ops = await finish(g.ops); } catch (e) {
+        const a = { ok: false, code: e.code ?? 'edit.batch', detail: e.message, nearest: e.nearest, choices: e.choices ?? e.names };
+        if (e.ok === false || String(e.code).startsWith('daemon-')) return a; // the copy could not be asked: no line's fault
+        refuse(await wrongLine(g, live), a);
+        continue;
+      }
       // after a refusal the copy is asked first, which takes no time, until it finds no more: then the world once
-      const tried = tries > 0 && verb === 'edit' ? await ask({ op: 'check', ops, ...more }) : null;
-      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await ask({ op: verb, ops, ...more });
+      const tried = tries > 0 && verb === 'edit' ? await send({ op: 'check', ops, ...more }, live) : null;
+      const a = tried?.ok === false && Number.isInteger(tried.op) ? tried : await send({ op: verb, ops, ...more }, live);
       if (a.ok !== false) { took(g.by, a, g.here); return null; }
-      if (tries >= REFUSED_MOST) return a;
-      const of = ops.length === g.ops.length && Number.isInteger(a.op) ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
+      if (a.unsure || tries >= REFUSED_MOST) return a;
+      const of = ops.length === g.ops.length && Number.isInteger(a.op) && g.by[a.op] ? [g.by[a.op]] : a.code === 'edit.kind-unknown' ? g.by.filter((_, i) => String(a.detail).startsWith(`${g.ops[i].kind}:`)) : [];
       if (of.length) { for (const l of new Set(of)) refuse(l, a); continue; }
       if (NOT_THE_LINES.has(a.code) || !String(a.code).startsWith('edit.')) return a;
       // it names no operation: the halves by themselves, until it is one line's
@@ -223,7 +268,8 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     part = [];
     if (stop || l === null) break;
     let a;
-    try { a = await ask({ ...requestOf(withEarlier(l.words, (t) => { for (const [title, id] of [...done].reverse()) if (same(title, t)) return id; return undefined; })).req, ...more }); } catch (e) { a = { ok: false, code: e.code ?? 'failed', detail: e.message }; }
+    try { a = await send({ ...requestOf(withEarlier(l.words, (t) => { for (const [title, id] of [...done].reverse()) if (same(title, t)) return id; return needs(t, l); })).req, ...more }, [l]); } catch (e) { a = { ok: false, code: e.code ?? 'failed', detail: e.message }; }
+    if (a.unsure || NOT_THE_LINES.has(a.code)) { stop = a; break; }
     if (a.ok === false) refuse(l, a); else took([l], a, titleIn(l.words) === undefined ? [] : [[titleIn(l.words), 1]]);
   }
   no.sort((p, q) => p.line - q.line);
@@ -233,13 +279,14 @@ export async function runLines(lines, { requestOf, resolve, ask, world, finish =
     for (const { id: _, under_m, ...s } of beside.stands_in) { const k = `${s.in} ${under_m ?? ''}`, was = per.get(k); per.set(k, was ? { ...was, things: was.things + 1 } : { ...s, things: 1, ...(under_m === undefined ? {} : { under_m }) }); }
     beside.stands_in = [...per.values()];
   }
-  const left = lines.length - made - no.length;
+  const unsure = stop?.unsure ?? [], waits = held.reduce((n, h) => n + h.lines.length, 0), left = lines.length - made - no.length - unsure.length - waits;
+  const open = unsure.length ? `; nobody knows whether line${unsure.length > 1 ? 's' : ''} ${unsure[0]}${unsure.length > 1 ? ` to ${unsure.at(-1)}` : ''} ${unsure.length > 1 ? 'were' : 'was'} made: \`describe\` before you send ${unsure.length > 1 ? 'them' : 'it'} again` : '';
   return {
-    ok: made > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
-    ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${left ? `; ${left} lines not made` : ''}` } : made ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
+    ok: made + waits > 0 && !stop, lines: lines.length, [verb === 'check' ? 'ready' : 'made']: made, edits,
+    ...(stop ? { code: stop.code, detail: `${stop.detail ?? stop.code}${open}${left ? `; ${left} lines not made` : ''}`, ...(unsure.length ? { unsure } : {}) } : made + waits ? {} : { code: no[0]?.code ?? 'batch.none', detail: 'the world took none of the lines: see refused' }),
     ...(no.length ? { refused: no } : {}),
     ...(verb === 'check' || !Object.keys(ids).length ? {} : { ids }),
-    ...beside, ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),
-    ...(edits > 1 ? { undo: `${edits} edits: god undo ${edits} times takes all back` } : {}),
+    ...beside, ...(held.length ? { held } : {}), ...(said.length ? { warning: [...new Set(said)].slice(0, 6).join(' ') } : {}),
+    ...(edits > 1 && !unsure.length ? { undo: `${edits} edits: god undo ${edits} times takes all back` } : {}),
   };
 }

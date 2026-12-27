@@ -1428,7 +1428,7 @@ export async function creatorOp(req) {
       }
       const a = await editOnce(req);
       // edits sent one by one that could go as one: said once there are three in a row (`creator/lines.mjs`)
-      return a.ok === false || req.check === true ? a : { ...a, ...oneByOne(typeof req.line === 'string' ? req.line.slice(0, 400) : null) };
+      return a.ok === false || req.check === true ? a : { ...a, ...oneByOne(typeof req.line === 'string' ? req.line : null) };
     }
     case 'redo': return editOnce(req);
     // soulsimulation/soulsimulation#10541: a page of the edits the world keeps for undo, as the world tells them: the

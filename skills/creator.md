@@ -54,7 +54,7 @@ task needs.
   building on it, floors and their rooms. Things and bodies stand in rooms. A thing goes only in something whose kind
   admits it (a kind name, or a category: `thing`, `body`); `describe` shows each kind's `admits` and full name.
 - Metres everywhere (`--at x,y,z`, `describe`): `x` east, `y` up, `z` south, in the parent's frame.
-  A room's floor is `y` 0. Ids are `<32 hex>-<number>`: copy them exactly from `describe` or an answer.
+  A room's floor is `y` 0. Copy ids exactly from `describe` or an answer.
 - Use a kind the world has that does what Souls should do; else `help make`. A short
   name works only when it names one kind; else copy the full name.
 
