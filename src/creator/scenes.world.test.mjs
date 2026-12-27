@@ -398,7 +398,7 @@ test('many in one sentence: beside a thing in a room is in that room; a wood ove
   assert.match(wet.detail, /it would stand in the water of /);
   const dry = god('scene', 'place', 'cottage', '--at', wet.nearest.at.join(','));
   await waitFor(() => { const t = things(); return Object.values(dry.things).every((id) => t.has(id)); });
-  // the lamps, the wood: one undo each
-  god('undo'); god('undo'); god('undo');
+  // each furnishing the answer names (kit 2.52 furnishes the cottage), the cottage, the lamps, the wood: one undo each
+  for (let n = 3 + (dry.furnished ?? []).filter((f) => f.ok).length; n > 0; n--) god('undo');
   await waitFor(() => { const t = things(); return [...lamps, ...pines].every((n) => !t.has(n.id)); });
 });
