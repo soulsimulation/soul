@@ -1149,7 +1149,7 @@ const traceFile = openTrace(rt.dir, { appender });
 const trace = { ...traceFile, write: (record) => ended || traceFile.write(record) };
 // A creator's recent commands, refused or not (`souls-god trace`): kept on disk beside the state, so a restart keeps them.
 const creatorTrace = seat.grant.actor === 'creator' ? openCreatorTrace(rt.dir) : null;
-const UNTRACED = new Set(['trace', 'stats', 'pending', 'status', 'stop']);
+const UNTRACED = new Set(['trace', 'made', 'stats', 'pending', 'status', 'stop']);
 const rankedOf = new Map(); // sequence → how many verbs it ranked, until answered
 const editsWaiting = new Map(); // G7: an edit's sequence → what its answer is handed to
 /** soul#196: the most a plan step refused as held waits for this Soul's own sit or lie still under way to end. */
@@ -3504,6 +3504,7 @@ const OPS = new Set([
   'look',
   'look-set',
   'log',
+  'made',
   'names',
   'next', 'printed',
   'now',
@@ -4309,7 +4310,7 @@ async function answer(req, conn = null) {
       }
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
-    case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
+    case 'trace': case 'made': case 'describe': case 'space': case 'export': case 'import': case 'import-look': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': case 'who': case 'kept': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'aside': case 'now': case 'prayers': return prayerOp(req);

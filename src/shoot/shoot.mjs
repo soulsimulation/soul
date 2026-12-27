@@ -106,12 +106,14 @@ export function parseShoot(args) {
   return o;
 }
 
-/** The page's address for an anonymous shot: any sign-in parameter removed, `shot` added (the page hides its status). */
-export function anonymous(page) {
+/** The page's address for an anonymous shot: any sign-in parameter removed, `shot` added (the page hides its status);
+ *  `light`: drawn as a phone draws it, for a computer with no graphics card. */
+export function anonymous(page, light = false) {
   let u;
   try { u = new URL(page); } catch { throw fail('page-not-a-url', 'give the world page as --page <url>'); }
   for (const p of SIGN_IN_PARAMS) u.searchParams.delete(p);
   u.searchParams.set('shot', '1');
+  if (light) u.searchParams.set('quality', 'phone');
   u.username = u.password = '';
   return u.href;
 }
@@ -263,7 +265,7 @@ export function inPicture(id) {
  */
 export async function shoot(o, { page: address, out, profile, roots = [], pw = findPlaywright([...roots, globalNodeModules()]), waits }) {
   const started = Date.now();
-  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits }, (page, drawn) => takeShot(o, { page, drawn, out, started }));
+  return withWorld({ address, profile, size: o.size, pw, fallback: true, nearly: !o.view, waits }, async (page, drawn) => (o.made || o.around || o.whole ? (await import('./made.mjs')).takeMade : takeShot)(o, { page, drawn, out, started }));
 }
 
 /** The shot itself, on a page that has drawn its world (`drawn`, as `drawnOf` says): `shoot`'s own, and that of the page
@@ -399,17 +401,17 @@ export async function withWorld({ timings = null, ...world }, f) {
 }
 
 /** `withWorld`'s page, open and drawn: `{ page, drawn, close }`. Whoever opens it closes it. */
-export async function openWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {} }) {
+export async function openWorld({ address, profile, size, pw, fallback = false, nearly = false, timings = null, prepare = null, waits = {}, keeper = false, light = false }) {
   if (!pw) throw fail('no-browser', NO_BROWSER);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
-  // one browser at a time on the profile: a page kept open between looks lets go of it first
-  if (existsSync(keeperAt(profile)) || process.platform === 'win32') await atKeeper(keeperAt(profile), { op: 'quit' }, 5_000).catch(() => {});
+  // one browser at a time on the profile: a page kept open between looks (which is `keeper` itself) lets go of it first
+  if (!keeper && (existsSync(keeperAt(profile)) || process.platform === 'win32')) await atKeeper(keeperAt(profile), { op: 'quit' }, 5_000).catch(() => {});
   const t0 = Date.now(), { ctx, page, browser, noCard } = await launch(pw, profile, size);
   const close = () => ctx.close().catch(() => {});
   if (timings) timings.launchMs = Date.now() - t0;   // #6086: what a picture costs, step by step
   try {
     if (prepare) await prepare(page);
-    await page.goto(anonymous(address), { waitUntil: 'domcontentloaded', timeout: READY_MS })
+    await page.goto(anonymous(address, light && noCard), { waitUntil: 'domcontentloaded', timeout: READY_MS })
       .catch((e) => { throw fail('page-not-reachable', `the page did not load: ${String(e.message ?? e).split('\n')[0].slice(0, 120)}. ${SOON}`); });
     if (timings) timings.loadMs = Date.now() - t0 - timings.launchMs;
     // the site may answer a world it does not have with another page of its own: never a picture of that

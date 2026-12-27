@@ -18,6 +18,7 @@
 
 import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { lookKept } from '../shoot/keeper.mjs';
 import { state as setupState } from '../shoot/setup.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { standOn } from '../brief/laid.mjs';
@@ -876,6 +877,25 @@ async function messageAbout(id, ask) {
   throw fail('look.no-view', `message ${id} came without a view${first ? `: look ${first} shows what it is about` : spot ? `: where ${spot} says what is at the point they clicked` : a.about?.box ? `; it has the box they drew, ${a.about.box}` : ' and names nothing: ask your owner which thing they mean'}`);
 }
 
+/** The sides a look can stand on, degrees round from east (x) to south (z), as `viewsOf` turns. */
+const SIDES = { east: 0, southeast: 45, south: 90, southwest: 135, west: 180, northwest: 225, north: 270, northeast: 315 };
+/** `look`'s words: a name, as `shoot` takes it; `x,z[,wide]` in metres, a minus and all; or nothing, for what was last made
+ *  (`last`); `--from <side>` for where to stand. With `message`, the whole view of a message. Throws the usage as `parseShoot` does. */
+export function parseLook(given, message = null) {
+  const args = [...given], k = args.indexOf('--from'), usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
+  let from = null;
+  if (k >= 0) {
+    from = SIDES[String(args[k + 1]).toLowerCase().replace(/[^a-z]/g, '')];
+    if (from === undefined || message !== null) throw usage(message !== null ? 'a message has its own view: leave --from out' : `--from is the side to stand on: ${Object.keys(SIDES).join(', ')}`);
+    args.splice(k, 2);
+  }
+  if (message !== null) return parseShoot([`message-${message.slice(0, 12)}`, ...args]);
+  const spot = /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:,\s*(\d+(?:\.\d+)?))?$/.exec(args[0] ?? ''), last = !args.length || args[0].startsWith('--');
+  const o = { ...parseShoot(spot ? [`${spot[1]},${spot[2]}`, ...args.slice(1)] : last ? ['what-you-made', ...args] : args), ...(from === null ? {} : { from }) };
+  if ((spot || last || from !== null) && (o.eyes || o.face)) throw usage('--eyes and --face take a Soul by its name, and no --from');
+  return spot ? { ...o, around: [Number(spot[1]), Number(spot[2]), Math.max(4, Math.min(400, Number(spot[3] ?? 24)))] } : last ? { ...o, last } : o;
+}
+
 /**
  * `souls-god look …`: a picture drawn here from the public stream (`shoot`), else, for a creator (`ask` reaches the
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
@@ -883,7 +903,13 @@ async function messageAbout(id, ask) {
  * came with (`about`, daemon/mail-about.mjs), with where each thing they had selected is in the picture.
  */
 export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {}, message = null } = {}) {
-  const o = parseShoot(message === null ? args : [`message-${message.slice(0, 12)}`, ...args]);
+  const o = parseLook(args, message);
+  if (o.last) {
+    if (!ask) throw Object.assign(new Error('look with no name shows what you last made, and there is no creator in this home: name what to look at'), { code: 'made.nothing' });
+    const m = await ask({ op: 'made' });
+    if (m?.ok !== true) throw Object.assign(new Error(m?.code === 'unknown-op' ? 'the client\'s process here is older than this command: `god quit`, then look again' : m?.detail ?? 'the client did not say what was made'), { code: m?.code ?? 'made.nothing' });
+    o.made = { rows: m.rows, at: m.made_at, sure: m.sure, around: m.around };
+  }
   let about;
   if (message !== null) {
     const said = await messageAbout(message, ask);
@@ -895,7 +921,11 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   }
   try {
     const page = pageOf(o, home, env);
-    const drawn = await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
+    const profile = join(home, 'cache', 'shoot-browser'), roots = playwrightRoots(home, env, cwd), whole = message === null && !o.eyes && !o.face;
+    // looked through the page kept open since the last look; a computer that forbids such a process draws it here, as before
+    const kept = pw === undefined && whole && env.SOULS_LOOK_KEPT !== '0' ? await lookKept(profile, { o: { ...o, whole }, address: page, out: resolve(cwd, o.out), roots: roots.filter(Boolean) }) : null;
+    if (kept) return kept;
+    const drawn = await shoot({ ...o, whole }, { page, out: resolve(cwd, o.out), profile, roots, ...(pw !== undefined ? { pw } : {}) });
     return about ? { ...drawn, about } : drawn;
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;

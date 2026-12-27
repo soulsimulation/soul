@@ -524,6 +524,7 @@ async function editOn(req, held) {
     ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame), ...(of !== null ? wholeIn(req.op, frame) : {}) } : { names: a.names ?? {}, ...noteIn(frame) }), ...(defines?.length ? { defines } : {}), ...(meant.size ? { revisions: Object.fromEntries(meant) } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.stands ? { stands_in: w.stands.map(({ name, ...s }) => ({ ...(a.names?.[name] === undefined ? {} : { id: a.names[name] }), ...s })), ...(sunkSaid(w.stands) ? { warning: sunkSaid(w.stands) } : {}) } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   if (a.answer === 1 && !undo) Object.assign(out, await underGroundOf(w.ops, batch, a.names), off);
+  if (a.answer === 1 && !check) madeWith(req, w.ops, a.names);
   out[SENT_MS] = ms;
   if (a.answer === 1 && req.op === 'edit' && !check && frame) out[FIRST] = entriesOf(frame)[0];
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -1334,8 +1335,38 @@ async function worldBatch(req) {
 }
 
 /** A creator's commands, as `answer` gives them (#6098 moved them out of its switch as they were). */
+/** What this creator has just made or changed, for a look at it (soulsimulation/soulsimulation#11473): its things by id with the edit each
+ *  came from, where land was shaped (`around`: x, z and how wide, m), when, and whether where they stand says all of the
+ *  last edit (`sure`; a colour, words or the weather do not show so). A wish takes many edits: those of one build, and
+ *  those that follow one another within `MADE_MS`, are one thing made, as far as they stand near the last one. */
+let made = null;
+const MADE_MS = 180_000, MADE_MOST = 2_000, MADE_NEAR_M = 60, SHOWS_BY_PLACE = ['place', 'move', 'remove', 'clone'];
+function madeWith(req, ops, names) {
+  const now = Date.now(), later = () => { if (made) made = { ...made, at: now, sure: false }; }, sky = /^(weather|sky|strike|time)/.test(req.world?.verb ?? '');
+  if (req.op !== 'edit' || sky) return later();
+  const around = req.world?.verb === 'land' && Array.isArray(req.world.at) ? [Number(req.world.at[0]), Number(req.world.at.at(-1)), 3 * (Number(req.world.radius) || 12)] : null;
+  const ids = around ? [] : [...Object.values(names ?? {}), ...(ops ?? []).map((o) => o?.node).filter((id) => typeof id === 'string')];
+  if (!ids.length && !around) return later();
+  const goes = made && (now - made.at < MADE_MS || (req.build !== undefined && made.build === req.build)), n = goes ? made.n + 1 : 1, all = goes ? made.ids : new Map();
+  for (const id of ids) { all.delete(id); all.set(id, n); }
+  for (const id of all.keys()) { if (all.size <= MADE_MOST) break; all.delete(id); }
+  made = { at: now, n, build: req.build, around, ids: all, sure: !around && (ops ?? []).every((o) => SHOWS_BY_PLACE.includes(o?.op)) };
+}
+function madeNow(rows) {
+  const here = (id) => { try { const p = placeOf(rows, id)?.pos; return p ? [Number(p[0]) / 1e6, Number(p[2]) / 1e6] : null; } catch { return null; } };
+  const things = [...made.ids].filter(([id]) => { const r = rows.get(id); return !r || !(isGround(r) || r.parent === undefined || r.parent === null); });
+  const last = things.filter(([id, n]) => n === made.n && rows.has(id)).map(([id]) => here(id)).filter(Boolean);
+  const mid = made.around ?? (last.length ? [0, 1].map((k) => last.reduce((a, p) => a + p[k], 0) / last.length) : null);
+  const near = (id) => { const p = mid && here(id); return !p || Math.hypot(p[0] - mid[0], p[1] - mid[1]) < MADE_NEAR_M; };
+  return { rows: things.filter(([id, n]) => n === made.n || (rows.has(id) && near(id))).map(([id]) => { const r = rows.get(id); return r ? { id, ...(r.pos ? { pos: [...r.pos].map(Number) } : {}) } : { id, gone: true }; }) };
+}
+
 export async function creatorOp(req) {
   switch (req.op) {
+    case 'made': {
+      if (!made) return { ok: false, code: 'made.nothing', detail: 'nothing was made here since this client\'s process started: name what to look at, or give x,z in metres' };
+      return closing({ ok: true, made_at: made.at, sure: made.sure, ...(made.around ? { around: made.around } : {}) }, madeNow, { now: true });
+    }
     case 'trace': {
       if (!creatorTrace) return { ok: false, code: 'trace.not-a-creator', detail: 'trace lists a creator\'s commands' };
       const n = Math.max(1, Math.min(TRACE_MOST, Number(req.n ?? 20) || 20));
