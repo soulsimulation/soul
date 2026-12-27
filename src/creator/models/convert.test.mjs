@@ -59,7 +59,7 @@ test('it is loaded when a model needs it, never when the client starts', () => {
   walk(new URL('../souls-god.mjs', import.meta.url));
   const models = [...seen].filter((f) => f.includes('/creator/models/')).map((f) => f.split('/creator/models/')[1]).sort();
   assert.ok(seen.size > 20, `${seen.size} files`);
-  assert.deepEqual(models, ['index.mjs', 'limits.mjs', 'problem.mjs', 'words.mjs']);
+  assert.deepEqual(models, ['index.mjs', 'limits.mjs', 'problem.mjs', 'walk-boxes.mjs', 'words.mjs']);
 });
 
 test('a heavy shape becomes a rich and a light file within the limits, and the same file gives the same bytes', async () => {
