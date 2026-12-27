@@ -56,6 +56,10 @@
 //                         [--line-up] [--spread [--gap m]] [--between x0,z0,x1,z1] [--face <x,z or id> | --yaw r]
 //                                                onto one straight line, the same distance apart, turned towards a
 //                                                point (`arrange.mjs`), one edit too
+//                         [--lean deg] [--turn deg] [--shift m] [--fall 0..1] [--toward dx,dz] [--colors '#..,#..' [--part p]]
+//                         [--shade a..b] [--seed words]   each thing a little differently, by the seed (`vary.mjs`), one
+//                                                edit too; the answer counts what leaned, fell and changed colour, and
+//                                                what was not moved, and why
 //                         [--expect <n>-<mark>] [--owned]   a change of over 20, those in them counted, is made once
 //                                                the first answer's `expect` is given back: it stands for these
 //                                                things and this change only. A Soul's own things are left as they
@@ -371,6 +375,7 @@ import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { COMPASS, copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED, SPOT_TAKEN } from './space.mjs';
 import { asksMany, manyOf, sendMany } from './many-places.mjs';
+import { sendVaried, varies, varyRefusal } from './vary.mjs';
 import { noPaintedWater, layBridge, waterOf } from './terrain/water.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
@@ -586,7 +591,7 @@ export const FIX = {
   'held.unknown': 'held lists the edits held now; held --done those sent or dropped',
   'held.sending': 'it is being sent: held --done gives its answer',
   'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
-  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace or --recolor)',
+  'held.no-edit': 'only an edit is held: say what select is to do (--remove, --by, --line-up, --spread, --face, --set, --replace, --recolor or --lean and its like)',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
   'state.value': 'give the field a value it takes, as the detail says: true or false, a whole number in its range, or one of its list',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
@@ -701,7 +706,7 @@ export const FIX = {
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
   'clone.off-the-ground': 'start nearer, or with fewer copies or a smaller step: the world\'s ground ends there',
-  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p]] [--expect <n>] [--owned]",
+  'select.flag': "select [--kind k] [--name words] [--in <id or area name>] [--area x0,z0,x1,z1] [--near x,z --radius m] [--ids a,b] [--not a,b] [--remove | --by dx,dz | --replace <kind> [--keep-title] [--drop-contents] | --line-up | --spread [--gap m] | --between x0,z0,x1,z1 | --face <x,z or id> | --set <field>=<v> | --recolor '#rrggbb' [--part p] | --lean deg --turn deg --shift m --fall 0..1 [--toward dx,dz] --colors '#..,#..' [--part p] --shade a..b [--seed words]] [--expect <n>] [--owned]",
   'select.how-many': 'read what it would change first; if that is what was meant, send the same words again with --expect <expect>, or narrow with --kind, --in, --area, --near or --ids, or leave some out with --not',
   'select.count-changed': 'something came or went since it was counted, or the words are others: read what it would change now, and send the same words with --expect <expect> if that is right',
   'select.owned': 'leave them; or, when their owner is meant too, add --owned',
@@ -1325,7 +1330,7 @@ export function worldVerbOf(verb, words) {
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
-    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
+    select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'lean', 'turn', 'shift', 'fall', 'toward', 'colors', 'shade', 'seed', 'expect'],
     arrival: [],
   }[verb];
   if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
@@ -1337,14 +1342,14 @@ export function worldVerbOf(verb, words) {
     if (sets.length) out.set = statesOf(sets);
     const part = takeOpt(args, '--part');
     if (part !== undefined) {
-      if (out.recolor === undefined || !/^[a-z][a-z0-9_-]{0,63}$/.test(String(part).toLowerCase())) throw usage("select ... --recolor '#rrggbb' --part <part>: a part is a name (letters, digits, _ and -)");
+      if ((out.recolor === undefined && !args.includes('--colors')) || !/^[a-z][a-z0-9_-]{0,63}$/.test(String(part).toLowerCase())) throw usage("select ... --recolor '#rrggbb' (or --colors '#..,#..') --part <part>: a part is a name (letters, digits, _ and -)");
       out.part = `part:${String(part).toLowerCase()}`;
     }
     if (out.keepTitle && out.replace === undefined) throw usage('--keep-title goes with --replace <kind>');
     if (out.dropContents && out.replace === undefined) throw usage('--drop-contents goes with --replace <kind>');
   }
   for (const f of flags) { const v = takeOpt(args, `--${f}`); if (v !== undefined) out[f] = v; }
-  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) : null;
+  const bad = verb === 'select' ? selectRefusal(out) ?? arrangeRefusal(out) ?? varyRefusal(out) : null;
   if (bad) throw usage(bad);
   // a flag left over is no word: `move a --by 1,0 --turn 2` took `--turn` and `2` for things to move
   const later = { time: ['--pause', '--resume'], arrival: ['--clear'], place: ['--field', '--title', '--name', '--alias', '--use'] }[verb] ?? [];
@@ -2611,7 +2616,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : (req?.op === 'edit' || req?.op === 'check') && req.world?.verb === 'select' && varies(req.world) ? await sendVaried((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
