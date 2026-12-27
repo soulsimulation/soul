@@ -26,6 +26,7 @@ import { besideAlready, eachSpots, guardOf, MANY_MOST, placesOf, regionOf, scatt
 import { copySpace, kindFacts } from '../creator/space.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { goneOf, leftOf, noteIn, noteOf, staysIn } from '../creator/receipt-note.mjs';
+import { nearestVehicle } from '../creator/nearest-vehicle.mjs';
 import { underGround } from '../creator/under-ground.mjs';
 import { walkedIn } from '../creator/walked-deck.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
@@ -148,11 +149,17 @@ function definition(o) {
   if (!root) throw Object.assign(new Error('no copy of the world yet'), { code: 'edit.no-copy' });
   return { op: 'place', name: o.name ?? 1, kind: wire.definitionKind(), in: root, at: [0, 0, 0], fields: { 2: { hex: Buffer.from(text, 'utf8').toString('hex') } } };
 }
+/** soulsimulation/soulsimulation#11169: a record refused for its `vehicle` section is told the library's one nearest in size, or ''. */
+function vehicleHere(text, detail) {
+  if (!/vehicle/.test(detail ?? '')) return '';
+  const kind = nearestVehicle(JSON.parse(text), Object.values(heldKinds()));
+  return kind ? `. The nearest to yours in size is ${kind}` : '';
+}
 /** The full name the world keeps a define's record under (replica `defineName`); refused `kind.<name>` as it would be. */
 function definedKind(o) {
   const text = typeof o.entry === 'string' ? o.entry : JSON.stringify(o.entry ?? null);
   const d = JSON.parse(wire.defineName(text));
-  if (!d.ok) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code });
+  if (!d.ok) throw Object.assign(new Error(`${d.detail ?? d.code}${vehicleHere(text, d.detail)}`), { code: d.code });
   return d.kind;
 }
 /** #8367, #10092: the kinds to choose from for one the world does not pin, `{choices, ambiguous, try}`; `try` the `god find` that gives them, unless they are revisions of its name. */
