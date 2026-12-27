@@ -74,8 +74,8 @@
 //                                                "title" is the name Souls see it by, words (field 4, as about --title);
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
-//                         [--fog 0..1] [--minutes 5..360 | --until changed]   the world's weather until then; E6's own
-//                                                weather resumes after
+//                         [--fog 0..1] [--minutes 5..360 | --until changed] | --clear   the world's weather until then; E6's
+//                                                own weather resumes after, or at once with --clear
 //   souls-god.mjs sky --palette <name>           the sky's colours by day (clear-day, mars-desert, eden-summer)
 //   souls-god.mjs sky [--zenith|--horizon|--sun|--light|--haze '#rrggbb'] [--sun-strength 30..150] [--light-strength 50..150]
 //                     [--sight 100..2000] | --clear   colours and strengths of the world's own (mood.mjs); one undo
@@ -613,6 +613,8 @@ export const FIX = {
   'weather.level': '--clouds, --rain, --wind and --fog are 0 to 1',
   'weather.minutes': '--minutes is 5 to 360 world minutes; --until changed holds it until you set another',
   'weather.until': '--minutes 5..360, or --until changed',
+  'weather.clear': 'weather --clear alone',
+  'weather.none': 'nothing was sent',
   'weather.whole-world': 'say it without --at for the whole world; a haze or a ground\'s colour is sky --haze, ground --color --area <place>',
   'weather.nothing': 'give --kind, --clouds, --rain, --wind or --fog',
   'mood.colour': "a colour is '#rrggbb', in quotes",
@@ -1341,7 +1343,7 @@ export function worldVerbOf(verb, words) {
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'ids', 'not', 'by', 'yaw', 'between', 'gap', 'face', 'expect'],
     arrival: [],
   }[verb];
-  if (verb === 'sky' || verb === 'ground') { const k = args.indexOf('--clear'); if (k >= 0) { args.splice(k, 1); out.clear = true; } }
+  if (['sky', 'ground', 'weather'].includes(verb)) { const k = args.indexOf('--clear'); if (k >= 0) { args.splice(k, 1); out.clear = true; } }
   if (verb === 'land') { const k = args.indexOf('--flood'); if (k >= 0) { args.splice(k, 1); out.flood = true; } }
   if (verb === 'select') {
     for (const [flag, key] of [['--remove', 'remove'], ['--keep-title', 'keepTitle'], ['--drop-contents', 'dropContents'], ['--line-up', 'lineUp'], ['--spread', 'spread'], ['--owned', 'owned']]) { const k = args.indexOf(flag); if (k >= 0) { args.splice(k, 1); out[key] = true; } }
@@ -2290,7 +2292,7 @@ export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)
 export const CREATOR_PAGES = ['places-and-parts', 'make', 'kinds', 'shapes', 'acts', 'activities', 'movements', 'sequences', 'scenes', 'packs', 'assets', 'export', 'import', 'furnish', 'grow', 'mood', 'builds-and-helpers', 'owner', 'many', 'batches', 'refusals', 'names'];
 /** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
 const CREATOR_ALIASES = { place: 'furnish', select: 'many', 'define-kit': 'shapes', kit: 'shapes', shape: 'shapes', define: 'acts', describe: 'make', recolor: 'make', batch: 'batches', land: 'grow', water: 'grow',
-  weather: 'grow', fog: 'mood', haze: 'mood', colour: 'mood', color: 'mood', sky: 'scenes', sun: 'scenes', light: 'scenes', day: 'scenes', night: 'scenes', dark: 'scenes', time: 'scenes' };
+  weather: 'mood', fog: 'mood', haze: 'mood', rain: 'mood', snow: 'mood', colour: 'mood', color: 'mood', sky: 'mood', sun: 'mood', light: 'mood', day: 'mood', night: 'mood', dark: 'mood', time: 'mood' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (asked) => {
   const topic = CREATOR_ALIASES[asked] ?? asked;

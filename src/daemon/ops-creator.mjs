@@ -435,9 +435,9 @@ async function editOn(req, held) {
   // turn or height for one of its newest state.
   const version = daemon.copyVersion;
   // soulsimulation/soulsimulation#11526: `weather` with nothing after it says what it is, and changes nothing
-  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'fog', 'minutes', 'until', 'at'].every((k) => req.world[k] === undefined)) {
+  if (!undo && req.world?.verb === 'weather' && ['kind', 'clouds', 'rain', 'wind', 'fog', 'minutes', 'until', 'at', 'clear'].every((k) => req.world[k] === undefined)) {
     const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy)));
-    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--fog 0..1] [--minutes 5..360 | --until changed]' }, null, { age });
+    if (weather) return closing({ ok: true, sent: false, local: true, weather, set: 'weather --kind clear|cloudy|rain|wind|fog|storm [--fog 0..1] [--minutes 5..360 | --until changed] | --clear' }, null, { age });
   }
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await batchFor(req);

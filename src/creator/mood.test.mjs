@@ -65,7 +65,7 @@ test('a weather has as much fog as asked and holds until it is changed', () => {
   const sets = setsOf(pale);
   assert.deepEqual([sets.get(SKY.WEATHER_UNTIL), sets.get(F_FOG)], [UNTIL_CHANGED, [70, UNTIL_CHANGED]]);
   assert.ok(Number.isSafeInteger(UNTIL_CHANGED));
-  assert.match(pale.says, /fog 70% until you set another/);
+  assert.match(pale.says, /fog 70% until you change it/);
   assert.equal(setsOf(weatherOps(world(), { kind: 'rain' }, 0)).has(F_FOG), false, 'the five alone, as before');
   assert.equal(weatherOps(world(), { kind: 'rain', until: 'changed', minutes: '10' }, 0).code, 'weather.until');
   assert.equal(weatherOps(world(), { kind: 'rain', until: '18:00' }, 0).code, 'weather.until');
@@ -74,5 +74,11 @@ test('a weather has as much fog as asked and holds until it is changed', () => {
 
   const now = new Map([...sets, [79, UNTIL_CHANGED]]);
   assert.equal(weatherText(weatherOfFields(now), null, 0), 'cloudy (fog 70%) until its creator changes it');
+  const held = { id: 'w1', fields: now };
+  const back = setsOf(weatherOps(held, asked(['weather', '--clear']), 7_000_000));
+  assert.deepEqual([...back], [[SKY.WEATHER, 'souls:cloudy'], [SKY.CLOUD, 75], [SKY.RAIN, 0], [SKY.WIND, 20], [SKY.WEATHER_UNTIL, 12_000_000]]);
+  assert.equal(weatherOps(world(), { clear: true }, 7).code, 'weather.none');
+  assert.equal(weatherOps(held, { clear: true, kind: 'rain' }, 7).code, 'weather.clear');
+  assert.match(weatherOps(world(), { kind: 'snow' }, 0).detail, /ground --palette snow/);
   assert.equal(weatherOfFields(new Map([...now, [79, 7]])).levels.length, 0, 'a fog of a weather that is past');
 });

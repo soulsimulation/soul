@@ -231,7 +231,7 @@ command's own flags) and nothing is sent; `src/cli/command-flags.mjs` is the tab
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
-| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--fog 0..1] [--minutes 5..360 \| --until changed]` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
+| `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--fog 0..1] [--minutes 5..360 \| --until changed]` \| `weather --clear` | `names`, `did`, `weather`, `set` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |

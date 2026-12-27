@@ -4,7 +4,7 @@
 // the batch commits (`worldd` `put_weather`, `sim::edit::weather`); the page draws the sky palette and the strike.
 //
 //   weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--fog 0..1]
-//           [--minutes 5..360 | --until changed]
+//           [--minutes 5..360 | --until changed] | --clear       the world's own weather again
 //   sky --palette <name>              and colours of its own, as numbers (`mood.mjs`); `ground` has them too
 //   ground --palette <name>           what the whole open ground is made of (souls#8148, `replica::ground_palette`):
 //                                     grass, desert, snow, ...; a named area's own ground cover keeps drawing over it
@@ -43,6 +43,8 @@ export const GROUND_PALETTES = [...GROUND_LIST];
 const MINUTE_US = 60_000_000;
 /** The end of a weather that holds until its creator sets another: a world time no world comes to (285 years). */
 export const UNTIL_CHANGED = 9_000_000_000_000_000;
+/** How soon a weather that is given back ends: long enough for the edit to reach the world before it. */
+const CLEAR_US = 5_000_000;
 
 const no = (code, detail) => ({ ok: false, code, detail });
 
@@ -97,8 +99,16 @@ const level = (v, name) => {
 export function weatherOps(world, a, now) {
   if (!world) return no('weather.no-sky', 'this world\'s node has no sky');
   if (now === null || now === undefined) return no('weather.no-clock', 'the copy has no clock yet: run status until connected is true');
+  const set = (field, value) => ({ op: 'set', node: world.id, field, value });
+  if (a.clear) {
+    if (['kind', 'clouds', 'rain', 'wind', 'fog', 'minutes', 'until', 'at'].some((k) => a[k] !== undefined)) return no('weather.clear', 'weather --clear gives the world its own weather back: give nothing beside it');
+    if (!(num(world.fields.get(SKY.WEATHER_UNTIL)) > now)) return no('weather.none', 'the weather is the world\'s own already');
+    // a weather ends, it is not taken off (`sim::edit::weather`): what is there now ends at once, and the world's own follows
+    const same = [SKY.WEATHER, SKY.CLOUD, SKY.RAIN, SKY.WIND].map((f) => set(f, num(world.fields.get(f))));
+    return { ops: [...same, set(SKY.WEATHER_UNTIL, now + CLEAR_US)], says: 'the world\'s own weather comes back within seconds' };
+  }
   const kind = a.kind === undefined ? String(world.fields.get(SKY.WEATHER) ?? 'souls:clear').replace(/^souls:/, '') : String(a.kind);
-  if (!KINDS[kind]) return no('weather.kind-unknown', `--kind is one of ${Object.keys(KINDS).join(', ')}, not ${kind}`);
+  if (!KINDS[kind]) return no('weather.kind-unknown', `--kind is one of ${Object.keys(KINDS).join(', ')}, not ${kind}${kind === 'snow' ? '. No snow falls here yet: ground --palette snow lays it' : ''}`);
   if (a.at !== undefined) return no('weather.whole-world', 'weather is the whole world\'s: it falls on every place alike, and none can have its own yet. Without --at it is set for all');
   const given = [level(a.clouds, 'clouds'), level(a.rain, 'rain'), level(a.wind, 'wind')];
   const fog = level(a.fog, 'fog'), bad = [...given, fog].find((g) => g?.ok === false);
@@ -109,10 +119,9 @@ export function weatherOps(world, a, now) {
   if (!(minutes >= 5 && minutes <= 360)) return no('weather.minutes', `--minutes is 5 to 360 world minutes, not ${a.minutes}; --until changed holds it until you set another`);
   const levels = KINDS[kind].map((l, i) => given[i] ?? l);
   const until = a.until === 'changed' ? UNTIL_CHANGED : now + Math.round(minutes * MINUTE_US);
-  const set = (field, value) => ({ op: 'set', node: world.id, field, value });
   return {
     ops: [set(SKY.WEATHER, `souls:${kind}`), set(SKY.CLOUD, levels[0]), set(SKY.RAIN, levels[1]), set(SKY.WIND, levels[2]), set(SKY.WEATHER_UNTIL, until), ...(fog === undefined ? [] : [set(F_FOG, [fog, until])])],
-    says: `${kind}: clouds ${levels[0]}%, rain ${levels[1]}%, wind ${levels[2]}%${fog === undefined ? '' : `, fog ${fog}%`} ${a.until === 'changed' ? 'until you set another' : `for ${minutes} world minutes`}`,
+    says: `${kind}: clouds ${levels[0]}%, rain ${levels[1]}%, wind ${levels[2]}%${fog === undefined ? '' : `, fog ${fog}%`} ${a.until === 'changed' ? 'until you change it' : `for ${minutes} world minutes`}`,
   };
 }
 
