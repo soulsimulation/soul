@@ -2084,7 +2084,11 @@ function dial() {
           // soon: an own change the stream does not carry (a thing's: it covers bodies alone). Until it does
           // a command asks the world (`refresh`, `holds`).
           setTimeout(() => { if (!holds(v)) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
-        } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
+        } else if (changed) {
+          // a creator's edit is answered before the copy has it: what is asked next waits for it (`ownHeld`)
+          if (b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); }
+          followWanted = true; follow();
+        }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && receipts.get(s).answers.some((x) => x.answer === 'accepted')) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
@@ -3299,6 +3303,7 @@ function groupWork(rows, metres) {
 async function ageAfter({ now = false, newer = false } = {}) {
   // A gateway that does not answer leaves the copy as it is, and the answer says it is stale, since when and why.
   const asking = performance.now();
+  if (now && seat.grant.actor === 'creator' && !ownHeld()) now = false; // its own last edit is still on its way into the copy
   // A sync still waiting for its hashes has not touched the copy: it is the copy confirmed at `confirmedAt`, and the
   // age says how old (past FRESH_MS, `unconfirmed`). Before, the beat's own confirm of a still copy, under way, made
   // an act answered meanwhile stale, `syncing` (#4700's daemon test, in CI).
@@ -3307,6 +3312,18 @@ async function ageAfter({ now = false, newer = false } = {}) {
   if (!now && !current && cutAt === null) { cutAt = cutSince(asking); cutWhy = signedIn ? 'no-answer' : 'not-connected'; }
   const age = sayArchived(ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: !now }));
   return !current && !age.gap ? { ...age, stale: true, gap: { ms: 0, why: signedIn ? 'syncing' : 'not-connected' } } : age;
+}
+
+/**
+ * The age of a creator's copy as the world last confirmed it, asked nothing now: what a plain edit is planned on
+ * (`ops-creator.mjs` editOnce). Null when the copy is not one to plan on: none confirmed yet or not for a while, no
+ * connection, or this creator's own last edit not in it. A sync under way is no reason: it replaces the copy's roots
+ * only when it ends.
+ */
+function heldAge() {
+  if (!signedIn || confirmedAt === null || cutAt !== null || archived || !ownHeld()) return null;
+  const age = ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false });
+  return age.stale ? null : age;
 }
 
 /**
@@ -5255,7 +5272,7 @@ const findOne = (words, verb) => {
 };
 bindIntents({ ageNow, answer, arrivalNow: () => (firstSynced ? arrival() : null), awayControl, copy, driveCtx, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
-bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
+bindCreator({ ageAfter, heldAge, itsOwn: (ids) => creatorExplained.add(ids.filter((id) => typeof id === 'string'), Date.now()), answer, closing, copy, creatorTrace, editsWaiting, heldKinds, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, passOn, answeredPrayer: (n) => { passed = passed.filter((p) => p.n !== n); }, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, receipts, seat, soul,
