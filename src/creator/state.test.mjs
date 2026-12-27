@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FIX, requestOf } from './souls-god.mjs';
-import { reparentOps, stateOps } from './state.mjs';
+import { placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
 
 const entries = {
   'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
@@ -127,6 +127,20 @@ test('A3: move --in is one batch: the thing removed and placed again in the new 
   assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no relation/);
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
   assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
+});
+
+test('a lone move in a batch goes where it says: in its own parent it stays the same thing, in another it is placed at the µm, slot, turn and support given', () => {
+  const um = [13_750_000, -550_000, 169_500_000], orientation = [2 ** 30, 0, 0, 0], support = { which: 1, node: 'aa-1', height: 0 };
+  const own = { op: 'move', node: 'aa-3', in: 'aa-1', atUm: um, orientation, support };
+  assert.deepEqual(plainMove(own, 'aa-1'), { op: 'move', node: 'aa-3', atUm: um, orientation, support }, 'in its own parent: the same move without `in`');
+  assert.deepEqual(plainMove({ op: 'move', node: 'aa-3', in: 'aa-1', yaw: 90000 }, 'aa-1'), { op: 'move', node: 'aa-3', yaw: 90000 }, 'a turn alone');
+  assert.equal(plainMove({ ...own, in: 'aa-2' }, 'aa-1'), null, 'another parent');
+  assert.equal(plainMove({ op: 'move', node: 'aa-3', in: 'aa-1' }, 'aa-1'), null, 'no place named: a free spot is chosen, as before');
+  assert.equal(plainMove(own, undefined), null, 'a thing the copy does not have');
+  assert.deepEqual([{ at: [0, 0, 0] }, { atUm: um }, { slot: 0 }, { yaw: 1 }, {}].map(placeGiven), [true, true, true, false, false]);
+  const { ops } = reparentOps({ ...own, in: 'aa-2', into: 'aa-2', support: { ...support, node: 'aa-2' } }, world, entries);
+  assert.deepEqual({ ...ops[1], fields: undefined }, { op: 'place', name: 1, kind: 'eden:table@1220ab', in: 'aa-2', atUm: um, support: { ...support, node: 'aa-2' }, orientation, fields: undefined });
+  assert.equal(reparentOps({ node: 'aa-3', into: 'aa-2', slot: 2 }, world, entries).ops[1].slot, 2);
 });
 
 test('soulsimulation/soulsimulation#9791: move --in keeps the way the thing faces: out of a turned room, off a turned table\'s slot, tilted, and into a turned one', () => {

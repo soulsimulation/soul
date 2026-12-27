@@ -61,7 +61,7 @@ for (const [how, quit] of [['the owner\'s quit starts nothing', true], ['any oth
   test(`a \`status\` cut off by ${how}`, { timeout: 30_000 }, async () => {
     const home = makeHome(quit ? 'quit' : 'ended'), rt = runtimeOf(home, SOUL);
     mkdirSync(dirname(rt.quit), { recursive: true });
-    const server = createServer((c) => { c.on('error', () => {}); c.once('data', () => { if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n'); server.close(); c.destroy(); }); });
+    const server = createServer((c) => { c.on('error', () => {}); c.once('data', () => { if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n'); server.close(); rmSync(rt.socket, { force: true }); c.destroy(); }); });
     await new Promise((ok) => atSocket(rt.socket, (p) => server.listen(p, ok)));
     let starts = 0;
     const said = await call(home, SOUL, { op: 'status' }, { startReady: async () => { starts++; await answers(home); return { ready: true }; }, within: 10_000 }).catch((e) => ({ code: e.code }));
