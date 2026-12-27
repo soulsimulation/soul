@@ -288,7 +288,7 @@ import { taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
-import { isQuit, quitSince, stillRuns, untilQuit } from './quit-mark.mjs';
+import { isQuit, quitSince, stillRuns, untilQuit, wasHeard } from './quit-mark.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { partOf, sceneCommand, sceneDirected } from '../home/scene.mjs';
@@ -1423,8 +1423,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       // soul#776: "stopped" is said once it is true: a listener that was open (one of an older client starts the Soul again)
-      if (req.quit && answer?.listened) {
-        delete answer.listened;
+      if (req.quit && answer?.ok === true && wasHeard(home, soul)) {
         const back = await stillRuns(home, soul, { name: listSouls(home).find((s) => s.id === soul)?.name ?? null, prefix: `${commandPrefix()} ` });
         if (back) answer = { ...back, ...(answer.unsaved ? { unsaved: answer.unsaved } : {}) };
       }

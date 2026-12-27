@@ -11,8 +11,12 @@ export const QUIT_SAID = 'your owner quit: this listener ended and starts nothin
 
 /** Whether the owner quit this Soul since `from` (ms). An older mark is a stop this listener's own start took back. */
 export function quitSince(home, soul, from = Date.now()) {
-  return () => { try { return Date.parse(JSON.parse(readFileSync(runtimeOf(home, soul).quit, 'utf8')).quitAt) >= from; } catch { return false; } };
+  return () => Date.parse(markOf(home, soul)?.quitAt) >= from;
 }
+const markOf = (home, soul) => { try { return JSON.parse(readFileSync(runtimeOf(home, soul).quit, 'utf8')); } catch { return null; } };
+
+/** Right after a quit: whether something listened for the Soul then. No mark any more: something has started it again since. */
+export const wasHeard = (home, soul) => { const mark = markOf(home, soul); return mark === null || mark.listened === true; };
 
 /** Whether this Soul is quit now: its mark is there until something starts it again. */
 export const isQuit = (home, soul) => existsSync(runtimeOf(home, soul).quit);

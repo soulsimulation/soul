@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { runtimeOf } from '../home/home.mjs';
-import { quitSince, stillRuns, untilQuit } from './quit-mark.mjs';
+import { quitSince, stillRuns, untilQuit, wasHeard } from './quit-mark.mjs';
 import { NEXT_EXIT, next, stream } from './stream.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-quit-'));
@@ -21,6 +21,13 @@ test('the mark counts from when the listener began; an older one, none or a brok
   mark(home, 's_a', t + 5); assert.equal(quitSince(home, 's_a', t)(), true);
   assert.equal(quitSince(join(dir, 'b'), 's_a', t)(), false, 'the same Soul id in another home');
   writeFileSync(runtimeOf(home, 's_a').quit, '{'); assert.equal(quitSince(home, 's_a', t)(), false);
+});
+
+test('quit looks again when something listened, and when the mark is gone already: a start takes it away', () => {
+  const home = join(dir, 'c'), said = (m) => writeFileSync(runtimeOf(home, 's_a').quit, JSON.stringify(m));
+  mark(home, 's_a', Date.now()); assert.equal(wasHeard(home, 's_a'), false);
+  said({ quitAt: new Date().toISOString(), listened: true }); assert.equal(wasHeard(home, 's_a'), true);
+  rmSync(runtimeOf(home, 's_a').quit); assert.equal(wasHeard(home, 's_a'), true);
 });
 
 for (const hold of [true, false]) test(`stream: the owner's quit ends it with one line, and nothing is asked after it (${hold ? 'holding presence' : '--no-hold'})`, async () => {
