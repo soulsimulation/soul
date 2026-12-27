@@ -78,18 +78,31 @@ export function wheelAct(e, id) {
   return `${f}:${id}`;
 }
 
+/** Refuses the steer of `ctx.car` to `said` by a Soul that does not sit in it, by both names: nothing else is driven for it. */
+function asNamed(at, said, ctx) {
+  const car = ctx.rows.get(ctx.car), seat = ctx.rows.get(ctx.me.parent), on = at?.row ?? (seat && lineWheel(ctx.entryOf(seat)) ? seat : null);
+  if (!car || on?.id === car.id) return;
+  // the place goes into the command as an id, a point or plain words: a mark in a name, an apostrophe, would end its quotes
+  const get = [...(on ? ['rise'] : []), wheelAct(ctx.entryOf(car), car.id), ...(said && /^[\p{L}\p{M}\p{N} .,-]+$/u.test(said) ? [`drive:${said}`] : [])];
+  throw refuse('drive-wrong-vehicle', `you named ${nameSaid(car.name)} (${car.id}), and you sit in ${on ? `${nameSaid(on.name)} (${on.id})` : 'nothing you can drive'}: nothing was driven. Take its wheel first${at ? ', or act drive:<place> in the one you sit in' : ''}`,
+    get.length > 1 ? steps(...get) : { act: get[0] });
+}
+
 /**
  * `drive:<said>` read on the copy: `{ word }`, another act word that stands for it (the wheel of the car named), or
  * `{ car, goal: { name, id?, at, place? } }`, `at` in metres, `place` where the place itself is, for one it stops before. `ctx`: `rows`, `me` (the body's row), `entryOf(row)`, `slotOf(id)`,
  * `placeAt(id)` (`[x, z]` metres, or null), `ringAt(id)` (a region's outline, metres, or null), `drives` (false where the world drives nothing on the ground), `findOne(words)` (find's answer), `wheelFree(row)`,
  * `beside(words)` (a place said by a side, "5 m N of the inn": `{ of, ... }`, or null) and `pointBeside(it, row)` (its point, as a walk goes to it).
  * A point, and a place beside a thing, is the goal itself: the thing ends there. Any other place is stopped before.
+ * `car` (soulsimulation/soulsimulation#11390): the thing the act names to steer, by its id. It is that one or none, and a
+ * place that is itself such a thing is driven to where it stands, never got into.
  */
 export function driveAct(said, ctx) {
   if (!ctx.me) throw refuse('drive-no-body', 'you are not in the world yet: come in first (act life:join)');
   const at = drivenAt(ctx.rows, ctx.me.id, ctx), point = pointOf(said), beside = said && !point ? ctx.beside?.(said) ?? null : null;
   const thing = beside ? beside.of : said, side = beside ? said.slice(0, Math.max(said.lastIndexOf(thing), 0)) : '';
   let row = null;
+  if (ctx.car) asNamed(at, said, ctx);
   if (!said) throw refuse('drive-where', `drive:<place>: name the place to go to, as find names it${at ? '' : '; first take the wheel of a car: act ride:<car>'}`);
   if (!point && !(beside && thing === 'me')) {
     if (ID.test(thing)) row = ctx.rows.get(thing) ?? null;
@@ -103,13 +116,14 @@ export function driveAct(said, ctx) {
     }
     if (!row) throw refuse('drive-unknown-place', `nothing here goes by "${thing}": find it by other words, then drive:${side}<its id>`, { command: 'context' });
   }
+  if (row && ctx.car && (row.id === ctx.car || row.moving)) throw refuse('drive-where', `${nameSaid(row.name)} is ${row.id === ctx.car ? 'the one you steer' : 'under way itself'}: name a place that stays where it is, drive:<place>`);
   // The car itself: get in at its wheel.
-  if (row && !beside && drivenOf(ctx.entryOf(row))) {
+  if (row && !beside && !ctx.car && drivenOf(ctx.entryOf(row))) {
     if (at?.row.id === row.id && at.wheel) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}: name the place to go to, drive:<place>`);
     return { word: wheelAct(ctx.entryOf(row), row.id) };
   }
   // A thing that goes from stop to stop, a bus: get in at its wheel, or be told who sits there.
-  if (row && !beside && lineWheel(ctx.entryOf(row))) {
+  if (row && !beside && !ctx.car && lineWheel(ctx.entryOf(row))) {
     const driver = lineDriver(row, ctx), none = driver || ctx.me.parent === row.id ? noLine(row, ctx) : null;
     if (none) throw none;
     if (driver?.id === ctx.me.id) throw refuse('drive-where', `you sit at the wheel of ${nameSaid(row.name)}, and it goes from stop to stop by itself while you do: rise at a stop to get off`, { command: 'look' });

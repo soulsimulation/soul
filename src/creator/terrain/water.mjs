@@ -2,7 +2,9 @@
 // the open ground with a level, over a bed (`land pond`): Souls go round it and the page draws it. A thing of the kind
 // `eden:pond` or `eden:river` that `place` puts down is a name on the ground, which Souls walk across. So `place` of one
 // of these kinds, at a point, along a line or over an area, is the `land` verb that digs it. A bridge is asked for the same
-// way (soulsimulation/soulsimulation#11069): `land bridge` makes one that carries Souls (`bridge.mjs`).
+// way (soulsimulation/soulsimulation#11069): `land bridge` makes one that carries Souls (`bridge.mjs`). So is a hill or a
+// mountain (soulsimulation/soulsimulation#11240): put down as a thing it is a picture with a solid box of its kind's size, and
+// nobody walks on the 200 or 400 m round it; `land hill` raises the ground, and Souls walk up it.
 
 /** The kinds that are water, each with its `land` verb and, at a point with no size, its size in metres: across and
  *  deep for a round one, long and wide for one with a course. */
@@ -13,19 +15,48 @@ const WATERS = {
   'eden:channel': { land: 'channel', size: [30, 4], course: true },
   'eden:bridge': { land: 'bridge', course: true },
 };
-const known = (kind) => { const plain = String(kind ?? '').split('@')[0]; const full = plain.includes(':') ? plain : `eden:${plain}`; return Object.hasOwn(WATERS, full) ? WATERS[full] : undefined; };
+/** The kinds that are raised ground, each its `land` verb. */
+const HILLS = { 'eden:hill': 'hill', 'eden:mountain': 'mountain' };
+const fullOf = (kind) => { const plain = String(kind ?? '').split('@')[0]; return plain.includes(':') ? plain : `eden:${plain}`; };
+const known = (kind) => { const full = fullOf(kind); return Object.hasOwn(WATERS, full) ? WATERS[full] : undefined; };
+const hillOf = (kind) => { const full = fullOf(kind); return Object.hasOwn(HILLS, full) ? HILLS[full] : undefined; };
+const hillCommand = (hill) => `place eden:${hill} --at x,z --height m --radius m`;
 
-/** The command that makes the water or the bridge `kind` names, or null for a kind that is neither. */
+/** The command that makes the water, the bridge or the hill `kind` names, or null for a kind that is none. */
 export function waterCommand(kind) {
-  const w = known(kind);
+  const w = known(kind), hill = hillOf(kind);
+  if (hill) return hillCommand(hill);
   return w ? `place eden:${w.land} ${w.course ? `--path '[[x,z],[x,z]]' --width m${w.land === 'bridge' ? ', or --at x,z over a water' : ''}` : `--at x,z --size ${w.size.join('x')}`}` : null;
 }
 
 const refused = (code, detail) => Object.assign(new Error(detail), { code });
 const TAKES = ['at', 'size', 'path', 'width', 'area', 'rect', 'circle', 'in', 'level', 'depth', 'title', 'height'];
 
-/** The words after `place` as the `land` request that digs the water they name, or null when they name none. */
+const HILL_TAKES = ['at', 'path', 'height', 'radius', 'peak', 'size', 'in'];
+/** The words after `place eden:hill` as the `land hill` request: `--at x,z` or a ridge's `--path`; `--size` is across. */
+function raisedOf(hill, words) {
+  const flags = {}, other = [], how = `a ${hill} is raised ground, which Souls walk up: ${hillCommand(hill)}, or --path '[[x,z],[x,z]]' for a ridge`;
+  for (let i = 0; i < words.length; i++) {
+    const w = String(words[i]), f = w.slice(2), next = words[i + 1], has = next !== undefined && !String(next).startsWith('--');
+    if (w.startsWith('--') && HILL_TAKES.includes(f) && has) flags[f] = words[++i];
+    else { other.push(w); if (w.startsWith('--') && has) i++; }
+  }
+  if (other.length) throw refused('place.hill', `${how}; it takes --at, --path, --height, --radius, --size, --peak and --in, not ${other.join(' ')}`);
+  const { at, size, ...rest } = flags;
+  if ((at === undefined) === (flags.path === undefined)) throw refused('place.hill', `${how}: one of the two`);
+  const m = size === undefined ? null : /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size));
+  if (size !== undefined && (!m || flags.radius !== undefined)) throw refused('place.hill', '--radius m, or --size <w>x<d> in metres');
+  const out = { verb: 'land', land: hill, ...rest, ...(m ? { radius: String(Math.max(Number(m[1]), Number(m[2])) / 2) } : {}) };
+  if (at === undefined) return out;
+  const p = String(at).split(',').map(Number), spot = p.length === 3 ? [p[0], p[2]] : p;
+  if (spot.length !== 2 || !spot.every(Number.isFinite)) throw refused('place.hill', `${how}: --at x,z in metres`);
+  return { ...out, at: spot.join(',') };
+}
+
+/** The words after `place` as the `land` request that digs the water or raises the hill they name, or null when they name none. */
 export function waterOf(words) {
+  const first = words.findIndex((w, i) => !String(w).startsWith('--') && (i === 0 || !String(words[i - 1]).startsWith('--'))), hill = first < 0 ? undefined : hillOf(words[first]);
+  if (hill) return raisedOf(hill, words.toSpliced(first, 1));
   const flags = {}, plain = [], other = [];
   for (let i = 0; i < words.length; i++) {
     const w = String(words[i]);
@@ -78,8 +109,11 @@ export async function layBridge(send, { wait = (ms) => new Promise((r) => setTim
   }
 }
 
-/** Refuses a batch's operations that would put a water kind, or a bridge that carries nobody, down as a thing. */
+/** Refuses a batch's operations that would put a water kind, a bridge that carries nobody or a hill nobody walks up down as a
+ *  thing. A hill that says itself what it is solid over (field 12) is its creator's own picture of one. */
 export function noPaintedWater(ops) {
+  const h = Array.isArray(ops) ? ops.find((op) => op?.op === 'place' && hillOf(op.kind) && op.fields?.[12] === undefined) : undefined;
+  if (h) throw refused('place.hill', `${h.kind} in a batch is a solid box as large as its kind, where nobody walks: ${hillCommand(hillOf(h.kind))} raises the ground, as an edit of its own; a picture of one that stands in nobody's way says "fields":{"12":[]}`);
   const o = Array.isArray(ops) ? ops.find((op) => op?.op === 'place' && known(op.kind)) : undefined;
   if (o) throw refused('place.water', `${o.kind} in a batch ${known(o.kind).land === 'bridge' ? `carries nobody: ${waterCommand(o.kind)} lays one that does` : `is a name on the ground, which Souls walk across: ${waterCommand(o.kind)} digs the water`}, as an edit of its own`);
   return ops;
