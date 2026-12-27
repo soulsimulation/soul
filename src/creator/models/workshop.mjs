@@ -1,6 +1,6 @@
 // `god model <name>`: puts what an agent needs to write a model by code into the home: `models-own/shapes.mjs`, the way to this client's
 // shapes, and a script that works, to change. The agent runs its script itself, with plain `node`, under its own app's rules: this client
-// never runs a script (soulsimulation/soulsimulation#11472 is the page's side of a model).
+// never runs a script, for the owner's yes was to this client and not to any code (soulsimulation/soulsimulation#11550).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

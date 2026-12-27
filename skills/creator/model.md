@@ -15,15 +15,16 @@ Metres, degrees; `y` 0 the ground, `+z` the front, the middle at 0,0.
 
 | Shape | |
 |---|---|
-| `box(w,h,d,{bevel})` `rod(r,h,{r2})` `ball(rx,ry,rz)` `lump(w,h,d)` | stand on `y` 0; `lump` is a stone |
+| `box(w,h,d,{bevel})` `rod(r,h,{r2})` `ball(rx,ry,rz)` `lump(rx,ry,rz)` | stand on `y` 0; `lump` is a stone |
 | `lathe([[r,y],...],{sides,smooth})` | an outline turned round: pots, towers, domes |
 | `tube(path, width, {smooth,square,up})` | along points; `width` may be `(t) => metres`, t 0 to 1: limbs, horns, rope |
 | `loft([ring, ...])` | a skin over rings of points: hulls, heads |
 | `extrude([[x,y],...], depth, {bevel,holes})` | a flat outline made thick: signs, gears, arches |
+| `wall([x,z], [x,z], {high,thick,course,holes:[{at,width,sill,top,arch}]})` | blocks in courses; `high` as `(m) => metres`: a ruin |
 | `sheet((u,v) => [x,y,z], {thick})` | cloth, wings, leaves, sails |
 
 - Each takes `skin`. Then `.at(x,y,z) .turn(yaw,pitch,roll) .scale(n) .mirror() .rough(m) .tint(c) .warp(f)`.
-  `join(a, b, ...)`; `row(n, step, make)`, `around(n, make, {r})`; `dice(seed)` for small differences.
+  `join(a, b, ...)`; `row(n, [x,y,z], make)`, `around(n, make, {r})`; `dice(seed)` for small differences.
 - Skins: `wood stone brick plaster cloth metal rust scales glass glowing paint`, each `(colour, {...})`. Your own:
   `skin(name, { size, draw: (u,v,t) => ({ colour, high, rough }) })`, with `t.noise t.cells t.mix`.
 - What makes it look made: bevels, parts that overlap, two or three skins, small things that differ (`dice`), wear.

@@ -1,5 +1,5 @@
 // What a script of an agent's own imports to write a model by code (`god model <name>` puts the way to it into the home's `models-own/`):
-// the shapes, the skins, and `make`, which writes the file a world takes and a picture of it from four sides, and says what is wrong with it.
+// the shapes, the skins, and `make`, which writes the file a world takes and a picture of it from four sides, and says what is wrong with it (soulsimulation/soulsimulation#11550).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join as inFolder, resolve } from 'node:path';
 import { drawn, shaded } from './draw.mjs';
