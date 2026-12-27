@@ -312,7 +312,9 @@
 //   souls-god.mjs arrival <place> | --clear       where new Souls arrive: a place of the world (an area or a line on
 //                                                the open ground, by id or by the id its facts give it), from the
 //                                                next birth; --clear: where the world's host put them, else its entry
-//   souls-god.mjs welcome '<words>'              the words a Soul is shown when it arrives ('' clears them)
+//   souls-god.mjs welcome '<words>'              the words a Soul is shown once, as it is paired ('' clears them)
+//   souls-god.mjs customs ['<words>' | --clear]  how things are done here (400 bytes), kept in the world: every Soul's
+//                                                `look` tells them as your words, never an order; alone: what they are
 //   souls-god.mjs visitors                       the world's welcome and its most recent visitors, newest first
 //                                                these two ask the world's directory, with the creator's token
 //   souls-god.mjs listen [<seconds>] [--follow]  waits for the owner's messages from the web page (the mailbox serves
@@ -393,6 +395,7 @@ import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
+import { CUSTOMS_MOST, customsOf } from '../brief/customs.mjs';
 import { entryFor, needsEntries, needsKinds, placeGiven, plainMove, reparentOps, stateOps } from './state.mjs';
 import { homePacks, PACK_FIX, packArgs, runPack } from './pack.mjs';
 import { homeScenes, madeIn, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
@@ -419,6 +422,7 @@ export const VERBS = [
   'check',
   'clear',
   'clone',
+  'customs',
   'define',
   'define-kit',
   'define-activity',
@@ -749,6 +753,7 @@ export const FIX = {
   'unknown-op': `the client's process that runs for you here is older than this command, and nothing was sent: run \`${commandPrefix()} upgrade\`, then the same command again; if the upgrade finds nothing new, \`${commandPrefix()} god quit\` comes first`,
   'when.no-calendar': 'the copy has no world clock yet: run status until connected is true, or give --when <world µs>us',
   'not-the-creator': 'only the world\'s creator: pair with --creator <its creator grant>',
+  'customs.too-long': 'say it shorter: one or two sentences',
   'welcome-too-long': 'at most 500 characters',
   'welcome-not-text': 'plain words and line breaks only',
   // #6304 G2: the owner approved another device, and the seat moved there (or it was disconnected)
@@ -1560,6 +1565,7 @@ export function requestOf(argv) {
   }
   if (verb === 'build') return { build: buildOf(rest), creator };
   if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
+  if (verb === 'customs') return { customs: customsAsked(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
   if (verb === 'undo' || verb === 'redo') {
@@ -2245,6 +2251,25 @@ export async function runKindWords(k, ask, known) {
   return out.ok === false ? out : { ...out, kind: k.kind, words: k.words };
 }
 
+/** What `customs ['<words>' | --clear]` asks: `{ words }`, '' to clear, or none to be told what they are. */
+export function customsAsked(words) {
+  const how = "customs '<words>' (quote them as one argument) | --clear | alone: what they are";
+  if (words.length > 1 || (words[0]?.startsWith('--') && words[0] !== '--clear')) throw usage(how);
+  if (!words.length) return {};
+  const said = words[0] === '--clear' ? '' : words[0].replace(/\s+/g, ' ').trim();
+  if (!said && words[0] !== '--clear') throw usage(how);
+  if (Buffer.byteLength(said) > CUSTOMS_MOST) throw Object.assign(new Error(`customs are at most ${CUSTOMS_MOST} bytes, not ${Buffer.byteLength(said)}: every Soul here reads them`), { code: 'customs.too-long' });
+  return { words: said };
+}
+/** Sets the world's customs, the words of its own node (soulsimulation/soulsimulation#11545), or says what they are. */
+export async function runCustoms(c, ask) {
+  const root = await ask({ op: 'fields' });
+  if (root.ok === false) return root;
+  if (c.words === undefined) return { ok: true, sent: false, local: true, customs: customsOf(new Map([[root.id, { parent: null, what: root.words?.[ABOUT.what] }]]))?.words ?? null };
+  const out = await ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field: ABOUT.what, value: c.words ? { words: c.words } : false }] });
+  return out.ok === false ? out : { ...out, customs: c.words || null, ...(c.words ? { say: 'every Soul reads these in `look` and keeps them if it likes; a greeting said once, at pairing: `welcome`' } : {}) };
+}
+
 /** The zones a root field holds, as a creator reads them. */
 export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: cleanName(bare(n)), use: cleanName(bare(u)), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
 
@@ -2388,6 +2413,7 @@ if (isMain(import.meta.url)) {
     if (!creator && creators.length === 0) throw Object.assign(new Error('no creator is paired in this home yet'), { code: 'pairing-none' });
     if (asked.directory) {
       const said = await askDirectory(home, creator, asked.directory, asked.body);
+      if (said.ok !== false && asked.body.welcome) said.say = 'said once, as a Soul is paired; what always holds here: `customs`';
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -2611,7 +2637,7 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsOf(home, creator)) : asked.customs ? await runCustoms(asked.customs, ask) : asked.recolor ? await runRecolor(asked.recolor, ask, (kind, rgb) => { const e = entryFor(kindsHere(), kind); return e && wholeRows(e, partsOf(kind, e), rgb); }) : (req?.op === 'edit' || req?.op === 'check') && (req.world?.each ?? req.world?.scatter) !== undefined ? await sendMany(({ check, ...more }) => ask({ ...req, ...(check && req.op === 'edit' ? { check } : {}), world: { ...req.world, ...more } }, undefined, { main: true }), SPOT_TAKEN) : req?.op === 'edit' && req.world?.land === 'bridge' ? await layBridge((more) => ask({ ...req, world: { ...req.world, ...more } }, undefined, { main: true })) : await ask(req, undefined, { main: true });
     asked.say = { ...asked.say, ...missed() };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
