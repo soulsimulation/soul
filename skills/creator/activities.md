@@ -34,13 +34,16 @@ A record or a short file may bring movements in `moves`, by name; its own steps 
 ```
 
 - Each key is a moment (`at_permille`, thousandths of the whole) and `hands`: `[left, right]`, each
-  `[forward, outward, up]` in mm from its shoulder, at most 700, or null for a hand it leaves alone. A key may add
+  `[forward, outward, up]` in mm from its shoulder, at most 700, a place on its own body (`"brow"`, `"heart"`,
+  `"hip"`, `"mouth"`), `"point"` (below), or null for a hand it leaves alone. A key may add
   `lean_mrad` (forward), `side_mrad` (to the side), `look_mrad` (head down), `hop_mm`, `feet_mm` (feet apart) and
   `curl_permille` (`[left, right]`, 1000 a fist). `"loop": true` goes round while the act goes on.
 - `claims` names what it moves: `manipulator` a hand, `gaze` the head, `locomotion` a lean, a hop or the feet. The
   phases add up to its length: half a second to a minute.
 - `"uses_held": true` makes it with the thing in the hand; without it the hand it needs must be empty (`hands-full`).
-- It moves one body where it stands: no steps, no turn, and no other body. A step names no point for it (`at`).
+- It moves one body where it stands: no steps, no turn, and no other body.
+- `"point"` is a point of the kind's own thing, which the step names with `"at"`: one hand goes there once, in a key at the
+  moment `start_up_us` ends, between a key before it and one after. Without `"point"` a step has no `at`.
 - One hand drawn is made with that hand when it is empty, else with the other.
 - A Soul finds it as any act of the thing: `object <id>` lists them, `act salute:<id>` does it. Another kind names it in
   full, `<the kind's full name>/salute`; the kind cannot be removed while one does. A refusal names the value and limit.

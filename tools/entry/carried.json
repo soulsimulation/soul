@@ -1,9 +1,9 @@
 {
   "files": {
-    "tools/entry/format.mjs": "40b1e7e0bafe0f25a38bc7f9524e5ad978892133d86dbe0848e77d815693fc2f",
-    "tools/entry/own-moves.mjs": "0df31434317e9b2db8f2f9f4467e4e967e5d90439ed0d09dcfb80ece3f88a930",
+    "tools/entry/format.mjs": "3ba6bad472fd3c76a21cbc07e4a8bfb019fa854a871b753118e09e15dab1082c",
+    "tools/entry/own-moves.mjs": "ea5107fb56814ecb8e538b3211b72e1e645d78fb22ce4b2d7b3d271806b7f795",
     "tools/entry/activity.mjs": "6de85bf335319ecdaa4e4b3c773eb31f6a5df61cf954320c63d22ce0868dd311",
-    "content/own-moves.json": "b8be670dd9ae9af219dbad3658b85367fd851d32d5447b2135fca42d6842564c",
+    "content/own-moves.json": "2ef5a060ebe5317a4eaaa4440b527a628bdbb2ea6c16c0fef2435f71fd2f3cfe",
     "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e",
     "content/ground/palettes.json": "e4acc80b31d2ebdf1b284a01cec01e48b7a00d894c59f328eea15354c5acdf45",
     "content/sky/palettes.json": "738353123e6b12c1f847265d289e3d5252a1eb87339a96277cc975e552c22aef",
