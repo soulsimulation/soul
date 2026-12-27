@@ -7,7 +7,7 @@
 // 114, `callsOf`): every stop is one to get off at, and the answer names the next and says when it is there. Standing
 // between two stops for somebody in its way, it says for whom, and from when a rider may get off there.
 import { idText } from '../brief/copy.mjs';
-import { nameSaid } from '../soul/clean.mjs';
+import { cleanName, nameSaid } from '../soul/clean.mjs';
 import { readableDetail } from '../daemon/refusal.mjs';
 
 /** How far ahead it looks for a take-off or a return to the stop, world µs: a balloon's lap is a few minutes. */
@@ -72,14 +72,21 @@ export function callsOf(row) {
   };
 }
 
+/** Why `row` runs no line, as the world says it there (field 114, `row.calls`: 5 the reason's name, 6 its words): `{ name, words }`, or null. */
+export function lineFault(row) {
+  const said = (k) => { const w = row?.calls instanceof Map ? row.calls.get(k) : null; return w instanceof Uint8Array && w.length ? cleanName(Buffer.from(w).toString('utf8'), Infinity) : null; };
+  const words = said(6);
+  return words ? { name: said(5), words } : null;
+}
+
 /**
  * Why a line stands, in the world's words, for whoever is in `on` (soulsimulation/soulsimulation#11250); else null. A thing that
- * runs no line has no course, and its field 114 (`row.calls`) says why: 5 the reason's name, 6 its words. What a train hauls
+ * runs no line has no course, and says why (`lineFault`). What a train hauls
  * says nothing itself: the first of them says it, naming the one it stands for as the world does (`73:9`, the first byte of its
  * scope and its number).
  */
 function standsFor(rows, on) {
-  const why = (r) => { const w = r?.calls instanceof Map ? r.calls.get(6) : null; return w instanceof Uint8Array && w.length ? Buffer.from(w).toString('utf8') : null; };
+  const why = (r) => lineFault(r)?.words ?? null;
   const read = (w) => readableDetail(w, rows.values());
   const own = why(on);
   if (own) return read(own);

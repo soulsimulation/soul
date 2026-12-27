@@ -3,7 +3,7 @@
 // who does.
 
 import { pointOf } from '../carry/carry.mjs';
-import { awayWords, callsOf } from '../check/aboard.mjs';
+import { awayWords, callsOf, lineFault } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
@@ -48,12 +48,11 @@ function driverAway(row, driver) {
   return said?.alone === undefined ? null : awayWords(nameSaid(driver.name), said.at === null ? 'stays at its next stop' : 'stands at its stop', `the wheel of ${nameSaid(row.name)}`);
 }
 /** The refusal for `on`, a thing that goes from stop to stop and has no stops to go to (soulsimulation/soulsimulation#11280); null while it
- *  has. The world's own words say why (field 114, `row.calls`: 5 the reason's name, 6 its words). Too few stops, or none
+ *  has, or is on its way. The world's own words say why (`lineFault`). Too few stops, or none
  *  said yet, is what a creator mends, and with which command. */
 function noLine(on, ctx) {
-  if (callsOf(on)) return null;
-  const said = (k) => { const w = on.calls instanceof Map ? on.calls.get(k) : null; return w instanceof Uint8Array && w.length ? Buffer.from(w).toString('utf8') : null; };
-  const why = said(6), few = !why || said(5) === 'line-few-stops', stop = ctx.entryOf(on)?.ride?.line?.calls_at?.[0], aboard = ctx.me.parent === on.id;
+  if (callsOf(on) || on.course) return null;
+  const fault = lineFault(on), why = fault?.words, few = !fault || fault.name === 'line-few-stops', stop = ctx.entryOf(on)?.ride?.line?.calls_at?.[0], aboard = ctx.me.parent === on.id;
   const mend = few && stop ? `; a creator gives it stops, two or more beside its road on the side of its door: god place ${stop} --in <ground id> --at x,z` : '';
   return refuse('drive-no-line', `${nameSaid(on.name)} stands and goes nowhere: ${why ? readableDetail(why, ctx.rows.values()) : 'it has no stops yet'}${mend}${aboard ? '; rise to get off' : ''}`, aboard ? { act: 'rise' } : { command: 'look' });
 }
