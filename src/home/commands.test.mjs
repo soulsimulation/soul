@@ -309,10 +309,16 @@ test('A3 carried adopt: W2 asks for an owned grant, never new; connected refusal
   assert.equal(forced.code, 0, forced.out + forced.err); assert.equal(requests.findLast((r) => r.path.endsWith('/request')).body.force, true);
   assert.deepEqual(read(rt.state), { cursor: 'keep', sequence: 11 });
   assertMode(join(next, 'credentials.json'), 0o600);
-  const conflict = join(dir, 'conflict');
-  json(join(conflict, 'config.json'), { worlds: { eden: { url: 'https://other.example/eden', gateway: 'wss://other.example/v2/ws' } } });
-  assert.equal((await cli(conflict, ['adopt', B, url], { cwd: dir })).value.code, 'world-conflict');
-  assert.equal(existsSync(join(conflict, 'credentials.json')), false, 'no credentials or existing world overwritten');
+  // soulsimulation/soulsimulation#11279: a world of the same name at another address, where a Soul of this home stands, stays as it is
+  const both = join(dir, 'both'), theirs = { url: 'https://other.example/eden', gateway: 'wss://other.example/v2/ws' };
+  json(join(both, 'config.json'), { worlds: { eden: theirs } });
+  json(join(both, 'credentials.json'), { souls: { [B]: { eden: { token: token(B) } } } }, 0o600);
+  const second = await cli(both, ['adopt', A, url, '--force'], { cwd: dir });
+  assert.equal(second.code, 0, second.out + second.err);
+  const { worlds } = read(join(both, 'config.json')), { souls } = read(join(both, 'credentials.json'));
+  assert.deepEqual(worlds.eden, theirs);
+  assert.deepEqual([worlds['eden-2'].slug, new URL(worlds['eden-2'].url).origin], ['eden', new URL(url).origin]);
+  assert.deepEqual([souls[B].eden.token, souls[A]['eden-2'].token], [token(B), token(A)]);
 });
 
 test('A4 carried doctor: reports, and --fix clears dead locks and repairs mode; keeps live locks and residents; prints no token', async (t) => {
