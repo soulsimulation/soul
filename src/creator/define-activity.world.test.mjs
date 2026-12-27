@@ -209,30 +209,45 @@ test('after a second revision the plain name places the newest, and each thing s
 });
 
 // soulsimulation/soulsimulation#10090: here and not in creator.test.mjs, whose world has no bodies: such a world
-// refuses every form that sets a timer (`effect-needs-the-runner`), and the chime falls silent by one.
-test('the record in `help acts`, copied as it stands, is defined and placed, and a Soul rings it, twice', async () => {
-  const text = /```json\n([\s\S]*?)```/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1];
-  const record = join(dir, 'guide-chime.json');
+// refuses every form that sets a timer (`effect-needs-the-runner`), and the music box falls silent by one.
+// #11484: the page is what an agent has in place of the whole format, so all it shows is made and used here.
+test('the record in `help acts`, copied as it stands, is defined and placed, and a Soul plays it, twice; its seat and its mill work', async () => {
+  const [text, seat] = [...readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const record = join(dir, 'guide-box.json');
   writeFileSync(record, text);
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const defined = cli(GOD, godHome, ['define', record]);
   assert.equal(defined.ok, true, JSON.stringify(defined));
-  const chime = placed(cli(GOD, godHome, ['place', 'garden:wind_chime', '--in', ground.id, '--at', '9,0,12']));
+  const box = placed(cli(GOD, godHome, ['place', 'fair:music_box', '--in', ground.id, '--at', '9,0,12']));
   if (!cli(SOULS, soulHome, ['status']).body) assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
-  /** The chime as the Soul's copy has it, once `ringing` reads so. */
-  const when = (ringing) => waitFor(() => {
+  /** The box as the Soul's copy has it, once it is so. */
+  let last;
+  const when = (so, id = box) => waitFor(() => {
     cli(SOULS, soulHome, ['look']); // brings the copy current
-    const seen = cli(SOULS, soulHome, ['inspect', chime]);
-    return seen.ok && !!seen.state?.ringing === ringing ? seen : null;
-  }, 20_000);
-  for (let n = 0; n < 2; n++) {
-    const ring = (await when(false)).offers.find((o) => o.name === 'ring');
-    assert.equal(ring?.act, `ring:${chime}`);
-    done(cli(SOULS, soulHome, ['act', ring.act, '--wait'])); // the world's own answer: a refusal is printed by its name
-    await when(true);
+    last = cli(SOULS, soulHome, ['inspect', id]);
+    return last.ok && so(last.state ?? {}, last) ? last : null;
+  }, 30_000).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(last)}`); });
+  for (let n = 1; n <= 2; n++) {
+    const play = (await when((s) => !s.playing)).offers.find((o) => o.name === 'play');
+    assert.equal(play?.act, `play:${box}`);
+    done(cli(SOULS, soulHome, ['act', play.act, '--wait'])); // the world's own answer: a refusal is printed by its name
+    assert.equal((await when((s) => !!s.playing)).state.turns, n);
   }
-  await when(false); // it falls silent by itself
+  await when((s) => !s.playing); // it falls silent by itself
+  // The page's seat, and its field that always moves, in a record of their own.
+  const more = JSON.parse(text), add = JSON.parse(seat), mill = JSON.parse(`{${/`("default": \{[^`]*)`/.exec(readFileSync(join(CREATOR_PAGES_DIR, 'acts.md'), 'utf8'))[1]}}`);
+  Object.assign(more, { kind: 'fair:seat_box', slots: add.slots });
+  Object.assign(more.forms, add.forms);
+  more.state.mill = { n: 30, type: 'timed', unit: 'count', min: 0, max: 9000000000000, audience: { rule: 'everyone' }, ...mill };
+  more.looks.table.push({ do: 'rotate', part: 'light', axis: 'y', field: 'mill', range: [0, 9000000000000], to: [0, 9000000000000] });
+  writeFileSync(record, JSON.stringify(more));
+  const second = cli(GOD, godHome, ['define', record]);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  const seated = placed(cli(GOD, godHome, ['place', 'fair:seat_box', '--in', ground.id, '--at', '14,0,12']));
+  const sit = (await when((_, seen) => seen.offers?.some((o) => o.name === 'sit'), seated)).offers.find((o) => o.name === 'sit');
+  done(cli(SOULS, soulHome, ['act', sit.act, '--wait']));
+  await waitFor(() => { cli(GOD, godHome, ['describe']); return cli(GOD, godHome, ['describe', seated]).children?.length ?? cli(GOD, godHome, ['describe']).nodes.some((n) => n.parent === seated); }, 20_000);
   // A record with a mistake is refused with where the format is written.
   writeFileSync(record, '{"format": "souls-entry/1", ');
   const wrong = cli(GOD, godHome, ['define', record]);

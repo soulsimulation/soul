@@ -98,7 +98,7 @@ Several things go as one, not one by one (`help batches`):
 - `make`: a thing like one there is, in another size or colour.
 - `kinds`: shapes of your own (a kit); the library's.
 - `shapes`: every shape and its fields.
-- `acts`: things of yours that do something.
+- `acts`: things that move, glow, sound, do something.
 - `activities`: an activity from a short file.
 - `movements`: a movement of your own.
 - `sequences`: movements in a row.

@@ -66,10 +66,12 @@ test('souls#6455: the guide never tells an agent to dump the world, redirect, pi
   for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
 });
 
-test('souls#6472: the core is under 7,000 bytes, each page under 2,500', () => {
+// `acts` alone is longer: it stands in for a 200 KB description that six of eight agents fetched before they made their
+// first thing that moves (soulsimulation/soulsimulation#11484).
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500, `acts` under 8,000', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
-  const over = Object.entries(PAGES).filter(([, t]) => Buffer.byteLength(t) >= 2500).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
-  assert.deepEqual(over, [], 'pages of 2,500 bytes or more');
+  const over = Object.entries(PAGES).filter(([p, t]) => Buffer.byteLength(t) >= (p === 'acts' ? 8000 : 2500)).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  assert.deepEqual(over, [], 'pages longer than that');
 });
 
 test('souls#6472: the core\'s index names each page once, by its When: line; god help prints each, and the index', async () => {

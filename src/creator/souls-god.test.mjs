@@ -42,10 +42,10 @@ test('the help gives a row and a grid for each construction part that lay four s
 
 test('#10090: `help acts` holds a whole record to copy, and it and the refusal give the address of the format', () => {
   const page = creatorPageText('acts'), record = JSON.parse(/```json\n([\s\S]*?)```/.exec(page)[1]);
-  assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['ring', 'fade']]);
+  assert.deepEqual([record.format, Object.keys(record.forms)], ['souls-entry/1', ['play', 'stop']]);
   for (const text of [page, FIX['kind.invalid']]) assert.ok(text.includes(ENTRY_FORMAT), text);
   assert.ok(!FIX['kind.invalid'].includes('content/kinds'), 'a folder a creator does not have');
-  for (const topic of ['acts', 'kinds']) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= 2500, topic);
+  for (const [topic, most] of [['acts', 8000], ['kinds', 2500]]) assert.ok(Buffer.byteLength(creatorPageText(topic)) <= most, topic);
 });
 
 test('soulsimulation/soulsimulation#10439: what a refused undo is told to do is something an undo can do, and does not lead back to it', () => {
