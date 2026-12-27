@@ -28,7 +28,8 @@ When: things of yours that do something.
 - `node ~/.souls/soul.mjs god define chime.json`, then
   `node ~/.souls/soul.mjs god place garden:wind_chime --in <room or ground id> --at 1,0,1`. A Soul finds `ring` with
   `inspect` and does `act ring:<id>`.
-- `walk_to` brings the Soul to a point of the thing first. An act without it is done from anywhere, however far.
+- `walk_to` brings the Soul to a point of the thing first. With no such step, no hand on it (`take`, a `move` `at` a
+  point) and no need `within_reach`, an act is done from anywhere, however far.
 - `state` is what it remembers (`n` from 28), `forms` what can be done: what each needs and changes. Whole numbers: mm,
   millidegrees, µs.
 - Every section, need, step and change:

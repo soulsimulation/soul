@@ -2,10 +2,13 @@
 // the record needs. A bell written so is rung from the other end of the world. That is allowed (a calendar's entry may
 // mean it), so a definition is taken as it is and its answer says which acts these are, and what to add.
 
-/** The acts of a record (`souls-entry/1`) that a Soul may do from anywhere: by anyone, with no walk to the thing, nothing
+/** Steps the world does only at the thing: it walks there, a hand is on it or a body in it (`out-of-reach` from farther). */
+const AT_IT = ['walk_to', 'take', 'put', 'sit', 'rise'];
+/** The acts of a record (`souls-entry/1`) that a Soul may do from anywhere: by anyone, with no step the world does only at
+ *  the thing (`AT_IT`, or a move at a point of it, which the world measures the arm's reach or the sight to), nothing
  *  within reach asked, and no need that has the Soul at it already (it holds the thing, or is linked to it). */
 export function fromAnywhere(record) {
-  const near = (f) => [f.steps].flat().some((s) => s?.step === 'walk_to')
+  const near = (f) => [f.steps].flat().some((s) => AT_IT.includes(s?.step) || (s?.step === 'move' && s.at !== undefined))
     || [f.needs].flat().some((n) => ['within_reach', 'held_by_actor'].includes(n?.need) || (n?.need === 'linked' && n.end === 'actor'));
   return Object.entries(record?.forms ?? {}).filter(([, f]) => f?.who === 'anyone' && (f.starts ?? 'act') === 'act' && !near(f)).map(([name]) => name);
 }
