@@ -7,7 +7,7 @@ import { awayWords, callsOf } from '../check/aboard.mjs';
 import { drivenOf } from '../check/offers.mjs';
 import { nameWords } from '../cli/command-names.mjs';
 import { drivenAt, roadsOf } from './drive.mjs';
-import { inRing, placeMeant } from './place.mjs';
+import { indoors, placeMeant, stopIn } from './place.mjs';
 import { nearestOn, stopBefore } from './route.mjs';
 import { nameSaid } from '../soul/clean.mjs';
 
@@ -146,10 +146,10 @@ export function driveAct(said, ctx) {
   } else {
     const p = ctx.placeAt(row.id);
     if (!p) throw refuse('drive-no-place', `${nameSaid(name)} has no one place on the map to drive to: name something there`, { command: `inspect ${row.id}` });
-    // a region (a town, a beach): the road nearest its middle that runs through it, else the road beside it
-    const ring = ctx.ringAt?.(row.id), stop = stopBefore(roads, p, from, { ...roads, marked: roads.marked, most: ring ? Infinity : undefined });
+    // a region (a town, a beach): on a road through it, else on one along its edge, else in it; a room: before it, as for its house
+    const ring = indoors(row) ? null : ctx.ringAt?.(row.id);
     if (!ring) own = p;
-    goal = !ring || inRing(ring, stop.at) || Math.hypot(stop.at[0] - p[0], stop.at[1] - p[1]) <= 300 ? stop.at : p;
+    goal = ring ? stopIn(roads, ring, p, from) : stopBefore(roads, p, from, { marked: roads.marked }).at;
   }
   if (Math.hypot(goal[0] - from[0], goal[1] - from[1]) < (point || beside ? 0.5 : 4)) throw refuse('drive-there', `${nameSaid(at.row.name)} stands at ${nameSaid(name)} already: rise to get out, or drive:<another place>`, { act: 'rise' });
   return { car: at.row.id, goal: { name, ...(row && !beside ? { id: row.id } : {}), at: goal.map((v) => Math.round(v * 1000) / 1000), ...(own ? { place: own.map((v) => Math.round(v * 1000) / 1000) } : {}) } };
