@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'node:fs';
 import { boxOf } from './kind.mjs';
+import { COLOURS, building } from './storeys.mjs';
 
 /** What a page draws, as its own kit rules say it: `{shapes_most, kinds: {kind: [the geometry it reads]}, fields: {field:
  *  its rule, as JSON Schema}, not_drawn}`. Written in the engine's repository from those rules and carried here byte for
@@ -22,7 +23,7 @@ const ANGLE = ['yaw', 'pitch', 'roll', 'arc'];
 const AS_IS = ['kind', 'pattern', 'faces', ...Object.entries(PAGE.fields).filter(([k, rule]) => ![...LENGTH, ...ANGLE, 'glow', 'scale'].includes(k) && !['number', 'array'].includes(rule.type)).map(([k]) => k)];
 const PROGRAM = ['repeat', 'radial', 'mirror', 'outline'];
 /** Top-level kit keys this translation reads; the rest are reported back, never dropped silently. */
-const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette'];
+const READ = ['schema', 'name', 'version', 'description', 'tags', 'box', 'shapes', 'layer', 'v', 'palette', 'building'];
 
 /** The most shapes one kind may have: the page draws nothing of a kind with more (its kit's own limit). */
 export const SHAPES_MOST = PAGE.shapes_most;
@@ -156,22 +157,26 @@ export function asDrawn(record) {
 /** The kit as a record: `{ entry, not_carried }`. */
 export function kitEntry(kit, { ns = 'kit' } = {}) {
   if (kit?.schema === 'def/1') throw refuse('kit.invalid', 'a def/1 definition is today\'s server format: write a kit {name, shapes} or a souls-entry/1 record');
-  if (!kit?.name || !Array.isArray(kit.shapes) || kit.shapes.length === 0) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}');
-  if (kit.shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(kit.shapes.length));
-  const parts = kit.shapes.map(part);
-  let bounds = kit.box ? mm(kit.box, 'box') : boundsOf(parts);
+  const { shapes = kit?.building ? [] : undefined } = kit ?? {};
+  if (!kit?.name || !Array.isArray(shapes) || (shapes.length === 0 && !kit.building)) throw refuse('kit.invalid', 'a kit is {"name": .., "shapes": [..]}, or {"name": .., "building": {..}} for a house with storeys, stairs and doors (help kinds)');
+  if (shapes.length > SHAPES_MOST) throw refuse('kit.invalid', tooMany(shapes.length));
+  // a building's walls, floors and stairs are drawn beside the kit's own shapes, and walked by its own ways
+  const house = kit.building && building(kit.building, SHAPES_MOST - shapes.length), parts = [...(house?.shapes ?? []), ...shapes.map(part)];
+  let bounds = kit.box && !house ? mm(kit.box, 'box') : boundsOf(parts);
+  if (house) bounds = bounds.map((n, k) => Math.max(n, house.bounds[k]));
   if (bounds.length !== 3 || bounds.some((n) => n < 50 || n > 400_000)) throw refuse('kit.invalid', 'box is [w, h, d], 0.05 to 400 m');
   bounds = bounds.map((n) => Math.max(50, n));
-  const palette = kit.palette && typeof kit.palette === 'object' ? kit.palette : undefined;
+  const own = kit.palette && typeof kit.palette === 'object' ? kit.palette : undefined, palette = house ? { ...COLOURS, ...own } : own;
   const entry = {
     format: 'souls-entry/1',
     kind: kindName(ns, kit.name),
     owner: 'thing',
-    geometry: { bounds_mm: bounds, parts, ...(palette ? { palette } : {}) },
-    text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}) },
+    geometry: { bounds_mm: bounds, parts, ...(palette ? { palette } : {}), ...(house ? { solids_mm: house.solids } : {}) },
+    text: { name: String(kit.name), ...(kit.description ? { description: String(kit.description) } : {}), ...house?.text },
+    ...(house ? { building: house.section } : {}),
     ...(Array.isArray(kit.tags) && kit.tags.length ? { card: { tags: kit.tags.map(String) } } : {}),
   };
-  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)) };
+  return { entry, not_carried: Object.keys(kit).filter((k) => !READ.includes(k)), ...(house ? { building: house.said } : {}) };
 }
 
 /** A box round the parts, mm, when the kit gives none, each part turned as it is drawn. */

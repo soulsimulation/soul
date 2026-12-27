@@ -942,8 +942,8 @@ export function definitionOf(verb, words) {
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') { drawable(json); return { entry: text }; }
   if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
-  const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
-  return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+  const { entry, not_carried, building } = kitEntry(json, ns ? { ns } : {});
+  return { entry: JSON.stringify(entry), ...(building ? { building } : {}), ...(not_carried.length ? { not_carried } : {}) };
 }
 
 /** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
@@ -1585,8 +1585,8 @@ export function requestOf(argv) {
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
   if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
-    const { not_carried } = definitionOf(verb, rest);
-    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
+    const { not_carried, building } = definitionOf(verb, rest);
+    return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried || building ? { say: { ...(building ? { building } : {}), ...(not_carried ? { not_carried } : {}) } } : {}) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
   // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
