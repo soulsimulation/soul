@@ -877,7 +877,7 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   // A Soul just started joins within a few seconds: its first look holds no room yet, so it is asked again, bounded.
   let look = null;
   for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
-    look = await ask({ op: 'look', fresh: true }, Math.max(500, until - Date.now())).catch(() => null);
+    look = await ask({ op: 'look', fresh: true, quiet: true }, Math.max(500, until - Date.now())).catch(() => null); // `quiet`: read here, not by the agent
     if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() + 500 > until) break;
   }
   const where = look?.place?.name ?? look?.room?.name ?? null;

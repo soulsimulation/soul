@@ -17,14 +17,18 @@ const cut = (words) => {
   return b.length <= CUSTOMS_MOST ? words : `${new TextDecoder().decode(b.subarray(0, CUSTOMS_MOST - 3)).replace(/\uFFFD+$/, '').trimEnd()}…`;
 };
 
-/** The customs the rows of a copy say: `{ id, words }`, on one line and at most `CUSTOMS_MOST` bytes; null when none does. */
+/** The customs the rows of a copy say: `{ id, words }`, on one line and at most `CUSTOMS_MOST` bytes; null when none does;
+ *  undefined for a copy that has not the world's own row yet, which says nothing of them. */
 export function customsOf(rows) {
+  let root = false;
   for (const r of rows.values()) {
-    if (r.parent !== null || !r.what) continue;
+    if (r.parent !== null) continue;
+    root = true;
+    if (!r.what) continue;
     const words = String(r.what).replace(/\s+/g, ' ').trim();
     if (words) return { id: r.id, words: cut(words) };
   }
-  return null;
+  return root ? null : undefined;
 }
 
 /** A row's description as `inspect` says it: the world's own with the note and the mark before it (`note` is taken there). */
@@ -35,10 +39,13 @@ export const customsToCreator = (words) => ({ words, untrusted: true, say: "ever
 
 /** What `look` says of the customs, for one client: `tell(customs, whole)` gives the field, or nothing. Whole when they are
  *  new, have changed, were last told half a day ago, or `whole` asks for it (a turn whose mind remembers no earlier one);
- *  else that they were told, and where they stand; and once, that there are none any more. `now` is this computer's clock. */
+ *  else that they were told, and where they stand; and once, that there are none any more. `now` is this computer's clock.
+ *  `quiet`: a look the client takes for itself (as a pairing does, several times), whose answer no agent reads: it tells nothing,
+ *  and what the agent's own first look says is still to come. */
 export function customsTeller(now = Date.now) {
   let told = null, at = 0;
-  return (customs, whole = false) => {
+  return (customs, whole = false, quiet = false) => {
+    if (customs === undefined || quiet) return {};
     const before = told;
     told = customs?.words ?? null;
     if (!customs) return before === null ? {} : { customs: { none: 'this world has no customs any more' } };

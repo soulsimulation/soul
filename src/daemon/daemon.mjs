@@ -3835,7 +3835,7 @@ async function answer(req, conn = null) {
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(apart ? { take_down: apart } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookAge = await readAge(req), lookOld = lookAge.old_copy ? Buffer.byteLength(JSON.stringify({ old_copy: lookAge.old_copy })) - 1 : 0;
     const lookExtra = req.away ? awayBrief(req) : { ...inboxNews(), ...awayHeld() }, lookRecovered = recoveredOnce('look');
-    const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy))), lookWeather = { ...(weather ? { weather } : {}), ...tellCustoms(customsOf(rowsOf(copy)), Boolean(req.away)) }; // soulsimulation/soulsimulation#11526, #11545
+    const weather = weatherText(weatherOf(copy), calendarOf(copy), worldNow(clockOf(copy))), lookWeather = { ...(weather ? { weather } : {}), ...tellCustoms(customsOf(rowsOf(copy)), Boolean(req.away), req.quiet === true) }; // soulsimulation/soulsimulation#11526, #11545
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (Object.keys(lookWeather).length ? Buffer.byteLength(JSON.stringify(lookWeather)) - 1 : 0) - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES - lookOld;
     return closing({ ok: true, ...lookRecovered, ...lookExtra, ...lookWeather }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
