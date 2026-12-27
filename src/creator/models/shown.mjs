@@ -1,6 +1,7 @@
 // `god look <file>`: a kit's shapes, a kind's record or a model file as a picture from four sides, before anything is in a world.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
+import { cleanName } from '../../soul/clean.mjs';
 import { kitEntry } from '../kit.mjs';
 import { drawn } from './draw.mjs';
 import { ball, box, extrude, Form, finished, join, lathe, rod, tube } from './forms.mjs';
@@ -26,7 +27,7 @@ function shape(s, colourOf) {
     lathe: () => lathe(points(s.profile), { sides: n }), extrude: () => extrude(points(s.polygon), high, { bevel: Math.min(bevel, 0.03) }).turn(0, 90).at(0, high / 2, 0),
     sweep: () => tube(points(s.path), r * 2, { sides: Math.max(5, Math.min(n, 8)), smooth: 4, ends: 'open' }),
   }[s.kind];
-  if (!made) throw refused('kit.invalid', `${s.kind} is no shape a page draws`);
+  if (!made) throw refused('kit.invalid', `${cleanName(s.kind)} is no shape a page draws`);
   const turned = made().scale(...(s.scale ?? [1000, 1000, 1000]).map((x) => x / 1000)).turn((s.yaw ?? 0) / 1000, (s.pitch ?? 0) / 1000, (s.roll ?? 0) / 1000), colour = s.color ?? colourOf(s), glow = (s.glow ?? 0) / 500;
   // the page draws a kit's shapes in plain colours: so does this
   return turned.at(...(s.at ?? [0, 0, 0]).map((x) => x / 1000)).crease(35).in(s.material === 'glass' ? glass(colour) : skin(s.material ?? 'plain', { colour, rough: s.material === 'metal' ? 0.4 : 0.85, metal: s.material === 'metal' ? 1 : 0, glow: s.material === 'emissive' ? Math.max(glow, 1) : glow }));

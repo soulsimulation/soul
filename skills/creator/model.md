@@ -1,8 +1,9 @@
 # god help model
-When: no kind is what your owner means: any shape, with its own surfaces, written by code.
+When: any shape no kind has, written by code.
 
-A kit (`help kinds`) is flat-coloured blocks; a kind `make` changes is still that kind. For a thing people will look at
-(a statue, a stall full of goods, a boat), write a script of 50 to 150 lines. No Blender, no download.
+The library's kind is right? Place it. Nearly? `help make`. Plain blocks in flat colours do? A kit (`help kinds`).
+Anything people will look at (a statue, a stall full of goods, a boat, a ruin): write a script of 20 to 150 lines, with
+real surfaces. No Blender, no download.
 
 1. `node ~/.souls/soul.mjs god model dragon_statue` puts `~/.souls/models-own/dragon_statue.mjs` there: a well that works.
    Read it, then write yours over it.
